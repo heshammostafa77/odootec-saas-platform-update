@@ -1,0 +1,20 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: hmlab-rustfs
+spec:
+  configuration:
+    destinationPath: s3://hmlab-postgres/
+    endpointURL: https://10.0.0.54:9000
+    endpointCA:
+      name: hmlab-rustfs
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: hmlab-rustfs
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: hmlab-rustfs
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip

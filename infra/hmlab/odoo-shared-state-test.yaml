@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: odoo-shared-state-init
+  namespace: hmlab-odoo-pilot
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: odoo
+          image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          args: ["odoo", "-d", "odoo_shared", "-i", "web,hmlab_shared_state", "--without-demo=all", "--stop-after-init", "--no-http", "--addons-path=/mnt/extra-addons"]
+          env:
+            - {name: HOST, value: postgres}
+            - {name: USER, value: odoo}
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-pilot, key: database-password}
+            - name: HMLAB_SESSION_DSN
+              value: "postgresql://odoo:$(PASSWORD)@postgres:5432/odoo_shared"
+          volumeMounts:
+            - {name: module, mountPath: /mnt/extra-addons/hmlab_shared_state, readOnly: true}
+      volumes:
+        - name: module
+          configMap: {name: odoo-shared-state-module}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odoo-shared-state-test
+  namespace: hmlab-odoo-pilot
+spec:
+  replicas: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: odoo-shared-state-test}
+  template:
+    metadata:
+      labels: {app: odoo-shared-state-test}
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: odoo-shared-state-test}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: odoo
+          image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          args: ["odoo", "-d", "odoo_shared", "--no-database-list", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
+          env:
+            - {name: HOST, value: postgres}
+            - {name: USER, value: odoo}
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: odoo-pilot, key: database-password}
+            - name: HMLAB_SESSION_DSN
+              value: "postgresql://odoo:$(PASSWORD)@postgres:5432/odoo_shared"
+          readinessProbe:
+            httpGet: {path: "/web/login?db=odoo_shared", port: 8069}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: module, mountPath: /mnt/extra-addons/hmlab_shared_state, readOnly: true}
+      volumes:
+        - name: module
+          configMap: {name: odoo-shared-state-module}

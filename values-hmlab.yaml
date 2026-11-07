@@ -1,0 +1,8 @@
+baseDomain: cloud.odootec.com
+auth:
+  existingSecret: platform-setup-auth
+gateway:
+  enabled: true
+  name: hmlab-gateway
+  namespace: metallb-test
+  redirect: true

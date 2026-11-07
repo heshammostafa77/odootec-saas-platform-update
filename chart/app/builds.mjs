@@ -1,0 +1,465 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { expired, pausedAnnotation } from './subscriptions.mjs';
+
+export const buildLock = 'hmlab.io/build-lock';
+const terminal = new Set(['succeeded', 'failed', 'superseded', 'rolled_back', 'recovery_required']);
+const clone = object => JSON.parse(JSON.stringify(object));
+const hash = value => createHash('sha256').update(value).digest('hex');
+const runner = readFileSync(new URL('./build-runner.py', import.meta.url), 'utf8');
+
+export function buildDiagnostics(logs) {
+  const results = []; let type = 'build', active = null, traceback = [];
+  for (const line of logs.split('\n')) {
+    const section = /^\[([^\]]+)\]$/.exec(line);
+    if (section) { type = section[1]; active = null; traceback = []; continue; }
+    const entry = /^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+\d+\s+(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+(.*)$/.exec(line);
+    if (entry) {
+      active = null; traceback = [];
+      if (['WARNING', 'ERROR', 'CRITICAL'].includes(entry[2])) {
+        active = { date: entry[1], level: entry[2], type, message: entry[3] }; results.push(active);
+      }
+      continue;
+    }
+    if (/^Traceback/.test(line)) traceback = [line];
+    else if (traceback.length) traceback.push(line);
+    if (active && line.trim()) active.message = (active.message + '\n' + line).slice(0, 12000);
+    else if (/^(?:[\w.]*Error|[\w.]*Exception):/.test(line)) {
+      results.push({ date: null, level: 'ERROR', type, message: (traceback.length ? traceback.join('\n') : line).slice(-12000) });
+      traceback = [];
+    }
+  }
+  return results.slice(-200);
+}
+
+export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment }) {
+  const settings = config.provisioning;
+  if (!settings) return null;
+  const ns = settings.namespace;
+  const core = '/api/v1/namespaces/' + ns;
+  const maps = core + '/configmaps';
+  const jobs = '/apis/batch/v1/namespaces/' + ns + '/jobs';
+  const deployments = '/apis/apps/v1/namespaces/' + ns + '/deployments';
+  const routes = '/apis/gateway.networking.k8s.io/v1/namespaces/' + ns + '/httproutes';
+  const selector = '?labelSelector=hmlab.io%2Fbuild-record%3Dtrue';
+  let running = false;
+  const labels = state => ({ 'hmlab.io/project': state.environment, 'hmlab.io/build': 'true' });
+  const checked = async (path, body, method, allowed = [200]) => {
+    const result = await k(path, body, method);
+    if (!allowed.includes(result.status)) throw Error('Build operation failed (' + result.status + '): ' + path.split('?')[0]);
+    return result.data;
+  };
+  const create = (path, kind, name, state, fields, apiVersion = 'v1') => checked(path, {
+    apiVersion, kind, metadata: { name, labels: labels(state) }, ...fields
+  }, 'POST', [201, 409]);
+  async function save(record, state, phase = state.phase, message = '') {
+    state = { ...state, phase, ...(message && { message }), updatedAt: new Date().toISOString(), enteredAt: phase === state.phase ? (state.enteredAt || state.updatedAt) : new Date().toISOString() };
+    await checked(maps + '/' + record.metadata.name, {
+      metadata: { resourceVersion: record.metadata.resourceVersion }, data: { state: JSON.stringify(state) }
+    }, 'PATCH');
+  }
+  const all = async () => (await checked(maps + selector)).items;
+  async function list(project, branch) {
+    return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName }) =>
+        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits,
+          environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
+  }
+  async function enqueue(pilot, event, live, development = false) {
+    const sha = event.after;
+    const branch = event.ref.slice('refs/heads/'.length);
+    const id = 'build-' + hash(pilot.stateName + ':' + branch + ':' + sha).slice(0, 32);
+    const now = new Date().toISOString();
+    const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
+      branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
+      phase: 'queued', message: 'Push queued for isolated checks', createdAt: now, updatedAt: now, development,
+      commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
+      author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
+      commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
+      version: pilot.record.data.odooVersion || '20.0',
+      environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production' };
+    const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
+      name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
+    }, data: { state: JSON.stringify(state) } });
+    if (![201, 409].includes(result.status)) throw Error('Could not persist the push. GitHub may retry delivery.');
+    return { message: 'Build queued.', build: id, commit: sha };
+  }
+  async function packageSource(state) {
+    const access = await installationToken();
+    const response = await fetch('https://api.github.com/repos/' + state.fullName + '/tarball/' + state.sha, {
+      headers: { Authorization: 'Bearer ' + access, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(45000)
+    });
+    if (!response.ok) throw Error('Could not download the exact commit archive (' + response.status + ').');
+    const maxMiB = Math.max(1, Math.min(64, Number(settings.buildSourceArchiveMaxMiB) || 8));
+    const chunks = []; let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > maxMiB * 1024 * 1024) { throw Error('Compressed repository exceeds the ' + maxMiB + ' MiB build limit.'); }
+      chunks.push(chunk);
+    }
+    const archive = Buffer.concat(chunks);
+    const parts = [];
+    for (let offset = 0, index = 0; offset < archive.length; offset += 384 * 1024, index++) {
+      const part = 'part-' + String(index).padStart(3, '0');
+      const name = state.id + '-src-' + index;
+      parts.push({ part, name });
+      await create(maps, 'ConfigMap', name, state, { immutable: true, binaryData: {
+        [part]: archive.subarray(offset, offset + 384 * 1024).toString('base64')
+      } });
+    }
+    await create(maps, 'ConfigMap', state.id + '-runner', state, { immutable: true, data: {
+      'runner.py': runner, 'archive.json': JSON.stringify({ sha256: hash(archive), parts: parts.map(p => p.part) })
+    } });
+    return parts;
+  }
+  function sourceSpec(state) {
+    return {
+      volumes: [
+        { name: 'runner', configMap: { name: state.id + '-runner' } },
+        { name: 'bundle', projected: { sources: state.parts.map(p => ({ configMap: { name: p.name } })) } },
+        { name: 'source', emptyDir: { sizeLimit: '128Mi' } }
+      ],
+      mounts: [{ name: 'runner', mountPath: '/runner', readOnly: true }, { name: 'bundle', mountPath: '/bundle', readOnly: true },
+        { name: 'source', mountPath: '/work' }]
+    };
+  }
+  const secretEnv = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
+  function pg(state, command, production = false) {
+    const locked = production && settings.backups?.enabled;
+    const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\nc.cursor().execute('SELECT pg_advisory_lock(704821914241)')\ntry: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
+    return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked ? ['python3', '-c', script] : ['sh', '-ec', command],
+      securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+      env: [{ name: 'PGHOST', value: production ? state.environment + '-db-rw' : '127.0.0.1' },
+        { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
+        ...(production ? [secretEnv('PGPASSWORD', state.environment + '-db-app', 'password')] : [])],
+      resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '512Mi' } },
+      volumeMounts: [{ name: 'backups', mountPath: '/backups' }] };
+  }
+  function extraction(state) {
+    const spec = sourceSpec(state);
+    return { name: 'source', image: state.image, command: ['python3', '/runner/runner.py', 'extract'], volumeMounts: spec.mounts,
+      env: [{ name: 'PREVIOUS_MODULES', value: JSON.stringify(state.previousModules) }],
+      resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '256Mi' } },
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
+  }
+  function odoo(state, mode) {
+    const platform = state.previous.template.spec.containers.find(c => c.name === 'odoo');
+    const mounts = platform.volumeMounts.filter(m => !['custom-addon', 'source', 'runner', 'bundle'].includes(m.name));
+    const env = mode === 'check' ? [
+      { name: 'HOST', value: '127.0.0.1' }, { name: 'USER', value: 'odoo' }, { name: 'PASSWORD', value: 'unused-local-trust' },
+      { name: 'HMLAB_SESSION_DSN', value: 'postgresql://odoo@127.0.0.1:5432/odoo' }
+    ] : platform.env;
+    return { name: 'odoo', image: state.image, command: ['python3', '/runner/runner.py', mode],
+      volumeMounts: [...mounts, ...sourceSpec(state).mounts],
+      env: [...env, { name: 'HMLAB_NEUTRALIZE_DATABASE', value: mode === 'check' || (!state.development && state.environment !== state.project) ? 'true' : 'false' },
+        { name: 'BUILD_ADDONS_PATH', value: state.addonsPath },
+        { name: 'BUILD_REVISION', value: state.sha },
+        { name: 'BACKUP_LOCK_ENABLED', value: settings.backups?.enabled ? 'true' : 'false' },
+        { name: 'PREVIOUS_MODULES', value: JSON.stringify(state.previousModules || []) },
+        { name: 'BUILD_DEVELOPMENT', value: state.development ? 'true' : 'false' },
+        { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
+        { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
+        { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
+        { name: 'BUILD_WEB_MODULE', value: state.webModule }],
+      resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2', memory: '2Gi' } },
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
+  }
+  async function job(state, type) {
+    state.jobType = type;
+    const name = state.id + '-' + type;
+    let spec = { restartPolicy: 'Never', automountServiceAccountToken: false,
+      securityContext: { fsGroup: 26, seccompProfile: { type: 'RuntimeDefault' } },
+      imagePullSecrets: state.previous.template.spec.imagePullSecrets || [],
+      volumes: [{ name: 'backups', ...(state.development ? { emptyDir: { sizeLimit: '2Gi' } } :
+        { persistentVolumeClaim: { claimName: state.environment + '-build-backups' } }) }] };
+    if (type === 'check' || type === 'upgrade') {
+      const platformVolumes = state.previous.template.spec.volumes.filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
+      spec.volumes.push(...platformVolumes, ...sourceSpec(state).volumes);
+      spec.initContainers = [extraction(state)];
+      if (type === 'check') {
+        if (!state.development) spec.initContainers.push({ ...pg(state,
+          'until pg_isready -h "$PGHOST" -U odoo -d odoo; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
+        spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: settings.buildTestDatabaseSize || '4Gi' } });
+        const postgres = pg(state, 'if ! test -s /checkdb/data/PG_VERSION; then initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB -c max_connections=50');
+        spec.initContainers.push({ ...postgres, name: 'postgres', restartPolicy: 'Always',
+          volumeMounts: [{ name: 'checkdb', mountPath: '/checkdb' }],
+          startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
+        const restore = state.development ? 'createdb odoo' :
+          'createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/' + state.id + '-check.dump';
+        spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
+      }
+      spec.containers = [odoo(state, type === 'check' ? 'check' : 'upgrade')];
+    } else {
+      let command = 'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-production.tmp; mv /backups/' + state.id + '-production.tmp /backups/' + state.id + '-production.dump';
+      if (type === 'restore') command =
+        'test -s /backups/' + state.id + '-production.dump; pg_restore --list /backups/' + state.id + '-production.dump | sed \'/ SCHEMA - public /d\' > /backups/' + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
+        'pg_restore --exit-on-error --no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo /backups/' + state.id + '-production.dump';
+      spec.containers = [pg(state, command, true)];
+    }
+    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
+      template: { metadata: { labels: labels(state) }, spec } } }, 'batch/v1');
+    return name;
+  }
+  async function jobStatus(name) {
+    const result = await checked(jobs + '/' + name);
+    if (result.status?.succeeded) return 'passed';
+    if (result.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True')) return 'failed';
+    return 'running';
+  }
+  async function jobError(name) {
+    const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + name));
+    const pod = pods.items[0];
+    if (!pod) return 'Build job failed; inspect Kubernetes events.';
+    const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
+    const failed = statuses.find(c => c.state?.terminated?.exitCode && c.name !== 'postgres');
+    if (!failed) return 'Build job failed or timed out. Check its Kubernetes events.';
+    const log = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + failed.name + '&tailLines=15', undefined, 'GET', { plainText: true });
+    return (String(log.data || '').split('\n').filter(Boolean).slice(-6).join('\n') || failed.state.terminated.reason).slice(0, 2000);
+  }
+  async function route(state, maintenance, suspended = false) {
+    const path = routes + '/' + state.environment + '-odoo';
+    const current = await checked(path);
+    const target = suspended ? 'subscription-expired' : maintenance ? 'build-maintenance' : state.environment + '-odoo';
+    const rules = current.spec.rules.map(rule => ({ ...rule, ...(rule.backendRefs && { backendRefs: rule.backendRefs.map(ref =>
+      ({ ...ref, name: target })) }) }));
+    await checked(path, { metadata: { resourceVersion: current.metadata.resourceVersion }, spec: { rules } }, 'PATCH');
+  }
+  async function setDeployment(state, spec, lock = state.id, suspended = false) {
+    const path = deployments + '/' + state.environment + '-odoo';
+    const current = await checked(path);
+    if (current.metadata.annotations?.[buildLock] && current.metadata.annotations[buildLock] !== state.id) throw Error('Another build owns the rollout lock');
+    await checked(path, { metadata: { resourceVersion: current.metadata.resourceVersion, annotations: { [buildLock]: lock, ...(lock === null && { [pausedAnnotation]: suspended ? 'true' : 'false' }) } }, spec }, 'PATCH');
+  }
+  async function stopped(state) {
+    const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + state.environment));
+    return !pods.items.some(pod => !pod.metadata.labels['hmlab.io/build'] && !['Succeeded', 'Failed'].includes(pod.status.phase));
+  }
+  function candidate(state) {
+    const template = clone(state.previous.template);
+    const spec = template.spec;
+    spec.volumes = spec.volumes.filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
+    spec.volumes.push(...sourceSpec(state).volumes);
+    spec.initContainers = [extraction(state)];
+    spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
+    const app = spec.containers.find(c => c.name === 'odoo');
+    app.volumeMounts = app.volumeMounts.filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
+    app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
+    app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
+    app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
+    template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
+      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
+    return template;
+  }
+  async function healthy(state) {
+    const live = await checked(deployments + '/' + state.environment + '-odoo');
+    if (live.status?.observedGeneration !== live.metadata.generation || live.status?.availableReplicas !== live.spec.replicas ||
+        live.status?.updatedReplicas !== live.spec.replicas) return false;
+    // A real HTTP readiness check, not just an open TCP socket.
+    try {
+      const response = await fetch('http://' + state.environment + '-odoo.' + ns + '.svc/healthz', { signal: AbortSignal.timeout(8000), redirect: 'manual' });
+      return response.status === 200;
+    } catch { return false; }
+  }
+  async function step(record) {
+    let state = JSON.parse(record.data.state);
+    if (terminal.has(state.phase)) return;
+    const environment = await resolveEnvironment(state);
+    if (!environment || environment.record.data.deleting) {
+      if (['queued', 'checking', 'checked'].includes(state.phase)) return save(record, state, 'superseded', 'Project removed or branch no longer configured');
+      throw Error('Project disappeared during rollout; manual recovery required');
+    }
+    const inactive = expired(environment.record.data);
+    if (state.phase === 'queued') {
+      if (inactive) return save(record, state, 'failed', 'Subscription expired; build not started');
+      const access = await installationToken();
+      const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
+      if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
+      const deployment = await checked(deployments + '/' + state.environment + '-odoo');
+      if (deployment.metadata.annotations?.[buildLock] && deployment.metadata.annotations[buildLock] !== state.id) {
+        return save(record, state, 'failed', 'A previous rollout needs recovery before another deployment can start');
+      }
+      const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
+      state.postgresImage = database.status?.image || database.spec.imageName || settings.postgresImage;
+      if (!state.postgresImage) throw Error('Could not identify the project PostgreSQL image');
+      const app = deployment.spec.template.spec.containers.find(c => c.name === 'odoo');
+      state = { ...state, fresh: state.development || !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], previous: clone(deployment.spec), image: app.image,
+        previousModules: state.development ? [] : ['hmlab_build_probe'],
+        developmentModulePolicy: environment.record.data.developmentModulePolicy || 'all',
+        developmentModules: JSON.parse(environment.record.data.developmentModules || '[]'),
+        addonsPath: (app.args.find(a => a.startsWith('--addons-path='))?.split('=')[1] || '/mnt/extra-addons')
+          .split(',').filter(p => p !== '/mnt/project-addons').join(','),
+        webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
+      const deployedBuild = deployment.spec.template.metadata.annotations?.['hmlab.io/build-id'];
+      if (deployedBuild && !state.development) {
+        const prior = await checked(maps + '/' + deployedBuild);
+        state.previousModules = JSON.parse(prior.data.state).modules || state.previousModules;
+      }
+      if (!state.development && settings.checkLocalCapacity) {
+        const ownClaim = await k(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
+        if (ownClaim.status === 404) {
+          const [volumes, claims] = await Promise.all([checked('/api/v1/persistentvolumes'), checked(core + '/persistentvolumeclaims')]);
+          const bytes = value => { const m = /^(\d+)(Ki|Mi|Gi|Ti)?$/.exec(value); return m ? Number(m[1]) * 1024 ** ['', 'Ki', 'Mi', 'Gi', 'Ti'].indexOf(m[2] || '') : 0; };
+          const free = volumes.items.filter(v => v.spec.storageClassName === settings.storageClass && v.status.phase === 'Available' && !v.spec.claimRef && bytes(v.spec.capacity.storage) >= bytes(settings.buildBackupSize || '10Gi')).length;
+          const reserved = claims.items.filter(c => c.metadata.name.endsWith('-build-backups') && c.status.phase !== 'Bound').length;
+          if (free <= reserved) throw Error('No free PostgreSQL rollout-backup volume is available. Add storage, then retry checks; production has not been changed.');
+        } else if (ownClaim.status !== 200) throw Error('Could not verify rollout backup storage');
+      }
+      state.parts = await packageSource(state);
+      await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
+        spec: { podSelector: { matchLabels: { 'hmlab.io/project': state.environment } }, policyTypes: ['Ingress'], ingress: [{
+          from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: 8080 }]
+        }] }
+      }, 'networking.k8s.io/v1');
+      if (!state.development) {
+        await create(core + '/persistentvolumeclaims', 'PersistentVolumeClaim', state.environment + '-build-backups', state, {
+          spec: { accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
+            resources: { requests: { storage: settings.buildBackupSize || '10Gi' } } }
+        });
+      }
+      await job(state, 'check');
+      return save(record, state, 'checking', 'Checking syntax, modules and tests against an isolated database');
+    }
+    if (state.phase === 'checking') {
+      const status = await jobStatus(state.id + '-check');
+      if (status === 'failed') return save(record, state, 'failed', await jobError(state.id + '-check'));
+      if (status !== 'passed') return;
+      const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + state.id + '-check'));
+      const log = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=source&tailLines=5', undefined, 'GET', { plainText: true });
+      state.modules = JSON.parse(String(log.data).split('\n').find(line => line.startsWith('BUILD_MODULES:')).slice(14));
+      if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
+      return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
+    }
+    if (state.phase === 'checked') {
+      if (inactive) return save(record, state, 'failed', 'Subscription expired before rollout');
+      const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
+      if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
+      // Persist intent before any production mutation; restart/retry resumes this phase.
+      return save(record, state, 'quiescing', 'Maintenance: stopping Odoo before the database snapshot and upgrade');
+    }
+    if (state.phase === 'quiescing') {
+      await setDeployment(state, {});
+      await route(state, true);
+      await setDeployment(state, { replicas: 0 });
+      if (!await stopped(state)) return;
+      await job(state, 'backup');
+      return save(record, state, 'backing_up', 'Taking a fresh rollback snapshot with application writes stopped');
+    }
+    if (state.phase === 'backing_up') {
+      const status = await jobStatus(state.id + '-backup');
+      if (status === 'failed') {
+        state.noDatabaseChange = true;
+        state.failureMessage = 'Backup failed; previous code retained. ' + await jobError(state.id + '-backup');
+        await setDeployment(state, { replicas: inactive ? 0 : state.previous.replicas });
+        return save(record, state, 'recovering', 'Backup failed; restarting the unchanged previous revision');
+      }
+      if (status !== 'passed') return;
+      state.backup = state.id + '-production.dump';
+      await job(state, 'upgrade');
+      return save(record, state, 'upgrading', 'Backup complete; applying the tested addon upgrade');
+    }
+    if (state.phase === 'upgrading') {
+      const status = await jobStatus(state.id + '-upgrade');
+      if (status === 'failed') {
+        await job(state, 'restore');
+        return save(record, state, 'restoring', 'Upgrade failed; restoring the pre-upgrade database. ' + await jobError(state.id + '-upgrade'));
+      }
+      if (status !== 'passed') return;
+      await setDeployment(state, { replicas: inactive ? 0 : Math.max(1, state.previous.replicas || 1), template: candidate(state) });
+      return save(record, state, 'deploying', 'Starting the new revision and checking HTTP readiness');
+    }
+    if (state.phase === 'deploying') {
+      if (!inactive && !await healthy(state)) {
+        if (Date.now() - Date.parse(state.enteredAt || state.updatedAt) < 180000) return;
+        await setDeployment(state, { replicas: 0 });
+        return save(record, state, 'rollback_stopping', 'New revision failed readiness; stopping it before database restore');
+      }
+      await route(state, false, inactive);
+      await setDeployment(state, {}, null, inactive);
+      return save(record, state, 'succeeded', 'Checks passed and revision deployed; rollback snapshot retained');
+    }
+    if (state.phase === 'rollback_stopping') {
+      await setDeployment(state, { replicas: 0 });
+      if (!await stopped(state)) return;
+      await job(state, 'restore');
+      return save(record, state, 'restoring', 'Restoring the database before restarting the previous code');
+    }
+    if (state.phase === 'restoring') {
+      const status = await jobStatus(state.id + '-restore');
+      if (status === 'failed') return save(record, state, 'recovery_required', 'Database restore failed; maintenance remains enabled. ' + await jobError(state.id + '-restore'));
+      if (status !== 'passed') return;
+      await setDeployment(state, { ...state.previous, replicas: inactive ? 0 : state.previous.replicas });
+      return save(record, state, 'recovering', 'Previous database restored; checking the previous code');
+    }
+    if (state.phase === 'recovering') {
+      if (!state.previous.replicas && !state.previous.template.metadata.annotations?.['hmlab.io/git-revision']) {
+        await setDeployment(state, {}, null, inactive);
+        return save(record, state, 'failed', state.failureMessage || 'Initial deployment failed; database snapshot restored. Push a corrected commit or retry checks.');
+      }
+      if (!inactive && !await healthy(state)) {
+        if (Date.now() - Date.parse(state.enteredAt || state.updatedAt) > 180000) return save(record, state, 'recovery_required', 'Previous revision failed readiness; maintenance remains enabled');
+        return;
+      }
+      await route(state, false, inactive);
+      await setDeployment(state, {}, null, inactive);
+      return save(record, state, state.noDatabaseChange ? 'failed' : 'rolled_back', state.failureMessage || 'Previous database and code restored after an unsuccessful rollout');
+    }
+  }
+  async function refresh() {
+    if (running) return;
+    running = true;
+    try {
+      const records = (await all()).filter(r => !terminal.has(JSON.parse(r.data.state).phase))
+        .sort((a, b) => JSON.parse(a.data.state).createdAt.localeCompare(JSON.parse(b.data.state).createdAt));
+      // One durable worker limits lab load and serializes all database migrations.
+      if (!records.length) return;
+      const record = records[0];
+      try { await step(record); }
+      catch (error) {
+        const state = JSON.parse(record.data.state);
+        console.error('Build reconciliation:', state.id, error.message);
+        if (state.phase === 'queued') await save(record, state, 'failed', error.message);
+        // During rollout, retain the durable phase and retry. Never restart old code on a partially upgraded DB.
+      }
+    } finally { running = false; }
+  }
+  async function logs(id) {
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
+    const record = await checked(maps + '/' + id);
+    if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
+    const state = JSON.parse(record.data.state);
+    const phases = ['check', 'backup', 'upgrade', 'restore'];
+    const last = Math.max(0, phases.indexOf(state.jobType || 'check'));
+    const sections = [], diagnostics = [];
+    for (const phase of phases.slice(0, last + 1)) {
+      const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + id + '-' + phase));
+      if (!pods.items.length) continue;
+      const pod = pods.items[0];
+      const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
+      for (const status of statuses.filter(s => s.name !== 'postgres' && !s.state.waiting)) {
+        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + status.name + '&tailLines=1000', undefined, 'GET', { plainText: true });
+        if (result.status === 200 && result.data) {
+          const prefix = '[' + phase + ' / ' + status.name + ']\n';
+          diagnostics.push(...buildDiagnostics(prefix + result.data));
+          sections.push(prefix + String(result.data).slice(-16000));
+        }
+      }
+    }
+    const logs = sections.join('\n').slice(-60000) || 'No build pod logs are available yet.';
+    return { phase: state.phase, logs, diagnostics: diagnostics.slice(-200) };
+  }
+  async function retry(id) {
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
+    const previous = await checked(maps + '/' + id);
+    if (previous.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
+    const old = JSON.parse(previous.data.state);
+    if (old.phase !== 'failed') throw Error('Only failed checks can be retried; wait for an active rollout or recovery');
+    const now = new Date().toISOString();
+    const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
+      createdAt: now, updatedAt: now, enteredAt: now, message: 'Retry queued for the same immutable commit' };
+    await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
+    return { build: state.id };
+  }
+  const hasActive = async project => (await all()).some(record => { const state = JSON.parse(record.data.state); return state.project === project && !terminal.has(state.phase); });
+  return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate };
+}

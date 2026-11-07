@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildPipeline } from '../chart/app/builds.mjs';
+const sha = 'a'.repeat(40);
+const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
+  { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [], volumeMounts: [] }
+], volumes: [], initContainers: [] } } };
+function fixture(phase, options = {}) {
+  const writes = [];
+  const state = { id: 'build-' + 'b'.repeat(32), environment: 'sample', project: 'sample', branch: 'PRD', sha,
+    parentStateName: 'project-sample', previous, phase, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    parts: [{name:'bundle',part:'part-000'}], image:'pinned-image', previousModules:['hmlab_build_probe'], addonsPath:'/mnt/extra-addons', ...options.state };
+  const record = { metadata: { name: state.id, resourceVersion: '1' }, data: { state: JSON.stringify(state) } };
+  const k = async (path, body, method = body ? 'POST' : 'GET') => {
+    if (body) { writes.push({path,body,method}); return {status:method==='POST'?201:200,data:body}; }
+    if (path.includes('/deployments/')) return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:previous,status:{observedGeneration:1,availableReplicas:2,updatedReplicas:2}}};
+    if (path.includes('/jobs/')) return {status:200,data:{status:{conditions:[{type:'Failed',status:'True'}]}}};
+    if (path.includes('/pods?')) return {status:200,data:{items:[]}};
+    throw Error('Unexpected read '+path);
+  };
+  const env = {record:{data:{name:'sample', ...(options.expired && {expiresAt:'2000-01-01'})}}};
+  const pipeline = buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',postgresImage:'postgres'}},
+    resolveEnvironment:async()=>env,installationToken:async()=>'test-token',
+    apiRequest:async()=>({commit:{sha:options.head || sha}})});
+  return {pipeline,record,state,writes};
+}
+test('failed isolated checks never patch production or its route', async () => {
+  const f=fixture('checking');await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'failed');
+  assert.ok(f.writes.every(w=>w.path.includes('/configmaps/')));
+});
+test('newer PRD head supersedes a checked build before maintenance',async()=>{
+  const f=fixture('checked',{head:'c'.repeat(40)});await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'superseded');
+  assert.ok(f.writes.every(w=>w.path.includes('/configmaps/')));
+});
+test('expired subscription prevents a production rollout',async()=>{
+  const f=fixture('checked',{expired:true});await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'failed');
+});
+test('failed live upgrade restores the database before old code is restarted',async()=>{
+  const f=fixture('upgrading');await f.pipeline.step(f.record);
+  const restore=f.writes.find(w=>w.path.endsWith('/jobs'));
+  assert.match(restore.body.spec.template.spec.containers[0].command[2],/DROP SCHEMA public CASCADE/);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'restoring');
+  assert.ok(!f.writes.some(w=>w.path.includes('/deployments/')));
+});
+test('candidate retains worker settings while installing immutable source without a live database init',()=>{
+  const f=fixture('deploying');const candidate=f.pipeline.candidate(f.state);
+  assert.ok(candidate.spec.containers[0].args.includes('--workers=4'));
+  assert.deepEqual(candidate.spec.initContainers.map(c=>c.name),['source']);
+  assert.equal(candidate.metadata.annotations['hmlab.io/git-revision'],sha);
+});
+
+test('HTTP readiness connection failures trigger rollback rather than an endless wait',async t=>{
+  const f=fixture('deploying',{state:{enteredAt:'2000-01-01T00:00:00Z'}});
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('connection refused');});
+  await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'rollback_stopping');
+  assert.equal(f.writes.find(w=>w.path.includes('/deployments/')).body.spec.replicas,0);
+  assert.ok(!f.writes.some(w=>w.path.endsWith('/jobs')));
+});
+test('failed backup restarts unchanged code behind maintenance until readiness passes',async()=>{
+  const f=fixture('backing_up');await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'recovering');
+  assert.ok(!f.writes.some(w=>w.path.includes('/httproutes/')));
+});
+
+test('failed first deployment unlocks after restore without waiting for a nonexistent previous pod',async()=>{
+  const original=JSON.parse(JSON.stringify(previous));original.replicas=0;
+  const f=fixture('recovering',{state:{previous:original}});await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'failed');
+  assert.equal(f.writes.find(w=>w.path.includes('/deployments/')).body.metadata.annotations['hmlab.io/build-lock'],null);
+});
+
+test('rolled-back build logs include the original upgrade error and the restore result', async()=>{
+ const id='build-'+'d'.repeat(32);
+ const k=async(path)=>{
+  if(path.endsWith('/configmaps/'+id))return {status:200,data:{metadata:{labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({phase:'rolled_back',jobType:'restore'})}}};
+  if(path.includes('/pods?')){
+   const phase=decodeURIComponent(path).split(id+'-')[1];
+   return {status:200,data:{items:['upgrade','restore'].includes(phase)?[{metadata:{name:phase+'-pod'},status:{containerStatuses:[{name:'odoo',state:{terminated:{exitCode:phase==='upgrade'?1:0}}}]}}]:[]}};
+  }
+  if(path.includes('/upgrade-pod/log'))return {status:200,data:'RuntimeError: original upgrade failure'};
+  if(path.includes('/restore-pod/log'))return {status:200,data:'Database restore completed'};
+  throw Error('Unexpected '+path);
+ };
+ const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null});
+ const result=await pipeline.logs(id);
+ assert.match(result.logs,/original upgrade failure/);
+ assert.match(result.logs,/Database restore completed/);
+});
+
+test('diagnostic rows retain warnings and standalone Python errors with their build phase', async()=>{
+ const {buildDiagnostics}=await import('../chart/app/builds.mjs');
+ const rows=buildDiagnostics('[check / odoo]\n2026-11-07 10:00:00,123 8 WARNING odoo.module: missing author\n2026-11-07 10:00:01,123 8 INFO odoo: next\n[upgrade / source]\nTraceback (most recent call last):\n  File "demo.py", line 1\nSyntaxError: invalid syntax');
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].level,'WARNING');assert.equal(rows[0].type,'check / odoo');
+ assert.equal(rows[1].level,'ERROR');assert.match(rows[1].message,/SyntaxError/);
+});
+
+test('project-wide listing includes production, staging and development records together',async()=>{
+ const records=[['PRD','sample',false],['STG','sample-stg-abc',false],['main','sample',true]].map(([branch,environment,development],n)=>({data:{state:JSON.stringify({id:'build-'+n,project:'sample',branch,environment,development,createdAt:'2026-11-07T10:00:00Z',phase:'succeeded'})}}));
+ const k=async()=>({status:200,data:{items:records}});
+ const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null});
+ const all=await pipeline.list('sample');
+ assert.equal(all.length,3);
+ assert.deepEqual(all.map(b=>b.environmentType),['production','staging','development']);
+ assert.equal((await pipeline.list('sample','STG')).length,1);
+});

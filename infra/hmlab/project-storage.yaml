@@ -1,0 +1,215 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hmlab-project-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-01
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-01}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-10
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-10}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-11
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-11}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-12
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-12}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-13
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-13}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-14
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-14}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w01-15
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-15}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-16
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-16}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-17
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-17}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-18
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-18}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-19
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-19}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-20
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-20}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-project-local-w02-21
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-project-local
+  local: {path: /var/lib/hmlab-volumes/project-db-21}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}

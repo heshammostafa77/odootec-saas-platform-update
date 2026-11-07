@@ -1,0 +1,63 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-restore-odoo
+  namespace: hmlab-odoov20-restore
+spec:
+  podSelector:
+    matchLabels: {app: odoov20-restore-odoo}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: odoov20-first-restore}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odoov20-restore-odoo
+  namespace: hmlab-odoov20-restore
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: odoov20-restore-odoo}
+  template:
+    metadata:
+      labels: {app: odoov20-restore-odoo}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: odoo
+          image: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          args: ["odoo", "-d", "odoo", "--no-database-list", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
+          env:
+            - {name: HOST, value: odoov20-first-restore-rw}
+            - {name: USER, value: odoo}
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: restore-odoo-auth, key: password}
+            - name: HMLAB_SESSION_DSN
+              value: "postgresql://odoo:$(PASSWORD)@odoov20-first-restore-rw:5432/odoo"
+            - name: RESTORE_TEST_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: restore-test-login, key: password}
+          readinessProbe:
+            exec:
+              command: ["python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8069/web/login?db=odoo', timeout=2).close()"]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: module, mountPath: /mnt/extra-addons/hmlab_shared_state, readOnly: true}
+      volumes:
+        - name: module
+          configMap: {name: odoo-shared-state-module}

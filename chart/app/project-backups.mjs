@@ -1,0 +1,97 @@
+import {createHash,randomBytes} from 'node:crypto';
+import {backupStore} from './backup-s3.mjs';
+const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
+export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
+  const settings=config.provisioning?.backups;
+  if(!settings?.enabled)return null;
+  if(!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(settings.bucket)||!/^[a-zA-Z0-9/_-]+$/.test(settings.prefix))throw Error('Invalid backup bucket or prefix');
+  const s3=store||backupStore(settings), ns=config.provisioning.namespace;
+  const core='/api/v1/namespaces/'+ns, batch='/apis/batch/v1/namespaces/'+ns;
+  const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Backup Kubernetes operation failed ('+r.status+')');return r.data;};
+  const labels=project=>({'hmlab.io/project':project,'hmlab.io/backup-job':'true'});
+  async function pilotFor(project,branch) {
+    const pilot=(await projects()).find(p=>p.project===project);
+    if(!pilot||pilot.parentStateName||pilot.record.data.deleting||!pilot.record.data.provisioned)fail('Production project is unavailable.',404);
+    if(branch&&branch!==pilot.record.data.branch)fail('Scheduled and manual portal backups are available for Production only.',400);
+    return pilot;
+  }
+  async function template(pilot,type,comment='') {
+    const project=pilot.project;
+    const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
+    const cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+project+'-db');
+    const secret=(name,key)=>({name,valueFrom:{secretKeyRef:{name:settings.existingSecret,key}}});
+    return {metadata:{labels:labels(project)},spec:{backoffLimit:1,activeDeadlineSeconds:settings.timeoutSeconds||1800,ttlSecondsAfterFinished:604800,
+      template:{metadata:{labels:{'hmlab.io/backup-job':'true','hmlab.io/backup-project':project}},spec:{restartPolicy:'Never',automountServiceAccountToken:false,
+        securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
+        containers:[{name:'backup',image:settings.image||cluster.status?.image||cluster.spec.imageName||config.provisioning.postgresImage,
+          command:['python3','/runner/backup.py'],securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}},
+          env:[...Object.entries({PGHOST:project+'-db-rw',PGUSER:'odoo',PGDATABASE:'odoo',BACKUP_PROJECT:project,
+            BACKUP_BRANCH:pilot.record.data.branch,ODOO_VERSION:pilot.record.data.odooVersion||'20.0',
+            BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,
+            BACKUP_ENDPOINT:settings.endpoint,BACKUP_BUCKET:settings.bucket,BACKUP_REGION:settings.region||'us-east-1',BACKUP_PREFIX:settings.prefix,
+            AWS_EC2_METADATA_DISABLED:'true',TMPDIR:'/work'}).map(([name,value])=>({name,value})),
+            {name:'BACKUP_JOB_NAME',valueFrom:{fieldRef:{fieldPath:"metadata.labels['batch.kubernetes.io/job-name']"}}},
+            {name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:project+'-db-app',key:'password'}}},
+            secret('ACCESS_KEY_ID',settings.accessKeyIdKey||'ACCESS_KEY_ID'),secret('ACCESS_SECRET_KEY',settings.secretAccessKeyKey||'ACCESS_SECRET_KEY')],
+          resources:{requests:{cpu:'50m',memory:'128Mi','ephemeral-storage':'256Mi'},limits:{cpu:'1',memory:'512Mi','ephemeral-storage':settings.scratchSize||'4Gi'}},
+          volumeMounts:[{name:'worker',mountPath:'/runner',readOnly:true},{name:'work',mountPath:'/work'},...(settings.caSecret?[{name:'ca',mountPath:'/cert',readOnly:true}]:[])]}],
+        volumes:[{name:'worker',configMap:{name:'project-backup-worker'}},{name:'work',emptyDir:{sizeLimit:settings.scratchSize||'4Gi'}},
+          ...(settings.caSecret?[{name:'ca',secret:{secretName:settings.caSecret,items:[{key:settings.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]}}}};
+  }
+  async function jobRows(project) {
+    const jobs=await checked(batch+'/jobs?labelSelector='+encodeURIComponent('hmlab.io/backup-job=true,hmlab.io/project='+project));
+    return jobs.items.map(j=>({id:j.metadata.name,createdAt:j.metadata.creationTimestamp,
+      status:j.status?.succeeded?'completed':j.status?.failed&&!j.status?.active?'failed':'running',
+      comment:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_COMMENT')?.value||'',
+      type:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_TYPE')?.value||'automatic'}));
+  }
+  async function list(project,branch) {
+    const p=await pilotFor(project,branch),[entries,jobs]=await Promise.all([s3.list(project),jobRows(project)]);
+    const ids=new Set(entries.map(e=>e.id));
+    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual backups 7 days',
+      branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+      includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running')};
+  }
+  async function create(project,branch,comment='') {
+    const p=await pilotFor(project,branch);
+    if(comment.length>200)fail('Use a backup comment of at most 200 characters.',422);
+    if(await hasBuild(project)||(await jobRows(project)).some(j=>j.status==='running'))fail('Wait for the current build or backup to finish.');
+    const name='backup-'+project.slice(0,24)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
+    const object=await template(p,'manual',comment);
+    await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...object.metadata,name},spec:object.spec},'POST');
+    return {id:name,status:'running'};
+  }
+  async function download(project,branch,id,res) {
+    await pilotFor(project,branch);
+    if(!/^[a-z0-9-]{1,63}$/.test(id||''))fail('Invalid backup identifier.',400);
+    const entry=(await s3.list(project)).find(e=>e.id===id);
+    if(!entry)fail('Completed backup not found.',404);
+    const remote=await s3.get(entry.key);
+    if(remote.statusCode!==200){remote.resume();fail('Backup archive is unavailable.',503);}
+    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+project+'-'+id+'.zip"',
+      'Content-Length':String(entry.size),'X-Backup-SHA256':entry.sha256,'Cache-Control':'no-store'});
+    remote.on('error',()=>res.destroy());res.on('close',()=>remote.destroy());remote.pipe(res);
+  }
+  let running=false;
+  async function reconcile() {
+    if(running)return;running=true;
+    try {
+      const catalog=(await projects()).filter(p=>!p.parentStateName&&p.record.data.provisioned&&!p.record.data.deleting);
+      const current=await checked(batch+'/cronjobs?labelSelector=hmlab.io/backup-schedule=true');
+      for(const pilot of catalog){
+        const jobTemplate=await template(pilot,'automatic','Automatic daily backup');
+        const spec={schedule:settings.schedule||'0 1 * * *',timeZone:'Etc/UTC',concurrencyPolicy:'Forbid',startingDeadlineSeconds:3600,
+          successfulJobsHistoryLimit:1,failedJobsHistoryLimit:3,jobTemplate};
+        const hash=createHash('sha256').update(JSON.stringify(spec)).digest('hex');
+        const name=pilot.project+'-daily',old=current.items.find(j=>j.metadata.name===name);
+        const metadata={name,labels:{'hmlab.io/project':pilot.project,'hmlab.io/backup-schedule':'true'},annotations:{'hmlab.io/backup-spec':hash}};
+        if(!old)await checked(batch+'/cronjobs',{apiVersion:'batch/v1',kind:'CronJob',metadata,spec},'POST',[201,409]);
+        else if(old.metadata.annotations?.['hmlab.io/backup-spec']!==hash)await checked(batch+'/cronjobs/'+name,{metadata:{...metadata,resourceVersion:old.metadata.resourceVersion},spec},'PATCH');
+      }
+      for(const old of current.items)if(!catalog.some(p=>p.project===old.metadata.labels['hmlab.io/project'])){
+        await checked(batch+'/cronjobs/'+old.metadata.name,{preconditions:{uid:old.metadata.uid}},'DELETE',[200,202,404]);
+      }
+    } finally {running=false;}
+  }
+  return {list,create,download,reconcile,template};
+}

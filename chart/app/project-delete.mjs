@@ -1,0 +1,157 @@
+import { deleteProjectDns } from './project-dns.mjs';
+
+export async function deleteEnvironment(kubernetes, settings, token, pilot) {
+  const { project: name, workloadNamespace: namespace, host } = pilot;
+  const core = '/api/v1/namespaces/' + namespace;
+  const group = (api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
+  const database = name + '-db';
+  const clusterPath = group('postgresql.cnpg.io/v1', 'clusters') + '/' + database;
+  const selector = '?labelSelector=' + encodeURIComponent('cnpg.io/cluster=' + database);
+  const claimsPath = core + '/persistentvolumeclaims';
+  const volumesPath = '/api/v1/persistentvolumes';
+  const checked = async (path, body, method, allowed = [200, 404]) => {
+    const result = await kubernetes(path, body, method);
+    if (!allowed.includes(result.status)) throw new Error('Cleanup could not access ' + path.split('?')[0] + ' (' + result.status + ').');
+    return result.data;
+  };
+  const remove = (path, object) => checked(path, {
+    propagationPolicy: 'Foreground', preconditions: { uid: object.metadata.uid }
+  }, 'DELETE', [200, 202, 404]);
+  const owned = async path => {
+    const object = await checked(path);
+    if (object && object.metadata.labels?.['hmlab.io/project'] !== name) {
+      throw new Error('Cleanup stopped because ' + object.metadata.name + ' is not owned by this environment.');
+    }
+    return object;
+  };
+  const wait = async (check, description) => {
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const result = await check();
+      if (result) return result;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    throw new Error('Still waiting for ' + description + '. Retry Delete Project to continue.');
+  };
+  const cluster = await owned(clusterPath);
+  const projectClaims = async () => {
+    const lists = await Promise.all([checked(claimsPath + selector), checked(claimsPath + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))]);
+    return [...new Map(lists.flatMap(list => list.items).map(item => [item.metadata.uid, item])).values()];
+  };
+  const claims = await projectClaims();
+  const claimUids = new Set(claims.map(claim => claim.metadata.uid));
+  const volumes = (await checked(volumesPath)).items.filter(volume => {
+    const claim = volume.spec.claimRef;
+    return claim?.namespace === namespace && (claimUids.has(claim.uid) ||
+      (!cluster && claim.name.startsWith(database + '-') && /^\d+(?:-(?:wal|tbs-.+))?$/.test(claim.name.slice(database.length + 1))));
+  });
+  const retained = volumes.filter(volume => volume.spec.persistentVolumeReclaimPolicy === 'Retain');
+  if (retained.some(volume => !settings.checkLocalCapacity || !volume.spec.local ||
+      volume.spec.storageClassName !== settings.storageClass)) {
+    throw new Error('This project has retained storage that requires administrator cleanup.');
+  }
+
+  const workloadPaths = [
+    group('gateway.networking.k8s.io/v1', 'httproutes') + '/' + name + '-odoo',
+    group('apps/v1', 'deployments') + '/' + pilot.workloadDeployment,
+    core + '/services/' + name + '-odoo',
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-build-health',
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-odoo',
+    core + '/secrets/' + name + '-connect',
+    ...(settings.backups?.enabled ? [group('batch/v1', 'cronjobs') + '/' + name + '-daily'] : [])
+  ];
+  await Promise.all(workloadPaths.map(async path => {
+    const object = await owned(path);
+    if (object) await remove(path, object);
+  }));
+  await wait(async () => !await owned(workloadPaths[1]), 'Odoo to stop');
+
+  // Completed build Jobs can still hold the backup PVC through their retained pods.
+  // Keep scrub Jobs as deletion evidence until their volumes are removed.
+  const jobsPath = group('batch/v1', 'jobs');
+  const buildJobs = (await checked(jobsPath + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items
+    .filter(job => !job.metadata.name.startsWith('scrub-'));
+  const jobUids = new Set(buildJobs.map(job => job.metadata.uid));
+  for (const job of buildJobs) await remove(jobsPath + '/' + job.metadata.name, job);
+  await wait(async () => {
+    const pods = (await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
+    const ownedPods = pods.filter(pod => pod.metadata.ownerReferences?.some(owner => jobUids.has(owner.uid)));
+    for (const pod of ownedPods) await remove(core + '/pods/' + pod.metadata.name, pod);
+    return !ownedPods.length;
+  }, 'build pods to release the backup volume');
+
+  if (cluster && retained.length) {
+    if (cluster.metadata.annotations?.['cnpg.io/hibernation'] !== 'on') {
+      await checked(clusterPath, { metadata: { resourceVersion: cluster.metadata.resourceVersion,
+        annotations: { 'cnpg.io/hibernation': 'on' } } }, 'PATCH', [200]);
+    }
+    await wait(async () => {
+      const current = await owned(clusterPath);
+      return current?.status?.conditions?.some(condition =>
+        condition.type === 'cnpg.io/hibernation' && condition.status === 'True') &&
+        !(await checked(core + '/pods' + selector)).items.length;
+    }, 'PostgreSQL to stop');
+
+    await Promise.all(retained.map(async volume => {
+      const claim = volume.spec.claimRef;
+      const jobName = 'scrub-' + claim.uid;
+      const jobs = group('batch/v1', 'jobs');
+      const path = jobs + '/' + jobName;
+      if (!await owned(path)) {
+        await checked(jobs, {
+          apiVersion: 'batch/v1', kind: 'Job',
+          metadata: { name: jobName, labels: { 'hmlab.io/project': name } },
+          spec: { backoffLimit: 0, activeDeadlineSeconds: 120, template: { spec: {
+            restartPolicy: 'Never', automountServiceAccountToken: false,
+            securityContext: { runAsUser: 26, runAsGroup: 26, runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
+            containers: [{ name: 'scrub', image: settings.postgresImage || cluster.status?.image,
+              command: ['sh', '-ec', 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; test -z "$(ls -A /data)"'],
+              securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+              volumeMounts: [{ name: 'database', mountPath: '/data' }] }],
+            volumes: [{ name: 'database', persistentVolumeClaim: { claimName: claim.name } }]
+          } } }
+        }, 'POST', [201]);
+      }
+      await wait(async () => {
+        const job = await owned(path);
+        if (job?.status?.conditions?.some(condition => condition.type === 'Failed' && condition.status === 'True')) {
+          await remove(path, job);
+          throw new Error('The volume cleanup job failed. Retry Delete Project to continue.');
+        }
+        return job?.status?.succeeded && job;
+      }, 'the PostgreSQL volume to be emptied');
+    }));
+  }
+
+  for (const volume of retained) {
+    const jobName = 'scrub-' + volume.spec.claimRef.uid;
+    const job = await owned(group('batch/v1', 'jobs') + '/' + jobName);
+    if (!job?.status?.succeeded) throw new Error('A retained volume needs administrator cleanup before deletion can finish.');
+    const pods = (await checked(core + '/pods?labelSelector=' +
+      encodeURIComponent('batch.kubernetes.io/job-name=' + jobName))).items;
+    for (const pod of pods) {
+      if (pod.metadata.ownerReferences?.some(owner => owner.uid === job.metadata.uid)) {
+        await remove(core + '/pods/' + pod.metadata.name, pod);
+      }
+    }
+  }
+  if (cluster) await remove(clusterPath, cluster);
+  await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
+  for (const claim of (await projectClaims())) {
+    if (claimUids.has(claim.metadata.uid)) await remove(claimsPath + '/' + claim.metadata.name, claim);
+  }
+  await wait(async () => !(await projectClaims()).length, 'the database claims to be removed');
+  await Promise.all(volumes.map(async volume => {
+    const path = volumesPath + '/' + volume.metadata.name;
+    if (retained.includes(volume)) {
+      const job = await owned(group('batch/v1', 'jobs') + '/scrub-' + volume.spec.claimRef.uid);
+      if (!job?.status?.succeeded) throw new Error('A retained volume needs administrator cleanup before deletion can finish.');
+      await remove(path, volume);
+    }
+    await wait(async () => !await checked(path), 'the persistent volume to be removed');
+  }));
+  for (const resource of [group('batch/v1', 'jobs'), core + '/configmaps']) {
+    const objects = (await checked(resource + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
+    await Promise.all(objects.map(object => remove(resource + '/' + object.metadata.name, object)));
+  }
+  await deleteProjectDns(settings.cloudflareDns, token, host);
+}

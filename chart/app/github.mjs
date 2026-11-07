@@ -1,0 +1,1334 @@
+import { projectShell } from './project-shell.mjs';
+import { projectStatus } from './project-status.mjs';
+import { projectImports } from './project-imports.mjs';
+import { projectBackups } from './project-backups.mjs';
+import { mergeBranchCode } from './project-merge.mjs';
+import { readFileSync } from 'node:fs';
+import { buildPipeline, buildLock } from './builds.mjs';
+import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
+import { request as httpsRequest } from 'node:https';
+import { deleteEnvironment } from './project-delete.mjs';
+import { expired, extendMonth, pausedAnnotation, stagingEnvironments } from './subscriptions.mjs';
+import { deleteProjectDns, ensureProjectDns } from './project-dns.mjs';
+import { projectKey, provisionProject } from './project-workload.mjs';
+import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
+
+const github = 'https://github.com';
+const api = 'https://api.github.com';
+const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
+const token = () => randomBytes(32).toString('base64url');
+
+export function githubRoutes({ config, credentials, kubernetes, html, projectSubscriptions }) {
+  const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
+    credentials.appId && credentials.privateKey && credentials.webhookSecret &&
+    config.owner && config.installationId && config.allowedUsers.length);
+  const namespace = process.env.NAMESPACE;
+  const configMaps = '/api/v1/namespaces/' + namespace + '/configmaps';
+  const pilots = [...(config.project && config.workloadNamespace && config.workloadDeployment ? [config] : []), ...(config.addonPilot ? [{
+    ...config, ...config.addonPilot, stateName: config.stateName + '-addon', linkExistingRepository: true, addon: true
+  }] : [])];
+  const callback = config.origin + '/github/callback';
+  const signature = value => createHmac('sha256', credentials.sessionKey).update(value).digest('base64url');
+  const pack = data => {
+    const value = Buffer.from(JSON.stringify(data)).toString('base64url');
+    return value + '.' + signature(value);
+  };
+  const unpack = (req, name) => {
+    const raw = req.headers.cookie?.split('; ').find(value => value.startsWith(name + '='))?.slice(name.length + 1);
+    if (!raw) return null;
+    const [value, mac, extra] = raw.split('.');
+    if (!value || !mac || extra) return null;
+    const expected = signature(value);
+    if (!/^[a-zA-Z0-9_-]{43}$/.test(mac) || !timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+    try {
+      const data = JSON.parse(Buffer.from(value, 'base64url'));
+      return data.exp > Date.now() ? data : null;
+    } catch { return null; }
+  };
+
+  async function request(url, options) {
+    const response = await fetch(url, { ...options, signal: AbortSignal.timeout(12000) });
+    const data = await response.json();
+    if (!response.ok || data.error) {
+      const error = new Error('GitHub request failed (' + response.status + ').');
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function apiRequest(path, bearer, method = 'GET', body) {
+    return request(api + path, {
+      method,
+      headers: {
+        Authorization: 'Bearer ' + bearer, Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json'
+      },
+      body: body && JSON.stringify(body)
+    });
+  }
+
+  async function installationToken() {
+    const now = Math.floor(Date.now() / 1000);
+    const encode = object => Buffer.from(JSON.stringify(object)).toString('base64url');
+    const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' +
+      encode({ iat: now - 30, exp: now + 540, iss: credentials.appId });
+    const jwt = unsigned + '.' + sign('RSA-SHA256', Buffer.from(unsigned), credentials.privateKey).toString('base64url');
+    const installation = await apiRequest('/app/installations/' + config.installationId, jwt);
+    if (installation.account.login.toLowerCase() !== config.owner.toLowerCase()) {
+      throw new Error('GitHub App installation belongs to a different account.');
+    }
+    const result = await apiRequest('/app/installations/' + config.installationId + '/access_tokens', jwt, 'POST');
+    return result.token;
+  }
+
+  async function project(pilot = config) {
+    if (pilot.dynamic) return pilot.record;
+    const projectName = pilot.stateName;
+    const result = await kubernetes(configMaps + '/' + projectName);
+    if (result.status === 404) return null;
+    if (result.status !== 200) throw new Error('Could not load the pilot project.');
+    return result.data;
+  }
+
+  async function createProject(pilot) {
+    const projectName = pilot.stateName;
+    let state = await project(pilot);
+    if (!state) {
+      const result = await kubernetes(configMaps, {
+        apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: projectName },
+        data: { marker: 'HMLAB project ' + token(), repository: '' }
+      });
+      if (result.status === 201) state = result.data;
+      else if (result.status === 409) state = await project(pilot);
+      else throw new Error('Could not reserve the pilot project.');
+    }
+    if (state.data.repository) return state.data.repository;
+    const access = await installationToken();
+    const path = '/repos/' + config.owner + '/' + pilot.project;
+    let repo;
+    if (pilot.linkExistingRepository) {
+      repo = await apiRequest(path, access);
+      if (!repo.private || repo.full_name.toLowerCase() !== (config.owner + '/' + pilot.project).toLowerCase()) {
+        throw new Error('The selected repository must be the private pilot repository.');
+      }
+    } else {
+      try {
+        const endpoint = config.personal ? '/user/repos' : '/orgs/' + config.owner + '/repos';
+        repo = await apiRequest(endpoint, access, 'POST', {
+          name: pilot.project, private: true, description: state.data.marker, auto_init: true
+        });
+      } catch (error) {
+        try { repo = await apiRequest(path, access); }
+        catch { throw error; }
+      }
+      if (!repo.private || repo.description !== state.data.marker) {
+        throw new Error('A different repository already uses the pilot name.');
+      }
+    }
+    state.data.repository = repo.html_url;
+    state.data.repositoryId = String(repo.id);
+    state.data.branch = repo.default_branch;
+    const updated = await kubernetes(configMaps + '/' + projectName, state, 'PUT');
+    if (updated.status === 409 && (await project(pilot))?.data.repository === repo.html_url) return repo.html_url;
+    if (updated.status !== 200) throw new Error('Repository created. Retry to save its project record.');
+    return repo.html_url;
+  }
+
+  const projectMaps = config.provisioning &&
+    '/api/v1/namespaces/' + config.provisioning.namespace + '/configmaps';
+  const projectSelector = '?labelSelector=hmlab.io%2Fproject-record%3Dtrue';
+  const slug = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
+  const stagingResourceName = /-stg-[a-f0-9]{12}$/;
+  const reservedNames = new Set([...pilots.map(pilot => pilot.project), new URL(config.origin).hostname.split('.')[0],
+    ...(config.provisioning?.reservedNames || [])]);
+  const eligible = repo => repo.private && !repo.archived && !repo.disabled && repo.default_branch &&
+    repo.owner.login.toLowerCase() === config.owner.toLowerCase() &&
+    slug.test(repo.name.toLowerCase()) && !stagingResourceName.test(repo.name.toLowerCase()) &&
+    !reservedNames.has(repo.name.toLowerCase());
+
+  function dynamicPilot(record) {
+    const name = record.data.name;
+    return {
+      project: name, stateName: record.metadata.name, host: record.data.host,
+      workloadNamespace: config.provisioning.namespace, workloadDeployment: name + '-odoo',
+      addon: true, dynamic: true, record
+    };
+  }
+
+  function stagingPilot(pilot, stage) {
+    return {
+      ...pilot, project: stage.name,
+      stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
+      parentStateName: pilot.stateName, host: stage.host, workloadDeployment: stage.name + '-odoo',
+      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, provisioned: stage.configured ? 'true' : '' } }
+    };
+  }
+
+  let provisioning = false;
+  async function provisionOne(operation) {
+    if (provisioning) return [409, { error: 'Another environment is being provisioned. Try again shortly.' }];
+    provisioning = true;
+    try { return await operation(); }
+    finally { provisioning = false; }
+  }
+
+  async function storageAvailable(project) {
+    const settings = config.provisioning;
+    if (!settings.checkLocalCapacity) return true;
+    const clusterPath = '/apis/postgresql.cnpg.io/v1/namespaces/' + settings.namespace + '/clusters';
+    const [clusters, volumes, claims] = await Promise.all([
+      kubernetes(clusterPath), kubernetes('/api/v1/persistentvolumes'),
+      kubernetes('/api/v1/namespaces/' + settings.namespace + '/persistentvolumeclaims')
+    ]);
+    if (clusters.status !== 200 || volumes.status !== 200 || claims.status !== 200) throw new Error('Could not check PostgreSQL storage capacity.');
+    const clusterName = project + '-db';
+    if (clusters.data.items.some(cluster => cluster.metadata.name === clusterName)) return true;
+    const storageBytes = quantity => {
+      const match = /^(\d+)(Ki|Mi|Gi|Ti)?$/.exec(quantity);
+      return match ? Number(match[1]) * 1024 ** ['', 'Ki', 'Mi', 'Gi', 'Ti'].indexOf(match[2] || '') : 0;
+    };
+    const pool = volumes.data.items.filter(volume => volume.spec.storageClassName === settings.storageClass &&
+      !volume.metadata.deletionTimestamp);
+    const free = pool.filter(volume => volume.status.phase === 'Available' && !volume.spec.claimRef &&
+      volume.spec.accessModes.includes('ReadWriteOnce') &&
+      storageBytes(volume.spec.capacity.storage) >= storageBytes(settings.storageSize)).length;
+    const pending = clusters.data.items.filter(cluster => cluster.spec.storage.storageClass === settings.storageClass)
+      .reduce((count, cluster) => {
+        const claims = pool.filter(volume => volume.status.phase === 'Bound' &&
+          volume.spec.claimRef?.namespace === settings.namespace &&
+          volume.spec.claimRef.name.startsWith(cluster.metadata.name + '-') &&
+          /^\d+$/.test(volume.spec.claimRef.name.slice(cluster.metadata.name.length + 1)));
+        return count + Math.max(0, cluster.spec.instances - claims.length);
+      }, 0);
+    const pendingBackups = claims.data.items.filter(claim => claim.metadata.name.endsWith('-build-backups') && claim.status.phase !== 'Bound').length;
+    return free - pending - pendingBackups >= settings.databaseInstances + (settings.buildsEnabled ? 1 : 0);
+  }
+
+  const noStorage = { error: 'No free PostgreSQL volume is available. Ask the platform administrator to add storage, then retry.' };
+
+  async function forkStaging(pilot, source, branch) {
+    const { data, metadata } = pilot.record;
+    if (!data.provisioned || data.deleting || expired(data) || source !== data.branch ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,47}$/.test(branch || '') || branch === source) {
+      return [400, { error: 'Choose Production as the source and enter a different branch name with up to 48 letters, numbers, or hyphens.' }];
+    }
+    const stages = stagingEnvironments(data);
+    let stage = stages.find(item => item.branch === branch);
+    if (stage?.legacy) return [409, { error: 'This branch is already configured for Staging.' }];
+    const access = await installationToken();
+    const repo = '/repos/' + data.fullName;
+    const path = projectMaps + '/' + metadata.name;
+    if (!stage) {
+      const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access);
+      const deployment = await kubernetes(workload(pilot));
+      if (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
+          !deployment.data?.status?.availableReplicas) {
+        return [409, { error: 'Wait for the current Production commit to finish deploying before copying its database.' }];
+      }
+      const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
+      const name = pilot.project + '-stg-' + suffix;
+      if (!await storageAvailable(name)) return [409, noStorage];
+      stage = { name, branch, host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
+      const saved = await kubernetes(path, {
+        metadata: { resourceVersion: metadata.resourceVersion },
+        data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
+      }, 'PATCH');
+      if (saved.status === 409) return [409, { error: 'The project changed. Retry the fork.' }];
+      if (saved.status !== 200) throw new Error('Could not reserve the staging environment.');
+      pilot = dynamicPilot(saved.data);
+    }
+    if (stage.source !== source) return [409, { error: 'This staging branch is reserved for a different source.' }];
+    if (!await storageAvailable(stage.name)) return [409, noStorage];
+    const refPath = repo + '/git/ref/heads/' + encodeURIComponent(branch);
+    let ref;
+    try { ref = await apiRequest(refPath, access); }
+    catch (error) { if (error.status !== 404) throw error; }
+    if (!ref) {
+      try { ref = await apiRequest(repo + '/git/refs', access, 'POST', { ref: 'refs/heads/' + branch, sha: stage.revision }); }
+      catch (error) {
+        if (error.status === 403) return [403, { error: 'GitHub requires Contents write access to create the branch. Create it from Production on GitHub and retry here, or enable that permission for the app.' }];
+        if (error.status !== 422) throw error;
+        ref = await apiRequest(refPath, access);
+      }
+    }
+    if (!stage.configured && ref.object.sha !== stage.revision) {
+      return [409, { error: 'The GitHub branch already exists at a different commit.' }];
+    }
+    const target = stagingPilot(pilot, stage);
+    await provisionProject(kubernetes, config, target, credentials.projectKey, pilot.project);
+    await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, target.host);
+    const current = await kubernetes(path);
+    if (current.status !== 200) throw new Error('Could not confirm the staging reservation.');
+    const updated = stagingEnvironments(current.data.data).filter(item => !item.legacy)
+      .map(item => item.branch === branch ? { ...item, configured: true } : item);
+    const saved = await kubernetes(path, {
+      metadata: { resourceVersion: current.data.metadata.resourceVersion },
+      data: { stagingEnvironments: JSON.stringify(updated) }
+    }, 'PATCH');
+    if (saved.status === 409) return [409, { error: 'The project changed. Retry the fork.' }];
+    if (saved.status !== 200) throw new Error('Could not register the staging environment.');
+    let status;
+    let body;
+    await deployPush({
+      repository: { id: data.repositoryId, full_name: data.fullName }, ref: 'refs/heads/' + branch,
+      after: ref.object.sha, head_commit: { message: 'Staging fork from ' + source }
+    }, (code, result) => { status = code; body = result; });
+    return [200, 202].includes(status) ? [201, { branch }] : [status, body];
+  }
+
+  async function dynamicProjects() {
+    if (!projectMaps) return [];
+    const result = await kubernetes(projectMaps + projectSelector);
+    if (result.status !== 200) throw new Error('Could not list projects.');
+    return result.data.items.map(dynamicPilot);
+  }
+
+  async function repositories() {
+    const access = await installationToken();
+    const linked = new Set((await dynamicProjects()).filter(pilot => pilot.record.data.provisioned)
+      .map(pilot => pilot.record.data.repositoryId));
+    const results = [];
+    for (let page = 1; ; page++) {
+      const { repositories, total_count: count } =
+        await apiRequest('/installation/repositories?per_page=100&page=' + page, access);
+      results.push(...repositories.map(repo => {
+        const id = String(repo.id);
+        const name = repo.name.toLowerCase();
+        const pilot = pilots.find(candidate => candidate.project === name &&
+          repo.owner.login.toLowerCase() === config.owner.toLowerCase());
+        const reason = linked.has(id) || pilot ? 'Already assigned to a project' :
+          eligible(repo) ? '' : 'Ineligible for deployment';
+        return {
+          id, name: repo.full_name, branch: repo.default_branch, reason,
+          host: name + '.' + config.provisioning.baseDomain
+        };
+      }));
+      if (page * 100 >= count || !repositories.length) break;
+    }
+    return results.sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  const repositoryMarker = (name, code) => 'HMLAB project ' +
+    createHmac('sha256', credentials.projectKey).update(name + ':' + code).digest('hex');
+
+  async function seedStarterAddon(repo, access, release) {
+    const path = '/repos/' + repo.full_name;
+    const branch = repo.default_branch;
+    const head = await apiRequest(path + '/branches/' + encodeURIComponent(branch), access);
+    try {
+      await apiRequest(path + '/contents/addons/hmlab_build_probe?ref=' + head.commit.sha, access);
+      return;
+    } catch (error) { if (error.status !== 404) throw error; }
+    const files = {
+      '__init__.py': '\n',
+      '__manifest__.py': `{'name': 'HMLAB Starter Addon', 'version': '${release.version}.1.0.0', 'depends': ['base'], 'data': ['probe.xml'], 'license': 'LGPL-3'}\n`,
+      'probe.xml': '<odoo/>\n'
+    };
+    const tree = await apiRequest(path + '/git/trees', access, 'POST', {
+      base_tree: head.commit.commit.tree.sha,
+      tree: Object.entries(files).map(([name, content]) => ({
+        path: 'addons/hmlab_build_probe/' + name, mode: '100644', type: 'blob', content
+      }))
+    });
+    const commit = await apiRequest(path + '/git/commits', access, 'POST', {
+      message: 'Add the HMLAB starter addon', tree: tree.sha, parents: [head.commit.sha]
+    });
+    await apiRequest(path + '/git/refs/heads/' + encodeURIComponent(branch), access, 'PATCH', {
+      sha: commit.sha, force: false
+    });
+  }
+
+  async function createRepository(name, code, releaseId) {
+    if (!slug.test(name) || stagingResourceName.test(name) || reservedNames.has(name)) {
+      return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
+    }
+    const release = selectedRelease(config.provisioning, releaseId);
+    const state = await kubernetes(projectMaps + '/project-' + name);
+    if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) {
+      return { error: 'Retry with the Odoo version originally selected for this project.' };
+    }
+    if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) {
+      return { error: 'This project name is already reserved.' };
+    }
+    if (![200, 404].includes(state.status)) throw new Error('Could not check the project reservation.');
+    if (state.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) {
+      return { error: 'This project is already active.' };
+    }
+    if (!await storageAvailable(name)) return noStorage;
+    const fullName = config.owner + '/' + name;
+    const path = '/repos/' + fullName;
+    const access = await installationToken();
+    const marker = repositoryMarker(name, code);
+    let repo;
+    try { repo = await apiRequest(path, access); }
+    catch (error) { if (error.status !== 404) throw error; }
+    if (repo && (!eligible(repo) || repo.description !== marker)) {
+      return { error: 'That repository already exists. Choose another name or use the existing repository tab.' };
+    }
+    if (!repo && state.data) return { error: 'This project name is already reserved.' };
+    if (!repo) {
+      if (!await projectSubscriptions.claim(code, name, 'new')) {
+        return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
+      }
+      const endpoint = config.personal ? '/user/repos' : '/orgs/' + config.owner + '/repos';
+      try {
+        repo = await apiRequest(endpoint, access, 'POST', { name, private: true, auto_init: true, description: marker });
+      } catch (error) {
+        try { repo = await apiRequest(path, await installationToken()); }
+        catch { throw error; }
+      }
+    }
+    if (!eligible(repo) || repo.description !== marker) return { error: 'A different repository already uses that name.' };
+    const repositoryAccess = await installationToken();
+    try { await apiRequest(path, repositoryAccess); }
+    catch (error) {
+      if (error.status !== 404) throw error;
+      return { error: 'The repository was created. Grant the HMLAB GitHub App access to it, then retry with the same name and code.' };
+    }
+    if (!state.data?.data.provisioned) await seedStarterAddon(repo, repositoryAccess, release);
+    const pilot = state.data?.data.provisioned ? dynamicPilot(state.data) :
+      await createDynamicProject(String(repo.id), fullName, code, release.id);
+    if (!pilot || pilot.error) return pilot;
+    return deployInitialBranch(repo, pilot.record.data.branch, repositoryAccess);
+  }
+
+  async function deployInitialBranch(repo, branch, access) {
+    const path = '/repos/' + repo.full_name;
+    const head = await apiRequest(path + '/branches/' + encodeURIComponent(branch), access);
+    try { if (!config.provisioning.buildsEnabled) await apiRequest(path + '/contents/addons/hmlab_build_probe?ref=' + head.commit.sha, access); }
+    catch (error) {
+      if (error.status === 404) return { project: repo.name.toLowerCase() };
+      throw error;
+    }
+    let failure;
+    await deployPush({
+      repository: { id: repo.id, full_name: repo.full_name }, ref: 'refs/heads/' + branch,
+      after: head.commit.sha, head_commit: { message: head.commit.commit.message }
+    }, (status, body) => { if (![200, 202].includes(status)) failure = body; });
+    return failure || { project: repo.name.toLowerCase() };
+  }
+
+  async function ensureBranch(repoPath, branch, sha, access) {
+    const refPath = repoPath + '/git/ref/heads/' + branch;
+    try { return await apiRequest(refPath, access); }
+    catch (error) { if (error.status !== 404) throw error; }
+    try {
+      return await apiRequest(repoPath + '/git/refs', access, 'POST', { ref: 'refs/heads/' + branch, sha });
+    } catch (error) {
+      if (error.status !== 422) throw error;
+      return apiRequest(refPath, access);
+    }
+  }
+
+  async function createDynamicProject(id, fullName, code, releaseId) {
+    if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
+        !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName)) return null;
+    const release = selectedRelease(config.provisioning, releaseId);
+    const access = await installationToken();
+    const repoPath = '/repos/' + fullName;
+    const repo = await apiRequest(repoPath, access);
+    if (!eligible(repo) || String(repo.id) !== id) return null;
+    const name = repo.name.toLowerCase();
+    if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) {
+      return { error: 'This project name is already reserved.' };
+    }
+    const stateName = 'project-' + name;
+    const path = projectMaps + '/' + stateName;
+    const existing = await kubernetes(path);
+    if (![200, 404].includes(existing.status)) throw new Error('Could not check the project reservation.');
+    if (existing.data && (existing.data.data.repositoryId !== id ||
+        existing.data.metadata.labels?.['hmlab.io/project-record'] !== 'true')) {
+      return { error: 'This project name is already reserved.' };
+    }
+    if (existing.data && (existing.data.data.odooRelease || '20-community') !== release.id) {
+      return { error: 'Retry with the Odoo version originally selected for this project.' };
+    }
+    if (existing.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (existing.data?.data.provisioned) {
+      if (existing.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
+      return deployInitialBranch(repo, existing.data.data.branch, access);
+    }
+    if (!await storageAvailable(name)) return noStorage;
+    const created = repo.description === repositoryMarker(name, code);
+    let source;
+    if (!existing.data) {
+      try { source = await apiRequest(repoPath + '/git/ref/heads/main', access); }
+      catch (error) {
+        if (error.status !== 404) throw error;
+        if (!created) return { error: 'Create a main branch on GitHub before linking this repository.' };
+        source = await apiRequest(repoPath + '/git/ref/heads/' + encodeURIComponent(repo.default_branch), access);
+      }
+    }
+    if (!await projectSubscriptions.claim(code, name, id, created)) {
+      return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
+    }
+    if (!existing.data) {
+      const main = await ensureBranch(repoPath, 'main', source.object.sha, access);
+      await ensureBranch(repoPath, 'PRD', main.object.sha, access);
+    }
+    const result = await kubernetes(projectMaps, {
+      apiVersion: 'v1', kind: 'ConfigMap',
+      metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
+      data: { name, host: name + '.' + config.provisioning.baseDomain,
+        repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
+        odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition }
+    });
+    const record = result.status === 409 ? (await kubernetes(path)).data : result.data;
+    if (![201, 409].includes(result.status) || record?.data?.repositoryId !== id ||
+        record.metadata.labels?.['hmlab.io/project-record'] !== 'true') {
+      throw new Error('This project name is already reserved or could not be created.');
+    }
+    const pilot = dynamicPilot(record);
+    await provisionProject(kubernetes, config, pilot, credentials.projectKey);
+    await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, pilot.host);
+    if (record.data.provisioned) return pilot;
+    const update = await kubernetes(path, {
+      metadata: { resourceVersion: record.metadata.resourceVersion },
+      data: { provisioned: 'true', subscriptionCode: code, expiresAt: extendMonth() }
+    }, 'PATCH');
+    if (update.status === 409 && (await kubernetes(path)).data?.data.provisioned) return pilot;
+    if (update.status !== 200) throw new Error('Could not save the project status. Retry from Create Project.');
+    if (!created) {
+      const deployment = await deployInitialBranch(repo, record.data.branch, access);
+      if (deployment.error) return deployment;
+    }
+    return pilot;
+  }
+
+  async function deleteProject(name, confirmation) {
+    if (!slug.test(name) || confirmation !== name) {
+      return [400, { error: 'Type the exact project name to confirm deletion.' }];
+    }
+    const record = (await dynamicProjects()).find(pilot => pilot.project === name)?.record;
+    if (!record) return [404, { error: 'This project cannot be deleted from the portal.' }];
+    if (builds && await builds.hasActive(name)) return [409, { error: 'Wait for active builds and rollouts to finish before deleting the project.' }];
+    const path = projectMaps + '/' + record.metadata.name;
+    const environments = [dynamicPilot(record), ...stagingEnvironments(record.data).map(stage => stagingPilot(dynamicPilot(record), stage))];
+    for (const environment of environments) {
+      const current = await kubernetes(workload(environment));
+      if (current.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active rollout or database recovery to finish before deleting the project.' }];
+    }
+    if (!record.data.deleting) {
+      const marked = await kubernetes(path, {
+        metadata: { resourceVersion: record.metadata.resourceVersion },
+        data: { deleting: 'true' }
+      }, 'PATCH');
+      if (marked.status !== 200) throw new Error('Could not start deletion. Retry Delete Project.');
+    }
+    const pilot = dynamicPilot(record);
+    const stages = stagingEnvironments(record.data).map(stage => stagingPilot(pilot, stage));
+    const activeBuilds = [pilot, ...stages];
+    for (const target of activeBuilds) {
+      const live = await kubernetes(workload(target));
+      if (live.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active database rollout or recovery to finish before deleting this project.' }];
+    }
+    const cleanup = target => deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, target);
+    const results = await Promise.allSettled(stages.map(cleanup));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    await cleanup(pilot);
+    await projectSubscriptions.retire(name);
+    const removed = await kubernetes(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
+    if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record. Retry Delete Project.');
+    return [200, { deleted: name }];
+  }
+
+  async function receivePush(req, send) {
+    if (!configured || (!pilots.length && !projectMaps)) {
+      return send(503, { error: 'GitHub deployments are unavailable.' });
+    }
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) return send(413, { error: 'Webhook payload too large.' });
+      chunks.push(chunk);
+    }
+    const raw = Buffer.concat(chunks);
+    const supplied = req.headers['x-hub-signature-256'];
+    const expected = 'sha256=' + createHmac('sha256', credentials.webhookSecret).update(raw).digest('hex');
+    if (typeof supplied !== 'string' || !/^sha256=[0-9a-f]{64}$/.test(supplied) ||
+        !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+      return send(401, { error: 'Invalid webhook signature.' });
+    }
+    if (req.headers['x-github-event'] !== 'push') return send(200, { message: 'Event ignored.' });
+    let event;
+    try { event = JSON.parse(raw); }
+    catch { return send(400, { error: 'Invalid webhook payload.' }); }
+    if (String(event.installation?.id) !== String(config.installationId) || event.deleted ||
+        typeof event.ref !== 'string' || !/^refs\/heads\/.{1,150}$/.test(event.ref) ||
+        !/^[0-9a-f]{40}$/.test(event.after)) return send(200, { message: 'Push ignored.' });
+    return deployPush(event, send);
+  }
+
+  async function deployPush(event, send) {
+    let pilot = pilots.find(candidate => event.repository?.full_name?.toLowerCase() ===
+      (config.owner + '/' + candidate.project).toLowerCase()) ||
+      (await dynamicProjects()).find(candidate => candidate.record.data.provisioned && !candidate.record.data.deleting &&
+        candidate.record.data.repositoryId === String(event.repository?.id));
+    if (!pilot) return send(200, { message: 'Push ignored.' });
+    if (pilot.dynamic) {
+      const stage = stagingEnvironments(pilot.record.data)
+        .find(item => item.configured && event.ref === 'refs/heads/' + item.branch);
+      if (stage) pilot = stagingPilot(pilot, stage);
+    }
+    const state = await project(pilot);
+    if (!state?.data.repositoryId || String(event.repository.id) !== state.data.repositoryId ||
+        (!pilot.dynamic && event.ref !== 'refs/heads/' + state.data.branch)) return send(200, { message: 'Push ignored.' });
+    const sha = event.after;
+    const deployment = workload(pilot);
+    const live = await kubernetes(deployment);
+    if (live.status !== 200) throw new Error('Pilot workload is unavailable.');
+    if (pilot.dynamic && config.provisioning.buildsEnabled) {
+      return send(202, await builds.enqueue(pilot, event, live.data, event.ref !== 'refs/heads/' + state.data.branch));
+    }
+    if (pilot.dynamic && live.data.spec.template.metadata.annotations?.['hmlab.io/build-id']) {
+      return send(503, { error: 'The build worker is disabled. Re-enable it before deploying this project.' });
+    }
+    if (live.data.spec.template.metadata.annotations?.['hmlab.io/git-revision'] === sha) {
+      return send(200, { message: 'Commit already deployed.' });
+    }
+    const access = await installationToken();
+    const repo = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
+    const head = await apiRequest(repo + '/branches/' + encodeURIComponent(state.data.branch), access);
+    if (head.commit.sha !== sha) return send(200, { message: 'A newer branch head exists.' });
+    if (pilot.addon) {
+      const addon = '/contents/addons/hmlab_build_probe';
+      const entries = await apiRequest(repo + addon + '?ref=' + sha, access);
+      const names = ['__init__.py', '__manifest__.py', 'probe.xml'];
+      if (!Array.isArray(entries) || entries.length !== names.length ||
+          names.some(name => !entries.some(entry => entry.type === 'file' && entry.name === name && entry.size <= 16384))) {
+        return send(422, { error: 'The pilot addon must have __init__.py, __manifest__.py and probe.xml, up to 16 KiB each.' });
+      }
+      const files = await Promise.all(names.map(async name => {
+        const file = await apiRequest(repo + addon + '/' + name + '?ref=' + sha, access);
+        if (file.encoding !== 'base64' || file.size > 16384) throw new Error('Unsupported addon file.');
+        return [name, Buffer.from(file.content, 'base64').toString('utf8')];
+      }));
+      if (pilot.dynamic && files.find(([name]) => name === '__init__.py')[1].trim()) {
+        return send(422, { error: 'The project build probe must use an empty __init__.py.' });
+      }
+      const name = 'odoo-addon-' + (pilot.dynamic ? pilot.project + '-' : '') + sha;
+      const maps = '/api/v1/namespaces/' + pilot.workloadNamespace + '/configmaps';
+      const artifact = await kubernetes(maps, {
+        apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, ...(pilot.dynamic && { labels: { 'hmlab.io/project': pilot.project } }) },
+        immutable: true, data: Object.fromEntries(files)
+      });
+      if (![201, 409].includes(artifact.status)) throw new Error('Could not package the addon build.');
+      const volumes = live.data.spec.template.spec.volumes.map(volume =>
+        volume.name === 'custom-addon' ? { ...volume, configMap: { name } } : volume);
+      let suspended = false;
+      if (pilot.dynamic) {
+        const latest = await kubernetes(projectMaps + '/' + (pilot.parentStateName || pilot.stateName));
+        if (latest.status !== 200) throw new Error('Could not confirm the project subscription.');
+        if (latest.data.data.deleting) return send(200, { message: 'Project deletion in progress.' });
+        suspended = expired(latest.data.data);
+      }
+      const result = await kubernetes(deployment, {
+        metadata: { resourceVersion: live.data.metadata.resourceVersion,
+          ...(pilot.dynamic && { annotations: { [pausedAnnotation]: suspended ? 'true' : null } }) },
+        spec: { replicas: suspended ? 0 : 1, template: { metadata: { annotations: {
+          'hmlab.io/git-revision': sha,
+          'hmlab.io/git-message': (event.head_commit?.message || 'Addon build').slice(0, 300)
+        } }, spec: { volumes } } }
+      }, 'PATCH');
+      if (result.status === 409) {
+        const latest = await kubernetes(deployment);
+        if (latest.data?.spec?.template.metadata.annotations?.['hmlab.io/git-revision'] === sha) {
+          return send(200, { message: 'Commit already deployed.' });
+        }
+      }
+      if (result.status !== 200) throw new Error('Could not deploy the addon build. Redeliver the push.');
+      return send(200, { message: 'Addon build queued.', commit: sha });
+    }
+    const file = await apiRequest(repo + '/contents/odoo-image.txt?ref=' + sha, access);
+    const image = file.encoding === 'base64' && Buffer.from(file.content, 'base64').toString('utf8').trim();
+    if (!image || !/^docker\.io\/library\/odoo@sha256:[a-f0-9]{64}$/.test(image)) {
+      return send(422, { error: 'odoo-image.txt must contain an official Odoo image pinned by digest.' });
+    }
+    const containers = live.data.spec.template.spec.containers;
+    const odoo = containers.find(container => container.name === 'odoo');
+    if (!odoo) throw new Error('Pilot workload is missing its Odoo container.');
+    odoo.image = image;
+    const initContainers = live.data.spec.template.spec.initContainers;
+    const init = initContainers?.find(container => container.name === 'odoo-init');
+    if (init) init.image = image;
+    const result = await kubernetes(deployment, {
+      metadata: { resourceVersion: live.data.metadata.resourceVersion },
+      spec: { replicas: Math.max(1, live.data.spec.replicas ?? 1), template: {
+        metadata: { annotations: { 'hmlab.io/git-revision': sha } },
+        spec: { containers, ...(initContainers && { initContainers }) }
+      } }
+    }, 'PATCH');
+    if (result.status !== 200) throw new Error('Could not update the pilot workload. Redeliver the push after checking rollout status.');
+    return send(200, { message: 'Odoo deployment requested.', commit: sha });
+  }
+
+  const workload = pilot => '/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + pilot.workloadDeployment;
+
+  async function renameProduction(projectName, name) {
+    if (!slug.test(name || '') || stagingResourceName.test(name) || reservedNames.has(name)) {
+      return [422, { error: 'Choose an available name of up to 30 lowercase letters, numbers, and hyphens.' }];
+    }
+    const projects = await dynamicProjects();
+    const pilot = projects.find(item => item.project === projectName);
+    if (!pilot || !(await describePilot(pilot)).ready) {
+      return [409, { error: 'A ready production deployment is required.' }];
+    }
+    const host = name + pilot.host.slice(pilot.host.indexOf('.'));
+    if (host === pilot.host) return [200, { host }];
+    if (projects.some(item => item.project !== projectName && (item.project === name || item.host === host))) {
+      return [409, { error: 'This project name is already reserved.' }];
+    }
+    const routesPath = '/apis/gateway.networking.k8s.io/v1/namespaces/' + pilot.workloadNamespace + '/httproutes';
+    const [routes, live] = await Promise.all([kubernetes(routesPath), kubernetes(workload(pilot))]);
+    if (live.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active rollout before changing the hostname.' }];
+    if (routes.status !== 200 || live.status !== 200) throw new Error('Could not inspect the production route and deployment.');
+    const route = routes.data.items.find(item => item.metadata.name === pilot.workloadDeployment);
+    if (!route?.spec.hostnames?.includes(pilot.host) || routes.data.items.some(item =>
+      item !== route && item.spec.hostnames?.includes(host))) {
+      return [409, { error: 'The production route is unavailable or the hostname is already in use.' }];
+    }
+    const routePath = routesPath + '/' + route.metadata.name;
+    const containers = live.data.spec.template.spec.containers;
+    const connectHost = containers.find(item => item.name === 'odoo')?.env?.find(item => item.name === 'HMLAB_CONNECT_HOST');
+    if (connectHost?.value !== pilot.host) return [409, { error: 'The production Connect hostname needs repair before renaming.' }];
+    let expectedHosts = route.spec.hostnames;
+    let changedRoute = false;
+    let changedDeployment = false;
+    const setHosts = async hostnames => {
+      const current = await kubernetes(routePath);
+      if (current.status !== 200 || JSON.stringify(current.data.spec.hostnames) !== JSON.stringify(expectedHosts)) {
+        throw new Error('The production route changed. Retry the rename.');
+      }
+      const result = await kubernetes(routePath, {
+        metadata: { resourceVersion: current.data.metadata.resourceVersion }, spec: { hostnames }
+      }, 'PATCH');
+      if (result.status !== 200) throw new Error('The production route changed. Retry the rename.');
+      expectedHosts = result.data.spec.hostnames;
+      changedRoute = true;
+    };
+    const dns = config.provisioning.cloudflareDns;
+    try {
+      await ensureProjectDns(dns, credentials.cloudflareDnsToken, host);
+      await setHosts([...new Set([...route.spec.hostnames, host])]);
+      let verified = false;
+      for (let attempt = 0; attempt < 5 && !verified; attempt++) {
+        // Cloudflare has confirmed the record, but the cluster resolver may still cache NXDOMAIN.
+        // Keep the new hostname as both the TLS identity and the HTTP routing host.
+        verified = await new Promise(resolve => {
+          const probe = httpsRequest({
+            hostname: dns?.address || host, servername: host, path: '/web/login',
+            headers: { Host: host }, signal: AbortSignal.timeout(3000)
+          }, response => {
+            response.resume();
+            resolve(response.statusCode === 200);
+          });
+          probe.on('error', () => resolve(false));
+          probe.end();
+        });
+        if (!verified) await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      if (!verified) throw new Error('Could not verify the new HTTPS address. Check DNS, Gateway routing, and certificate coverage, then retry.');
+      connectHost.value = host;
+      const changed = await kubernetes(workload(pilot), {
+        metadata: { resourceVersion: live.data.metadata.resourceVersion },
+        spec: { template: { spec: { containers } } }
+      }, 'PATCH');
+      if (changed.status !== 200) throw new Error('The Odoo deployment changed. Retry the rename.');
+      changedDeployment = true;
+      await setHosts([host, ...route.spec.hostnames.filter(value => value !== pilot.host && value !== host)]);
+      const saved = await kubernetes(projectMaps + '/' + pilot.stateName, {
+        metadata: { resourceVersion: pilot.record.metadata.resourceVersion }, data: { host }
+      }, 'PATCH');
+      if (saved.status !== 200) throw new Error('The project record changed. Retry the rename.');
+    } catch (error) {
+      if (changedDeployment) {
+        const current = await kubernetes(workload(pilot));
+        const rollback = current.data?.spec.template.spec.containers;
+        const entry = rollback?.find(item => item.name === 'odoo')?.env?.find(item => item.name === 'HMLAB_CONNECT_HOST');
+        if (entry?.value === host) {
+          entry.value = pilot.host;
+          const result = await kubernetes(workload(pilot), {
+            metadata: { resourceVersion: current.data.metadata.resourceVersion },
+            spec: { template: { spec: { containers: rollback } } }
+          }, 'PATCH');
+          if (result.status !== 200) console.error('Could not restore the previous Connect hostname for', projectName);
+        }
+      }
+      if (changedRoute) await setHosts(route.spec.hostnames).catch(rollback => console.error(rollback.message));
+      throw error;
+    }
+    try {
+      await deleteProjectDns(dns, credentials.cloudflareDnsToken, pilot.host);
+    } catch (error) {
+      console.error(error.message);
+      return [200, { host, warning: 'The new URL is saved. The old DNS record could not be removed.' }];
+    }
+    return [200, { host }];
+  }
+
+  const connectKey = pilot => pilot.dynamic ? credentials.projectKey && projectKey(credentials.projectKey, pilot) :
+    pilot.addon ? credentials.connectKey : credentials.pilotConnectKey;
+
+  async function describePilot(pilot, canMonitor) {
+    const state = await project(pilot);
+    const deployment = state?.data.repository ? (await kubernetes(workload(pilot))).data : null;
+    const template = deployment?.spec?.template.metadata.annotations;
+    const stages = pilot.dynamic && !pilot.parentStateName ? stagingEnvironments(pilot.record.data) : [];
+    return {
+      canShell: Boolean(canMonitor && config.provisioning?.shellEnabled && pilot.dynamic && state?.data.provisioned),
+      canMonitor: Boolean(canMonitor && config.prometheusUrl && pilot.dynamic && state?.data.provisioned),
+      canDelete: Boolean(pilot.dynamic && !pilot.parentStateName),
+      httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
+        ? Number(deployment.spec.template.spec.containers.find(container => container.name === 'odoo')
+          ?.args?.find(arg => arg.startsWith('--workers='))?.split('=')[1] ?? 0) : null,
+      developmentModulePolicy: state?.data.developmentModulePolicy || 'all',
+      developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
+      building: Boolean(deployment?.metadata.annotations?.[buildLock]),
+      deleting: Boolean(pilot.record?.data.deleting),
+      canForkStaging: Boolean(!pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !expired(state.data)),
+      staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
+      odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
+      name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
+      displayName: pilot.dynamic && !pilot.parentStateName ? (pilot.host?.split('.')[0] || pilot.project) : pilot.project,
+      host: pilot.host || pilot.project + '.' + config.origin.split('.').slice(1).join('.'),
+      revision: template?.['hmlab.io/git-revision'] || null,
+      message: template?.['hmlab.io/git-message'] || null,
+      expiresAt: state?.data.expiresAt || null,
+      expired: expired(state?.data),
+      provisioning: Boolean(pilot.dynamic && !state.data.provisioned),
+      connect: Boolean(pilot.host && connectKey(pilot)),
+      ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !expired(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
+        deployment.status.observedGeneration === deployment.metadata.generation)
+    };
+  }
+
+  const sessionFor = req => {
+    const session = configured && unpack(req, 'hmlab_session');
+    return session && config.allowedUsers.some(login => login.toLowerCase() === session.login?.toLowerCase())
+      ? session : null;
+  };
+
+  const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest, resolveEnvironment: async state => {
+    const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
+    if (!parent || parent.record.data.deleting) return null;
+    if (state.development || parent.project === state.environment) return parent;
+    const stage = stagingEnvironments(parent.record.data).find(s => s.name === state.environment && s.branch === state.branch);
+    return stage ? stagingPilot(parent, stage) : null;
+  } });
+  let imports;
+  const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project))});
+  imports = projectImports({kubernetes,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch)=>{
+    const parent=(await dynamicProjects()).find(p=>p.project===project);
+    if(!parent)return null;
+    if(branch===parent.record.data.branch)return parent;
+    const stage=stagingEnvironments(parent.record.data).find(s=>s.configured&&s.branch===branch);
+    return stage?stagingPilot(parent,stage):null;
+  }});
+  if(imports){
+    const reconcile=async()=>{try{await imports.reconcile();}catch(error){console.error('Import worker:',error.message);}finally{setTimeout(reconcile,3000).unref();}};
+    void reconcile();
+  }
+  if (backups) {
+    const reconcile = async () => {
+      try { await backups.reconcile(); } catch(error) { console.error('Backup scheduler:',error.message); }
+      finally { setTimeout(reconcile,60000).unref(); }
+    };
+    void reconcile();
+  }
+  if (builds && config.provisioning.buildsEnabled) {
+    const reconcile = async () => {
+      try { await builds.refresh(); } catch (error) { console.error('Build worker:', error.message); }
+      finally { setTimeout(reconcile, 3000).unref(); }
+    };
+    void reconcile();
+  }
+
+  const statusPage=projectStatus({config,kubernetes,projects:dynamicProjects,backups});
+  const handler = async (req, res, send) => {
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname;
+    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    const session = sessionFor(req);
+    const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
+    try {
+      if(path==='/api/project-status'){
+        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase())send(403,{error:'Only the portal administrator can view service availability.'});
+        else if(req.method!=='GET')send(405,{error:'Read-only availability endpoint.'});
+        else send(200,await statusPage(url.searchParams.get('project')));
+      } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'){
+        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase())send(403,{error:'Sign in as the project owner to import databases.'});
+        else if(!imports)send(503,{error:'Configure private backup storage before importing.'});
+        else{
+          const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
+          if(req.method==='GET'&&path==='/api/project-imports')send(200,await imports.list(project,branch));
+          else if(req.method==='POST'){
+            if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Invalid import request.'});
+            else if(path.endsWith('/confirm'))send(202,await imports.confirm(project,branch,url.searchParams.get('id'),url.searchParams.get('confirmation')));
+            else send(202,await imports.start(project,branch,req));
+          }else send(405,{error:'Method not allowed.'});
+        }
+      } else if (path === '/api/project-backups'  || path === '/api/project-backups/download') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) send(403,{error:'Sign in as the project owner to access backups.'});
+        else if (!backups) send(503,{error:'Configure private backup storage to enable project backups.'});
+        else {
+          const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
+          if (path.endsWith('/download') && req.method==='GET') await backups.download(project,branch,url.searchParams.get('id'),res);
+          else if (path.endsWith('/download')) send(405,{error:'Method not allowed.'});
+          else if (req.method==='GET') send(200,await backups.list(project,branch));
+          else if (req.method==='POST') {
+            if(req.headers.origin!==config.origin || req.headers['x-hmlab-project']!=='1') send(403,{error:'Invalid backup request.'});
+            else send(202,await backups.create(project,branch,url.searchParams.get('comment')||''));
+          } else send(405,{error:'Method not allowed.'});
+        }
+      } else if (path === '/api/project-builds') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) send(403, { error: 'Sign in as the project owner to view builds.' });
+        else if (req.method === 'POST' && url.searchParams.has('retry') && builds) {
+          if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
+          else send(202, await builds.retry(url.searchParams.get('retry')));
+        } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
+        else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
+        else send(200, { builds: builds ? await builds.list(url.searchParams.get('project'), url.searchParams.get('branch')) : [] });
+      } else if (path === '/github/connect' && req.method === 'GET') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          redirect('/projects');
+          return true;
+        }
+        const name = url.searchParams.get('project');
+        let pilot = pilots.find(candidate => candidate.project === name) ||
+          (await dynamicProjects()).find(candidate => candidate.project === name);
+        if (url.searchParams.has('environment')) {
+          const branch = url.searchParams.get('environment');
+          const stage = pilot?.dynamic && stagingEnvironments(pilot.record.data)
+            .find(item => item.configured && (item.branch === branch || (branch === 'staging' && item.legacy)));
+          pilot = stage ? stagingPilot(pilot, stage) : null;
+        }
+        if (!pilot?.host || !connectKey(pilot) || !(await describePilot(pilot)).ready) {
+          send(409, { error: 'The test deployment is unavailable.' });
+          return true;
+        }
+        const payload = Buffer.from(JSON.stringify({
+          aud: pilot.host, sub: session.login.toLowerCase(), exp: Math.floor(Date.now() / 1000) + 30, nonce: token()
+        })).toString('base64url');
+        const mac = createHmac('sha256', connectKey(pilot)).update(payload).digest('base64url');
+        const scriptNonce = token();
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'strict-origin',
+          'Content-Security-Policy': "default-src 'none'; form-action https://" + pilot.host + "; script-src 'nonce-" + scriptNonce + "'; frame-ancestors 'none'"
+        });
+        res.end('<!doctype html><title>Connecting to Odoo</title><form method="post" action="https://' + pilot.host +
+          '/hmlab/connect"><input type="hidden" name="ticket" value="' + payload + '.' + mac +
+          '"><button>Continue to Odoo</button></form><script nonce="' + scriptNonce + '">document.forms[0].submit()</script>');
+      } else if (path === '/github/webhook' && req.method === 'POST') {
+        await receivePush(req, send);
+      } else if (path === '/projects' && req.method === 'GET') {
+        if (configured && !session) {
+          redirect('/login');
+          return true;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(html);
+      } else if (path === '/api/projects' && req.method === 'GET') {
+        const catalog = session ? [...pilots, ...await dynamicProjects()] : [];
+        send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
+          session && session.login.toLowerCase() === config.owner.toLowerCase()),
+        administrator: Boolean(session && session.login.toLowerCase() === config.owner.toLowerCase()),
+        odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
+        user: session?.login ?? null, projects: await Promise.all(catalog.map(pilot => describePilot(pilot, session?.login.toLowerCase() === config.owner.toLowerCase()))) });
+      } else if (path === '/api/projects' && req.method === 'PATCH') {
+        if (!projectMaps || !session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+            req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only the project owner can change production settings.' });
+          return true;
+        }
+        if (builds && await builds.hasActive(url.searchParams.get('project'))) {
+          send(409, { error: 'Wait for active builds and rollouts before changing production settings.' });
+          return true;
+        }
+        if (url.searchParams.has('rename')) {
+          const [status, body] = await provisionOne(() =>
+            renameProduction(url.searchParams.get('project'), url.searchParams.get('rename')));
+          send(status, body);
+          return true;
+        }
+        if (url.searchParams.has('developmentModulePolicy')) {
+          const policy = url.searchParams.get('developmentModulePolicy');
+          const modules = [...new Set((url.searchParams.get('developmentModules') || '').split(',').map(x => x.trim()).filter(Boolean))];
+          const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+          if (!['all', 'selected', 'none'].includes(policy) || modules.length > 100 ||
+              modules.some(name => !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) || (policy === 'selected' && !modules.length)) {
+            send(422, { error: 'Choose a valid Development installation policy and module technical names.' });
+          } else if (!pilot || pilot.record.data.deleting) {
+            send(404, { error: 'Project unavailable.' });
+          } else {
+            const result = await kubernetes(projectMaps + '/' + pilot.record.metadata.name, {
+              metadata: { resourceVersion: pilot.record.metadata.resourceVersion },
+              data: { developmentModulePolicy: policy, developmentModules: JSON.stringify(modules) }
+            }, 'PATCH');
+            send(result.status === 200 ? 200 : 409, result.status === 200
+              ? { developmentModulePolicy: policy, developmentModules: modules }
+              : { error: 'Project settings changed. Refresh and retry.' });
+          }
+          return true;
+        }
+        const workers = url.searchParams.get('workers');
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!['0', '2', '3', '4'].includes(workers)) {
+          send(422, { error: 'Choose threaded mode or 2 to 4 HTTP workers.' });
+        } else if (!pilot?.record.data.provisioned || pilot.record.data.deleting || expired(pilot.record.data)) {
+          send(409, { error: 'Worker settings require an active production deployment.' });
+        } else {
+          const path = workload(pilot);
+          const live = await kubernetes(path);
+          const deployment = live.data;
+          if (live.status !== 200 || deployment.metadata.annotations?.[buildLock] || deployment.status?.observedGeneration !== deployment.metadata.generation ||
+              deployment.status.availableReplicas !== deployment.spec.replicas) {
+            send(409, { error: 'Wait until the production deployment is ready.' });
+            return true;
+          }
+          const { containers, volumes } = deployment.spec.template.spec;
+          const odoo = containers.find(container => container.name === 'odoo');
+          const gateway = volumes.find(volume => volume.name === 'gateway');
+          if (!odoo?.args || !gateway?.configMap) {
+            send(409, { error: 'This deployment does not support worker settings.' });
+            return true;
+          }
+          odoo.args = odoo.args.filter(arg => !arg.startsWith('--workers=') && !arg.startsWith('--gevent-port='));
+          const multiprocess = workers !== '0';
+          if (multiprocess) odoo.args.push('--workers=' + workers, '--gevent-port=8072');
+          gateway.configMap.name = multiprocess ? 'project-odoo-worker-gateway' : 'project-odoo-gateway';
+          const result = await kubernetes(path, {
+            metadata: { resourceVersion: deployment.metadata.resourceVersion },
+            spec: { template: { spec: { containers, volumes } } }
+          }, 'PATCH');
+          send(result.status === 200 ? 200 : 409, result.status === 200
+            ? { workers: Number(workers) } : { error: 'The deployment changed. Refresh and retry.' });
+        }
+      } else if (path === '/api/projects' && req.method === 'DELETE') {
+        if (!projectMaps || !session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+            req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only the project owner can delete projects.' });
+        } else {
+          const [status, body] = await provisionOne(() =>
+            deleteProject(url.searchParams.get('project'), req.headers['x-hmlab-confirm-project']));
+          send(status, body);
+        }
+      } else if (path === '/api/project-merge' && ['GET','POST'].includes(req.method)) {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+            (req.method === 'POST' && (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
+          send(403, {error:'Only the project owner can merge branches into Production.'}); return true;
+        }
+        const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        if (!pilot || !builds) { send(404, {error:'This project does not support automatic production builds.'}); return true; }
+        const operation = async () => {
+          try {
+            const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'),
+              stages:stagingEnvironments(pilot.record.data),expired,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
+              ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],baseSha:url.searchParams.get('baseSha'),headSha:url.searchParams.get('headSha')}})});
+            if (result.merged) {
+              let queued = false;
+              try {
+                await deployPush({repository:{id:pilot.record.data.repositoryId,full_name:pilot.record.data.fullName},
+                  ref:'refs/heads/' + result.target,after:result.sha,
+                  head_commit:{message:'Merge ' + result.source + ' into ' + result.target + ' via HMLAB'}}, code => {queued=[200,202].includes(code);});
+              } catch (error) { console.error('Merge committed; build enqueue will rely on GitHub webhook:',error.message); }
+              result.queued = queued;
+            }
+            return [200,result];
+          } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
+        };
+        const [status,body] = req.method === 'POST' ? await provisionOne(operation) : await operation();
+        send(status,body);
+      } else if (path === '/api/staging-fork' && req.method === 'POST') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+            req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only the project owner can create staging branches.' });
+          return true;
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot) send(404, { error: 'Staging forks require a project created through the portal.' });
+        else {
+          const [status, body] = await provisionOne(() => forkStaging(pilot, url.searchParams.get('source'), url.searchParams.get('branch')));
+          send(status, body);
+        }
+      } else if (path === '/api/project-storage' && req.method === 'GET') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          send(403, { error: 'Only the portal owner can view project storage.' });
+          return true;
+        }
+        const pilot = (await dynamicProjects()).find(item => item.project === url.searchParams.get('project'));
+        if (!pilot?.record.data.provisioned || pilot.record.data.deleting) {
+          send(404, { error: 'Production storage is unavailable for this project.' });
+          return true;
+        }
+        const database = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' +
+          pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+        if (database.status !== 200) {
+          send(503, { error: 'Could not read production database storage.' });
+          return true;
+        }
+        const selector = 'namespace="' + pilot.workloadNamespace + '",cnpg_cluster="' + pilot.project + '-db"';
+        const sizes = await Promise.all([
+          'max(cnpg_pg_database_size_bytes{' + selector + ',datname="odoo"})',
+          'max(cnpg_odoo_filestore_database_bytes{' + selector + '})'
+        ].map(async query => {
+          if (!config.prometheusUrl) return null;
+          try {
+            const url = new URL('/api/v1/query', config.prometheusUrl);
+            url.search = new URLSearchParams({ query });
+            const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
+            const result = await response.json();
+            if (!response.ok || result.status !== 'success') return null;
+            const value = result.data.result[0]?.value;
+            return value && Number.isFinite(Number(value[1]))
+              ? { bytes: Number(value[1]), sampledAt: Number(value[0]) } : null;
+          } catch { return null; }
+        }));
+        send(200, {
+          database: sizes[0], attachments: sizes[1],
+          provisioned: database.data.spec.storage.size,
+          instances: database.data.spec.instances
+        });
+      } else if (path === '/api/project-monitor' && req.method === 'GET') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          send(403, { error: 'Only the portal owner can view monitoring.' });
+          return true;
+        }
+        const name = url.searchParams.get('project');
+        const branch = url.searchParams.get('branch');
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === name);
+        const state = pilot?.record.data;
+        const environment = state?.branch === branch ? name : state &&
+          stagingEnvironments(state).find(stage => stage.configured && stage.branch === branch)?.name;
+        if (!config.prometheusUrl || !state?.provisioned || state.deleting ||
+            !/^[a-z0-9][a-z0-9-]{0,62}$/.test(environment || '')) {
+          send(404, { error: 'Monitoring is unavailable for this branch.' });
+          return true;
+        }
+        const hours = Number(url.searchParams.get('hours') || 6);
+        if (![1, 6, 24, 48, 168].includes(hours)) {
+          send(400, { error: 'Choose a supported time range.' });
+          return true;
+        }
+        const end = Math.floor(Date.now() / 1000);
+        const duration = hours * 3600;
+        const step = Math.max(30, Math.ceil(duration / 240));
+        const definitions = JSON.parse(readFileSync(new URL('./project-monitor.json', import.meta.url)));
+        const panels = await Promise.all(definitions.map(async panel => {
+          if (panel.type === 'row') return { title: panel.title, type: 'row' };
+          const queries = await Promise.allSettled(panel.targets.map(async target => {
+            const query = target.expr.replaceAll('${environment:regex}', environment).replaceAll('${environment}', environment)
+              .replaceAll('$__rate_interval', Math.max(120, step + 30) + 's').replaceAll('$__range', duration + 's');
+            const url = new URL(target.instant ? '/api/v1/query' : '/api/v1/query_range', config.prometheusUrl);
+            url.search = new URLSearchParams(target.instant ? { query, time: end } :
+              { query, start: end - duration, end, step });
+            const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
+            const result = await response.json();
+            if (!response.ok || result.status !== 'success') throw new Error('Metric query failed.');
+            return result.data.result.map(series => ({
+              name: target.legendFormat.replace(/\{\{(\w+)\}\}/g, (_, label) => series.metric[label] || ''),
+              points: (series.values || [series.value]).map(([t, value]) => [t, Number.isFinite(Number(value)) ? Number(value) : null])
+            }));
+          }));
+          return { title: panel.title, description: panel.description, type: panel.type,
+            unit: panel.fieldConfig.defaults.unit, error: queries.some(q => q.status === 'rejected'),
+            series: queries.flatMap(q => q.status === 'fulfilled' ? q.value : []) };
+        }));
+        send(200, { panels, start: end - duration, end });
+      } else if (path === '/api/project-logs' && req.method === 'GET') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          send(403, { error: 'Only the portal owner can read Odoo logs.' });
+          return true;
+        }
+        const name = url.searchParams.get('project');
+        const branch = url.searchParams.get('branch');
+        let pilot = (await dynamicProjects()).find(candidate => candidate.project === name);
+        if (!pilot?.record.data.provisioned || pilot.record.data.deleting) {
+          send(404, { error: 'This project has no available deployment.' });
+          return true;
+        }
+        if (branch !== pilot.record.data.branch) {
+          const stage = stagingEnvironments(pilot.record.data).find(stage => stage.configured && stage.branch === branch);
+          if (!stage) {
+            send(404, { error: 'This branch has no deployed Odoo instance.' });
+            return true;
+          }
+          pilot = stagingPilot(pilot, stage);
+        }
+        const pods = '/api/v1/namespaces/' + pilot.workloadNamespace + '/pods';
+        const listing = await kubernetes(pods + '?' + new URLSearchParams({
+          labelSelector: 'hmlab.io/project=' + pilot.project
+        }));
+        if (listing.status !== 200) throw new Error('Could not list Odoo pods.');
+        const pod = listing.data.items.filter(item => !item.metadata.deletionTimestamp &&
+          item.spec.containers.some(container => container.name === 'odoo'))
+          .sort((a, b) => b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
+        if (!pod) {
+          send(200, { logs: '', pod: null });
+          return true;
+        }
+        const logs = await kubernetes(pods + '/' + encodeURIComponent(pod.metadata.name) + '/log?' +
+          new URLSearchParams({ container: 'odoo', tailLines: '500', limitBytes: '262144' }),
+          undefined, 'GET', { plainText: true });
+        if (logs.status !== 200) {
+          send(logs.status === 400 || logs.status === 404 ? 409 : 502, {
+            error: 'Odoo logs are temporarily unavailable. The pod may be starting.'
+          });
+          return true;
+        }
+        send(200, { pod: pod.metadata.name, logs: logs.data.replace(/\bS\/[A-Za-z0-9_-]+/g, 'S/[redacted]') });
+      } else if (path === '/api/project-commits' && req.method === 'GET') {
+        if (!session) {
+          send(401, { error: 'Sign in with GitHub to view commit history.' });
+          return true;
+        }
+        const name = url.searchParams.get('project');
+        const branch = url.searchParams.get('branch');
+        const pilot = pilots.find(candidate => candidate.project === name) ||
+          (await dynamicProjects()).find(candidate => candidate.project === name);
+        const state = pilot && await project(pilot);
+        if (!state?.data.repositoryId || !branch || branch.length > 255) {
+          send(404, { error: 'Choose a branch in a connected repository.' });
+          return true;
+        }
+        const repository = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
+        const page = Math.max(1, Math.min(1000, Number.parseInt(url.searchParams.get('page'), 10) || 1));
+        const query = new URLSearchParams({ sha: branch, per_page: '20', page: String(page) });
+        const commits = await apiRequest(repository + '/commits?' + query, await installationToken());
+        send(200, { page, hasMore: commits.length === 20, commits: commits.map(entry => ({
+          id: entry.sha, message: entry.commit.message, date: entry.commit.committer.date,
+          author: entry.author?.login || entry.commit.author.name,
+          avatar: entry.author?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? entry.author.avatar_url : null
+        })) });
+      } else if (path === '/api/project-branches' && req.method === 'GET') {
+        if (!session) {
+          send(401, { error: 'Sign in with GitHub to view branches.' });
+          return true;
+        }
+        const name = url.searchParams.get('project');
+        const pilot = pilots.find(candidate => candidate.project === name) ||
+          (await dynamicProjects()).find(candidate => candidate.project === name);
+        const state = pilot && await project(pilot);
+        if (!state?.data.repositoryId) {
+          send(404, { error: 'This project has no connected repository.' });
+          return true;
+        }
+        const access = await installationToken();
+        const repository = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
+        const branches = [];
+        for (let page = 1; ; page++) {
+          const entries = await apiRequest(repository + '/branches?per_page=100&page=' + page, access);
+          branches.push(...entries.filter(branch => ![state.data.branch, ...stagingEnvironments(state.data).map(stage => stage.branch)].includes(branch.name))
+            .map(branch => ({ name: branch.name, revision: branch.commit.sha })));
+          if (entries.length < 100) break;
+        }
+        send(200, { branches });
+      } else if (path === '/api/project-repositories' && req.method === 'GET') {
+        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          send(403, { error: 'Sign in as the GitHub installation owner to create projects.' });
+        } else if (!projectMaps || !credentials.projectKey) send(404, { error: 'Project provisioning is disabled.' });
+        else send(200, {
+          repositories: await repositories(),
+          baseDomain: config.provisioning.baseDomain,
+          installationUrl: github + (config.personal ? '/settings/installations/' :
+            '/organizations/' + encodeURIComponent(config.owner) + '/settings/installations/') + config.installationId
+        });
+      } else if (path === '/github/login' && req.method === 'GET' && configured) {
+        const state = token();
+        const verifier = token();
+        res.setHeader('Set-Cookie', cookie('hmlab_oauth', pack({ state, verifier, exp: Date.now() + 600000 }), 600));
+        redirect(github + '/login/oauth/authorize?' + new URLSearchParams({
+          client_id: credentials.clientId, redirect_uri: callback, state,
+          code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
+        }));
+      } else if (path === '/github/callback' && req.method === 'GET' && configured) {
+        const state = unpack(req, 'hmlab_oauth');
+        res.setHeader('Set-Cookie', cookie('hmlab_oauth', '', 0));
+        const code = url.searchParams.get('code');
+        if (!code || !state || state.state !== url.searchParams.get('state')) {
+          send(400, { error: 'Invalid or expired GitHub sign-in. Start again from Projects.' });
+          return true;
+        }
+        const auth = await request(github + '/login/oauth/access_token', {
+          method: 'POST', headers: { Accept: 'application/json' },
+          body: new URLSearchParams({ client_id: credentials.clientId, client_secret: credentials.clientSecret,
+            redirect_uri: callback, code, code_verifier: state.verifier })
+        });
+        const user = await apiRequest('/user', auth.access_token);
+        if (!config.allowedUsers.some(login => login.toLowerCase() === user.login.toLowerCase())) {
+          send(403, { error: 'This GitHub account has no HMLAB project access.' });
+          return true;
+        }
+        res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
+          cookie('hmlab_session', pack({ login: user.login, exp: Date.now() + 28800000 }), 28800)]);
+        redirect('/projects');
+      } else if (path === '/api/projects' && req.method === 'POST') {
+        if (!session) send(401, { error: 'Sign in with an authorized GitHub account.' });
+        else if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Invalid project request.' });
+        } else if (url.searchParams.has('repository') || url.searchParams.has('newRepository')) {
+          if (!projectMaps || !credentials.projectKey || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+            send(403, { error: 'Project provisioning is unavailable for this account.' });
+          } else {
+            let raw = '';
+            for await (const chunk of req) {
+              raw += chunk;
+              if (Buffer.byteLength(raw) > 512) {
+                send(413, { error: 'Subscription request is too large.' });
+                return true;
+              }
+            }
+            let code, releaseId;
+            try { ({ code, releaseId } = JSON.parse(raw)); } catch { /* The form requires a valid code. */ }
+            code = typeof code === 'string' ? code.trim().toUpperCase() : '';
+            if (!/^SUB-[A-F0-9]{24}$/.test(code)) {
+              send(400, { error: 'Enter a valid subscription code.' });
+              return true;
+            }
+            if (releaseId !== undefined && !releaseCatalog(config.provisioning).some(item => item.id === releaseId)) {
+              send(400, { error: 'Choose an available Odoo version and edition.' });
+              return true;
+            }
+            const [status, body] = await provisionOne(async () => {
+              const pilot = url.searchParams.has('newRepository')
+                ? await createRepository(url.searchParams.get('newRepository'), code, releaseId)
+                : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
+              if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
+              if (pilot) return [201, { project: pilot.project }];
+              return [400, { error: 'Choose a supported private repository from the GitHub App installation.' }];
+            });
+            send(status, body);
+          }
+        } else {
+          const pilot = pilots.find(candidate => candidate.project === url.searchParams.get('project')) ||
+            (!url.searchParams.has('project') && config);
+          if (!pilot) send(400, { error: 'Unknown project.' });
+          else send(201, { repository: await createProject(pilot) });
+        }
+      } else send(404, { error: 'Page unavailable.' });
+    } catch (error) {
+      console.error(error.message);
+      send(502, { error: error.message });
+    }
+    return true;
+  };
+  const shells=projectShell({config,kubernetes,isOwner:req=>sessionFor(req)?.login.toLowerCase()===config.owner.toLowerCase(),resolve:async(project,branch)=>{
+    const parent=(await dynamicProjects()).find(p=>p.project===project);
+    if(!parent)return null;
+    if(branch===parent.record.data.branch)return parent;
+    const stage=stagingEnvironments(parent.record.data).find(s=>s.configured&&s.branch===branch);
+    return stage?stagingPilot(parent,stage):null;
+  }});
+  handler.upgrade=shells.upgrade;
+  handler.configured = configured;
+  handler.isSignedIn = req => Boolean(sessionFor(req));
+  handler.isOwner = req => sessionFor(req)?.login.toLowerCase() === config.owner.toLowerCase();
+  return handler;
+}

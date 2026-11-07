@@ -1,0 +1,345 @@
+{{- $name := .Release.Name }}
+{{- $host := default (printf "portal.%s" .Values.baseDomain) .Values.portalHost }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-app
+data:
+  server.mjs: |
+{{ .Files.Get "app/server.mjs" | indent 4 }}
+  infrastructure.mjs: |
+{{ .Files.Get "app/infrastructure.mjs" | indent 4 }}
+  infrastructure-ui.js: |
+{{ .Files.Get "app/infrastructure-ui.js" | indent 4 }}
+  infrastructure.html: |
+{{ .Files.Get "app/infrastructure.html" | indent 4 }}
+  subscriptions.mjs: |
+{{ .Files.Get "app/subscriptions.mjs" | indent 4 }}
+  subscriptions.html: |
+{{ .Files.Get "app/subscriptions.html" | indent 4 }}
+  index.html: |
+{{ .Files.Get "app/index.html" | indent 4 }}
+  login.html: |
+{{ .Files.Get "app/login.html" | indent 4 }}
+  project-monitor.json: |
+{{ .Files.Get "app/project-monitor.json" | indent 4 }}
+  project-delete.mjs: |
+{{ .Files.Get "app/project-delete.mjs" | indent 4 }}
+  project-dns.mjs: |
+{{ .Files.Get "app/project-dns.mjs" | indent 4 }}
+  builds.mjs: |
+{{ .Files.Get "app/builds.mjs" | indent 4 }}
+  build-runner.py: |
+{{ .Files.Get "app/build-runner.py" | indent 4 }}
+  odoo-releases.mjs: |
+{{ .Files.Get "app/odoo-releases.mjs" | indent 4 }}
+  project-imports.mjs: |
+{{ .Files.Get "app/project-imports.mjs" | indent 4 }}
+  project-shell.mjs: |
+{{ .Files.Get "app/project-shell.mjs" | indent 4 }}
+  project-status.mjs: |
+{{ .Files.Get "app/project-status.mjs" | indent 4 }}
+  project-backups.mjs: |
+{{ .Files.Get "app/project-backups.mjs" | indent 4 }}
+  backup-s3.mjs: |
+{{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
+  project-merge.mjs: |
+{{ .Files.Get "app/project-merge.mjs" | indent 4 }}
+  project-workload.mjs: |
+{{ .Files.Get "app/project-workload.mjs" | indent 4 }}
+
+  github.mjs: |
+{{ .Files.Get "app/github.mjs" | indent 4 }}
+  projects.html: |
+{{ .Files.Get "app/projects.html" | indent 4 }}
+  github.json: |
+    {{- $github := deepCopy .Values.github }}
+    {{- with $github.provisioning }}
+    {{- $_ := merge . (dict "baseDomain" $.Values.baseDomain "gatewayName" $.Values.gateway.name "gatewayNamespace" $.Values.gateway.namespace "httpsListener" $.Values.gateway.httpsListener) }}
+    {{- end }}
+    {{ merge (dict "origin" (printf "https://%s" $host) "stateName" (printf "%s-project" $name)) $github | toJson }}
+  defaults.json: |
+    {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["create"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: [{{ .Values.postgres.clusterName | quote }}]
+    verbs: ["get"]
+{{- if .Values.github.enabled }}
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $name }}-project{{ if .Values.github.addonPilot }}, {{ $name }}-project-addon{{ end }}]
+    verbs: ["get", "update"]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+rules:
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["list"]
+{{- if .Values.github.provisioning }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list"]
+{{- if .Values.github.provisioning.checkLocalCapacity }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["delete"]
+{{- end }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+      annotations:
+        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsConfig) $host (.Values | toJson) | sha256sum | quote }}
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: setup
+          image: {{ .Values.image | quote }}
+          command: ["node", "/app/server.mjs"]
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SETUP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set auth.existingSecret to a Secret with a password key" .Values.auth.existingSecret }}
+                  key: password
+            - name: PORTAL_DEPLOYMENT
+              value: {{ $name | quote }}
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+{{- if .Values.github.enabled }}
+{{- range $key, $env := dict "client-id" "GITHUB_CLIENT_ID" "client-secret" "GITHUB_CLIENT_SECRET" "app-id" "GITHUB_APP_ID" "private-key" "GITHUB_PRIVATE_KEY" "webhook-secret" "GITHUB_WEBHOOK_SECRET" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set github.existingSecret to the GitHub App credential Secret" $.Values.github.existingSecret }}
+                  key: {{ $key }}
+{{- end }}
+{{- end }}
+{{- if and .Values.github.enabled .Values.github.host }}
+            - name: PILOT_ODOO_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pilot-connect
+                  key: signing-key
+                  optional: true
+{{- end }}
+{{- with .Values.github.provisioning }}
+            - name: PROJECT_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the project Connect Secret" .existingSecret }}
+                  key: signing-key
+{{- with .backups }}
+{{- if .enabled }}
+            - name: BACKUP_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ default "ACCESS_KEY_ID" .accessKeyIdKey }}
+            - name: BACKUP_ACCESS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ default "ACCESS_SECRET_KEY" .secretAccessKeyKey }}
+{{- end }}
+{{- end }}
+{{- with .cloudflareDns }}
+            - name: PROJECT_CLOUDFLARE_DNS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the Cloudflare DNS Secret" .existingSecret }}
+                  key: api-token
+{{- end }}
+{{- end }}
+{{- if .Values.github.addonPilot }}
+            - name: ODOO_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: addon-connect
+                  key: signing-key
+                  optional: true
+{{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
+          volumeMounts:
+            - name: terminal-assets
+              mountPath: /terminal
+              readOnly: true
+            - name: app
+              mountPath: /app
+              readOnly: true
+{{- with .Values.github.provisioning.backups }}
+{{- if and .enabled .caSecret }}
+            - name: backup-ca
+              mountPath: /backup-ca
+              readOnly: true
+{{- end }}
+{{- end }}
+      volumes:
+        - name: terminal-assets
+          configMap:
+            name: {{ $name }}-terminal-assets
+        - name: app
+          configMap:
+            name: {{ $name }}-app
+{{- with .Values.github.provisioning.backups }}
+{{- if and .enabled .caSecret }}
+        - name: backup-ca
+          secret:
+            secretName: {{ .caSecret }}
+            items:
+              - key: {{ default "ca.crt" .caKey }}
+                path: ca.crt
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - port: 80
+      targetPort: 8080
+{{- if .Values.gateway.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+spec:
+  hostnames: [{{ $host | quote }}]
+  parentRefs:
+    - name: {{ required "Set gateway.name" .Values.gateway.name }}
+      namespace: {{ default .Release.Namespace .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.httpsListener }}
+  rules:
+{{- if .Values.github.provisioning.shellEnabled }}
+    - matches:
+        - path:
+            type: Exact
+            value: /api/project-shell/socket
+      timeouts:
+        request: 0s
+        backendRequest: 0s
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+{{- end }}
+    - matches:
+        - method: DELETE
+          path:
+            type: Exact
+            value: /api/projects
+        - method: POST
+          path:
+            type: Exact
+            value: /api/projects
+      timeouts:
+        request: 90s
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+    - timeouts:
+        request: 1800s
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+{{- if .Values.gateway.redirect }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-redirect
+spec:
+  hostnames: [{{ $host | quote }}]
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ default .Release.Namespace .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.httpListener }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
+{{- end }}
