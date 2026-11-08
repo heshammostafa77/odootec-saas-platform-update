@@ -24,3 +24,7 @@ test('cleanup deletion is bounded and uses exact UID preconditions',async()=>{
  };
  await removeMetadata(k,'/configmaps','project=a');assert.equal(max,1);assert.deepEqual(removed,['uid1','uid2','uid3']);
 });
+
+test('empty metadata collections may omit items and cleanup still completes',async()=>{
+ const result=await metadataList(async()=>({status:200,data:{kind:'PartialObjectMetadataList',metadata:{resourceVersion:'1'}}}),'/jobs');assert.deepEqual(result,[]);
+});

@@ -7,8 +7,10 @@ export async function* metadataPages(k,path,{limit=50}={}) {
     if(next)params.set('continue',next);
     const result=await k(resource+'?'+params,undefined,'GET',{metadataOnly:true,maxResponseBytes:2*1024*1024});
     if(result.status!==200)throw Error('Could not list cleanup metadata ('+result.status+'). Retry cleanup.');
-    if(!Array.isArray(result.data?.items)||result.data.items.some(o=>o.data||o.binaryData))throw Error('Cleanup requires metadata-only responses; source bundles were not loaded.');
-    yield result.data.items;
+    // Kubernetes omits items for an empty PartialObjectMetadataList.
+    const items=result.data?.items??[];
+    if(!Array.isArray(items)||items.some(o=>o.data||o.binaryData))throw Error('Cleanup requires metadata-only responses; source bundles were not loaded.');
+    yield items;
     next=result.data.metadata?.continue||'';
     if(next&&seen.has(next))throw Error('Cleanup pagination did not advance. Retry cleanup.');
     seen.add(next);
