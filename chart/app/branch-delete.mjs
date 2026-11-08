@@ -20,7 +20,11 @@ export function branchDeletion({kubernetes:k,config,projects,installationToken,a
   }
  }
  async function save(pilot,id,patch,extra={}){
-  return update(pilot,data=>({...extra,branchDeletions:JSON.stringify(branchDeletions(data).map(r=>r.id===id?{...r,...patch,updatedAt:new Date().toISOString()}:r))}));
+  return update(pilot,data=>{
+   const current=branchDeletions(data).find(r=>r.id===id);
+   if(!current||done.has(current.phase))return {}; // stale retries cannot reopen completed cleanup
+   return {...extra,branchDeletions:JSON.stringify(branchDeletions(data).map(r=>r.id===id?{...r,...patch,updatedAt:new Date().toISOString()}:r))};
+  });
  }
  async function ref(pilot,access){return '/repos/'+pilot.record.data.fullName;}
  async function currentRef(repo,branch,access){
@@ -97,10 +101,15 @@ export function branchDeletion({kubernetes:k,config,projects,installationToken,a
        if(record.staging&&fingerprint(stage)!==record.stageFingerprint)fail('Staging reservation changed; cleanup paused.');
        if(record.staging){
         const marked=await save(current,record.id,{phase:'cleaning',message:'Removing Odoo, database, volumes and route.'},{stagingEnvironments:JSON.stringify(stagingEnvironments(current.record.data).filter(s=>!s.legacy).map(s=>s.branch===record.branch?{...s,deleting:'true'}:s))});
+        if(branchDeletions(marked.record.data).find(r=>r.id===record.id)?.phase!=='cleaning')return [200,{}];
         await cleanup(stagingPilot(marked,{...stage,deleting:'true'}));
-        await update(marked,data=>({stagingEnvironments:JSON.stringify(stagingEnvironments(data).filter(s=>!s.legacy&&s.branch!==record.branch)),
-         ...(stage.legacy&&{stagingName:null,stagingBranch:null,stagingHost:null}),
-         branchDeletions:JSON.stringify(branchDeletions(data).map(r=>r.id===record.id?{...r,phase:'completed',message:'Branch and its Odoo database, volumes and services removed.',updatedAt:new Date().toISOString()}:r))}));
+        await update(marked,data=>{
+         if(done.has(branchDeletions(data).find(r=>r.id===record.id)?.phase))return {};
+         if(fingerprint(stagingEnvironments(data).find(s=>s.branch===record.branch))!==record.stageFingerprint)fail('Staging reservation changed; cleanup paused.');
+         return {stagingEnvironments:JSON.stringify(stagingEnvironments(data).filter(s=>!s.legacy&&s.branch!==record.branch)),
+          ...(stage.legacy&&{stagingName:null,stagingBranch:null,stagingHost:null}),
+          branchDeletions:JSON.stringify(branchDeletions(data).map(r=>r.id===record.id?{...r,phase:'completed',message:'Branch and its Odoo database, volumes and services removed.',updatedAt:new Date().toISOString()}:r))};
+        });
        }else{
         await save(current,record.id,{phase:'cleaning',message:'Removing Development check artifacts.'});
         await cleanDevelopment(current,record);
