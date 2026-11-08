@@ -1,9 +1,9 @@
 # Pending task: avoid duplicate Development builds during Staging creation
 
-Status: **Implemented on `codex/staging-build-dedup`; live verification in progress.**
+Status: **Complete — implemented, deployed and verified on 2026-11-08.**
 Requested by the user on 2026-11-08 after inspecting actual build timings.
-This commit records the next implementation task; it does not implement or deploy
-its fix. Preserve existing healthy staging environments while investigating.
+The original investigation below is retained for context. The outcome is recorded
+at the end and in docs/STAGING-TIMING-2026-11-08.md; this task is no longer pending.
 
 ## Objective
 
@@ -112,3 +112,15 @@ and 23 Python tests passed. Live baseline revision 96 and STG-N-1 duplicate reco
 confirmed. The two-Staging/project and 12/platform limits remain unchanged. With
 user authorization, the older test STG-project-phases environment is selected for
 cleanup to free a slot; its GitHub branch, PRD and STG-N-1 are retained.
+
+
+## Completion
+
+Deployed application source `2ec6594` in revision 97; portal memory-only revision
+98 resolves reproducible cleanup OOMs and preserves that source. See
+`docs/STAGING-TIMING-2026-11-08.md`: one successful Staging build, duplicate signed
+pushes reuse its ID, 92.825 s reservation-to-Ready versus 146.784 s previously
+(about 37% faster). Production fingerprints are unchanged; copied contacts and
+attachment bytes match. HTTPS and neutralization verified. STG-N-1 is preserved;
+user-authorized cleanup removed only STG-project-phases before creating the new
+STG-time-dedup test environment. The two-staging/project limit is unchanged.

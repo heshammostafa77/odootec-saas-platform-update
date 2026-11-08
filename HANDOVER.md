@@ -4,9 +4,10 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Next task for the home laptop:** implement the duplicate-build prevention in
-`docs/PENDING-STAGING-BUILD-DEDUP.md`. The checkpoint marks it pending; it is not
-implemented or deployed. Start there when continuing this handover.
+**Latest completed task:** duplicate Development builds during Staging creation
+are prevented. Portal revision 98 runs application source `2ec6594`; the Staging
+timing test reached Ready in 92.825 seconds. See `docs/CHECKPOINT.md` and
+`docs/STAGING-TIMING-2026-11-08.md` for current state and test limits.
 
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
@@ -281,3 +282,20 @@ colors to branch rows, rotating rings during active work, and changing progress
 text with a ring in commit history. See docs/BRANCH-INDICATORS.md and the latest
 checkpoint. Existing capacity limits, recycling permission, GitHub installation
 and customer workload/data configuration are preserved.
+
+
+## Staging deduplication and timing — 2026-11-08
+
+Reserved staging pushes now persist retry-safe Staging intents, never disposable
+Development builds. Pending provisioning does not block other ready environments,
+and newer descendant pushes survive an interrupted fork/retry. Existing build
+checks and data-safety gates remain intact. See docs/PENDING-STAGING-BUILD-DEDUP.md
+(completed) and docs/STAGING-TIMING-2026-11-08.md for regression/live results.
+
+Portal revision 98 preserves the user-approved capacity/recycling policy and all
+installed values, including GitHub installation 178586792. The portal alone now
+requests 128Mi memory with a 512Mi limit after confirmed cleanup OOMs at 192Mi;
+customer workload resources and worker settings were unchanged. The older
+STG-project-phases environment was deleted with user authorization to free its
+slot; its GitHub branch, Production and STG-N-1 were kept. New STG-time-dedup is
+Ready and remains available for review, leaving this project at its two-stage limit.

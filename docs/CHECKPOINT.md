@@ -1,99 +1,83 @@
 # Current checkpoint
 
-Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
+Date: 2026-11-08. Resume from shared GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **96**, deployed in `hmlab-platform`.
-- Deployed chart source: `722d9af5fb01`, integrated into main with this checkpoint.
-- GitHub installation ID preserved: `178586792`. Registry remains revision 3.
-- CNPG operator memory: request 256Mi / limit 1Gi, CPU unchanged. Operator Ready
-  with zero restarts after 41 minutes; all listed database clusters healthy.
-- Existing Production and Staging Odoo deployments available. STG-2 remains
-  successfully deployed; its historical failed build is retained as history.
+- Portal `platform-setup`: revision **98**, deployed in `hmlab-platform`.
+- Deployed application/chart source: `2ec6594`; revision 98 additionally sets the
+  portal memory request to 128Mi and limit to 512Mi, recorded in values-hmlab.yaml.
+- GitHub installation ID preserved: `178586792`; registry remains revision 3.
+- Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
+  customer Odoo resources, PostgreSQL data and backup/rollout safeguards preserved.
+- CNPG operator retains the previously applied 256Mi request / 1Gi limit.
 
-## Newly completed: branch version/status UI
+## Completed: Staging build deduplication and timing optimization
 
-- Odoo version and colored status indicator on Production, Staging and Development
-  rows. Ready/passed is green, active work is a rotating amber ring, failures red,
-  and no-build/not-deployed/suspended is hollow grey. Tooltips explain statuses.
-- Development success must match the current Git head. Latest passing retries
-  override historical failures; a failure can explicitly note prior code is ready.
-- Commit history includes a progress ring and phase text (queued, checks, backup,
-  upgrade, instance startup and recovery). Terminal states stop animation.
-- Browser verification confirmed aligned version/dot columns; local preview
-  confirmed continuous animation for both rings. Reduced-motion is respected.
-- See docs/BRANCH-INDICATORS.md. No customer build was started solely for UI testing.
+The active pending task from the work laptop is **complete**. Do not reimplement
+it from the older investigation text. See docs/PENDING-STAGING-BUILD-DEDUP.md
+(completed brief) and docs/STAGING-TIMING-2026-11-08.md (measured outcome).
 
-## Newly completed: local slot recycling and capacity
+- A reserved but unconfigured Staging branch routes verified pushes to durable
+  Staging intents, without reading an absent Deployment or creating Development
+  checks. The initial intent is saved before GitHub branch creation.
+- Duplicate deliveries and explicit fork enqueue share environment/branch/SHA IDs.
+- Interrupted provisioning retains queued work; retries accept newer descendants
+  of the reserved source and recheck the latest head. Unrelated history is refused.
+- Deferred reservations do not monopolize the global build worker, and confirmed
+  cleanup of a failed reservation remains possible. Configured/active deployments
+  retain their normal deletion/build protections.
+- Old queued Development records for newly reserved Staging are superseded before
+  checks; completed historical records remain intact. Genuine Development is preserved.
+- No database copy, neutralization, isolated validation, maintenance, safety backup,
+  bounded upgrade, rollback or HTTP readiness gate was removed.
 
-- User explicitly approved granting the portal PersistentVolume create permission.
-  This is enabled conditionally by provisioning.localVolumeRecycling.enabled.
-- Recycling is enabled in `values-hmlab-capacity.yaml`, restricted in application
-  logic to /var/lib/hmlab-volumes on k8s-w01 and k8s-w02.
-- Successful exact scrub Job/claim/PV ownership evidence is recorded in an
-  immutable ConfigMap before old storage objects are removed. Cleanup recreates
-  only the verified-cleared slot without the previous claim reference. It never
-  resets a recreated slot already bound to another project.
-- Durable receipts permit recovery after interruption. Cleanup also handles
-  completed Job pods whose Job or owner references have already disappeared.
-- Added eight new empty 10Gi slots, four per worker. All eight were Available at the end of that rollout;
-  recheck the current pool because subsequent staging creation has consumed slots.
-  Inventory: `infra/hmlab/staging-capacity-slots-20261108.json`; this is an applied
-  one-time inventory, not a request to reapply historical infra manifests.
-- Slots provide up to four more database/rollback pairs, subject to capacity and
-  staging limits. They share existing worker filesystems; no physical disk was
-  added and PV capacities are not filesystem quotas.
-- Fixed PromQL grouping in freshness filtering before the node-hostname join.
-  Live admission now allows an eligible project to create Staging.
+## Live verification
 
-## Preserved staging controls
+On hmlab-ee20-verify, STG-time-dedup copied PRD at commit
+edf8a6f0cab60a516ef25546fa2fafe6eb4701de and reached Ready:
 
-- Maximum 2 Staging environments per project / 12 across the platform.
-  Shada already has 2; delete an unused Staging environment before adding another
-  there. No staging limit increase was requested or applied.
-- Operator/source health, fresh telemetry, source DB size, actual disk headroom,
-  memory/CPU reservations and eligible same-node storage precede creation.
-- New Staging workloads receive bounded resources and verified placement;
-  existing Production/Staging resource budgets are not automatically changed.
-- Builds remain serialized; checks wait for Staging database readiness.
-- Confirmed Delete Staging retains Production and GitHub branches. No automatic
-  expiry or background deletion of environments is enabled.
-- See `docs/STAGING-CAPACITY.md` for policy, budgets and operational details.
+- Reservation to Ready **92.825 s** (~1m33), versus **146.784 s** (~2m27) previously:
+  approximately 37% faster in this small-database comparison.
+- Exactly one Staging build, no Development duplicate. Two duplicate signed push
+  requests returned the same build ID without another pipeline.
+- Database ready after 22.845 s; checks 20 s, safety backup 4 s, upgrade 12 s.
+- PRD fingerprints unchanged. Staging has matching 7 contacts and 38 attachment
+  payloads (12,838,807 bytes), native neutralized flag and verified HTTPS 200.
+- STG-N-1 is preserved. The user authorized deletion of older test environments;
+  STG-project-phases was deleted via the portal to free one slot, keeping its
+  GitHub branch/repository. STG-time-dedup remains for review. Project still has two.
+- Cleanup exposed reproducible portal OOMKills with ~64MB retained metadata under
+  192Mi limit. After the portal-only 512Mi limit, cleanup completed in 4.13 s and
+  the new pod had zero restarts during the successful timing test.
+- 68 Node tests, 23 Python tests, repository guard and Helm lint passed.
+  Raw evidence is ignored under artifacts/staging-dedup/.
 
-## Verification
+## Previously completed and preserved
 
-- 60 Node tests, 23 Python tests, indexed credential/exclusion guard and Helm lint
-  passed. Tests cover interrupted recycling, active mounts/claims, failed scrub
-  evidence, conflicting ownership, already-rebound slots and orphaned Job pods.
-- Disposable live test used only hmlab-slot-recycle-verify resources and a newly
-  created empty slot. Sentinel scrub, receipt persistence, new PV UID and return
-  to Available were verified. All test claims/pods/Jobs/receipts were removed;
-  the recycled directory was verified empty with worker permissions.
-- Live read-only admission: hmlab-ee19-verify allowed; Shada refused at its
-  configured two-Staging limit. No customer branch was created for the test.
-- No existing project data was deleted or promoted into Production.
+- Branch versions/status dots, rotating progress rings and phase text:
+  docs/BRANCH-INDICATORS.md (previous portal revision 96).
+- Staging admission checks operator/source health, telemetry freshness, database
+  size, disk/memory/CPU headroom and eligible same-node storage. New environments
+  have bounded resources; builds remain serialized. See docs/STAGING-CAPACITY.md.
+- User-approved PV create/recycling uses immutable scrub/ownership receipts and
+  only cleared /var/lib/hmlab-volumes slots on k8s-w01/k8s-w02. Eight additional
+  slots were added previously; recheck live availability rather than reapply the
+  historical inventory. No filesystem quotas or physical disks were added.
+- Confirmed Staging deletion retains Production and the GitHub branch. No automatic
+  staging expiry/deletion or staging-limit increase is enabled.
 
 ## Continuing from either laptop
 
-- GitHub main contains implementation, slot inventory and this handover.
-- First resolve/commit local changes; then switch to main and use
-  `git pull --ff-only origin main`. Do not reset/overwrite local work.
-- Read AGENTS.md and HANDOVER.md, inspect git status and recheck live revision.
-- Run scripts/setup-laptop.sh once per clone and scripts/check.sh before pushing.
-  Windows uses Git Bash and clone-local Windows OpenSSH; Python launcher is included.
-- Credentials, kubeconfigs, exports and proprietary sources remain outside Git.
+Pull first, read AGENTS.md and HANDOVER.md, inspect git status and verify the live
+Helm revision. Run scripts/setup-laptop.sh once per clone and scripts/check.sh
+before pushing. Windows uses Git Bash and its documented Python/OpenSSH setup.
+Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-**Active pending implementation task: avoid duplicate Development builds during
-Staging branch creation.** Continue this task when resuming from the home laptop.
-Read `docs/PENDING-STAGING-BUILD-DEDUP.md` for evidence, likely race, scope and tests.
-
-The user's STG-N-1 test produced both a ~78-second Development record and a
-~144-second Staging record for the same branch/SHA. Staging waited behind the
-Development build. Investigate reserved-but-unconfigured staging webhook routing
-and implement retry-safe deduplication without bypassing any safety gates.
-
-No fix or deployment for this task has been applied. Existing STG-N-1 succeeded
-and must be preserved. Recheck current Git/cluster state before implementing.
+No implementation task remains pending from this handover. The user can review
+STG-time-dedup and repeat Staging creation within the existing limits. Ask which
+feature to work on next. If further timing optimization is requested, measure
+copy/readiness, source packaging, scheduling and reconciliation/startup overhead
+separately; do not remove safety gates or assume all larger databases take 93 s.

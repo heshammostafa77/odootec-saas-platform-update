@@ -6,3 +6,10 @@ gateway:
   name: hmlab-gateway
   namespace: metallb-test
   redirect: true
+# Retained build/source metadata can exceed the original setup-only memory budget.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
