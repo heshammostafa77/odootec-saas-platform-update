@@ -57,3 +57,13 @@ Its memory request was changed to 256Mi and its limit to 1Gi, preserving CPU.
 The replacement pod became Ready with zero restarts, and the previously missing
 STG-2 database became healthy. This operator is managed separately from the
 portal Helm chart. Preserve the allocation when upgrading its installation.
+
+## Verified lab result
+
+Portal revision 90 deployed the controls. STG-2 retry
+`build-31122474073a602b772048971f19a214` passed checks, backup, upgrade and
+HTTP readiness; HTTPS login returned 200. All CNPG clusters were healthy.
+A live read-only admission test rejected the two-Staging project limit and
+confirmed no available PV slots remain (Available PV count: 0). Additional
+Staging needs administrator-provided slots; actual disk headroom alone does
+not make a static PV slot available.

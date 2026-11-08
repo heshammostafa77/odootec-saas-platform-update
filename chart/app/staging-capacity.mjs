@@ -66,7 +66,7 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
        quantity(node.status.allocatable.cpu)-cpu<cpuBudget+.5) continue;
     return {node:name,backupVolume:backupVolume.metadata.name};
   }
-  if(!slots) throw Error('No eligible local volumes are available for another Staging database and rollback snapshot. Add storage or delete an unused Staging environment.');
+  if(!slots) throw Error('No eligible local volumes are available for another Staging database and rollback snapshot. Ask the administrator to add storage or replenish cleared local volume slots.');
   if(!telemetry) throw Error('Capacity monitoring is unavailable or stale. Staging creation is paused until current disk and memory measurements are available.');
   if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
   throw Error('Worker memory or CPU capacity is insufficient for another Staging environment while preserving Production headroom.');
