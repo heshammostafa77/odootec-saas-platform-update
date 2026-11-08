@@ -20,3 +20,11 @@ test('a commit with its own build retains its diagnostic row',()=>{
   const a={id:'a'},b={id:'b'};
   assert.equal(groups([a,b],[{sha:'a',commits:[a,b]},{sha:'b'}]).length,2);
 });
+
+test('commit history shows changing text with progress only while a build is active',()=>{
+  for(const [phase,label] of [['queued','Build queued…'],['checking','Running checks…'],['backing_up','Taking backup…'],['deploying','Starting instance…']]){
+    const result=status({phase});assert.equal(result.active,true);assert.equal(result.label,label);
+  }
+  for(const phase of ['succeeded','failed','rolled_back','recovery_required','superseded'])assert.equal(status({phase}).active,false);
+  assert.equal(status({phase:'queued',message:'Waiting for Staging database readiness before starting checks'}).label,'Creating instance…');
+});

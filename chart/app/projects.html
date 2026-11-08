@@ -97,7 +97,8 @@ body.branch-view .banner,body.branch-view .project-settings,body.branch-view .in
 .history-rows{box-shadow:0 7px 24px #26344505}.commit-row{position:relative;padding:20px;gap:12px;align-items:flex-start;min-height:100px}.commit-row:before{content:'';position:absolute;left:-27px;top:28px;width:8px;height:8px;border:2px solid #a3a9b3;border-radius:50%;background:#f7f8fa}.history-rows{overflow:visible}
 .commit-avatar{flex:0 0 32px;width:32px;height:32px;display:grid;place-items:center;background:#f0e8ef;color:var(--plum);font-weight:700;border-radius:3px;overflow:hidden}.commit-avatar img{width:32px;height:32px;object-fit:cover}
 .commit-meta strong{color:#465160;font-size:14px}.commit-info{padding-right:20px}.commit-line{max-width:900px;font-size:13px;font-weight:450}.commit-line>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.commit-line code{font-size:12px}.commit-line a{color:#657184;text-decoration:none}.commit-line a:hover{text-decoration:underline;color:var(--teal)}
-.commit-actions{flex:0 0 180px;min-width:150px;margin-left:auto}.commit-actions .connect{background:#259c43;border:1px solid #208638;padding:7px 18px}.history-build-status,.history-log-link{cursor:pointer;border:0;background:transparent;font-size:12px;padding:2px 0;text-align:right}.history-build-status{text-decoration:underline;text-underline-offset:3px;font-weight:650}.history-failed{color:#c43636}.history-passed{color:#24833c}.history-pending{color:#9c6a18}.history-log-link{color:#637080}.commit-more{font-size:12px;color:var(--teal);margin-top:7px}.commit-more summary{cursor:pointer;margin-bottom:5px}.history-pagination{display:flex;justify-content:center;align-items:center;gap:0;margin-bottom:18px}.history-pagination button,.history-pagination span{padding:6px 12px;border:1px solid var(--line);background:white}.history-pagination button{cursor:pointer;color:var(--teal)}.history-pagination span{background:var(--plum);color:white}.history-pagination button:disabled{color:var(--muted);background:#f0f1f3}
+.commit-actions{flex:0 0 180px;min-width:150px;margin-left:auto}.commit-actions .connect{background:#259c43;border:1px solid #208638;padding:7px 18px}.history-build-status,.history-log-link{cursor:pointer;border:0;background:transparent;font-size:12px;padding:2px 0;text-align:right}.history-build-status{text-decoration:underline;text-underline-offset:3px;font-weight:650}.history-build-status{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px}.history-progress{width:13px;height:13px;flex:0 0 13px;border:2px solid #d4dce8;border-top-color:#5176cc;border-radius:50%;animation:branch-spin .85s linear infinite}.history-idle{color:#728093}@media(prefers-reduced-motion:reduce){.history-progress{animation:none}}
+.history-failed{color:#c43636}.history-passed{color:#24833c}.history-pending{color:#9c6a18}.history-log-link{color:#637080}.commit-more{font-size:12px;color:var(--teal);margin-top:7px}.commit-more summary{cursor:pointer;margin-bottom:5px}.history-pagination{display:flex;justify-content:center;align-items:center;gap:0;margin-bottom:18px}.history-pagination button,.history-pagination span{padding:6px 12px;border:1px solid var(--line);background:white}.history-pagination button{cursor:pointer;color:var(--teal)}.history-pagination span{background:var(--plum);color:white}.history-pagination button:disabled{color:var(--muted);background:#f0f1f3}
 @media(max-width:760px){.commit-row{flex-wrap:wrap;padding:14px}.commit-info{flex-basis:calc(100% - 44px);padding-right:0}.commit-actions{flex-basis:100%;padding-left:44px;align-items:flex-end}.history{padding:16px 14px}.history-day{margin-left:12px}}
 .branch-merge-source{cursor:grab;touch-action:none;user-select:none}.branch-merge-source:active{cursor:grabbing}.branch-dragging{opacity:.5}.branch-button.merge-drop-target{outline:2px dashed #22c3b1;background:#18594f!important}#merge-dialog{width:min(760px,94vw);max-height:90vh;overflow:auto}.merge-content{padding:24px}.merge-content h2{text-align:left;font-size:21px}.merge-content footer{display:flex;justify-content:flex-end;gap:12px;margin-top:20px}.merge-content details{margin-top:14px}.merge-content li{overflow-wrap:anywhere}.merge-content [role=status]{font-weight:650}.merge-content button{cursor:pointer}
 .branch-button{display:flex;align-items:center;gap:8px;min-width:0}.branch-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.branch-version{flex:0 0 auto;font-size:10px;font-variant-numeric:tabular-nums;color:#c9d0d9}.branch-status{flex:0 0 10px;width:10px;height:10px;border-radius:50%;border:2px solid #a4aeba;box-sizing:border-box}.branch-status--ready{background:#2bbd57;border-color:#2bbd57}.branch-status--failed{background:#ee5669;border-color:#ee5669}.branch-status--idle{background:transparent}.branch-status--pending{width:11px;height:11px;flex-basis:11px;border-color:#67727f;border-top-color:#f5a11a;animation:branch-spin .85s linear infinite}@keyframes branch-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.branch-status--pending{animation:none}}
@@ -290,8 +291,18 @@ function refreshBranchBuilds(project, listing) {
 }
 function historyBuildStatus(build) {
   const failed = ['failed', 'rolled_back', 'recovery_required'].includes(build.phase);
-  const label = {failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',succeeded:'Checks passed',superseded:'Superseded'}[build.phase] || build.phase.replaceAll('_', ' ');
-  return {failed,label,style:failed?'history-failed':build.phase==='succeeded'?'history-passed':'history-pending'};
+  const active = !['succeeded','failed','rolled_back','recovery_required','superseded'].includes(build.phase);
+  const labels = {
+    queued:'Build queued…',checking:'Running checks…',checked:'Preparing deployment…',
+    quiescing:'Preparing upgrade…',backing_up:'Taking backup…',upgrading:'Updating modules…',
+    deploying:'Starting instance…',rollback_stopping:'Preparing recovery…',
+    restoring:'Restoring database…',recovering:'Restarting previous revision…',
+    failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',
+    succeeded:'Checks passed',superseded:'Superseded'
+  };
+  const label = build.phase === 'queued' && /Waiting.*database readiness/i.test(build.message || '')
+    ? 'Creating instance…' : labels[build.phase] || build.phase.replaceAll('_',' ');
+  return {failed,active,label,style:failed?'history-failed':build.phase==='succeeded'?'history-passed':active?'history-pending':'history-idle'};
 }
 function historyCommitGroups(commits, builds) {
   const heads = new Map(builds.map(build => [build.sha, build]));
@@ -312,7 +323,9 @@ function renderHistory(project, deployment, development, staging, listing) {
   const page = listing.historyPages?.get(branch) || 1;
   const cacheKey = branch + ':' + (revision || '') + ':' + page;
   refreshBranchBuilds(project, listing);
-  const builds = (listing.builds || []).filter(build => build.branch === branch);
+  const builds = (listing.builds || []).filter(build => build.branch === branch && (development
+    ? build.development || build.environmentType === 'development'
+    : !build.development && build.environmentType !== 'development' && (!build.environment || build.environment === deployment.name)));
   const buildBySha = new Map();
   for (const build of builds) if (!buildBySha.has(build.sha)) buildBySha.set(build.sha, build);
   let entry = listing.histories?.get(cacheKey);
@@ -373,6 +386,11 @@ function renderHistory(project, deployment, development, staging, listing) {
     if (build) {
       const outcome = historyBuildStatus(build);
       const badge = button(outcome.label, () => void showBuildLogs(build, outcome.failed), 'history-build-status ' + outcome.style);
+      if (outcome.active) {
+        const spinner = create('span', '', 'history-progress');
+        spinner.setAttribute('aria-hidden','true');
+        badge.append(spinner);
+      }
       badge.title = build.message || 'Open build logs'; actions.append(badge);
       if (!outcome.failed) actions.append(button('Errors / warnings', () => void showBuildLogs(build, true), 'history-log-link'));
       if (!current && build.phase === 'succeeded') actions.append(create('span', development ? 'Checks only' : 'Previous deployment', 'commit-meta'));
