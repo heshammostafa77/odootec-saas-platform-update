@@ -4,6 +4,10 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
+**Next task for the home laptop:** implement the duplicate-build prevention in
+`docs/PENDING-STAGING-BUILD-DEDUP.md`. The checkpoint marks it pending; it is not
+implemented or deployed. Start there when continuing this handover.
+
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.

@@ -4,6 +4,11 @@ Read `HANDOVER.md` and `docs/TWO-LAPTOP-WORKFLOW.md` before changing this projec
 This repository is the shared source of truth across two laptops. The live lab
 is separate remote infrastructure; a Git commit or push here does not deploy it.
 
+When asked to resume handover work on either laptop, read the active Next action
+in `docs/CHECKPOINT.md` and its referenced task brief. Continue that pending task
+unless the user's latest instructions choose different work. Recheck current Git
+and remote state first; do not treat a documented pending fix as already deployed.
+
 - Pull before starting work; use `codex/<task>` branches for changes. Push committed
   work before switching laptops. Never force push, reset or overwrite another
   laptop's work to resolve divergence.

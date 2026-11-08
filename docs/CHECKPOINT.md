@@ -37,7 +37,8 @@ Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
   resets a recreated slot already bound to another project.
 - Durable receipts permit recovery after interruption. Cleanup also handles
   completed Job pods whose Job or owner references have already disappeared.
-- Added eight new empty 10Gi slots, four per worker. All eight are Available.
+- Added eight new empty 10Gi slots, four per worker. All eight were Available at the end of that rollout;
+  recheck the current pool because subsequent staging creation has consumed slots.
   Inventory: `infra/hmlab/staging-capacity-slots-20261108.json`; this is an applied
   one-time inventory, not a request to reapply historical infra manifests.
 - Slots provide up to four more database/rollback pairs, subject to capacity and
@@ -85,5 +86,14 @@ Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
 
 ## Next action
 
-New Staging can be created within existing limits while capacity checks pass.
-No additional deployment, retry, deletion or storage expansion is queued.
+**Active pending implementation task: avoid duplicate Development builds during
+Staging branch creation.** Continue this task when resuming from the home laptop.
+Read `docs/PENDING-STAGING-BUILD-DEDUP.md` for evidence, likely race, scope and tests.
+
+The user's STG-N-1 test produced both a ~78-second Development record and a
+~144-second Staging record for the same branch/SHA. Staging waited behind the
+Development build. Investigate reserved-but-unconfigured staging webhook routing
+and implement retry-safe deduplication without bypassing any safety gates.
+
+No fix or deployment for this task has been applied. Existing STG-N-1 succeeded
+and must be preserved. Recheck current Git/cluster state before implementing.
