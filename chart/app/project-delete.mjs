@@ -77,7 +77,9 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
   for (const job of buildJobs) await remove(jobsPath + '/' + job.metadata.name, job);
   await wait(async () => {
     const pods = (await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
-    const ownedPods = pods.filter(pod => pod.metadata.ownerReferences?.some(owner => jobUids.has(owner.uid)));
+    const ownedPods = pods.filter(pod => pod.metadata.labels?.['hmlab.io/project'] === name &&
+      pod.metadata.ownerReferences?.some(owner => jobUids.has(owner.uid) ||
+        (owner.kind === 'Job' && owner.name && !owner.name.startsWith('scrub-'))));
     for (const pod of ownedPods) await remove(core + '/pods/' + pod.metadata.name, pod);
     return !ownedPods.length;
   }, 'build pods to release the backup volume');
