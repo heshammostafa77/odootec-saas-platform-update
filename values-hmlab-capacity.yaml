@@ -1,0 +1,13 @@
+github:
+  provisioning:
+    stagingCapacity:
+      enabled: true
+      maxPerProject: 2
+      maxTotal: 12
+      diskMountpoint: /
+      diskReserve: 20Gi
+      memoryReserve: 2Gi
+      environmentMemory: 6Gi
+      environmentCpu: 600m
+      operatorNamespace: cnpg-system
+      operatorDeployment: cnpg-controller-manager

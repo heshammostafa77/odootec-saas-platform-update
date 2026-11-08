@@ -243,3 +243,9 @@ session works on this laptop. No deployment was performed.
 A new `shada-custom-addons` STG-2 build is failed and its CNPG cluster has no
 status. Investigation is tracked in the checkpoint; this is separate from the
 laptop compatibility changes.
+
+## Staging capacity controls — 2026-11-08
+
+See docs/STAGING-CAPACITY.md for admission limits, staging resource budgets,
+confirmed staging cleanup, operator repair and remaining local-volume constraints.
+The separately reviewed values-hmlab-capacity.yaml enables the lab policy.

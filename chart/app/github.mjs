@@ -1,3 +1,4 @@
+import { stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { projectStatus } from './project-status.mjs';
 import { projectImports } from './project-imports.mjs';
@@ -161,10 +162,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       ...pilot, project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
       parentStateName: pilot.stateName, host: stage.host, workloadDeployment: stage.name + '-odoo',
-      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, provisioned: stage.configured ? 'true' : '' } }
+      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
   }
 
+  const admitStaging = config.provisioning && stagingAdmission(kubernetes, config);
   let provisioning = false;
   async function provisionOne(operation) {
     if (provisioning) return [409, { error: 'Another environment is being provisioned. Try again shortly.' }];
@@ -215,6 +217,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     }
     const stages = stagingEnvironments(data);
     let stage = stages.find(item => item.branch === branch);
+    if (stage?.deleting) return [409, {error:'This Staging environment is being deleted. Finish cleanup before reusing its name.'}];
     if (stage?.legacy) return [409, { error: 'This branch is already configured for Staging.' }];
     const access = await installationToken();
     const repo = '/repos/' + data.fullName;
@@ -226,10 +229,13 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           !deployment.data?.status?.availableReplicas) {
         return [409, { error: 'Wait for the current Production commit to finish deploying before copying its database.' }];
       }
+      let capacityPlan;
+      try { capacityPlan = await admitStaging({project:pilot.project,stages,projects:await dynamicProjects()}); }
+      catch(error) { return [409,{error:error.message}]; }
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
       if (!await storageAvailable(name)) return [409, noStorage];
-      stage = { name, branch, host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
+      stage = { name, branch, capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
       const saved = await kubernetes(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
@@ -256,7 +262,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       return [409, { error: 'The GitHub branch already exists at a different commit.' }];
     }
     const target = stagingPilot(pilot, stage);
-    await provisionProject(kubernetes, config, target, credentials.projectKey, pilot.project);
+    await provisionProject(kubernetes, config, target, credentials.projectKey, pilot.project, stage.capacityPlan);
     await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, target.host);
     const current = await kubernetes(path);
     if (current.status !== 200) throw new Error('Could not confirm the staging reservation.');
@@ -851,7 +857,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -1043,6 +1049,28 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
         };
         const [status,body] = req.method === 'POST' ? await provisionOne(operation) : await operation();
+        send(status,body);
+      } else if (path === '/api/staging-environment' && req.method === 'DELETE') {
+        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase()||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
+          send(403,{error:'Only the project owner can delete Staging.'}); return true;
+        }
+        const [status,body]=await provisionOne(async()=>{
+          const parent=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project'));
+          if(!parent||parent.record.data.deleting)return [404,{error:'Project unavailable.'}];
+          const stages=stagingEnvironments(parent.record.data),branch=url.searchParams.get('branch');
+          const stage=stages.find(s=>s.branch===branch);
+          if(!stage||stage.legacy||branch===parent.record.data.branch)return [400,{error:'Select a custom Staging environment.'}];
+          if(req.headers['x-hmlab-confirm-staging']!==stage.branch)return [400,{error:'Type the exact Staging branch name to confirm deletion.'}];
+          if(await builds.hasActive(parent.project)||(imports && await imports.hasActive(parent.project)))return [409,{error:'Wait for active builds or imports to finish before deleting Staging.'}];
+          const path=projectMaps+'/'+parent.record.metadata.name;
+          const saved=await kubernetes(path,{metadata:{resourceVersion:parent.record.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stages.map(s=>s.name===stage.name?{...s,deleting:'true'}:s))}},'PATCH');
+          if(saved.status!==200)return [409,{error:'Project changed. Refresh and retry.'}];
+          await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,stagingPilot(parent,stage));
+          const current=await kubernetes(path);
+          const result=await kubernetes(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
+          if(result.status!==200)return [409,{error:'Cleanup completed. Retry to finish removing the Staging record.'}];
+          return [200,{message:'Staging deleted. The GitHub branch was kept.'}];
+        });
         send(status,body);
       } else if (path === '/api/staging-fork' && req.method === 'POST') {
         if (!session || session.login.toLowerCase() !== config.owner.toLowerCase() ||

@@ -1,0 +1,59 @@
+# Staging capacity controls
+
+Enabled lab policy: `values-hmlab-capacity.yaml` (applied with Helm reuse-values).
+
+- At most 2 Staging environments per project and 12 across the platform.
+  Existing environments are counted, including incomplete reservations.
+- One durable build worker already serializes checks and database migrations.
+  New Staging forks wait until existing Staging databases/deployments are healthy.
+- Creation requires the CNPG operator and source database to be healthy.
+- Requires fresh (under 120-second-old) Prometheus disk, available-memory and
+  source-database-size samples. Missing telemetry blocks new creation.
+- Each new local Staging database and its rollback volume must fit on the same
+  eligible Ready worker. Exclude tainted, cordoned or pressured workers and
+  volumes already bound/reserved. Bind the rollback PVC to the checked volume;
+  select that worker for Staging Odoo and PostgreSQL.
+- Leave 20Gi of actual filesystem disk space, 2Gi available/unreserved memory,
+  and 500m unreserved CPU beyond the new environment budget (6Gi / 600m).
+  Include requested database, backup and 4Gi build workspace in disk admission.
+- Source database size is doubled as a conservative copy/upgrade allowance and
+  must fit below 80% of database, rollback and test-workspace sizes.
+- Local PV capacities remain scheduling declarations, not filesystem quotas.
+  This admission check is a snapshot, not protection against unrelated workloads
+  or future data growth; continue monitoring worker disks and memory.
+- Current local placement policy supports one database instance per environment;
+  multi-instance Staging requires a separate multi-node placement policy.
+
+New Staging resources (Production templates remain unchanged):
+
+| Component | CPU request / limit | Memory request / limit |
+|---|---|---|
+| Odoo and bootstrap | 250m / 2 | 512Mi / 2Gi |
+| PostgreSQL | 100m / 1 | 256Mi / 1Gi |
+| Gateway | 25m / 250m | 16Mi / 128Mi |
+
+Build jobs retain their existing explicit CPU/memory budgets. Staging checks wait
+for database readiness before starting the 900-second Job. Fail after five
+minutes of database waiting, with an actionable message. Retained Job conditions
+also explain deadline failures after build pods disappear.
+
+## Removing unused Staging
+
+Select the Staging branch, then Settings → Delete Staging. Type its exact branch
+name. This deletes that Staging database, volumes and DNS record, retaining
+Production and GitHub branches. Active builds/imports block deletion. Cleanup
+checks ownership, stops PostgreSQL and verifies scrub Jobs before deleting
+retained local volumes. Failed cleanup stays marked deleting and can be retried.
+
+Cleared PV slots require administrator replenishment. Automatic slot recreation
+is deliberately disabled: approval review rejected broadening the portal service
+account to create cluster-wide PersistentVolumes. Existing RBAC is preserved.
+No automatic expiry or background database deletion is enabled.
+
+## Operator recovery
+
+On 2026-11-08, the existing CNPG operator was repeatedly OOMKilled at 200Mi.
+Its memory request was changed to 256Mi and its limit to 1Gi, preserving CPU.
+The replacement pod became Ready with zero restarts, and the previously missing
+STG-2 database became healthy. This operator is managed separately from the
+portal Helm chart. Preserve the allocation when upgrading its installation.

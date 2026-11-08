@@ -1,3 +1,4 @@
+import { stagingResources } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
 import { selectedRelease } from './odoo-releases.mjs';
 
@@ -14,10 +15,12 @@ neutralize_database(env.cr)
 env.invalidate_all()
 `;
 
-export async function provisionProject(kubernetes, config, pilot, key, sourceProject) {
+export async function provisionProject(kubernetes, config, pilot, key, sourceProject, capacityPlan) {
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const settings = config.provisioning;
+  const budgets = sourceProject && settings.stagingCapacity?.enabled ? stagingResources : null;
+  const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   const addonsPath = release.addonsPath || '/mnt/extra-addons';
   const labels = { [projectLabel]: name };
@@ -54,7 +57,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     { name: 'module', mountPath: '/mnt/extra-addons/hmlab_shared_state', readOnly: true },
     { name: 'custom-addon', mountPath: '/mnt/extra-addons/hmlab_build_probe', readOnly: true }
   ];
-  const odoo = { image: release.image, env, volumeMounts: mounts, securityContext: { allowPrivilegeEscalation: false } };
+  const odoo = { ...(budgets && {resources:budgets.odoo}), image: release.image, env, volumeMounts: mounts, securityContext: { allowPrivilegeEscalation: false } };
 
   await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy', service, {
     spec: {
@@ -75,11 +78,12 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     'odoo-password': createHmac('sha256', key).update('project-password:' + pilot.stateName).digest('hex')
   } });
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
+    ...(budgets && {resources:budgets.database}),
     instances: settings.databaseInstances,
     ...(settings.postgresImage && { imageName: settings.postgresImage }),
     enableSuperuserAccess: false,
     monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },
-    affinity: { topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
+    affinity: { ...(nodeSelector && {nodeSelector}), topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
     bootstrap: { initdb: {
       database: 'odoo', owner: 'odoo',
       ...(sourceProject && {
@@ -100,6 +104,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     storage: { storageClass: settings.storageClass, size: settings.storageSize }
   } });
   if (settings.buildsEnabled) await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
+    ...(capacityPlan && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
     resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }
   } });
@@ -118,6 +123,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(group('apps/v1', 'deployments'), 'apps/v1', 'Deployment', pilot.workloadDeployment, { spec: {
     replicas: 0, strategy: { type: 'Recreate' }, selector: { matchLabels: labels },
     template: { metadata: { labels }, spec: {
+      ...(nodeSelector && {nodeSelector}),
       automountServiceAccountToken: false,
       ...(release.imagePullSecret && { imagePullSecrets: [{ name: release.imagePullSecret }] }),
       securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
@@ -157,7 +163,7 @@ PY
         { ...odoo, name: 'odoo', args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
           '--max-cron-threads=0', '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
           readinessProbe: { tcpSocket: { port: 8069 }, periodSeconds: 5 } },
-        { name: 'gateway', image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],
+        { name: 'gateway', ...(budgets && {resources:budgets.gateway}), image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],
           startupProbe: { httpGet: { path: '/healthz', port: 'web' }, periodSeconds: 5, failureThreshold: 60 },
           readinessProbe: { tcpSocket: { port: 'web' }, periodSeconds: 5 },
           volumeMounts: [{ name: 'gateway', mountPath: '/etc/nginx/conf.d', readOnly: true }] }

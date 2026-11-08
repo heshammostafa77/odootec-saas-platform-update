@@ -1,3 +1,4 @@
+import { operatorReady } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expired, pausedAnnotation } from './subscriptions.mjs';
@@ -210,7 +211,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function jobError(name) {
     const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + name));
     const pod = pods.items[0];
-    if (!pod) return 'Build job failed; inspect Kubernetes events.';
+    if (!pod) {
+      const job=await checked(jobs+'/'+name);
+      const failure=job.status?.conditions?.find(c=>['Failed','FailureTarget'].includes(c.type)&&c.status==='True');
+      return failure?.reason==='DeadlineExceeded' ? 'Build exceeded its time limit. Verify database readiness, eligible volumes and worker capacity before retrying.' : 'Build failed ('+(failure?.reason||'pod unavailable')+'). Retained pod logs are unavailable.';
+    }
+    if ([...(pod.status.initContainerStatuses||[]),...(pod.status.containerStatuses||[])].some(c=>c.state?.terminated?.reason==='OOMKilled')) return 'Build container exceeded its memory limit. Increase its memory budget before retrying.';
+    if (pod.status?.conditions?.some(c=>c.type==='PodScheduled'&&c.status==='False')) return 'Build could not be scheduled: '+pod.status.conditions.find(c=>c.type==='PodScheduled').message;
     const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
     const failed = statuses.find(c => c.state?.terminated?.exitCode && c.name !== 'postgres');
     if (!failed) return 'Build job failed or timed out. Check its Kubernetes events.';
@@ -281,6 +288,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
       state.postgresImage = database.status?.image || database.spec.imageName || settings.postgresImage;
+      if (settings.stagingCapacity?.enabled && !state.development && state.environment !== state.project) {
+        await operatorReady(k,settings.stagingCapacity);
+        if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
+          if(Date.now()-Date.parse(state.createdAt)>300000) return save(record,state,'failed','Staging database did not become ready within five minutes. Check database health and volume availability, then retry.');
+          return save(record,state,'queued','Waiting for Staging database readiness before starting checks');
+        }
+      }
       if (!state.postgresImage) throw Error('Could not identify the project PostgreSQL image');
       const app = deployment.spec.template.spec.containers.find(c => c.name === 'odoo');
       state = { ...state, fresh: state.development || !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], previous: clone(deployment.spec), image: app.image,

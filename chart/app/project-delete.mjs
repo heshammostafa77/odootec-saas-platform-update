@@ -1,6 +1,7 @@
 import { deleteProjectDns } from './project-dns.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot) {
+  const cleanupAction = pilot.parentStateName ? 'Delete Staging' : 'Delete Project';
   const { project: name, workloadNamespace: namespace, host } = pilot;
   const core = '/api/v1/namespaces/' + namespace;
   const group = (api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
@@ -30,7 +31,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
       if (result) return result;
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    throw new Error('Still waiting for ' + description + '. Retry Delete Project to continue.');
+    throw new Error('Still waiting for ' + description + '. Retry ' + cleanupAction + ' to continue.');
   };
   const cluster = await owned(clusterPath);
   const projectClaims = async () => {
@@ -115,7 +116,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
         const job = await owned(path);
         if (job?.status?.conditions?.some(condition => condition.type === 'Failed' && condition.status === 'True')) {
           await remove(path, job);
-          throw new Error('The volume cleanup job failed. Retry Delete Project to continue.');
+          throw new Error('The volume cleanup job failed. Retry ' + cleanupAction + ' to continue.');
         }
         return job?.status?.succeeded && job;
       }, 'the PostgreSQL volume to be emptied');

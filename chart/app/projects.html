@@ -1167,6 +1167,23 @@ function showWorkspace(project) {
       details.append(overview);
       if (project.canMonitor && createEnabled) details.append(renderStorageSettings(project));
     } else details.append(data);
+    if(selectedTab==='Settings' && staging && project.canDelete && createEnabled) {
+      const section=create('section','','settings-section'),form=create('form');
+      const field=create('input'),submit=create('button','Delete Staging','danger'),status=create('p');
+      field.required=true;field.setAttribute('aria-label','Confirm Staging branch name');
+      submit.disabled=true;field.addEventListener('input',()=>{submit.disabled=field.value!==branchName;});
+      status.setAttribute('role','status');
+      section.append(create('h2','Delete Staging'),create('p','Permanently delete this Staging database and volumes. Production and the GitHub branch are kept. Type '+branchName+' to confirm.'));
+      form.append(field,submit,status);section.append(form);details.append(section);
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();submit.disabled=field.disabled=true;status.textContent='Deleting Staging…';
+        try {
+          const response=await fetch('/api/staging-environment?'+new URLSearchParams({project:project.name,branch:branchName}),{method:'DELETE',headers:{'X-HMLAB-Project':'1','X-HMLAB-Confirm-Staging':field.value}});
+          const result=await response.json();if(!response.ok)throw Error(result.error);
+          location.href='/projects?'+new URLSearchParams({project:project.name,branch:project.branch});
+        } catch(error){status.textContent=error.message;field.disabled=false;submit.disabled=false;}
+      });
+    }
     if (selectedTab === 'Settings' && branchName === project.branch && project.canDelete && createEnabled && !project.deleting) {
       const section = create('section', '', 'settings-section');
       const form = create('form', '', 'rename-settings');

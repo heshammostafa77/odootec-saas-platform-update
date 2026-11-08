@@ -48,6 +48,8 @@ data:
   project-workload.mjs: |
 {{ .Files.Get "app/project-workload.mjs" | indent 4 }}
 
+  staging-capacity.mjs: |
+{{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
   github.mjs: |
 {{ .Files.Get "app/github.mjs" | indent 4 }}
   projects.html: |
