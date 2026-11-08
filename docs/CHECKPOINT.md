@@ -5,7 +5,7 @@ Date: 2026-11-08.
 ## Windows handover completed
 
 - Clone: `C:\Users\Hesham.mostafa1.EGIC\Downloads\hmlab-odoo-platform`.
-- Branch: `codex/windows-laptop-handover`, based on main `3754662`.
+- Branch: `codex/windows-laptop-handover`; Windows compatibility commit `1775c91` pushed.
 - GitHub SSH authenticated as `heshammostafa77`; clean main pulled successfully.
 - Fixed overly broad GitHub private-key ACL; clone uses Windows OpenSSH.
 - Git Bash setup/check scripts and commit hook locate installed Windows Python.
@@ -32,3 +32,11 @@ records before considering a retry or live changes. Production remains available
 - No staging data promotion into production; preserve backup/rollback gates.
 - Keep credentials, kubeconfigs, exports and proprietary sources out of Git.
 - Do not reapply historical infra manifests or recreate the GitHub App.
+
+## STG-2 investigation result
+
+Operator CNPG is repeatedly OOMKilled at its 200Mi limit (284 restarts observed).
+STG-2 database has no status/pod; staging check Job exceeded its 900-second deadline.
+Production Odoo remains 2/2 Ready. See "docs/INCIDENT-2026-11-08-STG-2.md" for
+evidence, limits of retained logs and a proposed targeted recovery procedure.
+No operator change, staging retry or portal deployment has been applied.
