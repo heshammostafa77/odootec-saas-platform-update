@@ -1,6 +1,6 @@
 # Pending task: avoid duplicate Development builds during Staging creation
 
-Status: **Pending — continue from the home laptop.**
+Status: **Implemented on `codex/staging-build-dedup`; live verification in progress.**
 Requested by the user on 2026-11-08 after inspecting actual build timings.
 This commit records the next implementation task; it does not implement or deploy
 its fix. Preserve existing healthy staging environments while investigating.
@@ -87,3 +87,28 @@ again before any intentional deployment and preserve installed values and GitHub
 installation ID `178586792`. The successful STG-N-1 environment is not disposable.
 New staging creation has consumed slots since the eight-slot rollout: recheck
 current available volumes/memory instead of assuming all eight remain free.
+
+
+## Implementation — 2026-11-08 home laptop
+
+Reserved branches now route signed pushes to their Staging environment before its
+Deployment exists. Forking persists its initial immutable build intent before
+creating the GitHub ref. Repeated webhooks and the final explicit enqueue reuse
+the same environment/branch/SHA identifier. Pending intents remain queued until
+configuration finishes; they neither run Development checks nor block ready builds
+for other environments. Confirmed cleanup remains possible for failed reservations;
+once configured, ordinary active-build protection applies.
+
+A fork retry accepts a newer descendant of the reserved source snapshot after
+checking GitHub ancestry, rejects unrelated branch history, and queues the latest
+head after provisioning. SHA revalidation supersedes old heads before checks.
+Pre-fix queued Development records for a reserved Staging branch are superseded;
+completed historical records are preserved. The database-readiness wait begins
+when the configured environment can be checked, rather than consuming its timeout
+while provisioning is incomplete. No safety pipeline stages were removed.
+
+Local validation: 68 Node tests (eight new signed-webhook/fork/worker regressions)
+and 23 Python tests passed. Live baseline revision 96 and STG-N-1 duplicate records
+confirmed. The two-Staging/project and 12/platform limits remain unchanged. With
+user authorization, the older test STG-project-phases environment is selected for
+cleanup to free a slot; its GitHub branch, PRD and STG-N-1 are retained.

@@ -161,7 +161,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     return {
       ...pilot, project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
-      parentStateName: pilot.stateName, host: stage.host, workloadDeployment: stage.name + '-odoo',
+      parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
       record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
   }
@@ -246,6 +246,15 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     }
     if (stage.source !== source) return [409, { error: 'This staging branch is reserved for a different source.' }];
     if (!await storageAvailable(stage.name)) return [409, noStorage];
+    // Persist the initial staging intent before GitHub can emit its branch-created push.
+    // A retry/restart reuses the immutable environment/branch/SHA build identifier.
+    if (!stage.configured && config.provisioning.buildsEnabled) {
+      await builds.enqueue(stagingPilot(pilot, stage), {
+        repository: {id: data.repositoryId, full_name: data.fullName},
+        ref: 'refs/heads/' + branch, after: stage.revision,
+        head_commit: {message: 'Staging fork from ' + source}
+      });
+    }
     const refPath = repo + '/git/ref/heads/' + encodeURIComponent(branch);
     let ref;
     try { ref = await apiRequest(refPath, access); }
@@ -259,7 +268,12 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       }
     }
     if (!stage.configured && ref.object.sha !== stage.revision) {
-      return [409, { error: 'The GitHub branch already exists at a different commit.' }];
+      // A real push may advance a branch while provisioning is interrupted. Accept
+      // descendants of the reserved Production snapshot, never unrelated history.
+      const comparison = await apiRequest(repo + '/compare/' + stage.revision + '...' + ref.object.sha, access);
+      if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== stage.revision) {
+        return [409, { error: 'The GitHub branch does not descend from the reserved Production commit.' }];
+      }
     }
     const target = stagingPilot(pilot, stage);
     await provisionProject(kubernetes, config, target, credentials.projectKey, pilot.project, stage.capacityPlan);
@@ -274,11 +288,13 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     }, 'PATCH');
     if (saved.status === 409) return [409, { error: 'The project changed. Retry the fork.' }];
     if (saved.status !== 200) throw new Error('Could not register the staging environment.');
+    // Provisioning can take time: enqueue the current head, not the earlier ref.
+    const latestHead = await apiRequest(repo + '/branches/' + encodeURIComponent(branch), access);
     let status;
     let body;
     await deployPush({
       repository: { id: data.repositoryId, full_name: data.fullName }, ref: 'refs/heads/' + branch,
-      after: ref.object.sha, head_commit: { message: 'Staging fork from ' + source }
+      after: latestHead.commit.sha, head_commit: { message: latestHead.commit.commit?.message || 'Staging fork from ' + source }
     }, (code, result) => { status = code; body = result; });
     return [200, 202].includes(status) ? [201, { branch }] : [status, body];
   }
@@ -577,7 +593,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     if (!pilot) return send(200, { message: 'Push ignored.' });
     if (pilot.dynamic) {
       const stage = stagingEnvironments(pilot.record.data)
-        .find(item => item.configured && event.ref === 'refs/heads/' + item.branch);
+        .find(item => event.ref === 'refs/heads/' + item.branch);
+      if (stage?.deleting) return send(200, {message: 'Staging deletion in progress.'});
       if (stage) pilot = stagingPilot(pilot, stage);
     }
     const state = await project(pilot);
@@ -585,6 +602,12 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         (!pilot.dynamic && event.ref !== 'refs/heads/' + state.data.branch)) return send(200, { message: 'Push ignored.' });
     const sha = event.after;
     const deployment = workload(pilot);
+    // Reserved Staging may not have a Deployment yet. Persist verified pushes
+    // durably; the worker waits for configuration and never treats them as Dev.
+    if (pilot.stagingPending) {
+      if (!config.provisioning.buildsEnabled) return send(503, {error: 'Staging provisioning is incomplete. Retry after provisioning finishes.'});
+      return send(202, await builds.enqueue(pilot, event));
+    }
     const live = await kubernetes(deployment);
     if (live.status !== 200) throw new Error('Pilot workload is unavailable.');
     if (pilot.dynamic && config.provisioning.buildsEnabled) {
@@ -821,7 +844,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest, resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
     if (!parent || parent.record.data.deleting) return null;
-    if (state.development || parent.project === state.environment) return parent;
+    if (state.development) return {...parent, reservedStaging: stagingEnvironments(parent.record.data).some(s => s.branch === state.branch)};
+    if (parent.project === state.environment) return parent;
     const stage = stagingEnvironments(parent.record.data).find(s => s.name === state.environment && s.branch === state.branch);
     return stage ? stagingPilot(parent, stage) : null;
   } });

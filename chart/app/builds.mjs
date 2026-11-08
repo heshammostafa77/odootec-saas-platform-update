@@ -74,7 +74,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
       branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
-      phase: 'queued', message: 'Push queued for isolated checks', createdAt: now, updatedAt: now, development,
+      phase: 'queued', message: pilot.stagingPending ? 'Waiting for Staging provisioning; retry the fork if provisioning was interrupted' : 'Push queued for isolated checks', createdAt: now, updatedAt: now, development,
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
@@ -279,6 +279,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const inactive = expired(environment.record.data);
     if (state.phase === 'queued') {
       if (inactive) return save(record, state, 'failed', 'Subscription expired; build not started');
+      if (state.development && environment.reservedStaging) {
+        return save(record, state, 'superseded', 'Branch is reserved for Staging; duplicate Development checks skipped');
+      }
+      if (environment.stagingPending) {
+        const message = 'Waiting for Staging provisioning; retry the fork if provisioning was interrupted';
+        if (state.message !== message) await save(record, state, 'queued', message);
+        return {deferred: true};
+      }
       const access = await installationToken();
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
@@ -291,8 +299,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (settings.stagingCapacity?.enabled && !state.development && state.environment !== state.project) {
         await operatorReady(k,settings.stagingCapacity);
         if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
-          if(Date.now()-Date.parse(state.createdAt)>300000) return save(record,state,'failed','Staging database did not become ready within five minutes. Check database health and volume availability, then retry.');
-          return save(record,state,'queued','Waiting for Staging database readiness before starting checks');
+          if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>300000) return save(record,state,'failed','Staging database did not become ready within five minutes. Check database health and volume availability, then retry.');
+          return save(record,{...state,databaseWaitStartedAt:state.databaseWaitStartedAt || new Date().toISOString()},'queued','Waiting for Staging database readiness before starting checks');
         }
       }
       if (!state.postgresImage) throw Error('Could not identify the project PostgreSQL image');
@@ -427,13 +435,18 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         .sort((a, b) => JSON.parse(a.data.state).createdAt.localeCompare(JSON.parse(b.data.state).createdAt));
       // One durable worker limits lab load and serializes all database migrations.
       if (!records.length) return;
-      const record = records[0];
-      try { await step(record); }
-      catch (error) {
-        const state = JSON.parse(record.data.state);
-        console.error('Build reconciliation:', state.id, error.message);
-        if (state.phase === 'queued') await save(record, state, 'failed', error.message);
-        // During rollout, retain the durable phase and retry. Never restart old code on a partially upgraded DB.
+      for (const record of records) {
+        try {
+          // Incomplete provisioning cannot monopolize the global build queue.
+          // Keep its durable intent and let another ready environment progress.
+          if ((await step(record))?.deferred) continue;
+        } catch (error) {
+          const state = JSON.parse(record.data.state);
+          console.error('Build reconciliation:', state.id, error.message);
+          if (state.phase === 'queued') await save(record, state, 'failed', error.message);
+          // During rollout retain the phase; never run old code on a partially upgraded DB.
+        }
+        break;
       }
     } finally { running = false; }
   }
@@ -474,6 +487,16 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
-  const hasActive = async project => (await all()).some(record => { const state = JSON.parse(record.data.state); return state.project === project && !terminal.has(state.phase); });
+  const hasActive = async project => {
+    for (const record of await all()) {
+      const state = JSON.parse(record.data.state);
+      if (state.project !== project || terminal.has(state.phase)) continue;
+      // Pending intents have not touched workloads. Allow confirmed cleanup of a
+      // failed reservation; once configured, normal active-build protection applies.
+      if (state.phase === 'queued' && (await resolveEnvironment(state))?.stagingPending) continue;
+      return true;
+    }
+    return false;
+  };
   return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate };
 }
