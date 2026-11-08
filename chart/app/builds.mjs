@@ -300,11 +300,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
       state.postgresImage = database.status?.image || database.spec.imageName || settings.postgresImage;
-      if (settings.stagingCapacity?.enabled && !state.development && state.environment !== state.project) {
+      if (!state.development && (state.environment !== state.project ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled)) {
         await operatorReady(k,settings.stagingCapacity);
         if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
-          if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>300000) return save(record,state,'failed','Staging database did not become ready within five minutes. Check database health and volume availability, then retry.');
-          return save(record,{...state,databaseWaitStartedAt:state.databaseWaitStartedAt || new Date().toISOString()},'queued','Waiting for Staging database readiness before starting checks');
+          if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>300000) return save(record,state,'failed','PostgreSQL did not become ready within five minutes. Check database health and volume availability, then retry.');
+          return save(record,{...state,databaseWaitStartedAt:state.databaseWaitStartedAt || new Date().toISOString()},'queued','Waiting for PostgreSQL readiness before starting checks');
         }
       }
       if (!state.postgresImage) throw Error('Could not identify the project PostgreSQL image');

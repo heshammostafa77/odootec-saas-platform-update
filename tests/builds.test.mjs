@@ -115,3 +115,16 @@ test('deleted branch cancels pre-rollout checks without changing the live databa
   await pipeline.step(f.record);assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'superseded');assert.ok(f.writes.every(w=>w.path.includes('/configmaps/')));
  }
 });
+
+test('fresh Production waits for PostgreSQL readiness before fetching source or starting snapshot checks',async()=>{
+ const f=fixture('queued');const writes=[];
+ const k=async(path,body)=>{
+  if(body){writes.push({path,body});return{status:200,data:body};}
+  if(path.includes('/clusters/'))return{status:200,data:{spec:{imageName:'postgres'},status:{conditions:[{type:'Ready',status:'False'}]}}};
+  if(path.includes('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  if(path.includes('/deployments/'))return{status:200,data:{metadata:{annotations:{}},spec:previous}};
+  throw Error('Unexpected '+path);
+ };
+ const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',projectCapacity:{enabled:true}}},resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',apiRequest:async()=>({commit:{sha}})});
+ await pipeline.step(f.record);const saved=JSON.parse(writes.at(-1).body.data.state);assert.equal(saved.phase,'queued');assert.match(saved.message,/PostgreSQL readiness/);assert.ok(saved.databaseWaitStartedAt);assert.ok(writes.every(w=>w.path.includes('/configmaps/')));
+});
