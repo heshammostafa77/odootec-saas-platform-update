@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteEnvironment } from '../chart/app/project-delete.mjs';
 
-for(const orphan of [false,true]) test('resumed deletion removes build pods, including orphaned Job pods: '+orphan, async () => {
+for(const orphan of [false,'owner-reference','labels']) test('resumed deletion removes build pods, including orphaned Job pods: '+orphan, async () => {
   const order=[];let claimGone=false,volumeGone=false,buildGone=orphan,podGone=false,scrubGone=false;
   const labels={'hmlab.io/project':'sample'};
   const meta=(name,uid)=>({name,uid,labels});
@@ -10,7 +10,7 @@ for(const orphan of [false,true]) test('resumed deletion removes build pods, inc
   const volume={metadata:meta('backup-pv','volume-uid'),spec:{persistentVolumeReclaimPolicy:'Retain',storageClassName:'local',local:{path:'/test'},claimRef:{namespace:'test',name:claim.metadata.name,uid:'claim-uid'}}};
   const build={metadata:meta('build-check','job-uid')};
   const scrub={metadata:meta('scrub-claim-uid','scrub-uid'),status:{succeeded:1}};
-  const pod={metadata:{...meta('build-check-pod','pod-uid'),ownerReferences:[{uid:'job-uid',kind:'Job',name:'build-check'}]},status:{phase:'Succeeded'}};
+  const pod={metadata:{...meta('build-check-pod','pod-uid'),labels:{...labels,...(orphan==='labels'&&{'batch.kubernetes.io/job-name':'build-check','batch.kubernetes.io/controller-uid':'job-uid'})},ownerReferences:orphan==='labels'?[]:[{uid:'job-uid',kind:'Job',name:'build-check'}]},status:{phase:'Succeeded'}};
   const k=async(path,body,method=body?'POST':'GET')=>{
     if(method==='DELETE'){
       order.push(path);
