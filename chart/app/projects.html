@@ -100,6 +100,7 @@ body.branch-view .banner,body.branch-view .project-settings,body.branch-view .in
 .commit-actions{flex:0 0 180px;min-width:150px;margin-left:auto}.commit-actions .connect{background:#259c43;border:1px solid #208638;padding:7px 18px}.history-build-status,.history-log-link{cursor:pointer;border:0;background:transparent;font-size:12px;padding:2px 0;text-align:right}.history-build-status{text-decoration:underline;text-underline-offset:3px;font-weight:650}.history-failed{color:#c43636}.history-passed{color:#24833c}.history-pending{color:#9c6a18}.history-log-link{color:#637080}.commit-more{font-size:12px;color:var(--teal);margin-top:7px}.commit-more summary{cursor:pointer;margin-bottom:5px}.history-pagination{display:flex;justify-content:center;align-items:center;gap:0;margin-bottom:18px}.history-pagination button,.history-pagination span{padding:6px 12px;border:1px solid var(--line);background:white}.history-pagination button{cursor:pointer;color:var(--teal)}.history-pagination span{background:var(--plum);color:white}.history-pagination button:disabled{color:var(--muted);background:#f0f1f3}
 @media(max-width:760px){.commit-row{flex-wrap:wrap;padding:14px}.commit-info{flex-basis:calc(100% - 44px);padding-right:0}.commit-actions{flex-basis:100%;padding-left:44px;align-items:flex-end}.history{padding:16px 14px}.history-day{margin-left:12px}}
 .branch-merge-source{cursor:grab;touch-action:none;user-select:none}.branch-merge-source:active{cursor:grabbing}.branch-dragging{opacity:.5}.branch-button.merge-drop-target{outline:2px dashed #22c3b1;background:#18594f!important}#merge-dialog{width:min(760px,94vw);max-height:90vh;overflow:auto}.merge-content{padding:24px}.merge-content h2{text-align:left;font-size:21px}.merge-content footer{display:flex;justify-content:flex-end;gap:12px;margin-top:20px}.merge-content details{margin-top:14px}.merge-content li{overflow-wrap:anywhere}.merge-content [role=status]{font-weight:650}.merge-content button{cursor:pointer}
+.branch-button{display:flex;align-items:center;gap:8px;min-width:0}.branch-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.branch-version{flex:0 0 auto;font-size:10px;font-variant-numeric:tabular-nums;color:#c9d0d9}.branch-status{flex:0 0 10px;width:10px;height:10px;border-radius:50%;border:2px solid #a4aeba;box-sizing:border-box}.branch-status--ready{background:#2bbd57;border-color:#2bbd57}.branch-status--failed{background:#ee5669;border-color:#ee5669}.branch-status--idle{background:transparent}.branch-status--pending{width:11px;height:11px;flex-basis:11px;border-color:#67727f;border-top-color:#f5a11a;animation:branch-spin .85s linear infinite}@keyframes branch-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.branch-status--pending{animation:none}}
 .branch-item{display:flex;align-items:stretch;border-radius:4px}.branch-item:has([aria-current="true"]){background:#272c33}.branch-item .branch-button{min-width:0;flex:1;padding-left:3px}.branch-grip{flex:0 0 28px;background:transparent;border:0;color:#c8cdd4;font-size:20px;line-height:1;cursor:grab;user-select:none;padding:0 5px}.branch-grip:hover,.branch-grip:focus-visible{color:white;background:#4b5360;border-radius:3px}.branch-grip:active{cursor:grabbing}.branch-group.merge-drop-target{outline:2px dashed #22c3b1;background:#18594f;border-radius:4px}.branch-dragging{opacity:.5}
 .backup-page{padding:12px 18px;max-width:1500px;margin:0 auto;font-size:13px}.backup-toolbar{display:flex;justify-content:flex-end;gap:8px}.backup-toolbar button,.backup-dialog button{padding:6px 11px;border:1px solid var(--line);border-radius:4px;cursor:pointer;background:white;color:var(--ink)}
 .backup-toolbar button:first-child,.backup-dialog button[type=submit]{background:var(--plum);color:white}.backup-note{color:var(--muted);font-size:13px}.backup-catalog{overflow:auto;margin-top:8px}.backup-catalog table{width:100%;border-collapse:collapse;font-size:12px}.backup-catalog th,.backup-catalog td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}.backup-catalog th{white-space:nowrap}.backup-badge{display:inline-block;background:#eaf0fa;color:#345d95;padding:2px 5px;border-radius:3px;white-space:nowrap;margin-right:7px}.backup-dialog{width:min(600px,90vw);padding:24px;border:1px solid var(--line);border-radius:8px}.backup-dialog::backdrop{background:#0007}.backup-dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:3px}.backup-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
@@ -207,14 +208,18 @@ window.addEventListener('popstate', restoreWorkspace);
 let branchListing;
 let forkOpen = false;
 async function loadBranches(projectName, listing) {
+  listing.branchesLoading = true;
   try {
     const response = await fetch('/api/project-branches?' + new URLSearchParams({ project: projectName }));
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     listing.branches = result.branches;
+    listing.error = false;
   } catch {
     listing.error = true;
   }
+  listing.branchesLoading = false;
+  listing.branchesAt = Date.now();
   if (branchListing === listing && active === projectName) render();
 }
 function openWorkspace(project) {
@@ -245,6 +250,44 @@ async function loadHistory(projectName, branch, listing, entry, page) {
 }
 
 const historyExpanded = new Set();
+function branchIndicator(project, item, kind, listing) {
+  const development = kind === 'Development';
+  const environment = kind === 'Production' ? project : item;
+  const builds = (listing.buildsError ? [] : listing.builds || []).filter(build =>
+    build.branch === item.name && (development
+      ? (build.development || build.environmentType === 'development') && build.sha === item.revision
+      : !build.development && build.environmentType !== 'development' && (!build.environment || build.environment === (environment.environmentName || environment.name))));
+  const latest = builds.slice().sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  const version = environment.odooVersion || latest?.version || project.odooVersion || '—';
+  const result = (tone,label) => ({version,tone,label});
+  if (project.expired || environment.expired) return result('idle','Suspended');
+  if (project.deleting || environment.deleting) return result('pending','Deleting environment');
+  if (latest && ['failed','rolled_back','recovery_required'].includes(latest.phase))
+    return result('failed',({failed:'Latest build failed',rolled_back:'Latest build rolled back',recovery_required:'Recovery required'})[latest.phase] +
+      (!development && environment.ready ? '; previous deployment is ready' : ''));
+  if (environment.building || environment.provisioning || latest && !['succeeded','failed','rolled_back','recovery_required','superseded'].includes(latest.phase))
+    return result('pending',latest ? 'Build '+latest.phase.replaceAll('_',' ') : environment.provisioning ? 'Creating instance' : 'Deploying');
+  if (!development && environment.ready) return result('ready','Ready');
+  if (development && latest?.phase === 'succeeded') return result('ready','Checks passed; no persistent deployment');
+  if (development) return result('idle',listing.buildsError ? 'Build status unavailable' : !listing.buildsAt ? 'Loading build status' : 'No retained build for the current commit');
+  if (environment.revision) return result('failed','Deployment unavailable');
+  return result('idle','Not deployed');
+}
+function refreshBranchBuilds(project, listing) {
+  if (!listing.buildsLoading && (!listing.buildsAt || Date.now() - listing.buildsAt > 7000)) {
+    listing.buildsLoading = true;
+    void (async () => {
+      try {
+        const response = await fetch('/api/project-builds?' + new URLSearchParams({project: project.name}));
+        const result = await response.json();
+        if (!response.ok) throw Error();
+        listing.builds = result.builds; listing.buildsError = false;
+      } catch { listing.buildsError = true; }
+      finally { listing.buildsLoading = false; listing.buildsAt = Date.now(); }
+      if (branchListing === listing && active === project.name && !el('build-log-dialog').open) render();
+    })();
+  }
+}
 function historyBuildStatus(build) {
   const failed = ['failed', 'rolled_back', 'recovery_required'].includes(build.phase);
   const label = {failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',succeeded:'Checks passed',superseded:'Superseded'}[build.phase] || build.phase.replaceAll('_', ' ');
@@ -268,19 +311,7 @@ function renderHistory(project, deployment, development, staging, listing) {
   const revision = development?.revision || deployment.revision;
   const page = listing.historyPages?.get(branch) || 1;
   const cacheKey = branch + ':' + (revision || '') + ':' + page;
-  if (!listing.buildsLoading && (!listing.buildsAt || Date.now() - listing.buildsAt > 7000)) {
-    listing.buildsLoading = true;
-    void (async () => {
-      try {
-        const response = await fetch('/api/project-builds?' + new URLSearchParams({project: project.name}));
-        const result = await response.json();
-        if (!response.ok) throw Error();
-        listing.builds = result.builds; listing.buildsError = false;
-      } catch { listing.buildsError = true; }
-      finally { listing.buildsLoading = false; listing.buildsAt = Date.now(); }
-      if (branchListing === listing && active === project.name && !el('build-log-dialog').open) render();
-    })();
-  }
+  refreshBranchBuilds(project, listing);
   const builds = (listing.builds || []).filter(build => build.branch === branch);
   const buildBySha = new Map();
   for (const build of builds) if (!buildBySha.has(build.sha)) buildBySha.set(build.sha, build);
@@ -954,6 +985,8 @@ async function openMerge(project, source) {
 
 function showWorkspace(project) {
   const listing = branchListing?.project === project.name ? branchListing : {};
+  refreshBranchBuilds(project, listing);
+  if (listing.project && !listing.branchesLoading && (!listing.branchesAt || Date.now()-listing.branchesAt > 15000)) void loadBranches(project.name, listing);
   const staging = project.staging?.find(stage => stage.branch === selectedBranch);
   const deployment = staging || project;
   const development = listing.branches?.find(branch => branch.name === selectedBranch);
@@ -992,6 +1025,15 @@ function showWorkspace(project) {
         saveWorkspace();
         showWorkspace(project);
       }, 'branch-button');
+      const indicator = branchIndicator(project, item, name, listing);
+      select.dataset.branchName = item.name;
+      select.replaceChildren(create('span', item.name, 'branch-name'),
+        create('span', indicator.version, 'branch-version'));
+      const dot = create('span', '', 'branch-status branch-status--'+indicator.tone);
+      dot.title = indicator.label;
+      dot.setAttribute('aria-hidden','true');
+      select.append(dot);
+      select.setAttribute('aria-label',item.name+', Odoo '+indicator.version+', '+indicator.label);
       select.setAttribute('aria-current', String(item.production ? !selectedBranch || selectedBranch === project.branch : selectedBranch === item.name));
       if (['Staging','Development'].includes(name) && project.canForkStaging && createEnabled) {
         const row = create('div', '', 'branch-item');
@@ -1028,7 +1070,7 @@ function showWorkspace(project) {
     if (!items.length) section.append(create('p', empty));
     return section;
   };
-  const stages = group('Staging', (project.staging || []).map(stage => ({ name: stage.branch })), 'No staging branch');
+  const stages = group('Staging', (project.staging || []).map(stage => ({ ...stage, name: stage.branch, environmentName: stage.name })), 'No staging branch');
   if (project.canForkStaging && createEnabled) {
     const toggle = button(forkOpen ? '×' : '+', () => {
       forkOpen = !forkOpen;
@@ -1088,7 +1130,7 @@ function showWorkspace(project) {
   filter.oninput = () => {
     listing.filter = filter.value;
     for (const item of branches.querySelectorAll('.branch-button')) {
-      (item.closest('.branch-item') || item).hidden = !item.textContent.toLowerCase().includes(filter.value.toLowerCase());
+      (item.closest('.branch-item') || item).hidden = !item.dataset.branchName.toLowerCase().includes(filter.value.toLowerCase());
     }
   };
   branches.prepend(filter);
