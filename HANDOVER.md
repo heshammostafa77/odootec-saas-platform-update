@@ -268,3 +268,12 @@ Portal revision **94** now runs source `ad65724fc50c`, with user-approved PV
 creation and safe local slot recycling enabled. Eight 10Gi slots are Available,
 four per worker. Disposable live recycling and allowed staging admission were
 verified, and all existing projects remain healthy. See the latest checkpoint.
+
+
+## Branch status presentation — 2026-11-08
+
+Portal revision **96**, chart source `722d9af5fb01`, adds Odoo versions and status
+colors to branch rows, rotating rings during active work, and changing progress
+text with a ring in commit history. See docs/BRANCH-INDICATORS.md and the latest
+checkpoint. Existing capacity limits, recycling permission, GitHub installation
+and customer workload/data configuration are preserved.

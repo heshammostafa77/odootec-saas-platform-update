@@ -4,13 +4,26 @@ Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **94**, deployed in `hmlab-platform`.
-- Deployed chart source: `ad65724fc50c`, integrated into main with this checkpoint.
+- Portal `platform-setup`: revision **96**, deployed in `hmlab-platform`.
+- Deployed chart source: `722d9af5fb01`, integrated into main with this checkpoint.
 - GitHub installation ID preserved: `178586792`. Registry remains revision 3.
 - CNPG operator memory: request 256Mi / limit 1Gi, CPU unchanged. Operator Ready
   with zero restarts after 41 minutes; all listed database clusters healthy.
 - Existing Production and Staging Odoo deployments available. STG-2 remains
   successfully deployed; its historical failed build is retained as history.
+
+## Newly completed: branch version/status UI
+
+- Odoo version and colored status indicator on Production, Staging and Development
+  rows. Ready/passed is green, active work is a rotating amber ring, failures red,
+  and no-build/not-deployed/suspended is hollow grey. Tooltips explain statuses.
+- Development success must match the current Git head. Latest passing retries
+  override historical failures; a failure can explicitly note prior code is ready.
+- Commit history includes a progress ring and phase text (queued, checks, backup,
+  upgrade, instance startup and recovery). Terminal states stop animation.
+- Browser verification confirmed aligned version/dot columns; local preview
+  confirmed continuous animation for both rings. Reduced-motion is respected.
+- See docs/BRANCH-INDICATORS.md. No customer build was started solely for UI testing.
 
 ## Newly completed: local slot recycling and capacity
 
@@ -49,7 +62,7 @@ Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
 
 ## Verification
 
-- 53 Node tests, 23 Python tests, indexed credential/exclusion guard and Helm lint
+- 60 Node tests, 23 Python tests, indexed credential/exclusion guard and Helm lint
   passed. Tests cover interrupted recycling, active mounts/claims, failed scrub
   evidence, conflicting ownership, already-rebound slots and orphaned Job pods.
 - Disposable live test used only hmlab-slot-recycle-verify resources and a newly
