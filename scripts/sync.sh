@@ -11,7 +11,7 @@ case "${1:-}" in
     ;;
   finish)
     test -z "$(git status --porcelain)" || { echo 'Review and commit local changes before pushing.' >&2; exit 1; }
-    python3 scripts/check-repository.py
+    sh scripts/python.sh scripts/check-repository.py
     git push --set-upstream origin HEAD
     git status --short --branch
     ;;

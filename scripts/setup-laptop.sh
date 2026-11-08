@@ -7,6 +7,8 @@ git config --local pull.ff only
 git config --local fetch.prune true
 printf '%s\n' 'Repository hooks and fast-forward-only pulls enabled.'
 printf '%s\n' 'Check git user.name/user.email, GitHub SSH access and docs/TWO-LAPTOP-WORKFLOW.md.'
-for command in git python3 node ssh tar; do
+for command in git node ssh tar; do
   command -v "$command" >/dev/null || { printf 'Missing tool: %s\n' "$command"; exit 1; }
 done
+
+sh scripts/python.sh --version

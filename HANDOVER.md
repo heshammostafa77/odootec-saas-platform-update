@@ -225,3 +225,21 @@ those backups separately through an appropriate secure system.
 
 Update `docs/CHECKPOINT.md` with the current branch/commit, deployment revision,
 checks, outstanding issues and next action whenever handing work between laptops.
+
+## Windows laptop validation — 2026-11-08
+
+The Windows clone was synchronized with main at `3754662`. Existing GitHub and
+control-plane SSH identities work; the GitHub key's unrelated-account ACL entry
+was removed and the clone uses Windows OpenSSH. Git Bash setup/check scripts and
+the commit guard now locate a standard Windows Python installation. The shell
+module uses native file-URL conversion for its bundled WebSocket dependency.
+
+Validation passed: 34 Node tests, 23 Python tests, repository guard and Helm lint.
+Installed local tools: Node 26.3.0 (the original setup recommendation is Node 24),
+Python 3.11.2 via the launcher, Helm 3.16.3. All three nodes remain Ready; portal
+revision 89 and registry revision 3 remain deployed. The authenticated portal
+session works on this laptop. No deployment was performed.
+
+A new `shada-custom-addons` STG-2 build is failed and its CNPG cluster has no
+status. Investigation is tracked in the checkpoint; this is separate from the
+laptop compatibility changes.

@@ -106,3 +106,26 @@ Resolve divergent work on a branch or through a PR. Never use `git push --force`
 Existing platform secrets and databases stay on the cluster; RustFS retains
 backups independently of the laptops. This Git repository is a source handover,
 not a disaster-recovery backup of the lab or its credentials.
+
+## Windows Git Bash
+
+Run the `.sh` scripts in Git Bash, for example from PowerShell:
+
+```powershell
+& 'C:\Program Files\Git\bin\bash.exe' scripts/setup-laptop.sh
+& 'C:\Program Files\Git\bin\bash.exe' scripts/check.sh
+```
+
+The scripts and commit hook use `scripts/python.sh`, which finds Python 3 through
+`python3`, `python`, the Windows `py` launcher, or a standard per-user Python
+installation. No machine-specific Python shim is required.
+
+If Git Bash SSH behaves differently from Windows OpenSSH, select the existing
+Windows client for this clone only:
+
+```sh
+git config --local core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe
+```
+
+Windows OpenSSH rejects private keys readable by unrelated accounts. Restrict the
+key file ACL to its owner, SYSTEM and Administrators; do not disable this check.

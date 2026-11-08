@@ -1,6 +1,7 @@
 import {readFileSync,existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
-const WS=createRequire(import.meta.url)(existsSync('/terminal/ws.cjs')?'/terminal/ws.cjs':new URL('../terminal/ws.cjs',import.meta.url).pathname);
+import {fileURLToPath} from 'node:url';
+const WS=createRequire(import.meta.url)(existsSync('/terminal/ws.cjs')?'/terminal/ws.cjs':fileURLToPath(new URL('../terminal/ws.cjs',import.meta.url)));
 import {randomBytes} from 'node:crypto';
 import {buildLock} from './builds.mjs';
 import {expired} from './subscriptions.mjs';
