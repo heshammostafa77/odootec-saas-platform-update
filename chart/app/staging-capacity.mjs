@@ -102,7 +102,7 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
     if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
       throw Error('Another Staging deployment is still starting or needs recovery. Finish or remove it before creating another.');
     const fresh=q=>'('+q+') and (time() - timestamp('+q+') < 120)';
-    const host=q=>fresh(q)+' * on(instance) group_left(nodename) node_uname_info';
+    const host=q=>'('+fresh(q)+') * on(instance) group_left(nodename) node_uname_info';
     const [disk,memory,sourceSize]=await Promise.all([
       metric(host('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
       metric(host('node_memory_MemAvailable_bytes')),

@@ -1,6 +1,8 @@
+import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot) {
+  const recycling = localVolumeRecycler(kubernetes, settings, pilot);
   const cleanupAction = pilot.parentStateName ? 'Delete Staging' : 'Delete Project';
   const { project: name, workloadNamespace: namespace, host } = pilot;
   const core = '/api/v1/namespaces/' + namespace;
@@ -105,7 +107,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
             restartPolicy: 'Never', automountServiceAccountToken: false,
             securityContext: { runAsUser: 26, runAsGroup: 26, runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
             containers: [{ name: 'scrub', image: settings.postgresImage || cluster.status?.image,
-              command: ['sh', '-ec', 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; test -z "$(ls -A /data)"'],
+              command: ['sh', '-ec', scrubCommand],
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
               volumeMounts: [{ name: 'database', mountPath: '/data' }] }],
             volumes: [{ name: 'database', persistentVolumeClaim: { claimName: claim.name } }]
@@ -134,6 +136,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
         await remove(core + '/pods/' + pod.metadata.name, pod);
       }
     }
+    await recycling.prepare(volume, job);
   }
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
@@ -150,6 +153,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
     }
     await wait(async () => !await checked(path), 'the persistent volume to be removed');
   }));
+  await recycling.restore();
   for (const resource of [group('batch/v1', 'jobs'), core + '/configmaps']) {
     const objects = (await checked(resource + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
     await Promise.all(objects.map(object => remove(resource + '/' + object.metadata.name, object)));

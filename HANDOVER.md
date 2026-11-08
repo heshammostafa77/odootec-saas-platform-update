@@ -254,3 +254,12 @@ Portal revision **91** now runs source `f434f8b44661`. STG-2 recovered and
 passed checks, backup, upgrade and HTTPS verification. No free static PV slots
 remain; additional staging requires administrator-provided slots. See the
 current checkpoint for the verified state and home-laptop pull instructions.
+
+
+## Automatic local slot recreation — 2026-11-08
+
+The user explicitly approved portal PersistentVolume create permission.
+Cleanup now preserves immutable scrub/ownership receipts and recreates only
+verified-cleared slots under /var/lib/hmlab-volumes on the two lab workers.
+Eight new 10Gi slots (four per worker) were added using new empty directories.
+See docs/STAGING-CAPACITY.md and the current checkpoint for rollout and tests.

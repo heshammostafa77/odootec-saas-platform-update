@@ -1,5 +1,9 @@
 github:
   provisioning:
+    localVolumeRecycling:
+      enabled: true
+      rootPath: /var/lib/hmlab-volumes
+      nodes: [k8s-w01, k8s-w02]
     stagingCapacity:
       enabled: true
       maxPerProject: 2

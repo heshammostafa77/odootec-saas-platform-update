@@ -67,3 +67,18 @@ A live read-only admission test rejected the two-Staging project limit and
 confirmed no available PV slots remain (Available PV count: 0). Additional
 Staging needs administrator-provided slots; actual disk headroom alone does
 not make a static PV slot available.
+
+## Additional local slots — 2026-11-08
+
+Eight new empty 10Gi slots were added, four on each worker, after validating
+unused PV names/paths, disk headroom and memory. Inventory:
+`infra/hmlab/staging-capacity-slots-20261108.json`. This file records the
+one-time addition; do not reapply historical infra directories. Slots are enough
+for up to four additional database/rollback pairs, subject to all admission
+checks and existing per-project/global limits. Their capacities do not enforce
+filesystem quotas or add physical disks.
+
+Live verification exposed a PromQL grouping issue in the original freshness
+filter and hostname join: healthy metrics returned no series. Grouping the
+filter before the join returns the expected node metrics. The correction is
+included with recycling.

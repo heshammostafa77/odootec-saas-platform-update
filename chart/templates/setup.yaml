@@ -23,6 +23,8 @@ data:
 {{ .Files.Get "app/login.html" | indent 4 }}
   project-monitor.json: |
 {{ .Files.Get "app/project-monitor.json" | indent 4 }}
+  volume-recycling.mjs: |
+{{ .Files.Get "app/volume-recycling.mjs" | indent 4 }}
   project-delete.mjs: |
 {{ .Files.Get "app/project-delete.mjs" | indent 4 }}
   project-dns.mjs: |
@@ -119,6 +121,11 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumes"]
     verbs: ["delete"]
+{{- if dig "localVolumeRecycling" "enabled" false .Values.github.provisioning }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["create"]
+{{- end }}
 {{- end }}
 {{- end }}
 ---
