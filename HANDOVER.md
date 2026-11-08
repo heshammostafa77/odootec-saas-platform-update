@@ -249,3 +249,8 @@ laptop compatibility changes.
 See docs/STAGING-CAPACITY.md for admission limits, staging resource budgets,
 confirmed staging cleanup, operator repair and remaining local-volume constraints.
 The separately reviewed values-hmlab-capacity.yaml enables the lab policy.
+
+Portal revision **91** now runs source `f434f8b44661`. STG-2 recovered and
+passed checks, backup, upgrade and HTTPS verification. No free static PV slots
+remain; additional staging requires administrator-provided slots. See the
+current checkpoint for the verified state and home-laptop pull instructions.

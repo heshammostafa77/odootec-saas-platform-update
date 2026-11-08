@@ -70,3 +70,12 @@ The upstream project has reports of operator OOM loops with restrictive example
 resource limits: https://github.com/cloudnative-pg/cloudnative-pg/issues/5211 .
 The diagnosis here is based on this lab's actual Kubernetes termination status,
 not only that report.
+
+## Resolution
+
+The user authorized deployment and retry. Operator memory was increased to
+256Mi requested / 1Gi limit. STG-2 database became healthy and retry
+`build-31122474073a602b772048971f19a214` succeeded, retaining a rollback
+snapshot. Portal revision 91 includes capacity controls. See CHECKPOINT.md
+and STAGING-CAPACITY.md for the final live state; the proposed recovery above
+is retained as incident history.
