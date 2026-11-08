@@ -4,10 +4,11 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Latest completed task:** duplicate Development builds during Staging creation
-are prevented. Portal revision 98 runs application source `2ec6594`; the Staging
-timing test reached Ready in 92.825 seconds. See `docs/CHECKPOINT.md` and
-`docs/STAGING-TIMING-2026-11-08.md` for current state and test limits.
+**Latest completed task:** safe project/branch lifecycle and automatic cleanup after
+GitHub non-Production branch deletion. Portal revision **103** runs source
+`19d3b52`. New Production admission/readiness, bounded metadata cleanup and
+rollback-space checks are deployed. See `docs/ENVIRONMENT-LIFECYCLE.md` and
+`docs/CHECKPOINT.md`. Staging deduplication and its safety gates remain intact.
 
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off

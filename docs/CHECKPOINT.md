@@ -4,13 +4,59 @@ Date: 2026-11-08. Resume from shared GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **98**, deployed in `hmlab-platform`.
-- Deployed application/chart source: `2ec6594`; revision 98 additionally sets the
-  portal memory request to 128Mi and limit to 512Mi, recorded in values-hmlab.yaml.
+- Portal `platform-setup`: revision **103**, deployed in `hmlab-platform`.
+- Deployed application/chart source: `19d3b52`; portal memory request 128Mi,
+  limit 512Mi, one replica with Recreate strategy to prevent overlapping workers.
 - GitHub installation ID preserved: `178586792`; registry remains revision 3.
 - Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
   customer Odoo resources, PostgreSQL data and backup/rollout safeguards preserved.
 - CNPG operator retains the previously applied 256Mi request / 1Gi limit.
+
+## Completed: environment lifecycle safety and automatic branch cleanup
+
+The user chose automatic cleanup after GitHub branch deletion. Signed deleted
+push events now persist cleanup intents; a complete GitHub inventory audit once
+per minute recovers missed events. Production and the current default branch are
+protected. Staging removes Odoo, PostgreSQL, owned volumes, routes and artifacts;
+Development removes its own check artifacts only (no persistent Development Odoo
+exists currently). The portal branch Delete dialog requires the exact branch name.
+Active imports/migrations/recovery finish safely before cleanup; changed refs and
+recreated reservations cancel stale requests. Interrupted cleanup resumes.
+
+New Production projects use capacity admission and bounded workload resources,
+and wait for PostgreSQL readiness before checks. Metadata-only paginated cleanup
+avoids loading large source ConfigMaps; UID-precondition deletes are sequential.
+Snapshot jobs check both rollback-directory budget and real disk headroom, leaving
+existing recovery snapshots intact. Local PV declarations are still not quotas.
+See docs/ENVIRONMENT-LIFECYCLE.md for behavior, limits and operational details.
+
+Live verification on 2026-11-08:
+
+- Portal deletion of disposable STG-time-dedup completed and resumed safely after
+  the empty-list parser correction. No remaining environment resources.
+- Created STG-lifecycle-auto from hmlab-ee20-verify PRD, reached Ready, then deleted
+  its GitHub branch directly. Real signed webhook triggered complete cleanup;
+  durable cleanup survived a portal restart. STG-N-1 remains healthy.
+- Created private hmlab-lifecycle-check with bounded Odoo 2Gi and PostgreSQL 1Gi
+  limits. Its first build exposed the PostgreSQL readiness race; the deployed fix
+  adds that gate. A retried build passed checks/backup/upgrade and HTTPS returned
+  200. This was not a second clean first-build test after the fix.
+- Its dev-lifecycle-check push built successfully; direct GitHub branch deletion
+  removed that branch's artifacts and kept Production running.
+- With explicit user approval, deleted hmlab-lifecycle-check through the normal
+  project API (HTTP 200), removing database, claims, services and workloads while
+  keeping its GitHub repository. Disposable environments are not left running.
+- Original hmlab-ee20-verify PRD fingerprints unchanged: 7 contacts; 38 database
+  attachment payloads totaling 12,838,807 bytes; both aggregate hashes matched.
+- All nodes Ready, remaining Odoo deployments ready, portal zero restarts after
+  revision 103. Portal process RSS ~99MiB / peak ~101MiB after cleanup.
+- 85 Node tests and 25 Python tests pass; remote Helm lint with all three
+  HMLAB values files passes. Raw non-secret test helpers/evidence are ignored under
+  artifacts/lifecycle-review/; they are not needed to operate this feature.
+
+One completed cleanup description was corrected after verifying resources absent:
+an old overlapping worker had overwritten its message with a paused message.
+Completed records are now immutable and portal upgrades use Recreate.
 
 ## Completed: Staging build deduplication and timing optimization
 
@@ -46,7 +92,7 @@ edf8a6f0cab60a516ef25546fa2fafe6eb4701de and reached Ready:
   payloads (12,838,807 bytes), native neutralized flag and verified HTTPS 200.
 - STG-N-1 is preserved. The user authorized deletion of older test environments;
   STG-project-phases was deleted via the portal to free one slot, keeping its
-  GitHub branch/repository. STG-time-dedup remains for review. Project still has two.
+  GitHub branch/repository. STG-time-dedup was later deleted in the lifecycle test above. Only STG-N-1 remains.
 - Cleanup exposed reproducible portal OOMKills with ~64MB retained metadata under
   192Mi limit. After the portal-only 512Mi limit, cleanup completed in 4.13 s and
   the new pod had zero restarts during the successful timing test.
@@ -65,7 +111,8 @@ edf8a6f0cab60a516ef25546fa2fafe6eb4701de and reached Ready:
   slots were added previously; recheck live availability rather than reapply the
   historical inventory. No filesystem quotas or physical disks were added.
 - Confirmed Staging deletion retains Production and the GitHub branch. No automatic
-  staging expiry/deletion or staging-limit increase is enabled.
+  staging expiry or staging-limit increase is enabled; explicit GitHub branch
+  deletion now triggers cleanup as documented above.
 
 ## Continuing from either laptop
 
@@ -76,8 +123,9 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-No implementation task remains pending from this handover. The user can review
-STG-time-dedup and repeat Staging creation within the existing limits. Ask which
-feature to work on next. If further timing optimization is requested, measure
-copy/readiness, source packaging, scheduling and reconciliation/startup overhead
-separately; do not remove safety gates or assume all larger databases take 93 s.
+No implementation remains pending for this lifecycle task. Pull the latest main
+and recheck live capacity/revision before continuing. Keep 2 Staging/project and
+12/platform limits. For a future creation timing run, measure a fresh first build
+after source 19d3b52; the readiness fix was regression-tested and the existing test
+project was retried, then deleted. Never prune recovery files without reviewing
+retention and restore needs.
