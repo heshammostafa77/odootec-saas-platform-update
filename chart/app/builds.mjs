@@ -502,5 +502,6 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return false;
   };
-  return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate };
+  const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
+  return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
 }

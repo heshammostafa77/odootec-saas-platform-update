@@ -23,7 +23,7 @@ export function podRequest(pod,resource) {
   return Math.max(main,init)+quantity(pod.spec.overhead?.[resource]||0);
 }
 const ready = o => o.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True');
-export async function operatorReady(k,settings) {
+export async function operatorReady(k,settings={}) {
   const r=await k('/apis/apps/v1/namespaces/'+(settings.operatorNamespace||'cnpg-system')+'/deployments/'+(settings.operatorDeployment||'cnpg-controller-manager'));
   if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
     throw Error('Database service is unavailable. The administrator must restore the PostgreSQL operator before creating or building Staging.');

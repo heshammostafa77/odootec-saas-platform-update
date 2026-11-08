@@ -4,6 +4,8 @@ github:
       enabled: true
       rootPath: /var/lib/hmlab-volumes
       nodes: [k8s-w01, k8s-w02]
+    branchDeletion:
+      reconcileMissing: true
     projectCapacity:
       enabled: true
     stagingCapacity:

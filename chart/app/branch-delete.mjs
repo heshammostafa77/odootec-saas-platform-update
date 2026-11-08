@@ -6,7 +6,7 @@ export const branchDeletions=data=>JSON.parse(data.branchDeletions||'[]');
 export const branchDeleted=(data,branch)=>branchDeletions(data).some(r=>r.branch===branch&&['awaiting_cleanup','cleaning'].includes(r.phase));
 const fingerprint=s=>s&&JSON.stringify([s.name,s.revision||'',s.createdAt||'']);
 export function branchDeletion({kubernetes:k,config,projects,installationToken,apiRequest,builds,imports,stagingPilot,cleanup,provisionOne}) {
- const settings=config.provisioning,maps='/api/v1/namespaces/'+settings.namespace+'/configmaps';let running=false;
+ const settings=config.provisioning,maps='/api/v1/namespaces/'+settings.namespace+'/configmaps';let running=false,lastAudit=0;
  const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
  async function update(pilot,change,attempts=1){
   for(let attempt=0;attempt<attempts;attempt++){
@@ -46,7 +46,7 @@ export function branchDeletion({kubernetes:k,config,projects,installationToken,a
   const now=new Date().toISOString(),id='branch-delete-'+createHash('sha256').update(pilot.record.metadata.uid+':'+branch+':'+(delivery||now)).digest('hex').slice(0,24);
   const duplicate=branchDeletions(pilot.record.data).find(r=>r.id===id);
   if(duplicate)return {deletion:duplicate.id,phase:duplicate.phase};
-  const record={id,branch,source,phase:head?'deleting_ref':'awaiting_cleanup',sha:head?.object.sha,
+  const record={id,branch,source,delivery,phase:head?'deleting_ref':'awaiting_cleanup',sha:head?.object.sha,
    environment:stage?.name||pilot.project,staging:!!stage,stageFingerprint:fingerprint(stage),createdAt:now,updatedAt:now,message:'Branch deletion queued'};
   let queued=record;
   await update(pilot,data=>{
@@ -75,9 +75,34 @@ export function branchDeletion({kubernetes:k,config,projects,installationToken,a
   }
   await removeMetadata(k,maps,selectorAll,accepts);
  }
+ async function auditMissing(){
+  if(!settings.branchDeletion?.reconcileMissing||Date.now()-lastAudit<60000)return;
+  lastAudit=Date.now();
+  for(const pilot of await projects()){
+   if(!pilot.record.data.provisioned||pilot.record.data.deleting)continue;
+   try{
+    const access=await installationToken(),repo=await ref(pilot,access),info=await apiRequest(repo,access);
+    if(String(info.id)!==pilot.record.data.repositoryId)continue;
+    const names=new Set();let complete=false;
+    for(let page=1;page<=20;page++){
+     const batch=await apiRequest(repo+'/branches?per_page=100&page='+page,access);
+     if(!Array.isArray(batch))throw Error('Could not verify current GitHub branches.');
+     for(const b of batch)names.add(b.name);
+     if(batch.length<100){complete=true;break;}
+    }
+    if(!complete)continue; // incomplete inventory can never authorize deletion
+    const candidates=new Set([...stagingEnvironments(pilot.record.data).filter(s=>s.configured&&!s.deleting).map(s=>s.branch),...await builds.developmentBranches(pilot.project)]);
+    for(const branch of candidates){
+     if(branch===pilot.record.data.branch||branch===info.default_branch||names.has(branch))continue;
+     await request(pilot,branch,{source:'github',delivery:'audit:'+Date.now()});
+    }
+   }catch(error){console.error('Missing-branch audit:',pilot.project,error.message);}
+  }
+ }
  async function reconcile(){
   if(running)return;running=true;
   try{
+   await auditMissing();
    for(const pilot of await projects()){
     if(pilot.record.data.deleting)continue;
     for(const record of branchDeletions(pilot.record.data).filter(r=>!done.has(r.phase))){
