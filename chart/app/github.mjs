@@ -1,3 +1,4 @@
+import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { projectStatus } from './project-status.mjs';
@@ -49,8 +50,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
 
   async function request(url, options) {
     const response = await fetch(url, { ...options, signal: AbortSignal.timeout(12000) });
-    const data = await response.json();
-    if (!response.ok || data.error) {
+    const data = response.status === 204 ? null : await response.json();
+    if (!response.ok || data?.error) {
       const error = new Error('GitHub request failed (' + response.status + ').');
       error.status = response.status;
       throw error;
@@ -378,6 +379,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) {
       return { error: 'This project is already active.' };
     }
+    if(!state.data && config.provisioning.projectCapacity?.enabled) await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
     const fullName = config.owner + '/' + name;
     const path = '/repos/' + fullName;
@@ -472,6 +474,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       if (existing.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
       return deployInitialBranch(repo, existing.data.data.branch, access);
     }
+    const capacityPlan=existing.data?.data.capacityPlan ? JSON.parse(existing.data.data.capacityPlan) : await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
     const created = repo.description === repositoryMarker(name, code);
     let source;
@@ -493,7 +496,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     const result = await kubernetes(projectMaps, {
       apiVersion: 'v1', kind: 'ConfigMap',
       metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
-      data: { name, host: name + '.' + config.provisioning.baseDomain,
+      data: { name, ...(capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)}), host: name + '.' + config.provisioning.baseDomain,
         repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
         odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition }
     });
@@ -503,7 +506,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       throw new Error('This project name is already reserved or could not be created.');
     }
     const pilot = dynamicPilot(record);
-    await provisionProject(kubernetes, config, pilot, credentials.projectKey);
+    await provisionProject(kubernetes, config, pilot, credentials.projectKey, undefined, capacityPlan);
     await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, pilot.host);
     if (record.data.provisioned) return pilot;
     const update = await kubernetes(path, {
@@ -547,9 +550,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       if (live.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active database rollout or recovery to finish before deleting this project.' }];
     }
     const cleanup = target => deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, target);
-    const results = await Promise.allSettled(stages.map(cleanup));
-    const failure = results.find(result => result.status === 'rejected');
-    if (failure) throw failure.reason;
+    // Serialize environment cleanup to bound API responses and scrub workloads.
+    for(const stage of stages) await cleanup(stage);
     await cleanup(pilot);
     await projectSubscriptions.retire(name);
     const removed = await kubernetes(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
@@ -579,9 +581,14 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     let event;
     try { event = JSON.parse(raw); }
     catch { return send(400, { error: 'Invalid webhook payload.' }); }
-    if (String(event.installation?.id) !== String(config.installationId) || event.deleted ||
+    if (String(event.installation?.id) !== String(config.installationId) ||
         typeof event.ref !== 'string' || !/^refs\/heads\/.{1,150}$/.test(event.ref) ||
         !/^[0-9a-f]{40}$/.test(event.after)) return send(200, { message: 'Push ignored.' });
+    if(event.deleted){
+      const pilot=(await dynamicProjects()).find(p=>p.record.data.repositoryId===String(event.repository?.id)&&!p.record.data.deleting);
+      if(!pilot||event.ref==='refs/heads/'+pilot.record.data.branch)return send(200,{message:'Protected or unlinked branch deletion ignored.'});
+      return send(202,await branchCleanup.request(pilot,event.ref.slice(11),{source:'github',delivery:req.headers['x-github-delivery']||event.before}));
+    }
     return deployPush(event, send);
   }
 
@@ -818,6 +825,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
+      branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
       canForkStaging: Boolean(!pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !expired(state.data)),
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
@@ -844,10 +852,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest, resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
     if (!parent || parent.record.data.deleting) return null;
-    if (state.development) return {...parent, reservedStaging: stagingEnvironments(parent.record.data).some(s => s.branch === state.branch)};
+    const deleted=branchDeleted(parent.record.data,state.branch);
+    if (state.development) return {...parent, branchDeleted:deleted, reservedStaging: stagingEnvironments(parent.record.data).some(s => s.branch === state.branch)};
     if (parent.project === state.environment) return parent;
     const stage = stagingEnvironments(parent.record.data).find(s => s.name === state.environment && s.branch === state.branch);
-    return stage ? stagingPilot(parent, stage) : null;
+    return stage ? {...stagingPilot(parent, stage),branchDeleted:deleted} : null;
   } });
   let imports;
   const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project))});
@@ -871,9 +880,16 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   }
   if (builds && config.provisioning.buildsEnabled) {
     const reconcile = async () => {
-      try { await builds.refresh(); } catch (error) { console.error('Build worker:', error.message); }
+      try { if(!provisioning) await builds.refresh(); } catch (error) { console.error('Build worker:', error.message); }
       finally { setTimeout(reconcile, 3000).unref(); }
     };
+    void reconcile();
+  }
+
+  const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
+    cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
+  if(branchCleanup && config.enabled){
+    const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
     void reconcile();
   }
 
@@ -881,7 +897,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -1074,6 +1090,15 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         };
         const [status,body] = req.method === 'POST' ? await provisionOne(operation) : await operation();
         send(status,body);
+      } else if(path==='/api/project-branch'&&req.method==='DELETE'){
+        const branch=url.searchParams.get('branch');
+        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase()||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Only the project owner can delete branches.'});
+        else if(!branchCleanup)send(503,{error:'Branch cleanup is not configured.'});
+        else if(!branch||req.headers['x-hmlab-confirm-branch']!==branch)send(400,{error:'Type the exact branch name to confirm permanent deletion.'});
+        else{
+          const pilot=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project'));
+          try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
+        }
       } else if (path === '/api/staging-environment' && req.method === 'DELETE') {
         if(!session||session.login.toLowerCase()!==config.owner.toLowerCase()||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
           send(403,{error:'Only the project owner can delete Staging.'}); return true;

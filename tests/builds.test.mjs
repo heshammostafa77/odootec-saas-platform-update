@@ -108,3 +108,10 @@ test('project-wide listing includes production, staging and development records 
  assert.deepEqual(all.map(b=>b.environmentType),['production','staging','development']);
  assert.equal((await pipeline.list('sample','STG')).length,1);
 });
+
+test('deleted branch cancels pre-rollout checks without changing the live database',async()=>{
+ for(const phase of ['queued','checking','checked']){
+  const f=fixture(phase);const pipeline=buildPipeline({kubernetes:async(path,body,method)=>{f.writes.push({path,body,method});return{status:200,data:body};},config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>({branchDeleted:true,record:{data:{}}})});
+  await pipeline.step(f.record);assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'superseded');assert.ok(f.writes.every(w=>w.path.includes('/configmaps/')));
+ }
+});

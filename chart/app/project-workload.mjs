@@ -19,7 +19,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const settings = config.provisioning;
-  const budgets = sourceProject && settings.stagingCapacity?.enabled ? stagingResources : null;
+  const budgets = (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? stagingResources : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   const addonsPath = release.addonsPath || '/mnt/extra-addons';

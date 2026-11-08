@@ -1,4 +1,4 @@
-import { operatorReady } from './staging-capacity.mjs';
+import { operatorReady, quantity } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expired, pausedAnnotation } from './subscriptions.mjs';
@@ -7,6 +7,7 @@ export const buildLock = 'hmlab.io/build-lock';
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'rolled_back', 'recovery_required']);
 const clone = object => JSON.parse(JSON.stringify(object));
 const hash = value => createHash('sha256').update(value).digest('hex');
+const snapshotGuard=readFileSync(new URL('./snapshot-guard.py',import.meta.url),'utf8');
 const runner = readFileSync(new URL('./build-runner.py', import.meta.url), 'utf8');
 
 export function buildDiagnostics(logs) {
@@ -128,8 +129,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const secretEnv = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
-    const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\nc.cursor().execute('SELECT pg_advisory_lock(704821914241)')\ntry: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
-    return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked ? ['python3', '-c', script] : ['sh', '-ec', command],
+    const guarded=production&&command.includes('pg_dump');
+    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(settings.buildBackupSize||'10Gi')+","+quantity(settings.checkLocalCapacity?(settings.stagingCapacity?.diskReserve||'20Gi'):'0')+")\n":'';
+    const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\n"+(locked?"c.cursor().execute('SELECT pg_advisory_lock(704821914241)')\n":'')+guard+"try: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
+    return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
       securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
       env: [{ name: 'PGHOST', value: production ? state.environment + '-db-rw' : '127.0.0.1' },
         { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
@@ -276,6 +279,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (['queued', 'checking', 'checked'].includes(state.phase)) return save(record, state, 'superseded', 'Project removed or branch no longer configured');
       throw Error('Project disappeared during rollout; manual recovery required');
     }
+    if(environment.branchDeleted&&['queued','checking','checked'].includes(state.phase))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
     const inactive = expired(environment.record.data);
     if (state.phase === 'queued') {
       if (inactive) return save(record, state, 'failed', 'Subscription expired; build not started');

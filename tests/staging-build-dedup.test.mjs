@@ -49,7 +49,7 @@ function fixture(){
   let result;await handler(req,{},(status,body)=>{result={status,body};});return result;
  }
  const configure=(extra={})=>parent.data.stagingEnvironments=JSON.stringify([{...stage,configured:true,...extra}]);
- return {records,writes,reads,parent,config,k,event,webhook,fork,configure};
+ return {records,writes,reads,parent,config,k,event,webhook,fork,configure,handler};
 }
 test('signed webhook during reservation persists Staging once without reading a missing workload',async()=>{
  const f=fixture();await new Promise(r=>setImmediate(r));
@@ -139,4 +139,22 @@ test('new fork reserves and persists Staging before GitHub branch creation emits
  };
  try{assert.equal((await f.fork()).status,201);assert.equal(created,true);assert.equal(f.records.size,1);}
  finally{globalThis.fetch=original;}
+});
+
+test('signed GitHub branch deletion queues environment cleanup, while PRD deletion is ignored',async()=>{
+ const f=fixture(),original=globalThis.fetch;
+ globalThis.fetch=async url=>{
+  if(url.endsWith('/app/installations/1'))return {ok:true,json:async()=>({account:{login:'owner'}})};
+  if(url.includes('/access_tokens'))return {ok:true,json:async()=>({token:'synthetic-installation'})};
+  if(url.includes('/git/ref/heads/'))return {ok:false,status:404,json:async()=>({})};
+  if(url.endsWith('/repos/owner/sample'))return {ok:true,json:async()=>({id:123,default_branch:'main'})};
+  throw Error('Unexpected fetch '+url);
+ };
+ try{
+  const response=await f.webhook({...f.event('STG-test','0'.repeat(40)),before:sha,deleted:true});assert.equal(response.status,202);
+  const records=JSON.parse(f.parent.data.branchDeletions);assert.equal(records.length,1);assert.equal(records[0].phase,'awaiting_cleanup');
+  assert.equal(f.records.size,0); // never a new build for a deleted ref
+  assert.equal((await f.webhook({...f.event('PRD','0'.repeat(40)),before:sha,deleted:true})).status,200);
+  let unauthorized;await f.handler({method:'DELETE',url:'/api/project-branch?project=sample&branch=STG-test',headers:{}},{},status=>{unauthorized=status;});assert.equal(unauthorized,403);
+ }finally{globalThis.fetch=original;}
 });

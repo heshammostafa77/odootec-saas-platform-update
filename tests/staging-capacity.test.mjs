@@ -82,3 +82,24 @@ test('staging deletion refuses unauthorized requests, production and missing typ
  assert.equal((await call('STG',headers)).status,400);
  assert.deepEqual(writes,[]);
 });
+
+test('new Production admission checks real headroom without requiring an existing source database',async()=>{
+ const f=fixture();let low=false;
+ const k=async path=>{
+  if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  return{status:200,data:{items:path.endsWith('/nodes')?f.nodes:path.endsWith('/pods')?f.pods:path.endsWith('/persistentvolumes')?f.volumes:[]}};
+ };
+ const metric=async url=>{
+  const q=url.searchParams.get('query');assert.equal(q.includes('cnpg_pg_database_size'),false);
+  return{ok:true,json:async()=>({status:'success',data:{resultType:'vector',result:q.includes('filesystem')?(low?[]:f.disk):f.memory}})};
+ };
+ const admit=stagingAdmission(k,{prometheusUrl:'http://metrics',provisioning:{...f.settings,namespace:'test',stagingCapacity:{enabled:true},projectCapacity:{enabled:true}}},metric);
+ assert.equal((await admit({project:'new-project',production:true,projects:[]})).node,'worker');
+ low=true;await assert.rejects(admit({project:'new-project',production:true,projects:[]}),/monitoring/);
+});
+test('new Production templates can have bounded resources and placement without changing existing workloads',async()=>{
+ const objects=[];await provisionProject(async(p,o)=>{objects.push(o);return {status:201};},{owner:'admin',provisioning:{odooImage:'image',databaseInstances:1,buildsEnabled:true,projectCapacity:{enabled:true}}},
+  {project:'new',workloadNamespace:'test',workloadDeployment:'new-odoo',record:{data:{}}},'synthetic',undefined,{node:'worker',backupVolume:'backup'});
+ const pod=objects.find(o=>o.kind==='Deployment').spec.template.spec;
+ assert.deepEqual(pod.containers[0].resources,stagingResources.odoo);assert.equal(pod.nodeSelector['kubernetes.io/hostname'],'worker');
+});

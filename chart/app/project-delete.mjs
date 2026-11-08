@@ -1,3 +1,4 @@
+import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 
@@ -71,12 +72,12 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
   // Completed build Jobs can still hold the backup PVC through their retained pods.
   // Keep scrub Jobs as deletion evidence until their volumes are removed.
   const jobsPath = group('batch/v1', 'jobs');
-  const buildJobs = (await checked(jobsPath + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items
+  const buildJobs = (await metadataList(kubernetes,jobsPath + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name)))
     .filter(job => !job.metadata.name.startsWith('scrub-'));
   const jobUids = new Set(buildJobs.map(job => job.metadata.uid));
   for (const job of buildJobs) await remove(jobsPath + '/' + job.metadata.name, job);
   await wait(async () => {
-    const pods = (await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
+    const pods = await metadataList(kubernetes,core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name));
     const ownedPods = pods.filter(pod => {
       const labels = pod.metadata.labels || {}, owners = pod.metadata.ownerReferences || [];
       const jobName = labels['batch.kubernetes.io/job-name'];
@@ -114,6 +115,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
             restartPolicy: 'Never', automountServiceAccountToken: false,
             securityContext: { runAsUser: 26, runAsGroup: 26, runAsNonRoot: true, seccompProfile: { type: 'RuntimeDefault' } },
             containers: [{ name: 'scrub', image: settings.postgresImage || cluster.status?.image,
+              resources:{requests:{cpu:'25m',memory:'16Mi','ephemeral-storage':'16Mi'},limits:{cpu:'250m',memory:'128Mi','ephemeral-storage':'64Mi'}},
               command: ['sh', '-ec', scrubCommand],
               securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
               volumeMounts: [{ name: 'database', mountPath: '/data' }] }],
@@ -162,8 +164,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
   }));
   await recycling.restore();
   for (const resource of [group('batch/v1', 'jobs'), core + '/configmaps']) {
-    const objects = (await checked(resource + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items;
-    await Promise.all(objects.map(object => remove(resource + '/' + object.metadata.name, object)));
+    await removeMetadata(kubernetes,resource,'hmlab.io/project='+name);
   }
   await deleteProjectDns(settings.cloudflareDns, token, host);
 }

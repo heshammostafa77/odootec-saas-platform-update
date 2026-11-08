@@ -224,6 +224,22 @@ async function loadBranches(projectName, listing) {
   listing.branchesAt = Date.now();
   if (branchListing === listing && active === projectName) render();
 }
+async function openBranchDeletion(project,branch){
+  const dialog=create('dialog'),form=create('form'),field=create('input'),status=create('p');
+  const cancel=create('button','Cancel'),submit=create('button','Delete branch and environment','danger');
+  cancel.type='button';submit.disabled=true;field.required=true;field.autocomplete='off';
+  field.setAttribute('aria-label','Type branch name to confirm deletion');status.setAttribute('role','status');
+  form.append(create('h2','Delete branch'),create('p','Permanently delete '+branch+' from GitHub and remove its Odoo environment, database, attachments, sessions, volumes and services. Production and the repository are kept.'),
+    create('p','Type the exact branch name to confirm.'),field,status);
+  const footer=create('footer');footer.append(cancel,submit);form.append(footer);dialog.append(form);document.body.append(dialog);
+  field.oninput=()=>submit.disabled=field.value!==branch;cancel.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+  form.onsubmit=async event=>{event.preventDefault();field.disabled=submit.disabled=cancel.disabled=true;status.textContent='Queuing safe branch cleanup…';
+    try{const response=await fetch('/api/project-branch?'+new URLSearchParams({project:project.name,branch}),{method:'DELETE',headers:{'X-HMLAB-Project':'1','X-HMLAB-Confirm-Branch':field.value}});
+      const result=await response.json();if(!response.ok)throw Error(result.error);dialog.close();await load();}
+    catch(error){status.textContent=error.message;field.disabled=cancel.disabled=false;submit.disabled=field.value!==branch;}
+  };
+  dialog.addEventListener('cancel',e=>{if(field.disabled)e.preventDefault();});dialog.showModal();field.focus();
+}
 function openWorkspace(project) {
   active = project.name;
   selectedBranch = undefined;
@@ -1014,6 +1030,7 @@ function showWorkspace(project) {
   el('catalog').hidden = true;
   el('workspace').hidden = false;
   const top = create('div', '', 'workspace-head');
+  if(!staging&&!development&&Array.isArray(listing.branches)&&(project.branchDeletions||[]).some(r=>r.branch===selectedBranch&&r.phase==='completed')){selectedBranch=project.branch;saveWorkspace();}
   const branchName = selectedBranch || project.branch;
   const setTab = tab => { selectedTab = tab; saveWorkspace(); render(); };
   const menu = (labels, current, actions, className) => {
@@ -1171,9 +1188,12 @@ function showWorkspace(project) {
   clone.append(menu(['Clone', 'Fork', 'Merge', 'SSH', 'SQL', 'Submodule', 'Delete'], 'Clone',
     { ...(project.repository && { Clone: () => command.select() }),
       ...(project.canForkStaging && createEnabled && { Fork: fork }),
-      ...(project.canForkStaging && createEnabled && (staging || development) && { Merge: () => void openMerge(project,branchName) }) }, 'branch-tools'));
+      ...(project.canForkStaging && createEnabled && (staging || development) && { Merge: () => void openMerge(project,branchName) }),
+      ...(project.canDelete && createEnabled && branchName!==project.branch && {Delete:()=>void openBranchDeletion(project,branchName)}) }, 'branch-tools'));
   if (project.repository) clone.append(command);
   heading.append(clone);
+  const cleanup=(project.branchDeletions||[]).find(r=>r.branch===branchName&&!['completed','cancelled'].includes(r.phase));
+  if(cleanup){const notice=create('p','Branch cleanup: '+cleanup.message);notice.setAttribute('role','status');heading.append(notice);}
   const toolbar = create('div', '', 'branch-toolbar');
   toolbar.append(create('span', branchName === project.branch ? 'Production' : staging ? 'Staging' : 'Development'));
   if (project.repository) toolbar.append(link('GitHub ↗', project.repository + '/tree/' + encodeURIComponent(branchName)));

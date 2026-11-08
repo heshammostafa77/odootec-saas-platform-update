@@ -19,7 +19,7 @@ const cluster = clusters + '/' + defaults.clusterName;
 const key = 'setup.hmlab.io/configuration';
 const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-function kubernetes(path, body, method = body ? 'POST' : 'GET', { plainText = false } = {}) {
+function kubernetes(path, body, method = body ? 'POST' : 'GET', { plainText = false, metadataOnly = false, maxResponseBytes = 16*1024*1024 } = {}) {
   return new Promise((resolve, reject) => {
     const payload = body && JSON.stringify(body);
     const req = request({
@@ -27,14 +27,17 @@ function kubernetes(path, body, method = body ? 'POST' : 'GET', { plainText = fa
       method,
       ca: readFileSync(account + 'ca.crt'),
       headers: {
+        ...(metadataOnly && {Accept:'application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1'}),
         Authorization: 'Bearer ' + readFileSync(account + 'token', 'utf8').trim(),
         ...(body && { 'Content-Type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json', 'Content-Length': Buffer.byteLength(payload) })
       }
     }, async response => {
       try {
-        let data = '';
+        let data = '', bytes = 0;
         response.setEncoding('utf8');
         for await (const chunk of response) {
+          bytes += Buffer.byteLength(chunk);
+          if(bytes>maxResponseBytes){response.destroy();throw Error('Kubernetes response exceeded the bounded size limit.');}
           data += chunk;
           if (plainText && data.length > 300000) throw new Error('Log response exceeded the size limit.');
         }

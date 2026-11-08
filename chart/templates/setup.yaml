@@ -25,12 +25,18 @@ data:
 {{ .Files.Get "app/project-monitor.json" | indent 4 }}
   volume-recycling.mjs: |
 {{ .Files.Get "app/volume-recycling.mjs" | indent 4 }}
+  branch-delete.mjs: |
+{{ .Files.Get "app/branch-delete.mjs" | indent 4 }}
+  kube-list.mjs: |
+{{ .Files.Get "app/kube-list.mjs" | indent 4 }}
   project-delete.mjs: |
 {{ .Files.Get "app/project-delete.mjs" | indent 4 }}
   project-dns.mjs: |
 {{ .Files.Get "app/project-dns.mjs" | indent 4 }}
   builds.mjs: |
 {{ .Files.Get "app/builds.mjs" | indent 4 }}
+  snapshot-guard.py: |
+{{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
 {{ .Files.Get "app/build-runner.py" | indent 4 }}
   odoo-releases.mjs: |

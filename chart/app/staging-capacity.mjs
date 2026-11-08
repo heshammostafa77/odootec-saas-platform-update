@@ -72,7 +72,7 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
   throw Error('Worker memory or CPU capacity is insufficient for another Staging environment while preserving Production headroom.');
 }
 export function stagingAdmission(k,config,metricFetch=fetch) {
-  const settings=config.provisioning,policy=settings.stagingCapacity;
+  const settings=config.provisioning,policy=settings.stagingCapacity||{};
   const ns=settings.namespace;
   async function list(path) {const r=await k(path);if(r.status!==200)throw Error('Could not verify Staging capacity; creation is paused.');return r.data.items;}
   async function metric(query) {
@@ -84,19 +84,19 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       return data.data.result.filter(x=>Number.isFinite(Number(x.value[1]))&&Number(x.value[1])>=0);
     } catch {throw Error('Capacity monitoring is unavailable; Staging creation is paused.');}
   }
-  return async ({project,stages,projects})=>{
-    if(!policy?.enabled)return null;
+  return async ({project,stages=[],projects,production=false})=>{
+    if(production ? !settings.projectCapacity?.enabled : !policy?.enabled)return null;
     if(settings.databaseInstances!==1)throw Error('This local Staging capacity policy requires a single-instance database. Configure a multi-node placement policy before enabling replicas.');
-    if(stages.length>=(policy.maxPerProject||2))throw Error('This project has reached its limit of '+(policy.maxPerProject||2)+' Staging environments. Delete an unused environment before creating another.');
+    if(!production && stages.length>=(policy.maxPerProject||2))throw Error('This project has reached its limit of '+(policy.maxPerProject||2)+' Staging environments. Delete an unused environment before creating another.');
     const allStages=projects.flatMap(p=>JSON.parse(p.record.data.stagingEnvironments||'[]').concat(p.record.data.stagingName?[{name:p.record.data.stagingName}]:[]));
-    if(allStages.length>=(policy.maxTotal||12))throw Error('The platform Staging environment limit has been reached. Delete an unused environment before creating another.');
+    if(!production && allStages.length>=(policy.maxTotal||12))throw Error('The platform Staging environment limit has been reached. Delete an unused environment before creating another.');
     await operatorReady(k,policy);
     const [nodes,pods,volumes,claims,clusters,deployments]=await Promise.all([
       list('/api/v1/nodes'),list('/api/v1/pods'),list('/api/v1/persistentvolumes'),
       list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
       list('/apis/apps/v1/namespaces/'+ns+'/deployments')]);
     const source=clusters.find(c=>c.metadata.name===project+'-db');
-    if(!source||!ready(source))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
+    if(!production && (!source||!ready(source)))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
     if(allStages.some(s=>!clusters.some(c=>c.metadata.name===s.name+'-db'&&ready(c))))
       throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
     if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
@@ -106,8 +106,8 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
     const [disk,memory,sourceSize]=await Promise.all([
       metric(host('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
       metric(host('node_memory_MemAvailable_bytes')),
-      metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
-    if(!sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
-    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings});
+      production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
+    if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
+    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings});
   };
 }
