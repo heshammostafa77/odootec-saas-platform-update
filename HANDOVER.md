@@ -263,3 +263,8 @@ Cleanup now preserves immutable scrub/ownership receipts and recreates only
 verified-cleared slots under /var/lib/hmlab-volumes on the two lab workers.
 Eight new 10Gi slots (four per worker) were added using new empty directories.
 See docs/STAGING-CAPACITY.md and the current checkpoint for rollout and tests.
+
+Portal revision **94** now runs source `ad65724fc50c`, with user-approved PV
+creation and safe local slot recycling enabled. Eight 10Gi slots are Available,
+four per worker. Disposable live recycling and allowed staging admission were
+verified, and all existing projects remain healthy. See the latest checkpoint.

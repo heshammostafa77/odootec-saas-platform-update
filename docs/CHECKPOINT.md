@@ -4,62 +4,73 @@ Date: 2026-11-08. Resume from GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **91**, deployed in `hmlab-platform`.
-- Deployed chart source: `f434f8b44661` on `codex/staging-capacity-controls`,
-  integrated into main with this checkpoint for two-laptop continuity.
+- Portal `platform-setup`: revision **94**, deployed in `hmlab-platform`.
+- Deployed chart source: `ad65724fc50c`, integrated into main with this checkpoint.
 - GitHub installation ID preserved: `178586792`. Registry remains revision 3.
-- CNPG operator memory repaired: request 256Mi / limit 1Gi, CPU unchanged.
-  Replacement operator was Ready with zero restarts after 17 minutes.
-- All listed CNPG clusters healthy; Production and existing Staging workloads
-  remain available. This work did not promote staging data into Production.
+- CNPG operator memory: request 256Mi / limit 1Gi, CPU unchanged. Operator Ready
+  with zero restarts after 41 minutes; all listed database clusters healthy.
+- Existing Production and Staging Odoo deployments available. STG-2 remains
+  successfully deployed; its historical failed build is retained as history.
 
-## Staging controls
+## Newly completed: local slot recycling and capacity
 
-- Enabled policy: `values-hmlab-capacity.yaml`, applied with Helm reuse-values.
+- User explicitly approved granting the portal PersistentVolume create permission.
+  This is enabled conditionally by provisioning.localVolumeRecycling.enabled.
+- Recycling is enabled in `values-hmlab-capacity.yaml`, restricted in application
+  logic to /var/lib/hmlab-volumes on k8s-w01 and k8s-w02.
+- Successful exact scrub Job/claim/PV ownership evidence is recorded in an
+  immutable ConfigMap before old storage objects are removed. Cleanup recreates
+  only the verified-cleared slot without the previous claim reference. It never
+  resets a recreated slot already bound to another project.
+- Durable receipts permit recovery after interruption. Cleanup also handles
+  completed Job pods whose Job or owner references have already disappeared.
+- Added eight new empty 10Gi slots, four per worker. All eight are Available.
+  Inventory: `infra/hmlab/staging-capacity-slots-20261108.json`; this is an applied
+  one-time inventory, not a request to reapply historical infra manifests.
+- Slots provide up to four more database/rollback pairs, subject to capacity and
+  staging limits. They share existing worker filesystems; no physical disk was
+  added and PV capacities are not filesystem quotas.
+- Fixed PromQL grouping in freshness filtering before the node-hostname join.
+  Live admission now allows an eligible project to create Staging.
+
+## Preserved staging controls
+
 - Maximum 2 Staging environments per project / 12 across the platform.
-- Health, fresh metrics, source database size, actual disk headroom, per-node
-  requested/available memory and CPU, and eligible local PV checks precede new
-  Staging creation. Missing telemetry blocks creation.
-- New Staging workloads have explicit budgets and verified local-node placement.
-  Existing Production and Staging workload budgets are not automatically changed.
-- Build execution remains serialized; Staging checks wait for database readiness.
-- Settings on a custom Staging branch provides confirmed Delete Staging, using
-  existing ownership-checked cleanup. No environment was deleted during testing.
-- No free local PV slots remain (Available count 0). Additional Staging requires
-  administrator-replenished slots or added storage, even with free disk space.
-- Automatic PV-slot creation remains disabled; approval review rejected expanding
-  the portal service account to cluster-wide PersistentVolume create access.
-- See `docs/STAGING-CAPACITY.md` for budgets, policy and limitations.
+  Shada already has 2; delete an unused Staging environment before adding another
+  there. No staging limit increase was requested or applied.
+- Operator/source health, fresh telemetry, source DB size, actual disk headroom,
+  memory/CPU reservations and eligible same-node storage precede creation.
+- New Staging workloads receive bounded resources and verified placement;
+  existing Production/Staging resource budgets are not automatically changed.
+- Builds remain serialized; checks wait for Staging database readiness.
+- Confirmed Delete Staging retains Production and GitHub branches. No automatic
+  expiry or background deletion of environments is enabled.
+- See `docs/STAGING-CAPACITY.md` for policy, budgets and operational details.
 
-## Resolved STG-2 incident
+## Verification
 
-Project `shada-custom-addons`, branch STG-2:
+- 53 Node tests, 23 Python tests, indexed credential/exclusion guard and Helm lint
+  passed. Tests cover interrupted recycling, active mounts/claims, failed scrub
+  evidence, conflicting ownership, already-rebound slots and orphaned Job pods.
+- Disposable live test used only hmlab-slot-recycle-verify resources and a newly
+  created empty slot. Sentinel scrub, receipt persistence, new PV UID and return
+  to Available were verified. All test claims/pods/Jobs/receipts were removed;
+  the recycled directory was verified empty with worker permissions.
+- Live read-only admission: hmlab-ee19-verify allowed; Shada refused at its
+  configured two-Staging limit. No customer branch was created for the test.
+- No existing project data was deleted or promoted into Production.
 
-- Database `shada-custom-addons-stg-ec12e1cc1a2e-db` healthy after operator repair.
-- Retry `build-31122474073a602b772048971f19a214` succeeded for immutable commit
-  `aa2e40869861ea0fc470a2d54175803531f3fdb5`.
-- Isolated check, safety backup, upgrade and HTTP readiness passed; rollback
-  snapshot retained. HTTPS `/web/login` returned 200.
-- Browser authenticated portal view confirms successful deployment. Historical
-  failed build remains visible as history; no repeated retry is needed.
+## Continuing from either laptop
 
-## Validation / laptop use
-
-- 43 Node tests, 23 Python tests, indexed credential/exclusion guard and Helm lint
-  pass. Browser JavaScript syntax validated; staging delete UI requires exact
-  typed branch confirmation. Read-only live tests verify clear quota/storage
-  refusals without creating another environment.
-- Windows GitHub/server SSH works. Clone uses Windows OpenSSH; Git Bash scripts
-  and commit hook locate Python. Local tools: Node 26.3.0, Python 3.11.2,
-  Helm 3.16.3. The original recommended Node baseline remains 24.
-- On the home laptop, first resolve/commit any local changes, then switch to main
-  and pull with `git pull --ff-only origin main`. Do not reset/overwrite local work.
-  Run `scripts/setup-laptop.sh` once for the clone and `scripts/check.sh`.
-- Keep keys, tokens, kubeconfigs, exports and proprietary sources out of Git.
-  Read AGENTS.md and HANDOVER.md before continuing; recheck live revision first.
+- GitHub main contains implementation, slot inventory and this handover.
+- First resolve/commit local changes; then switch to main and use
+  `git pull --ff-only origin main`. Do not reset/overwrite local work.
+- Read AGENTS.md and HANDOVER.md, inspect git status and recheck live revision.
+- Run scripts/setup-laptop.sh once per clone and scripts/check.sh before pushing.
+  Windows uses Git Bash and clone-local Windows OpenSSH; Python launcher is included.
+- Credentials, kubeconfigs, exports and proprietary sources remain outside Git.
 
 ## Next action
 
-No further retry or feature deployment is queued. Before another Staging fork,
-arrange eligible local volume slots with the administrator. Static local PV size
-is still not a filesystem quota; monitor real worker disk and memory usage.
+New Staging can be created within existing limits while capacity checks pass.
+No additional deployment, retry, deletion or storage expansion is queued.

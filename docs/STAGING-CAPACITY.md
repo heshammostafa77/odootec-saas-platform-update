@@ -45,9 +45,12 @@ Production and GitHub branches. Active builds/imports block deletion. Cleanup
 checks ownership, stops PostgreSQL and verifies scrub Jobs before deleting
 retained local volumes. Failed cleanup stays marked deleting and can be retried.
 
-Cleared PV slots require administrator replenishment. Automatic slot recreation
-is deliberately disabled: approval review rejected broadening the portal service
-account to create cluster-wide PersistentVolumes. Existing RBAC is preserved.
+Automatic slot recreation is enabled following the user's explicit approval of
+PersistentVolume create permission. Cleanup records an immutable receipt after
+verifying the exact scrub Job succeeded. It recreates only that cleared local
+directory on an allowed worker, with no former claim reference. Receipts allow
+recovery after interruption; an already-rebound slot is never reset or deleted.
+Only /var/lib/hmlab-volumes on k8s-w01/k8s-w02 is allowed.
 No automatic expiry or background database deletion is enabled.
 
 ## Operator recovery
@@ -58,15 +61,15 @@ The replacement pod became Ready with zero restarts, and the previously missing
 STG-2 database became healthy. This operator is managed separately from the
 portal Helm chart. Preserve the allocation when upgrading its installation.
 
-## Verified lab result
+## Initial rollout result (historical)
 
 Portal revision 90 deployed the controls. STG-2 retry
 `build-31122474073a602b772048971f19a214` passed checks, backup, upgrade and
 HTTP readiness; HTTPS login returned 200. All CNPG clusters were healthy.
 A live read-only admission test rejected the two-Staging project limit and
-confirmed no available PV slots remain (Available PV count: 0). Additional
-Staging needs administrator-provided slots; actual disk headroom alone does
-not make a static PV slot available.
+confirmed the pool then had no available PV slots (Available count: 0).
+The subsequent addition below replenished the pool; actual disk headroom alone
+does not make a static PV slot available.
 
 ## Additional local slots — 2026-11-08
 
@@ -82,3 +85,19 @@ Live verification exposed a PromQL grouping issue in the original freshness
 filter and hostname join: healthy metrics returned no series. Grouping the
 filter before the join returns the expected node metrics. The correction is
 included with recycling.
+
+## Final verification
+
+Portal revision **94** runs chart source `ad65724fc50c`. The portal service
+account can create PersistentVolumes, and local recycling is enabled. All eight
+slots are Available (four per worker). A disposable live claim wrote a sentinel,
+ran the exact scrub Job, persisted its receipt across interrupted cleanup and
+portal restarts, then recreated the same empty directory with a new PV UID.
+The test claim, pods, Jobs and receipt were removed; no existing project data
+was deleted. Resumed cleanup handles completed Job pods even after their Job
+or owner references disappear.
+
+Live admission now allows `hmlab-ee19-verify` to create Staging; Shada remains at
+its configured two-Staging limit. Existing database clusters and Odoo workloads
+are healthy. Validation: 53 Node tests, 23 Python tests, repository guard and
+Helm lint passed. The operator remained Ready with zero restarts after 41 minutes.
