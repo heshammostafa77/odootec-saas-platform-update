@@ -97,13 +97,16 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**2A - Lock compatible dependency artifacts and validate Terraform locally.** Read
-CHECKPOINT-1F.md and WORK-PACKAGES.json. Select supported Kubernetes/DOKS, CNPG/
-Barman, Gateway/Envoy, cert-manager and monitoring chart/image locks with official
-provenance; validate charts/CRDs locally and lock/test snapshot-worker dependencies.
-Run Terraform fmt/init with backend disabled/validate without provider credentials
-or API calls. Do not use sample DOKS versions as account/cost/catalog validation.
-Keep large image transfer on the home LAN and record deferred downloads precisely.
+**Paused by the user during 2A on 2026-11-09.** Read
+[CHECKPOINT-2A-PARTIAL.md](CHECKPOINT-2A-PARTIAL.md) before continuing. The user
+expanded scope to complete 2A–2F and stop at Task 3, then explicitly paused work
+until tomorrow. Resume 2A acceptance first. Task 2 packages remain pending (6/16
+complete); the initial 2B draft is not a completed package.
+
+Partial artifact/schema validation, local Terraform validation and Linux worker
+build/smoke evidence are recorded in that checkpoint. No cloud resources or live
+HMLAB deployment changed. Finish the remaining lock/render/worker/operator contract
+review, record evidence and only then move through the subsequent packages.
 
 1F completed offline: replaced inherited portal RBAC with named platform database
 get plus read-only node/Pod/PVC/PV/CSI inventory. No Secret API, exec, wildcard,

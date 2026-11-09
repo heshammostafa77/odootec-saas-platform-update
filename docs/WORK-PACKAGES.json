@@ -79,7 +79,7 @@
         "1B"
       ],
       "acceptance": "Record exact compatible Kubernetes/operator/plugin/Gateway/cert-manager/monitoring chart and image versions with provenance and local chart/CRD validation. Terraform fmt/init-backend-false/validate uses no provider account or resource creation. Do not use example DOKS choices as account validation.",
-      "handover": "Use official current support matrices. Do not copy unsupported lab exceptions. Dependency downloads can be deferred to LAN if large; record what was actually checked."
+      "handover": "Paused by user 2026-11-09. Read docs/CHECKPOINT-2A-PARTIAL.md and finish remaining 2A acceptance before marking complete. Then continue 2B-2F and stop before Task 3. No cloud creation/current portal changes authorized."
     },
     {
       "id": "2B",
