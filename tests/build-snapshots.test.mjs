@@ -28,15 +28,17 @@ function fixture(){
   const meta=cloudJobMetadata(state,'backup',settings);
   const job={metadata:{name:state.id+'-backup',namespace:'projects',uid:'job-one',labels:meta.labels,ownerReferences:meta.ownerReferences},status:{succeeded:1}};
   const pod={metadata:{name:'snapshot-pod',namespace:'projects',uid:'pod-one',ownerReferences:[{kind:'Job',uid:'job-one'}]},status:{containerStatuses:[{name:'database',state:{terminated:{exitCode:0,message:JSON.stringify(receipt)}}}]}};
-  const objects=new Map(),writes=[];let pods=[pod];
+  const objects=new Map(),writes=[];let pods=[pod],currentRecord=structuredClone(record);
   const k=async(path,body,method='GET')=>{
     if(method!=='GET') {
       writes.push({path,body:structuredClone(body),method});
       if(method==='POST'&&path.endsWith('/configmaps')) {
         const cm={...structuredClone(body),metadata:{...body.metadata,uid:'receipt-one'}};objects.set(path+'/'+body.metadata.name,cm);return {status:201,data:cm};
       }
+      if(method==='PATCH'&&path.endsWith('/'+state.id)){currentRecord={...currentRecord,data:{...currentRecord.data,...body.data},metadata:{...currentRecord.metadata,resourceVersion:String(Number(currentRecord.metadata.resourceVersion)+1)}};return {status:200,data:structuredClone(currentRecord)};}
       return {status:method==='POST'?201:200,data:body};
     }
+    if(path.endsWith('/configmaps/'+state.id))return {status:200,data:structuredClone(currentRecord)};
     if(objects.has(path))return {status:200,data:structuredClone(objects.get(path))};
     if(path.endsWith('/jobs/'+state.id+'-backup'))return {status:200,data:structuredClone(job)};
     if(path.includes('/pods?'))return {status:200,data:{metadata:{resourceVersion:'1'},items:structuredClone(pods)}};

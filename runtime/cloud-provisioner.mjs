@@ -111,8 +111,8 @@ export function createCloudCoordinator({transport,metrics,c,holder,baseProvision
   }
   async function snapshot(entries) {
     const s=await collectSnapshot(k,metrics,c,now);
-    s.reservations=Object.values(entries).map(e=>pendingReservation(e,s,c));
-    s.stages=Object.values(entries).filter(e=>e.demand.environment==='staging').map(e=>({project:e.demand.project,name:e.environmentName}));
+    s.reservations=Object.values(entries).filter(e=>e.phase!=='deleted').map(e=>pendingReservation(e,s,c));
+    s.stages=Object.values(entries).filter(e=>e.phase!=='deleted'&&e.demand.environment==='staging').map(e=>({project:e.demand.project,name:e.environmentName}));
     return s;
   }
   async function ensureObject(object,entry) {
@@ -181,7 +181,7 @@ export function createCloudCoordinator({transport,metrics,c,holder,baseProvision
       if(sourceProject) {
         const source=s.clusters.find(o=>o.metadata.name===sourceProject+'-db');
         const parent=l.data.entries[sourceProject];
-        if(!parent || !source || parent.databaseUID!==source.metadata.uid || !labelled(source,parent,c)||!owner(source,parent.stateUID))
+        if(!parent || parent.deletion || parent.recovery || parent.activeBuild || parent.phase==='deleted' || !source || parent.databaseUID!==source.metadata.uid || !labelled(source,parent,c)||!owner(source,parent.stateUID))
           blocked('SOURCE_OWNERSHIP','Production source must belong to the saved parent reservation and database UID');
         const sample=s.databaseSizes.find(m=>m.databaseUID===source?.metadata.uid);
         if(!source?.status?.conditions?.some(x=>x.type==='Ready'&&x.status==='True')||!sample||sample.timestamp<now()-c.policy.maxAgeSeconds||sample.timestamp>now()+5||!Number.isFinite(sample.bytes)||sample.bytes<0)
@@ -191,6 +191,7 @@ export function createCloudCoordinator({transport,metrics,c,holder,baseProvision
       }
       let entry=old;
       if(old) {
+        if(old.deletion||old.phase==='deleted'||old.activeBuild||old.everBuilt)blocked('OPERATION_ACTIVE','Environment has progressed beyond initial provisioning; do not replay its initial spec');
         if(old.stateUID!==state.metadata.uid||old.fingerprint!==compiled.fingerprint)blocked('RESUME_DRIFT','Saved provisioning intent changed; review rather than overwrite');
       } else {
         const plan=admitCloud(s,compiled.demand,c.policy,now());
@@ -215,5 +216,16 @@ export function createCloudCoordinator({transport,metrics,c,holder,baseProvision
     } catch(e) {processLost=e.simulateProcessLoss===true;throw e;}
     finally {try {if(lock&&!processLost)await release();}finally{if(processLost)lock=undefined;busy=false;}}
   }
-  return {provision};
+  async function exclusive(operation) {
+    if(busy)blocked('COORDINATOR_BUSY','Another installation operation is active');
+    busy=true;let processLost=false;
+    try {
+      await acquire();
+      if((await getObject(k,'/api/v1/namespaces/kube-system')).metadata.uid!==c.clusterUID)
+        blocked('CLUSTER_IDENTITY','Target cluster identity changed');
+      return await operation({k,c,locked,store,snapshot,assertHeld:locked,now});
+    } catch(e){processLost=e.simulateProcessLoss===true;throw e;}
+    finally{try{if(lock&&!processLost)await release();}finally{if(processLost)lock=undefined;busy=false;}}
+  }
+  return {provision,exclusive};
 }

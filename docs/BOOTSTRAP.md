@@ -81,4 +81,6 @@ the cloud compiler no longer creates a rollout PVC. The example in
 examples/build-snapshots.config.json contains references/placeholders only. Worker
 image/SDK locks, Secrets, controlled S3 egress and real acceptance remain pending.
 The bootstrap preview still disables GitHub/provisioning and production transport.
-See CHECKPOINT-1D.md before wiring the actual build coordinator in 1E.
+Checkpoint 1E packages the build/deletion coordinators and primary guard in the
+maintained overlay. They run only through the in-memory-test transport. See
+CHECKPOINT-1E.md before the 1F rendered RBAC/lifecycle audit; no apply is enabled.

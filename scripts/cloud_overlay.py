@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs']
+RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs']
 
 
 def verify(source):
@@ -65,10 +65,15 @@ def render(output,source=None):
     spec=importlib.util.spec_from_file_location('snapshot_patches',ROOT/'overlays/build_snapshot_patches.py')
     patches=importlib.util.module_from_spec(spec);spec.loader.exec_module(patches)
     text=patches.patch_builds(text,replace_once)
+    spec=importlib.util.spec_from_file_location('lifecycle_patches',ROOT/'overlays/lifecycle_patches.py')
+    lifecycle=importlib.util.module_from_spec(spec);spec.loader.exec_module(lifecycle)
+    text=lifecycle.patch_builds(text,replace_once)
     p.write_text(text,encoding='utf-8')
+    runner=app/'build-runner.py';runner.write_text(lifecycle.patch_runner(runner.read_text(),replace_once),encoding='utf-8')
     shutil.copyfile(ROOT/'workers/build_snapshot.py',app/'build_snapshot.py')
+    shutil.copyfile(ROOT/'workers/primary_guard.py',app/'primary_guard.py')
     p=out/'templates/setup.yaml';text=p.read_text()
-    extra=''.join('  '+name+': |\n{{ .Files.Get "app/'+name+'" | indent 4 }}\n' for name in [*RUNTIME,'project-workload.lab.mjs'])
+    extra=''.join('  '+name+': |\n{{ .Files.Get "app/'+name+'" | indent 4 }}\n' for name in [*RUNTIME,'project-workload.lab.mjs','primary_guard.py'])
     text=replace_once(text,'  server.mjs: |',extra+'  server.mjs: |')
     p.write_text(text,encoding='utf-8')
     (out/'templates/build-snapshot-worker.yaml').write_text('''{{- with .Values.github.provisioning }}
@@ -80,9 +85,11 @@ metadata:
 data:
   build_snapshot.py: |
 {{ $.Files.Get "app/build_snapshot.py" | indent 4 }}
+  primary_guard.py: |
+{{ $.Files.Get "app/primary_guard.py" | indent 4 }}
 {{- end }}
 ''',encoding='utf-8')
-    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1D','cloudLifecycleEnabled':False,
+    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1E','cloudLifecycleEnabled':False,
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(out.rglob('*')) if p.is_file()}}

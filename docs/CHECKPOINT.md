@@ -17,9 +17,9 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1D** are complete for offline development; **1E is next**. None of the three major steps is complete.
+Packages **1A-1E** are complete for offline development (5/16); **1F is next**. None of the three major steps is complete.
 The production transport and portal lifecycle stay disabled; no live readiness
-is certified by fake-API tests. See CHECKPOINT-1C.md and CHECKPOINT-1D.md.
+is certified by fake-API tests. See CHECKPOINT-1E.md and the 1C/1D briefs.
 
 - 1A runtime/cloud-capacity.mjs: pure, snapshot-driven CSI/HA admission with
   requests/init/sidecars/overhead, fresh UID-bound memory/ephemeral telemetry,
@@ -29,10 +29,9 @@ is certified by fake-API tests. See CHECKPOINT-1C.md and CHECKPOINT-1D.md.
   PVC-only cleanup decisions; no local scrub/recycle/PV mutation, no Retain auto
   cleanup, no force detach/finalizer removal. Tests cover retry, replacements,
   rebindings, attached/in-use storage and claim disappearance.
-- scripts/cloud-policy.mjs is offline JSON-in/decision-out only. Neither module
-  has an API client, snapshot collector, durable reservation/receipt writer or
-  mutating executor. Neither is wired into the portal. All labels/owner references
-  required by the contract still need the 1C workload/retention integration.
+- scripts/cloud-policy.mjs remains an offline JSON-in/decision-out planner. The
+  simulation-gated 1C runtime supplies collectors, reservations, receipts and owned
+  execution; 1E integrates build/deletion callers. None is a live portal transport.
 - scripts/handover.py validates the committed dependency queue, reports the next
   package/local revision/dirty state without fetching or calling cluster APIs.
   Future progress edits do not require updating tests for a hardcoded next ID.
@@ -69,12 +68,16 @@ is certified by fake-API tests. See CHECKPOINT-1C.md and CHECKPOINT-1D.md.
 
 ## Validation
 
-Checkpoint 1D: final scripts/check.py run passed all 220 tests: 40 local Python,
-44 local Node, 88 frozen upstream Node, 35 frozen upstream Python and 13 upstream
+Checkpoint 1E: final scripts/check.py run passed all 253 tests: 45 local Python,
+72 local Node, 88 frozen upstream Node, 35 frozen upstream Python and 13 upstream
 build regression tests against the actual overlaid factory. Publication guard,
 both Helm lints, portal template and actual snapshot-worker ConfigMap render
 passed, including worker packaging checks. All new protocol tests
 use synthetic/in-memory S3/Kubernetes and mocked PostgreSQL, not live services.
+The 28 added Node cases/subcases cover nine lost rollout state-save responses,
+five deletion response boundaries, primary changes, failed restore, resource
+replacement, retry ownership and subsequent commits. Five added Python cases
+cover the pinned-primary subprocess guard. Vendor source hashes remain unchanged.
 
 No Terraform executable/provider was available, so Terraform validate/provider
 schema/account-catalog/cost checks have NOT run. No cloud API, server-side CRD
@@ -91,13 +94,27 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**1E - Integrate HA-safe check, upgrade, rollback and deletion resume.** Read
-CHECKPOINT-1D.md, CHECKPOINT-1C.md and WORK-PACKAGES.json. Wire saved project-state,
-database and build-record UIDs plus parent reservation labels into the actual
-build coordinator; preserve source/branch/subscription gates. Test interruption
-at every boundary, primary failover and operation fencing, checksum/receipt failures,
-recovery_required maintenance and CSI receipt/deletion cleanup. Do not grant PV
-mutation rights or enable production transport/portal lifecycle yet.
+**1F - Audit cloud RBAC and lifecycle regression coverage.** Read CHECKPOINT-1E.md,
+the 1C/1D briefs and WORK-PACKAGES.json. Audit the actual rendered cloud chart:
+no create/patch/delete PV or VolumeAttachment rights, no local scrub/recycling,
+static slots or fixed lab node addresses. Preserve one portal replica and the
+production transport gate. Add regression checks against the packaged chart,
+run scripts/check.py and record exact remaining real-provider acceptance gaps.
+
+1E completed offline: shared journal exclusion and saved project/database/build
+UIDs wrap the actual overlaid pipeline. Persist source/previous spec before check
+creation and verified receipt before upgrade. Changed primary epochs or uncertain
+live writes retain maintenance and recovery_required without automatic replay.
+Jobs pin their SQL endpoint/epoch and stop on detected loss. This application
+guard does not certify CNPG fencing, partition safety or zero data loss.
+Deletion verifies the original immutable CSI receipt before stopping workloads,
+uses UID/RV preconditions, waits for database/claim/PV/attachment disappearance,
+then removes owned metadata/state and the receipt last. It never writes PVs or
+VolumeAttachments. Deleted tombstones prevent automatic environment-name reuse.
+No S3 version cleanup, force detach/finalizer removal or recovery unlock was added.
+Real SQL-probe transport, worker/operator locks and real failure/CSI/S3 tests remain
+pending. The current portal and production mutation entry points stay disabled.
+
 
 1D completed: versioned unique S3 attempt keys, pinned VersionIds, full SHA-256
 archive and completion readback; multipart abort without completed-version deletion;

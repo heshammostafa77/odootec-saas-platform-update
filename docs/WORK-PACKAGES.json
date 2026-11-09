@@ -52,12 +52,13 @@
     {
       "id": "1E",
       "title": "Integrate HA-safe check, upgrade, rollback and deletion resume",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1D"
       ],
       "acceptance": "Fake-API state-machine tests prove check-before-maintenance, quiesced verified snapshot, upgrade, readiness, rollback/restore, failover interruption and recovery-required gates. Cleanup uses receipts, UID/RV preconditions, PVC-only operations and waits for CSI disappearance.",
-      "handover": "Do not weaken checks, maintenance, backup, neutralization, readiness, ownership or subscription/deletion gates to make integration pass."
+      "handover": "Continue 1F rendered RBAC/lifecycle audit. Preserve journal/UID/receipt checks, recovery quarantine and disabled production transport. Real probe, worker locks, CNPG fencing/partition/CSI/S3 acceptance and reviewed recovery tools remain pending; no automatic recovery unlock or object-version cleanup.",
+      "evidence": "docs/CHECKPOINT-1E.md; 28 fake-API rollout/deletion cases/subcases against the actual overlaid build factory and five primary-guard Python tests; all 253 regressions plus guard/Helm/render checks passed. No live transport, physical fencing or real-provider acceptance is certified."
     },
     {
       "id": "1F",

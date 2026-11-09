@@ -106,5 +106,7 @@ with version-pinned, checksum-readback S3 artifacts and per-Job scratch. Verifie
 completion is persisted before upgrade; restore validates immutable evidence and
 remote bytes before schema changes. Build reservations follow a metadata-only
 state/build-record/Job/Pod UID chain. These are source/fake-service checks only;
-full 1E failover/rollback/deletion integration and real provider acceptance remain
+1E now wraps the actual pipeline with journal/UID checks, pinned-primary guards,
+recovery quarantine and resumable CSI cleanup. See CHECKPOINT-1E.md. All evidence
+is synthetic; actual CNPG fencing/partitions/CSI and provider acceptance remain
 pending. The portal entry point and production transport stay disabled.

@@ -12,6 +12,10 @@ import shutil
 import subprocess
 from urllib.parse import urlsplit
 import uuid
+import importlib.util
+
+guard_spec=importlib.util.spec_from_file_location('snapshot_primary_guard',Path(__file__).with_name('primary_guard.py'))
+primary_guard=importlib.util.module_from_spec(guard_spec);guard_spec.loader.exec_module(primary_guard)
 
 CHUNK=1024*1024
 PART=16*CHUNK
@@ -188,6 +192,7 @@ class Postgres:
         self.c=psycopg2.connect(connect_timeout=15)
         self.c.autocommit=True
         self.c.cursor().execute('SELECT pg_advisory_lock(%s)',(LOCK,))
+        primary_guard.assert_primary(self.c)
         self.fresh=fresh;self.timeout=timeout
 
     def major(self):
@@ -220,7 +225,7 @@ class Postgres:
         def limit_file():
             import resource
             resource.setrlimit(resource.RLIMIT_FSIZE,(budget,budget))
-        subprocess.run(['pg_dump','--format=custom','--no-owner','--no-acl','--snapshot='+snapshot,'--file='+str(path)],
+        primary_guard.run_fenced(['pg_dump','--format=custom','--no-owner','--no-acl','--snapshot='+snapshot,'--file='+str(path)],self.c,
                        check=True,stderr=subprocess.DEVNULL,stdout=subprocess.DEVNULL,timeout=self.timeout,preexec_fn=limit_file)
         self.c.rollback()
         return major
@@ -232,17 +237,18 @@ class Postgres:
             import resource
             resource.setrlimit(resource.RLIMIT_FSIZE,(16*CHUNK,16*CHUNK))
         with listing.open('xb') as out:
-            subprocess.run(['pg_restore','--list',str(path)],check=True,stdout=out,stderr=subprocess.DEVNULL,timeout=60,preexec_fn=limit_listing)
+            primary_guard.run_fenced(['pg_restore','--list',str(path)],self.c,check=True,stdout=out,stderr=subprocess.DEVNULL,timeout=60,preexec_fn=limit_listing)
         require(listing.stat().st_size<=16*CHUNK,'Restore archive list exceeds its validation bound')
         # Verify all remote bytes and the archive TOC before creating/checking or
         # dropping any database schema. Never destroy first and then download.
         filtered=listing.read_text().splitlines()
         listing.write_text('\n'.join(line for line in filtered if ' SCHEMA - public ' not in line)+'\n')
         if check:
-            subprocess.run(['createdb','odoo'],check=True,stderr=subprocess.DEVNULL,timeout=60)
+            primary_guard.run_fenced(['createdb','odoo'],self.c,check=True,stderr=subprocess.DEVNULL,timeout=60)
         else:
+            primary_guard.assert_primary(self.c)
             self.c.cursor().execute('DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo')
-        subprocess.run(['pg_restore','--exit-on-error','--no-owner','--no-acl','--use-list='+str(listing),'--dbname=odoo',str(path)],
+        primary_guard.run_fenced(['pg_restore','--exit-on-error','--no-owner','--no-acl','--use-list='+str(listing),'--dbname=odoo',str(path)],self.c,
                        check=True,stderr=subprocess.DEVNULL,stdout=subprocess.DEVNULL,timeout=self.timeout)
 
     def close(self):
@@ -294,6 +300,7 @@ def main():
     pg=Postgres(fresh=os.environ.get('SNAPSHOT_FRESH')=='true',timeout=int(os.environ.get('SNAPSHOT_TIMEOUT','900')))
     try:
         result=run(mode,store,context,client,pg,'/backups',int(os.environ['SNAPSHOT_SCRATCH_BYTES']),int(os.environ['SNAPSHOT_MAX_BYTES']),ca_sha,receipt)
+        primary_guard.assert_primary(pg.c)
     finally:
         pg.close()
     if mode.startswith('capture'):
