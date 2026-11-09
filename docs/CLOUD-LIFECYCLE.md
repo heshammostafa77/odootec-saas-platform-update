@@ -95,7 +95,10 @@ immutable storage receipts. The bootstrap preview includes the maintained overla
 and initial journal. All I/O has only been exercised with an in-memory API;
 production transport and portal project lifecycle remain disabled.
 
-**Next: 1D immutable object-store build snapshots.** Read CHECKPOINT-1C.md, the
+**1D is implemented for offline development**; see CHECKPOINT-1D.md. Cloud build
+Jobs now use per-Job scratch, exact version/hash readback and immutable evidence
+before upgrade/restore. **Next: 1E HA-safe rollout/recovery/deletion.** Read
+CHECKPOINT-1D.md, CHECKPOINT-1C.md, the
 current checkpoint and WORK-PACKAGES.json. Preserve all checks, quiesced backup,
 maintenance, rollback/readiness, source neutralization and ownership gates. Actual
 provider/operator locks, metrics, CSI behavior and live acceptance are pending.

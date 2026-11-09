@@ -41,12 +41,13 @@
     {
       "id": "1D",
       "title": "Design and implement immutable object-store build snapshots",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1C"
       ],
       "acceptance": "Replace shared rollback/check RWO PVC paths with immutable, checksum-verified, build-specific S3 objects and per-job scratch. Exact endpoint trust, Secret references, size checks and upload completion evidence are tested. No successful backup state before verification.",
-      "handover": "Read builds.mjs, snapshot-guard.py, project-backups.mjs and imports before choosing the adapter. Preserve database advisory locks and Odoo attachment/session bytes for NEW cloud workloads."
+      "handover": "Continue 1E using CHECKPOINT-1D.md. Wire verified journal/project/database/build identities into the build coordinator, keep receipt/version/hash and ownership gates, and test interruption/failover/recovery_required/deletion ordering. Preserve the live-provisioning gate; worker image/dependency locks and real Spaces acceptance remain pending.",
+      "evidence": "docs/CHECKPOINT-1D.md; synthetic versioned S3/PG worker tests, actual packaged Job/evidence state-machine tests, cloud reservation transitions, publication guard and Helm worker ConfigMap render. Production transport remains disabled; no real S3/database/provider acceptance or image build is claimed."
     },
     {
       "id": "1E",

@@ -1,6 +1,7 @@
 // Adapter around the preserved workload builder and the real build Job factory.
 import {createHash} from 'node:crypto';
 import {blocked} from './cloud-snapshot.mjs';
+import {snapshotSettings} from './cloud-build-snapshots.mjs';
 export const hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex');
 export const copy=o=>structuredClone(o);
 export const installationLabel='odoo-platform.io/installation';
@@ -10,8 +11,8 @@ export function boundBuildSpec(spec,settings) {
   for(const container of [...(spec.containers||[]),...(spec.initContainers||[])]) {
     const scratch=container.name==='postgres' ? settings.buildTestDatabaseSize||'4Gi' : '128Mi';
     container.resources??={};container.resources.requests??={};container.resources.limits??={};
-    container.resources.requests['ephemeral-storage']=scratch;
-    container.resources.limits['ephemeral-storage']=scratch;
+    container.resources.requests['ephemeral-storage']??=scratch;
+    container.resources.limits['ephemeral-storage']??=scratch;
   }
   return spec;
 }
@@ -27,6 +28,7 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
      state.metadata.labels?.[installationLabel]!==config.installation || state.metadata.labels?.['hmlab.io/project']!==pilot.project)
     blocked('STATE_OWNERSHIP','Environment state must be owned by this installation in the projects namespace');
   const settings=copy(config.provisioning),objects=[];
+  snapshotSettings(settings); // cloud compilation never falls back to the lab PVC backend
   if(settings.namespace!==pilot.workloadNamespace || !settings.postgresImage || !settings.nginxImage ||
     !settings.gatewayName || !settings.gatewayNamespace || !settings.httpsListener)
     blocked('WORKLOAD_CONFIG','Explicit namespace, runtime images and gateway/listener configuration are required');
@@ -34,6 +36,8 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
   settings.checkLocalCapacity=false;settings.localVolumeRecycling={enabled:false};settings.buildsEnabled=true;
   await baseProvision(async(path,body)=>{objects.push({path,body:copy(body)});return {status:201};},
     {...config,provisioning:settings},pilot,key,sourceProject);
+  const rolloutClaim=objects.findIndex(o=>o.body.kind==='PersistentVolumeClaim'&&o.body.metadata.name===pilot.project+'-build-backups');
+  if(rolloutClaim>=0)objects.splice(rolloutClaim,1);
   const token=hash({installation:config.installation,stateUID:state.metadata.uid,environment:pilot.project}).slice(0,32);
   const labels={[installationLabel]:config.installation,'hmlab.io/project':pilot.project,[reservationLabel]:token};
   const owner={apiVersion:'v1',kind:'ConfigMap',name:state.metadata.name,uid:state.metadata.uid};
@@ -63,24 +67,23 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
   const pg=contract.podSpec.containers.find(c=>c.name==='postgres');
   if(!pg || hash(pg.resources)!==hash(db.spec.resources))blocked('OPERATOR_CONTRACT','PostgreSQL resources differ from the operator Pod template');
   const previous=copy(app.spec);
-  const buildState={id:'cloud-admission-preview',environment:pilot.project,project:sourceProject||pilot.project,
+  const buildState={id:'build-'+token,environment:pilot.project,project:sourceProject||pilot.project,
     image:app.spec.template.spec.containers.find(c=>c.name==='odoo').image,postgresImage:db.spec.imageName,
-    previous,parts:[],previousModules:[],addonsPath:'/mnt/extra-addons',sha:'preview',development:false};
+    previous,parts:[],previousModules:[],addonsPath:'/mnt/extra-addons',sha:'0'.repeat(40),development:false,admissionPreview:true,
+    cloudWorkloadLabels:labels,
+    cloudSnapshotContext:{clusterUID:'admission-preview',stateUID:state.metadata.uid,databaseUID:'admission-preview',buildRecordUID:'admission-preview'}};
   const pipeline=buildFactory({kubernetes:()=>blocked('PREVIEW_IO','Build template preview attempted API I/O'),config:{...config,provisioning:settings}});
   const jobs=['check','backup','upgrade','restore'].map(type=>pipeline.previewJob(buildState,type));
-  // Hold all four phase templates conservatively. They share one existing claim;
-  // admission deduplicates claim quota, but deliberately over-reserves Pod/attach
-  // capacity until 1D/1E wire exact phase-specific reservations.
-  const backup=pilot.project+'-build-backups';
+  // Hold all four phase templates conservatively. They now use per-Job scratch
+  // and no CSI claim or attach slots. Phase-specific release/resume is 1E work.
   const pods=Array.from({length:db.spec.instances},(_,i)=>({id:pilot.project+'-db-slot-'+i,role:'database',
     distinctGroup:db.metadata.name,volumes:1,claimIds:[pilot.project+'-db-slot-'+i],spec:schedulingSpec(contract.podSpec)}));
   pods.push({id:pilot.project+'-app',role:'application',volumes:0,claimIds:[],spec:schedulingSpec(app.spec.template.spec)});
-  jobs.forEach((job,i)=>pods.push({id:pilot.project+'-build-'+i,role:'build',volumes:1,claimIds:[backup],spec:schedulingSpec(job.spec.template.spec)}));
+  jobs.forEach((job,i)=>pods.push({id:pilot.project+'-build-'+i,role:'build',phase:['check','backup','upgrade','restore'][i],volumes:0,claimIds:[],spec:schedulingSpec(job.spec.template.spec)}));
   const claims=pods.filter(p=>p.role==='database').map(p=>({id:p.claimIds[0],storageClass:settings.storageClass,size:settings.storageSize}));
-  claims.push({id:backup,storageClass:settings.storageClass,size:settings.buildBackupSize||'10Gi'});
   const demand={environment:sourceProject?'staging':'production',project:sourceProject||pilot.project,environmentName:pilot.project,pods,claims};
   const fingerprint=hash({objects:objects.map(o=>({path:o.path,kind:o.body.kind,name:o.body.metadata.name,
-    spec:o.body.spec,...(o.body.kind==='Secret'?{secretHash:hash(o.body.stringData)}:{})})),contract});
+    spec:o.body.spec,...(o.body.kind==='Secret'?{secretHash:hash(o.body.stringData)}:{})})),contract,demand,snapshotStorage:snapshotSettings(settings).s});
   for(const {body} of objects)body.metadata.annotations={'odoo-platform.io/intent':fingerprint};
   return {objects,demand,token,fingerprint,dbName:db.metadata.name,contractImage:contract.operatorImage};
 }

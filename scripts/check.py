@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory() as directory:
     run(['helm','lint',str(output/'chart'),'-f',str(output/'portal.bootstrap.values.json')])
     rendered=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json')],capture_output=True,text=True,encoding='utf-8',env=env,check=True)
     if 'portal.apps.example.com' not in rendered.stdout:raise SystemExit('Configured portal hostname absent from rendered chart')
+    worker=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json'),
+        '--set','github.provisioning.namespace=odoo-projects','--set','github.provisioning.existingSecret=validation-only','--show-only','templates/build-snapshot-worker.yaml'],capture_output=True,text=True,encoding='utf-8',env=env,check=True)
+    if 'SNAPSHOT_VERIFIED' not in worker.stdout or 'build_snapshot.py' not in worker.stdout:
+        raise SystemExit('Snapshot worker is absent from its rendered ConfigMap')
     # Run the upstream build state-machine suite against the actual patched build
     # factory, not only against the frozen source. No network/cluster is used.
     shutil.copytree(upstream/'tests',output/'tests')

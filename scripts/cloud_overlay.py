@@ -3,11 +3,12 @@
 import argparse
 import hashlib
 import json
+import importlib.util
 from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs']
+RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs']
 
 
 def verify(source):
@@ -61,12 +62,27 @@ def render(output,source=None):
     text=replace_once(text,old,new)
     text=replace_once(text,'return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };',
         'return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches, previewJob };')
+    spec=importlib.util.spec_from_file_location('snapshot_patches',ROOT/'overlays/build_snapshot_patches.py')
+    patches=importlib.util.module_from_spec(spec);spec.loader.exec_module(patches)
+    text=patches.patch_builds(text,replace_once)
     p.write_text(text,encoding='utf-8')
+    shutil.copyfile(ROOT/'workers/build_snapshot.py',app/'build_snapshot.py')
     p=out/'templates/setup.yaml';text=p.read_text()
     extra=''.join('  '+name+': |\n{{ .Files.Get "app/'+name+'" | indent 4 }}\n' for name in [*RUNTIME,'project-workload.lab.mjs'])
     text=replace_once(text,'  server.mjs: |',extra+'  server.mjs: |')
     p.write_text(text,encoding='utf-8')
-    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1C','cloudLifecycleEnabled':False,
+    (out/'templates/build-snapshot-worker.yaml').write_text('''{{- with .Values.github.provisioning }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: project-build-snapshot-worker
+  namespace: {{ required "Set the project workload namespace" .namespace }}
+data:
+  build_snapshot.py: |
+{{ $.Files.Get "app/build_snapshot.py" | indent 4 }}
+{{- end }}
+''',encoding='utf-8')
+    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1D','cloudLifecycleEnabled':False,
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(out.rglob('*')) if p.is_file()}}

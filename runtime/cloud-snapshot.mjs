@@ -6,17 +6,18 @@ export async function getObject(k,path,missing=false) {
   if(r.status!==200||!r.data?.metadata?.uid)blocked('API_READ','Could not verify resource identity');
   return r.data;
 }
-export async function listAll(k,path) {
+export async function listAll(k,path,{metadataOnly=false}={}) {
   const [base,query='']=path.split('?'),params=new URLSearchParams(query),tokens=new Set(),ids=new Set(),items=[];
   params.set('limit','200');let next='',version;
   for(let page=0;page<1000;page++) {
     if(next)params.set('continue',next);
-    const r=await k(base+'?'+params,undefined,'GET',{maxResponseBytes:8*1024*1024});
+    const r=await k(base+'?'+params,undefined,'GET',{metadataOnly,maxResponseBytes:8*1024*1024});
     if(r.status!==200||!Array.isArray(r.data?.items)||!r.data.metadata?.resourceVersion)
       blocked('INCOMPLETE_LIST','Inventory failed, expired or omitted its snapshot resourceVersion');
     version??=r.data.metadata.resourceVersion;
     if(version!==r.data.metadata.resourceVersion)blocked('INCOMPLETE_LIST','Inventory changed across continuation pages');
     for(const o of r.data.items) {
+      if(metadataOnly && (o.data||o.binaryData))blocked('INCOMPLETE_LIST','Metadata inventory unexpectedly included ConfigMap payloads');
       if(!o.metadata?.uid||ids.has(o.metadata.uid))blocked('INCOMPLETE_LIST','Missing or repeated inventory UID');
       ids.add(o.metadata.uid);items.push(o);
     }
@@ -34,8 +35,9 @@ export async function collectSnapshot(k,metrics,c,now=()=>Date.now()/1000) {
   const paths={nodes:'/api/v1/nodes',pods:'/api/v1/pods',claims:'/api/v1/persistentvolumeclaims',volumes:'/api/v1/persistentvolumes',
     attachments:'/apis/storage.k8s.io/v1/volumeattachments',csiNodes:'/apis/storage.k8s.io/v1/csinodes',
     quotas:core+'/resourcequotas',limitRanges:core+'/limitranges',clusters:'/apis/postgresql.cnpg.io/v1/namespaces/'+c.namespace+'/clusters',
-    replicaSets:'/apis/apps/v1/namespaces/'+c.namespace+'/replicasets',jobs:'/apis/batch/v1/namespaces/'+c.namespace+'/jobs'};
-  const arrays=await Promise.all(Object.values(paths).map(p=>listAll(k,p)));
+    replicaSets:'/apis/apps/v1/namespaces/'+c.namespace+'/replicasets',jobs:'/apis/batch/v1/namespaces/'+c.namespace+'/jobs',
+    buildRecords:core+'/configmaps?labelSelector='+encodeURIComponent('hmlab.io/build-record=true')};
+  const arrays=await Promise.all(Object.entries(paths).map(([name,p])=>listAll(k,p,{metadataOnly:name==='buildRecords'})));
   const result=Object.fromEntries(Object.keys(paths).map((n,i)=>[n,arrays[i]]));
   result.storageClass=await getObject(k,'/apis/storage.k8s.io/v1/storageclasses/'+c.policy.storageClass);
   const operator=await getObject(k,'/apis/apps/v1/namespaces/'+c.operatorNamespace+'/deployments/'+c.operatorDeployment);

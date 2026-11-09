@@ -13,7 +13,9 @@ Solution recovery assumes HMLAB may be unavailable but EXCLUDES existing Odoo
 databases, attachments, sessions and backups. New credentials are configured fresh.
 Read docs/INFRASTRUCTURE.md, docs/BOOTSTRAP.md and docs/SOLUTION-RECOVERY.md.
 Checkpoint 1C is a packaged runtime candidate tested through in-memory API I/O;
-read docs/CHECKPOINT-1C.md. Keep production transport and portal lifecycle disabled
+read docs/CHECKPOINT-1C.md. Checkpoint 1D adds version-pinned object snapshots and
+per-Job scratch/evidence gates; read docs/CHECKPOINT-1D.md before 1E. Production
+worker image/dependency locks and real S3/PostgreSQL acceptance are still pending. Keep production transport and portal lifecycle disabled
 until 1D-1F and later installer/real-provider acceptance. No mock result certifies
 a production operator budget contract, telemetry integration or provider behavior.
 The current phase includes offline Terraform/bootstrap renders; it is not a

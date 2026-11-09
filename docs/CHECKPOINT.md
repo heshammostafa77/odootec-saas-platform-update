@@ -17,10 +17,9 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages 1A/1B planners and 1C integrated runtime candidate are complete for
-offline development; **1D is next**. None of the three major steps is complete.
+Packages **1A-1D** are complete for offline development; **1E is next**. None of the three major steps is complete.
 The production transport and portal lifecycle stay disabled; no live readiness
-is certified by fake-API tests. See CHECKPOINT-1C.md for implementation and limits.
+is certified by fake-API tests. See CHECKPOINT-1C.md and CHECKPOINT-1D.md.
 
 - 1A runtime/cloud-capacity.mjs: pure, snapshot-driven CSI/HA admission with
   requests/init/sidecars/overhead, fresh UID-bound memory/ephemeral telemetry,
@@ -70,12 +69,13 @@ is certified by fake-API tests. See CHECKPOINT-1C.md for implementation and limi
 
 ## Validation
 
-Checkpoint 1C validation: all 195 tests passed via scripts/check.py: 26 local
-Python, 33 local Node (including 14 packaged runtime tests), 88 frozen upstream
-Node, 35 frozen upstream Python and 13 upstream build tests rerun against the
-actual overlaid build factory. Publication guard, both Helm lints and offline
-bootstrap Helm template passed. Latest final recheck is recorded before push.
-No network/provider/cluster mutation is part of these tests.
+Checkpoint 1D: final scripts/check.py run passed all 220 tests: 40 local Python,
+44 local Node, 88 frozen upstream Node, 35 frozen upstream Python and 13 upstream
+build regression tests against the actual overlaid factory. Publication guard,
+both Helm lints, portal template and actual snapshot-worker ConfigMap render
+passed, including worker packaging checks. All new protocol tests
+use synthetic/in-memory S3/Kubernetes and mocked PostgreSQL, not live services.
+
 No Terraform executable/provider was available, so Terraform validate/provider
 schema/account-catalog/cost checks have NOT run. No cloud API, server-side CRD
 validation, real DOKS/CSI/Gateway/Spaces operation, HA failover/restore or cloud
@@ -91,14 +91,25 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**1D - Design and implement immutable object-store build snapshots.** Read
-CHECKPOINT-1C.md, CLOUD-LIFECYCLE.md and WORK-PACKAGES.json. Replace shared rollback/
-check RWO PVC paths in the maintained build overlay with immutable, build-specific,
-checksum-verified S3 snapshots plus per-job scratch. Preserve advisory locks,
-quiesced backup, isolated checks, maintenance/upgrade/restore/readiness gates and
-attachment/session bytes for NEW workloads. Update candidate Job budgets and
-reservation transitions with the actual new templates, plus negative/restart tests.
-Keep production transport and portal provisioning disabled until later packages.
+**1E - Integrate HA-safe check, upgrade, rollback and deletion resume.** Read
+CHECKPOINT-1D.md, CHECKPOINT-1C.md and WORK-PACKAGES.json. Wire saved project-state,
+database and build-record UIDs plus parent reservation labels into the actual
+build coordinator; preserve source/branch/subscription gates. Test interruption
+at every boundary, primary failover and operation fencing, checksum/receipt failures,
+recovery_required maintenance and CSI receipt/deletion cleanup. Do not grant PV
+mutation rights or enable production transport/portal lifecycle yet.
+
+1D completed: versioned unique S3 attempt keys, pinned VersionIds, full SHA-256
+archive and completion readback; multipart abort without completed-version deletion;
+strict HTTPS origin/CA hash and Secret references; PostgreSQL advisory/snapshot/
+attachment/session/client-version/size guards; verify archive TOC before schema
+changes; per-Job scratch, no cloud rollout PVC; real transformed Job budgets;
+owned completion message -> immutable receipt -> upgrade/restore gates; metadata-
+only build-record inventory and phase reservation materialization by UID chain.
+No live API/S3/database operation was performed. The production worker image,
+SDK/operator locks, Secret/egress setup and provider acceptance remain pending.
+Unique version-pinned artifacts are not Object Lock/WORM. Existing snapshot
+versions are never automatically deleted; retention/orphans need separate review.
 
 1C completed: provenance-checked chart overlay; paginated cluster/UID/telemetry
 snapshots; Pod/container fencing and CAS journal with pinned journal UID; persistent

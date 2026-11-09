@@ -41,7 +41,8 @@ export function pendingReservation(entry,s,c) {
         const deploymentUID=entry.objectUIDs[entry.deploymentPath];
         return s.replicaSets.some(rs=>owner(rs,deploymentUID)&&owner(p,rs.metadata.uid));
       }
-      return s.jobs.some(j=>owner(j,entry.stateUID)&&j.metadata.labels?.['odoo-platform.io/build-phase']===d.phase&&owner(p,j.metadata.uid));
+      return s.jobs.some(j=>(owner(j,entry.stateUID)||(s.buildRecords||[]).some(record=>labelled(record,entry,c)&&owner(record,entry.stateUID)&&owner(j,record.metadata.uid)))&&
+        j.metadata.labels?.['odoo-platform.io/build-phase']===d.phase&&owner(p,j.metadata.uid));
     });
     if(actual.length>1||actual.some(p=>!podFits(p,d)))blocked('WORKLOAD_PROFILE','Unexpected workload count or resource requests');
     if(actual.length)satisfied.add(d.id);

@@ -1,0 +1,10 @@
+{
+  "endpoint": "https://fra1.digitaloceanspaces.com",
+  "bucket": "replace-with-private-versioned-bucket",
+  "region": "fra1",
+  "prefix": "odoo-platform/builds",
+  "existingSecret": "platform-build-snapshots",
+  "workerImage": "registry.digitalocean.com/your-registry/build-snapshot-worker:postgres-18",
+  "scratchSize": "10Gi",
+  "maxArchiveBytes": 4294967296
+}

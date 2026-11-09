@@ -74,3 +74,11 @@ preserve its installed UID/data; never apply an empty journal over reservations.
 The cloud overlay preserves UI byte identity, retains the original workload builder
 and exposes the real build Job templates for resource admission. The packaged
 portal entry point and production transport stay disabled; tests use a fake API.
+
+Checkpoint 1D packages the object snapshot worker ConfigMap and build adapter.
+Cloud build Jobs use bounded emptyDir scratch with version-pinned S3 receipts;
+the cloud compiler no longer creates a rollout PVC. The example in
+examples/build-snapshots.config.json contains references/placeholders only. Worker
+image/SDK locks, Secrets, controlled S3 egress and real acceptance remain pending.
+The bootstrap preview still disables GitHub/provisioning and production transport.
+See CHECKPOINT-1D.md before wiring the actual build coordinator in 1E.

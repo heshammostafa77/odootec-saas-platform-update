@@ -98,3 +98,13 @@ workload rendering and immutable ownership receipts through in-memory API tests.
 The original local implementation remains frozen. Live transport and portal
 provisioning are still disabled; HA-safe build storage/deletion, dependency locks,
 real monitoring and provider acceptance remain pending. See CHECKPOINT-1C.md.
+
+## 1D implementation status
+
+The maintained build overlay now replaces the cloud rollout/check PVC backend
+with version-pinned, checksum-readback S3 artifacts and per-Job scratch. Verified
+completion is persisted before upgrade; restore validates immutable evidence and
+remote bytes before schema changes. Build reservations follow a metadata-only
+state/build-record/Job/Pod UID chain. These are source/fake-service checks only;
+full 1E failover/rollback/deletion integration and real provider acceptance remain
+pending. The portal entry point and production transport stay disabled.

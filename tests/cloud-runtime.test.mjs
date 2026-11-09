@@ -28,7 +28,7 @@ class API {
     this.objects.set(path+'/'+o.metadata.name,o);return o;
   }
   transport(){return {kind:'in-memory-test',request:this.request.bind(this)};}
-  async request(raw,body,method='GET'){
+  async request(raw,body,method='GET',options={}){
     const url=new URL(raw,'https://fake.invalid'),path=url.pathname;this.calls.push({path,method,body:clone(body)});
     if(this.hook){const r=await this.hook({path,url,body,method});if(r)return r;}
     if(method==='GET') {
@@ -37,7 +37,10 @@ class API {
         '/apis/storage.k8s.io/v1/volumeattachments':'VolumeAttachment','/apis/storage.k8s.io/v1/csinodes':'CSINode'};
       const list=url.searchParams.has('limit');
       if(!list)return {status:404};
-      const all=[...this.objects.entries()].filter(([key,o])=>types[path]?o.kind===types[path]:key.startsWith(path+'/')&&!key.slice(path.length+1).includes('/')).map(([,o])=>clone(o));
+      let all=[...this.objects.entries()].filter(([key,o])=>types[path]?o.kind===types[path]:key.startsWith(path+'/')&&!key.slice(path.length+1).includes('/')).map(([,o])=>clone(o));
+      const selector=url.searchParams.get('labelSelector');
+      if(selector)all=all.filter(o=>selector.split(',').every(term=>{const [key,value]=term.split('=');return o.metadata.labels?.[key]===value;}));
+      if(options.metadataOnly)all=all.map(o=>({metadata:o.metadata}));
       const start=Number(url.searchParams.get('continue')||0),size=this.pageSize;
       return {status:200,data:{metadata:{resourceVersion:'snapshot',continue:start+size<all.length?String(start+size):''},items:all.slice(start,start+size)}};
     }
@@ -77,7 +80,8 @@ function fixture(){
   const metrics=async()=>({workers:[0,1,2].map(i=>({nodeUID:'worker-uid'+i,timestamp:time,memoryAvailableBytes:30*Gi,ephemeralAvailableBytes:90*Gi})),
     databases:[...api.objects.values()].filter(o=>o.kind==='Cluster').map(o=>({databaseUID:o.metadata.uid,timestamp:time,bytes:1024}))});
   const config={installation,origin:'https://portal.apps.example.com',owner:'example',provisioning:{namespace,baseDomain:'apps.example.com',storageClass:'platform-csi',storageSize:'10Gi',buildBackupSize:'10Gi',buildTestDatabaseSize:'4Gi',
-    gatewayNamespace:'platform',gatewayName:'gateway',httpsListener:'https',odooImage:'odoo:test',nginxImage:'nginx:test',postgresImage:'postgres:test',backups:{enabled:true}}};
+    gatewayNamespace:'platform',gatewayName:'gateway',httpsListener:'https',odooImage:'odoo:test',nginxImage:'nginx:test',postgresImage:'postgres:test',backups:{enabled:true},
+    buildSnapshots:{endpoint:'https://s3.example.com',bucket:'build-snapshots',region:'region-one',prefix:'platform/builds',existingSecret:'snapshot-credentials',workerImage:'snapshot-worker:test',scratchSize:'10Gi',maxArchiveBytes:4*Gi}}};
   function input(name='example',sourceProject){
     const state=api.seed(paths.maps,{kind:'ConfigMap',metadata:{name:'project-'+name,namespace,labels:{...labels,'hmlab.io/project':name}},data:{name}});
     const resources=clone(sourceProject?stagingResources.database:productionResources.database);
@@ -101,7 +105,7 @@ test('real packaged builder creates three-instance CNPG and dynamic PVC, preserv
   assert.equal(result.databaseInstances,3);assert.equal(result.receiptPersisted,false);
   const cluster=f.api.objects.get(paths.db+'/example-db'),claim=f.api.objects.get(paths.claims+'/example-build-backups');
   assert.equal(cluster.spec.instances,3);assert.equal(cluster.spec.affinity.podAntiAffinityType,'required');assert.equal(cluster.spec.affinity.nodeSelector,undefined);
-  assert.equal(cluster.spec.inheritedMetadata.labels['odoo-platform.io/installation'],'platform');assert.equal(claim.spec.volumeName,undefined);
+  assert.equal(cluster.spec.inheritedMetadata.labels['odoo-platform.io/installation'],'platform');assert.equal(claim,undefined);
   const app=f.api.objects.get('/apis/apps/v1/namespaces/projects/deployments/example-odoo');
   assert.equal(app.spec.replicas,0);assert.equal(app.spec.template.spec.nodeSelector,undefined);
   assert.equal(readFileSync(join(dir,'chart/app/projects.html'),'utf8'),readFileSync(join(root,'vendor/hmlab/chart/app/projects.html'),'utf8'));
@@ -159,6 +163,10 @@ test('live coordinator lock cannot be expired/stolen by a competing request',asy
 test('foreign name collisions, state replacements and intent changes are rejected without adoption',async()=>{
   const f=fixture(),input=f.input();await f.coordinator().provision(input);
   const changed=clone(input);changed.config.provisioning.storageSize='20Gi';await assert.rejects(f.coordinator().provision(changed),e=>e.code==='RESUME_DRIFT');
+  const scratchChanged=clone(input);scratchChanged.config.provisioning.buildSnapshots.scratchSize='20Gi';
+  await assert.rejects(f.coordinator().provision(scratchChanged),e=>e.code==='RESUME_DRIFT');
+  const endpointChanged=clone(input);endpointChanged.config.provisioning.buildSnapshots.endpoint='https://different.example.com';
+  await assert.rejects(f.coordinator().provision(endpointChanged),e=>e.code==='RESUME_DRIFT');
   f.api.objects.get(paths.db+'/example-db').metadata.uid='replacement';await assert.rejects(f.coordinator().provision(input),e=>e.code==='RESERVATION_OWNERSHIP');
   const g=fixture(),other=g.input();g.api.seed('/api/v1/namespaces/projects/secrets',{kind:'Secret',metadata:{name:'example-connect',namespace:'projects',labels:{}},stringData:{password:'synthetic-foreign'}});
   await assert.rejects(g.coordinator().provision(other),e=>e.code==='WORKLOAD_OWNERSHIP');
@@ -173,7 +181,6 @@ test('journal compare-and-swap conflicts stop before resource creation',async()=
 function materialize(f){
   const e=f.api.journal().entries.example,db=f.api.objects.get(paths.db+'/example-db'),labels=db.spec.inheritedMetadata.labels;
   for(let i=1;i<=3;i++)f.api.seed(paths.claims,{kind:'PersistentVolumeClaim',metadata:{name:'example-db-'+i,namespace:'projects',labels:{...labels,'cnpg.io/cluster':'example-db'},annotations:clone(db.spec.inheritedMetadata.annotations)},spec:{storageClassName:'platform-csi',volumeName:'disk-'+i},status:{phase:'Bound'}});
-  const backup=f.api.objects.get(paths.claims+'/example-build-backups');backup.status={phase:'Bound'};backup.spec.volumeName='disk-4';
   const claims=[...f.api.objects.values()].filter(o=>o.kind==='PersistentVolumeClaim');
   for(const claim of claims)f.api.seed('/api/v1/persistentvolumes',{kind:'PersistentVolume',metadata:{name:claim.spec.volumeName},spec:{storageClassName:'platform-csi',persistentVolumeReclaimPolicy:'Delete',
     csi:{driver:f.c.policy.driver,volumeHandle:claim.spec.volumeName},claimRef:{namespace:'projects',name:claim.metadata.name,uid:claim.metadata.uid}}});
@@ -187,14 +194,27 @@ test('partial observed Pods/PVCs consume actual usage, leaving only missing reso
   assert.equal(pending.claims.length,0);assert.equal(pending.pods.filter(p=>p.role==='database').length,2);
   assert.ok(pending.pods.filter(p=>p.role==='database').every(p=>p.claimIds[0].startsWith('example-db-')));
 });
+test('owned build-record to Job to Pod chain releases only the active phase reservation without loading source payloads',async()=>{
+  const f=fixture();await f.coordinator().provision(f.input());const {e,labels}=materialize(f);
+  const demand=e.demand.pods.find(p=>p.phase==='check');
+  const build=f.api.seed(paths.maps,{kind:'ConfigMap',metadata:{name:'build-one',namespace:'projects',labels:{...labels,'hmlab.io/build-record':'true'},ownerReferences:[{kind:'ConfigMap',uid:e.stateUID}]},data:{state:'private state must not be loaded by inventory'}});
+  const job=f.api.seed('/apis/batch/v1/namespaces/projects/jobs',{kind:'Job',metadata:{name:'build-one-check',namespace:'projects',labels:{...labels,'odoo-platform.io/build-phase':'check'},ownerReferences:[{kind:'ConfigMap',uid:build.metadata.uid}]}});
+  f.api.seed('/api/v1/namespaces/projects/pods',{kind:'Pod',metadata:{name:'build-one-check-pod',namespace:'projects',labels,ownerReferences:[{kind:'Job',uid:job.metadata.uid}]},spec:{...clone(demand.spec),nodeName:'worker0'},status:{phase:'Running'}});
+  const s=await collectSnapshot(f.api.request.bind(f.api),f.metrics,f.c,()=>time);
+  assert.equal(s.buildRecords.length,1);assert.equal(s.buildRecords[0].data,undefined);
+  assert.equal(pendingReservation(e,s,f.c).pods.filter(p=>p.phase==='check').length,0);
+  build.metadata.ownerReferences[0].uid='foreign-state';
+  const changed=await collectSnapshot(f.api.request.bind(f.api),f.metrics,f.c,()=>time);
+  assert.equal(pendingReservation(e,changed,f.c).pods.filter(p=>p.phase==='check').length,1);
+});
 test('bound owned storage creates an immutable UID-bound receipt and retries preserve it',async()=>{
   const f=fixture(),input=f.input();await f.coordinator().provision(input);materialize(f);
   const result=await f.coordinator().provision(input);assert.equal(result.receiptPersisted,true);
   const record=[...f.api.objects.values()].find(o=>o.immutable);assert.equal(record.immutable,true);
-  const captured=JSON.parse(record.data.receipt);assert.equal(captured.claims.length,4);assert.equal(captured.identity.databaseUID,f.api.journal().entries.example.databaseUID);
+  const captured=JSON.parse(record.data.receipt);assert.equal(captured.claims.length,3);assert.equal(captured.identity.databaseUID,f.api.journal().entries.example.databaseUID);
   assert.equal(captured.claims.filter(c=>c.ownerKind==='CNPGInheritance').length,3);
   const cleanup={...(await collectSnapshot(f.api.request.bind(f.api),f.metrics,f.c,()=>time)),databasePresent:false,workloadsStopped:true};
-  assert.equal(planStorageCleanup(cleanup,captured).actions.length,4);
+  assert.equal(planStorageCleanup(cleanup,captured).actions.length,3);
   cleanup.claims.find(o=>o.metadata.labels?.['cnpg.io/cluster']).metadata.annotations['odoo-platform.io/database-uid']='reused-name';
   assert.throws(()=>planStorageCleanup(cleanup,captured),e=>e.code==='STORAGE_OWNERSHIP');
   await f.coordinator().provision(input);assert.equal([...f.api.objects.values()].filter(o=>o.immutable).length,1);
@@ -203,12 +223,12 @@ test('bound owned storage creates an immutable UID-bound receipt and retries pre
 test('namespace storage quota charges unique claims and not duplicate build-phase mounts or existing PVCs',async()=>{
   const f=fixture(),input=f.input();
   f.api.seed('/api/v1/namespaces/projects/resourcequotas',{kind:'ResourceQuota',metadata:{name:'storage',namespace:'projects'},
-    spec:{hard:{'requests.storage':'40Gi'}},status:{hard:{'requests.storage':'40Gi'},used:{'requests.storage':'0'}}});
+    spec:{hard:{'requests.storage':'30Gi'}},status:{hard:{'requests.storage':'30Gi'},used:{'requests.storage':'0'}}});
   await f.coordinator().provision(input);materialize(f);
-  f.api.objects.get('/api/v1/namespaces/projects/resourcequotas/storage').status.used['requests.storage']='40Gi';
+  f.api.objects.get('/api/v1/namespaces/projects/resourcequotas/storage').status.used['requests.storage']='30Gi';
   await f.coordinator().provision(input);
   const g=fixture(),request=g.input();g.api.seed('/api/v1/namespaces/projects/resourcequotas',{kind:'ResourceQuota',metadata:{name:'storage',namespace:'projects'},
-    spec:{hard:{'requests.storage':'30Gi'}},status:{hard:{'requests.storage':'30Gi'},used:{'requests.storage':'0'}}});
+    spec:{hard:{'requests.storage':'20Gi'}},status:{hard:{'requests.storage':'20Gi'},used:{'requests.storage':'0'}}});
   await assert.rejects(g.coordinator().provision(request),e=>e.code==='QUOTA_EXCEEDED');assert.equal(g.api.objects.has(paths.db+'/example-db'),false);
 });
 test('Staging reservation limits and fresh source size are checked before another database is created',async()=>{
