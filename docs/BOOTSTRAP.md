@@ -25,11 +25,12 @@ there is no mutating reconcile executor yet.
 
 ## Files produced
 
-- bootstrap.resources.json: namespaces, GatewayClass/Gateway, a three-instance
+- bootstrap.resources.json: namespaces, initial empty cloud-reservation journal,
+  GatewayClass/Gateway, a three-instance
   platform PostgreSQL Cluster, Barman ObjectStore and ScheduledBackup.
 - portal.bootstrap.values.json: hostname, gateway/storage references, three-instance
   setup defaults, bootstrap Secret reference and bounded portal resources.
-- chart/: self-contained frozen current portal source and compressed terminal
+- chart/: provenance-checked maintained cloud overlay of the frozen source and compressed terminal
   assets/licenses. Rendering does not depend on the old handover repository or a
   reachable HMLAB server. Current portal HTML byte identity is regression-tested.
 - target-images.json: destination registry references with the recorded Odoo
@@ -40,8 +41,10 @@ there is no mutating reconcile executor yet.
 
 This is a BOOTSTRAP PREVIEW, not a fully functioning cloud platform release.
 installationReady=false. GitHub/project lifecycle is disabled in preview values
-because local PV admission, CSI deletion and HA-safe build/rollback storage have
-not been ported. The complete feature source is preserved; it is not yet certified
+because HA-safe build/rollback and deletion integration have not been completed.
+1C provides a packaged runtime candidate with simulation-only I/O, durable
+reservations and UID-bound receipts; see CHECKPOINT-1C.md. It does not enable
+live project creation or replace the required operator lock/real acceptance. The complete feature source is preserved; it is not yet certified
 on DigitalOcean. Do not enable provisioning and claim three-replica project HA by
 changing a flag. Keep portal replicas at one until worker coordination is added.
 
@@ -65,3 +68,9 @@ bootstrap, cloud lifecycle adapters and deploy/update/resume execution remain
 pending. See ACCEPTANCE.md and the current checkpoint.
 
 Reference: https://cloudnative-pg.io/plugin-barman-cloud/docs/object_stores/
+
+The cloud-reservation ConfigMap is initial-install state. Future updates must
+preserve its installed UID/data; never apply an empty journal over reservations.
+The cloud overlay preserves UI byte identity, retains the original workload builder
+and exposes the real build Job templates for resource admission. The packaged
+portal entry point and production transport stay disabled; tests use a fake API.

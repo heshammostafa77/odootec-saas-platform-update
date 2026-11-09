@@ -3,6 +3,8 @@
 import argparse,hashlib,importlib.util,json,re,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+overlay_spec=importlib.util.spec_from_file_location("cloud_overlay",Path(__file__).with_name("cloud_overlay.py"))
+overlay=importlib.util.module_from_spec(overlay_spec);overlay_spec.loader.exec_module(overlay)
 spec=importlib.util.spec_from_file_location('platform_config',Path(__file__).with_name('platform.py'))
 configmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(configmod)
 
@@ -16,6 +18,9 @@ def objects(c):
         if specification is not None:result['spec']=specification
         return result
     items=[obj('v1','Namespace',ns),obj('v1','Namespace',c['projectsNamespace'])]
+    journal=obj('v1','ConfigMap',install+'-cloud-reservations',c['projectsNamespace'])
+    journal['data']={'journal':json.dumps({'schemaVersion':1,'active':None,'entries':{}})}
+    items.append(journal)  # initial state only; future updates must preserve installed data/UID
     items.append(obj('gateway.networking.k8s.io/v1','GatewayClass',install+'-envoy',specification={'controllerName':'gateway.envoyproxy.io/gatewayclass-controller'}))
     items.append(obj('gateway.networking.k8s.io/v1','Gateway',install+'-gateway',ns,{'gatewayClassName':install+'-envoy','listeners':[
         {'name':'http','protocol':'HTTP','port':80,'allowedRoutes':{'namespaces':{'from':'Same'}}},
@@ -58,11 +63,12 @@ def render(c,directory):
     files={'bootstrap.resources.json':manifests,'portal.bootstrap.values.json':portal_values(c),'target-images.json':image_references(c)}
     for name,value in files.items():(out/name).write_text(json.dumps(value,indent=2)+'\n')
     # Self-contained portal build input survives losing the original HMLAB repo.
-    shutil.copytree(ROOT/'vendor/hmlab/chart',out/'chart',ignore=shutil.ignore_patterns('__pycache__'))
+    overlay_report=overlay.render(out/'chart')
     filesums={str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.rglob('*')) if p.is_file()}
     result={'context':c['context'],'rendered':True,'executed':False,'installationReady':False,'mode':'bootstrap-preview-only',
       'portalHost':'portal.'+c['baseDomain'],'existingPortal':'portal.cloud.odootec.com is not changed or repointed',
-      'source':'4422bebb59184436c6dfc8765cfc2b8cbf1d366d','sha256':filesums,
+      'source':'4422bebb59184436c6dfc8765cfc2b8cbf1d366d','sha256':filesums,'cloudOverlayCheckpoint':'1C',
+      'cloudRuntimeTransport':'in-memory-test-only','cloudOverlay':overlay_report,
       'requirements':['Compatible CNPG/Barman, Gateway API/Envoy controllers must be installed first','TLS wildcard Secret and bootstrap/backup credential Secrets must exist through a secure flow','Selected CSI class/reclaim policy and independent backup endpoint need target validation'],
       'blockedFeatures':configmod.PENDING,'githubProjectLifecycleEnabled':False,
       'recovery':'Fresh solution bootstrap only. No existing Odoo database/attachment/session restore.'}

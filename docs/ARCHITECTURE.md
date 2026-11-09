@@ -90,3 +90,11 @@ References reviewed 2026-11-09:
 - https://docs.digitalocean.com/products/kubernetes/how-to/connect-to-cluster/
 - https://docs.digitalocean.com/products/kubernetes/how-to/add-volumes/
 - https://cloudnative-pg.io/docs/1.30/supported_releases/
+
+## 1C implementation status
+
+The maintained overlay now integrates policy, snapshots, reservations, 3/1-instance
+workload rendering and immutable ownership receipts through in-memory API tests.
+The original local implementation remains frozen. Live transport and portal
+provisioning are still disabled; HA-safe build storage/deletion, dependency locks,
+real monitoring and provider acceptance remain pending. See CHECKPOINT-1C.md.

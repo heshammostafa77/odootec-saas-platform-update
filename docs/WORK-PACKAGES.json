@@ -8,84 +8,166 @@
   },
   "tasks": [
     {
-      "id": "1A", "title": "Pure CSI and HA admission planner", "status": "complete", "dependsOn": [],
+      "id": "1A",
+      "title": "Pure CSI and HA admission planner",
+      "status": "complete",
+      "dependsOn": [],
       "acceptance": "Synthetic tests cover three distinct workers, effective requests, reservations, quotas, telemetry freshness, pod/CSI slots and conservative rejection. No runtime wiring or capacity certification is implied.",
       "evidence": "runtime/cloud-capacity.mjs and tests/cloud-capacity.test.mjs; local Node regression suite",
       "handover": "Read docs/CLOUD-LIFECYCLE.md. Keep readyForPortal=false until 1C-1F are complete."
     },
     {
-      "id": "1B", "title": "Pure CSI ownership receipt and cleanup planner", "status": "complete", "dependsOn": ["1A"],
+      "id": "1B",
+      "title": "Pure CSI ownership receipt and cleanup planner",
+      "status": "complete",
+      "dependsOn": [
+        "1A"
+      ],
       "acceptance": "Synthetic tests cover exact owner/claim/volume UIDs, replacement/rebinding, Retain rejection, attached/in-use storage and restart after claim disappearance. No actual deletion or durable receipt writer is included.",
       "evidence": "runtime/cloud-storage.mjs and tests/cloud-storage.test.mjs; local Node regression suite",
       "handover": "Wire immutable receipts before deletion in 1C. Never call the lab scrub/recycler for CSI or grant PV mutation permissions."
     },
     {
-      "id": "1C", "title": "Wire runtime snapshots, durable reservations and CSI provisioning", "status": "pending", "dependsOn": ["1B"],
+      "id": "1C",
+      "title": "Wire runtime snapshots, durable reservations and CSI provisioning",
+      "status": "complete",
+      "dependsOn": [
+        "1B"
+      ],
       "acceptance": "A provenance-checked overlay collects complete paginated API/metric snapshots under the single provisioning coordinator, derives exact candidate demands from real Pod templates, stores resourceVersion-protected pending reservations and immutable storage receipts, and creates dynamic PVCs plus 3/1-instance CNPG specs. Tests cover restart, partial creation and competing requests with no local node/volume prebinding.",
-      "handover": "Start from github.mjs, project-workload.mjs and project-delete.mjs in the frozen vendor. Apply reviewed overlays outside vendor; retain all feature gates and do not enable cloud lifecycle yet."
+      "handover": "Continue 1D immutable object-store snapshots. Keep live portal/transport disabled, preserve the provenance-checked overlay and journal/UID checks. See CHECKPOINT-1C.md for required runtime inputs and real-operator/monitoring prerequisites.",
+      "evidence": "docs/CHECKPOINT-1C.md; packaged runtime fake-API integration, overlay provenance tests, full scripts/check.py including upstream build tests against the overlaid factory. Live transport remains disabled; operator budget contracts in tests are synthetic, with validated production locks/artifacts still required in 2A."
     },
     {
-      "id": "1D", "title": "Design and implement immutable object-store build snapshots", "status": "pending", "dependsOn": ["1C"],
+      "id": "1D",
+      "title": "Design and implement immutable object-store build snapshots",
+      "status": "pending",
+      "dependsOn": [
+        "1C"
+      ],
       "acceptance": "Replace shared rollback/check RWO PVC paths with immutable, checksum-verified, build-specific S3 objects and per-job scratch. Exact endpoint trust, Secret references, size checks and upload completion evidence are tested. No successful backup state before verification.",
       "handover": "Read builds.mjs, snapshot-guard.py, project-backups.mjs and imports before choosing the adapter. Preserve database advisory locks and Odoo attachment/session bytes for NEW cloud workloads."
     },
     {
-      "id": "1E", "title": "Integrate HA-safe check, upgrade, rollback and deletion resume", "status": "pending", "dependsOn": ["1D"],
+      "id": "1E",
+      "title": "Integrate HA-safe check, upgrade, rollback and deletion resume",
+      "status": "pending",
+      "dependsOn": [
+        "1D"
+      ],
       "acceptance": "Fake-API state-machine tests prove check-before-maintenance, quiesced verified snapshot, upgrade, readiness, rollback/restore, failover interruption and recovery-required gates. Cleanup uses receipts, UID/RV preconditions, PVC-only operations and waits for CSI disappearance.",
       "handover": "Do not weaken checks, maintenance, backup, neutralization, readiness, ownership or subscription/deletion gates to make integration pass."
     },
     {
-      "id": "1F", "title": "Audit cloud RBAC and lifecycle regression coverage", "status": "pending", "dependsOn": ["1E"],
+      "id": "1F",
+      "title": "Audit cloud RBAC and lifecycle regression coverage",
+      "status": "pending",
+      "dependsOn": [
+        "1E"
+      ],
       "acceptance": "Rendered cloud chart has no create/patch/delete PV or CSI attachment permissions, no local scrub jobs, no static slots or fixed lab node addresses. Baseline and overlay lifecycle tests pass; policy limitations documented.",
       "handover": "Keep portal replicas one. Distinguish tested source behavior from untested real CSI, failover and provider quotas."
     },
     {
-      "id": "2A", "title": "Lock compatible dependency artifacts and validate Terraform locally", "status": "pending", "dependsOn": ["1B"],
+      "id": "2A",
+      "title": "Lock compatible dependency artifacts and validate Terraform locally",
+      "status": "pending",
+      "dependsOn": [
+        "1B"
+      ],
       "acceptance": "Record exact compatible Kubernetes/operator/plugin/Gateway/cert-manager/monitoring chart and image versions with provenance and local chart/CRD validation. Terraform fmt/init-backend-false/validate uses no provider account or resource creation. Do not use example DOKS choices as account validation.",
       "handover": "Use official current support matrices. Do not copy unsupported lab exceptions. Dependency downloads can be deferred to LAN if large; record what was actually checked."
     },
     {
-      "id": "2B", "title": "Expand prerequisite and ownership preflight", "status": "pending", "dependsOn": ["2A"],
+      "id": "2B",
+      "title": "Expand prerequisite and ownership preflight",
+      "status": "pending",
+      "dependsOn": [
+        "2A"
+      ],
       "acceptance": "Offline fixtures cover tool versions, selected APIs/CRDs, CSI class, permissions, quotas, ownership/version conflicts and missing/foreign components. Every optional live read uses the saved explicit target context; no discovery on HMLAB by default.",
       "handover": "Never blindly reinstall/adopt operators or change PostgreSQL major versions. Return actionable prerequisite failures."
     },
     {
-      "id": "2C", "title": "Implement secure fresh-install credential workflow", "status": "pending", "dependsOn": ["2B"],
+      "id": "2C",
+      "title": "Implement secure fresh-install credential workflow",
+      "status": "pending",
+      "dependsOn": [
+        "2B"
+      ],
       "acceptance": "Secrets are entered through a secure local flow without echo/logging/argv exposure or Git publication, existing owned identity is preserved, and namespace replication uses explicit allowed keys. Templates contain references only.",
       "handover": "Fresh cloud GitHub App and credentials; never export HMLAB credentials or old Odoo data. Dry-run output must redact all values."
     },
     {
-      "id": "2D", "title": "Render dependency-ordered gateway, DNS/TLS and network setup", "status": "pending", "dependsOn": ["2C"],
+      "id": "2D",
+      "title": "Render dependency-ordered gateway, DNS/TLS and network setup",
+      "status": "pending",
+      "dependsOn": [
+        "2C"
+      ],
       "acceptance": "Offline install/update plans order CRDs/controllers, namespaces, Secrets, issuers/certificates, gateway, database and portal readiness. Domain, DNS mode, endpoint trust and egress are configurable; no cloud MetalLB or fixed lab addresses.",
       "handover": "Gateway/LoadBalancer creation is still prohibited. Keep the existing portal hostname unchanged."
     },
     {
-      "id": "2E", "title": "Implement resumable install/update engine with mutations disabled", "status": "pending", "dependsOn": ["1F", "2D"],
+      "id": "2E",
+      "title": "Implement resumable install/update engine with mutations disabled",
+      "status": "pending",
+      "dependsOn": [
+        "1F",
+        "2D"
+      ],
       "acceptance": "A persisted context/cluster/installation/config/artifact-bound journal supports reviewed create/update/no-op decisions and restart in fake-client tests. Foreign ownership, stale observations and destructive drift stop. Production mutation entry point remains disabled without later authorization.",
       "handover": "Resource creation is not authorized by completing code or by this work queue. No implicit apply, Terraform apply, Helm install, DNS changes or provider API writes."
     },
     {
-      "id": "2F", "title": "Add health and disposable-test deployment plans", "status": "pending", "dependsOn": ["2E"],
+      "id": "2F",
+      "title": "Add health and disposable-test deployment plans",
+      "status": "pending",
+      "dependsOn": [
+        "2E"
+      ],
       "acceptance": "Render an explicitly owned disposable smoke-test plan for TLS, registry, Odoo, database, backup/restore and failure cases; simulated execution checks readiness/timeouts and cleanup boundaries. Real provider acceptance remains false.",
       "handover": "Do not run a disposable test on HMLAB or existing business projects; no cluster currently exists for the cloud test."
     },
     {
-      "id": "3A", "title": "Package maintained portal overlays with unchanged UI assets", "status": "pending", "dependsOn": ["1F"],
+      "id": "3A",
+      "title": "Package maintained portal overlays with unchanged UI assets",
+      "status": "pending",
+      "dependsOn": [
+        "1F"
+      ],
       "acceptance": "Reproducible packaging applies exact-provenance overlays and includes terminal licenses/assets, addons and tests. UI/layout/version/status/spinner features remain present; CI checks the actual packaged code as well as the frozen baseline.",
       "handover": "Do not edit vendor/hmlab in place or silently claim upstream tests certify the cloud overlay."
     },
     {
-      "id": "3B", "title": "Wire portal GitHub and project features to cloud configuration", "status": "pending", "dependsOn": ["3A", "2E"],
+      "id": "3B",
+      "title": "Wire portal GitHub and project features to cloud configuration",
+      "status": "pending",
+      "dependsOn": [
+        "3A",
+        "2E"
+      ],
       "acceptance": "New-install GitHub auth/webhooks, registry image selection, project/staging creation, Connect, shell, logs/monitoring, backup/import and code-only promotion use selected target settings. Fake-API end-to-end tests cover failures and no old hostname/identity dependency.",
       "handover": "Keep source style/features and one portal worker. Existing portal.cloud.odootec.com and its GitHub App remain unchanged."
     },
     {
-      "id": "3C", "title": "Run offline feature parity and update/resume regression suite", "status": "pending", "dependsOn": ["3B", "2F"],
+      "id": "3C",
+      "title": "Run offline feature parity and update/resume regression suite",
+      "status": "pending",
+      "dependsOn": [
+        "3B",
+        "2F"
+      ],
       "acceptance": "Baseline plus packaged portal tests, rendered chart/schema/RBAC checks, repeat-install/update/no-op, interrupted workflows and negative ownership tests pass. Document any feature still blocked and all real-cluster acceptance gaps.",
       "handover": "Do not call source/mock tests proof of networking, CSI, PostgreSQL failover, restore or production readiness."
     },
     {
-      "id": "3D", "title": "Publish first cloud-test candidate and exact deployment runbook", "status": "pending", "dependsOn": ["3C"],
+      "id": "3D",
+      "title": "Publish first cloud-test candidate and exact deployment runbook",
+      "status": "pending",
+      "dependsOn": [
+        "3C"
+      ],
       "acceptance": "Commit/push versioned source and clean-laptop commands, prerequisites, rollback/recovery runbook, image preservation status and acceptance checklist. First real DigitalOcean creation and image transfers remain explicit external gates.",
       "handover": "Request later cloud-resource authorization only after a concrete reviewed plan and cost/account checks. No existing Odoo database migration is required."
     }

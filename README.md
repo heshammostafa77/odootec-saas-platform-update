@@ -109,9 +109,10 @@ this repo. See [image preservation](docs/IMAGES.md) before declaring them backed
 ## Continue between laptops
 
 The three implementation steps are split into 16 dependency-checked packages in
-[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Pure admission/cleanup planners
-(1A/1B) are implemented and tested; **1C runtime integration is next**. Steps 1-3
-are not complete. Neither planner is wired into or enabled in the portal yet.
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages 1A/1B policy planners and **1C runtime integration candidate** are implemented
+and tested with an in-memory API. **1D immutable object-store build snapshots is
+next**. Steps 1-3 are not complete; live project provisioning remains disabled.
+See [1C implementation and limits](docs/CHECKPOINT-1C.md).
 
 ```sh
 git status --short

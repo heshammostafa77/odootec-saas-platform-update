@@ -7,6 +7,10 @@ const requireValue=(ok,message)=>{if(!ok)fail('STORAGE_OWNERSHIP',message);};
 const owned=(o,id)=>o.metadata?.namespace===id.namespace &&
   o.metadata.labels?.['odoo-platform.io/installation']===id.installation &&
   o.metadata.labels?.['hmlab.io/project']===id.environment;
+export const cnpgClaimOwned=(claim,id)=>!!id.databaseUID && (
+  claim.metadata?.ownerReferences?.some(o=>o.kind==='Cluster'&&o.uid===id.databaseUID) ||
+  claim.metadata?.annotations?.['odoo-platform.io/database-uid']===id.databaseUID &&
+  claim.metadata?.annotations?.['odoo-platform.io/state-uid']===id.stateUID);
 
 function binding(pv, claim, id) {
   requireValue(pv?.metadata.uid && pv.spec?.storageClassName===id.storageClass &&
@@ -33,8 +37,9 @@ export function captureStorageReceipt(snapshot,id) {
     requireValue(owned(c,id) && c.metadata.uid && c.metadata.resourceVersion && c.spec.storageClassName===id.storageClass,
       'Claim identity, installation or storage class mismatch');
     const database=c.metadata.labels?.['cnpg.io/cluster']===id.environment+'-db';
-    const ownerKind=database?'Cluster':'ConfigMap',ownerUID=database?id.databaseUID:id.stateUID;
-    requireValue(c.metadata.ownerReferences?.some(o=>o.uid===ownerUID&&o.kind===ownerKind),'Claim lacks the expected database/project state owner UID');
+    const direct=database&&c.metadata.ownerReferences?.some(o=>o.uid===id.databaseUID&&o.kind==='Cluster');
+    const ownerKind=database?(direct?'Cluster':'CNPGInheritance'):'ConfigMap',ownerUID=database?id.databaseUID:id.stateUID;
+    requireValue(database?cnpgClaimOwned(c,id):c.metadata.ownerReferences?.some(o=>o.uid===ownerUID&&o.kind===ownerKind),'Claim lacks the expected database/project state UID proof');
     requireValue(c.spec.volumeName && c.status?.phase==='Bound','Wait for bound storage before capturing its deletion receipt');
     const record={name:c.metadata.name,uid:c.metadata.uid,ownerKind,ownerUID};
     const pv=snapshot.volumes.find(v=>v.metadata.name===c.spec.volumeName);binding(pv,record,id);
@@ -48,7 +53,7 @@ export function planStorageCleanup(snapshot,receipt) {
   requireValue(receipt.schemaVersion===1 && receipt.scope==='csi-environment-storage' && receipt.claims?.length,'Invalid immutable receipt');
   const id=receipt.identity;validateIdentity(id);validateSnapshot(snapshot,id);
   requireValue(receipt.claims.every(c=>[c.name,c.uid,c.volume?.name,c.volume?.uid,c.volume?.handle].every(v=>typeof v==='string'&&v.length>0) &&
-    (c.ownerKind==='Cluster'&&c.ownerUID===id.databaseUID || c.ownerKind==='ConfigMap'&&c.ownerUID===id.stateUID)) &&
+    (['Cluster','CNPGInheritance'].includes(c.ownerKind)&&c.ownerUID===id.databaseUID || c.ownerKind==='ConfigMap'&&c.ownerUID===id.stateUID)) &&
     new Set(receipt.claims.map(c=>c.uid)).size===receipt.claims.length &&
     new Set(receipt.claims.map(c=>c.volume.uid)).size===receipt.claims.length,'Invalid claim identity or owner proof in receipt');
   const actions=[];
@@ -64,7 +69,9 @@ export function planStorageCleanup(snapshot,receipt) {
     if(claim) {
       requireValue(owned(claim,id) && claim.metadata.uid===original.uid && claim.metadata.resourceVersion &&
         claim.spec.storageClassName===id.storageClass && claim.spec.volumeName===original.volume.name &&
-        claim.metadata.ownerReferences?.some(o=>o.kind===original.ownerKind&&o.uid===original.ownerUID),
+        (original.ownerKind==='CNPGInheritance'?claim.metadata.annotations?.['odoo-platform.io/database-uid']===original.ownerUID &&
+          claim.metadata.annotations?.['odoo-platform.io/state-uid']===id.stateUID:
+          claim.metadata.ownerReferences?.some(o=>o.kind===original.ownerKind&&o.uid===original.ownerUID)),
         'Claim was replaced or its ownership changed; cleanup stopped');
       requireValue(pv,'A live bound claim has lost its volume; investigate before cleanup');
     }

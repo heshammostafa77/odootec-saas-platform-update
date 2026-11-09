@@ -12,7 +12,7 @@ git status --short
 git switch main
 git pull --ff-only origin main
 python scripts/handover.py
-git switch -c codex/1c-cloud-runtime-integration
+git switch -c codex/1d-object-store-build-snapshots
 ```
 
 Switch/pull only with a clean work tree. If there are local changes or divergence,
@@ -45,7 +45,8 @@ acceptance. Do not mark dependencies complete merely to enable later packages.
 | 3. Portal | 3A maintained package; 3B feature integration; 3C offline parity; 3D cloud-test candidate/runbook |
 
 See WORK-PACKAGES.json for dependencies, acceptance criteria and handover notes.
-Current progress: only 1A and 1B pure policy planners are complete. 1C is next.
+Current progress: 1A/1B planners and the 1C fake-API runtime integration candidate
+are complete. 1D is next. Live project lifecycle remains disabled; see CHECKPOINT-1C.md.
 Do not create DigitalOcean resources, change DNS/current portal, or migrate old
 Odoo data. Those restrictions persist across laptops and branches.
 

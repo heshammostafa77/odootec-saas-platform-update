@@ -1,7 +1,8 @@
 # Cloud lifecycle development checkpoint
 
-The first two small packages are implemented as **pure policy planners**, not a
-running cloud lifecycle. They do not call Kubernetes, DigitalOcean, Helm, S3 or
+Packages 1A/1B remain **pure policy planners**. Package 1C integrates them in a
+provenance-checked runtime candidate tested with an in-memory API only. See
+[CHECKPOINT-1C.md](CHECKPOINT-1C.md). This is not a running cloud lifecycle. They do not call Kubernetes, DigitalOcean, Helm, S3 or
 Terraform. The portal remains a bootstrap preview with provisioning disabled.
 The frozen source and its checksums remain unchanged.
 
@@ -15,8 +16,8 @@ node scripts/cloud-policy.mjs admit --snapshot state/capacity.json --demand stat
 ```
 
 Local `state/` files stay outside Git. Tests contain synthetic schema examples.
-No live snapshot collector or reservation writer is implemented yet. The caller
-will need a complete paginated inventory, UID-bound worker memory/ephemeral
+The 1C snapshot collector and journal writer are implemented with injected test
+I/O; real API/monitoring transport remains disabled. The eventual deployment needs a complete paginated inventory, UID-bound worker memory/ephemeral
 telemetry, cluster identity, namespace quota usage, and durable records of only
 not-yet-created workloads/claims. Collect these under the single provisioning
 coordinator; a collected snapshot alone is neither a lock nor a reservation.
@@ -66,8 +67,10 @@ These commands print decisions only. A future executor must persist the original
 receipt as an immutable owned Kubernetes record **before** removing the database
 or claims. A receipt binds cluster/installation/environment, project state UID,
 CNPG UID, PVC UID and CSI PV UID/handle. Required installation/project labels and
-CNPG/project owner references are not yet added by the frozen workload builder;
-they are an explicit 1C integration requirement. No fallback to name-only ownership.
+CNPG UID annotations are added by the 1C maintained overlay, which keeps the
+frozen workload builder unchanged. No fallback to name-only ownership. Direct
+Cluster UID references or both inherited database/state UID annotations are
+accepted for database claims, matching the reviewed CNPG inheritance path.
 
 The cleanup planner checks every binding before proposing any PVC deletion,
 rejects replacements/rebindings, foreign ownership, local storage and Retain
@@ -83,19 +86,19 @@ planner also never changes a live volume's reclaim policy to Delete. Actual
 application/database deletion, DNS and record cleanup remain in the unported
 lifecycle until a tested adapter wires them to these contracts.
 
-## Exact next package: 1C
+## Implemented integration and exact next package
 
-1. Derive candidates from actual Odoo/CNPG/build templates, with bounded ephemeral
-   requests/limits; remove the lab's single-node selector/backup PV prebinding.
-2. Collect complete Kubernetes inventories and current metrics with UID identity;
-   reject stale/incomplete/paginated failures. Budget unmaterialized reservations
-   across partial creation and restart without double counting actual Pods/PVCs.
-3. Persist reservations and receipts with resourceVersion/UID conditions. Add
-   inherited project/installation labels and review CNPG PVC retention/owner
-   behavior against the locked operator version. Fail closed if proof is absent.
-4. Implement a provenance-checked chart/source overlay outside `vendor/`, test
-   real calling paths and crash/retry scenarios with a fake API. Keep project
-   lifecycle disabled until snapshot/check/rollback and cleanup wiring pass 1D-1F.
+1C collects complete paginated snapshots, persists resourceVersion-protected
+reservations before writes, compiles candidate demands from the packaged workload
+and real build Job templates, reconciles partial creation/restart and captures
+immutable storage receipts. The bootstrap preview includes the maintained overlay
+and initial journal. All I/O has only been exercised with an in-memory API;
+production transport and portal project lifecycle remain disabled.
+
+**Next: 1D immutable object-store build snapshots.** Read CHECKPOINT-1C.md, the
+current checkpoint and WORK-PACKAGES.json. Preserve all checks, quiesced backup,
+maintenance, rollback/readiness, source neutralization and ownership gates. Actual
+provider/operator locks, metrics, CSI behavior and live acceptance are pending.
 
 Official references checked 2026-11-09:
 

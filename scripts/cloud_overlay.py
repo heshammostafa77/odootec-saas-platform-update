@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Build a provenance-checked cloud chart preview locally; never deploys it."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+ROOT=Path(__file__).resolve().parents[1]
+RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs']
+
+
+def verify(source):
+    provenance=json.loads((source/'UPSTREAM.json').read_text())
+    if provenance['revision']!='4422bebb59184436c6dfc8765cfc2b8cbf1d366d':
+        raise ValueError('Unknown upstream revision; review/rebase the overlay explicitly')
+    for name,digest in provenance['files'].items():
+        if hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest:
+            raise ValueError('Frozen upstream provenance mismatch: '+name)
+    return provenance
+
+
+def replace_once(text,old,new):
+    if text.count(old)!=1:
+        raise ValueError('Overlay anchor changed or repeated; explicit source review required')
+    return text.replace(old,new,1)
+
+
+def render(output,source=None):
+    source=Path(source or ROOT/'vendor/hmlab')
+    provenance=verify(source)
+    out=Path(output)
+    if out.exists():
+        raise ValueError('Output exists; never overwrite an earlier reviewed package')
+    shutil.copytree(source/'chart',out,ignore=shutil.ignore_patterns('__pycache__'))
+    app=out/'app'
+    shutil.copyfile(app/'project-workload.mjs',app/'project-workload.lab.mjs')
+    shutil.copyfile(ROOT/'overlays/project-workload.mjs',app/'project-workload.mjs')
+    for name in RUNTIME:
+        text=(ROOT/'runtime'/name).read_text()
+        text=text.replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'")
+        (app/name).write_text(text,encoding='utf-8')
+    p=app/'builds.mjs'
+    text=p.read_text()
+    text="import {boundBuildSpec} from './cloud-workloads.mjs';\n"+text
+    text=replace_once(text,"  async function job(state, type) {","  function previewJob(state, type) {")
+    old="""    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
+      template: { metadata: { labels: labels(state) }, spec } } }, 'batch/v1');
+    return name;
+  }"""
+    new="""    spec = boundBuildSpec(spec, settings);
+    return {apiVersion:'batch/v1', kind:'Job', metadata:{name,labels:labels(state)}, spec:{
+      backoffLimit:0,activeDeadlineSeconds:settings.buildTimeoutSeconds||900,
+      template:{metadata:{labels:labels(state)},spec}}};
+  }
+  async function job(state,type) {
+    const rendered=previewJob(state,type);
+    await create(jobs,'Job',rendered.metadata.name,state,{spec:rendered.spec},'batch/v1');
+    return rendered.metadata.name;
+  }"""
+    text=replace_once(text,old,new)
+    text=replace_once(text,'return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };',
+        'return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches, previewJob };')
+    p.write_text(text,encoding='utf-8')
+    p=out/'templates/setup.yaml';text=p.read_text()
+    extra=''.join('  '+name+': |\n{{ .Files.Get "app/'+name+'" | indent 4 }}\n' for name in [*RUNTIME,'project-workload.lab.mjs'])
+    text=replace_once(text,'  server.mjs: |',extra+'  server.mjs: |')
+    p.write_text(text,encoding='utf-8')
+    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1C','cloudLifecycleEnabled':False,
+        'productionTransportEnabled':False,'executedCloudActions':False,
+        'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in sorted(out.rglob('*')) if p.is_file()}}
+    (out/'cloud-overlay.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+    return report
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output',required=True)
+    args=parser.parse_args()
+    print(json.dumps(render(args.output),indent=2))

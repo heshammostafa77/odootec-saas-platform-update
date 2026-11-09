@@ -17,8 +17,10 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Only packages 1A and 1B pure policy planners are complete; 1C is next. None of the
-three major steps is complete. Do not infer runtime readiness from policy tests.
+Packages 1A/1B planners and 1C integrated runtime candidate are complete for
+offline development; **1D is next**. None of the three major steps is complete.
+The production transport and portal lifecycle stay disabled; no live readiness
+is certified by fake-API tests. See CHECKPOINT-1C.md for implementation and limits.
 
 - 1A runtime/cloud-capacity.mjs: pure, snapshot-driven CSI/HA admission with
   requests/init/sidecars/overhead, fresh UID-bound memory/ephemeral telemetry,
@@ -68,10 +70,12 @@ three major steps is complete. Do not infer runtime readiness from policy tests.
 
 ## Validation
 
-All 165 tests passed via scripts/check.py: 23 local Python, 19 local Node,
-88 upstream Node and 35 upstream Python. Publication guard, CLI syntax, both
-Helm lints and offline bootstrap Helm template passed. All cloud policy/CLI
-checks use synthetic local snapshots; no live acceptance is claimed.
+Checkpoint 1C validation: all 195 tests passed via scripts/check.py: 26 local
+Python, 33 local Node (including 14 packaged runtime tests), 88 frozen upstream
+Node, 35 frozen upstream Python and 13 upstream build tests rerun against the
+actual overlaid build factory. Publication guard, both Helm lints and offline
+bootstrap Helm template passed. Latest final recheck is recorded before push.
+No network/provider/cluster mutation is part of these tests.
 No Terraform executable/provider was available, so Terraform validate/provider
 schema/account-catalog/cost checks have NOT run. No cloud API, server-side CRD
 validation, real DOKS/CSI/Gateway/Spaces operation, HA failover/restore or cloud
@@ -87,16 +91,25 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**1C - Wire runtime snapshots, durable reservations and CSI provisioning.** Read
-WORK-PACKAGES.json and CLOUD-LIFECYCLE.md before editing. Build a provenance-checked
-overlay outside the frozen vendor source; derive demands from actual Pod/CNPG/build
-templates, collect complete paginated API/metrics inventory under the single
-coordinator, persist only unmaterialized reservations with concurrency controls,
-and add exact installation/project/CNPG owner evidence before cloud PVC cleanup.
-Required 3/1 database profiles must not pin all replicas to one node. Cover partial
-creation, restart and concurrent attempts using a fake API. Keep provisioning off
-until the HA-safe snapshot/check/rollback/deletion packages 1D-1F are complete.
-No lab source/portal/cluster resources were changed by these new planners.
+**1D - Design and implement immutable object-store build snapshots.** Read
+CHECKPOINT-1C.md, CLOUD-LIFECYCLE.md and WORK-PACKAGES.json. Replace shared rollback/
+check RWO PVC paths in the maintained build overlay with immutable, build-specific,
+checksum-verified S3 snapshots plus per-job scratch. Preserve advisory locks,
+quiesced backup, isolated checks, maintenance/upgrade/restore/readiness gates and
+attachment/session bytes for NEW workloads. Update candidate Job budgets and
+reservation transitions with the actual new templates, plus negative/restart tests.
+Keep production transport and portal provisioning disabled until later packages.
+
+1C completed: provenance-checked chart overlay; paginated cluster/UID/telemetry
+snapshots; Pod/container fencing and CAS journal with pinned journal UID; persistent
+missing-resource reservations without claim quota double counting; owned create/
+resume and connection identity checks; dynamic CSI/no node or PV prebinding;
+3-instance Production and 1-instance Staging; fresh parent readiness/size gates;
+immutable storage receipts with direct or inherited database/state UID proof.
+The real API/metrics/installer bridge is not enabled. Synthetic operator budget
+contracts are used in tests; 2A must validate a supported production operator/plugin
+lock and generated Pod contract. Official current-main CNPG PVC inheritance was
+reviewed, but is NOT a certified release lock. No HMLAB resources were changed.
 
 Select validated operator/chart/runtime version locks against an actual supported
 DOKS version, implement dependency/Secret/DNS/TLS/network/monitoring bootstrap and

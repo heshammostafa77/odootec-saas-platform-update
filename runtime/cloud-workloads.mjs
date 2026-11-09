@@ -1,0 +1,86 @@
+// Adapter around the preserved workload builder and the real build Job factory.
+import {createHash} from 'node:crypto';
+import {blocked} from './cloud-snapshot.mjs';
+export const hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex');
+export const copy=o=>structuredClone(o);
+export const installationLabel='odoo-platform.io/installation';
+export const reservationLabel='odoo-platform.io/reservation';
+export function boundBuildSpec(spec,settings) {
+  spec=copy(spec);
+  for(const container of [...(spec.containers||[]),...(spec.initContainers||[])]) {
+    const scratch=container.name==='postgres' ? settings.buildTestDatabaseSize||'4Gi' : '128Mi';
+    container.resources??={};container.resources.requests??={};container.resources.limits??={};
+    container.resources.requests['ephemeral-storage']=scratch;
+    container.resources.limits['ephemeral-storage']=scratch;
+  }
+  return spec;
+}
+export function schedulingSpec(spec) {
+  const container=c=>({name:c.name,resources:copy(c.resources),...(c.restartPolicy&&{restartPolicy:c.restartPolicy}),
+    ...(c.ports&&{ports:copy(c.ports)}),...(c.resizePolicy&&{resizePolicy:copy(c.resizePolicy)})});
+  return {containers:spec.containers.map(container),initContainers:(spec.initContainers||[]).map(container),
+    ...Object.fromEntries(['nodeName','nodeSelector','affinity','topologySpreadConstraints','overhead','resources','resourceClaims','schedulerName','schedulingGates']
+      .filter(k=>spec[k]!==undefined).map(k=>[k,copy(spec[k])]))};
+}
+export async function renderEnvironment({baseProvision,buildFactory,config,pilot,key,sourceProject,state,contract}) {
+  if(state.metadata.namespace!==pilot.workloadNamespace || !state.metadata.uid || state.metadata.deletionTimestamp ||
+     state.metadata.labels?.[installationLabel]!==config.installation || state.metadata.labels?.['hmlab.io/project']!==pilot.project)
+    blocked('STATE_OWNERSHIP','Environment state must be owned by this installation in the projects namespace');
+  const settings=copy(config.provisioning),objects=[];
+  if(settings.namespace!==pilot.workloadNamespace || !settings.postgresImage || !settings.nginxImage ||
+    !settings.gatewayName || !settings.gatewayNamespace || !settings.httpsListener)
+    blocked('WORKLOAD_CONFIG','Explicit namespace, runtime images and gateway/listener configuration are required');
+  settings.databaseInstances=sourceProject?1:3;settings.projectCapacity={enabled:true};settings.stagingCapacity={enabled:true};
+  settings.checkLocalCapacity=false;settings.localVolumeRecycling={enabled:false};settings.buildsEnabled=true;
+  await baseProvision(async(path,body)=>{objects.push({path,body:copy(body)});return {status:201};},
+    {...config,provisioning:settings},pilot,key,sourceProject);
+  const token=hash({installation:config.installation,stateUID:state.metadata.uid,environment:pilot.project}).slice(0,32);
+  const labels={[installationLabel]:config.installation,'hmlab.io/project':pilot.project,[reservationLabel]:token};
+  const owner={apiVersion:'v1',kind:'ConfigMap',name:state.metadata.name,uid:state.metadata.uid};
+  for(const {body} of objects) {
+    body.metadata={...body.metadata,namespace:pilot.workloadNamespace,labels:{...body.metadata.labels,...labels},ownerReferences:[owner]};
+    if(body.kind==='Cluster') {
+      body.spec.inheritedMetadata={labels,annotations:{'odoo-platform.io/state-uid':state.metadata.uid}};
+      body.spec.resources.requests['ephemeral-storage']='256Mi';body.spec.resources.limits['ephemeral-storage']='1Gi';
+      delete body.spec.affinity.nodeSelector;
+    }
+    if(body.kind==='PersistentVolumeClaim')delete body.spec.volumeName;
+    if(body.kind==='Deployment') {
+      body.spec.template.metadata.labels={...body.spec.template.metadata.labels,...labels};
+      delete body.spec.template.spec.nodeSelector;
+      for(const container of [...body.spec.template.spec.containers,...body.spec.template.spec.initContainers]) {
+        container.resources.requests['ephemeral-storage']='256Mi';container.resources.limits['ephemeral-storage']='1Gi';
+      }
+    }
+  }
+  const db=objects.find(o=>o.body.kind==='Cluster').body,app=objects.find(o=>o.body.kind==='Deployment').body;
+  // The dependency-lock phase must supply operator-generated Pod resource
+  // templates for this exact CNPG resource profile. Never invent plugin/init
+  // overhead from only Cluster.spec.resources, or silently accept a new version.
+  if(!contract || contract.profileHash!==hash(db.spec.resources)||!contract.operatorImage || contract.persistentVolumeCount!==1 ||
+    !contract.sourceSHA256?.match(/^[a-f0-9]{64}$/)||!contract.podSpec?.containers?.length)
+    blocked('OPERATOR_CONTRACT','An explicit operator-generated Pod budget contract for this resource profile is required');
+  const pg=contract.podSpec.containers.find(c=>c.name==='postgres');
+  if(!pg || hash(pg.resources)!==hash(db.spec.resources))blocked('OPERATOR_CONTRACT','PostgreSQL resources differ from the operator Pod template');
+  const previous=copy(app.spec);
+  const buildState={id:'cloud-admission-preview',environment:pilot.project,project:sourceProject||pilot.project,
+    image:app.spec.template.spec.containers.find(c=>c.name==='odoo').image,postgresImage:db.spec.imageName,
+    previous,parts:[],previousModules:[],addonsPath:'/mnt/extra-addons',sha:'preview',development:false};
+  const pipeline=buildFactory({kubernetes:()=>blocked('PREVIEW_IO','Build template preview attempted API I/O'),config:{...config,provisioning:settings}});
+  const jobs=['check','backup','upgrade','restore'].map(type=>pipeline.previewJob(buildState,type));
+  // Hold all four phase templates conservatively. They share one existing claim;
+  // admission deduplicates claim quota, but deliberately over-reserves Pod/attach
+  // capacity until 1D/1E wire exact phase-specific reservations.
+  const backup=pilot.project+'-build-backups';
+  const pods=Array.from({length:db.spec.instances},(_,i)=>({id:pilot.project+'-db-slot-'+i,role:'database',
+    distinctGroup:db.metadata.name,volumes:1,claimIds:[pilot.project+'-db-slot-'+i],spec:schedulingSpec(contract.podSpec)}));
+  pods.push({id:pilot.project+'-app',role:'application',volumes:0,claimIds:[],spec:schedulingSpec(app.spec.template.spec)});
+  jobs.forEach((job,i)=>pods.push({id:pilot.project+'-build-'+i,role:'build',volumes:1,claimIds:[backup],spec:schedulingSpec(job.spec.template.spec)}));
+  const claims=pods.filter(p=>p.role==='database').map(p=>({id:p.claimIds[0],storageClass:settings.storageClass,size:settings.storageSize}));
+  claims.push({id:backup,storageClass:settings.storageClass,size:settings.buildBackupSize||'10Gi'});
+  const demand={environment:sourceProject?'staging':'production',project:sourceProject||pilot.project,environmentName:pilot.project,pods,claims};
+  const fingerprint=hash({objects:objects.map(o=>({path:o.path,kind:o.body.kind,name:o.body.metadata.name,
+    spec:o.body.spec,...(o.body.kind==='Secret'?{secretHash:hash(o.body.stringData)}:{})})),contract});
+  for(const {body} of objects)body.metadata.annotations={'odoo-platform.io/intent':fingerprint};
+  return {objects,demand,token,fingerprint,dbName:db.metadata.name,contractImage:contract.operatorImage};
+}

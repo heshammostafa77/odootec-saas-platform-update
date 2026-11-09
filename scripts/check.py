@@ -5,6 +5,7 @@ from pathlib import Path
 import os,shutil,subprocess,sys
 root=Path(__file__).resolve().parents[1];upstream=root/'vendor/hmlab'
 env=dict(os.environ)
+env['PLATFORM_TEST_PYTHON']=sys.executable
 if os.name=='nt':
     bash_dir=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Git/bin'
     if not (bash_dir/'bash.exe').exists():raise SystemExit('Install Git for Windows (Git Bash) to run upstream shell tests; WSL is not required.')
@@ -27,5 +28,9 @@ with tempfile.TemporaryDirectory() as directory:
     run(['helm','lint',str(output/'chart'),'-f',str(output/'portal.bootstrap.values.json')])
     rendered=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json')],capture_output=True,text=True,encoding='utf-8',env=env,check=True)
     if 'portal.apps.example.com' not in rendered.stdout:raise SystemExit('Configured portal hostname absent from rendered chart')
+    # Run the upstream build state-machine suite against the actual patched build
+    # factory, not only against the frozen source. No network/cluster is used.
+    shutil.copytree(upstream/'tests',output/'tests')
+    run(['node','--test',str(output/'tests/builds.test.mjs')],output)
 
 print('All foundation/upstream checks passed. Provider apply and HA acceptance remain pending.')

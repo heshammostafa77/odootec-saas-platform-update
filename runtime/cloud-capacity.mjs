@@ -52,6 +52,12 @@ function validateDemand(d) {
 }
 
 export function admitCloud(snapshot, desired, policy, now = Date.now()/1000) {
+  return planCapacity(snapshot,desired,policy,now,false);
+}
+export function revalidateReservations(snapshot,policy,now=Date.now()/1000) {
+  return planCapacity(snapshot,{environment:'production',project:'reservation-revalidation',pods:[],claims:[]},policy,now,true);
+}
+function planCapacity(snapshot,desired,policy,now,recheck) {
   if (snapshot.schemaVersion !== 1 || snapshot.complete !== true || !snapshot.clusterUID ||
       !snapshot.namespace || !Array.isArray(snapshot.reservations))
     fail('INCOMPLETE_SNAPSHOT','A complete, explicit cluster/namespace snapshot and durable reservations are required');
@@ -85,11 +91,15 @@ export function admitCloud(snapshot, desired, policy, now = Date.now()/1000) {
   demands.forEach(validateDemand);
   if (claims.some(c=>!c.id || c.storageClass!==policy.storageClass || q(c.size)<=0))
     fail('INVALID_DEMAND','Claims must request positive storage from the reviewed CSI class');
-  if (claims.length!==demands.reduce((s,d)=>s+d.volumes,0))
+  if(demands.every(d=>Array.isArray(d.claimIds))) {
+    const requested=new Set(claims.map(c=>c.id)),observed=new Set(snapshot.claims.filter(c=>c.metadata.namespace===snapshot.namespace).map(c=>c.metadata.name));
+    if(demands.some(d=>d.claimIds.length!==d.volumes || d.claimIds.some(id=>!requested.has(id)&&!observed.has(id))))
+      fail('INVALID_DEMAND','Every attach slot must reference an explicit new or already observed claim');
+  } else if (claims.length!==demands.reduce((s,d)=>s+d.volumes,0))
     fail('INVALID_DEMAND','Demand volume count must match the not-yet-created claim inventory');
   const db=desired.pods.filter(p=>p.role==='database');
   const count=desired.environment==='production'?3:1;
-  if (db.length!==count || db.some(p=>!p.distinctGroup || p.distinctGroup!==db[0].distinctGroup || p.volumes!==1))
+  if (!recheck && (db.length!==count || db.some(p=>!p.distinctGroup || p.distinctGroup!==db[0].distinctGroup || p.volumes!==1)))
     fail('DATABASE_PROFILE','Production needs three database workloads with one volume each and required distinct workers; Staging needs one');
   const active=snapshot.pods.filter(p=>!terminal.has(p.status?.phase));
   if (active.some(p=>!p.spec?.nodeName)) fail('PENDING_WORKLOAD','Unscheduled workloads exist; wait or investigate before reserving more capacity');
