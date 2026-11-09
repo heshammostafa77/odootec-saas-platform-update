@@ -1,13 +1,18 @@
 # Odoo Kubernetes platform
 
-Portable deployment work for the existing HMLAB portal. First target: an **existing
-DigitalOcean Kubernetes (DOKS) cluster**. Other conformant Kubernetes providers
-follow through explicit adapters.
+Portable deployment work for the current HMLAB portal. DigitalOcean Kubernetes
+(DOKS) is the first target, but the infrastructure has NOT been created. The user
+authorized scripts/tests only: **do not create DigitalOcean resources yet**.
+Other providers follow through explicit adapters.
 
-**Status: planning/preflight foundation, not a deployable cloud/HA release.** The
+**Status: offline infrastructure/bootstrap tooling, not a deployable cloud/HA release.** The
 portal source and its tests are preserved, but the lab's storage/admission/rollback
 assumptions still need porting. No new cluster was created or modified and no
 Odoo image layers were transferred. See [checkpoint](docs/CHECKPOINT.md).
+
+Current portal https://portal.cloud.odootec.com/ remains unchanged. The new
+installation is independent. Recovery scope is the solution and images only,
+not existing Odoo databases/data. New credentials will be configured fresh.
 
 ## What is here
 
@@ -21,6 +26,28 @@ Odoo image layers were transferred. See [checkpoint](docs/CHECKPOINT.md).
 - Structural portal/database `health` checks. These do not certify disaster
   recovery, failover, DNS/TLS or a production-ready provider deployment.
 - Four immutable Odoo image references and non-executing transfer plans.
+- Offline infrastructure wizard/Terraform JSON: VPC, HA DOKS/worker pool, optional
+  private registry and versioned private Spaces bucket for future cloud backups.
+- Bootstrap resource/chart rendering and ownership-aware update previews.
+- Solution-only source packaging and checksum/OCI image archive audits.
+
+## New infrastructure and bootstrap workflow
+
+```sh
+python scripts/infrastructure.py configure --output deployments/infrastructure.json
+python scripts/infrastructure.py plan --config deployments/infrastructure.json
+python scripts/infrastructure.py render --config deployments/infrastructure.json --output build/infrastructure-v1
+python scripts/platform.py configure --output deployments/local.config.json
+python scripts/bootstrap.py render --config deployments/local.config.json --output build/bootstrap-v1
+python scripts/solution.py template
+```
+
+These commands generate local files/intents only. They never execute Terraform
+apply, call cloud APIs or create services. Terraform is not installed/validated
+here. Platform preview retains the current UI source but disables GitHub/project
+provisioning until CSI/HA lifecycle adaptations are implemented. Follow
+[Infrastructure](docs/INFRASTRUCTURE.md), [Bootstrap](docs/BOOTSTRAP.md), and
+[solution-only recovery](docs/SOLUTION-RECOVERY.md).
 
 ## Management laptop
 
@@ -44,7 +71,8 @@ python scripts/platform.py image-plan --mode archive
 ```
 
 A plan always reports `applyReady: false` in this foundation. There is deliberately
-no `apply` command until the provider adapters and acceptance tests are complete.
+no `apply` command until the provider adapters, prerequisites and acceptance tests
+are complete and a later user instruction authorizes actual provisioning.
 `doctor` can pass its infrastructure checks without making the implementation
 ready. Missing cloud/operator dependencies, Secrets and DNS must still be resolved.
 The wizard stores references, never password/token/private-key contents. Actual

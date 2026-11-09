@@ -1,8 +1,13 @@
 # Portable Odoo platform working instructions
 
 Read README.md, docs/ARCHITECTURE.md and docs/CHECKPOINT.md first.
-First target: an existing DigitalOcean Kubernetes cluster. The current phase is a
-read-only installer foundation; it is not yet a portable deployment release.
+Target: DigitalOcean Kubernetes, but the user has NOT created the infrastructure.
+Current instruction: build/test scripts only; do not create DigitalOcean resources.
+Solution recovery assumes HMLAB may be unavailable but EXCLUDES existing Odoo
+databases, attachments, sessions and backups. New credentials are configured fresh.
+Read docs/INFRASTRUCTURE.md, docs/BOOTSTRAP.md and docs/SOLUTION-RECOVERY.md.
+The current phase includes offline Terraform/bootstrap renders; it is not a
+fully deployable cloud platform release.
 
 - Pull first, inspect git status and use codex/<task> branches. Never force/reset
   another laptop's work. Commit/push before switching laptops.

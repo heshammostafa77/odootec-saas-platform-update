@@ -1,7 +1,10 @@
 # Architecture and portability review
 
-First supported target: existing DigitalOcean Kubernetes, selected by the user on
-2026-11-09. Infrastructure creation is separate from installing this platform.
+First target: DigitalOcean Kubernetes. The user clarified on 2026-11-09 that no
+cluster exists yet and only infrastructure/installer scripts should be built now.
+Offline Terraform rendering is separate from platform bootstrap. No cloud
+resources may be created in this phase. HMLAB may be lost: solution/image
+preservation is required, but existing Odoo databases/data are out of scope.
 The future installer always uses the explicitly saved kubeconfig context.
 
 ## Preserve the application

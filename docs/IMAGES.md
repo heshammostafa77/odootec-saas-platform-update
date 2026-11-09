@@ -42,3 +42,8 @@ Protect any offline proprietary material appropriately and keep it out of Git.
 Acceptance evidence must include source/destination digest or documented format
 conversion, platform, byte size, archive SHA256, import and pull test. Export,
 transfer and verification remain PENDING; no large files have moved in this task.
+
+
+Solution-only recovery excludes current Odoo databases, attachments, sessions and
+backup archives. See SOLUTION-RECOVERY.md for the off-lab asset inventory/audit.
+No current data export is requested or performed.

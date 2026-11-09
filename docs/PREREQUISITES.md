@@ -1,7 +1,8 @@
 # Prerequisites and wizard inputs
 
-The target is an existing DOKS cluster, not the current HMLAB context. No cloud
-account resources are created by the foundation commands.
+The future target is DOKS; it has not been provisioned. Infrastructure configuration
+and offline Terraform rendering are available in INFRASTRUCTURE.md. No cloud
+resources are created by these tools. Never use the HMLAB context for cloud tests.
 
 ## Management laptop
 

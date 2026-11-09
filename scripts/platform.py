@@ -66,7 +66,7 @@ def configure(path):
     target=Path(path)
     if target.exists():raise ValueError('Configuration exists; inspect/edit it rather than overwrite it')
     print('Enter non-secret values only. No password, token, kubeconfig or private key will be requested.')
-    c={'schemaVersion':1,'provider':ask('Provider','digitalocean'),'context':ask('Exact target kubeconfig context'),
+    c={'schemaVersion':1,'provider':ask('Provider','digitalocean'),'context':ask('Target/future kubeconfig context (cluster may not exist yet)'),
        'installation':ask('Installation/release name','odoo-platform'),'platformNamespace':ask('Platform namespace','odoo-platform'),
        'projectsNamespace':ask('Projects namespace','odoo-projects'),'baseDomain':ask('Base domain (example: apps.example.com)'),
        'email':ask('Certificate email'),'storageClass':ask('Existing CSI StorageClass name'),

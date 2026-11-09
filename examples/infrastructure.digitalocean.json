@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "clusterName": "odoo-cloud",
+  "region": "ams3",
+  "kubernetesVersion": "1.36.0-do.0",
+  "nodeSize": "s-4vcpu-8gb",
+  "nodeCount": 3,
+  "vpcCidr": "10.60.0.0/16",
+  "apiAllowedCidrs": ["203.0.113.10/32"],
+  "registry": {"mode": "create", "name": "replace-with-unique-registry", "tier": "basic"},
+  "spaces": {"mode": "create", "name": "replace-with-unique-backup-bucket", "region": "fra1"}
+}

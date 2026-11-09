@@ -22,3 +22,13 @@ admin.conf
 *.backup
 *.sql
 *.log
+/build/
+/.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+/recovery/
+/secret-bundles/

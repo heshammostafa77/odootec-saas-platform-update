@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import glob
+import importlib.util,json,tempfile
 from pathlib import Path
 import os,shutil,subprocess,sys
 root=Path(__file__).resolve().parents[1];upstream=root/'vendor/hmlab'
@@ -15,4 +16,14 @@ run(['node','--test',*sorted(str(p) for p in (upstream/'tests').glob('*.test.mjs
 run([sys.executable,'-m','unittest','discover','-s','tests','-p','test_*.py'],upstream)
 if shutil.which('helm'):run(['helm','lint','chart','--set','auth.existingSecret=validation-only'],upstream)
 else:raise SystemExit('Helm missing: install it and repeat checks before publishing')
+# Render/lint the actual independent bootstrap preview entirely client-side.
+spec=importlib.util.spec_from_file_location('bootstrap_checks',root/'scripts/bootstrap.py')
+bootstrap=importlib.util.module_from_spec(spec);spec.loader.exec_module(bootstrap)
+with tempfile.TemporaryDirectory() as directory:
+    output=Path(directory)/'preview'
+    bootstrap.render(json.loads((root/'examples/digitalocean.config.json').read_text(encoding='utf-8-sig')),output)
+    run(['helm','lint',str(output/'chart'),'-f',str(output/'portal.bootstrap.values.json')])
+    rendered=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json')],capture_output=True,text=True,encoding='utf-8',env=env,check=True)
+    if 'portal.apps.example.com' not in rendered.stdout:raise SystemExit('Configured portal hostname absent from rendered chart')
+
 print('All foundation/upstream checks passed. Provider apply and HA acceptance remain pending.')

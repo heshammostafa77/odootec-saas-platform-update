@@ -11,7 +11,7 @@ errors=[]
 for raw in names.split(b'\0'):
  if not raw:continue
  name=raw.decode();p=PurePosixPath(name)
- if p.parts[0] in ['.local','deployments','state','image-exports','.ssh','.kube'] or p.suffix.lower() in ['.pem','.key','.p12','.pfx','.zip','.tar','.tgz','.dump','.backup','.sql'] or p.name in ['admin.conf','kubeconfig','.env'] or p.name.startswith(('id_rsa','id_ed25519','.env.','kubeconfig.')):
+ if p.parts[0] in ['.local','deployments','state','image-exports','build','recovery','secret-bundles','.ssh','.kube'] or p.suffix.lower() in ['.pem','.key','.p12','.pfx','.zip','.tar','.tgz','.dump','.backup','.sql'] or '.tfstate' in p.name or '.terraform' in p.parts or p.name.endswith(('.tfstate','.tfstate.backup','.tfplan','.tfplan.json','.tfvars','.tfvars.json')) or p.name in ['admin.conf','kubeconfig','.env'] or p.name.startswith(('id_rsa','id_ed25519','.env.','kubeconfig.')):
   errors.append((name,'excluded local/binary/credential file'));continue
  blob=git('show',':'+name)
  if len(blob)>5*1024*1024:errors.append((name,'oversized source file'))
