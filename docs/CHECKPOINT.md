@@ -11,6 +11,34 @@ attachments, sessions and backups are explicitly out of scope. Do not export or
 delete current data. The current portal.cloud.odootec.com stays unchanged.
 Spaces may be used for backups of NEW cloud projects; no bucket has been created.
 
+## Active implementation queue / two-laptop continuity
+
+The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
+and requested small checkpoints for consistent work across the work/home laptops.
+See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
+`python scripts/handover.py` from the new installer repository after pulling main.
+Only packages 1A and 1B pure policy planners are complete; 1C is next. None of the
+three major steps is complete. Do not infer runtime readiness from policy tests.
+
+- 1A runtime/cloud-capacity.mjs: pure, snapshot-driven CSI/HA admission with
+  requests/init/sidecars/overhead, fresh UID-bound memory/ephemeral telemetry,
+  explicit reserves, quotas, reservations, pod/CSI attach slots, distinct workers
+  and Staging count limits. Fail closed on unsupported constraints and resizing.
+- 1B runtime/cloud-storage.mjs: exact claim/volume/state/CNPG identity receipts and
+  PVC-only cleanup decisions; no local scrub/recycle/PV mutation, no Retain auto
+  cleanup, no force detach/finalizer removal. Tests cover retry, replacements,
+  rebindings, attached/in-use storage and claim disappearance.
+- scripts/cloud-policy.mjs is offline JSON-in/decision-out only. Neither module
+  has an API client, snapshot collector, durable reservation/receipt writer or
+  mutating executor. Neither is wired into the portal. All labels/owner references
+  required by the contract still need the 1C workload/retention integration.
+- scripts/handover.py validates the committed dependency queue, reports the next
+  package/local revision/dirty state without fetching or calling cluster APIs.
+  Future progress edits do not require updating tests for a hardcoded next ID.
+- A dedicated installation-owned Delete/WFFC CSI class is required by the first
+  profile. Default provider classes may be Immediate; do not modify/adopt them.
+  See CLOUD-LIFECYCLE.md for contracts, conservative limits and official references.
+
 ## Completed: offline infrastructure / bootstrap / recovery tooling
 
 - scripts/infrastructure.py: interactive non-secret config, offline intent plan,
@@ -40,9 +68,10 @@ Spaces may be used for backups of NEW cloud projects; no bucket has been created
 
 ## Validation
 
-All 140 tests passed: 17 foundation/setup, 88 upstream Node and 35 upstream
-Python. Publication guard, both Helm lints and offline bootstrap Helm template
-passed via scripts/check.py.
+All 165 tests passed via scripts/check.py: 23 local Python, 19 local Node,
+88 upstream Node and 35 upstream Python. Publication guard, CLI syntax, both
+Helm lints and offline bootstrap Helm template passed. All cloud policy/CLI
+checks use synthetic local snapshots; no live acceptance is claimed.
 No Terraform executable/provider was available, so Terraform validate/provider
 schema/account-catalog/cost checks have NOT run. No cloud API, server-side CRD
 validation, real DOKS/CSI/Gateway/Spaces operation, HA failover/restore or cloud
@@ -58,11 +87,16 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-Continue the cloud project lifecycle adapter with reviewed overlays or a maintained
-fork of the frozen source: CSI-aware quota/placement/ownership cleanup, HA-aware
-capacity admission and HA-safe build/check/rollback storage. Preserve source
-features and all backup/check/maintenance/recovery/readiness gates. Keep portal
-replicas one until durable worker coordination is implemented.
+**1C - Wire runtime snapshots, durable reservations and CSI provisioning.** Read
+WORK-PACKAGES.json and CLOUD-LIFECYCLE.md before editing. Build a provenance-checked
+overlay outside the frozen vendor source; derive demands from actual Pod/CNPG/build
+templates, collect complete paginated API/metrics inventory under the single
+coordinator, persist only unmaterialized reservations with concurrency controls,
+and add exact installation/project/CNPG owner evidence before cloud PVC cleanup.
+Required 3/1 database profiles must not pin all replicas to one node. Cover partial
+creation, restart and concurrent attempts using a fake API. Keep provisioning off
+until the HA-safe snapshot/check/rollback/deletion packages 1D-1F are complete.
+No lab source/portal/cluster resources were changed by these new planners.
 
 Select validated operator/chart/runtime version locks against an actual supported
 DOKS version, implement dependency/Secret/DNS/TLS/network/monitoring bootstrap and

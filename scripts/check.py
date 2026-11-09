@@ -12,6 +12,8 @@ if os.name=='nt':
 def run(args,cwd=root):subprocess.run(args,cwd=cwd,check=True,env=env)
 run([sys.executable,'scripts/guard.py'])
 run([sys.executable,'-m','unittest','discover','-s','tests','-v'])
+run(['node','--check','scripts/cloud-policy.mjs'])
+run(['node','--test',*sorted(str(p) for p in (root/'tests').glob('*.test.mjs'))])
 run(['node','--test',*sorted(str(p) for p in (upstream/'tests').glob('*.test.mjs'))],upstream)
 run([sys.executable,'-m','unittest','discover','-s','tests','-p','test_*.py'],upstream)
 if shutil.which('helm'):run(['helm','lint','chart','--set','auth.existingSecret=validation-only'],upstream)

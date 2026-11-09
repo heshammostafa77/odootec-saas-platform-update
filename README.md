@@ -106,6 +106,24 @@ from a trusted server, or verified offline archives on the home LAN. The laptop
 should only send small control commands. No image binaries or credentials are in
 this repo. See [image preservation](docs/IMAGES.md) before declaring them backed up.
 
+## Continue between laptops
+
+The three implementation steps are split into 16 dependency-checked packages in
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Pure admission/cleanup planners
+(1A/1B) are implemented and tested; **1C runtime integration is next**. Steps 1-3
+are not complete. Neither planner is wired into or enabled in the portal yet.
+
+```sh
+git status --short
+git pull --ff-only origin main
+python scripts/handover.py
+```
+
+Pull only while clean. Read the [two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md)
+and [cloud policy contracts](docs/CLOUD-LIFECYCLE.md). Every session must update
+its checkpoint and push reviewed source before switching laptops. Credentials,
+configs and image binaries stay outside Git. Resource creation remains disabled.
+
 ## Continue
 
 Read [architecture and portability gaps](docs/ARCHITECTURE.md),

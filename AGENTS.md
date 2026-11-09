@@ -1,6 +1,12 @@
 # Portable Odoo platform working instructions
 
 Read README.md, docs/ARCHITECTURE.md and docs/CHECKPOINT.md first.
+Run scripts/handover.py for the next package in docs/WORK-PACKAGES.json and read
+docs/TWO-LAPTOP-WORKFLOW.md. Continue that package unless the user redirects work.
+The user authorized steps 1-3 as offline development, split into small checkpoints.
+No DigitalOcean resources or existing portal changes are authorized.
+Mark a package complete only with its recorded acceptance evidence; pure policy
+planners do not complete runtime integration or real-cloud acceptance.
 Target: DigitalOcean Kubernetes, but the user has NOT created the infrastructure.
 Current instruction: build/test scripts only; do not create DigitalOcean resources.
 Solution recovery assumes HMLAB may be unavailable but EXCLUDES existing Odoo
