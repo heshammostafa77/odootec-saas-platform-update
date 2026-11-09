@@ -1,3 +1,4 @@
+import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
 import { selectedRelease } from './odoo-releases.mjs';
@@ -114,11 +115,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(group('gateway.networking.k8s.io/v1', 'httproutes'), 'gateway.networking.k8s.io/v1', 'HTTPRoute', service, { spec: {
     hostnames: [pilot.host],
     parentRefs: [{ name: settings.gatewayName, namespace: settings.gatewayNamespace, sectionName: settings.httpsListener }],
-    rules: [
-      { matches: [{ path: { type: 'Exact', value: '/healthz' } }], filters: [{ type: 'RequestRedirect',
-        requestRedirect: { path: { type: 'ReplaceFullPath', replaceFullPath: '/' }, statusCode: 302 } }] },
-      { timeouts: { request: '120s' }, backendRefs: [{ name: service, port: 80 }] }
-    ]
+    rules: projectProxyRules(service)
   } });
   await add(group('apps/v1', 'deployments'), 'apps/v1', 'Deployment', pilot.workloadDeployment, { spec: {
     replicas: 0, strategy: { type: 'Recreate' }, selector: { matchLabels: labels },

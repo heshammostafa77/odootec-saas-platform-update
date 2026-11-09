@@ -105,6 +105,7 @@ data:
             usage: GAUGE
             description: Bytes of Odoo attachment payloads stored in PostgreSQL.
 ---
+{{- $proxy := .proxy | default dict }}
 {{- range $multiprocess := list false true }}
 apiVersion: v1
 kind: ConfigMap
@@ -120,6 +121,26 @@ data:
 
     server {
       listen 8080;
+      # Envoy appends the connection source to XFF. Trust only the configured
+      # proxy network and take the LAST address, never client-supplied prefixes.
+      {{- range $proxy.trustedProxyCIDRs | default list }}
+      set_real_ip_from {{ . }};
+      {{- end }}
+      real_ip_header X-Forwarded-For;
+      real_ip_recursive off;
+      client_max_body_size {{ $proxy.maxUploadMiB | default 128 }}m;
+      client_body_timeout 120s;
+      proxy_connect_timeout 60s;
+      proxy_send_timeout 720s;
+      proxy_read_timeout 720s;
+      proxy_redirect off;
+      proxy_cookie_flags session_id secure samesite=lax;
+      add_header Strict-Transport-Security "max-age=31536000" always;
+      gzip on;
+      gzip_vary on;
+      gzip_proxied any;
+      gzip_min_length 1024;
+      gzip_types text/css text/scss text/plain text/xml application/xml application/json application/javascript;
       location = /healthz {
         proxy_pass http://127.0.0.1:8069/web/login?db=odoo;
       }
@@ -129,11 +150,12 @@ data:
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Authorization "";
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
-        proxy_read_timeout 720s;
         proxy_pass http://127.0.0.1:8072;
       }
       {{- end }}
@@ -141,11 +163,12 @@ data:
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Authorization "";
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
-        proxy_read_timeout 720s;
         proxy_pass http://127.0.0.1:8069;
       }
     }
