@@ -4,8 +4,8 @@ Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **105**, deployed in `hmlab-platform`.
-- Deployed application/chart source: `5a5fab62dbde`; portal memory request 128Mi,
+- Portal `platform-setup`: revision **106**, deployed in `hmlab-platform`.
+- Deployed application/chart source: `ae2219a`; portal memory request 128Mi,
   limit 512Mi, one replica with Recreate strategy to prevent overlapping workers.
 - GitHub installation ID preserved: `178586792`; registry remains revision 3.
 - Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
@@ -13,35 +13,48 @@ Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
   now have reviewed serving-container resource budgets (details below).
 - CNPG operator retains the previously applied 256Mi request / 1Gi limit.
 
-## Pending: larger Production PostgreSQL profile - 2026-11-09
+## Completed: larger Production PostgreSQL profile - 2026-11-09
 
-User approved the recommended Production profile and GitHub publication.
-Implementation is ready in docs/PRODUCTION-POSTGRES.md and linked scripts/tests.
-**No live application or Helm deployment was performed for this task.**
-Last verified live state remains portal revision 105 and all eight project
-PostgreSQL instances at 100m/1 CPU, 256Mi/1Gi memory.
+User approved the recommended Production profile, live application and GitHub
+publication. VPN access was restored; this task is now complete, not pending.
+See docs/PRODUCTION-POSTGRES.md for profiles, migration and recovery.
 
-Prepared changes:
-
-- Production PostgreSQL requests 500m CPU / 1Gi; limits 2 CPU / 2Gi.
-- Production shared_buffers 512MB, effective_cache_size 1GB; work_mem 4MB,
-  maintenance_work_mem 64MB and max_connections 100 retained explicitly.
-- New Production provisioning uses this profile when projectCapacity is enabled.
-  Staging retains the current 100m/1 CPU, 256Mi/1Gi profile and existing parameters.
-- Production admission CPU budget becomes 1 CPU with an actual-request floor;
-  Staging remains 600m. Existing disk/memory/node reserve and branch limits kept.
-- scripts/apply-production-postgres.py plans first, then requires explicit --apply
-  for five known Production environments only. It includes current node capacity,
-  fresh metrics, pre-restart filestore checks, locks/maintenance, fresh full backups,
-  exact data fingerprints, actual running parameter checks and HTTP readiness.
+- All five Production PostgreSQL instances: request 500m CPU / 1Gi; limit
+  2 CPU / 2Gi. Running shared_buffers 512MB, effective_cache_size 1GB, work_mem
+  4MB, maintenance_work_mem 64MB and max_connections 100 verified by SQL.
+- Migrated EE18, EE19, EE20, project-test and shada-custom-addons sequentially.
+  Every environment passed a fresh full logical backup, maintenance/lock gates,
+  unchanged contacts/attachment/session fingerprints across the database change,
+  actual Pod resource/settings checks and HTTP readiness. No module installation,
+  database initialization, data restore or storage resize was run.
+- Exact original Odoo Deployment specs and routes were restored; code/images,
+  worker counts and Odoo/Nginx resource budgets retained. Database UIDs unchanged.
+  All five Production login pages return HTTPS 200 with gzip/HSTS. Public portal
+  and project-test URLs also verified HTTPS 200 from this laptop.
+- All three Staging cluster/deployment specs, six running Pod UIDs and restart
+  counts match the pre-rollout baseline. Staging stays at 100m/1 CPU, 256Mi/1Gi
+  and its existing PostgreSQL settings. No Staging restart was performed.
+- Portal revision 106 runs committed source ae2219a. New Production provisioning
+  uses the larger database resources/parameters when projectCapacity is enabled;
+  Staging keeps its lighter defaults. Live mounted source matches the archive.
+- Production CPU admission budget is 1 CPU, with an actual-request floor.
+  Staging stays 600m. Existing disk/memory allowances, 0.5 CPU / 2Gi node reserves,
+  two-per-project/twelve-total Staging limits and recycling policy preserved.
+- GitHub installation 178586792, registry revision 3 and CNPG operator budgets
+  retained. All nodes Ready, portal and final PostgreSQL Pods have zero unexpected
+  restarts; no incomplete operation receipts or rollout locks remain.
+- Root-only recovery/completion receipts plus Staging baseline are retained at
+  /var/lib/hmlab-operations/production-postgres-20261109. Backup archives remain
+  in private RustFS. No credentials, database dumps or raw records entered Git.
 - 88 Node and 35 Python tests passed (123 total), repository guard and Helm lint.
-  New-project/administrator profiles are regression-checked for consistency.
-- The remote migration preflight did not run: SSH/scp to 10.0.0.51 timed out.
-  Network inspection showed disconnected VPN adapters and no private lab route;
-  public portal HTTPS returned 200 and GitHub DNS worked. This does not imply
-  cluster failure. Reconnect the authorized lab VPN before remote operations.
+  Administrator/new-project profiles are regression-checked for consistency.
+  This is an initial small-Production profile under light measured lab activity;
+  revisit sizing and query/connection behavior as real workload increases.
 
 ## Completed: older-instance resource limits - 2026-11-09
+
+This earlier task established the initial budgets. Production PostgreSQL now
+follows the larger profile above; its Odoo/Nginx budgets remain unchanged.
 
 The user approved workload review, live application and GitHub publication.
 See docs/LEGACY-RESOURCE-LIMITS.md for profiles, metrics, tools and recovery.
@@ -53,7 +66,8 @@ No portal/chart redeployment was required; Helm remains revision 105.
 - Standard Odoo: request 250m CPU / 512Mi; limit 2 CPU / 2Gi.
 - Four-worker project-test Odoo: request 500m CPU / 1Gi; limit 2 CPU / 4Gi.
 - Every Nginx: request 25m / 16Mi; limit 250m / 128Mi.
-- Every project PostgreSQL: request 100m / 256Mi; limit 1 CPU / 1Gi.
+- Initial PostgreSQL budget was request 100m / 256Mi; limit 1 CPU / 1Gi.
+  This remains the Staging budget; Production was subsequently upgraded above.
 - Six older environments migrated sequentially through maintenance and operation
   locks, fresh full safety backups, database resource reconciliation, data
   fingerprints, safe startup and HTTP readiness. Images, code, workers and URLs
@@ -247,16 +261,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Resume the approved Production PostgreSQL profile from docs/PRODUCTION-POSTGRES.md.
-Reconnect the lab VPN/route to 10.0.0.51 first. Pull shared main, verify Git state,
-cluster context, current Helm revision and installed GitHub identity, then run the
-administrator script in read-only mode. Capacity must pass with existing reserves;
-do not lower safety margins to force placement. If it passes, deploy the committed
-chart with --reuse-values and set only
-`github.provisioning.projectCapacity.environmentCpu=1` as a string. Preserve all
-other installed values and the GitHub installation ID. Verify portal readiness,
-then apply the five-Production migration with fresh backup gates. Verify every
-Production endpoint, actual PostgreSQL settings/resources and preserved data;
-confirm Staging unchanged, update this checkpoint/handover and push to GitHub.
-No VM resizing, disk expansion, quota change or Staging memory increase is approved
-or required by this pending task. Existing lifecycle and proxy work is complete.
+No implementation remains pending for the approved Production PostgreSQL profile,
+resource budgets, proxy alignment or lifecycle work. Pull the latest main and
+recheck current capacity/revision before new work. Monitor memory, CPU throttling,
+query latency, connections and backup health as business traffic increases; this
+lab verification is not a peak-load benchmark. Keep the existing branch limits.
+Do not blindly reapply one-time migrations, change Staging profiles or delete
+private recovery/backup files without reviewing their retention and restore needs.

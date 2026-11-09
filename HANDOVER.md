@@ -4,20 +4,15 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Latest completed task:** reviewed resource budgets applied to the six older
-Odoo environments. All eight environments now have explicit Odoo/Nginx/PostgreSQL
-requests and limits. The four-worker project-test has 4Gi Odoo memory; other
-instances use 2Gi. Fresh safety backups and data/readiness checks passed.
-See `docs/LEGACY-RESOURCE-LIMITS.md` and `docs/CHECKPOINT.md` for the reviewed
-budgets, prerequisite fixes and live evidence. Portal revision **105**, chart
-source `5a5fab62dbde`, is unchanged; this task updated project workloads directly.
-
-**Pending next task:** deploy and apply the larger Production PostgreSQL profile
-in `docs/PRODUCTION-POSTGRES.md`. Implementation and regression tests are ready;
-no live change was applied because this laptop's lab VPN disconnected. Public
-portal access still works. Reconnect the lab route, verify current capacity and
-Helm revision, then resume the approved backup-gated rollout. Staging stays at
-its existing profile. See the active Next action in `docs/CHECKPOINT.md`.
+**Latest completed task:** larger Production PostgreSQL profile applied to all
+five Production environments. PostgreSQL requests 500m CPU / 1Gi memory and has
+limits of 2 CPU / 2Gi, with shared_buffers 512MB and effective_cache_size 1GB.
+Fresh safety backups, data fingerprints, running settings and HTTP checks passed.
+All three Staging environments retain their existing 1Gi PostgreSQL limit and
+unchanged Pods/specs. Portal revision **106**, chart/application source `ae2219a`,
+activates these defaults for new Production projects. See
+`docs/PRODUCTION-POSTGRES.md` and `docs/CHECKPOINT.md`. Odoo and Nginx budgets and
+worker counts remain as established by the earlier resource review.
 
 Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf).
 The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed

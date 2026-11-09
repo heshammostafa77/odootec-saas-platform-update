@@ -1,7 +1,7 @@
 # Production PostgreSQL profile - 2026-11-09
 
-Status: implementation tested; live rollout pending because the lab VPN route is disconnected.
-No Production resource/default change from this task is deployed yet.
+Status: deployed and live-verified on 2026-11-09. Portal revision 106 runs source ae2219a;
+all five existing Production databases and new-Production defaults use this profile.
 User approved applying the recommended Production profile and publishing the repo.
 
 ## Profiles
@@ -99,10 +99,23 @@ Keep raw receipts, database data, backup archives, kubeconfigs and Secret conten
 out of Git. Update docs/CHECKPOINT.md with final release/source and live evidence.
 
 
-## Pending rollout evidence
+## Completed rollout evidence
 
+VPN access was restored before remote changes. Both workers passed capacity checks
+with 0.5 CPU / 2Gi memory reserves. All five existing Production databases passed
+fresh full safety backups, exact data fingerprints while Odoo was stopped,
+resource/parameter reconciliation and HTTP readiness. SQL verified every running
+parameter listed in the profile table. PostgreSQL final Pods had zero unexpected
+restarts, and database identities were retained.
+
+Original Odoo specs/routes, images/code, worker counts and Odoo/Nginx resources
+were preserved. All five Production login pages returned HTTPS 200 with gzip and
+HSTS. All three Staging environments retained exact cluster/deployment specs,
+running Pod UIDs and restart counts. The platform PostgreSQL was not changed.
+
+Portal revision 106 uses committed chart/application source ae2219a, preserves
+installed settings and GitHub installation 178586792, and activates these defaults
+for new Production. Registry remains revision 3. All nodes Ready; portal healthy
+with zero restarts; no incomplete operation receipts or resource locks remain.
+The private Staging baseline is stored with the root-only recovery receipts.
 88 Node and 35 Python tests passed (123 total), repository guard and Helm lint.
-SSH/scp to 10.0.0.51 timed out before the remote preflight could run. The laptop
-had no lab route and disconnected VPN adapters; public portal HTTPS returned 200.
-No resource patch, Pod restart or Helm upgrade was performed by this task. Resume
-from the Next action in docs/CHECKPOINT.md after restoring authorized lab access.

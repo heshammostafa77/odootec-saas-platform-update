@@ -1,8 +1,9 @@
 # Legacy Odoo resource budgets - workload review 2026-11-09
 
-A larger Production PostgreSQL profile is prepared separately in
-[PRODUCTION-POSTGRES.md](PRODUCTION-POSTGRES.md). It remains pending deployment;
-the budgets below describe the last verified live allocation.
+Production PostgreSQL was subsequently upgraded as documented in
+[PRODUCTION-POSTGRES.md](PRODUCTION-POSTGRES.md). The budgets below record the
+earlier migration baseline; Staging retains that profile and Production now
+requests 500m/1Gi with limits of 2 CPU/2Gi.
 
 Status: completed and live-verified on 2026-11-09. All six older environments now have resource budgets.
 The user authorized workload review, applying the limits and GitHub publication.
