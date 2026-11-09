@@ -12,6 +12,13 @@ See `docs/LEGACY-RESOURCE-LIMITS.md` and `docs/CHECKPOINT.md` for the reviewed
 budgets, prerequisite fixes and live evidence. Portal revision **105**, chart
 source `5a5fab62dbde`, is unchanged; this task updated project workloads directly.
 
+**Pending next task:** deploy and apply the larger Production PostgreSQL profile
+in `docs/PRODUCTION-POSTGRES.md`. Implementation and regression tests are ready;
+no live change was applied because this laptop's lab VPN disconnected. Public
+portal access still works. Reconnect the lab route, verify current capacity and
+Helm revision, then resume the approved backup-gated rollout. Staging stays at
+its existing profile. See the active Next action in `docs/CHECKPOINT.md`.
+
 Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf).
 The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed
 proxy settings at portal revision 105 (2026-11-09).

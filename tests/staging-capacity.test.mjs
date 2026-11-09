@@ -1,3 +1,4 @@
+import { productionResources, productionPostgresParameters } from '../chart/app/staging-capacity.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
@@ -102,4 +103,17 @@ test('new Production templates can have bounded resources and placement without 
   {project:'new',workloadNamespace:'test',workloadDeployment:'new-odoo',record:{data:{}}},'synthetic',undefined,{node:'worker',backupVolume:'backup'});
  const pod=objects.find(o=>o.kind==='Deployment').spec.template.spec;
  assert.deepEqual(pod.containers[0].resources,stagingResources.odoo);assert.equal(pod.nodeSelector['kubernetes.io/hostname'],'worker');
+ const db=objects.find(o=>o.kind==='Cluster');
+ assert.deepEqual(db.spec.resources,productionResources.database);
+ assert.deepEqual(db.spec.postgresql.parameters,productionPostgresParameters);
+});
+
+
+test('Production CPU admission counts the larger PostgreSQL request and preserves Staging budget',()=>{
+ const f=fixture();
+ // Only 1.25 CPUs free: adequate for old Staging .6 + .5 reserve,
+ // insufficient for Production 1 + .5 reserve.
+ f.nodes[0].status.allocatable.cpu='1250m';f.pods=[];
+ assert.equal(choosePlacement(f).node,'worker');
+ assert.throws(()=>choosePlacement({...f,production:true}),/CPU/);
 });

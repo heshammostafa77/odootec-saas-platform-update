@@ -8,6 +8,7 @@ github:
       reconcileMissing: true
     projectCapacity:
       enabled: true
+      environmentCpu: "1"
     stagingCapacity:
       enabled: true
       maxPerProject: 2

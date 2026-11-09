@@ -13,6 +13,34 @@ Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
   now have reviewed serving-container resource budgets (details below).
 - CNPG operator retains the previously applied 256Mi request / 1Gi limit.
 
+## Pending: larger Production PostgreSQL profile - 2026-11-09
+
+User approved the recommended Production profile and GitHub publication.
+Implementation is ready in docs/PRODUCTION-POSTGRES.md and linked scripts/tests.
+**No live application or Helm deployment was performed for this task.**
+Last verified live state remains portal revision 105 and all eight project
+PostgreSQL instances at 100m/1 CPU, 256Mi/1Gi memory.
+
+Prepared changes:
+
+- Production PostgreSQL requests 500m CPU / 1Gi; limits 2 CPU / 2Gi.
+- Production shared_buffers 512MB, effective_cache_size 1GB; work_mem 4MB,
+  maintenance_work_mem 64MB and max_connections 100 retained explicitly.
+- New Production provisioning uses this profile when projectCapacity is enabled.
+  Staging retains the current 100m/1 CPU, 256Mi/1Gi profile and existing parameters.
+- Production admission CPU budget becomes 1 CPU with an actual-request floor;
+  Staging remains 600m. Existing disk/memory/node reserve and branch limits kept.
+- scripts/apply-production-postgres.py plans first, then requires explicit --apply
+  for five known Production environments only. It includes current node capacity,
+  fresh metrics, pre-restart filestore checks, locks/maintenance, fresh full backups,
+  exact data fingerprints, actual running parameter checks and HTTP readiness.
+- 88 Node and 35 Python tests passed (123 total), repository guard and Helm lint.
+  New-project/administrator profiles are regression-checked for consistency.
+- The remote migration preflight did not run: SSH/scp to 10.0.0.51 timed out.
+  Network inspection showed disconnected VPN adapters and no private lab route;
+  public portal HTTPS returned 200 and GitHub DNS worked. This does not imply
+  cluster failure. Reconnect the authorized lab VPN before remote operations.
+
 ## Completed: older-instance resource limits - 2026-11-09
 
 The user approved workload review, live application and GitHub publication.
@@ -219,9 +247,16 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-No implementation remains pending for resource budgets, proxy alignment or lifecycle work. Pull the latest main
-and recheck live capacity/revision before continuing. Keep 2 Staging/project and
-12/platform limits. For a future creation timing run, measure a fresh first build
-after source 19d3b52; the readiness fix was regression-tested and the existing test
-project was retried, then deleted. Never prune recovery files without reviewing
-retention and restore needs.
+Resume the approved Production PostgreSQL profile from docs/PRODUCTION-POSTGRES.md.
+Reconnect the lab VPN/route to 10.0.0.51 first. Pull shared main, verify Git state,
+cluster context, current Helm revision and installed GitHub identity, then run the
+administrator script in read-only mode. Capacity must pass with existing reserves;
+do not lower safety margins to force placement. If it passes, deploy the committed
+chart with --reuse-values and set only
+`github.provisioning.projectCapacity.environmentCpu=1` as a string. Preserve all
+other installed values and the GitHub installation ID. Verify portal readiness,
+then apply the five-Production migration with fresh backup gates. Verify every
+Production endpoint, actual PostgreSQL settings/resources and preserved data;
+confirm Staging unchanged, update this checkpoint/handover and push to GitHub.
+No VM resizing, disk expansion, quota change or Staging memory increase is approved
+or required by this pending task. Existing lifecycle and proxy work is complete.

@@ -1,5 +1,9 @@
 # Legacy Odoo resource budgets - workload review 2026-11-09
 
+A larger Production PostgreSQL profile is prepared separately in
+[PRODUCTION-POSTGRES.md](PRODUCTION-POSTGRES.md). It remains pending deployment;
+the budgets below describe the last verified live allocation.
+
 Status: completed and live-verified on 2026-11-09. All six older environments now have resource budgets.
 The user authorized workload review, applying the limits and GitHub publication.
 Portal Helm revision remains 105. This is an administrator workload migration,

@@ -5,6 +5,14 @@ export const stagingResources = {
   database: {requests:{cpu:'100m',memory:'256Mi'},limits:{cpu:'1',memory:'1Gi'}},
   gateway: {requests:{cpu:'25m',memory:'16Mi'},limits:{cpu:'250m',memory:'128Mi'}}
 };
+export const productionResources = {
+  ...stagingResources,
+  database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'2Gi'}}
+};
+export const productionPostgresParameters = {
+  shared_buffers:'512MB', effective_cache_size:'1GB', work_mem:'4MB',
+  maintenance_work_mem:'64MB', max_connections:'100'
+};
 export function quantity(value) {
   const m=/^([0-9]+(?:\.[0-9]+)?)([KMGTPE]i?|m)?$/.exec(String(value ?? '0'));
   if(!m) throw Error('Unrecognized resource quantity: '+value);
@@ -28,8 +36,8 @@ export async function operatorReady(k,settings={}) {
   if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
     throw Error('Database service is unavailable. The administrator must restore the PostgreSQL operator before creating or building Staging.');
 }
-export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings}) {
-  const policy=settings.stagingCapacity||{};
+export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false}) {
+  const policy={...settings.stagingCapacity,...(production ? settings.projectCapacity : {})};
   const db=quantity(settings.storageSize),backup=quantity(settings.buildBackupSize||'10Gi');
   const scratch=quantity(settings.buildTestDatabaseSize||'4Gi');
   // Include WAL/index/import overhead and multiple rollback snapshots.
@@ -39,7 +47,9 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
   const diskReserve=quantity(policy.diskReserve||'20Gi');
   const memReserve=quantity(policy.memoryReserve||'2Gi');
   const memBudget=quantity(policy.environmentMemory||'6Gi');
-  const cpuBudget=quantity(policy.environmentCpu||'600m');
+  const profile=production ? productionResources : stagingResources;
+  const cpuBudget=Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
+    Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0));
   const names=new Set(claims.map(c=>c.spec.volumeName).filter(Boolean));
   let slots=false,telemetry=false,diskEnough=false;
   for(const node of nodes) {
@@ -108,6 +118,6 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       metric(host('node_memory_MemAvailable_bytes')),
       production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
     if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
-    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings});
+    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings,production});
   };
 }

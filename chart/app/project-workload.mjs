@@ -1,5 +1,5 @@
 import { projectProxyRules } from './project-proxy.mjs';
-import { stagingResources } from './staging-capacity.mjs';
+import { stagingResources, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
 import { selectedRelease } from './odoo-releases.mjs';
 
@@ -20,7 +20,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const settings = config.provisioning;
-  const budgets = (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? stagingResources : null;
+  const budgets = (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   const addonsPath = release.addonsPath || '/mnt/extra-addons';
@@ -81,6 +81,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances: settings.databaseInstances,
+    ...(!sourceProject && budgets && {postgresql:{parameters:productionPostgresParameters}}),
     ...(settings.postgresImage && { imageName: settings.postgresImage }),
     enableSuperuserAccess: false,
     monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },
