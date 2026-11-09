@@ -1,1 +1,86 @@
-# odoo-kubernetes-platform
+# Odoo Kubernetes platform
+
+Portable deployment work for the existing HMLAB portal. First target: an **existing
+DigitalOcean Kubernetes (DOKS) cluster**. Other conformant Kubernetes providers
+follow through explicit adapters.
+
+**Status: planning/preflight foundation, not a deployable cloud/HA release.** The
+portal source and its tests are preserved, but the lab's storage/admission/rollback
+assumptions still need porting. No new cluster was created or modified and no
+Odoo image layers were transferred. See [checkpoint](docs/CHECKPOINT.md).
+
+## What is here
+
+- Frozen portal/chart, shared Odoo addons, terminal assets/licenses and regression
+  suite from upstream commit `4422bebb59184436c6dfc8765cfc2b8cbf1d366d` under
+  `vendor/hmlab`. Approximately 0.86MB of uncompressed source, not image binaries.
+- Interactive configuration wizard for context, domain, certificate email, CSI
+  class, expected project counts, S3 endpoint/bucket, registry and Secret names.
+- Read-only `doctor`, existing Helm release inspection and an update/install plan.
+  Existing components are never automatically adopted or reinstalled.
+- Structural portal/database `health` checks. These do not certify disaster
+  recovery, failover, DNS/TLS or a production-ready provider deployment.
+- Four immutable Odoo image references and non-executing transfer plans.
+
+## Management laptop
+
+Use Python 3.10+, `kubectl`, Helm 3 and authorized kubeconfig access. Node.js 24+
+provides the upstream application tests. On Windows, install Git for Windows
+(Git Bash) for shell regression tests; WSL is not required. `doctl` is useful for obtaining DOKS
+credentials; it is not required by the read-only planner. `kubeadm` is a tool for
+building self-managed clusters, not the laptop client for DOKS.
+
+Credentials, kubeconfigs and private source/image archives never belong in Git.
+The example contains placeholders only. Commands below do not create services:
+
+```sh
+python scripts/platform.py configure --output deployments/local.config.json
+python scripts/platform.py doctor --config deployments/local.config.json
+python scripts/platform.py plan --config deployments/local.config.json
+python scripts/platform.py plan --config examples/digitalocean.config.json --offline
+python scripts/platform.py health --config deployments/local.config.json
+python scripts/platform.py image-plan --destination registry.digitalocean.com/your-registry
+python scripts/platform.py image-plan --mode archive
+```
+
+A plan always reports `applyReady: false` in this foundation. There is deliberately
+no `apply` command until the provider adapters and acceptance tests are complete.
+`doctor` can pass its infrastructure checks without making the implementation
+ready. Missing cloud/operator dependencies, Secrets and DNS must still be resolved.
+The wizard stores references, never password/token/private-key contents. Actual
+configurations are ignored under `deployments/`; commit only sanitized examples.
+Use a Python executable installed on your laptop; on Windows the launcher may be
+`py -3`, or Codex can use its bundled Python. Run checks before publishing:
+
+```sh
+python scripts/check.py
+```
+
+## Recommended target
+
+Three CNPG instances per Production database, separate dynamically provisioned
+PVCs, required separation across at least three Ready worker nodes and failover
+verification. Platform PostgreSQL also gets three instances; Staging starts with
+one. This is database HA, not a claim that the entire portal is active-active.
+Portal workers remain single-replica until distributed coordination is implemented.
+Use real zone labels when available; three workers in one region do not provide
+region-level disaster recovery. Backups/WAL must be independent of database disks.
+
+Capacity scales with project count. Each HA Production database has three resource
+budgets and three PVCs. The planner shows a request floor and explicitly excludes
+operators, monitoring, builds, existing workloads and node safety reserves.
+
+## VPN and images
+
+Source/configuration/tests can move now. Image layers may be multiple GB; exact
+sizes and archives have not been verified. Prefer registry-to-registry transfer
+from a trusted server, or verified offline archives on the home LAN. The laptop
+should only send small control commands. No image binaries or credentials are in
+this repo. See [image preservation](docs/IMAGES.md) before declaring them backed up.
+
+## Continue
+
+Read [architecture and portability gaps](docs/ARCHITECTURE.md),
+[prerequisites](docs/PREREQUISITES.md), [acceptance plan](docs/ACCEPTANCE.md) and
+[checkpoint](docs/CHECKPOINT.md). The original HMLAB deployment remains managed by
+its existing repository; this new repo has not changed it.

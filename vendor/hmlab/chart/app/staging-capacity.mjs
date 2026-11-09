@@ -1,0 +1,123 @@
+// Admission is deliberately conservative: a local staging environment and its
+// build scratch must fit on one healthy storage node, leaving production headroom.
+export const stagingResources = {
+  odoo: {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'2',memory:'2Gi'}},
+  database: {requests:{cpu:'100m',memory:'256Mi'},limits:{cpu:'1',memory:'1Gi'}},
+  gateway: {requests:{cpu:'25m',memory:'16Mi'},limits:{cpu:'250m',memory:'128Mi'}}
+};
+export const productionResources = {
+  ...stagingResources,
+  database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'2Gi'}}
+};
+export const productionPostgresParameters = {
+  shared_buffers:'512MB', effective_cache_size:'1GB', work_mem:'4MB',
+  maintenance_work_mem:'64MB', max_connections:'100'
+};
+export function quantity(value) {
+  const m=/^([0-9]+(?:\.[0-9]+)?)([KMGTPE]i?|m)?$/.exec(String(value ?? '0'));
+  if(!m) throw Error('Unrecognized resource quantity: '+value);
+  if(m[2]==='m') return Number(m[1])/1000;
+  const unit=m[2]||'';
+  return Number(m[1])*(unit ? (unit.endsWith('i')?1024:1000)**('KMGTPE'.indexOf(unit[0])+1):1);
+}
+export function podRequest(pod,resource) {
+  let sidecars=0,init=0;
+  for(const c of pod.spec.initContainers||[]) {
+    const q=quantity(c.resources?.requests?.[resource]||c.resources?.limits?.[resource]||0);
+    if(c.restartPolicy==='Always') sidecars+=q;
+    init=Math.max(init,sidecars+(c.restartPolicy==='Always'?0:q));
+  }
+  const main=(pod.spec.containers||[]).reduce((s,c)=>s+quantity(c.resources?.requests?.[resource]||c.resources?.limits?.[resource]||0),sidecars);
+  return Math.max(main,init)+quantity(pod.spec.overhead?.[resource]||0);
+}
+const ready = o => o.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True');
+export async function operatorReady(k,settings={}) {
+  const r=await k('/apis/apps/v1/namespaces/'+(settings.operatorNamespace||'cnpg-system')+'/deployments/'+(settings.operatorDeployment||'cnpg-controller-manager'));
+  if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
+    throw Error('Database service is unavailable. The administrator must restore the PostgreSQL operator before creating or building Staging.');
+}
+export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false}) {
+  const policy={...settings.stagingCapacity,...(production ? settings.projectCapacity : {})};
+  const db=quantity(settings.storageSize),backup=quantity(settings.buildBackupSize||'10Gi');
+  const scratch=quantity(settings.buildTestDatabaseSize||'4Gi');
+  // Include WAL/index/import overhead and multiple rollback snapshots.
+  const copy=sourceBytes*2;
+  if(copy>db*.8||copy>backup*.8||copy>scratch*.8)
+    throw Error('Production data is too large for the configured Staging database, rollback storage, or build workspace. Increase their sizes before creating Staging.');
+  const diskReserve=quantity(policy.diskReserve||'20Gi');
+  const memReserve=quantity(policy.memoryReserve||'2Gi');
+  const memBudget=quantity(policy.environmentMemory||'6Gi');
+  const profile=production ? productionResources : stagingResources;
+  const cpuBudget=Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
+    Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0));
+  const names=new Set(claims.map(c=>c.spec.volumeName).filter(Boolean));
+  let slots=false,telemetry=false,diskEnough=false;
+  for(const node of nodes) {
+    const name=node.metadata.name;
+    if(!ready(node)||node.spec?.unschedulable||node.spec?.taints?.some(t=>['NoSchedule','NoExecute'].includes(t.effect))||
+       node.status.conditions.some(c=>['DiskPressure','MemoryPressure','PIDPressure'].includes(c.type)&&c.status==='True')) continue;
+    const pool=volumes.filter(v=>v.spec.storageClassName===settings.storageClass&&v.spec.local&&
+      v.status?.phase==='Available'&&!v.spec.claimRef&&!v.metadata.deletionTimestamp&&!names.has(v.metadata.name)&&
+      v.spec.accessModes.includes('ReadWriteOnce')&&
+      v.spec.nodeAffinity?.required?.nodeSelectorTerms?.some(t=>t.matchExpressions?.length===1&&
+        t.matchExpressions[0].key==='kubernetes.io/hostname'&&t.matchExpressions[0].operator==='In'&&t.matchExpressions[0].values.includes(name)));
+    const backupVolume=pool.find(v=>quantity(v.spec.capacity.storage)>=backup&&pool.filter(x=>x!==v&&quantity(x.spec.capacity.storage)>=db).length>=settings.databaseInstances);
+    if(!backupVolume) continue;
+    slots=true;
+    const d=disk.find(x=>x.metric.nodename===name),m=memory.find(x=>x.metric.nodename===name);
+    if(!d||!m) continue;
+    telemetry=true;
+    if(Number(d.value[1])<diskReserve+db*settings.databaseInstances+backup+scratch) continue;
+    diskEnough=true;
+    const running=pods.filter(p=>p.spec.nodeName===name&&!['Succeeded','Failed'].includes(p.status?.phase));
+    const reserved=running.reduce((s,p)=>s+podRequest(p,'memory'),0);
+    const cpu=running.reduce((s,p)=>s+podRequest(p,'cpu'),0);
+    if(quantity(node.status.allocatable.memory)-reserved<memBudget+memReserve||Number(m.value[1])<memBudget+memReserve||
+       quantity(node.status.allocatable.cpu)-cpu<cpuBudget+.5) continue;
+    return {node:name,backupVolume:backupVolume.metadata.name};
+  }
+  if(!slots) throw Error('No eligible local volumes are available for another Staging database and rollback snapshot. Ask the administrator to add storage or replenish cleared local volume slots.');
+  if(!telemetry) throw Error('Capacity monitoring is unavailable or stale. Staging creation is paused until current disk and memory measurements are available.');
+  if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
+  throw Error('Worker memory or CPU capacity is insufficient for another Staging environment while preserving Production headroom.');
+}
+export function stagingAdmission(k,config,metricFetch=fetch) {
+  const settings=config.provisioning,policy=settings.stagingCapacity||{};
+  const ns=settings.namespace;
+  async function list(path) {const r=await k(path);if(r.status!==200)throw Error('Could not verify Staging capacity; creation is paused.');return r.data.items;}
+  async function metric(query) {
+    if(!config.prometheusUrl) throw Error('Capacity monitoring is not configured; Staging creation is paused.');
+    try {
+      const url=new URL('/api/v1/query',config.prometheusUrl);url.searchParams.set('query',query);
+      const r=await metricFetch(url,{signal:AbortSignal.timeout(6500)}),data=await r.json();
+      if(!r.ok||data.status!=='success'||data.data.resultType!=='vector')throw Error();
+      return data.data.result.filter(x=>Number.isFinite(Number(x.value[1]))&&Number(x.value[1])>=0);
+    } catch {throw Error('Capacity monitoring is unavailable; Staging creation is paused.');}
+  }
+  return async ({project,stages=[],projects,production=false})=>{
+    if(production ? !settings.projectCapacity?.enabled : !policy?.enabled)return null;
+    if(settings.databaseInstances!==1)throw Error('This local Staging capacity policy requires a single-instance database. Configure a multi-node placement policy before enabling replicas.');
+    if(!production && stages.length>=(policy.maxPerProject||2))throw Error('This project has reached its limit of '+(policy.maxPerProject||2)+' Staging environments. Delete an unused environment before creating another.');
+    const allStages=projects.flatMap(p=>JSON.parse(p.record.data.stagingEnvironments||'[]').concat(p.record.data.stagingName?[{name:p.record.data.stagingName}]:[]));
+    if(!production && allStages.length>=(policy.maxTotal||12))throw Error('The platform Staging environment limit has been reached. Delete an unused environment before creating another.');
+    await operatorReady(k,policy);
+    const [nodes,pods,volumes,claims,clusters,deployments]=await Promise.all([
+      list('/api/v1/nodes'),list('/api/v1/pods'),list('/api/v1/persistentvolumes'),
+      list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
+      list('/apis/apps/v1/namespaces/'+ns+'/deployments')]);
+    const source=clusters.find(c=>c.metadata.name===project+'-db');
+    if(!production && (!source||!ready(source)))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
+    if(allStages.some(s=>!clusters.some(c=>c.metadata.name===s.name+'-db'&&ready(c))))
+      throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
+    if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
+      throw Error('Another Staging deployment is still starting or needs recovery. Finish or remove it before creating another.');
+    const fresh=q=>'('+q+') and (time() - timestamp('+q+') < 120)';
+    const host=q=>'('+fresh(q)+') * on(instance) group_left(nodename) node_uname_info';
+    const [disk,memory,sourceSize]=await Promise.all([
+      metric(host('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
+      metric(host('node_memory_MemAvailable_bytes')),
+      production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
+    if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
+    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings,production});
+  };
+}

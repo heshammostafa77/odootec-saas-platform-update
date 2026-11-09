@@ -1,0 +1,5 @@
+apiVersion: v2
+name: hmlab-setup
+description: Kubernetes platform setup portal
+version: 0.1.0
+type: application

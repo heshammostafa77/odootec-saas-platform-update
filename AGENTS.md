@@ -1,0 +1,27 @@
+# Portable Odoo platform working instructions
+
+Read README.md, docs/ARCHITECTURE.md and docs/CHECKPOINT.md first.
+First target: an existing DigitalOcean Kubernetes cluster. The current phase is a
+read-only installer foundation; it is not yet a portable deployment release.
+
+- Pull first, inspect git status and use codex/<task> branches. Never force/reset
+  another laptop's work. Commit/push before switching laptops.
+- Keep credentials, kubeconfigs, image binaries/archives, downloaded proprietary
+  sources, database data and runtime evidence out of Git. Configuration stores
+  Secret names only. Do not log Secret values or raw authenticated headers.
+- Every future cluster operation must name its saved target context explicitly.
+  Never use the current HMLAB cluster as a disposable new-provider test cluster.
+- Preserve vendor/hmlab as a frozen upstream snapshot and its provenance hashes.
+  Portable changes need reviewed patches or an explicitly maintained fork, plus
+  upstream/parity regression coverage. Do not silently claim the lab chart is
+  cloud/HA ready. Keep compressed terminal assets and licenses.
+- No broad reinstall/adoption on repeat runs. Verify ownership/version/state,
+  review diffs and keep installed identity/Secrets/volumes. PostgreSQL major
+  upgrades, data migration and destructive cleanup are separate operations.
+- Preserve rollout backups, maintenance, neutralization, rollback, sessions and
+  attachment bytes. Cloud CSI volumes must not use lab PV scrub/recycle logic.
+- Portal replicas stay one until distributed worker coordination is implemented.
+  Three database instances do not make the portal/application stack fully HA.
+- Run scripts/check.py before publication. Update docs/CHECKPOINT.md with actual
+  status, tests, remaining work and large-image transfer tasks. Never mark image
+  preservation or provider acceptance complete without real evidence.

@@ -1,0 +1,199 @@
+"""Isolated ZIP validation, PostgreSQL attachment migration, and reviewed database replacement."""
+import hashlib
+import json
+import os
+from pathlib import Path,PurePosixPath
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import zipfile
+
+ROOT=Path('/work')
+
+def extract_zip(source,root,expected_version,max_bytes):
+    with zipfile.ZipFile(source) as archive:
+        entries=archive.infolist()
+        if len(entries)>100000 or sum(x.file_size for x in entries)>max_bytes:
+            raise ValueError('Expanded import exceeds the configured size or file-count limit')
+        seen=set()
+        for item in entries:
+            path=PurePosixPath(item.filename)
+            if path.is_absolute() or '..' in path.parts or '\\' in item.filename or item.filename in seen or stat.S_ISLNK(item.external_attr>>16) or item.flag_bits&1:
+                raise ValueError('Unsafe, duplicate, linked or encrypted ZIP entry')
+            seen.add(item.filename)
+        if not {'manifest.json','dump.sql'}.issubset(seen):
+            raise ValueError('Choose an Odoo ZIP backup containing manifest.json and dump.sql')
+        if archive.getinfo('manifest.json').file_size>1024*1024:
+            raise ValueError('Backup manifest is too large')
+        manifest=json.loads(archive.read('manifest.json'))
+        version=manifest.get('major_version') or manifest.get('version')
+        if version!=expected_version:
+            raise ValueError('Backup Odoo version '+str(version)+' does not match project '+expected_version)
+        total=0
+        for item in entries:
+            if item.is_dir():continue
+            if item.filename=='dump.sql':target=root/'dump.sql'
+            elif item.filename.startswith('filestore/'):
+                relative=item.filename[len('filestore/'):]
+                if not re.fullmatch(r'[0-9a-f]{2}/[0-9a-f]{40}',relative):raise ValueError('Unsupported filestore path')
+                target=root/'data/filestore/odoo'/relative
+            else:continue
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with archive.open(item) as source_file,target.open('wb') as out:
+                for block in iter(lambda:source_file.read(1024*1024),b''):
+                    total+=len(block)
+                    if total>max_bytes:raise ValueError('Expanded ZIP exceeded the size limit')
+                    out.write(block)
+        return manifest
+
+
+def s3():
+    import boto3
+    from botocore.config import Config
+    return boto3.client('s3',endpoint_url=os.environ['BACKUP_ENDPOINT'],region_name=os.environ.get('BACKUP_REGION','us-east-1'),aws_access_key_id=os.environ['ACCESS_KEY_ID'],aws_secret_access_key=os.environ['ACCESS_SECRET_KEY'],verify='/cert/ca.crt' if Path('/cert/ca.crt').exists() else True,config=Config(signature_version='s3v4',s3={'addressing_style':'path'},connect_timeout=15,read_timeout=120))
+
+
+def download(key,destination,expected_hash=None):
+    s3().download_file(os.environ['BACKUP_BUCKET'],key,str(destination))
+    if expected_hash:
+        digest=hashlib.sha256()
+        with destination.open('rb') as stream:
+            for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
+        if digest.hexdigest()!=expected_hash:raise ValueError('Import archive checksum mismatch')
+
+
+def restricted_sql(source,target):
+    # Strip pg_dump's transport guards and replace them with an unpredictable psql guard.
+    # Uploaded SQL cannot run client-side shell commands or read container credentials.
+    key=secrets.token_hex(32)
+    with source.open('rb') as incoming,target.open('wb') as out:
+        out.write(('\\restrict '+key+'\n').encode())
+        for line in incoming:
+            if re.fullmatch(rb'\\(?:un)?restrict [A-Za-z0-9]+\s*',line):continue
+            out.write(line)
+        out.write(('\n\\unrestrict '+key+'\n').encode())
+
+
+def restore(source,replace=False):
+    import psycopg2
+    connection=psycopg2.connect(connect_timeout=15);connection.autocommit=True
+    try:
+        connection.cursor().execute('SELECT pg_advisory_lock(704821914241)')
+        if replace:subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-c','DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo;'],check=True,stdout=subprocess.DEVNULL)
+        restricted_sql(source,ROOT/'restricted.sql')
+        subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-f',str(ROOT/'restricted.sql')],check=True,stdout=subprocess.DEVNULL)
+    finally:connection.close()
+
+
+PREPARE='''
+import os,hashlib,re,base64
+from pathlib import Path
+from odoo.modules.module import get_modules
+p=env['ir.config_parameter'].sudo()
+get=getattr(p,'get_str',None) or p.get_param
+set_parameter=getattr(p,'set_str',None) or p.set_param
+installed=env['ir.module.module'].sudo().search([('state','=','installed')])
+missing=sorted(set(installed.mapped('name'))-set(get_modules()))
+if missing:raise ValueError('Installed addon code is missing: '+', '.join(missing[:50]))
+base=installed.filtered(lambda m:m.name=='base').latest_version
+if not base.startswith(os.environ['ODOO_VERSION']+'.'):raise ValueError('Restored database version does not match the project')
+set_parameter('ir_attachment.location','db')
+env.cr.execute('SELECT id FROM ir_attachment WHERE store_fname IS NOT NULL')
+for attachment in env['ir.attachment'].sudo().browse([row[0] for row in env.cr.fetchall()]):
+    name=attachment.store_fname
+    if not re.fullmatch(r'[0-9a-f]{2}/[0-9a-f]{40}',name):raise ValueError('Unsupported attachment storage path')
+    path=Path('/work/data/filestore/odoo')/name
+    if not path.is_file():raise ValueError('The backup is missing filestore attachment '+str(attachment.id))
+    digest=hashlib.sha1()
+    with path.open('rb') as stream:
+        for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
+    if attachment.checksum and digest.hexdigest()!=attachment.checksum:raise ValueError('Attachment checksum differs: '+str(attachment.id))
+    attachment.write({'datas':base64.b64encode(path.read_bytes())})
+set_parameter('ir_attachment.location','db')
+env['ir.attachment'].sudo().force_storage()
+env.flush_all()
+env.cr.execute('SELECT count(*) FROM ir_attachment WHERE store_fname IS NOT NULL')
+if env.cr.fetchone()[0]:raise ValueError('Attachment migration did not complete')
+set_parameter('web.base.url','https://'+os.environ['IMPORT_HOST'])
+set_parameter('report.url','http://127.0.0.1:8069')
+p.search([('key','in',['mail.catchall.domain','hmlab.connect_initialized'])]).unlink()
+if 'active' in env['ir.mail_server']._fields:env['ir.mail_server'].sudo().search([]).write({'active':False})
+if 'fetchmail.server' in env and 'active' in env['fetchmail.server']._fields:env['fetchmail.server'].sudo().search([]).write({'active':False})
+env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
+env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
+env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
+if env.cr.fetchone():env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+if os.environ.get('IMPORT_STAGING')=='true':
+    from odoo.modules.neutralize import neutralize_database
+    neutralize_database(env.cr)
+set_parameter('hmlab.deployed_revision',os.environ['IMPORT_REVISION'])
+env.cr.commit()
+'''
+
+
+def odoo_script(script):
+    if os.environ.get('HOST'):
+        os.environ['PGHOST']=os.environ['HOST']
+        os.environ['PGPASSWORD']=os.environ.get('PASSWORD','')
+    subprocess.run(['/entrypoint.sh','odoo','shell','-d','odoo','--no-http','--workers=0','--max-cron-threads=0','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH']],input=script,text=True,check=True)
+
+
+def main(mode):
+    ROOT.mkdir(exist_ok=True)
+    if mode=='download':
+        download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'source.zip',os.environ['IMPORT_SOURCE_SHA256'])
+        extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
+    elif mode=='restore-test':
+        subprocess.run(['createdb','odoo'],check=True)
+        restore(ROOT/'dump.sql')
+    elif mode=='validate':
+        subprocess.run(['/entrypoint.sh','odoo','-d','odoo','--stop-after-init','--workers=0','--max-cron-threads=0','--load=base,web,hmlab_shared_state','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH'],'-i','hmlab_shared_state,'+os.environ.get('BUILD_WEB_MODULE','web')],check=True)
+        odoo_script(PREPARE)
+        import psycopg2
+        with psycopg2.connect(os.environ['HMLAB_SESSION_DSN']) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT name,latest_version FROM ir_module_module WHERE state='installed'");modules=dict(cursor.fetchall())
+                cursor.execute('SELECT count(*),coalesce(sum(octet_length(db_datas)),0) FROM ir_attachment WHERE db_datas IS NOT NULL');count,size=cursor.fetchone()
+                cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
+                cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
+        report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':True}
+        subprocess.run(['pg_dump','--no-owner','--no-acl','--file=/work/normalized.sql'],check=True)
+        with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
+            archive.write(ROOT/'normalized.sql','dump.sql');archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
+        digest=hashlib.sha256()
+        with (ROOT/'validated.zip').open('rb') as stream:
+            for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
+        report['sha256']=digest.hexdigest();(ROOT/'report.json').write_text(json.dumps(report))
+    elif mode=='publish':
+        client=s3();bucket=os.environ['BACKUP_BUCKET'];prefix=os.environ['IMPORT_KEY_PREFIX']
+        client.upload_file(str(ROOT/'validated.zip'),bucket,prefix+'/validated.zip')
+        client.upload_file(str(ROOT/'report.json'),bucket,prefix+'/report.json')
+        print('IMPORT_VALIDATED:'+(ROOT/'report.json').read_text(),flush=True)
+    elif mode in ('apply','rollback'):
+        download(os.environ['IMPORT_APPLY_KEY'],ROOT/'source.zip',os.environ.get('IMPORT_APPLY_SHA256'))
+        extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
+        restore(ROOT/'dump.sql',replace=True)
+        print('IMPORT_DATABASE_RESTORED',flush=True)
+    elif mode=='connect':
+        odoo_script("""
+import os
+p=env['ir.config_parameter'].sudo()
+set_parameter=getattr(p,'set_str',None) or p.set_param
+set_parameter('web.base.url','https://'+os.environ['IMPORT_HOST'])
+set_parameter('report.url','http://127.0.0.1:8069')
+env.ref('base.user_admin').sudo().write({'password':os.environ['HMLAB_CONNECT_PASSWORD'],'active':True})
+set_parameter('hmlab.connect_initialized','1')
+env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
+env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
+env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
+if env.cr.fetchone():env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+env.cr.commit()
+""")
+        print('IMPORT_CONNECT_READY',flush=True)
+    else:raise ValueError('Unknown import worker mode')
+
+
+if __name__=='__main__':main(sys.argv[1])
