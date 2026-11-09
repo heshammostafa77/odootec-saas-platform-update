@@ -2,6 +2,29 @@
 
 Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
 
+## Active new work: independent portable installer
+
+The user approved continuing cloud lifecycle/installer/portal steps 1-3 as
+small checkpoints across both laptops, WITHOUT creating DigitalOcean resources.
+Continue in `heshammostafa77/odoo-kubernetes-platform`; this lab repo is only a
+cross-reference and retains its current live configuration.
+
+Installer main `f260b04` has the 16-package queue and two tested pure policy
+planners (1A admission, 1B CSI ownership/cleanup). **Next: 1C runtime snapshots,
+durable reservations and CSI provisioning.** The planners are not wired into the
+portal. Three major steps remain incomplete. 165 installer/baseline tests passed;
+no provider, real CSI, HA failover/restore or cloud portal acceptance has run.
+
+In the installer clone: pull main fast-forward, read AGENTS.md and its checkpoint,
+then run `python scripts/handover.py`. Its WORK-PACKAGES.json contains dependencies,
+acceptance/evidence and exact next actions; TWO-LAPTOP-WORKFLOW.md defines session
+handover. Do not continue cloud development by editing the lab chart here.
+
+No lab/portal/DNS/GitHub App or cloud resources changed in this checkpoint. Cloud
+recovery preserves the solution/images only, excluding existing Odoo databases,
+attachments/sessions and their backups; no current data was exported or deleted.
+Actual independent Odoo image copies still need the home LAN. See HANDOVER.md.
+
 ## Deployed state
 
 - Portal `platform-setup`: revision **106**, deployed in `hmlab-platform`.
@@ -260,6 +283,10 @@ before pushing. Windows uses Git Bash and its documented Python/OpenSSH setup.
 Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
+
+For the user's current installer work, use the independent repository and package
+1C described at the top of this checkpoint. Pull its main and run handover.py.
+The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,
 resource budgets, proxy alignment or lifecycle work. Pull the latest main and

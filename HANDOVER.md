@@ -22,6 +22,29 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Active new work: portable cloud installer (2026-11-09)
+
+Continue the independent installer in
+https://github.com/heshammostafa77/odoo-kubernetes-platform, not in this lab repo.
+On this work laptop it is at
+`C:\Users\Hesham.mostafa1.EGIC\Downloads\odoo-kubernetes-platform`.
+The installer main checkpoint is `f260b04`: 16 small dependency-checked packages
+cover cloud lifecycle, installer and portal integration. Only pure admission and
+CSI cleanup planners (1A/1B) are complete; **1C runtime integration is next**.
+All 165 installer/baseline tests passed, but no real cloud acceptance has run.
+
+On either laptop pull main in the installer repo, read its AGENTS.md and
+`docs/CHECKPOINT.md`, then run `python scripts/handover.py`. See its
+`docs/TWO-LAPTOP-WORKFLOW.md` and `docs/WORK-PACKAGES.json` for the exact next task,
+acceptance criteria and publication procedure. Commit/push at each checkpoint.
+
+User authorization: build/test steps 1-3 only; **do not create DigitalOcean
+resources**. Keep the live HMLAB portal/DNS/GitHub App unchanged. Assume HMLAB may
+be lost, but preserve the solution/Odoo images only; existing databases,
+attachments, sessions and their backups are excluded from the cloud rebuild.
+No current data was exported or deleted. Image binaries remain a home-LAN task.
+This lab repo update is documentation only and does not deploy the installer.
+
 ## Verified baseline
 
 Read-only checks on 2026-11-07 confirmed all three nodes Ready, Kubernetes
