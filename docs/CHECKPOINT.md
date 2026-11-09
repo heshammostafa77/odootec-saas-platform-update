@@ -9,8 +9,53 @@ Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
   limit 512Mi, one replica with Recreate strategy to prevent overlapping workers.
 - GitHub installation ID preserved: `178586792`; registry remains revision 3.
 - Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
-  customer Odoo resources, PostgreSQL data and backup/rollout safeguards preserved.
+  PostgreSQL data and backup/rollout safeguards preserved; all eight environments
+  now have reviewed serving-container resource budgets (details below).
 - CNPG operator retains the previously applied 256Mi request / 1Gi limit.
+
+## Completed: older-instance resource limits - 2026-11-09
+
+The user approved workload review, live application and GitHub publication.
+See docs/LEGACY-RESOURCE-LIMITS.md for profiles, metrics, tools and recovery.
+No portal/chart redeployment was required; Helm remains revision 105.
+
+- Prometheus reviewed about 24h of light lab activity. Older threaded Odoo peaks
+  were 85-203MiB, Nginx 5-5.2MiB and PostgreSQL 87-192MiB. Four-worker
+  hmlab-project-test peaked at 817.3MiB and received a larger memory profile.
+- Standard Odoo: request 250m CPU / 512Mi; limit 2 CPU / 2Gi.
+- Four-worker project-test Odoo: request 500m CPU / 1Gi; limit 2 CPU / 4Gi.
+- Every Nginx: request 25m / 16Mi; limit 250m / 128Mi.
+- Every project PostgreSQL: request 100m / 256Mi; limit 1 CPU / 1Gi.
+- Six older environments migrated sequentially through maintenance and operation
+  locks, fresh full safety backups, database resource reconciliation, data
+  fingerprints, safe startup and HTTP readiness. Images, code, workers and URLs
+  retained; no module upgrade or database initialization was rerun. Three legacy
+  build-addon initializers now run only their existing syntax/XML validation.
+- The two already bounded environments (shada Production and EE20 STG-N-1) were
+  not resized. All eight environments now have explicit resources; there are no
+  unbounded serving Odoo/Nginx/PostgreSQL containers in hmlab-projects.
+- All six fresh safety backups succeeded; DB UIDs retained. Contact and attachment
+  content fingerprints and session fingerprints matched across each database
+  resize. Final Odoo Pods have zero unexpected restarts. All nodes Ready; portal
+  healthy; no resource-operation locks, maintenance routes or incomplete receipts
+  remain. All six migrated HTTPS login pages returned 200 with proxy headers/gzip.
+- Four-worker readiness initially paused because its portal health-peer policy
+  was absent. A narrowly scoped temporary policy allowed verification and was
+  removed. Migration readiness now runs through Nginx inside the exact Pod.
+- Final project-test Staging had 12 legacy file-backed image references. Original
+  bytes were matched by SHA1 and size against Production (read-only source):
+  94,135 bytes. A private pre-change dump/assets copy was retained; exact bytes
+  were stored in the same Staging rows, preserving IDs/checksums/sizes and logical
+  content. Contacts/sessions unchanged, no attachment deletion or Production
+  writes. A full safety backup then passed before resource resizing. The committed
+  preflight checks file-backed references BEFORE any Pod restart.
+- Root-only recovery/completion records, original dump and image evidence remain
+  at /var/lib/hmlab-operations/resources-20261109 on the control plane, not Git.
+  One-time manual staging safety archives remain in private RustFS; no staging
+  backup schedule was enabled. Review their retention when no longer needed.
+- 87 Node and 32 Python tests pass (119 total), repository guard and Helm lint.
+  Both workers passed scheduling checks with 0.5 CPU / 2Gi reserve before changes.
+  This is workload sizing from light activity, not a peak business-load benchmark.
 
 ## Completed: Odoo proxy alignment - 2026-11-09
 
@@ -174,7 +219,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-No implementation remains pending for proxy alignment or lifecycle work. Pull the latest main
+No implementation remains pending for resource budgets, proxy alignment or lifecycle work. Pull the latest main
 and recheck live capacity/revision before continuing. Keep 2 Staging/project and
 12/platform limits. For a future creation timing run, measure a fresh first build
 after source 19d3b52; the readiness fix was regression-tested and the existing test

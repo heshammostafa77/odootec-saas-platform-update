@@ -1,6 +1,6 @@
 # Legacy Odoo resource budgets - workload review 2026-11-09
 
-Status: implementation prepared; live application and publication pending.
+Status: completed and live-verified on 2026-11-09. All six older environments now have resource budgets.
 The user authorized workload review, applying the limits and GitHub publication.
 Portal Helm revision remains 105. This is an administrator workload migration,
 not a portal-code deployment or module upgrade.
@@ -62,7 +62,9 @@ requires a review less than an hour old, sufficient per-container samples, limit
 at least twice observed peaks, no active/unrecovered builds/imports, Ready nodes,
 no pressure, and requests that fit with 0.5 CPU / 2Gi memory reserve per affected
 node. It verifies ownership, expected workers, single healthy databases, no
-existing resource policies and normal route backends. It refuses unknown cases.
+existing resource policies and normal route backends. It also checks for file-backed
+attachment references before any Pod shutdown. Exact-byte preservation must be
+reviewed before restarting such an environment. It refuses unknown cases.
 
 For each of the six named targets, sequentially:
 
@@ -76,7 +78,7 @@ For each of the six named targets, sequentially:
    and readiness. Persistent volumes and database contents are not replaced.
 4. Verify unchanged database fingerprints before starting Odoo. Set reviewed
    resources and restart the application, keeping image, code, workers and URLs.
-5. Wait for rollout and internal HTTP readiness; restore the original routing and
+5. Wait for rollout and in-Pod Nginx-to-Odoo HTTP readiness; restore the original routing and
    release the operation lock only after successful checks.
 
 Three old Deployments still have build-addon bootstrap initializers. The migration
@@ -113,3 +115,42 @@ captures. Current status and final live evidence belong in docs/CHECKPOINT.md.
 References:
 - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 - https://cloudnative-pg.io/docs/current/resource_management/
+
+
+## Final result and prerequisite repairs
+
+All six named environments completed with a fresh successful full logical safety
+backup, CNPG readiness, matching post-resize fingerprints and HTTPS login 200.
+All eight environments now have explicit serving Odoo, Nginx and PostgreSQL
+requests/limits. Existing images, code revisions, workers, hostnames and PVCs
+were retained. The six application Pods were intentionally recreated one at a
+time; final containers had zero unexpected restarts. The two previously bounded
+environments were not resized. All nodes and the portal are healthy. Helm portal
+revision 105 and registry revision 3 were not redeployed by this resource task.
+Regression checks: 87 Node + 32 Python tests, repository guard and Helm lint pass.
+
+The four-worker project-test readiness check exposed a missing legacy portal
+health-peer NetworkPolicy. A temporary policy allowed only the portal Pod to
+reach project-test and its Staging proxy on 8080. Verified HTTP readiness restored
+service; the temporary policy was removed. The committed migration now checks
+Nginx-to-Odoo HTTP inside the exact Pod, with public routing verified separately,
+so it does not depend on legacy portal-to-service ingress rules.
+
+The final project-test Staging backup correctly refused 12 file-backed seed image
+references. Its database was not resized before a successful backup. All original
+image bytes were located read-only in Production and matched every Staging SHA1
+checksum and byte size: 12 references, 94,135 bytes total. A private pre-change
+pg_dump and exact source payload copies were retained first. One guarded
+transaction moved the same bytes into the existing Staging attachment rows;
+IDs, checksums, sizes and logical content were preserved, with no Production
+writes or other business data promotion. Contacts and sessions remained identical.
+No attachment records were deleted and no guessed/replacement images were used.
+The existing ir_attachment.location setting was already db and was retained.
+A new full Staging backup then succeeded, and resizing/readiness completed.
+
+The original implementation checked the full backup after stopping Odoo. The
+committed follow-up adds a file-backed-reference preflight before ANY Pod restart,
+so this legacy prerequisite is discovered while original local bytes are still
+accessible. Do not reapply the one-time attachment repair or restore the old dump
+as part of routine resource management. Private recovery records/assets/dump stay
+under the root-only operations directory above and are excluded from Git.

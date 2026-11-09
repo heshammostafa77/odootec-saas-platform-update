@@ -4,11 +4,13 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Latest completed task:** Odoo reverse-proxy alignment with the official Odoo 20
-recommendations. Portal revision **105** runs chart/application source
-`5a5fab62dbde`. All eight existing Production/Staging proxies were validated and
-reloaded without restarting Odoo. See `docs/ODOO-PROXY.md` and
-`docs/CHECKPOINT.md`. Staging deduplication and lifecycle safeguards remain intact.
+**Latest completed task:** reviewed resource budgets applied to the six older
+Odoo environments. All eight environments now have explicit Odoo/Nginx/PostgreSQL
+requests and limits. The four-worker project-test has 4Gi Odoo memory; other
+instances use 2Gi. Fresh safety backups and data/readiness checks passed.
+See `docs/LEGACY-RESOURCE-LIMITS.md` and `docs/CHECKPOINT.md` for the reviewed
+budgets, prerequisite fixes and live evidence. Portal revision **105**, chart
+source `5a5fab62dbde`, is unchanged; this task updated project workloads directly.
 
 Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf).
 The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed

@@ -146,6 +146,13 @@ def main():
             raise RuntimeError(project+': unexpected database policy/health')
         if any(ref['name'] != project+'-odoo' for r in route['spec']['rules'] for ref in r.get('backendRefs',[])):
             raise RuntimeError(project+': maintenance or subscription backend present')
+        # Check before any scale-down: legacy file bytes can be ephemeral.
+        # Never discover this only after deleting the original application Pod.
+        file_backed = int(run('-n',ns,'exec',db['status']['currentPrimary'],'-c','postgres','--',
+            'psql','-v','ON_ERROR_STOP=1','-U','postgres','-d','odoo','-At','-c',
+            'SELECT count(*) FROM ir_attachment WHERE store_fname IS NOT NULL').strip())
+        if file_backed:
+            raise RuntimeError(project+': file-backed attachments require exact-byte preservation before ANY Pod restart')
         desired = bounded_spec(dep['spec'], workers)
         resources = budgets(workers)
         measured = [r for r in review['rows'] if r['environment']==project]
@@ -197,9 +204,15 @@ SELECT 'attachments',count(*)::text,coalesce(sum(octet_length(db_datas)),0)::tex
 SELECT 'sessions',count(*)::text,md5(coalesce(string_agg(md5(row_to_json(s)::text),',' ORDER BY sid),'')) FROM hmlab_http_session s;"""
         return run('-n',ns,'exec',pod,'-c','postgres','--','psql','-v','ON_ERROR_STOP=1','-U','postgres','-d','odoo','-At','-c',sql).strip()
     def internal_health(project):
-        script="const r=await fetch('http://"+project+"-odoo.hmlab-projects.svc/healthz',{signal:AbortSignal.timeout(8000)}); await r.body?.cancel();if(r.status!==200)process.exit(1);"
+        # Legacy environments may not have a portal-to-service health peer.
+        # Exercise Nginx -> Odoo inside the exact ready Pod without widening
+        # permanent ingress policy. Public Gateway routing is checked separately.
+        pods=[p for p in get('pods')['items'] if p['metadata'].get('labels',{}).get('hmlab.io/project')==project
+              and p.get('status',{}).get('phase')=='Running' and not p['metadata'].get('deletionTimestamp')
+              and any(c['name']=='gateway' for c in p['spec']['containers'])]
+        if len(pods)!=1:return False
         try:
-            run('-n','hmlab-platform','exec','deployment/platform-setup','--','node','--input-type=module','-e',script)
+            run('-n',ns,'exec',pods[0]['metadata']['name'],'-c','gateway','--','wget','-q','-T','8','-O','/dev/null','http://127.0.0.1:8080/healthz')
             return True
         except subprocess.CalledProcessError:return False
     for project,parent,workers,dep,db,route,desired in plans:
