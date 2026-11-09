@@ -22,6 +22,16 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Installer paused during Task 2A — 2026-11-09
+
+The user requested completing installer packages 2A–2F and stopping before Task 3,
+then explicitly paused all implementation until tomorrow. Continue only when the
+user resumes. The independent installer has saved partial dependency/schema/
+Terraform/Linux worker validation and an initial 2B preflight draft. None of Task
+2 is marked complete. Read its docs/CHECKPOINT-2A-PARTIAL.md and active checkpoint
+before continuing. All 273 installer regressions plus Helm/render audits passed;
+that is not live provider acceptance. No HMLAB/cloud/DNS/data changes occurred.
+
 ## Active new work: portable cloud installer (2026-11-09)
 
 Continue the independent installer in
