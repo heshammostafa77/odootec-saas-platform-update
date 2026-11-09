@@ -9,11 +9,19 @@ small checkpoints across both laptops, WITHOUT creating DigitalOcean resources.
 Continue in `heshammostafa77/odoo-kubernetes-platform`; this lab repo is only a
 cross-reference and retains its current live configuration.
 
-Installer main `f260b04` has the 16-package queue and two tested pure policy
-planners (1A admission, 1B CSI ownership/cleanup). **Next: 1C runtime snapshots,
-durable reservations and CSI provisioning.** The planners are not wired into the
-portal. Three major steps remain incomplete. 165 installer/baseline tests passed;
-no provider, real CSI, HA failover/restore or cloud portal acceptance has run.
+Installer main `e040e45` has 3/16 offline development packages complete: 1A/1B
+planners and 1C runtime integration candidate. **Next: 1D immutable object-store
+build snapshots.** Read its `docs/CHECKPOINT-1C.md` and work queue. The maintained
+overlay uses paginated snapshots, pinned journal UID and CAS reservations, exact
+ownership/connection checks, 3/1 database profiles, dynamic CSI and immutable
+receipts with direct/inherited database/state UID proof. Missing resources stay
+reserved across interruption without double charging observed claims.
+
+All 195 tests passed, including the packaged fake-API runtime, baseline suite and
+13 upstream build tests against the actual overlaid factory; guard and Helm checks
+also passed. Production transport and portal lifecycle remain disabled. Production
+operator contracts/locks, metrics integration and real CSI/failover/restore/cloud
+portal acceptance remain pending. The three major steps are not complete.
 
 In the installer clone: pull main fast-forward, read AGENTS.md and its checkpoint,
 then run `python scripts/handover.py`. Its WORK-PACKAGES.json contains dependencies,
@@ -285,7 +293,7 @@ Credentials, database exports and proprietary source stay outside Git.
 ## Next action
 
 For the user's current installer work, use the independent repository and package
-1C described at the top of this checkpoint. Pull its main and run handover.py.
+1D described at the top of this checkpoint. Pull its main and run handover.py.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,

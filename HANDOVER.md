@@ -28,10 +28,20 @@ Continue the independent installer in
 https://github.com/heshammostafa77/odoo-kubernetes-platform, not in this lab repo.
 On this work laptop it is at
 `C:\Users\Hesham.mostafa1.EGIC\Downloads\odoo-kubernetes-platform`.
-The installer main checkpoint is `f260b04`: 16 small dependency-checked packages
-cover cloud lifecycle, installer and portal integration. Only pure admission and
-CSI cleanup planners (1A/1B) are complete; **1C runtime integration is next**.
-All 165 installer/baseline tests passed, but no real cloud acceptance has run.
+The installer main checkpoint is `e040e45`: 16 small dependency-checked packages
+cover cloud lifecycle, installer and portal integration. Packages 1A/1B and
+**1C runtime integration candidate** are complete for offline development (3/16).
+**Next: 1D immutable object-store build snapshots.** All 195 checks/tests passed,
+including packaged runtime simulations and build regression tests against the
+actual overlaid build factory. No real cloud acceptance has run.
+
+1C adds a provenance-checked chart overlay, paginated inventories, CAS journal
+and durable missing-resource reservations, owned create/retry, 3/1-instance
+Production/Staging specs and immutable UID-bound CSI storage receipts. Official
+CNPG PVC inheritance was reviewed; production operator budget contracts/locks,
+monitoring and live-provider acceptance remain pending. The live portal entry
+point and production transport are disabled. Read the installer repo
+`docs/CHECKPOINT-1C.md` before continuing 1D. This is not a deployment-ready release.
 
 On either laptop pull main in the installer repo, read its AGENTS.md and
 `docs/CHECKPOINT.md`, then run `python scripts/handover.py`. See its
