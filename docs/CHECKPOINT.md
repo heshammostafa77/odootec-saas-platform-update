@@ -9,28 +9,34 @@ small checkpoints across both laptops, WITHOUT creating DigitalOcean resources.
 Continue in `heshammostafa77/odoo-kubernetes-platform`; this lab repo is only a
 cross-reference and retains its current live configuration.
 
-Installer main `877eef4` has **1A-1D complete for offline development (4/16)**.
-**Next: 1E HA-safe check, upgrade, rollback and deletion resume.** Read its
-`docs/CHECKPOINT-1D.md`, 1C brief and dependency-checked work queue.
+Installer main `ab7850d` has **1A-1E complete for offline development (5/16)**.
+**Next: 1F cloud RBAC and lifecycle regression audit.** Read its
+`docs/CHECKPOINT-1E.md`, 1C/1D briefs and dependency-checked work queue.
 
-1D replaces the cloud rollback/check PVC with version-pinned, SHA-256-readback S3
-artifacts and per-Job scratch. Completion evidence is bound to cluster/project/
-database/build-record UIDs, revision, kind and exact endpoint/trust references.
-Verified immutable receipt persistence gates upgrade; pinned archive/TOC validation
-gates restore before schema changes. Multipart failures never delete completed
-versions. Database advisory locks and PostgreSQL attachment/session guards remain.
-Candidate templates/reservations use the actual new Jobs, with no rollout CSI
-claim and metadata-only build-record/Job/Pod phase ownership tracking.
+1E wraps the actual overlaid build pipeline with journal exclusion and saved
+project/database/build-record UIDs. It preserves pre-maintenance checks, verified
+snapshot-before-upgrade, rollback/readiness and source/subscription gates. Saved
+source/previous spec and receipt identities support lost-response resume. Primary
+epoch changes or uncertain live operations quarantine to recovery_required,
+maintenance and owned-worker stop without automatic replay. The pinned-primary
+process guard is an application safeguard, not proof of CNPG physical fencing.
 
-All 220 tests passed (40 local Python, 44 local Node, 88 frozen Node, 35 frozen
+Receipt-driven deletion confirms the original state UID, verifies bindings before
+maintenance, uses UID/RV deletion preconditions, stops workloads/database before
+claims, waits for CSI PV/attachment disappearance and removes metadata/state then
+the final receipt. It never writes PVs/VolumeAttachments or forces detach/finalizers.
+Deleted tombstones prevent automatic name reuse; S3 versions are not deleted.
+
+All 253 tests passed (45 local Python, 72 local Node, 88 frozen Node, 35 frozen
 Python, 13 upstream build tests against the real overlay), plus publication guard,
-both Helm lints and portal/snapshot-worker ConfigMap rendering. New tests use
-synthetic/in-memory services and mocked tools, not HMLAB/Spaces/real databases.
+both Helm lints and portal/snapshot-worker rendering. New cases cover nine lost
+rollout state-save boundaries, five cleanup boundaries, primary changes, failures,
+replacement resources and successive builds. Only fake services/tools were used.
 No DigitalOcean resources were created, no image layers were copied and no
 existing Odoo data was exported. Production transport and portal provisioning
-remain disabled. 1E integration, worker image/dependency/operator locks, Secrets/
-egress and real provider/failover/restore acceptance remain pending. No automatic
-object-version deletion or Object Lock/WORM guarantee was introduced.
+remain disabled. 1F must audit rendered cloud RBAC/local-storage assumptions.
+Real SQL-probe transport, worker/dependency/operator locks, Secrets/egress and
+real CNPG fencing/partitions/failover/CSI/S3 restore acceptance remain pending.
 
 In the installer clone: pull main fast-forward, read AGENTS.md and its checkpoint,
 then run `python scripts/handover.py`. Its WORK-PACKAGES.json contains dependencies,
@@ -302,7 +308,7 @@ Credentials, database exports and proprietary source stay outside Git.
 ## Next action
 
 For the user's current installer work, use the independent repository and package
-1E described at the top of this checkpoint. Pull its main and run handover.py.
+1F described at the top of this checkpoint. Pull its main and run handover.py.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,
