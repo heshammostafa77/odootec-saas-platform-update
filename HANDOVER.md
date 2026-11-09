@@ -28,31 +28,37 @@ Continue the independent installer in
 https://github.com/heshammostafa77/odoo-kubernetes-platform, not in this lab repo.
 On this work laptop it is at
 `C:\Users\Hesham.mostafa1.EGIC\Downloads\odoo-kubernetes-platform`.
-The installer main checkpoint is `ab7850d`: packages **1A-1E** are complete
-for offline development (5/16). **Next: 1F cloud RBAC/lifecycle regression audit.**
-All 253 tests passed, plus the publication guard, both Helm lints and portal/
-snapshot-worker ConfigMap renders. No real cloud acceptance has run.
+Installer main `488b5ea` has **1A-1F complete for offline development (6/16)**.
+**Next: 2A dependency artifact locks and local Terraform validation.** Read the
+installer `docs/CHECKPOINT-1F.md`, 1C-1E briefs and dependency-checked work queue.
 
-1E integrates the actual overlaid build pipeline with the installation journal,
-saved project/database/build UIDs and owned Job/artifact identities. Checks remain
-before maintenance; previous spec/source and verified rollback receipt are saved
-before destructive phases. Lost responses resume the original operation. Changed
-primary epochs or uncertain live writes retain maintenance and recovery_required
-without automatic replay. Linux workers pin and monitor the SQL primary epoch.
-This application guard does not certify physical fencing or partition safety.
+1F found inherited lab PV create/delete permissions and local scrub/recycling
+paths. The maintained cloud package now replaces them with read-only preview
+RBAC: named platform database get, node/Pod/PVC/PV/CSI get/list and kube-system
+identity get. No wildcard/aggregated roles, Secret API, exec or mutation grants.
+Legacy deletion/admission are disabled, recycler/static prebinding removed,
+and Helm/GitHub startup reject legacy enablement. Old manual backup/import
+templates remain frozen reference until reviewed portal integration. Portal
+replicas stay one with Recreate. The frozen vendor/UI/terminal assets are retained.
 
-Deletion requires the original immutable CSI receipt before stopping workloads,
-uses UID/resourceVersion preconditions, waits for database/PVC/PV/attachment
-disappearance and removes owned metadata/state before its final receipt. It never
-mutates PVs or attachments. Deleted tombstones prevent automatic name reuse.
-No recovery unlock, forced detach/finalizer removal or S3 version cleanup was added.
+All 265 tests passed (54 local Python, 75 local Node, 88 frozen Node, 35 frozen
+Python and 13 build tests against the actual overlay), plus publication guard,
+both Helm lints, portal/snapshot-worker rendering and rendered RBAC audit. New
+tests reject unsafe permissions/configuration and prove legacy entry points stop
+before API calls. Existing 1C-1E rollback/recovery/deletion regressions still pass.
 
-Read the installer `docs/CHECKPOINT-1E.md` and work queue before 1F. Audit the
-actual rendered cloud chart for PV/attachment mutation rights, lab scrub/recycling,
-static slots and fixed lab addresses. Keep one portal replica and live transport/
-provisioning disabled. Real SQL-probe transport, worker/operator/dependency locks,
-Secrets/egress and real CNPG fencing/partition/CSI/S3/restore acceptance remain
-pending. This is not a production-ready deployment. No HMLAB services changed.
+These read-only grants intentionally cannot execute live project lifecycle;
+namespace writes, operator/probe access, shell and backup/import permissions need
+explicit 2B/3B review. No provider resources, current portal, DNS, GitHub App or
+existing Odoo data changed. Live transport/lifecycle remain disabled; real CSI,
+CNPG fencing/partition/failover, S3/restore and provider acceptance remain pending.
+Independent Odoo image copies remain a home-LAN task. No large files transferred.
+
+2A must select compatible supported DOKS/operator/plugin/Gateway/cert-manager/
+monitoring artifacts, validate charts/CRDs and snapshot-worker dependencies, then
+run Terraform locally with backend disabled and no provider credentials/API calls.
+No DigitalOcean resource creation is authorized; record large downloads deferred
+to LAN and keep existing Odoo data excluded from solution recovery.
 
 On either laptop pull main in the installer repo, read its AGENTS.md and
 `docs/CHECKPOINT.md`, then run `python scripts/handover.py`. See its

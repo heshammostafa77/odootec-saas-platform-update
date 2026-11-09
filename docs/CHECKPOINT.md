@@ -9,34 +9,37 @@ small checkpoints across both laptops, WITHOUT creating DigitalOcean resources.
 Continue in `heshammostafa77/odoo-kubernetes-platform`; this lab repo is only a
 cross-reference and retains its current live configuration.
 
-Installer main `ab7850d` has **1A-1E complete for offline development (5/16)**.
-**Next: 1F cloud RBAC and lifecycle regression audit.** Read its
-`docs/CHECKPOINT-1E.md`, 1C/1D briefs and dependency-checked work queue.
+Installer main `488b5ea` has **1A-1F complete for offline development (6/16)**.
+**Next: 2A dependency artifact locks and local Terraform validation.** Read the
+installer `docs/CHECKPOINT-1F.md`, 1C-1E briefs and dependency-checked work queue.
 
-1E wraps the actual overlaid build pipeline with journal exclusion and saved
-project/database/build-record UIDs. It preserves pre-maintenance checks, verified
-snapshot-before-upgrade, rollback/readiness and source/subscription gates. Saved
-source/previous spec and receipt identities support lost-response resume. Primary
-epoch changes or uncertain live operations quarantine to recovery_required,
-maintenance and owned-worker stop without automatic replay. The pinned-primary
-process guard is an application safeguard, not proof of CNPG physical fencing.
+1F found inherited lab PV create/delete permissions and local scrub/recycling
+paths. The maintained cloud package now replaces them with read-only preview
+RBAC: named platform database get, node/Pod/PVC/PV/CSI get/list and kube-system
+identity get. No wildcard/aggregated roles, Secret API, exec or mutation grants.
+Legacy deletion/admission are disabled, recycler/static prebinding removed,
+and Helm/GitHub startup reject legacy enablement. Old manual backup/import
+templates remain frozen reference until reviewed portal integration. Portal
+replicas stay one with Recreate. The frozen vendor/UI/terminal assets are retained.
 
-Receipt-driven deletion confirms the original state UID, verifies bindings before
-maintenance, uses UID/RV deletion preconditions, stops workloads/database before
-claims, waits for CSI PV/attachment disappearance and removes metadata/state then
-the final receipt. It never writes PVs/VolumeAttachments or forces detach/finalizers.
-Deleted tombstones prevent automatic name reuse; S3 versions are not deleted.
+All 265 tests passed (54 local Python, 75 local Node, 88 frozen Node, 35 frozen
+Python and 13 build tests against the actual overlay), plus publication guard,
+both Helm lints, portal/snapshot-worker rendering and rendered RBAC audit. New
+tests reject unsafe permissions/configuration and prove legacy entry points stop
+before API calls. Existing 1C-1E rollback/recovery/deletion regressions still pass.
 
-All 253 tests passed (45 local Python, 72 local Node, 88 frozen Node, 35 frozen
-Python, 13 upstream build tests against the real overlay), plus publication guard,
-both Helm lints and portal/snapshot-worker rendering. New cases cover nine lost
-rollout state-save boundaries, five cleanup boundaries, primary changes, failures,
-replacement resources and successive builds. Only fake services/tools were used.
-No DigitalOcean resources were created, no image layers were copied and no
-existing Odoo data was exported. Production transport and portal provisioning
-remain disabled. 1F must audit rendered cloud RBAC/local-storage assumptions.
-Real SQL-probe transport, worker/dependency/operator locks, Secrets/egress and
-real CNPG fencing/partitions/failover/CSI/S3 restore acceptance remain pending.
+These read-only grants intentionally cannot execute live project lifecycle;
+namespace writes, operator/probe access, shell and backup/import permissions need
+explicit 2B/3B review. No provider resources, current portal, DNS, GitHub App or
+existing Odoo data changed. Live transport/lifecycle remain disabled; real CSI,
+CNPG fencing/partition/failover, S3/restore and provider acceptance remain pending.
+Independent Odoo image copies remain a home-LAN task. No large files transferred.
+
+2A must select compatible supported DOKS/operator/plugin/Gateway/cert-manager/
+monitoring artifacts, validate charts/CRDs and snapshot-worker dependencies, then
+run Terraform locally with backend disabled and no provider credentials/API calls.
+No DigitalOcean resource creation is authorized; record large downloads deferred
+to LAN and keep existing Odoo data excluded from solution recovery.
 
 In the installer clone: pull main fast-forward, read AGENTS.md and its checkpoint,
 then run `python scripts/handover.py`. Its WORK-PACKAGES.json contains dependencies,
@@ -308,7 +311,7 @@ Credentials, database exports and proprietary source stay outside Git.
 ## Next action
 
 For the user's current installer work, use the independent repository and package
-1F described at the top of this checkpoint. Pull its main and run handover.py.
+2A described at the top of this checkpoint. Pull its main and run handover.py.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,
