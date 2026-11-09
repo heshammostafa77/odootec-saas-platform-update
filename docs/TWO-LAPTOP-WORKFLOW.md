@@ -12,7 +12,7 @@ git status --short
 git switch main
 git pull --ff-only origin main
 python scripts/handover.py
-git switch -c codex/1f-cloud-rbac-audit
+git switch -c codex/2a-dependency-locks
 ```
 
 Switch/pull only with a clean work tree. If there are local changes or divergence,
@@ -45,8 +45,8 @@ acceptance. Do not mark dependencies complete merely to enable later packages.
 | 3. Portal | 3A maintained package; 3B feature integration; 3C offline parity; 3D cloud-test candidate/runbook |
 
 See WORK-PACKAGES.json for dependencies, acceptance criteria and handover notes.
-Current progress: 1A-1E are complete for offline development (5/16). 1F is next.
-Live project lifecycle remains disabled; read CHECKPOINT-1E.md and the next task criteria.
+Current progress: 1A-1F are complete for offline development (6/16). 2A is next.
+Live project lifecycle remains disabled; read CHECKPOINT-1F.md and the next task criteria.
 Do not create DigitalOcean resources, change DNS/current portal, or migrate old
 Odoo data. Those restrictions persist across laptops and branches.
 

@@ -15,7 +15,10 @@ class OverlayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             out=Path(temp)/'chart';report=overlay.render(out)
             self.assertFalse(report['cloudLifecycleEnabled']);self.assertFalse(report['productionTransportEnabled'])
-            self.assertEqual((out/'app/project-workload.lab.mjs').read_bytes(),(ROOT/'vendor/hmlab/chart/app/project-workload.mjs').read_bytes())
+            builder=(out/'app/project-workload.lab.mjs').read_text()
+            self.assertIn('neutralize_database',builder)
+            self.assertNotIn('nodeSelector',builder)
+            self.assertNotIn('volumeName',builder)
             self.assertEqual((out/'app/projects.html').read_bytes(),(ROOT/'vendor/hmlab/chart/app/projects.html').read_bytes())
             self.assertEqual((out/'terminal/xterm.js.gz').read_bytes(),(ROOT/'vendor/hmlab/chart/terminal/xterm.js.gz').read_bytes())
             for name in overlay.RUNTIME:

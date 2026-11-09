@@ -67,7 +67,7 @@ def render(c,directory):
     filesums={str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.rglob('*')) if p.is_file()}
     result={'context':c['context'],'rendered':True,'executed':False,'installationReady':False,'mode':'bootstrap-preview-only',
       'portalHost':'portal.'+c['baseDomain'],'existingPortal':'portal.cloud.odootec.com is not changed or repointed',
-      'source':'4422bebb59184436c6dfc8765cfc2b8cbf1d366d','sha256':filesums,'cloudOverlayCheckpoint':'1E',
+      'source':'4422bebb59184436c6dfc8765cfc2b8cbf1d366d','sha256':filesums,'cloudOverlayCheckpoint':'1F',
       'cloudRuntimeTransport':'in-memory-test-only','cloudOverlay':overlay_report,
       'requirements':['Compatible CNPG/Barman, Gateway API/Envoy controllers must be installed first','TLS wildcard Secret and bootstrap/backup credential Secrets must exist through a secure flow','Selected CSI class/reclaim policy and independent backup endpoint need target validation'],
       'blockedFeatures':configmod.PENDING,'githubProjectLifecycleEnabled':False,

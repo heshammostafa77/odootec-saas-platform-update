@@ -98,8 +98,10 @@ production transport and portal project lifecycle remain disabled.
 **1D is implemented for offline development**; see CHECKPOINT-1D.md. Cloud build
 Jobs now use per-Job scratch, exact version/hash readback and immutable evidence
 before upgrade/restore. **1E is implemented offline** with owned rollout/rollback,
-primary-change quarantine and resumable receipt-driven PVC cleanup. **Next: 1F
-rendered RBAC/lifecycle audit.** Read CHECKPOINT-1E.md, the 1C/1D briefs, the
+primary-change quarantine and resumable receipt-driven PVC cleanup. **1F is
+complete offline**: read-only rendered RBAC, rejected legacy settings and no local
+recycler/static placement. **Next: 2A dependency locks/local Terraform validation.**
+Read CHECKPOINT-1F.md, the 1C-1E briefs, the
 current checkpoint and WORK-PACKAGES.json. Preserve all checks, quiesced backup,
 maintenance, rollback/readiness, source neutralization and ownership gates. Actual
 provider/operator locks, metrics, CSI behavior and live acceptance are pending.

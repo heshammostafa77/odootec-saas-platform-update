@@ -110,3 +110,14 @@ state/build-record/Job/Pod UID chain. These are source/fake-service checks only;
 recovery quarantine and resumable CSI cleanup. See CHECKPOINT-1E.md. All evidence
 is synthetic; actual CNPG fencing/partitions/CSI and provider acceptance remain
 pending. The portal entry point and production transport stay disabled.
+
+## 1F implementation status
+
+The maintained package now excludes lab recycler/scrub code and static placement.
+Rendered portal RBAC is read-only (no Secret API, exec, PV/attachment mutation or
+other writes). Helm and the GitHub startup adapter reject legacy enablement.
+The actual rendered audit and baseline/overlaid lifecycle tests pass. These grants
+cannot execute real provisioning; installer/portal integration must review needed
+namespace writes and operator/probe access. See CHECKPOINT-1F.md. Next is 2A;
+production transport, real CSI/failover/provider acceptance and independent image
+preservation remain pending. Portal replicas stay one with Recreate.

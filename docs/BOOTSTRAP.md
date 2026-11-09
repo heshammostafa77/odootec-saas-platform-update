@@ -83,4 +83,6 @@ image/SDK locks, Secrets, controlled S3 egress and real acceptance remain pendin
 The bootstrap preview still disables GitHub/provisioning and production transport.
 Checkpoint 1E packages the build/deletion coordinators and primary guard in the
 maintained overlay. They run only through the in-memory-test transport. See
-CHECKPOINT-1E.md before the 1F rendered RBAC/lifecycle audit; no apply is enabled.
+CHECKPOINT-1E.md for the protocol. Checkpoint 1F replaces the inherited chart RBAC
+with read-only preview grants, rejects legacy settings and removes local cleanup/
+placement paths; see CHECKPOINT-1F.md. No apply or GitHub lifecycle is enabled.

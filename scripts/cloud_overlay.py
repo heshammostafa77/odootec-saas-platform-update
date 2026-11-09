@@ -89,7 +89,10 @@ data:
 {{ $.Files.Get "app/primary_guard.py" | indent 4 }}
 {{- end }}
 ''',encoding='utf-8')
-    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1E','cloudLifecycleEnabled':False,
+    spec=importlib.util.spec_from_file_location('cloud_rbac',ROOT/'overlays/cloud_rbac.py')
+    hardening=importlib.util.module_from_spec(spec);spec.loader.exec_module(hardening)
+    hardening.patch(out,replace_once)
+    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1F','cloudLifecycleEnabled':False,
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(out.rglob('*')) if p.is_file()}}

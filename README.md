@@ -109,11 +109,11 @@ this repo. See [image preservation](docs/IMAGES.md) before declaring them backed
 ## Continue between laptops
 
 The three implementation steps are split into 16 dependency-checked packages in
-[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1E** are implemented for offline development (5/16). 1E integrates
-owned build coordination, interrupted rollout/rollback, primary-change quarantine
-and resumable PVC-only deletion. **1F RBAC/lifecycle regression audit is next**.
-Steps 1-3 are not complete; live project provisioning remains disabled.
-See [1E implementation and limits](docs/CHECKPOINT-1E.md).
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F** are implemented for offline development (6/16). The rendered
+cloud preview has read-only RBAC and excludes lab recycling/static placement.
+**2A dependency locks and local Terraform validation is next**. Installer/portal
+steps and real-cloud acceptance remain incomplete; live provisioning is disabled.
+See [1F audit and limits](docs/CHECKPOINT-1F.md).
 
 ```sh
 git status --short

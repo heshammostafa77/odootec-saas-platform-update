@@ -15,9 +15,11 @@ Read docs/INFRASTRUCTURE.md, docs/BOOTSTRAP.md and docs/SOLUTION-RECOVERY.md.
 Checkpoint 1C is a packaged runtime candidate tested through in-memory API I/O;
 read docs/CHECKPOINT-1C.md. Checkpoint 1D adds version-pinned object snapshots and
 per-Job scratch/evidence gates; read docs/CHECKPOINT-1D.md. Checkpoint 1E integrates rollout/recovery/deletion
-through fake API tests; read docs/CHECKPOINT-1E.md before the 1F audit. Production
+through fake API tests; read docs/CHECKPOINT-1E.md. Checkpoint 1F hardens the
+rendered preview RBAC and removes local lifecycle paths; read CHECKPOINT-1F.md
+in docs before 2A. Production
 worker image/dependency locks and real S3/PostgreSQL acceptance are still pending. Keep production transport and portal lifecycle disabled
-until 1F and later installer/real-provider acceptance. No mock result certifies
+until later installer/portal and real-provider acceptance. No mock result certifies
 a production operator budget contract, telemetry integration or provider behavior.
 The current phase includes offline Terraform/bootstrap renders; it is not a
 fully deployable cloud platform release.

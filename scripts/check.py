@@ -27,6 +27,9 @@ with tempfile.TemporaryDirectory() as directory:
     bootstrap.render(json.loads((root/'examples/digitalocean.config.json').read_text(encoding='utf-8-sig')),output)
     run(['helm','lint',str(output/'chart'),'-f',str(output/'portal.bootstrap.values.json')])
     rendered=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json')],capture_output=True,text=True,encoding='utf-8',env=env,check=True)
+    audit_spec=importlib.util.spec_from_file_location('cloud_audit',root/'scripts/cloud_audit.py')
+    audit=importlib.util.module_from_spec(audit_spec);audit_spec.loader.exec_module(audit)
+    print('Rendered cloud audit:',audit.audit(rendered.stdout))
     if 'portal.apps.example.com' not in rendered.stdout:raise SystemExit('Configured portal hostname absent from rendered chart')
     worker=subprocess.run(['helm','template','odoo-platform',str(output/'chart'),'-n','odoo-platform','-f',str(output/'portal.bootstrap.values.json'),
         '--set','github.provisioning.namespace=odoo-projects','--set','github.provisioning.existingSecret=validation-only','--show-only','templates/build-snapshot-worker.yaml'],capture_output=True,text=True,encoding='utf-8',env=env,check=True)

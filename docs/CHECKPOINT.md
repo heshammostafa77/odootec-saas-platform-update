@@ -17,9 +17,10 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1E** are complete for offline development (5/16); **1F is next**. None of the three major steps is complete.
+Packages **1A-1F** are complete for offline development (6/16); **2A is next**.
+Step 1 is an offline runtime candidate; installer/portal and real acceptance remain incomplete.
 The production transport and portal lifecycle stay disabled; no live readiness
-is certified by fake-API tests. See CHECKPOINT-1E.md and the 1C/1D briefs.
+is certified by fake-API tests. See CHECKPOINT-1F.md and the 1C-1E briefs.
 
 - 1A runtime/cloud-capacity.mjs: pure, snapshot-driven CSI/HA admission with
   requests/init/sidecars/overhead, fresh UID-bound memory/ephemeral telemetry,
@@ -53,7 +54,7 @@ is certified by fake-API tests. See CHECKPOINT-1E.md and the 1C/1D briefs.
   Ownership-aware diff never adopts foreign objects or deletes unmentioned ones;
   database storage/image/bootstrap changes and replica reductions are blocked.
 - Bootstrap is a PREVIEW: installationReady=false; GitHub/project lifecycle stays
-  disabled until CSI/HA project admission, deletion and rollback are ported. The
+  disabled until installer/portal wiring and real acceptance are complete. The
   same portal source/style is copied independently of the old repo/cluster.
 - scripts/solution.py: solution-only inventory, clean committed-source packaging,
   streaming archive SHA256 and OCI tag/manifest/config/layer verification. Refuses
@@ -68,8 +69,8 @@ is certified by fake-API tests. See CHECKPOINT-1E.md and the 1C/1D briefs.
 
 ## Validation
 
-Checkpoint 1E: final scripts/check.py run passed all 253 tests: 45 local Python,
-72 local Node, 88 frozen upstream Node, 35 frozen upstream Python and 13 upstream
+Checkpoint 1F: final scripts/check.py run passed all 265 tests: 54 local Python,
+75 local Node, 88 frozen upstream Node, 35 frozen upstream Python and 13 upstream
 build regression tests against the actual overlaid factory. Publication guard,
 both Helm lints, portal template and actual snapshot-worker ConfigMap render
 passed, including worker packaging checks. All new protocol tests
@@ -77,7 +78,9 @@ use synthetic/in-memory S3/Kubernetes and mocked PostgreSQL, not live services.
 The 28 added Node cases/subcases cover nine lost rollout state-save responses,
 five deletion response boundaries, primary changes, failed restore, resource
 replacement, retry ownership and subsequent commits. Five added Python cases
-cover the pinned-primary subprocess guard. Vendor source hashes remain unchanged.
+cover the pinned-primary subprocess guard. 1F adds nine rendered-audit/negative
+configuration Python tests and three packaged entry-point Node tests. The actual
+rendered RBAC audit passes; all 91 vendor source hashes remain unchanged.
 
 No Terraform executable/provider was available, so Terraform validate/provider
 schema/account-catalog/cost checks have NOT run. No cloud API, server-side CRD
@@ -94,12 +97,23 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**1F - Audit cloud RBAC and lifecycle regression coverage.** Read CHECKPOINT-1E.md,
-the 1C/1D briefs and WORK-PACKAGES.json. Audit the actual rendered cloud chart:
-no create/patch/delete PV or VolumeAttachment rights, no local scrub/recycling,
-static slots or fixed lab node addresses. Preserve one portal replica and the
-production transport gate. Add regression checks against the packaged chart,
-run scripts/check.py and record exact remaining real-provider acceptance gaps.
+**2A - Lock compatible dependency artifacts and validate Terraform locally.** Read
+CHECKPOINT-1F.md and WORK-PACKAGES.json. Select supported Kubernetes/DOKS, CNPG/
+Barman, Gateway/Envoy, cert-manager and monitoring chart/image locks with official
+provenance; validate charts/CRDs locally and lock/test snapshot-worker dependencies.
+Run Terraform fmt/init with backend disabled/validate without provider credentials
+or API calls. Do not use sample DOKS versions as account/cost/catalog validation.
+Keep large image transfer on the home LAN and record deferred downloads precisely.
+
+1F completed offline: replaced inherited portal RBAC with named platform database
+get plus read-only node/Pod/PVC/PV/CSI inventory. No Secret API, exec, wildcard,
+aggregated or mutating grants; one portal replica/Recreate. Removed recycler and
+legacy deletion/local admission/static prebinding from the maintained package.
+Helm/GitHub startup reject legacy enablement; old manual backup/import templates
+remain frozen reference only until reviewed portal integration. The render audit
+and full baseline/actual-overlay regressions pass. Future project lifecycle rights
+and transport still require 2B/3B review; current read-only grants cannot run them.
+No HMLAB/cloud changes or real-provider/physical-fencing acceptance occurred.
 
 1E completed offline: shared journal exclusion and saved project/database/build
 UIDs wrap the actual overlaid pipeline. Persist source/previous spec before check

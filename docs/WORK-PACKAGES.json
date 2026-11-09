@@ -63,12 +63,13 @@
     {
       "id": "1F",
       "title": "Audit cloud RBAC and lifecycle regression coverage",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1E"
       ],
       "acceptance": "Rendered cloud chart has no create/patch/delete PV or CSI attachment permissions, no local scrub jobs, no static slots or fixed lab node addresses. Baseline and overlay lifecycle tests pass; policy limitations documented.",
-      "handover": "Keep portal replicas one. Distinguish tested source behavior from untested real CSI, failover and provider quotas."
+      "handover": "Continue 2A dependency locks/local Terraform validation without provider calls/resources. Keep one portal replica, read-only preview grants and disabled live transport. Project namespace writes/operator/probe/shell/manual-backup integration need explicit 2B/3B permission review; real CSI/fencing/failover/S3 acceptance remains pending.",
+      "evidence": "docs/CHECKPOINT-1F.md; actual rendered read-only RBAC audit, nine Python negative-render/audit tests and three packaged legacy-gate Node tests; all 265 regressions plus guard, both Helm lints and portal/snapshot-worker rendering passed. Frozen vendor unchanged; no live authorization or provider acceptance."
     },
     {
       "id": "2A",
