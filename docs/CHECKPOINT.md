@@ -16,6 +16,9 @@ Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
 
 User explicitly approved implementation, portal deployment and GitHub publication.
 See docs/ODOO-PROXY.md for exact settings, trust boundaries, migration and rollback.
+The updated four-page traffic guide is tracked at
+[docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf](architecture/HMLAB-Odoo-Traffic-Flow.pdf)
+for access from either laptop. This documentation addition does not change the deployment.
 
 - Project HTTPRoute deadlines are 900s, with separate /websocket rules using 0s
   request/backend deadlines. A label-scoped BackendTrafficPolicy sets stream idle

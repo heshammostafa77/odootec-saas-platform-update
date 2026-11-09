@@ -1,5 +1,7 @@
 # Odoo reverse proxy configuration
 
+Illustrated guide: [Traffic flow and Envoy/Nginx settings](architecture/HMLAB-Odoo-Traffic-Flow.pdf).
+
 Reviewed against Odoo 20 System configuration on 2026-11-09:
 https://www.odoo.com/documentation/20.0/administration/on_premise/deploy.html
 Official source: https://github.com/odoo/documentation/blob/20.0/content/administration/on_premise/deploy.rst

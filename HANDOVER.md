@@ -10,6 +10,10 @@ recommendations. Portal revision **105** runs chart/application source
 reloaded without restarting Odoo. See `docs/ODOO-PROXY.md` and
 `docs/CHECKPOINT.md`. Staging deduplication and lifecycle safeguards remain intact.
 
+Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf).
+The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed
+proxy settings at portal revision 105 (2026-11-09).
+
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
