@@ -28,20 +28,27 @@ Continue the independent installer in
 https://github.com/heshammostafa77/odoo-kubernetes-platform, not in this lab repo.
 On this work laptop it is at
 `C:\Users\Hesham.mostafa1.EGIC\Downloads\odoo-kubernetes-platform`.
-The installer main checkpoint is `e040e45`: 16 small dependency-checked packages
-cover cloud lifecycle, installer and portal integration. Packages 1A/1B and
-**1C runtime integration candidate** are complete for offline development (3/16).
-**Next: 1D immutable object-store build snapshots.** All 195 checks/tests passed,
-including packaged runtime simulations and build regression tests against the
-actual overlaid build factory. No real cloud acceptance has run.
+The installer main checkpoint is `877eef4`: packages **1A-1D** are complete
+for offline development (4/16). **Next: 1E HA-safe rollout/rollback/deletion
+resume.** All 220 tests passed, plus the publication guard, Helm lint and the
+portal/snapshot-worker ConfigMap renders. No real cloud acceptance has run.
 
-1C adds a provenance-checked chart overlay, paginated inventories, CAS journal
-and durable missing-resource reservations, owned create/retry, 3/1-instance
-Production/Staging specs and immutable UID-bound CSI storage receipts. Official
-CNPG PVC inheritance was reviewed; production operator budget contracts/locks,
-monitoring and live-provider acceptance remain pending. The live portal entry
-point and production transport are disabled. Read the installer repo
-`docs/CHECKPOINT-1C.md` before continuing 1D. This is not a deployment-ready release.
+1D adds private version-pinned S3 build snapshots with unique attempt keys,
+SHA-256 archive/completion readback, multipart failure handling and immutable
+build receipts. Cloud Jobs use bounded per-Job scratch instead of a shared
+rollout PVC. Receipt identity is checked and persisted before upgrade; restore
+verifies version/hash/trust and archive TOC before schema changes. Database
+advisory locks, attachment/session guards and client-major checks remain.
+The snapshot worker receives Secret references; arbitrary Odoo code does not
+receive its S3 credential environment. Only database claims remain in CSI quota.
+
+Read the installer `docs/CHECKPOINT-1D.md` and work queue before 1E. Full failover,
+interruption/recovery_required, deletion ordering and the actual build identity
+bridge are still next. Worker image/SDK/operator locks, real Spaces/PG acceptance,
+Secrets and controlled S3 egress remain pending. Unique pinned versions are not
+Object Lock/WORM; no automatic version deletion/retention was added. The portal
+provisioning entry point and live transport stay disabled. This is not a
+production-ready deployment. No live HMLAB data or services changed.
 
 On either laptop pull main in the installer repo, read its AGENTS.md and
 `docs/CHECKPOINT.md`, then run `python scripts/handover.py`. See its

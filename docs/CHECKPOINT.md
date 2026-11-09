@@ -9,19 +9,28 @@ small checkpoints across both laptops, WITHOUT creating DigitalOcean resources.
 Continue in `heshammostafa77/odoo-kubernetes-platform`; this lab repo is only a
 cross-reference and retains its current live configuration.
 
-Installer main `e040e45` has 3/16 offline development packages complete: 1A/1B
-planners and 1C runtime integration candidate. **Next: 1D immutable object-store
-build snapshots.** Read its `docs/CHECKPOINT-1C.md` and work queue. The maintained
-overlay uses paginated snapshots, pinned journal UID and CAS reservations, exact
-ownership/connection checks, 3/1 database profiles, dynamic CSI and immutable
-receipts with direct/inherited database/state UID proof. Missing resources stay
-reserved across interruption without double charging observed claims.
+Installer main `877eef4` has **1A-1D complete for offline development (4/16)**.
+**Next: 1E HA-safe check, upgrade, rollback and deletion resume.** Read its
+`docs/CHECKPOINT-1D.md`, 1C brief and dependency-checked work queue.
 
-All 195 tests passed, including the packaged fake-API runtime, baseline suite and
-13 upstream build tests against the actual overlaid factory; guard and Helm checks
-also passed. Production transport and portal lifecycle remain disabled. Production
-operator contracts/locks, metrics integration and real CSI/failover/restore/cloud
-portal acceptance remain pending. The three major steps are not complete.
+1D replaces the cloud rollback/check PVC with version-pinned, SHA-256-readback S3
+artifacts and per-Job scratch. Completion evidence is bound to cluster/project/
+database/build-record UIDs, revision, kind and exact endpoint/trust references.
+Verified immutable receipt persistence gates upgrade; pinned archive/TOC validation
+gates restore before schema changes. Multipart failures never delete completed
+versions. Database advisory locks and PostgreSQL attachment/session guards remain.
+Candidate templates/reservations use the actual new Jobs, with no rollout CSI
+claim and metadata-only build-record/Job/Pod phase ownership tracking.
+
+All 220 tests passed (40 local Python, 44 local Node, 88 frozen Node, 35 frozen
+Python, 13 upstream build tests against the real overlay), plus publication guard,
+both Helm lints and portal/snapshot-worker ConfigMap rendering. New tests use
+synthetic/in-memory services and mocked tools, not HMLAB/Spaces/real databases.
+No DigitalOcean resources were created, no image layers were copied and no
+existing Odoo data was exported. Production transport and portal provisioning
+remain disabled. 1E integration, worker image/dependency/operator locks, Secrets/
+egress and real provider/failover/restore acceptance remain pending. No automatic
+object-version deletion or Object Lock/WORM guarantee was introduced.
 
 In the installer clone: pull main fast-forward, read AGENTS.md and its checkpoint,
 then run `python scripts/handover.py`. Its WORK-PACKAGES.json contains dependencies,
@@ -293,7 +302,7 @@ Credentials, database exports and proprietary source stay outside Git.
 ## Next action
 
 For the user's current installer work, use the independent repository and package
-1D described at the top of this checkpoint. Pull its main and run handover.py.
+1E described at the top of this checkpoint. Pull its main and run handover.py.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,
