@@ -88,3 +88,16 @@ Regression coverage checks routing, maintenance backend preservation, migration
 idempotency and refusal of custom paths. Isolated live probes use the exact rendered
 Nginx configs and both upstream modes, with no project credentials or data.
 See docs/CHECKPOINT.md for deployment and final verification evidence.
+
+
+## Deployed result - 2026-11-09
+
+Portal revision 105 uses chart/application source 5a5fab62dbde. All eight existing
+project environments were migrated and verified, with no customer Odoo restarts.
+87 Node and 27 Python tests passed. Threaded/worker probes passed a 125-second
+response, WebSocket upgrade, forged-header checks and upload boundaries. Live
+HTTP/HTTPS, cookie flags, HSTS and compression were verified on all eight hosts.
+Original dynamic route backups are root-only on the control plane at
+/var/lib/hmlab-operations/proxy-20261109. Raw temporary probes were removed.
+The initial portal packaging omission at revision 104 was corrected and covered
+by a new dependency-packaging regression test before the final revision 105.

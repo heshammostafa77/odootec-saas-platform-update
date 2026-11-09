@@ -1,16 +1,64 @@
 # Current checkpoint
 
-Date: 2026-11-08. Resume from shared GitHub main after a fast-forward pull.
+Date: 2026-11-09. Resume from shared GitHub main after a fast-forward pull.
 
 ## Deployed state
 
-- Portal `platform-setup`: revision **103**, deployed in `hmlab-platform`.
-- Deployed application/chart source: `19d3b52`; portal memory request 128Mi,
+- Portal `platform-setup`: revision **105**, deployed in `hmlab-platform`.
+- Deployed application/chart source: `5a5fab62dbde`; portal memory request 128Mi,
   limit 512Mi, one replica with Recreate strategy to prevent overlapping workers.
 - GitHub installation ID preserved: `178586792`; registry remains revision 3.
 - Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
   customer Odoo resources, PostgreSQL data and backup/rollout safeguards preserved.
 - CNPG operator retains the previously applied 256Mi request / 1Gi limit.
+
+## Completed: Odoo proxy alignment - 2026-11-09
+
+User explicitly approved implementation, portal deployment and GitHub publication.
+See docs/ODOO-PROXY.md for exact settings, trust boundaries, migration and rollback.
+
+- Project HTTPRoute deadlines are 900s, with separate /websocket rules using 0s
+  request/backend deadlines. A label-scoped BackendTrafficPolicy sets stream idle
+  to 900s, avoiding Envoy's shorter default idle timeout for long responses.
+- Nginx read/send inactivity 720s; localhost connect 60s; request body 128MiB with
+  120s body inactivity. Portal backup import limits are unchanged.
+- Nginx takes only Envoy's last appended XFF address from the explicitly trusted
+  Calico range, then replaces XFF/X-Real-IP with one resolved address. No arbitrary
+  client-supplied prefix is trusted. Existing NetworkPolicies remain required.
+- Secure/SameSite=Lax session-cookie flags, HSTS max-age=31536000, gzip/Vary and
+  wildcard platform-domain HTTP -> HTTPS 301 redirects are enabled. TLS remains
+  at Envoy. Custom domains outside the wildcard require their own redirect.
+- Guarded scripts/apply-project-proxy.py migrated all eight existing environments
+  with resourceVersion checks, nginx -t and gateway-only reloads. New projects
+  receive the same routes/configuration. Maintenance/subscription route switches
+  preserve all rules, filters and deadlines.
+
+Verification:
+
+- Isolated threaded/worker probes: forged XFF/X-Real-IP/X-Envoy headers rejected
+  as client identity; Host/scheme corrected; Authorization stripped; hardened
+  cookies, HSTS on errors, gzip, WebSocket 101 and upstream 8069/8072 selection.
+- 2MiB uploads accepted; 129MiB requests rejected with 413. A delayed upstream
+  response succeeded after 125 seconds, beyond the previous 120-second deadline.
+- All eight live Odoo HTTPS login pages return 200 with gzip, cookie flags/HSTS;
+  HTTP returns 301; database-manager path returns 404. Route/policy acceptance
+  verified. Public portal and Odoo URLs also return HTTPS 200 from this laptop.
+- All 38 observed existing Odoo-containing Pods (including retained job Pods)
+  retain their UIDs and container restart counts. Customer Odoo was not restarted;
+  database initialization, module upgrades and data replacement were not run.
+- Portal is healthy with zero restarts on its current Pod; all nodes Ready.
+  Registry revision 3 and GitHub installation 178586792 preserved. Limits remain
+  2 Staging/project and 12/platform; capacity/recycling/data-safety settings kept.
+- 87 Node and 27 Python tests pass (114 total), repository guard and Helm lint pass.
+  Disposable probes were removed. Raw helpers remain ignored in .local/proxy-review.
+- Revision 104 initially missed the new helper in the explicitly enumerated app
+  ConfigMap, temporarily preventing portal startup. The module was added, only
+  the portal was restarted, and corrected source was deployed as revision 105.
+  A new packaging regression check verifies all relative JS dependencies ship.
+  Customer Odoo remained available during the portal interruption.
+- Original route backups are retained on the control plane under
+  /var/lib/hmlab-operations/proxy-20261109 (root-only). Helm rollback alone does
+  not revert dynamic project routes; see the documented rollback procedure.
 
 ## Completed: environment lifecycle safety and automatic branch cleanup
 
@@ -123,7 +171,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-No implementation remains pending for this lifecycle task. Pull the latest main
+No implementation remains pending for proxy alignment or lifecycle work. Pull the latest main
 and recheck live capacity/revision before continuing. Keep 2 Staging/project and
 12/platform limits. For a future creation timing run, measure a fresh first build
 after source 19d3b52; the readiness fix was regression-tested and the existing test

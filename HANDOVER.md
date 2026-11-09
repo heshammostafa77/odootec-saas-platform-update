@@ -4,11 +4,11 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Latest completed task:** safe project/branch lifecycle and automatic cleanup after
-GitHub non-Production branch deletion. Portal revision **103** runs source
-`19d3b52`. New Production admission/readiness, bounded metadata cleanup and
-rollback-space checks are deployed. See `docs/ENVIRONMENT-LIFECYCLE.md` and
-`docs/CHECKPOINT.md`. Staging deduplication and its safety gates remain intact.
+**Latest completed task:** Odoo reverse-proxy alignment with the official Odoo 20
+recommendations. Portal revision **105** runs chart/application source
+`5a5fab62dbde`. All eight existing Production/Staging proxies were validated and
+reloaded without restarting Odoo. See `docs/ODOO-PROXY.md` and
+`docs/CHECKPOINT.md`. Staging deduplication and lifecycle safeguards remain intact.
 
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
