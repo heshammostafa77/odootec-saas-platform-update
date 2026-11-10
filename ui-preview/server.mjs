@@ -6,7 +6,7 @@ import {readFileSync,existsSync,realpathSync} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {fileURLToPath} from 'node:url';
-export function previewServer(root){
+export function previewServer(root,{liveUi=false}={}){
  root=resolve(root);
  return createServer((req,res)=>{
   const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{'Content-Type':type,'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Content-Security-Policy':previewCsp,...extra});res.end(req.method==='HEAD'?undefined:body);};
@@ -14,8 +14,10 @@ export function previewServer(root){
   const url=new URL(req.url,'http://preview.invalid');
   if(url.pathname==='/healthz')return send(200,'ok');
   if(url.pathname==='/ui-preview')return send(308,'',undefined,{Location:'/ui-preview/'});
-  if(!url.pathname.startsWith('/ui-preview/'))return send(404,'Not found');
-  let part;try{part=decodeURIComponent(url.pathname.slice('/ui-preview/'.length));}catch{return send(400,'Invalid path');}
+  const livePath=liveUi&&['/projects','/projects/','/infrastructure','/infrastructure/'].includes(url.pathname);
+  if(livePath&&url.pathname.endsWith('/'))return send(308,'',undefined,{Location:url.pathname.slice(0,-1)+url.search});
+  if(!livePath&&!url.pathname.startsWith('/ui-preview/'))return send(404,'Not found');
+  let part;try{part=livePath?'':decodeURIComponent(url.pathname.slice('/ui-preview/'.length));}catch{return send(400,'Invalid path');}
   if(part.includes('\\')||part.split('/').some(x=>x==='.'||x==='..')||part.includes('\0'))return send(404,'Not found');
   const file=part===''?'index.html':part;
   if(file!=='index.html'&&!/^assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(file))return send(404,'Not found');
@@ -25,4 +27,4 @@ export function previewServer(root){
   return send(200,gzip?compressed:gunzipSync(compressed),type,{'Cache-Control':file==='index.html'?'no-store':'public, max-age=31536000, immutable',Vary:'Accept-Encoding',...(gzip&&{'Content-Encoding':'gzip'})});
  });
 }
-if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.url))previewServer(process.env.PREVIEW_ROOT||resolve('chart/runtime')).listen(Number(process.env.PORT||4174),process.env.BIND||'127.0.0.1',()=>console.log('UI preview static server ready'));
+if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.url))previewServer(process.env.PREVIEW_ROOT||resolve('chart/runtime'),{liveUi:process.env.LIVE_UI==='true'}).listen(Number(process.env.PORT||4174),process.env.BIND||'127.0.0.1',()=>console.log('UI preview static server ready'));

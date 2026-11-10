@@ -16,7 +16,7 @@ export function Infrastructure({demo}:{demo:boolean}){
  const [selection,setSelection]=useState(()=>infrastructureSelection(location.search)),[paused,setPaused]=useState(false);
  const remote=useRemote('/api/infrastructure',parseInfrastructure,paused?0:30000,demo,'',true,25000),s=remote.data;
  useEffect(()=>{const back=()=>setSelection(infrastructureSelection(location.search));window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back);},[]);
- function select(patch:Partial<typeof selection>){const next={...selection,...patch};setSelection(next);const q=new URLSearchParams(location.search);q.set('view',next.view.toLowerCase());for(const [k,v] of [['namespace',next.namespace],['search',next.query]])if(v)q.set(k,v);else q.delete(k);history.replaceState(null,'','/ui-preview/?'+q);}
+ function select(patch:Partial<typeof selection>){const next={...selection,...patch};setSelection(next);const q=new URLSearchParams(location.search);q.set('view',next.view.toLowerCase());for(const [k,v] of [['namespace',next.namespace],['search',next.query]])if(v)q.set(k,v);else q.delete(k);history.replaceState(null,'',location.pathname+'?'+q);}
 
  const phase=(r:Row)=><Badge tone={['Bound','completed','Succeeded','Running'].includes(text(r.phase))?'good':r.phase==='failed'?'bad':'warn'}>{text(r.phase)}</Badge>;
  let content:ReactNode;

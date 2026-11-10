@@ -2,6 +2,66 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React live portal cutover - 2026-11-10
+
+The user authorized making React the live portal. Release platform-ui-preview
+retains its historical Helm name but now serves live **/projects** and
+**/infrastructure** on https://portal.cloud.odootec.com. Revision **22** pre-staged
+the live-capable UI server with routes disabled; revision **23** enabled the exact
+GET/HEAD page routes after staging checks. The second stage did not require a UI
+Pod restart. The /ui-preview/ entry point and immutable asset prefix remain valid.
+
+Existing root/login pages, GitHub OAuth/callback/webhook, API calls, Shell socket
+and terminal assets, subscriptions and setup remain on platform-setup, revision
+**108**. GitHub sign-in already redirects to /projects; it now lands in React.
+React links retain live /projects URLs and selected branch/tab/page, infrastructure
+filters remain on /infrastructure, and preview-only banners are hidden on live
+entry points. Subscriptions and Platform setup still use their existing screens.
+Anonymous React HTML contains no project data: the unchanged backend session and
+administrator checks control every data/mutation endpoint. No new credential,
+permission, app installation or database change was introduced.
+
+The chart defaults to live.enabled=false and live.serve=false. The committed
+ui-preview/environments/hmlab-live.yaml records the explicit HMLAB live choice.
+Use --reuse-values to preserve installed host/Gateway/resources. live.serve=true
+allows staging the static server without public routes. live.enabled=true adds
+only exact /projects[/] and /infrastructure[/] GET/HEAD matches, never a / prefix
+or any API/auth route. Static code cannot proxy or mutate the backend.
+
+Rollback the UI routing without touching the backend or Odoo:
+  sudo -n helm --kubeconfig /etc/kubernetes/admin.conf rollback platform-ui-preview 22 --namespace hmlab-platform --wait --timeout 120s
+Revision 22 has the same UI server/assets and no live page route overrides, so
+/projects and /infrastructure fall back to the original platform-setup handlers.
+For future releases, review current revisions before choosing a rollback target.
+An equivalent intentional upgrade with live.enabled=false and live.serve=true
+removes those routes while retaining the staged server.
+
+Verification: all **67 UI + 97 backend Node + 37 Python = 201 tests** pass, plus
+TypeScript/Vite, repository guard and Helm lints. Tests cover opt-in live static
+entry points, exact-path boundaries, rejected methods/backend paths, slash query
+preservation and live/preview navigation. Synthetic browser checks confirmed live
+/projects branch/tab navigation and reload. Real anonymous browser verification
+shows the React Projects page and same-tab GitHub sign-in, without a preview banner.
+HTTPS live/deep links and referenced assets pass; the live HTTPRoute is Accepted
+and ResolvedRefs at its current generation. OAuth still redirects to GitHub; no
+OAuth state/cookies were exported. Anonymous catalogue has no projects; Infra and
+Shell API requests return 401, terminal assets 403. Existing login/setup/subscription
+routes still resolve normally. Signed-in live workflows remain for user acceptance;
+no real project creation, merge, deletion, terminal command or database mutation was
+performed during cutover.
+
+The staging asset check caught one transient 404 during UI rolling replacement;
+three subsequent complete page+asset checks passed before live routing was enabled.
+All **33** non-UI Deployment UIDs/specs remain unchanged from before cutover.
+Main portal/backend **108**, registry **3**, GitHub installation/configuration and
+Odoo/PostgreSQL workloads are preserved. No cloud resources were created.
+
+**Next action:** user refreshes the normal live portal and verifies signed-in
+Projects, branch History/drag, Connect, Logs, Monitor, Backups and Shell. Continue
+administrator Subscriptions migration when requested. React is now the authorized
+live UI; future updates must preserve the live Helm values. DigitalOcean resource
+creation and live cloud deployment remain disabled.
+
 ## React sidebar drag verified - 2026-11-10
 
 Preview release **21** fixes the previously unverified native HTML drag interaction.

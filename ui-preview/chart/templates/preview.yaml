@@ -39,6 +39,7 @@ spec:
             - {name: BIND, value: "0.0.0.0"}
             - {name: PORT, value: "8080"}
             - {name: PREVIEW_ROOT, value: /preview}
+            - {name: LIVE_UI, value: {{ or .Values.live.enabled .Values.live.serve | quote }}}
           ports: [{name: http, containerPort: 8080}]
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
@@ -76,6 +77,14 @@ spec:
       namespace: {{ .Values.gateway.namespace }}
       sectionName: {{ .Values.gateway.listener }}
   rules:
+{{- if .Values.live.enabled }}
+    - matches:
+{{- range $path := list "/projects" "/projects/" "/infrastructure" "/infrastructure/" }}
+        - {path: {type: Exact, value: {{ $path | quote }}}, method: GET}
+        - {path: {type: Exact, value: {{ $path | quote }}}, method: HEAD}
+{{- end }}
+      backendRefs: [{name: {{ .Release.Name }}, port: 80}]
+{{- end }}
     - matches: [{path: {type: PathPrefix, value: /ui-preview}}]
       backendRefs: [{name: {{ .Release.Name }}, port: 80}]
 ---

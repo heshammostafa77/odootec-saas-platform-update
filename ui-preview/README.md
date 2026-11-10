@@ -1,4 +1,4 @@
-# Projects UI preview
+# React portal UI
 
 The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor, Backups, Settings, Shell and branch controls use React and
 TypeScript with Vite.
@@ -188,3 +188,19 @@ Sidebar dragging now uses captured pointer events with a visible branch-name lab
 Staging/Development drops on Production open review only; outside drops cancel.
 Click and keyboard handle access remain. Synthetic browser drag checks passed on
 2026-11-10; signed-in acceptance is still required before portal cutover.
+
+## Live HMLAB entry points
+
+As of 2026-11-10 the authorized live UI uses /projects and /infrastructure. The
+Helm release remains named platform-ui-preview; backend platform-setup is separate.
+Assets and the optional preview entry remain under /ui-preview/. The explicit
+environments/hmlab-live.yaml values enable only exact GET/HEAD page routes. Default
+chart values keep live routing disabled. APIs, GitHub OAuth/webhooks, terminal
+assets and sockets, /login, /setup and /subscriptions stay with the original backend.
+No UI access replaces its session/administrator checks.
+
+Pre-stage with --reuse-values --set live.serve=true --set live.enabled=false,
+verify readiness/assets, then enable live.enabled=true. Preserve installed values.
+At cutover, UI revision 23 is live and revision 22 is the tested routing rollback
+target; recheck current Helm history before later rollbacks. See HANDOVER.md.
+Live navigation stays on /projects; preview navigation stays on /ui-preview/.

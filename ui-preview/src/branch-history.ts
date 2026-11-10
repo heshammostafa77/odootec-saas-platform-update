@@ -1,3 +1,4 @@
+import {projectsPath} from './ui-location.ts';
 import type {Project} from './projects';
 import {validHost} from './create-project.ts';
 export interface Branch {name:string;revision:string}
@@ -12,7 +13,7 @@ const str=(v:unknown)=>typeof v==='string'?v:'';
 const sha=(v:unknown)=>/^[a-fA-F0-9]{7,64}$/.test(str(v))?str(v):'';
 export const validBranch=(v:string)=>Boolean(v)&&v.length<=255&&!/[\u0000-\u001f\u007f]/.test(v);
 export function selection(search:string):Selection {const q=new URLSearchParams(search);return {project:q.get('project')||'',branch:q.get('branch')||'',page:Math.min(1000,Math.max(1,Number.parseInt(q.get('page')||'1',10)||1)),...(['builds','status','logs','monitor','backups','settings','branch-settings','shell'].includes(q.get('tab')||'')?{tab:q.get('tab') as 'builds'|'status'|'logs'|'monitor'|'backups'|'settings'|'branch-settings'|'shell'}:{})};}
-export function previewHref(project='',branch='',page=1,demo=false,tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'settings'|'branch-settings'|'shell'):string{const q=new URLSearchParams();if(demo)q.set('demo','1');if(project){q.set('project',project);if(branch)q.set('branch',branch);if(page>1)q.set('page',String(page));if(tab)q.set('tab',tab);}return '/ui-preview/'+(q.size?'?'+q:'');}
+export function previewHref(project='',branch='',page=1,demo=false,tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'settings'|'branch-settings'|'shell'):string{const q=new URLSearchParams();if(demo)q.set('demo','1');if(project){q.set('project',project);if(branch)q.set('branch',branch);if(page>1)q.set('page',String(page));if(tab)q.set('tab',tab);}return projectsPath()+(q.size?'?'+q:'');}
 export function legacyHref(project:string,branch:string,tab='History'):string{return '/projects?'+new URLSearchParams({project,...(branch?{branch}:{}),...(tab!=='History'?{tab:tab.toLowerCase()}:{})});}
 export function parseBranches(value:unknown):Branch[]{const data=object(value);if(!Array.isArray(data.branches))throw Error('The branch list is unavailable.');return data.branches.map(value=>{const b=object(value),name=str(b.name);if(!validBranch(name))throw Error('The branch list contains an invalid name.');return {name,revision:sha(b.revision)};});}
 function parseCommit(value:unknown):Commit{const c=object(value),id=sha(c.id);if(!id)throw Error('Commit history contains an invalid revision.');const date=str(c.date);let avatar:string|null=null;try{const u=new URL(str(c.avatar));if(u.protocol==='https:'&&u.hostname==='avatars.githubusercontent.com'&&!u.port&&!u.username&&!u.password)avatar=u.href;}catch{/* Initials remain available. */}return {id,message:str(c.message),author:str(c.author),date:date&&Number.isFinite(Date.parse(date))?date:'',avatar};}
