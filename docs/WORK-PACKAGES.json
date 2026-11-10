@@ -176,12 +176,13 @@
     {
       "id": "3D",
       "title": "Publish first cloud-test candidate and exact deployment runbook",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "3C"
       ],
       "acceptance": "Commit/push versioned source and clean-laptop commands, prerequisites, rollback/recovery runbook, image preservation status and acceptance checklist. First real DigitalOcean creation and image transfers remain explicit external gates.",
-      "handover": "Request later cloud-resource authorization only after a concrete reviewed plan and cost/account checks. No existing Odoo database migration is required."
+      "handover": "Request later cloud-resource authorization only after a concrete reviewed plan and cost/account checks. No existing Odoo database migration is required.",
+      "evidence": "docs/CHECKPOINT-3D.md and CLOUD-TEST-RUNBOOK.md; versioned 0.3.0-offline.1 source builder/clean-commit archive and package checksum verification executed; all 408 tests passed. Source published; creation/live transport/provider acceptance and independent Odoo image preservation remain false."
     }
   ]
 }

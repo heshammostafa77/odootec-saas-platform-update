@@ -23,8 +23,10 @@ Final full check: **408 tests** (125 local Python, 93 local Node, 88 frozen Node
 35 frozen Python, 13 actual overlay build, 54 compatible package Node), guard,
 Helm lints and actual active read-only RBAC audit. Eight real saved-contract workload
 profiles / 40 non-Secret objects also pass locked OpenAPI/CRD schemas. Local runs
-only; remote Actions execution is unobserved. Candidate packaging and verification
-must run from the clean committed revision and are recorded after publication.
+only; remote Actions execution is unobserved. Candidate create/verify ran successfully from clean commit bb714f0; source and
+portal archives passed checksum/package inventory verification. The final handover
+commit is also packaged locally after publication; candidate.json records its
+exact Git revision and checksums. Artifacts are ignored, not published to Git.
 
 Remaining external gates: account catalogs/costs/permissions; independent licensed
 Odoo image preservation and destination pulls; snapshot-worker publication/pull;
