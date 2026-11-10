@@ -99,3 +99,10 @@ to the React Projects catalogue; the catalogue retains its global administrator
 navigation. Project/account identity is right-aligned, clone/tabs are compact and
 the GitHub button sits at the right of the lower strip. Other tabs still navigate
 to the existing portal; this header change adds no new branch actions.
+
+The branch toolbar now uses separate icon-labelled items and a highlighted Clone
+tab. Copy uses navigator.clipboard.writeText with a selected-input fallback on
+failure; branch changes clear its feedback. Fork/Merge/Delete remain links to the
+working portal's controls, with Production/owner guards. SSH/SQL/Submodule are
+disabled because those features are not available. No new branch mutation APIs
+were introduced by this toolbar layout.

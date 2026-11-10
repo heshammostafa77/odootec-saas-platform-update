@@ -22,6 +22,26 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Branch action toolbar - 2026-11-10
+
+Preview revision **10** replaces the combined branch action label with separate
+Clone/Fork/Merge/SSH/SQL/Submodule/Delete items, self-hosted SVG icons, an active
+Clone background, and a clipboard control beside the command. Clone selects the
+command; copy uses the browser Clipboard API with selection/manual-copy fallback.
+Copy feedback resets when switching branch. Local QA observed Command copied;
+IAB's separate clipboard readback returned empty, so cross-surface readback is not
+claimed. No clipboard data was logged or committed.
+
+Fork/Merge/Delete navigate to existing branch controls in the working portal; they
+are not new React mutations. Merge/Delete are disabled for Production, owner and
+existing availability guards apply, and SSH/SQL/Submodule remain disabled. Local
+synthetic Production/Staging visual and availability checks passed. 18 preview
+checks, TypeScript/Vite, both Helm lints and 97 Node/37 Python backend tests pass.
+HTTPS assets pass; all 33 other Deployment UIDs/specs are unchanged. Main portal
+108/registry 3 and all databases remain unchanged. No cloud deployment is enabled.
+
+**Next action: user reviews the toolbar, then continue the Builds migration.**
+
 ## Compact project header - 2026-11-10
 
 Preview revision **9** uses one compact plum project navigation bar, with HMLAB
