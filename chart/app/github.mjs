@@ -1,3 +1,4 @@
+import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
@@ -163,7 +164,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       ...pilot, project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
       parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
-      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
+      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
   }
 
@@ -236,7 +237,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
       if (!await storageAvailable(name)) return [409, noStorage];
-      stage = { name, branch, capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
+      stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
       const saved = await kubernetes(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
@@ -496,7 +497,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     const result = await kubernetes(projectMaps, {
       apiVersion: 'v1', kind: 'ConfigMap',
       metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
-      data: { name, ...(capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)}), host: name + '.' + config.provisioning.baseDomain,
+      data: { name, proxyMode:config.provisioning.proxy?.mode||'nginx', ...(capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)}), host: name + '.' + config.provisioning.baseDomain,
         repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
         odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition }
     });
@@ -727,6 +728,9 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       item !== route && item.spec.hostnames?.includes(host))) {
       return [409, { error: 'The production route is unavailable or the hostname is already in use.' }];
     }
+    const ownedRoutes=proxyMode(route)==='envoy-only' ? await environmentRoutes(kubernetes,pilot.workloadNamespace,pilot.project) : [route];
+    if(ownedRoutes.some(r=>JSON.stringify(r.spec.hostnames)!==JSON.stringify(route.spec.hostnames)))return [409,{error:'Environment hostname routing needs repair before renaming.'}];
+    const expectedByName=new Map(ownedRoutes.map(r=>[r.metadata.name,r.spec.hostnames]));
     const routePath = routesPath + '/' + route.metadata.name;
     const containers = live.data.spec.template.spec.containers;
     const connectHost = containers.find(item => item.name === 'odoo')?.env?.find(item => item.name === 'HMLAB_CONNECT_HOST');
@@ -735,16 +739,15 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     let changedRoute = false;
     let changedDeployment = false;
     const setHosts = async hostnames => {
-      const current = await kubernetes(routePath);
-      if (current.status !== 200 || JSON.stringify(current.data.spec.hostnames) !== JSON.stringify(expectedHosts)) {
-        throw new Error('The production route changed. Retry the rename.');
+      for(const owned of ownedRoutes){
+        const path=routesPath+'/'+owned.metadata.name;
+        const current=await kubernetes(path);
+        if(current.status!==200||current.data.metadata.uid!==owned.metadata.uid||JSON.stringify(current.data.spec.hostnames)!==JSON.stringify(expectedByName.get(owned.metadata.name)))throw Error('The production route changed. Retry the rename.');
+        const result=await kubernetes(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},spec:{hostnames}},'PATCH');
+        if(result.status!==200)throw Error('The production route changed. Retry the rename.');
+        expectedByName.set(owned.metadata.name,result.data.spec.hostnames);changedRoute=true;
       }
-      const result = await kubernetes(routePath, {
-        metadata: { resourceVersion: current.data.metadata.resourceVersion }, spec: { hostnames }
-      }, 'PATCH');
-      if (result.status !== 200) throw new Error('The production route changed. Retry the rename.');
-      expectedHosts = result.data.spec.hostnames;
-      changedRoute = true;
+      expectedHosts=hostnames;
     };
     const dns = config.provisioning.cloudflareDns;
     try {
@@ -1040,18 +1043,22 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           const { containers, volumes } = deployment.spec.template.spec;
           const odoo = containers.find(container => container.name === 'odoo');
           const gateway = volumes.find(volume => volume.name === 'gateway');
-          if (!odoo?.args || !gateway?.configMap) {
+          if (!odoo?.args || (proxyMode(deployment)!=='envoy-only' && !gateway?.configMap)) {
             send(409, { error: 'This deployment does not support worker settings.' });
             return true;
           }
           odoo.args = odoo.args.filter(arg => !arg.startsWith('--workers=') && !arg.startsWith('--gevent-port='));
           const multiprocess = workers !== '0';
           if (multiprocess) odoo.args.push('--workers=' + workers, '--gevent-port=8072');
-          gateway.configMap.name = multiprocess ? 'project-odoo-worker-gateway' : 'project-odoo-gateway';
-          const result = await kubernetes(path, {
+          let rollbackRoute;
+          if(proxyMode(deployment)==='envoy-only')rollbackRoute=await setEnvoyWorkerRoute(kubernetes,pilot.workloadNamespace,pilot.project,Number(workers));
+          else gateway.configMap.name = multiprocess ? 'project-odoo-worker-gateway' : 'project-odoo-gateway';
+          let result;
+          try { result = await kubernetes(path, {
             metadata: { resourceVersion: deployment.metadata.resourceVersion },
             spec: { template: { spec: { containers, volumes } } }
-          }, 'PATCH');
+          }, 'PATCH'); } catch(error) { if(rollbackRoute)await rollbackRoute(); throw error; }
+          if(result.status!==200 && rollbackRoute)await rollbackRoute();
           send(result.status === 200 ? 200 : 409, result.status === 200
             ? { workers: Number(workers) } : { error: 'The deployment changed. Refresh and retry.' });
         }

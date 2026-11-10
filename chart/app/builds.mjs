@@ -1,3 +1,4 @@
+import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { operatorReady, quantity } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -228,13 +229,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return (String(log.data || '').split('\n').filter(Boolean).slice(-6).join('\n') || failed.state.terminated.reason).slice(0, 2000);
   }
   async function route(state, maintenance, suspended = false) {
-    const path = routes + '/' + state.environment + '-odoo';
-    const current = await checked(path);
     const target = suspended ? 'subscription-expired' : maintenance ? 'build-maintenance' : state.environment + '-odoo';
-    const rules = current.spec.rules.map(rule => ({ ...rule, ...(rule.backendRefs && { backendRefs: rule.backendRefs.map(ref =>
-      ({ ...ref, name: target })) }) }));
-    await checked(path, { metadata: { resourceVersion: current.metadata.resourceVersion }, spec: { rules } }, 'PATCH');
+    await setEnvironmentBackend(k,ns,state.environment,target);
   }
+
   async function setDeployment(state, spec, lock = state.id, suspended = false) {
     const path = deployments + '/' + state.environment + '-odoo';
     const current = await checked(path);
@@ -267,7 +265,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         live.status?.updatedReplicas !== live.spec.replicas) return false;
     // A real HTTP readiness check, not just an open TCP socket.
     try {
-      const response = await fetch('http://' + state.environment + '-odoo.' + ns + '.svc/healthz', { signal: AbortSignal.timeout(8000), redirect: 'manual' });
+      const response = await fetch('http://' + state.environment + '-odoo.' + ns + '.svc'+directHealthPath(live), { signal: AbortSignal.timeout(8000), redirect: 'manual' });
       return response.status === 200;
     } catch { return false; }
   }
@@ -334,7 +332,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       state.parts = await packageSource(state);
       await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
         spec: { podSelector: { matchLabels: { 'hmlab.io/project': state.environment } }, policyTypes: ['Ingress'], ingress: [{
-          from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: 8080 }]
+          from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(deployment)==='envoy-only'?8069:8080 }]
         }] }
       }, 'networking.k8s.io/v1');
       if (!state.development) {

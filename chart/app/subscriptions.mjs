@@ -1,3 +1,4 @@
+import { setEnvironmentBackend } from './project-envoy.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 export function extendMonth(timestamp, now = Date.now()) {
@@ -35,25 +36,7 @@ export function subscriptions(config, kubernetes) {
   const routes = '/apis/gateway.networking.k8s.io/v1/namespaces/' + namespace + '/httproutes';
 
   async function routeTo(name, suspended) {
-    const path = routes + '/' + name;
-    const route = await kubernetes(path);
-    if (route.status !== 200) throw new Error('Could not read the project route.');
-    const target = suspended ? 'subscription-expired' : name;
-    const previous = suspended ? name : 'subscription-expired';
-    let changed = false;
-    const rules = route.data.spec.rules.map(rule => {
-      if (!rule.backendRefs?.some(ref => ref.name === previous)) return rule;
-      changed = true;
-      return { ...rule, backendRefs: rule.backendRefs.map(ref =>
-        ref.name === previous ? { ...ref, name: target } : ref) };
-    });
-    if (!changed) return true;
-    const result = await kubernetes(path, {
-      metadata: { resourceVersion: route.data.metadata.resourceVersion },
-      spec: { rules }
-    }, 'PATCH');
-    if (![200, 409].includes(result.status)) throw new Error('Could not update the project route.');
-    return false;
+    return setEnvironmentBackend(kubernetes,namespace,name.slice(0,-5),suspended?'subscription-expired':name);
   }
 
   const registry = maps + '/subscription-activation-codes';

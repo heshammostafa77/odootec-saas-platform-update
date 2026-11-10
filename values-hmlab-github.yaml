@@ -13,6 +13,7 @@ github:
   prometheusUrl: http://hmlab-monitor-kube-prometh-prometheus.hmlab-monitoring.svc:9090
   provisioning:
     proxy:
+      mode: envoy-only
       # Calico pool; project ingress is restricted to the gateway/health peers.
       trustedProxyCIDRs: [192.168.0.0/16]
       maxUploadMiB: 128

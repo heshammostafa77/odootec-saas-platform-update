@@ -128,3 +128,22 @@ test('fresh Production waits for PostgreSQL readiness before fetching source or 
  const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',projectCapacity:{enabled:true}}},resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',apiRequest:async()=>({commit:{sha}})});
  await pipeline.step(f.record);const saved=JSON.parse(writes.at(-1).body.data.state);assert.equal(saved.phase,'queued');assert.match(saved.message,/PostgreSQL readiness/);assert.ok(saved.databaseWaitStartedAt);assert.ok(writes.every(w=>w.path.includes('/configmaps/')));
 });
+
+test('Envoy-only build readiness and recovery use direct Odoo HTTP and both routes',async()=>{
+ for(const phase of ['deploying','recovering']){
+  const f=fixture(phase),writes=[],urls=[];
+  const routes=(await import('../chart/app/project-envoy.mjs')).envoyResources({gatewayName:'edge',httpsListener:'https'},{project:'sample',workloadNamespace:'test',host:'test.example.com'},true).slice(0,2);
+  for(const r of routes)Object.assign(r.metadata,{uid:r.metadata.name,resourceVersion:'1'});
+  const k=async(path,body,method)=>{
+   if(body){writes.push({path,body,method});return{status:200,data:body};}
+   if(path.includes('/deployments/'))return{status:200,data:{metadata:{generation:1,resourceVersion:'1',labels:{'hmlab.io/proxy-mode':'envoy-only'}},spec:previous,status:{observedGeneration:1,availableReplicas:2,updatedReplicas:2}}};
+   if(path.includes('/httproutes/'))return{status:200,data:routes.find(r=>path.endsWith('/'+r.metadata.name))};
+   throw Error('Unexpected '+path);
+  };
+  const saved=globalThis.fetch;globalThis.fetch=async url=>{urls.push(url);return{status:200};};
+  try{const p=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>({record:{data:{}}})});await p.step(f.record);}finally{globalThis.fetch=saved;}
+  assert.deepEqual(urls,['http://sample-odoo.test.svc/web/login?db=odoo']);
+  assert.ok(writes.some(w=>w.path.includes('/configmaps/')));
+  assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='deploying'?'succeeded':'rolled_back');
+ }
+});

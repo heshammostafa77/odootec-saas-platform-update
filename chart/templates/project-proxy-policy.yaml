@@ -12,6 +12,9 @@ spec:
       matchExpressions:
         - key: hmlab.io/project
           operator: Exists
+        - key: hmlab.io/proxy-mode
+          operator: NotIn
+          values: [envoy-only]
   timeout:
     http:
       streamIdleTimeout: 900s

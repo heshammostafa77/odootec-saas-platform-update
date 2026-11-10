@@ -55,6 +55,11 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
   }
 
   const workloadPaths = [
+    // Check exact owned policy names even after an interrupted cleanup removed the Deployment.
+    group('gateway.networking.k8s.io/v1', 'httproutes') + '/' + name + '-odoo-ws',
+    group('gateway.envoyproxy.io/v1alpha1', 'backendtrafficpolicies') + '/' + name + '-odoo',
+    group('gateway.envoyproxy.io/v1alpha1', 'backendtrafficpolicies') + '/' + name + '-odoo-ws',
+    group('gateway.envoyproxy.io/v1alpha1', 'envoyextensionpolicies') + '/' + name + '-odoo',
     group('gateway.networking.k8s.io/v1', 'httproutes') + '/' + name + '-odoo',
     group('apps/v1', 'deployments') + '/' + pilot.workloadDeployment,
     core + '/services/' + name + '-odoo',
@@ -67,7 +72,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
     const object = await owned(path);
     if (object) await remove(path, object);
   }));
-  await wait(async () => !await owned(workloadPaths[1]), 'Odoo to stop');
+  await wait(async () => !await owned(group('apps/v1','deployments')+'/'+pilot.workloadDeployment), 'Odoo to stop');
 
   // Completed build Jobs can still hold the backup PVC through their retained pods.
   // Keep scrub Jobs as deletion evidence until their volumes are removed.

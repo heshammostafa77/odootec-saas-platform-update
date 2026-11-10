@@ -54,6 +54,8 @@ def main():
     for dep in deployments:
         name = dep['metadata']['name']
         project = dep['metadata'].get('labels', {}).get('hmlab.io/project')
+        if dep['metadata'].get('labels', {}).get('hmlab.io/proxy-mode') == 'envoy-only':
+            continue
         if not project or name != project + '-odoo':
             continue
         if dep['metadata'].get('annotations', {}).get('hmlab.io/build-lock'):

@@ -1,3 +1,4 @@
+import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
 import {randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {buildLock} from './builds.mjs';
@@ -108,10 +109,10 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     const log=await k(core+'/pods/'+pod.metadata.name+'/log?container='+c.name+'&tailLines=10',undefined,'GET',{plainText:true});return String(log.data).slice(-2500);}
   async function deployment(s,replicas,unlock=false){const d=await checked(path(s));if(d.metadata.annotations?.[buildLock]&&d.metadata.annotations[buildLock]!==s.id)fail('Another operation owns this environment');
     await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas}},'PATCH');}
-  async function route(s,maintenance){const url='/apis/gateway.networking.k8s.io/v1/namespaces/'+ns+'/httproutes/'+s.environment+'-odoo';const r=await checked(url);
-    await checked(url,{metadata:{resourceVersion:r.metadata.resourceVersion},spec:{rules:r.spec.rules.map(rule=>({...rule,...(rule.backendRefs?{backendRefs:rule.backendRefs.map(ref=>({...ref,name:maintenance?'build-maintenance':s.environment+'-odoo'}))}:{})}))}},'PATCH');}
+  async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,maintenance?'build-maintenance':s.environment+'-odoo');}
+
   async function healthy(s){const d=await checked(path(s));if(d.status?.observedGeneration!==d.metadata.generation||d.status?.availableReplicas!==s.previous.replicas||d.status?.updatedReplicas!==s.previous.replicas)return false;
-    try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc/healthz',{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
+    try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc'+directHealthPath(d),{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
   async function step(record){const s=JSON.parse(record.data.state);if(terminal.has(s.phase)||s.phase==='ready')return;
     if(s.phase==='uploading'){if(Date.now()-Date.parse(s.createdAt)>1800000)await save(record,s,'failed','Upload did not complete. Retry with a new ZIP.');return;}
     if(s.phase==='queued'){await job(s,'validate');return save(record,s,'validating','Restoring and validating the ZIP in an isolated database');}

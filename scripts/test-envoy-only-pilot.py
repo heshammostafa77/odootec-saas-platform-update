@@ -36,6 +36,7 @@ def websocket(s,label):
 
 def main():
  a=argparse.ArgumentParser(description=__doc__);a.add_argument('--disposable-hmlab-only',action='store_true',required=True);a.add_argument('--phase',choices=['main','resume','install','maintenance','expired'],default='main');args=a.parse_args();s=session()
+ if args.phase=='main':s.cookies.clear()
  global REPORT
  REPORT=OUT/('results-'+args.phase+'.json')
  if args.phase in ['maintenance','expired']:

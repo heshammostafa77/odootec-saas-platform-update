@@ -1,3 +1,4 @@
+import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
@@ -24,17 +25,20 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   const addonsPath = release.addonsPath || '/mnt/extra-addons';
-  const labels = { [projectLabel]: name };
+  const mode=(pilot.record?.data ? pilot.record.data.proxyMode||'nginx' : settings.proxy?.mode||'nginx');
+  if(!['nginx','envoy-only'].includes(mode))throw Error('Unknown project proxy mode');
+  const direct=mode==='envoy-only';
+  const labels = { [projectLabel]: name, [proxyModeKey]:mode };
   const core = '/api/v1/namespaces/' + namespace;
   const group = (api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
   const add = async (path, apiVersion, kind, resourceName, fields) => {
-    const result = await kubernetes(path, {
-      apiVersion, kind, metadata: { name: resourceName, labels }, ...fields
-    });
+    const object={apiVersion,kind,metadata:{name:resourceName,labels},...fields};
+    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push('--http-interface=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
+    const result = await kubernetes(path, object);
     if (result.status === 201) return;
     if (result.status === 409) {
       const existing = await kubernetes(path + '/' + resourceName);
-      if (existing.data?.metadata.labels?.[projectLabel] === name) return;
+      if (existing.data?.metadata.labels?.[projectLabel] === name && (!['Deployment','HTTPRoute'].includes(kind) || (existing.data.metadata.labels?.[proxyModeKey]||'nginx')===mode)) return;
     }
     console.error('Provisioning failed for', kind, resourceName, result.status, result.data?.reason);
     throw new Error('Could not provision ' + kind + '. Retry from Create Project.');
@@ -65,7 +69,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
       podSelector: { matchLabels: labels }, policyTypes: ['Ingress', 'Egress'],
       ingress: [{
         from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': settings.gatewayDataPlaneNamespace || settings.gatewayNamespace } } }],
-        ports: [{ port: 8080 }]
+        ports: direct ? [{port:8069},{port:8072}] : [{ port: 8080 }]
       }],
       egress: [
         { to: [{ podSelector: { matchLabels: databaseSelector } }], ports: [{ port: 5432 }] },
@@ -111,9 +115,10 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }
   } });
   await add(core + '/services', 'v1', 'Service', service, { spec: {
-    selector: labels, ports: [{ port: 80, targetPort: 'web' }]
+    selector: labels, ports: [{ name:'http', port: 80, targetPort: 'web' }, ...(direct?[{name:'websocket',port:8072,targetPort:'websocket'}]:[])]
   } });
-  await add(group('gateway.networking.k8s.io/v1', 'httproutes'), 'gateway.networking.k8s.io/v1', 'HTTPRoute', service, { spec: {
+  if(direct){for(const resource of envoyResources(settings,pilot)){const {metadata,...fields}=resource;await add(group(resource.apiVersion,resource.kind==='HTTPRoute'?'httproutes':resource.kind==='BackendTrafficPolicy'?'backendtrafficpolicies':'envoyextensionpolicies'),resource.apiVersion,resource.kind,metadata.name,{...fields,metadata});}}
+  else await add(group('gateway.networking.k8s.io/v1', 'httproutes'), 'gateway.networking.k8s.io/v1', 'HTTPRoute', service, { spec: {
     hostnames: [pilot.host],
     parentRefs: [{ name: settings.gatewayName, namespace: settings.gatewayNamespace, sectionName: settings.httpsListener }],
     rules: projectProxyRules(service)

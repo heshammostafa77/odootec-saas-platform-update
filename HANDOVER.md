@@ -22,6 +22,18 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Active Envoy lifecycle rollout - 2026-11-10
+
+User authorized mode-aware portal support, rollout, full disposable tests, then
+migration of all existing Odoo environments. Portal revision **108** is deployed;
+96 Node / 37 Python tests and Helm lint pass. Direct provisioner, actual worker API,
+Connect, uploads/PDF/WebSocket/long request, module install, maintenance, subscription
+expiry/renewal and complete disposable cleanup passed. Existing environments have
+not yet been migrated. Real staging GitHub build/rollback verification is next;
+then migrate eight existing environments sequentially with backups and fingerprints.
+Read `docs/ENVOY-LIFECYCLE.md`. The prior pilot-only authorization note below is
+superseded by this explicit rollout request. DigitalOcean stays disabled.
+
 ## Envoy-only disposable pilot complete - 2026-11-10
 
 The authorized single fresh Odoo 20 Community test passed 31 functional assertions,
