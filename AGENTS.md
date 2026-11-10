@@ -49,3 +49,10 @@ fully deployable cloud platform release.
 - Run scripts/check.py before publication. Update docs/CHECKPOINT.md with actual
   status, tests, remaining work and large-image transfer tasks. Never mark image
   preservation or provider acceptance complete without real evidence.
+
+React UI follow-up: read docs/REACT-UI-INSTALLER.md. Keep overlays/react-ui/source
+verbatim with its UPSTREAM.json inventory. HMLAB live values are excluded. Local
+React builds use scripts/react_ui.py and ignored output directories; never commit
+node_modules/dist/runtime gzip assets. Frozen vendor/hmlab remains unchanged. The
+new UI release is not yet integrated into native pilot activation; do not enable
+live routes or claim backend/provider parity based on a static build.

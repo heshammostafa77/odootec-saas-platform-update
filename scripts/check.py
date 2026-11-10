@@ -12,6 +12,7 @@ if os.name=='nt':
     env['PATH']=str(bash_dir)+os.pathsep+env.get('PATH','')
 def run(args,cwd=root):subprocess.run(args,cwd=cwd,check=True,env=env)
 run([sys.executable,'scripts/guard.py'])
+run([sys.executable,'scripts/react_ui.py','verify-source'])
 run([sys.executable,'-m','unittest','discover','-s','tests','-v'])
 run(['node','--check','scripts/cloud-policy.mjs'])
 run(['node','--test',*sorted(str(p) for p in (root/'tests').glob('*.test.mjs'))])

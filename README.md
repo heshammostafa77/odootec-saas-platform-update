@@ -1,5 +1,7 @@
 # Odoo Kubernetes platform
 
+Current React source preparation: [docs/REACT-UI-INSTALLER.md](docs/REACT-UI-INSTALLER.md). The maintained package includes the pinned React source and an offline parameterized UI build; cloud UI activation remains disabled pending integration/acceptance.
+
 Portable deployment work for the current HMLAB portal. DigitalOcean Kubernetes
 (DOKS) is the first target, but the infrastructure has NOT been created. The user
 authorized scripts/tests only: **do not create DigitalOcean resources yet**.

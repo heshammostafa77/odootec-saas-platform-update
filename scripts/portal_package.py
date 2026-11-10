@@ -23,6 +23,10 @@ def overlay():
     s=importlib.util.spec_from_file_location('package_overlay',ROOT/'scripts/cloud_overlay.py')
     m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
 
+def react_ui():
+    s=importlib.util.spec_from_file_location('package_react_ui',ROOT/'scripts/react_ui.py')
+    m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+
 def package(output):
     out=Path(output)
     if out.exists():raise ValueError('Output exists; never overwrite a reviewed package')
@@ -32,16 +36,17 @@ def package(output):
     out.mkdir(parents=True)
     try:
         report=overlay().render(out/'chart')
+        react=react_ui().source_package(out/'react-ui')
         shutil.copytree(source/'tests',out/'tests',ignore=shutil.ignore_patterns('__pycache__'))
         # Frozen baseline remains in the repository, not duplicated into the active chart.
         inputs={str(p.relative_to(ROOT)).replace('\\','/'):sha(p) for folder in ['runtime','overlays','workers'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}
-        for name in ['scripts/cloud_overlay.py','scripts/portal_package.py']:
+        for name in ['scripts/cloud_overlay.py','scripts/portal_package.py','scripts/react_ui.py']:
             inputs[name]=sha(ROOT/name)
         compatible=sorted(p.name for p in (out/'tests').glob('*.test.mjs') if p.name not in BASELINE_ONLY)
-        manifest={'schemaVersion':1,'packageVersion':'0.4.1-envoy-preparation','upstream':provenance['revision'],'envoyUpstream':report['envoyUpstream'],'proxyMode':'envoy-only',
+        manifest={'schemaVersion':1,'packageVersion':'0.4.2-react-preparation','upstream':provenance['revision'],'envoyUpstream':report['envoyUpstream'],'proxyMode':'envoy-only',
           'overlayInputs':inputs,'packagedNodeTests':compatible,'baselineOnlyNodeTests':BASELINE_ONLY,
           'pythonTests':'Frozen reference only in this package; full upstream Python suite runs from verified repository snapshot.',
-          'uiAssetsUnchanged':True,'productionTransportEnabled':False,'providerAcceptance':False,
+          'uiAssetsUnchanged':True,'reactUi':{'upstream':react['revision'],'sourceFiles':len(react['files']),'liveDeploymentEnabled':False,'backendParityAcceptance':False},'productionTransportEnabled':False,'providerAcceptance':False,
           'files':{str(p.relative_to(out)).replace('\\','/'):sha(p) for p in sorted(out.rglob('*')) if p.is_file()}}
         # Byte parity, not text matching: layout/indicators/scripts/terminal/addons are preserved.
         for relative in ['app/projects.html','app/index.html']:

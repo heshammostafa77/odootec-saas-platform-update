@@ -11,6 +11,34 @@ Real-provider acceptance and business-production enablement remain pending.
 No execution is implied by Git publication. Secrets, state, private journals and
 artifacts stay outside Git; pull main on either laptop before continuing.
 
+## React source synchronized — repository-only preparation
+
+The installer now carries the current HMLAB React UI separately from its frozen
+cloud backend. Read [REACT-UI-INSTALLER.md](REACT-UI-INSTALLER.md). The 61-file pin
+is HMLAB implementation commit 6017ed578aee7158a32e61b6050d9910892966b8; HMLAB uses
+UI release 23, backend 108. Those are provenance facts, not installer deployment.
+
+Maintained package: **0.4.2-react-preparation**. Source packaging and saved-bundle
+provenance include the React source; local preparation creates a parameterized
+static chart with pull Secret reference and installation labels. Default live UI
+routes and all cloud/provider/deployment gates remain disabled. The frozen
+vendor/hmlab bytes and Envoy-only cloud backend are unchanged. No live HMLAB or
+DigitalOcean action was run.
+
+Validation: **453 installer tests + 67 actual UI tests**, TypeScript/Vite and local
+package build pass. Both UI render modes (5 objects each) pass Helm/locked schemas;
+all 8 existing workload profiles (72 objects) still pass schema checks. Generated
+assets, dependency folders and evidence are local/ignored. The React release is
+not yet wired into native pilot bootstrap/activation: API/response parity and
+real image/TLS/network/provider acceptance remain explicit future integration
+work. Do not infer cloud-ready React activation from these local checks.
+
+**Next action:** keep resource creation and live cloud deployment disabled. Resume
+only an explicitly requested offline integration task, or wait for the user's
+DigitalOcean decision. The previous 20/20 package queue remains historical source
+preparation, not provider acceptance. A new source candidate uses version
+0.4.2-react-preparation.1; do not reuse the old 0.4.1 candidate for this source.
+
 ## Envoy-only follow-up complete — local validation only
 
 User authorized an installer-only update after the HMLAB Envoy rollout. Fresh
