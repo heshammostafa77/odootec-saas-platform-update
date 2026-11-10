@@ -2,6 +2,51 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React administrator Shell - 2026-11-10
+
+Shell is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=shell.
+It retains the dark terminal, useful server-provided command help, explicit
+Connect terminal, tab switching/closing and two-session limit. Production/Staging
+permission guards remain; Development cannot open a persistent container shell.
+Sessions never connect automatically on page load or reconnect after disconnect.
+
+The existing /terminal-assets/{xterm.js,addon-fit.js,xterm.css} resources and
+protected /api/project-shell/socket WebSocket are reused unchanged on the same
+origin. Compressed chart/terminal assets, lockfile/licences and backend exec/RBAC,
+owner/Origin checks, environment readiness/build locks, session limits, expiry,
+15-minute idle/one-hour lifetime and server help/command behavior are preserved.
+No terminal input/output is persisted in browser storage or Git. No automatic
+commands, repository writes or database actions were added.
+
+React cleans up input/resize subscriptions, ResizeObserver, socket and terminal
+on close/unmount/project/branch/tab change. Disconnected terminals become read-only.
+Resize messages respect backend bounds, oversized paste is refused, and there is
+no automatic reconnect. Asset-load failures permit explicit retry. The preview CSP
+now allows inline STYLES because existing xterm creates dynamic theme/geometry
+style elements. Scripts remain self-only with no unsafe-inline/eval; connections
+remain self-only. The main portal policy is unchanged. Local development serves
+only the three exact existing compressed terminal resources for QA, with the same
+preview CSP. No production asset duplication or CDN dependency was introduced.
+
+Only preview release **17** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 54 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA used the real xterm assets under the preview CSP: terminal rendering/help sample,
+two tabs/cap, tab close, leaving Shell and returning with no automatic session.
+Mocked transport tests cover input/resize, binary/control output, disconnect and
+idempotent cleanup/ignored late output. The local sample sends no WebSocket or
+container commands. No signed-in live exec, command execution, Odoo restart or
+input/output export was performed. Live HTTPS Shell deep link/static assets are verified. Terminal asset URLs return
+403 to anonymous clients as before; deployed compressed asset bytes match the
+repository through read-only ConfigMap verification. Signed-in Shell/asset delivery
+acceptance remains for the user.
+
+**Next action: user reviews Shell, then migrate the remaining branch-management
+controls (fork/merge/delete), preserving their existing gates.** Other remaining
+administrative screens still open the working portal. Do not replace that portal
+before a complete signed-in acceptance pass. DigitalOcean/cloud creation and
+deployment remain disabled.
+
 ## React Project and Branch Settings - 2026-11-10
 
 Settings now has two explicit scopes matching the user's screenshot distinction:

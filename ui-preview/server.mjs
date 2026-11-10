@@ -1,3 +1,5 @@
+// xterm renders trusted dynamic theme/geometry styles. Scripts remain self-only.
+export const previewCsp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' https://avatars.githubusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 // Static-only preview. No API proxy, credentials, cluster client or mutation routes.
 import {createServer} from 'node:http';
 import {readFileSync,existsSync,realpathSync} from 'node:fs';
@@ -7,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 export function previewServer(root){
  root=resolve(root);
  return createServer((req,res)=>{
-  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{'Content-Type':type,'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://avatars.githubusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",...extra});res.end(req.method==='HEAD'?undefined:body);};
+  const send=(status,body,type='text/plain; charset=utf-8',extra={})=>{res.writeHead(status,{'Content-Type':type,'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Content-Security-Policy':previewCsp,...extra});res.end(req.method==='HEAD'?undefined:body);};
   if(!['GET','HEAD'].includes(req.method||''))return send(405,'Read-only UI preview',undefined,{Allow:'GET, HEAD'});
   const url=new URL(req.url,'http://preview.invalid');
   if(url.pathname==='/healthz')return send(200,'ok');
