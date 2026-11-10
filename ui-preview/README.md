@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor and Backups use React and
+The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor, Backups and Settings use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -147,3 +147,10 @@ has imports only. Import upload and validation are separate from the exact-name
 confirmed replacement. Catalogues refresh every five seconds. Mutations use the
 existing Origin/header guards; ambiguous responses never automatically repeat.
 Uploads stay out of browser storage and Git. Synthetic demo actions send no POST.
+
+Settings has distinct routes: top navigation `tab=settings` configures the project;
+branch tab `tab=branch-settings` describes the selected environment and offers
+eligible Staging cleanup. Project name and workers always target Production, even
+when entered from Staging. Existing PATCH/DELETE contracts and exact-name deletion
+confirmations are retained. No screenshot-only unsupported controls are added.
+Changes are never automatically retried after ambiguous responses.

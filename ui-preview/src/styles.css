@@ -98,3 +98,22 @@ body.branch-view .banner,body.branch-view .project-settings,body.branch-view .in
 .import-result p{white-space:pre-wrap;overflow-wrap:anywhere}.import-result{padding:8px 10px;border-bottom:1px solid var(--line);margin:0}.import-result p{margin:4px 0}.import-result pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.import-info{background:#d8eef1;padding:18px}.import-warning{background:#f6dfe2;padding:18px}.backup-dialog{max-width:800px;width:85vw}.backup-dialog input[type=file]{margin:20px 0}
 .backup-meta{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:12px;margin:8px 0}.backup-meta p{margin:0}.backup-comment{display:inline-block;max-width:320px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}.backup-catalog td:not(:nth-child(5)){white-space:nowrap}.backup-catalog td:last-child{max-width:220px;white-space:normal;overflow-wrap:anywhere}.backup-history{border-top:1px solid var(--line);padding-top:8px}.backup-history>summary{cursor:pointer;color:var(--muted);font-weight:600;padding:3px 0}.backup-production .backup-imports>.backup-toolbar{display:none}.backup-production .backup-imports{padding-top:0}.backup-note{font-size:12px}.backup-toolbar{align-items:center}.backup-toolbar button{font-size:12px}.backup-imports>[role=status]{margin:6px 0}.backup-page[hidden]{display:none}
 .backup-screen{background:white;min-height:420px}.backup-dialog p{line-height:1.5}.backup-dialog button:disabled,.backup-toolbar button:disabled{opacity:.55;cursor:default}.backup-error{color:#a52738}.backup-pending{background:#fff0cf;padding:10px}.backup-dialog progress{width:100%}
+
+/* Project-wide and selected-branch settings have separate navigation scopes. */
+.settings-page{max-width:1440px;margin:auto;padding:28px clamp(20px,4vw,64px) 64px}
+.settings-page>h2{font-size:23px;margin:0 0 24px}.settings-section{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);column-gap:40px;row-gap:8px;border-top:1px solid var(--line);padding:30px 0;margin:0}
+.settings-section>h2{grid-column:1;grid-row:1;margin:0;font-size:17px;line-height:1.5}
+.settings-section>p{grid-column:1;grid-row:2;margin:0;color:var(--muted);font-size:13px;line-height:1.65}
+.settings-section>form,.settings-section>.settings-content,.settings-section>dl{grid-column:2;grid-row:1/4;min-width:0;margin:0}
+.settings-section>button{grid-column:2;justify-self:start}.settings-section form p{font-size:13px;color:var(--muted);line-height:1.6}
+.settings-section input,.settings-section select{font:inherit;border:1px solid var(--line);border-radius:4px;padding:8px 10px;background:white;color:inherit;max-width:100%}
+.settings-section button{padding:8px 14px;border:1px solid var(--line);border-radius:4px;cursor:pointer;font:inherit}
+.settings-section form button{background:var(--plum);color:white;border-color:var(--plum)}
+.settings-section button:disabled{opacity:.5;cursor:default}.rename-settings{display:flex;flex-wrap:wrap;gap:0;align-items:center;align-content:start}
+.rename-settings input{min-width:100px;width:210px}.rename-settings button{margin-left:12px}.rename-settings p{flex-basis:100%}
+.settings-content p{margin:0 0 16px;line-height:1.7}.settings-content details{margin:20px 0}
+.settings-content summary{color:var(--teal);cursor:pointer;font-weight:600}
+.settings-content dl{font-size:14px}.storage-allocation{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 0;margin-top:20px}
+.settings-note{font-size:13px;color:var(--muted)}
+@media(max-width:800px){.settings-section{grid-template-columns:1fr;gap:12px;padding:24px 0}.settings-section>*{grid-column:1!important;grid-row:auto!important}.settings-page{padding:22px 18px 40px}.rename-settings button{margin:10px 0 0}}
+.settings-surface{background:#fff;min-width:0}.settings-page{width:100%;box-sizing:border-box}.settings-section dl{display:grid;grid-template-columns:auto 1fr;gap:8px 20px}.settings-section dd{margin:0;overflow-wrap:anywhere}.settings-section dt{font-weight:600}.settings-scope{color:var(--muted);font-size:13px;line-height:1.6}.settings-content code{overflow-wrap:anywhere}.settings-section .danger{background:#aa2929;color:white}.settings-form-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.settings-content form input{width:auto}.settings-section .settings-feedback{color:var(--ink)}

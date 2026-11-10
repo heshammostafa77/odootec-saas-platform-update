@@ -2,6 +2,57 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Project and Branch Settings - 2026-11-10
+
+Settings now has two explicit scopes matching the user's screenshot distinction:
+- Top navigation Settings: /ui-preview/?project=NAME&tab=settings. Project-wide
+  page without branch sidebar/header; overview, Production name/HTTPS, existing
+  GitHub integration information, Production storage/attachment metrics, Production
+  HTTP workers, Staging usage, Development installation policy, activation/expiry
+  and Delete Project. Worker counts refer to Odoo processes, not PostgreSQL.
+- Branch tab Settings: ?project=NAME&branch=BRANCH&tab=branch-settings. Keeps the
+  branch workspace and displays selected environment release, deployed addon SHA,
+  HTTPS address and eligible Delete Staging control. Project-wide forms/deletion
+  never appear here, and Production cannot be deleted through Staging cleanup.
+
+The existing two-column sections, separators and plum/teal palette are retained.
+Production name changes still use existing DNS/Gateway/TLS verification and restart
+Production; Staging URLs/repository identifiers are preserved. Workers still target
+Production only, regardless of the branch selected before opening Project Settings.
+Development policy applies to new isolated check builds only. Existing server-side
+Origin/owner/header/build/capacity/maintenance/data/recovery guards are unchanged.
+
+Delete Project requires the exact stable project identifier and retains the GitHub
+repository. Delete Staging requires its exact branch name and retains Production
+and the GitHub branch. Duplicate submissions are blocked. Ambiguous network/HTML/
+malformed/5xx responses are never automatically retried and disable further changes
+in the current settings view pending status review. Such dialogs remain closable;
+error/recovery guidance remains visible. Backend rename warnings are surfaced.
+Drafts remain during background catalogue refresh. Storage refreshes every minute;
+unknown values remain unknown and attachments are included in database totals.
+
+This migration does not implement screenshot-only collaborators, public access,
+SSH firewalls, PAT entry, submodules, custom domains, base-image revision pinning,
+weekly update selection or OS switching. No inert controls pretend those exist.
+The existing GitHub App and subscription-management boundaries are retained; no
+credentials or subscription codes are exposed by these settings pages.
+
+Only preview release **16** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 48 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified project versus branch layout/navigation, editable drafts, safe demo
+refusal, exact-name deletion gating and project-wide Production scope when entered
+from Staging. Mocked API tests cover settings validation, owner headers, scope,
+exact deletion confirmations, storage unknown/zero values and no automatic retry.
+No real rename, worker restart, policy update, deletion or database modification
+was performed. Signed-in live acceptance remains for the user. HTTPS settings deep
+links/assets and existing endpoints pass; synthetic fixtures are excluded from
+production assets. No cloud resources or DigitalOcean deployment were enabled.
+
+**Next action: user reviews the separated Settings pages, then migrate Shell next,
+one screen at a time.** Preserve the working portal, compressed terminal assets,
+existing authorization, terminal lifecycle and all destructive-operation guards.
+
 ## React Backups screen - 2026-11-10
 
 Backups is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=backups.
