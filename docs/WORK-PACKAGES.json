@@ -130,12 +130,13 @@
     {
       "id": "2F",
       "title": "Add health and disposable-test deployment plans",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "2E"
       ],
       "acceptance": "Render an explicitly owned disposable smoke-test plan for TLS, registry, Odoo, database, backup/restore and failure cases; simulated execution checks readiness/timeouts and cleanup boundaries. Real provider acceptance remains false.",
-      "handover": "Do not run a disposable test on HMLAB or existing business projects; no cluster currently exists for the cloud test."
+      "handover": "Do not run a disposable test on HMLAB or existing business projects; no cluster currently exists for the cloud test.",
+      "evidence": "docs/CHECKPOINT-2F.md; ten locked-schema validated disposable manifests, nine bounded semantic smoke contracts with failure/restart tests, UID/PVC/CSI disappearance cleanup previews; full scripts/check.py. No live runner or provider acceptance."
     },
     {
       "id": "3A",

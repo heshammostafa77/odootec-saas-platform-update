@@ -43,15 +43,15 @@ python scripts/solution.py template
 ```
 
 These commands generate local files/intents only. They never execute Terraform
-apply, call cloud APIs or create services. Terraform is not installed/validated
-here. Platform preview retains the current UI source but disables GitHub/project
+apply, call cloud APIs or create services. Pinned Terraform/provider tooling has passed credential-free local validation;
+account catalogs, costs and provider acceptance remain unverified. Platform preview retains the current UI source but disables GitHub/project
 provisioning until CSI/HA lifecycle adaptations are implemented. Follow
 [Infrastructure](docs/INFRASTRUCTURE.md), [Bootstrap](docs/BOOTSTRAP.md), and
 [solution-only recovery](docs/SOLUTION-RECOVERY.md).
 
 ## Management laptop
 
-Use Python 3.10+, `kubectl`, Helm 3 and authorized kubeconfig access. Node.js 24+
+Use Python 3.10+, `kubectl`, the locked Helm 4.3.1 and authorized kubeconfig access. Node.js 24+
 provides the upstream application tests. On Windows, install Git for Windows
 (Git Bash) for shell regression tests; WSL is not required. `doctl` is useful for obtaining DOKS
 credentials; it is not required by the read-only planner. `kubeadm` is a tool for
@@ -109,10 +109,10 @@ this repo. See [image preservation](docs/IMAGES.md) before declaring them backed
 ## Continue between laptops
 
 The three implementation steps are split into 16 dependency-checked packages in
-[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F** are implemented for offline development (6/16). The rendered
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F and 2A-2F** are implemented for offline development (12/16). The rendered
 cloud preview has read-only RBAC and excludes lab recycling/static placement.
-**2A dependency locks and local Terraform validation is next**. Installer/portal
-steps and real-cloud acceptance remain incomplete; live provisioning is disabled.
+**3A maintained portal packaging is next**. Portal integration
+and real-cloud acceptance remain incomplete; live provisioning is disabled.
 See [1F audit and limits](docs/CHECKPOINT-1F.md).
 
 ```sh

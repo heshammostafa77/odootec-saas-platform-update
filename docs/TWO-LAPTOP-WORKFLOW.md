@@ -45,7 +45,8 @@ acceptance. Do not mark dependencies complete merely to enable later packages.
 | 3. Portal | 3A maintained package; 3B feature integration; 3C offline parity; 3D cloud-test candidate/runbook |
 
 See WORK-PACKAGES.json for dependencies, acceptance criteria and handover notes.
-Current progress: 1A-1F are complete for offline development (6/16). 2A is next.
+Current progress: 1A-1F and 2A-2F are complete for offline development (12/16).
+3A is next. Read CHECKPOINT-2E.md and CHECKPOINT-2F.md for simulation limits.
 Live project lifecycle remains disabled; read CHECKPOINT-1F.md and the next task criteria.
 Do not create DigitalOcean resources, change DNS/current portal, or migrate old
 Odoo data. Those restrictions persist across laptops and branches.
