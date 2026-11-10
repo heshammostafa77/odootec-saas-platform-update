@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs']
+RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs','cloud-portal.mjs']
 
 
 def verify(source):
@@ -95,6 +95,13 @@ data:
     spec=importlib.util.spec_from_file_location('cloud_rbac',ROOT/'overlays/cloud_rbac.py')
     hardening=importlib.util.module_from_spec(spec);spec.loader.exec_module(hardening)
     hardening.patch(out,replace_once)
+    spec=importlib.util.spec_from_file_location('portal_patches',ROOT/'overlays/portal_patches.py')
+    portal=importlib.util.module_from_spec(spec);spec.loader.exec_module(portal)
+    portal.patch(out,replace_once)
+    spec=importlib.util.spec_from_file_location('manual_worker_patches',ROOT/'overlays/manual_worker_patches.py')
+    manual=importlib.util.module_from_spec(spec);spec.loader.exec_module(manual)
+    manual.patch(out,replace_once)
+    shutil.copyfile(ROOT/'workers/manual_archive.py',app/'manual_archive.py')
     report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1F','cloudLifecycleEnabled':False,
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()

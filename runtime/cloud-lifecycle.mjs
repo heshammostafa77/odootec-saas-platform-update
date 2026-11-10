@@ -45,7 +45,7 @@ export async function environmentResources(session,entry) {
     blocked('ENVIRONMENT_OWNERSHIP','Database, deployment or route identity changed');
   return {state,db,deployment,route,p};
 }
-async function primaryEpoch(session,entry,db,probe) {
+export async function primaryEpoch(session,entry,db,probe) {
   if(!db.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')||!db.status.currentPrimary||
     db.status.targetPrimary&&db.status.targetPrimary!==db.status.currentPrimary)
     blocked('PRIMARY_UNSTABLE','Database primary is not stable and ready');
@@ -128,7 +128,7 @@ export function createBuildCoordinator({coordinator,buildFactory,config,probe,in
   async function step(environment,id) {
     return coordinator.exclusive(async session=>{
       const ledger=await session.locked(),entry=structuredClone(ledger.data.entries[environment]);
-      if(!entry||entry.phase==='deleted'||entry.deletion)blocked('OPERATION_ACTIVE','Environment is unavailable or deleting');
+      if(!entry||entry.phase==='deleted'||entry.deletion||entry.manualActive||entry.manualEpoch)blocked('OPERATION_ACTIVE','Environment is unavailable or deleting');
       const p=paths(session.c,entry);let record=await getObject(session.k,p.maps+'/'+id);
       record=await bind(session,entry,record);let state=JSON.parse(record.data.state);
       if(entry.activeBuild && (entry.activeBuild.id!==id||entry.activeBuild.uid!==record.metadata.uid))blocked('BUILD_ACTIVE','Another build or recovery owns this environment');
@@ -231,7 +231,7 @@ export function createBuildCoordinator({coordinator,buildFactory,config,probe,in
   async function enqueue(pilot,event,live,development=false) {
     return coordinator.exclusive(async session=>{
       const entry=(await session.locked()).data.entries[pilot.project];
-      if(!entry||entry.deletion||entry.phase==='deleted'||entry.recovery)blocked('OPERATION_ACTIVE','Environment cannot accept another build');
+      if(!entry||entry.deletion||entry.phase==='deleted'||entry.recovery||entry.manualActive||entry.manualEpoch)blocked('OPERATION_ACTIVE','Environment cannot accept another build');
       await environmentResources(session,entry);
       const k=async(path,body,method=body?'POST':'GET',options)=>{
         if(method==='GET')return session.k(path,body,method,options);

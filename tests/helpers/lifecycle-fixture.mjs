@@ -106,3 +106,4 @@ export function fixture(){
   const coordinator=(options={})=>packaged.simulationCoordinator({transport:api.transport(),metrics,c,holder,now:()=>time,...options});
   return {api,c,holder,metrics,config,input,coordinator};
 }
+export const portalModule=await import(pathToFileURL(join(dir,'chart/app/cloud-portal.mjs')));

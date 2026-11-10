@@ -8,7 +8,7 @@ export function createDeletionCoordinator({coordinator}) {
     return coordinator.exclusive(async session=>{
       const entries=(await session.locked()).data.entries,entry=structuredClone(entries[environment]);
       if(!entry||entry.stateUID!==confirmationUID)blocked('DELETE_CONFIRMATION','Deletion requires the saved original project-state UID');
-      if(entry.activeBuild||entry.recovery)blocked('BUILD_ACTIVE','Active build or recovery must be resolved before deleting storage');
+      if(entry.activeBuild||entry.recovery||entry.manualActive||entry.manualEpoch)blocked('BUILD_ACTIVE','Active build or recovery must be resolved before deleting storage');
       if(Object.values(entries).some(e=>e.environmentName!==environment&&e.phase!=='deleted'&&e.demand?.project===environment))
         blocked('CHILD_ENVIRONMENTS','Delete/review owned Staging environments before their Production parent');
       const p=paths(session.c,entry),selector='?labelSelector='+encodeURIComponent('hmlab.io/project='+environment);

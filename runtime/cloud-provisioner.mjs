@@ -57,6 +57,16 @@ export function pendingReservation(entry,s,c) {
   const pending=pods.filter(p=>!satisfied.has(p.id));
   // Claim quota and attach slots are independent: a claim can exist before a Pod
   // or be shared by several sequential build phases. Keep all missing claims.
+  for(const [path,operation] of Object.entries(entry.manualJobs||{})) {
+    const job=s.jobs.find(j=>j.metadata.name===operation.name);
+    if(!job&&operation.uid&&!activePods.some(p=>owner(p,operation.uid)))continue; // Complete inventory proves old Job/Pods are gone.
+    if(job&&(!labelled(job,entry,c)||!owner(job,entry.stateUID)||operation.uid&&job.metadata.uid!==operation.uid))blocked('MANUAL_JOB_OWNERSHIP','Manual Job identity changed');
+    const materialized=job&&activePods.filter(p=>labelled(p,entry,c)&&owner(p,job.metadata.uid));
+    if(materialized?.length>1||materialized?.some(p=>!podFits(p,operation.demand)))blocked('MANUAL_JOB_PROFILE','Manual Pod requests exceed the admitted Job');
+    if(!job||!job.status?.succeeded&&!job.status?.conditions?.some(c=>c.type==='Failed'&&c.status==='True')) {
+      if(!materialized?.length)pending.push(copy(operation.demand));
+    }
+  }
   return {id:entry.token,namespace:c.namespace,pods:pending,claims:missingClaims};
 }
 

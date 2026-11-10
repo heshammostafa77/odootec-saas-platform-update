@@ -152,13 +152,14 @@
     {
       "id": "3B",
       "title": "Wire portal GitHub and project features to cloud configuration",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "3A",
         "2E"
       ],
       "acceptance": "New-install GitHub auth/webhooks, registry image selection, project/staging creation, Connect, shell, logs/monitoring, backup/import and code-only promotion use selected target settings. Fake-API end-to-end tests cover failures and no old hostname/identity dependency.",
-      "handover": "Keep source style/features and one portal worker. Existing portal.cloud.odootec.com and its GitHub App remain unchanged."
+      "handover": "Keep source style/features and one portal worker. Existing portal.cloud.odootec.com and its GitHub App remain unchanged.",
+      "evidence": "docs/CHECKPOINT-3B.md; selected-target compiler and 16 actual packaged-handler synthetic integration tests, versioned manual archive tests, full 403-test check suite. Fresh auth/webhook/create/staging/Connect/shell/logs/monitor/backup/import/promotion tested offline; live transport and provider acceptance false."
     },
     {
       "id": "3C",
