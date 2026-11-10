@@ -2,6 +2,48 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Backups screen - 2026-11-10
+
+Backups is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=backups.
+The compact catalogue, plum/teal styling and branch workspace are preserved.
+Production lists existing automatic/manual full SQL ZIP archives, daily schedule,
+retention, UTC time, database/branch/version/comment/revision/size/status and direct
+same-origin downloads for completed archives only. PostgreSQL attachments and
+sessions remain included. Staging exposes imports only, with no backup catalogue,
+Create Backup action or backup-list polling. Development exposes neither.
+
+Existing owner-only backup/import APIs and server-side capacity, version, code,
+backup, maintenance, isolated-validation, neutralization and rollback gates are
+unchanged. The React create dialog submits the existing guarded POST once. Import
+retains instructions/warnings, server upload limit, binary ZIP upload with progress,
+isolated validation, report/history/error details and exact environment-name
+confirmation before the separate database-replacement POST. Browser upload does
+not itself replace data. No new dump formats or restore modes were introduced.
+
+Catalogues refresh quietly every five seconds while visible and on focus. Forms
+and history remain during refresh. Double submission is blocked; uncertain network,
+HTML, malformed or server-error mutation responses are never automatically repeated
+and keep that action blocked in the current view pending history review. Accepted
+requests wait for the corresponding history record/phase before unlocking controls.
+Recovery-required imports block further mutations. Pending uploads abort on leaving
+the dialog/view; their server-side outcome must be checked in import history.
+No backup files, upload payloads, sessions or credentials are logged or committed.
+
+Only preview release **15** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 41 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser QA
+covered compact catalogue, create dialog/safe demo refusal, import instructions,
+disabled empty upload, exact-name confirmation and Staging import-only boundaries.
+Mocked contracts cover Production-only backup, download eligibility, POST guards,
+ambiguous responses/no retry and binary upload/progress. No real archive upload,
+download, backup creation or database replacement was performed for this UI phase;
+signed-in end-to-end acceptance remains with the user. HTTPS preview assets and
+existing portal endpoints pass; synthetic fixtures are excluded from production.
+
+**Next action: user reviews Backups, then migrate project Settings next, one screen
+at a time.** Keep the working portal available and retain all destructive-operation
+confirmations. Cloud resource creation and DigitalOcean deployment remain disabled.
+
 ## React Monitor screen - 2026-11-10
 
 Monitor is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=monitor.

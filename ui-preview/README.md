@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs and Monitor use React and
+The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor and Backups use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -140,3 +140,10 @@ the current metric units and panel definitions, including PostgreSQL Filestore.
 Time ranges cancel outdated reads. Section expansion survives background updates
 and time-range changes. Unknown values and gaps are not converted to zero.
 This is a UI migration, not new exporters, metric queries or monitoring access.
+
+Backups uses `?project=NAME&branch=BRANCH&tab=backups`, with existing owner-only
+backup/import APIs. Production has full archive listing/create/download; Staging
+has imports only. Import upload and validation are separate from the exact-name
+confirmed replacement. Catalogues refresh every five seconds. Mutations use the
+existing Origin/header guards; ambiguous responses never automatically repeat.
+Uploads stay out of browser storage and Git. Synthetic demo actions send no POST.
