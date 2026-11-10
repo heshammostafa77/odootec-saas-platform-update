@@ -22,6 +22,35 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Silent History refresh - 2026-11-10
+
+Removed the History update-interval text, normal Refresh history button and
+subscription-end line requested in the screenshot. Subscription settings and
+actual suspension warnings remain functional. Builds refresh quietly every 5s;
+new push SHAs invalidate the selected commit history and branch listing promptly.
+Phase-only rollout changes do not cause extra GitHub commit requests. The 30s
+GitHub fallback remains for missed/unbuilt pushes, and metadata refresh is 15s.
+This is bounded background polling of existing endpoints, not a new SSE/WebSocket
+backend. Updates follow webhook processing and API response time, not guaranteed
+instantaneous delivery.
+
+Old rows remain during background reads; pagination is not disabled by refresh.
+Filter, expanded groups, selected page/branch, focus and log dialogs are retained.
+Local browser verification simulated an incoming push: the new commit and running
+checks appeared without any click/reload while the branch filter and expanded
+commit group/focus remained unchanged. Synthetic simulation is DEV-only and was
+verified absent from the production bundle. No actual GitHub push/Odoo rollout
+was performed for this UI-only change.
+
+Preview release **7**, main portal **108**, registry **3**. All 33 other Deployment
+UIDs/specs are unchanged. 97 backend Node, 37 Python and 18 UI tests pass, plus
+TypeScript/build and both Helm lints. HTTPS preview/assets pass. Only the preview
+was deployed; cloud creation/deployment remains disabled.
+
+**Next action: reload the preview once for the new bundle, review silent History
+updates, then continue the planned Builds-screen migration.**
+This supersedes the refresh timings in the historical History section below.
+
 ## React branch History preview - 2026-11-10
 
 The user accepted Create Project. Project Open and successful creation now enter

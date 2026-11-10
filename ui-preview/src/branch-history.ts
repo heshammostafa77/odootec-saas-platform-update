@@ -27,3 +27,6 @@ export function commitGroups(commits:Commit[],builds:Build[]){const heads=new Ma
 export const dayLabel=(date:string)=>date?new Date(date).toLocaleDateString([],{year:'numeric',month:'long',day:'numeric'}):'Date unavailable';
 export function connectHref(project:Project,environment:Project,kind:Kind):string|null {if(kind==='Development'||project.expired||environment.expired||!environment.ready)return null;if(environment.connect)return '/github/connect?'+new URLSearchParams({project:project.name,...(kind==='Staging'?{environment:environment.branch}:{})});return validHost(environment.host)?'https://'+environment.host:null;}
 export function cloneCommand(repository:string|null,branch:string){if(!repository)return '';const repo=new URL(repository);return 'git clone --recurse-submodules --branch '+"'"+branch.replaceAll("'","'\"'\"'")+"'"+' git@'+repo.hostname+':'+repo.pathname.slice(1).replace(/\/$/,'')+'.git';}
+
+// Revalidate commits once when a new push appears, not on every rollout phase.
+export function historyRevision(builds:Build[],deployedRevision:string){return JSON.stringify([deployedRevision,...new Set(builds.map(build=>build.sha).filter(Boolean))].sort());}

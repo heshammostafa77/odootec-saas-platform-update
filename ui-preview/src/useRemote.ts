@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {readJson} from './create-project';
 
 // Keep previous data while refreshing, but never show another branch's response.
-export function useRemote<T>(url:string,parse:(value:unknown)=>T,interval:number,demo:boolean){
+export function useRemote<T>(url:string,parse:(value:unknown)=>T,interval:number,demo:boolean,revalidateKey=''){
  const [state,setState]=useState<{key:string;data?:T;error:string;loading:boolean}>({key:url,error:'',loading:true});
  const generation=useRef(0),active=useRef<AbortController|null>(null);
  const refresh=useCallback(async()=>{
@@ -17,6 +17,6 @@ export function useRemote<T>(url:string,parse:(value:unknown)=>T,interval:number
   }catch(e){if(!controller.signal.aborted&&generation.current===id)setState(old=>({...old,key:url,error:e instanceof Error?e.message:'Could not refresh this view.',loading:false}));}
   finally{if(active.current===controller)active.current=null;}
  },[url,parse,demo]);
- useEffect(()=>{generation.current++;active.current?.abort();active.current=null;void refresh();const timer=interval?setInterval(()=>{if(!document.hidden)void refresh();},interval):undefined;const focus=()=>{if(interval)void refresh();};window.addEventListener('focus',focus);return()=>{generation.current++;active.current?.abort();active.current=null;if(timer)clearInterval(timer);window.removeEventListener('focus',focus);};},[refresh,interval]);
+ useEffect(()=>{generation.current++;active.current?.abort();active.current=null;void refresh();const timer=interval?setInterval(()=>{if(!document.hidden)void refresh();},interval):undefined;const focus=()=>{if(interval)void refresh();};window.addEventListener('focus',focus);return()=>{generation.current++;active.current?.abort();active.current=null;if(timer)clearInterval(timer);window.removeEventListener('focus',focus);};},[refresh,interval,revalidateKey]);
  return {...(state.key===url?state:{key:url,error:'',loading:true}),refresh};
 }

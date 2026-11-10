@@ -64,9 +64,10 @@ subscription, backup and rollback gates. No cloud resources are authorized.
 
 ## History read APIs and navigation
 
-- GET /api/projects (15s), GET /api/project-builds?project=... (10s).
+- GET /api/projects (15s), GET /api/project-builds?project=... (5s).
 - GET /api/project-branches and /api/project-commits?project=...&branch=...&page=N
-  (30s), and GET /api/project-builds?build=... when opening its log dialog.
+  (30s fallback, also invalidated when a new push SHA is detected), and
+  GET /api/project-builds?build=... when opening its log dialog.
 - Background polling pauses in hidden tabs, refreshes on focus and avoids overlapping
   resource requests. Old responses are aborted/isolated on selection changes.
 - /ui-preview/?project=NAME&branch=BRANCH&page=N supports browser refresh and Back.
@@ -78,3 +79,12 @@ Local ?demo=1 includes synthetic branches, builds and diagnostics, never custome
 data. Production builds exclude all demo modules. Browser checks used these
 fixtures; signed-in live History acceptance remains for the operator. The existing
 backend alone authorizes build logs and Connect and rechecks deployment readiness.
+
+History has no normal refresh toolbar or subscription-end line. New build SHAs
+trigger a quiet History/branch revalidation; changing build phases alone does not
+refetch GitHub commits. This uses the existing webhook/build records and bounded
+polling, not a new backend stream. GitHub fallback polling handles missed/unbuilt
+pushes. Delivery includes webhook/API latency. Background reads retain existing
+rows, pagination availability, focus and expanded groups. DEV-only
+`?demo=1&simulatePush=1&project=example-enterprise` simulates an incoming push after
+a few build polls; this fixture is not shipped to Kubernetes.

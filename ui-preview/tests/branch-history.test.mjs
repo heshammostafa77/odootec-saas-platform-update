@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 import {parseCatalog} from '../src/projects.ts';
-import {selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,cloneCommand,environmentBuilds} from '../src/branch-history.ts';
+import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,cloneCommand,environmentBuilds} from '../src/branch-history.ts';
 import {demoCatalog} from '../src/demo.ts';import {demoWorkspace} from '../src/demo-workspace.ts';
 const project=parseCatalog(demoCatalog).projects[0],builds=parseBuilds(demoWorkspace('/api/project-builds')),stage=project.staging[0];
 
@@ -33,3 +33,5 @@ test('untrusted avatars and invalid revisions are rejected; logs remain plain te
  const unknown=branchIndicator(project,project,{name:'PRD'},'Production',[{...builds[0],branch:'PRD',phase:'future_phase',environment:project.name}]);assert.equal(unknown.tone,'pending');
 });
 test('clone command shell-quotes branch names instead of allowing command interpolation',()=>{assert.equal(cloneCommand('https://github.com/example/addons',"feature/a'b"),"git clone --recurse-submodules --branch 'feature/a'\"'\"'b' git@github.com:example/addons.git");});
+
+test('new push revisions invalidate History while status-only updates do not refetch GitHub commits',()=>{const signature=historyRevision(builds,project.revision);assert.equal(historyRevision(builds.map(b=>({...b,phase:'deploying',updatedAt:'later'})),project.revision),signature);assert.equal(historyRevision([...builds].reverse(),project.revision),signature);assert.equal(historyRevision([...builds,builds[0]],project.revision),signature);assert.notEqual(historyRevision([{...builds[0],sha:'f'.repeat(40)},...builds],project.revision),signature);assert.notEqual(historyRevision(builds,'f'.repeat(40)),signature);});

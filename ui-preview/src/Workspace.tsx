@@ -2,19 +2,18 @@ import {useRef,useState,type MouseEvent} from 'react';
 import type {Project} from './projects';
 import {BuildLogs} from './BuildLogs';
 import {useRemote} from './useRemote';
-import {branchIndicator,buildStatus,cloneCommand,commitGroups,connectHref,dayLabel,environmentBuilds,legacyHref,parseBranches,parseBuilds,parseHistory,previewHref,validBranch,type Branch,type Build,type Commit,type Kind,type Selection} from './branch-history';
+import {branchIndicator,buildStatus,cloneCommand,commitGroups,historyRevision,connectHref,dayLabel,environmentBuilds,legacyHref,parseBranches,parseBuilds,parseHistory,previewHref,validBranch,type Branch,type Build,type Commit,type Kind,type Selection} from './branch-history';
 export type Navigate=(project?:string,branch?:string,page?:number)=>void;
 export function localClick(event:MouseEvent<HTMLAnchorElement>,action:()=>void){if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();action();}}
 function CommitLine({commit,repository}:{commit:Commit;repository:string|null}){return <div className="commit-line"><span title={commit.message}>{(commit.message||'GitHub push').split('\n')[0]}</span>{commit.id&&<code><a href={repository+'/commit/'+encodeURIComponent(commit.id)} target="_blank" rel="noopener noreferrer" title={commit.id}>{commit.id.slice(0,8)}</a></code>}</div>;}
 function History({project,environment,branch,kind,page,builds,buildError,demo,navigate,onLogs}:{project:Project;environment:Project;branch:string;kind:Kind;page:number;builds:Build[];buildError:string;demo:boolean;navigate:Navigate;onLogs:(build:Build,diagnosticsOnly:boolean)=>void}){
- const resource=useRemote('/api/project-commits?'+new URLSearchParams({project:project.name,branch,page:String(page)}),parseHistory,30000,demo);
- const retained=environmentBuilds(builds,branch,kind,environment.name),bySha=new Map<string,Build>();for(const b of retained)if(!bySha.has(b.sha))bySha.set(b.sha,b);
+ const retained=environmentBuilds(builds,branch,kind,environment.name);
+ const resource=useRemote('/api/project-commits?'+new URLSearchParams({project:project.name,branch,page:String(page)}),parseHistory,30000,demo,historyRevision(retained,environment.revision));
+ const bySha=new Map<string,Build>();for(const b of retained)if(!bySha.has(b.sha))bySha.set(b.sha,b);
  const groups=new Map<string,ReturnType<typeof commitGroups>>();for(const entry of commitGroups(resource.data?.commits||[],retained)){const day=dayLabel(entry.commit.date);groups.set(day,[...(groups.get(day)||[]),entry]);}
  if(kind!=='Development'&&(environment.revision||environment.ready)&&!(resource.data?.commits||[]).some(c=>c.id===environment.revision))groups.set('Current deployment',[{commit:{id:environment.revision,message:environment.message||'Current Odoo deployment',date:'',avatar:null,author:''},commits:[{id:environment.revision,message:environment.message||'Current Odoo deployment',date:'',avatar:null,author:''}]}]);
  const connection=connectHref(project,environment,kind);
  return <section className="history" aria-label="Branch history">
-  <div className="history-tools"><span className="history-context">Updates automatically · commits every 30s, builds every 10s</span><button className="link" disabled={resource.loading} onClick={()=>void resource.refresh()}>Refresh history</button></div>
-  {environment.expiresAt&&kind!=='Development'&&<p className="history-context">Subscription {environment.expired?'expired':'ends'} {new Date(environment.expiresAt).toLocaleString()}</p>}
   {kind==='Development'&&<p className="history-context">Development runs isolated checks. There is no persistent Odoo deployment for this branch.</p>}
   {(project.expired||environment.expired)&&<p className="history-context">Project suspended. Contact the platform administrator to renew.</p>}
   {environment.building&&kind!=='Development'&&<p className="history-context">Deployment in progress. The last healthy deployment remains available when possible.</p>}
@@ -22,7 +21,7 @@ function History({project,environment,branch,kind,page,builds,buildError,demo,na
   {buildError&&<p className="status error" role="status">Build status could not be refreshed. {buildError}</p>}
   {!resource.data&&resource.loading&&<p className="history-context" role="status">Loading commit history…</p>}
   {resource.data&&!resource.data.commits.length&&<p className="history-context">No commits on this branch.</p>}
-  {resource.data&&<nav className="history-pagination" aria-label="Commit history pages"><button disabled={page===1||resource.loading} onClick={()=>navigate(project.name,branch,page-1)}>Previous</button><span>Page {page}</span><button disabled={!resource.data.hasMore||resource.loading||page>=1000} onClick={()=>navigate(project.name,branch,page+1)}>Next</button></nav>}
+  {resource.data&&<nav className="history-pagination" aria-label="Commit history pages"><button disabled={page===1} onClick={()=>navigate(project.name,branch,page-1)}>Previous</button><span>Page {page}</span><button disabled={!resource.data.hasMore||page>=1000} onClick={()=>navigate(project.name,branch,page+1)}>Next</button></nav>}
   {[...groups].map(([day,entries])=><section className="history-day" key={day}><h2>{day}</h2><div className="history-rows">{entries.map(({commit,commits})=>{
    const build=bySha.get(commit.id),outcome=build&&buildStatus(build),current=kind!=='Development'&&commit.id===environment.revision;
    return <article className="commit-row" key={commit.id||'current'}><div className="commit-avatar">{commit.avatar?<img src={commit.avatar} alt="" loading="lazy" referrerPolicy="no-referrer"/>:(commit.author||'?').slice(0,1).toUpperCase()}</div><div className="commit-info"><p className="commit-meta"><strong>{commit.author||'Deployment'}</strong>{commit.date&&<time dateTime={commit.date} title={new Date(commit.date).toLocaleString()}> · {new Date(commit.date).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time>}</p>{commits.slice(0,3).map(c=><CommitLine key={c.id} commit={c} repository={project.repository}/>)}{commits.length>3&&<details className="commit-more"><summary>Show {commits.length-3} more commits</summary>{commits.slice(3).map(c=><CommitLine key={c.id} commit={c} repository={project.repository}/>)}</details>}</div>
@@ -31,7 +30,7 @@ function History({project,environment,branch,kind,page,builds,buildError,demo,na
  </section>;
 }
 export function Workspace({project,route,demo,navigate,canManage}:{project:Project;route:Selection;demo:boolean;navigate:Navigate;canManage:boolean}){
- const branches=useRemote('/api/project-branches?'+new URLSearchParams({project:project.name}),parseBranches,30000,demo),builds=useRemote('/api/project-builds?'+new URLSearchParams({project:project.name}),parseBuilds,10000,demo);
+ const builds=useRemote('/api/project-builds?'+new URLSearchParams({project:project.name}),parseBuilds,5000,demo),branches=useRemote('/api/project-branches?'+new URLSearchParams({project:project.name}),parseBranches,30000,demo,historyRevision(builds.data||[],''));
  const [filter,setFilter]=useState(''),[logs,setLogs]=useState<{build:Build;diagnosticsOnly:boolean}|null>(null),clone=useRef<HTMLInputElement>(null);
  const branch=route.branch||project.branch,stage=project.staging.find(s=>s.branch===branch),development=branches.data?.find(b=>b.name===branch),kind:Kind=branch===project.branch?'Production':stage?'Staging':'Development',environment=stage||project;
  const found=validBranch(branch)&&(kind!=='Development'||Boolean(development));
