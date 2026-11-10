@@ -184,7 +184,10 @@ p=env['ir.config_parameter'].sudo()
 set_parameter=getattr(p,'set_str',None) or p.set_param
 set_parameter('web.base.url','https://'+os.environ['IMPORT_HOST'])
 set_parameter('report.url','http://127.0.0.1:8069')
-env.ref('base.user_admin').sudo().write({'password':os.environ['HMLAB_CONNECT_PASSWORD'],'active':True})
+# Versioned rollout retains the previous import behavior only for explicit v1 rollback.
+if getattr(env['res.users'], '_hmlab_connect_version', 1) < 2:
+    env.ref('base.user_admin').sudo().write({'password':os.environ['HMLAB_CONNECT_PASSWORD'],'active':True})
+# v2 preserves the imported administrator password and active state.
 set_parameter('hmlab.connect_initialized','1')
 env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
 env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")

@@ -194,7 +194,9 @@ set = getattr(p, 'set_str', None) or p.set_param
 set('ir_attachment.location', 'db')
 env['ir.attachment'].sudo().force_storage()
 if os.environ.get('HMLAB_CONNECT_PASSWORD') and not get('hmlab.connect_initialized'):
-    env.ref('base.user_admin').write({'password': os.environ['HMLAB_CONNECT_PASSWORD']})
+    admin=env.ref('base.user_admin')
+    if os.environ.get('HMLAB_ENVIRONMENT') != 'staging' or getattr(admin, '_hmlab_connect_version', 1) < 2:
+        admin.write({'password': os.environ['HMLAB_CONNECT_PASSWORD']})
     set('hmlab.connect_initialized', '1')
 if os.environ.get('HMLAB_CONNECT_HOST'):
     set('web.base.url', 'https://' + os.environ['HMLAB_CONNECT_HOST'])

@@ -1,0 +1,93 @@
+import base64
+import hashlib
+import hmac
+import importlib.util
+import json
+import pathlib
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / 'chart/modules'
+KEY = 'synthetic-assertion-key'
+HOST = 'stage.example.invalid'
+NOW = 1000
+
+
+def sign(claims, key=KEY):
+    raw = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b'=')
+    return raw.decode() + '.' + base64.urlsafe_b64encode(hmac.new(key.encode(), raw, hashlib.sha256).digest()).rstrip(b'=').decode()
+
+
+def claims(**changes):
+    return dict(purpose='odoo-connect-v2', aud=HOST, db='odoo', sub='developer-user', exp=NOW+30, nonce='a'*43, **changes)
+
+
+def load(folder, filename):
+    name = 'test_'+folder
+    pkg = types.ModuleType(name); pkg.__path__ = [str(ROOT / folder)]
+    sys.modules[name] = pkg
+    spec = importlib.util.spec_from_file_location(name+'.'+filename, ROOT / folder / (filename+'.py'))
+    module = importlib.util.module_from_spec(spec);sys.modules[spec.name] = module;spec.loader.exec_module(module)
+    return module
+
+
+class ConnectTests(unittest.TestCase):
+    def test_signed_assertions_reject_tampering_bad_types_wrong_scope_and_expiry(self):
+        for folder in ['hmlab_shared_state', 'hmlab_shared_state_legacy']:
+            validate = load(folder, 'ticket').validate_ticket
+            c = claims();self.assertEqual(validate(sign(c), KEY, HOST, 'odoo', NOW)['sub'], 'developer-user')
+            invalid = [None, '', 'a.b.c', 'x'*2049, sign(c, 'different'), sign([]), sign('x')]
+            for field, value in [('purpose','password'),('db','other'),('aud','production.example.invalid'),('sub',''),('sub','<x>'),('sub',17),('nonce','short'),('nonce',[]),('exp',True),('exp',NOW-1),('exp',NOW+36)]:
+                bad = dict(c);bad[field]=value;invalid.append(sign(bad))
+            for ticket in invalid:
+                with self.subTest(folder=folder,ticket_type=type(ticket).__name__),self.assertRaises(ValueError):
+                    validate(ticket,KEY,HOST,'odoo',NOW)
+            for key,host,db in [('',HOST,'odoo'),(KEY,'','odoo'),(KEY,HOST,'')]:
+                with self.assertRaises(ValueError):validate(sign(c),key,host,db,NOW)
+
+    def test_password_login_delegates_and_ticket_uses_normal_mfa_with_atomic_replay_guard(self):
+        for folder in ['hmlab_shared_state','hmlab_shared_state_legacy']:
+            class Denied(Exception): pass
+            class Parent:
+                def _check_credentials(self, credential, env):
+                    if credential.get('password')!='customer-password':raise Denied()
+                    return {'uid':self.id,'auth_method':'password','mfa':'default'}
+            class Cursor:
+                dbname='odoo'
+                used=set()
+                inserted=False
+                def execute(self,sql,args):
+                    if sql.startswith('INSERT'):
+                        self.inserted=args[0] not in self.used;self.used.add(args[0])
+                def fetchone(self):return ('nonce',) if self.inserted else None
+            request=types.SimpleNamespace(httprequest=types.SimpleNamespace(path='/hmlab/connect',method='POST',headers={'Origin':'https://portal.example.invalid'}))
+            odoo=types.ModuleType('odoo');odoo.models=types.SimpleNamespace(Model=Parent)
+            exc=types.ModuleType('odoo.exceptions');exc.AccessDenied=Denied
+            http=types.ModuleType('odoo.http');http.request=request
+            with patch.dict(sys.modules,{'odoo':odoo,'odoo.exceptions':exc,'odoo.http':http}),patch.dict('os.environ',{'HMLAB_CONNECT_ORIGIN':'https://portal.example.invalid','HMLAB_CONNECT_HOST':HOST,'HMLAB_CONNECT_KEY':KEY,'HMLAB_CONNECT_PASSWORD':'deliberately-wrong-bootstrap-password'}):
+                module=load(folder,'connect_users'); user=module.HmlabConnectUsers();user.id=2;user.active=True
+                user.env=types.SimpleNamespace(cr=Cursor(),ref=lambda name:types.SimpleNamespace(id=2))
+                ticket={'type':'hmlab_connect_ticket','ticket':sign(claims())}
+                with patch.object(module.time,'time',return_value=NOW):
+                    result=user._check_credentials(ticket,{'interactive':True})
+                    self.assertEqual(result,{'uid':2,'auth_method':'hmlab_connect','mfa':'default'})
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':True})
+                    request.httprequest.path='/web/session/authenticate'
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':True})
+                    request.httprequest.path='/hmlab/connect'
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':False})
+                    request.httprequest.headers={'Origin':'https://evil.invalid'}
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':True})
+                    request.httprequest.headers={'Origin':'https://portal.example.invalid'}
+                    user.active=False
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':True})
+                    user.active=True;user.id=5
+                    with self.assertRaises(Denied):user._check_credentials(ticket,{'interactive':True})
+                    result=user._check_credentials({'type':'password','password':'customer-password'},{'interactive':True})
+                    self.assertEqual(result['uid'],5)
+                    with self.assertRaises(Denied):user._check_credentials({'type':'password','password':'wrong'},{'interactive':True})
+
+
+if __name__ == '__main__':unittest.main()

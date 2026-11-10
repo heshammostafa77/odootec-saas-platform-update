@@ -103,3 +103,9 @@ test('removing another admin and invalid role updates use compare-and-swap; owne
  const url='/api/project-collaborators?project=sample';assert.equal((await f.call(url,admin,'POST',{id:1,login:'owner',role:'admin',version:'1'})).status,403);assert.equal((await f.call(url,admin,'POST',{id:40,login:'new-user',role:'superadmin',version:'1'})).status,400);
  const r=await f.call(url,admin,'DELETE',{id:30,version:'1'});assert.equal(r.status,200);assert.equal((await f.call(url,admin)).status,403);
 });
+
+test('authorized Staging Connect asserts the portal actor and a purpose/database without a password',async()=>{
+ const f=fixture(),r=await f.call('/github/connect?project=sample&environment=STG-one');assert.equal(r.status,200);
+ const encoded=/name="ticket" value="([A-Za-z0-9_.-]+)"/.exec(r.body)[1].split('.')[0];
+ const c=JSON.parse(Buffer.from(encoded,'base64url'));assert.equal(c.purpose,'odoo-connect-v2');assert.equal(c.db,'odoo');assert.equal(c.sub,'developer');assert.equal(c.aud,'stage.example.com');assert.equal(c.password,undefined);
+});

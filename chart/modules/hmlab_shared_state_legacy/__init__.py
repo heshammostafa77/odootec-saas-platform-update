@@ -1,4 +1,4 @@
-from . import attachment, connect, session_store
+from . import attachment, connect, connect_users, session_store
 
 
 def configure_database_attachments(env):

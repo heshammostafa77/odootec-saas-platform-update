@@ -143,7 +143,9 @@ get_parameter = getattr(params, "get_str", None) or params.get_param
 set_parameter = getattr(params, "set_str", None) or params.set_param
 if not get_parameter("hmlab.connect_initialized"):
     set_parameter("hmlab.connect_initialized", "1")
-    admin.write({"password": password})
+    # A v2 Staging fork keeps the cloned human credentials; Connect is independent.
+    if os.environ.get("HMLAB_ENVIRONMENT") != "staging" or getattr(admin, "_hmlab_connect_version", 1) < 2:
+        admin.write({"password": password})
 set_parameter("web.base.url", "https://" + os.environ["HMLAB_CONNECT_HOST"])
 set_parameter("report.url", "http://127.0.0.1:8069")
 set_parameter("ir_attachment.location", "db")

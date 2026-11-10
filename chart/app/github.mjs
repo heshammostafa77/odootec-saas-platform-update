@@ -1043,7 +1043,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           return true;
         }
         const payload = Buffer.from(JSON.stringify({
-          aud: pilot.host, sub: session.login.toLowerCase(), exp: Math.floor(Date.now() / 1000) + 30, nonce: token()
+          purpose:'odoo-connect-v2', db:'odoo', aud: pilot.host, sub: session.login.toLowerCase(), exp: Math.floor(Date.now() / 1000) + 30, nonce: token()
         })).toString('base64url');
         const mac = createHmac('sha256', connectKey(pilot)).update(payload).digest('base64url');
         const scriptNonce = token();

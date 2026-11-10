@@ -22,6 +22,25 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Password-independent Connect live - 2026-11-10
+
+Backend **111** enables v2 Connect for all eight existing Odoo environments and
+future projects. Human administrator passwords and portal Connect are now separate.
+Production passwords were preserved. All eight Odoo Deployments and PostgreSQL
+clusters are healthy. Public HTTPS verification passed on Odoo 18/19/20 and
+STG-N-1, including records, attachment checksums and WebSocket HTTP 101.
+
+Validation: **110 backend Node + 39 Python + 70 UI = 219 tests**, repository guard,
+Helm lint and UI checks pass. React remains **24**, registry **3**, installation
+**178586792**. Read [PASSWORD-INDEPENDENT-CONNECT.md](docs/PASSWORD-INDEPENDENT-CONNECT.md) for protocol,
+role/MFA scope, rollout/rollback and the disclosed disposable Staging test cleanup
+incident. That Staging admin was recovered to its existing bootstrap credential;
+all Production passwords were unchanged. No real collaborator was added.
+
+Next action: user acceptance of a test administrator password change followed by
+Connect. Password reset/reveal UI is separate future work. Installer authorization
+and Connect ports remain pending; cloud resources/live deployment stay disabled.
+
 ## Project collaborators live - 2026-11-10
 
 Backend **platform-setup 109** and React **platform-ui-preview 24** deploy source
