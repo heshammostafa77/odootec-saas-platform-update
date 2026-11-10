@@ -22,65 +22,40 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
-## Installer paused during Task 2A — 2026-11-09
+## Installer Task 2 complete — 2026-11-10
 
-The user requested completing installer packages 2A–2F and stopping before Task 3,
-then explicitly paused all implementation until tomorrow. Continue only when the
-user resumes. The independent installer has saved partial dependency/schema/
-Terraform/Linux worker validation and an initial 2B preflight draft. None of Task
-2 is marked complete. Read its docs/CHECKPOINT-2A-PARTIAL.md and active checkpoint
-before continuing. All 273 installer regressions plus Helm/render audits passed;
-that is not live provider acceptance. No HMLAB/cloud/DNS/data changes occurred.
+The user resumed implementation and authorized Task 2A–2F, then Task 3, while
+keeping cloud resource creation and live deployment disabled. Independent installer
+main is **79afcb7** in `heshammostafa77/odoo-kubernetes-platform`:
+https://github.com/heshammostafa77/odoo-kubernetes-platform
 
-## Active new work: portable cloud installer (2026-11-09)
+**1A–1F and 2A–2F are complete for offline development (12/16). Next: 3A maintained
+portal packaging**, followed by 3B–3D. Pull installer main fast-forward, read its
+AGENTS.md and docs/CHECKPOINT.md, then run `python scripts/handover.py`. Continue
+there, not in the lab chart. The Mac installer clone is
+`/Users/hmostafa/Downloads/odoo-kubernetes-platform`; the Windows clone location may
+differ. Source/control commands do not require the Mac to stay on.
 
-Continue the independent installer in
-https://github.com/heshammostafa77/odoo-kubernetes-platform, not in this lab repo.
-On this work laptop it is at
-`C:\Users\Hesham.mostafa1.EGIC\Downloads\odoo-kubernetes-platform`.
-Installer main `488b5ea` has **1A-1F complete for offline development (6/16)**.
-**Next: 2A dependency artifact locks and local Terraform validation.** Read the
-installer `docs/CHECKPOINT-1F.md`, 1C-1E briefs and dependency-checked work queue.
+Task 2 added pinned artifacts and operator-generated Pod budgets, credential-free
+Terraform validation, ownership/tool/quota preflight, no-echo credential preparation,
+a dependency-ordered DNS/TLS/network bootstrap, persisted target/UID/RV-bound fake
+install/update/resume execution, and isolated TLS/registry/Odoo/database/backup/
+restore/failover smoke plans with bounded UID/PVC cleanup previews. Read installer
+docs/CHECKPOINT-2A.md through CHECKPOINT-2F.md for exact evidence and limits.
 
-1F found inherited lab PV create/delete permissions and local scrub/recycling
-paths. The maintained cloud package now replaces them with read-only preview
-RBAC: named platform database get, node/Pod/PVC/PV/CSI get/list and kube-system
-identity get. No wildcard/aggregated roles, Secret API, exec or mutation grants.
-Legacy deletion/admission are disabled, recycler/static prebinding removed,
-and Helm/GitHub startup reject legacy enablement. Old manual backup/import
-templates remain frozen reference until reviewed portal integration. Portal
-replicas stay one with Recreate. The frozen vendor/UI/terminal assets are retained.
+All **324** installer regressions passed, plus Helm/render audits. The complete
+16-step/269-object locked bootstrap ran through the fake client and repeated with
+zero writes. All ten disposable smoke manifests passed locked Kubernetes/CRD
+schema validation. These are offline source/simulation results: production
+transport, live lifecycle and provider acceptance remain disabled. No cloud
+resources, HMLAB portal/DNS/GitHub App, existing Odoo data or server configuration
+changed. No current data was exported or deleted. Independent Odoo image copies,
+destination pulls and real CSI/network/TLS/fencing/failover/S3/restore acceptance
+remain pending. The locally built snapshot-worker archive has not been published.
 
-All 265 tests passed (54 local Python, 75 local Node, 88 frozen Node, 35 frozen
-Python and 13 build tests against the actual overlay), plus publication guard,
-both Helm lints, portal/snapshot-worker rendering and rendered RBAC audit. New
-tests reject unsafe permissions/configuration and prove legacy entry points stop
-before API calls. Existing 1C-1E rollback/recovery/deletion regressions still pass.
-
-These read-only grants intentionally cannot execute live project lifecycle;
-namespace writes, operator/probe access, shell and backup/import permissions need
-explicit 2B/3B review. No provider resources, current portal, DNS, GitHub App or
-existing Odoo data changed. Live transport/lifecycle remain disabled; real CSI,
-CNPG fencing/partition/failover, S3/restore and provider acceptance remain pending.
-Independent Odoo image copies remain a home-LAN task. No large files transferred.
-
-2A must select compatible supported DOKS/operator/plugin/Gateway/cert-manager/
-monitoring artifacts, validate charts/CRDs and snapshot-worker dependencies, then
-run Terraform locally with backend disabled and no provider credentials/API calls.
-No DigitalOcean resource creation is authorized; record large downloads deferred
-to LAN and keep existing Odoo data excluded from solution recovery.
-
-On either laptop pull main in the installer repo, read its AGENTS.md and
-`docs/CHECKPOINT.md`, then run `python scripts/handover.py`. See its
-`docs/TWO-LAPTOP-WORKFLOW.md` and `docs/WORK-PACKAGES.json` for the exact next task,
-acceptance criteria and publication procedure. Commit/push at each checkpoint.
-
-User authorization: build/test steps 1-3 only; **do not create DigitalOcean
-resources**. Keep the live HMLAB portal/DNS/GitHub App unchanged. Assume HMLAB may
-be lost, but preserve the solution/Odoo images only; existing databases,
-attachments, sessions and their backups are excluded from the cloud rebuild.
-No current data was exported or deleted. Image binaries remain a home-LAN task.
-This lab repo update is documentation only and does not deploy the installer.
+The installer repository is the only source of truth for this new platform. This
+lab-repo update is documentation only and does not deploy anything. It supersedes
+the November 9 Task 2A pause/partial checkpoint and its old stop-before-Task-3 note.
 
 ## Verified baseline
 
