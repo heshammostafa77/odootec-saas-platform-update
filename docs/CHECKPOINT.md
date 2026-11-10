@@ -2,6 +2,28 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## Envoy-only disposable pilot complete - 2026-11-10
+
+The authorized single fresh Odoo 20 Community test passed 31 functional assertions,
+including actual portal-issued Connect, protected headers/paths, upload limits,
+attachment checksum, real PDF, HTTP 101, 125s request, Contacts install and login/
+attachment survival after Pod replacement. Worker and threaded modes passed.
+Manual two-route maintenance/expiry transitions passed; the existing automatic
+portal helpers were not migrated. The browser check covered public login rendering,
+not an authenticated install/offline-banner test.
+
+Read `docs/ENVOY-ONLY-PILOT.md` for evidence, cleanup and remaining integration gaps.
+Current worker controls/build/expiry/cleanup assume the Nginx layout; direct-mode
+lifecycle integration, timeout/memory review and release parity are required before
+any wider rollout. **Existing projects keep Nginx. No global upgrade is authorized
+by this test.** The disposable environment/database/volumes/DNS/policies were removed
+through checked cleanup. All ten previous Deployment identities/specs were unchanged;
+three nodes Ready, portal revision 106 / registry revision 3 preserved.
+
+Next action: wait for the user's decision on the next integration task. DigitalOcean
+resource creation and deployment remain disabled. Source scripts and non-secret
+handover only are published; private cookies/test artifacts are excluded.
+
 ## Installer prepared; waiting for DigitalOcean decision — 2026-11-10
 
 Independent installer source is **29d85f7** in the private repository
