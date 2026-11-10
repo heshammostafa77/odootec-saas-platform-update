@@ -1,5 +1,10 @@
 # Platform bootstrap preview and current portal
 
+> This document describes the earlier offline preview/design. For the separately
+> prepared pilot executor and its current restrictions, read [LIVE-DEPLOYMENT.md](LIVE-DEPLOYMENT.md)
+> and [CHECKPOINT-4.md](CHECKPOINT-4.md). No execution is authorized yet.
+
+
 The live portal at https://portal.cloud.odootec.com/ stays on HMLAB. This work
 has not changed its DNS, GitHub App, workloads or data. The cloud installation is
 an independent fresh installation with a configurable hostname and new credentials.

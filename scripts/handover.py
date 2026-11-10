@@ -23,7 +23,7 @@ def validate(queue):
     seen = set()
     complete = set()
     for task in tasks:
-        if not re.fullmatch(r'[123][A-Z]', task['id']) or task['status'] not in ['pending', 'complete']:
+        if not re.fullmatch(r'[1234][A-Z]', task['id']) or task['status'] not in ['pending', 'complete']:
             raise ValueError('Invalid work-package ID/status')
         if not task.get('title') or not task.get('acceptance') or not task.get('handover'):
             raise ValueError('Every package requires title, acceptance and handover instructions')

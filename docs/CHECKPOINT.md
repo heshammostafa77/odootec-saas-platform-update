@@ -1,5 +1,28 @@
 # Current checkpoint
 
+Date: 2026-11-10. **20/20 source packages complete, including prepared pilot execution.**
+Next action: **wait for the user's decision to start DigitalOcean services**.
+Do not create resources, transfer images, change DNS or deploy to HMLAB.
+Read [CHECKPOINT-4.md](CHECKPOINT-4.md) and [LIVE-DEPLOYMENT.md](LIVE-DEPLOYMENT.md).
+
+The default preview remains disabled. A separate gated pilot workflow is prepared
+in source, with explicit saved-plan/account/target/permission approval stages.
+Real-provider acceptance and business-production enablement remain pending.
+No execution is implied by Git publication. Secrets, state, private journals and
+artifacts stay outside Git; pull main on either laptop before continuing.
+
+Latest local validation: **437 tests passed** — 150 local Python, 97 local Node,
+88 frozen Node, 35 frozen Python, 13 actual overlay build and 54 package Node.
+Publication guard, both Helm lints and the default read-only RBAC audit pass.
+Cached locked schemas also validate **304 objects** (270 bootstrap + 34 pilot)
+across 17 bootstrap steps; largest rendered ConfigMap JSON is 641,427 bytes.
+Provider actions remain unexecuted; remote CI is not claimed.
+
+---
+
+## Historical Tasks 1–3 checkpoint (superseded next action)
+
+
 Date: 2026-11-10. **Tasks 1–3: all 16 packages complete for offline development.**
 Target: DigitalOcean Kubernetes. Infrastructure does not exist; no cloud resource
 creation or live deployment is authorized. Current HMLAB remains unchanged.

@@ -13,3 +13,14 @@ class PortalParityTests(unittest.TestCase):
    with self.assertRaises(ValueError):m.audit_workers(chart)
    file.write_text(original.replace('upload_verified(', 'unverified_upload('))
    with self.assertRaises(ValueError):m.audit_workers(chart)
+
+ def test_sorted_json_roundtrip_keeps_real_contract_resource_values_compatible(self):
+  import json,subprocess,os
+  package=load('portal_package');compiler=load('portal_config')
+  inputs=[json.loads((ROOT/x).read_text()) for x in ['examples/digitalocean.config.json','examples/installer.policy.json','examples/portal.policy.json']]
+  with tempfile.TemporaryDirectory() as t:
+   root=Path(t);package.package(root/'portal');descriptor=compiler.compile_config(*inputs);file=root/'descriptor.json';file.write_text(json.dumps(descriptor,sort_keys=True))
+   command=['node',str(ROOT/'scripts/portal_workload_preview.mjs'),str(root/'portal/chart'),str(file)]
+   result=subprocess.run(command,capture_output=True,text=True,check=True);self.assertEqual(len(json.loads(result.stdout)['results']),8)
+   descriptor['contracts']['production']['podSpec']['containers'][0]['resources']['requests']['memory']='99Gi';file.write_text(json.dumps(descriptor,sort_keys=True))
+   changed=subprocess.run(command,capture_output=True,text=True);self.assertNotEqual(changed.returncode,0)

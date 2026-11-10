@@ -31,7 +31,7 @@ whether the working tree is clean. Do not infer progress from chat history.
 
 ## Unit of work
 
-The 16 packages split the three major steps into reviewable checkpoints. Complete
+The 20 source packages split the four major steps into reviewable checkpoints. Complete
 one package with its acceptance tests and evidence; commit/push at every boundary.
 If a package needs multiple sessions, record partial work and a precise next
 operation in CHECKPOINT.md, keeping its status pending. A planner test is not
@@ -42,16 +42,21 @@ acceptance. Do not mark dependencies complete merely to enable later packages.
 |---|---|
 | 1. Cloud lifecycle | 1A admission planner; 1B cleanup planner; 1C runtime/snapshots/reservations; 1D object-store snapshots; 1E rollout/rollback/deletion integration; 1F RBAC/regression audit |
 | 2. Installer | 2A dependency locks/Terraform validation; 2B preflight; 2C fresh credentials; 2D DNS/TLS/network dependencies; 2E resumable update engine; 2F health/smoke plans |
+| 4. Prepared pilot execution | 4A saved plans; 4B native bootstrap/credentials; 4C separate native pilot; 4D tests/runbook |
 | 3. Portal | 3A maintained package; 3B feature integration; 3C offline parity; 3D cloud-test candidate/runbook |
 
 See WORK-PACKAGES.json for dependencies, acceptance criteria and handover notes.
-Current progress: all 16 packages (1A–1F, 2A–2F, 3A–3D) are complete for offline
-development. Read CHECKPOINT-3D.md and CLOUD-TEST-RUNBOOK.md for the source candidate,
-Windows/Mac commands, recovery and next external gates. There is no pending Task 3
-subtask and no authorized cloud deployment. Continue a newly agreed source task.
-Live project lifecycle remains disabled; read CHECKPOINT-1F.md and the next task criteria.
-Do not create DigitalOcean resources, change DNS/current portal, or migrate old
-Odoo data. Those restrictions persist across laptops and branches.
+Current progress: all 20 source packages (1A–1F, 2A–2F, 3A–3D, 4A–4D)
+are complete for repository preparation. Read CHECKPOINT-4.md and LIVE-DEPLOYMENT.md.
+**Next action: wait for the user's decision to start DigitalOcean services.**
+Do not run authorization, provider discovery, Terraform plan/apply, bootstrap,
+credentials or activation merely because source preparation is complete. No cloud
+resources, DNS changes, image transfers or HMLAB changes are authorized now.
+Local prepare/review and synthetic tests remain available on either laptop.
+
+Private runtime journals are excluded from Git. Once a deployment is authorized,
+use one operator at a time and transfer its private journals securely before
+switching laptops; never recreate state or adopt resources to bypass a lost journal.
 
 ## Before leaving a laptop
 

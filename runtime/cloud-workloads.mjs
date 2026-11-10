@@ -1,4 +1,5 @@
 // Adapter around the preserved workload builder and the real build Job factory.
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {blocked} from './cloud-snapshot.mjs';
 import {snapshotSettings} from './cloud-build-snapshots.mjs';
@@ -58,6 +59,21 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
     }
   }
   const db=objects.find(o=>o.body.kind==='Cluster').body,app=objects.find(o=>o.body.kind==='Deployment').body;
+  if(settings.cloudNetwork?.reviewedForLive){
+    const net=settings.cloudNetwork,namespace=pilot.workloadNamespace;
+    const peer={podSelector:{matchLabels:{'cnpg.io/cluster':db.metadata.name}}};
+    const appPeer={podSelector:{matchLabels:{[installationLabel]:config.installation,'hmlab.io/project':pilot.project}}};
+    const forkPeer={podSelector:{matchLabels:{[installationLabel]:config.installation,'odoo-platform.io/source-project':pilot.project}}};
+    const platformPeer={namespaceSelector:{matchLabels:{'kubernetes.io/metadata.name':settings.gatewayNamespace}},podSelector:{matchLabels:{[installationLabel]:config.installation}}};
+    if(sourceProject)db.spec.inheritedMetadata.labels['odoo-platform.io/source-project']=sourceProject;
+    const policy={apiVersion:'networking.k8s.io/v1',kind:'NetworkPolicy',metadata:{name:pilot.project+'-database',namespace,labels,ownerReferences:[owner]},spec:{
+      podSelector:{matchLabels:{'cnpg.io/cluster':db.metadata.name}},policyTypes:['Ingress','Egress'],
+      ingress:[{from:[peer,appPeer,forkPeer],ports:[{port:5432}]},{from:[platformPeer],ports:[{port:8000},{port:9187}]}],
+      egress:[{to:[peer],ports:[{port:5432}]},{to:[{namespaceSelector:{matchLabels:{'kubernetes.io/metadata.name':net.dnsNamespace}},podSelector:{matchLabels:net.dnsSelector}}],ports:[{port:53,protocol:'UDP'},{port:53,protocol:'TCP'}]},
+        {to:net.httpsCIDRs.map(cidr=>({ipBlock:{cidr}})),ports:[{port:443}]}]}};
+    objects.push({path:'/apis/networking.k8s.io/v1/namespaces/'+namespace+'/networkpolicies',body:policy});
+  }
+
   // The dependency-lock phase must supply operator-generated Pod resource
   // templates for this exact CNPG resource profile. Never invent plugin/init
   // overhead from only Cluster.spec.resources, or silently accept a new version.
@@ -65,7 +81,7 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
     !contract.sourceSHA256?.match(/^[a-f0-9]{64}$/)||!contract.podSpec?.containers?.length)
     blocked('OPERATOR_CONTRACT','An explicit operator-generated Pod budget contract for this resource profile is required');
   const pg=contract.podSpec.containers.find(c=>c.name==='postgres');
-  if(!pg || hash(pg.resources)!==hash(db.spec.resources))blocked('OPERATOR_CONTRACT','PostgreSQL resources differ from the operator Pod template');
+  if(!pg || !isDeepStrictEqual(pg.resources,db.spec.resources))blocked('OPERATOR_CONTRACT','PostgreSQL resources differ from the operator Pod template');
   const previous=copy(app.spec);
   const buildState={id:'build-'+token,environment:pilot.project,project:sourceProject||pilot.project,
     image:app.spec.template.spec.containers.find(c=>c.name==='odoo').image,postgresImage:db.spec.imageName,

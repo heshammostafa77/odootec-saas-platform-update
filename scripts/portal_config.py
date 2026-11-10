@@ -29,9 +29,10 @@ def compile_config(c,installer,p):
  if trust['mode']=='secretCA':backup.update(caSecret=trust['caSecret'],caKey=trust['caKey'],caSHA256=trust['caSHA256'])
  settings={'namespace':c['projectsNamespace'],'baseDomain':c['baseDomain'],'storageClass':c['storageClass'],'storageSize':p['database']['size'],'buildTestDatabaseSize':p['database']['checkSize'],'buildsEnabled':True,'databaseInstances':3,
    'gatewayNamespace':c['platformNamespace'],'gatewayName':c['installation']+'-gateway','httpsListener':'https','odooImage':images['20-community'],'nginxImage':p['images']['nginx'],'postgresImage':boot.postgres_image(),'odooReleases':releases,'imagePullSecret':c['registry']['pullSecret'],'shellEnabled':True,'backups':backup,
-   'buildSnapshots':{'endpoint':c['backup']['endpoint'],'bucket':c['backup']['bucket'],'region':c['backup']['region'],'prefix':c['installation']+'/builds','existingSecret':c['backup']['existingSecret'],'workerImage':backup['image'],**snap}}
+   'cloudNetwork':copy.deepcopy(installer['network']),'buildSnapshots':{'endpoint':c['backup']['endpoint'],'bucket':c['backup']['bucket'],'region':c['backup']['region'],'prefix':c['installation']+'/builds','existingSecret':c['backup']['existingSecret'],'workerImage':backup['image'],**snap}}
  if trust['mode']=='secretCA':settings['buildSnapshots'].update(caSecret=trust['caSecret'],caKey=trust['caKey'],caSHA256=trust['caSHA256'])
  config={'installation':c['installation'],'platformNamespace':c['platformNamespace'],'origin':'https://portal.'+c['baseDomain'],'owner':c['github']['owner'],**g,'prometheusUrl':p['monitoring']['prometheusUrl'],'provisioning':settings}
+ module('operator_contracts').verify_saved()
  contracts={name:json.loads((ROOT/'dependencies/operator-contracts'/f'{name}.json').read_text()) for name in ['production','staging']}
  return {'schemaVersion':1,'context':c['context'],'config':config,'contracts':contracts,'capacity':copy.deepcopy(cap),
    'secretReferences':{'github':c['github']['existingSecret'],'connect':c['secretRefs']['connect'],'registry':c['registry']['pullSecret'],'backup':c['backup']['existingSecret'],'bootstrap':c['secretRefs']['bootstrap']},

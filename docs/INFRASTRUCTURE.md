@@ -1,5 +1,10 @@
 # Infrastructure setup (offline preparation)
 
+> This document describes the earlier offline preview/design. For the separately
+> prepared pilot executor and its current restrictions, read [LIVE-DEPLOYMENT.md](LIVE-DEPLOYMENT.md)
+> and [CHECKPOINT-4.md](CHECKPOINT-4.md). No execution is authorized yet.
+
+
 No DigitalOcean resources have been created. Current user instruction is to build
 and test scripts only. There is no apply/destroy command in these tools.
 

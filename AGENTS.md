@@ -3,7 +3,8 @@
 Read README.md, docs/ARCHITECTURE.md and docs/CHECKPOINT.md first.
 Run scripts/handover.py for the next package in docs/WORK-PACKAGES.json and read
 docs/TWO-LAPTOP-WORKFLOW.md. Continue that package unless the user redirects work.
-The user authorized steps 1-3 as offline development, split into small checkpoints.
+The user authorized steps 1-3 as offline development and Task 4 as repository-only
+live-workflow preparation. Do not execute resource creation or activation now.
 No DigitalOcean resources or existing portal changes are authorized.
 Mark a package complete only with its recorded acceptance evidence; pure policy
 planners do not complete runtime integration or real-cloud acceptance.
@@ -18,8 +19,11 @@ per-Job scratch/evidence gates; read docs/CHECKPOINT-1D.md. Checkpoint 1E integr
 through fake API tests; read docs/CHECKPOINT-1E.md. Checkpoint 1F hardens the
 rendered preview RBAC and removes local lifecycle paths; read CHECKPOINT-1F.md
 in docs before 2A. Production
-worker image/dependency locks and real S3/PostgreSQL acceptance are still pending. Keep production transport and portal lifecycle disabled
-until later installer/portal and real-provider acceptance. No mock result certifies
+image publication/pulls and real S3/PostgreSQL acceptance remain pending. The default
+server/lifecycle stays disabled. A separate native pilot entry point is prepared
+but must not be activated until the user decides to start and reviews its exact
+account, target, cost, permissions and plan. Business-production enablement still
+requires real acceptance. Read docs/LIVE-DEPLOYMENT.md and CHECKPOINT-4.md. No mock result certifies
 a production operator budget contract, telemetry integration or provider behavior.
 The current phase includes offline Terraform/bootstrap renders; it is not a
 fully deployable cloud platform release.

@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs','cloud-portal.mjs']
+RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs','cloud-portal.mjs','cloud-live-io.mjs','cloud-live-server.mjs']
 
 
 def verify(source):
@@ -42,7 +42,7 @@ def render(output,source=None):
     shutil.copyfile(ROOT/'overlays/project-workload.mjs',app/'project-workload.mjs')
     for name in RUNTIME:
         text=(ROOT/'runtime'/name).read_text()
-        text=text.replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'")
+        text=text.replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'").replace("'../vendor/hmlab/chart/app/backup-s3.mjs'","'./backup-s3.mjs'")
         (app/name).write_text(text,encoding='utf-8',newline='\n')
     p=app/'builds.mjs'
     text=p.read_text()

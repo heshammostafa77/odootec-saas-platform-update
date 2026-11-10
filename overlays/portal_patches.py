@@ -1,11 +1,11 @@
 """Reviewed portal seams applied only to the verified maintained chart.
-The cloud object is issued exclusively by the in-memory simulation constructor.
+The cloud object is issued only by the checked simulation/native-pilot constructor.
 """
 def patch(out,replace):
  app=out/'app';p=app/'github.mjs';s=p.read_text()
- s="import {isPortalSimulation} from './cloud-portal.mjs';\n"+s
+ s="import {isPortalAdapter} from './cloud-portal.mjs';\n"+s
  s=replace(s,'export function githubRoutes({ config, credentials, kubernetes, html, projectSubscriptions }) {','export function githubRoutes({ config, credentials, kubernetes, html, projectSubscriptions, cloud }) {')
- s=replace(s,"  if(config.enabled || Object.keys(config.provisioning||{}).length) throw Error('Cloud GitHub lifecycle remains disabled pending installer and portal integration');", "  if(cloud && !isPortalSimulation(cloud)) throw Error('Unknown cloud portal adapter');\n  if(!cloud && (config.enabled || Object.keys(config.provisioning||{}).length)) throw Error('Cloud GitHub lifecycle remains disabled pending installer and portal integration');\n  const fetch = cloud ? cloud.fetch : globalThis.fetch;")
+ s=replace(s,"  if(config.enabled || Object.keys(config.provisioning||{}).length) throw Error('Cloud GitHub lifecycle remains disabled pending installer and portal integration');", "  if(cloud && !isPortalAdapter(cloud)) throw Error('Unknown cloud portal adapter');\n  if(!cloud && (config.enabled || Object.keys(config.provisioning||{}).length)) throw Error('Cloud GitHub lifecycle remains disabled pending installer and portal integration');\n  const fetch = cloud ? cloud.fetch : globalThis.fetch;")
  for old,new in [('buildPipeline','legacyBuildPipeline'),('provisionProject','legacyProvisionProject'),('deleteEnvironment','legacyDeleteEnvironment'),('ensureProjectDns','legacyEnsureProjectDns'),('deleteProjectDns','legacyDeleteProjectDns'),('projectBackups','legacyProjectBackups'),('projectImports','legacyProjectImports'),('projectShell','legacyProjectShell')]:
   # Only import binding; body calls below resolve to the explicit local seam.
   import re

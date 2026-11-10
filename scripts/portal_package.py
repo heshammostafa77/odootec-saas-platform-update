@@ -38,7 +38,7 @@ def package(output):
         for name in ['scripts/cloud_overlay.py','scripts/portal_package.py']:
             inputs[name]=sha(ROOT/name)
         compatible=sorted(p.name for p in (out/'tests').glob('*.test.mjs') if p.name not in BASELINE_ONLY)
-        manifest={'schemaVersion':1,'packageVersion':'0.3.0-offline','upstream':provenance['revision'],
+        manifest={'schemaVersion':1,'packageVersion':'0.4.0-pilot-preparation','upstream':provenance['revision'],
           'overlayInputs':inputs,'packagedNodeTests':compatible,'baselineOnlyNodeTests':BASELINE_ONLY,
           'pythonTests':'Frozen reference only in this package; full upstream Python suite runs from verified repository snapshot.',
           'uiAssetsUnchanged':True,'productionTransportEnabled':False,'providerAcceptance':False,

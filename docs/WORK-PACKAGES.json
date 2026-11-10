@@ -183,6 +183,50 @@
       "acceptance": "Commit/push versioned source and clean-laptop commands, prerequisites, rollback/recovery runbook, image preservation status and acceptance checklist. First real DigitalOcean creation and image transfers remain explicit external gates.",
       "handover": "Request later cloud-resource authorization only after a concrete reviewed plan and cost/account checks. No existing Odoo database migration is required.",
       "evidence": "docs/CHECKPOINT-3D.md and CLOUD-TEST-RUNBOOK.md; versioned 0.3.0-offline.1 source builder/clean-commit archive and package checksum verification executed; all 408 tests passed. Source published; creation/live transport/provider acceptance and independent Odoo image preservation remain false."
+    },
+    {
+      "id": "4A",
+      "title": "Prepare guarded DigitalOcean saved-plan execution",
+      "status": "complete",
+      "dependsOn": [
+        "3D"
+      ],
+      "acceptance": "Source-only implementation binds exact account, remote state workspace, configuration and saved plan; destructive changes and uncertain apply replay are refused. No real provider execution in preparation.",
+      "evidence": "docs/LIVE-DEPLOYMENT.md; exact authorization/env boundaries and mocked saved-plan/uncertain-response tests.",
+      "handover": "Do not run authorization, provider plan/apply or image transfers until a later explicit start decision."
+    },
+    {
+      "id": "4B",
+      "title": "Prepare explicit-context resumable bootstrap and Secret transport",
+      "status": "complete",
+      "dependsOn": [
+        "4A"
+      ],
+      "acceptance": "Native loopback-tested Kubernetes transport, dry-run/CAS ownership, durable metadata receipts, no-op/update/interruption/timeout behavior and no-echo Secret preservation/replication; no live cluster execution.",
+      "evidence": "tests/test_live_deployment.py; actual 17-step/270-object local render and cached schema validation; docs/LIVE-DEPLOYMENT.md.",
+      "handover": "Keep private journals and the original context/cluster UID; no automatic adoption, deletion or journal reset."
+    },
+    {
+      "id": "4C",
+      "title": "Prepare separately activated native pilot portal runtime",
+      "status": "complete",
+      "dependsOn": [
+        "4B"
+      ],
+      "acceptance": "Native TLS API, versioned S3 full readback, UID-checked exec/SQL and worker telemetry adapters are local-service-tested. Explicit pilot activation renders real runtime/Secret refs/support services and scopes project creation to pilot names; default server remains disabled.",
+      "evidence": "tests/cloud-live-io.test.mjs; tests/test_pilot_activation.py; real local activation render/schema checks and unchanged UI/terminal/addons.",
+      "handover": "Pilot only; real account/images/TLS/CSI/restore/fencing acceptance and business-production enablement are not certified."
+    },
+    {
+      "id": "4D",
+      "title": "Publish repository-only deployment preparation and operator handover",
+      "status": "complete",
+      "dependsOn": [
+        "4C"
+      ],
+      "acceptance": "Record source/test evidence, exact prepare/review/future stage commands, shared-state/recovery boundaries and outstanding target acceptance; push source only.",
+      "evidence": "docs/CHECKPOINT-4.md and LIVE-DEPLOYMENT.md; full scripts/check.py, local locked-schema checks and source publication.",
+      "handover": "Wait for the user decision to start DigitalOcean services; no resource creation, DNS changes, image copies or HMLAB operations now."
     }
   ]
 }

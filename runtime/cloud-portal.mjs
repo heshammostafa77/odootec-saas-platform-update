@@ -1,5 +1,6 @@
-// Actual packaged portal integration. This constructor accepts in-memory services
-// only; the chart/server production entry point remains unconditionally disabled.
+// Actual packaged portal integration. Defaults accept only in-memory services.
+// The separate pilot entry point supplies branded native adapters after activation.
+import {isLiveServices} from './cloud-live-io.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
 import {githubRoutes} from './github.mjs';
@@ -16,15 +17,18 @@ import {admitCloud,revalidateReservations} from './cloud-capacity.mjs';
 import {renderEnvironment,schedulingSpec,boundBuildSpec,hash} from './cloud-workloads.mjs';
 import {blocked,getObject,listAll} from './cloud-snapshot.mjs';
 const issued=new WeakSet();
-export const isPortalSimulation=x=>issued.has(x);
+export const isPortalAdapter=x=>issued.has(x);
+export const isPortalSimulation=x=>issued.has(x)&&x.mode==='in-memory-test';
 export const cloudPortalLive=()=>blocked('CLOUD_DISABLED','Live cloud portal transport remains disabled');
 const label='odoo-platform.io/installation',reservation='odoo-platform.io/reservation';
 const terminal=new Set(['succeeded','failed','superseded','rolled_back']);
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 const copy=structuredClone;
 
-export function portalSimulation({descriptor,transport,http,store,exec,c,holder,metrics,probe,credentials,html=''}) {
-  if(transport?.kind!=='in-memory-test'||http?.kind!=='in-memory-test'||store?.kind!=='in-memory-test'||exec?.kind!=='in-memory-test')cloudPortalLive();
+export function portalSimulation(options) {
+  let {descriptor,transport,http,store,exec,c,holder,metrics,probe,credentials,html=''}=options;
+  const live=isLiveServices(options);
+  if(!live&&(transport?.kind!=='in-memory-test'||http?.kind!=='in-memory-test'||store?.kind!=='in-memory-test'||exec?.kind!=='in-memory-test'))cloudPortalLive();
   if(descriptor.productionTransportEnabled!==false||descriptor.providerAcceptance!==false||descriptor.context!==transport.context||c.clusterUID!==transport.clusterUID)fail('Saved target identity differs');
   const config=copy(descriptor.config);config.enabled=true;
   if(config.installation!==c.installation||config.provisioning.namespace!==c.namespace||config.provisioning.storageClass!==c.policy.storageClass||!config.platformNamespace||new URL(config.origin).protocol!=='https:')fail('Portal and coordinator targets differ');
@@ -99,15 +103,15 @@ export function portalSimulation({descriptor,transport,http,store,exec,c,holder,
     return {...pilot,record:{...state,data:{...state.data,...(pilot.parentStateName?{name:pilot.record.data.name}:{})}}};
   }
   let builds,backupRaw,importsRaw;
-  const cloud={platformNamespace:config.platformNamespace,fetch:(...args)=>http.fetch(...args),
-    routeAllowed(req){const u=new URL(req.url,'https://portal.invalid');return !(u.pathname==='/api/projects'&&req.method==='PATCH'&&u.searchParams.has('rename'));},
+  const cloud={mode:live?'pilot-live':'in-memory-test',platformNamespace:config.platformNamespace,fetch:(...args)=>http.fetch(...args),
+    routeAllowed(req){const u=new URL(req.url,'https://portal.invalid');if(live&&req.method==='POST'&&u.pathname==='/api/projects'){const name=u.searchParams.get('newRepository')||u.searchParams.get('name')?.split('/').pop();if(!name?.startsWith('pilot-'))return false;}return !(u.pathname==='/api/projects'&&req.method==='PATCH'&&u.searchParams.has('rename'));},
     async admit({project,production=false}){
       return coordinator.exclusive(async s=>{
         const pilot={project:project+'-preview',stateName:'project-'+project+'-preview',workloadNamespace:ns,workloadDeployment:project+'-preview-odoo',host:project+'-preview.'+config.provisioning.baseDomain,
           record:{metadata:{namespace:ns,uid:'preview-'+project,labels:{[label]:c.installation,'hmlab.io/project':project+'-preview'}},data:{name:project,odooRelease:'20-community'}}};
         const compiled=await renderEnvironment({baseProvision,buildFactory,config,pilot,key:credentials.projectKey,sourceProject:production?undefined:project,state:pilot.record,contract:descriptor.contracts[production?'production':'staging']});
         const plan=admitCloud(await s.snapshot((await s.locked()).data.entries),compiled.demand,c.policy,s.now());
-        return {simulation:true,expiresAt:plan.expiresAt};
+        return {simulation:!live,expiresAt:plan.expiresAt};
       });
     },
     async provision(pilot,key,sourceProject){
@@ -184,7 +188,7 @@ export function portalSimulation({descriptor,transport,http,store,exec,c,holder,
   }
   const subscriptionAdmin=subscriptions(config,kubernetes);
   const handler=githubRoutes({config,credentials,kubernetes,html,cloud,projectSubscriptions:subscriptionAdmin});
-  return {handler,config,coordinator,cloud,kubernetes,subscriptions:subscriptionAdmin,providerAcceptance:false,productionTransportEnabled:false};
+  return {handler,config,coordinator,cloud,kubernetes,subscriptions:subscriptionAdmin,providerAcceptance:false,productionTransportEnabled:live};
 }
 
 // Manual backup/import writes are allowed only through the same owned journal.
@@ -269,3 +273,6 @@ function pinManual(spec,epoch){
   }
   return spec;
 }
+
+// Name used by the separately activated native server; simulation API remains compatible.
+export const createPortalRuntime=portalSimulation;

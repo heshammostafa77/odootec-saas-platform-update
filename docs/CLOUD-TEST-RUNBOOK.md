@@ -1,5 +1,10 @@
 # Offline candidate 0.3.0-offline.1 — clean laptop and future activation
 
+> This document describes the earlier offline preview/design. For the separately
+> prepared pilot executor and its current restrictions, read [LIVE-DEPLOYMENT.md](LIVE-DEPLOYMENT.md)
+> and [CHECKPOINT-4.md](CHECKPOINT-4.md). No execution is authorized yet.
+
+
 This is a versioned source candidate for review/testing, **not a deployable cloud
 release**. Tasks 1–3 are complete only for offline development. Cloud resources do
 not exist. The runtime entry point remains disabled even if config flags change.

@@ -107,3 +107,4 @@ export function fixture(){
   return {api,c,holder,metrics,config,input,coordinator};
 }
 export const portalModule=await import(pathToFileURL(join(dir,'chart/app/cloud-portal.mjs')));
+export const liveIOModule=await import(pathToFileURL(join(dir,'chart/app/cloud-live-io.mjs')));

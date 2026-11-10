@@ -1,3 +1,4 @@
+import {isLiveKubernetes} from './cloud-live-io.mjs';
 import {randomUUID} from 'node:crypto';
 import {admitCloud,effectiveRequest,revalidateReservations} from './cloud-capacity.mjs';
 import {quantity} from '../vendor/hmlab/chart/app/staging-capacity.mjs';
@@ -71,9 +72,9 @@ export function pendingReservation(entry,s,c) {
 }
 
 export function createCloudCoordinator({transport,metrics,c,holder,baseProvision,buildFactory,now=()=>Date.now()/1000}) {
-  // Deliberate release gate: no production transport/CLI can activate 1C. Tests
-  // run the real state machine against an in-memory API, not a live cluster.
-  if(transport?.kind!=='in-memory-test')blocked('CLOUD_DISABLED','Cloud project lifecycle stays disabled until 1D-1F and installer acceptance');
+  // Defaults remain simulation-only; the separate pilot workflow supplies a
+  // branded native API after explicit account/cluster/plan-bound activation.
+  if(transport?.kind!=='in-memory-test'&&!isLiveKubernetes(transport))blocked('CLOUD_DISABLED','Cloud project lifecycle stays disabled until 1D-1F and installer acceptance');
   const k=transport.request,core='/api/v1/namespaces/'+c.namespace,maps=core+'/configmaps',ledgerPath=maps+'/'+c.journalName;
   let busy=false,lock;
   const checkOwner=o=>{
@@ -221,7 +222,7 @@ export function createCloudCoordinator({transport,metrics,c,holder,baseProvision
       entry.phase='workloads-created';await store(entry);
       const fresh=await snapshot((await locked()).data.entries);
       const captured=await receipt(entry,fresh);
-      return {simulation:true,cloudLifecycleEnabled:false,environment:pilot.project,phase:captured?'storage-receipted':'waiting-for-owned-bound-storage',
+      return {simulation:transport.kind==='in-memory-test',cloudLifecycleEnabled:isLiveKubernetes(transport),environment:pilot.project,phase:captured?'storage-receipted':'waiting-for-owned-bound-storage',
         databaseInstances:compiled.demand.environment==='production'?3:1,receiptPersisted:captured};
     } catch(e) {processLost=e.simulateProcessLoss===true;throw e;}
     finally {try {if(lock&&!processLost)await release();}finally{if(processLost)lock=undefined;busy=false;}}

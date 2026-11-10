@@ -5,10 +5,13 @@ Portable deployment work for the current HMLAB portal. DigitalOcean Kubernetes
 authorized scripts/tests only: **do not create DigitalOcean resources yet**.
 Other providers follow through explicit adapters.
 
-**Status: offline infrastructure/bootstrap tooling, not a deployable cloud/HA release.** The
-maintained portal and CSI/HA lifecycle paths are implemented and tested offline;
-live adapters and real-provider acceptance remain blocked. No new cluster was created or modified and no
-Odoo image layers were transferred. See [checkpoint](docs/CHECKPOINT.md).
+**Status: installer preparation complete; waiting for the decision to start DigitalOcean.**
+The separate pilot workflow now includes guarded saved-plan Terraform execution,
+resumable Kubernetes bootstrap, fresh credentials and native pilot activation.
+The default server remains disabled. Local tests do not certify a real provider
+or production deployment. No services, DNS records or image copies were created.
+See [current checkpoint](docs/CHECKPOINT.md) and the
+[deployment runbook](docs/LIVE-DEPLOYMENT.md).
 
 Current portal https://portal.cloud.odootec.com/ remains unchanged. The new
 installation is independent. Recovery scope is the solution and images only,
@@ -45,7 +48,7 @@ python scripts/solution.py template
 These commands generate local files/intents only. They never execute Terraform
 apply, call cloud APIs or create services. Pinned Terraform/provider tooling has passed credential-free local validation;
 account catalogs, costs and provider acceptance remain unverified. Platform preview retains the current UI source but disables GitHub/project
-provisioning until live adapters and real-provider acceptance are complete. Follow
+provisioning until the separately reviewed pilot is activated; real-provider acceptance is still pending. Follow
 [Infrastructure](docs/INFRASTRUCTURE.md), [Bootstrap](docs/BOOTSTRAP.md), and
 [solution-only recovery](docs/SOLUTION-RECOVERY.md).
 
