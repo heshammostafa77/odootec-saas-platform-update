@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor, Backups, Settings and Shell use React and
+The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor, Backups, Settings, Shell and branch controls use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -162,3 +162,14 @@ or commands are sent. Existing backend authorization/lifetime/readiness guards a
 unchanged. xterm needs dynamic inline styles, allowed only in the preview style
 policy; scripts and connections stay self-only. Local Vite serves the same three
 compressed assets and uses the preview CSP. Demo terminals execute nothing.
+
+## Branch controls
+
+Fork and Staging + create a custom Staging branch from Production. Merge and the
+≡ handles open the existing code-only preflight/confirmation flow. Delete removes
+the GitHub branch and queues its environment cleanup with exact-name confirmation;
+Branch Settings > Delete Staging keeps the GitHub branch. Production/default
+branch protections and all server lifecycle gates remain in force. Ambiguous
+mutation outcomes block branch actions until status is reviewed; no automatic
+mutation retries occur. Local demo mutation attempts are refused. Signed-in live
+acceptance, including native drag behavior, remains pending.

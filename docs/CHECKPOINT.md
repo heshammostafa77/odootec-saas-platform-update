@@ -2,6 +2,49 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React branch controls - 2026-11-10
+
+The separate preview release is now **19**. Fork, Merge and Delete in the branch
+header open React dialogs. Staging has a + control for custom branch names, always
+forked from the configured Production branch with its data and existing server-side
+neutralization/capacity/limit gates. No Development environment provisioning was
+added. Both Staging and Development have keyboard/click-accessible ≡ handles and
+native drag-to-Production handling; the drag image includes the branch name.
+
+Merge review reads the existing /api/project-merge preview, displays source/target
+SHAs, incoming commits, changed files and check eligibility. Confirmation submits
+those exact reviewed refs; the unchanged backend rejects stale refs, unhealthy
+sources, failed Development checks and conflicts. Promotion changes code only;
+Production data is never replaced with Staging data. Existing checks, safety
+backup, maintenance, upgrade and rollback gates remain authoritative.
+
+Delete branch requires its exact name and calls /api/project-branch (GitHub branch
+removal plus durable environment cleanup). This differs from Branch Settings >
+Delete Staging, which retains the GitHub branch. Production deletion is disabled
+here, and the server also protects the repository default branch. No backend,
+permissions, limits, subscription or cleanup policy was changed.
+
+Requests submit once, block duplicate clicks and never automatically retry.
+Ambiguous network/HTML/malformed/5xx outcomes lock branch actions in the current
+workspace with guidance to inspect GitHub and Builds. Merge refusal requires a
+fresh review. Modal cancellation is blocked while an action is in flight.
+
+Verification: 59 UI tests, 97 backend Node tests and 37 Python tests pass, plus
+TypeScript/Vite, repository guard and both Helm lints. Browser QA with synthetic
+fixtures verified custom-name validation, code-only merge review for Staging and
+Development, sample mutation blocking and exact-name deletion enabling. The native
+pointer drag attempt did not open a dialog in IAB; click/keyboard handle access
+passed. Drag acceptance remains for the user's browser. No real fork, merge,
+GitHub branch deletion, database change or Odoo rollout was submitted during QA.
+Live preview/deep link and JS/CSS assets return HTTPS 200. Main portal **108**,
+registry **3** and all **33** non-preview Deployment UIDs/specs are unchanged.
+All three nodes were Ready before deployment. Only platform-ui-preview changed.
+
+**Next action:** signed-in acceptance of branch dialogs, drag behavior and the
+pending Shell flow; then choose the next administrative screen. Keep the working
+portal available until a complete signed-in acceptance pass authorizes cutover.
+DigitalOcean resource creation and live cloud deployment remain disabled.
+
 ## Project hostname field styling - 2026-11-10
 
 Preview revision **18** styles Project Settings > Project Name as a joined URL

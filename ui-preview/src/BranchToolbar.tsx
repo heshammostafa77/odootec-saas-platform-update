@@ -12,13 +12,13 @@ const paths:Record<string,string>={
  Check:'M4 12l5 5L20 6'
 };
 function Icon({name}:{name:string}){return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]}/>{['Fork','Merge'].includes(name)&&<><circle cx="6" cy="3" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="3" r="2"/></>}</svg>;}
-export function BranchToolbar({command,manageHref,canFork,canMerge,canDelete}:{command:string;manageHref:string;canFork:boolean;canMerge:boolean;canDelete:boolean}){
+export function BranchToolbar({command,onAction,canFork,canMerge,canDelete}:{command:string;onAction:(action:'Fork'|'Merge'|'Delete')=>void;canFork:boolean;canMerge:boolean;canDelete:boolean}){
  const input=useRef<HTMLInputElement>(null),[copyStatus,setCopyStatus]=useState('');
  useEffect(()=>setCopyStatus(''),[command]);
  async function copy(){try{await navigator.clipboard.writeText(command);setCopyStatus('Command copied');}catch{input.current?.focus();input.current?.select();setCopyStatus('Select and copy the command');}}
  const enabled:Record<string,boolean>={Fork:canFork,Merge:canMerge,Delete:canDelete};
  return <div className="branch-clone clone-toolbar"><nav className="branch-tools" aria-label="Branch actions">
   <button type="button" className="menu-item clone-active" aria-current="page" onClick={()=>{input.current?.focus();input.current?.select();}}><Icon name="Clone"/>Clone</button>
-  {['Fork','Merge','SSH','SQL','Submodule','Delete'].map(name=>enabled[name]?<a key={name} className="menu-item" href={manageHref} title={'Open '+name+' controls in the current portal'}><Icon name={name}/>{name}</a>:<button key={name} type="button" className="menu-item" disabled title={['SSH','SQL','Submodule'].includes(name)?'Unavailable in this portal':name+' is unavailable for this branch'}><Icon name={name}/>{name}</button>)}
+  {['Fork','Merge','SSH','SQL','Submodule','Delete'].map(name=>enabled[name]?<button key={name} type="button" className="menu-item" onClick={()=>onAction(name as 'Fork'|'Merge'|'Delete')}><Icon name={name}/>{name}</button>:<button key={name} type="button" className="menu-item" disabled title={['SSH','SQL','Submodule'].includes(name)?'Unavailable in this portal':name+' is unavailable for this branch'}><Icon name={name}/>{name}</button>)}
  </nav><div className="clone-command-row"><button type="button" className="clone-copy" aria-label="Copy Git clone command" title={copyStatus||'Copy command'} onClick={()=>void copy()}><Icon name={copyStatus==='Command copied'?'Check':'Copy'}/></button><input ref={input} readOnly aria-label="Git clone command" value={command}/></div><span className="sr-only" role="status">{copyStatus}</span></div>;
 }
