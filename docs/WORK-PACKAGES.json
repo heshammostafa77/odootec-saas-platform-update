@@ -118,13 +118,14 @@
     {
       "id": "2E",
       "title": "Implement resumable install/update engine with mutations disabled",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1F",
         "2D"
       ],
       "acceptance": "A persisted context/cluster/installation/config/artifact-bound journal supports reviewed create/update/no-op decisions and restart in fake-client tests. Foreign ownership, stale observations and destructive drift stop. Production mutation entry point remains disabled without later authorization.",
-      "handover": "Resource creation is not authorized by completing code or by this work queue. No implicit apply, Terraform apply, Helm install, DNS changes or provider API writes."
+      "handover": "Resource creation is not authorized by completing code or by this work queue. No implicit apply, Terraform apply, Helm install, DNS changes or provider API writes.",
+      "evidence": "docs/CHECKPOINT-2E.md; persisted fake-client engine with crash/no-op/update/ownership/drift/timeout tests; full 16-step/269-object locked render simulation, repeat zero writes; full scripts/check.py. Live transport disabled."
     },
     {
       "id": "2F",
