@@ -1,6 +1,6 @@
 export interface Project {
   name:string; displayName:string; repository:string|null; ready:boolean; expired:boolean;
-  odooVersion:string; odooEdition:string; branch:string; host:string; provisioning:boolean;
+  odooVersion:string; odooEdition:string; branch:string; host:string; provisioning:boolean; revision:string; message:string; expiresAt:string; connect:boolean; building:boolean; deleting:boolean; staging:Project[]; canShell:boolean; canMonitor:boolean; canDelete:boolean; canForkStaging:boolean;
 }
 export interface OdooRelease {id:string;version:string;edition:string}
 export interface Catalog {odooReleases:OdooRelease[];configured:boolean;user:string|null;administrator:boolean;createEnabled:boolean;projects:Project[]}
@@ -12,10 +12,11 @@ export function githubRepository(value:unknown):string|null{
 }
 export function parseCatalog(value:unknown):Catalog {
   const data=object(value);if(!Array.isArray(data.projects))throw Error('The Projects API returned an unexpected response.');
-  const projects=data.projects.map(value=>{
+  const parseProject=(value:unknown,stage=false):Project=>{
     const p=object(value),name=text(p.name);if(!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,100}$/.test(name))throw Error('The Projects API returned an invalid project name.');
-    return {name,displayName:text(p.displayName,name),repository:githubRepository(p.repository),ready:p.ready===true,expired:p.expired===true,odooVersion:text(p.odooVersion,'20.0'),odooEdition:text(p.odooEdition,'Community'),branch:text(p.branch,'main'),host:text(p.host),provisioning:p.provisioning===true};
-  });
+    return {name,displayName:text(p.displayName,name),repository:githubRepository(p.repository),ready:p.ready===true,expired:p.expired===true,odooVersion:text(p.odooVersion,'20.0'),odooEdition:text(p.odooEdition,'Community'),branch:text(p.branch,'main'),host:text(p.host),provisioning:p.provisioning===true,revision:text(p.revision),message:text(p.message),expiresAt:text(p.expiresAt),connect:p.connect===true,building:p.building===true,deleting:p.deleting===true,canShell:p.canShell===true,canMonitor:p.canMonitor===true,canDelete:p.canDelete===true,canForkStaging:p.canForkStaging===true,staging:!stage&&Array.isArray(p.staging)?p.staging.map(v=>parseProject(v,true)):[]};
+  };
+  const projects=data.projects.map(v=>parseProject(v));
   const odooReleases=Array.isArray(data.odooReleases)?data.odooReleases.map(value=>{const r=object(value);return {id:text(r.id),version:text(r.version),edition:text(r.edition)};}).filter(r=>r.id&&r.version&&r.edition):[];
   return {odooReleases,configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,createEnabled:data.createEnabled===true,projects};
 }

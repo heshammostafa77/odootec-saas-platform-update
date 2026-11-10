@@ -3,7 +3,7 @@ import type {Catalog} from './projects';
 import {projectHref} from './projects';
 import {deploymentRequest,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
 
-export function CreateProject({catalog,demo,onClose}:{catalog:Catalog;demo:boolean;onClose:()=>void}){
+export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;demo:boolean;onClose:()=>void;onCreated?:(name:string)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null),submitting=useRef(false);
  const [repositories,setRepositories]=useState<RepositoryCatalog>({repositories:pilotRepositories(catalog),baseDomain:'',installationUrl:null});
  const [mode,setMode]=useState<'existing'|'new'>('existing'),[newName,setNewName]=useState(''),[selected,setSelected]=useState(''),[code,setCode]=useState(''),[releaseId,setReleaseId]=useState(catalog.odooReleases[0]?.id||'');
@@ -32,7 +32,7 @@ export function CreateProject({catalog,demo,onClose}:{catalog:Catalog;demo:boole
   submitting.current=true;setBusy(true);setError('');
   try{
    if(import.meta.env.DEV&&demo)throw Error('This sample preview does not create repositories or projects. Use the signed-in HMLAB preview for deployment.');
-   const project=await submitProject(draft,catalog);setCode('');window.location.assign(projectHref(project));
+   const project=await submitProject(draft,catalog);setCode('');if(onCreated)onCreated(project);else window.location.assign(projectHref(project));
   }catch(e){setError(e instanceof Error?e.message:'Project deployment could not be confirmed.');submitting.current=false;setBusy(false);}
  }
  return <dialog className="create-project" ref={dialog} aria-labelledby="create-title" onCancel={event=>{if(submitting.current)event.preventDefault();else onClose();}}>

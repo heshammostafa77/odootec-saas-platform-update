@@ -22,6 +22,46 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## React branch History preview - 2026-11-10
+
+The user accepted Create Project. Project Open and successful creation now enter
+React branch History under /ui-preview/?project=NAME&branch=BRANCH&page=N.
+Production/Staging/Development sidebar, filter, versions/status dots, clone command,
+day-grouped commit timeline, grouped push commits, pagination and diagnostic/full
+build-log dialog are migrated. Ready live revisions retain green Connect in a new
+tab with Deployment ready below it. Development remains checks-only. Failed latest
+builds can coexist with Connect on the prior healthy revision. Project/branch/page
+survive refresh and browser Back/Forward without switching to the Projects list.
+
+Metadata refreshes every 15s, builds every 10s, GitHub branches/commits every 30s,
+and on return to the tab. Read requests are aborted/isolated on branch changes;
+refresh preserves timeline expansion, filter and modal state. GitHub avatars are
+restricted to avatars.githubusercontent.com with no referrer. Logs are plain text.
+Build/branch/environment status follows the existing portal semantics.
+
+Only platform-ui-preview upgraded to revision **6**. platform-setup **108** and
+registry **3** are unchanged. All 33 existing Deployment UIDs/specs are unchanged.
+No Odoo data, credentials, GitHub references, provisioning or promotion gates were
+modified. This phase adds GETs only; Create Project retains its prior POST contract.
+Fork/merge/delete and Shell/Monitor/Logs/Backups/Settings/Builds/Status remain clear
+links to the working portal, with the selected project/branch/tab preserved. They
+are not migrated React features yet. Do not remove or replace the working portal.
+
+Validation: 97 backend Node tests, 37 Python tests, 17 preview tests, TypeScript,
+Vite build and both Helm lints passed. Automated checks cover status parity with
+legacy code, environment isolation, grouped commits, safe Connect/clone/URL links
+and parsers. Local synthetic browser checks covered Staging selection and refresh,
+Development check-only view, pagination/Back, diagnostics filtering and full logs.
+Public preview deep links/assets and existing login/Projects/API return HTTPS 200.
+Live anonymous browser preserves the deep link through its sign-in screen. The
+user's signed-in History/Connect/log acceptance remains pending; no live customer
+changes or load/rollout tests were needed for this read-only screen.
+
+**Next action: user reviews branch History in the preview; migrate Builds next.**
+Continue one screen at a time. DigitalOcean resources/deployment remain disabled.
+See ui-preview/README.md for Windows/Mac commands and rollout boundaries.
+This section supersedes the earlier Create Project next action below.
+
 ## React Create Project preview - 2026-11-10
 
 The user accepted the Projects preview. Create New now opens the React form at

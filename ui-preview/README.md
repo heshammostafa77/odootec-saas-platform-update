@@ -1,14 +1,17 @@
 # Projects UI preview
 
-The Projects catalogue and Create Project modal use React and TypeScript with Vite.
+The Projects catalogue, Create Project modal and branch History use React and
+TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
 `GET /api/project-repositories`, and submits the existing same-origin
 `POST /api/projects` contract with the required X-HMLAB-Project header. Subscription
 codes stay in the request body and component memory; they are not logged or saved
 to browser storage. The backend still enforces access, subscription, storage,
-capacity and provisioning. Open and successful creation continue into the existing
-branch workspace. No branch screens or backend lifecycle behavior have changed.
+capacity and provisioning. Open and successful creation enter React History.
+The sidebar, commit timeline and build-log dialog use existing GET APIs; no backend
+lifecycle behavior has changed. History preserves project/branch/page in the URL
+and keeps Connect on the actual healthy live revision, opening Odoo in a new tab.
 
 The separately installed `platform-ui-preview` Helm release serves only
 `https://portal.cloud.odootec.com/ui-preview/`. No existing portal release upgrade
@@ -49,11 +52,29 @@ hmlab-platform using the explicit existing admin kubeconfig on k8s-cp01. Preserv
 all platform-setup values and resources. Host/Gateway/namespace are chart values.
 Rollback/remove this preview release independently; no Odoo data is involved.
 
-Projects was accepted by the user. Before migrating the branch workspace, review
-Create Project in the signed-in preview. Automated tests use mocked API responses;
+Projects and Create Project were accepted by the user. Review branch History in
+the signed-in preview before migrating Builds. Branch actions and other tabs still
+link to the current portal; their implementation is not replaced by this phase. Automated tests use mocked API responses;
 no live subscription was consumed and no test repository/database was created in
 this UI migration. Lost/HTML responses reconcile once against Projects; they never
 resubmit POST automatically. Form inputs survive repository refresh and API errors.
 
 Retain backend capacity, ownership,
 subscription, backup and rollback gates. No cloud resources are authorized.
+
+## History read APIs and navigation
+
+- GET /api/projects (15s), GET /api/project-builds?project=... (10s).
+- GET /api/project-branches and /api/project-commits?project=...&branch=...&page=N
+  (30s), and GET /api/project-builds?build=... when opening its log dialog.
+- Background polling pauses in hidden tabs, refreshes on focus and avoids overlapping
+  resource requests. Old responses are aborted/isolated on selection changes.
+- /ui-preview/?project=NAME&branch=BRANCH&page=N supports browser refresh and Back.
+- Other screens/actions link to /projects with the same selected branch and tab.
+- The static server permits only safe self-hosted assets; CSP additionally allows
+  validated GitHub avatar images. No API proxy, SA token or cluster client exists.
+
+Local ?demo=1 includes synthetic branches, builds and diagnostics, never customer
+data. Production builds exclude all demo modules. Browser checks used these
+fixtures; signed-in live History acceptance remains for the operator. The existing
+backend alone authorizes build logs and Connect and rechecks deployment readiness.

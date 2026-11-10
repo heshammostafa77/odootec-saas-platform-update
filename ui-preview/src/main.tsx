@@ -1,22 +1,28 @@
 import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {parseCatalog,projectHref,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
+import {parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
 import {CreateProject} from './CreateProject';
+import {Workspace,localClick,type Navigate} from './Workspace';
+import {previewHref,selection} from './branch-history';
 
-function ProjectCard({project}:{project:Project}){
+function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
  const status=projectStatus(project);
  return <article className="card"><h2>{project.displayName}</h2><dl>
   <div><dt>Status</dt><dd><span aria-hidden="true" className={'dot'+(status==='Ready'?' ready':'')}/>{status}</dd></div>
   <div><dt>Version</dt><dd>{project.odooVersion} {project.odooEdition}</dd></div>
   <div><dt>Location</dt><dd>HMLAB</dd></div>
   <div><dt>Branch</dt><dd>{project.branch}</dd></div>
- </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={projectHref(project.name)}>Open ›</a></footer></article>;
+ </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={previewHref(project.name,'',1,demo)} onClick={event=>localClick(event,()=>navigate(project.name))}>Open ›</a></footer></article>;
 }
 function App(){
  const [catalog,setCatalog]=useState<Catalog|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[demo,setDemo]=useState(false);
  const request=useRef<AbortController|null>(null);
  const [createCatalog,setCreateCatalog]=useState<Catalog|null>(null);
+ const [route,setRoute]=useState(()=>selection(location.search));
+ const navigate:Navigate=(project='',branch='',page=1)=>{history.pushState(null,'',previewHref(project,branch,page,demo));setRoute(selection(location.search));};
+ useEffect(()=>{const restore=()=>setRoute(selection(location.search));window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
+ useEffect(()=>{document.body.classList.toggle('branch-view',Boolean(route.project));return()=>document.body.classList.remove('branch-view');},[route.project]);
  const refresh=useCallback(async()=>{
   request.current?.abort();const controller=new AbortController();request.current=controller;setRefreshing(true);
   try{
@@ -29,15 +35,17 @@ function App(){
  },[]);
  useEffect(()=>{void refresh();const timer=setInterval(()=>{if(!document.hidden)void refresh();},15000);const focus=()=>void refresh();window.addEventListener('focus',focus);return()=>{clearInterval(timer);window.removeEventListener('focus',focus);request.current?.abort();};},[refresh]);
  const projects=catalog?visibleProjects(catalog,query):[];
- return <><header className="top"><a className="brand" href="/projects">HMLAB<small>cloud</small></a><a href="/ui-preview/" aria-current="page">Projects</a>{catalog?.administrator&&<><a className="infrastructure-link" href="/infrastructure">Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details className="project-settings"><summary>Settings</summary><a href="/subscriptions">Subscriptions</a></details></>}<span className="account">{catalog?.user}</span></header>
+ const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
+ return <><header className="top"><a className="brand" href="/projects">HMLAB<small>cloud</small></a><a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current="page">Projects</a>{catalog?.administrator&&<><a className="infrastructure-link" href="/infrastructure">Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details className="project-settings"><summary>Settings</summary><a href="/subscriptions">Subscriptions</a></details></>}<span className="account">{catalog?.user}</span></header>
  <div className="banner"/>
- <main><aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Create Project is available here; branch work opens the current portal.</span></span><a href="/projects">Current portal ↗</a></aside>
+ <main className={route.project?'workspace-container':undefined}>{!route.project&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
  {!loading&&!catalog?.user&&!error&&<section className="sign-in"><h1>Your Projects</h1><p className="status">{catalog?.configured?'Sign in with GitHub to see your projects.':'A platform administrator needs to connect GitHub.'}</p>{catalog?.configured&&<a className="primary" href="/github/login" target="_blank" rel="noopener noreferrer">Sign in with GitHub ↗</a>}<button className="link" onClick={()=>void refresh()}>I’m signed in — refresh</button></section>}
- {catalog?.user&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
- <div className="grid">{(catalog.createEnabled||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p}/>)}</div>
+ {catalog?.user&&route.project&&(activeProject?<Workspace key={activeProject.name} project={activeProject} route={route} demo={demo} navigate={navigate} canManage={catalog.createEnabled}/>:<section className="missing-project"><p role="status">This project is unavailable or is still loading.</p><button className="link" onClick={()=>navigate()}>Return to Projects</button></section>)}
+ {catalog?.user&&!route.project&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
+ <div className="grid">{(catalog.createEnabled||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
  {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
- <p className="refresh-note">Updates every 15 seconds · Open continues in the current portal.</p></section>}
- </main>{createCatalog&&<CreateProject catalog={createCatalog} demo={demo} onClose={()=>setCreateCatalog(null)}/>}</>;
+ <p className="refresh-note">Updates every 15 seconds · Open shows branch History.</p></section>}
+ </main>{createCatalog&&<CreateProject catalog={createCatalog} demo={demo} onClose={()=>setCreateCatalog(null)} onCreated={name=>{setCreateCatalog(null);navigate(name);}}/>}</>;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>);
