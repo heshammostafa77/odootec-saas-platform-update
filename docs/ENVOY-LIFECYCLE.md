@@ -27,7 +27,9 @@ Legacy helpers and resource ownership safeguards remain supported.
 The gateway strips untrusted forwarding/authentication headers, blocks Odoo database
 manager paths, adds secure session-cookie flags/HSTS and compresses HTTP responses.
 Only normal HTTP requests are buffered, with HMLAB's 128Mi request limit; WebSockets
-are never buffered. Envoy 1.8.6 requires the tested legacy `compression` field.
+are never buffered. Envoy 1.8.6 requires the tested legacy `compression` field. Its policies are
+Accepted with the expected `DeprecatedField` warning; do not switch to `compressor`
+until gzip is verified against the chosen gateway release.
 
 ## Rollout and evidence
 
@@ -47,10 +49,42 @@ real worker API changes 2 -> 0 -> 2, session/attachment survival, both-route mai
 attachment/WebSocket access passed. Standard cleanup removed its database/claims,
 workload, routes, policies, Secrets and DNS. No manual policy deletion was needed.
 
-Repository validation: 96 Node tests, 37 Python tests and Helm lint pass.
+Repository validation: 97 Node tests, 37 Python tests and Helm lint pass.
 
-Real staging push/build, rollback and existing-environment migration verification
-are in progress; consult CHECKPOINT for the current state before deploying.
+Real Enterprise 20 `STG-envoy-lifecycle` fork deployed successfully
+(build `03e7ad460253dfe743dc292144d1febf`). Push `6299053` deliberately passed isolated
+checks but failed the live upgrade; build `609e2238054b6f65f58c724033571391` restored
+the database and old code (`rolled_back`). Both HTTP and WebSocket endpoints showed
+503 during actual maintenance. Connect, a record, attachment checksum and HTTP 101
+passed after rollback. Revert push `4163a32` deployed normally
+(build `b866210152678895fbb2d62e8312a73d`) and passed the same checks. The actual portal
+branch-deletion workflow then removed the test GitHub ref, Odoo/PG environment,
+volumes, policies and DNS. PRD stayed at `edf8a6f`; no code was merged into PRD.
+
+All eight existing environments were migrated sequentially and verified:
+
+| Production | Existing Staging |
+| --- | --- |
+| hmlab-ee18-verify | hmlab-ee18-verify-stg-2227b1951efc |
+| hmlab-ee19-verify | — |
+| hmlab-ee20-verify | hmlab-ee20-verify-stg-ae045e64479e |
+| hmlab-project-test | hmlab-project-test-stg-62c6021d77cd |
+| shada-custom-addons | — |
+
+Each passed public actual Connect, existing record access, attachment checksum,
+release-specific WebSocket HTTP 101 and database-manager path blocking. The final
+read-only audit passed: one ready Odoo container per environment, accepted routes/
+policies, original Odoo images/resources/environment/source initializers preserved,
+existing PostgreSQL Pods/PVCs retained, all three nodes Ready without pressure.
+Recent current Odoo logs (last 20 minutes, up to 1,000 lines per environment) had
+zero ERROR/CRITICAL/traceback/FileNotFoundError lines. Five fresh full Production
+safety backups completed in RustFS. Staging databases
+stayed in place; no periodic Staging backup schedule was added. Portal revision
+**108**, app source **5893047**, registry revision **3**, GitHub installation identity
+and existing worker counts were preserved. No disposable environment remains.
+
+Next action: no pending HMLAB migration. Await the next user task. DigitalOcean
+resource creation, image transfers and deployment remain disabled.
 
 ## Existing-environment migration
 

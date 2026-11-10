@@ -4,7 +4,7 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**Latest completed task:** larger Production PostgreSQL profile applied to all
+**Production PostgreSQL baseline:** larger Production PostgreSQL profile applied to all
 five Production environments. PostgreSQL requests 500m CPU / 1Gi memory and has
 limits of 2 CPU / 2Gi, with shared_buffers 512MB and effective_cache_size 1GB.
 Fresh safety backups, data fingerprints, running settings and HTTP checks passed.
@@ -22,17 +22,37 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
-## Active Envoy lifecycle rollout - 2026-11-10
+## Envoy lifecycle rollout complete - 2026-11-10
 
-User authorized mode-aware portal support, rollout, full disposable tests, then
-migration of all existing Odoo environments. Portal revision **108** is deployed;
-96 Node / 37 Python tests and Helm lint pass. Direct provisioner, actual worker API,
-Connect, uploads/PDF/WebSocket/long request, module install, maintenance, subscription
-expiry/renewal and complete disposable cleanup passed. Existing environments have
-not yet been migrated. Real staging GitHub build/rollback verification is next;
-then migrate eight existing environments sequentially with backups and fingerprints.
-Read `docs/ENVOY-LIFECYCLE.md`. The prior pilot-only authorization note below is
-superseded by this explicit rollout request. DigitalOcean stays disabled.
+Portal revision **108**, app source **5893047**, is deployed. Worker settings,
+build/import readiness, maintenance/rollback, expiry/renewal, hostname changes and
+cleanup support Envoy-only environments. New projects and stages default to direct
+Envoy routing. All **eight existing Odoo environments** (five Production, three
+Staging) were migrated and verified with actual Connect, existing record access,
+attachment checksum, release-specific WebSocket HTTP 101 and protected paths.
+
+Disposable tests covered fresh provisioning, worker 2 -> 0 -> 2, sessions and
+attachments across Pod replacements, real PDF, uploads/limits, 125.03s request,
+module installation, maintenance, real expiry/renewal, successful GitHub deployment,
+failed live upgrade with database/code rollback, recovery push and branch cleanup.
+Both disposable environments/branches and their database volumes/policies/DNS are
+gone. The real ee20 PRD code stayed at `edf8a6f`.
+
+Final audit passed: five fresh full Production backups in RustFS; original PostgreSQL
+Pods/PVCs and Odoo settings/source preserved; eight ready single-container Odoo
+workloads; accepted routing policies; all three nodes Ready without pressure.
+Existing worker counts, Helm values, GitHub installation and registry revision 3
+remain intact. 97 Node / 37 Python tests and Helm lint pass. Compressed terminal
+assets were preserved. Private receipts/backups/cookies stay outside Git.
+
+Read `docs/ENVOY-LIFECYCLE.md` for evidence, commands, recovery receipts and limits.
+The checks used authenticated HTTPS clients, not a browser installation/banner test.
+The old separate 120s body-idle timer is not reproduced; 128Mi normal-request
+buffering now uses shared Envoy memory and has not been adversarially load-tested.
+
+**Next action: await the user's next task; no pending HMLAB migration.** DigitalOcean
+resource creation, image transfers and deployment remain disabled. This completed
+rollout supersedes the earlier pilot-only scope and wait notes below.
 
 ## Envoy-only disposable pilot complete - 2026-11-10
 

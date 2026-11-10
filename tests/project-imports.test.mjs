@@ -18,3 +18,25 @@ test('replacement requires exact environment confirmation',async()=>{const{api,w
 test('validated imports only enter stopping phase after confirmation',async()=>{const{api,s,writes}=fixture();await api.confirm('test','PRD','import-test-123','test');assert.equal(s.phase,'quiescing');assert.equal(writes.length,1);assert.ok(writes[0].path.includes('/configmaps/'));});
 test('failed isolated validation never changes live deployment',async()=>{const{api,s,writes}=fixture('validating');await api.reconcile();assert.equal(s.phase,'failed');assert.ok(writes.every(w=>w.path.includes('/configmaps/')));});
 test('ready import cannot be confirmed for another branch',async()=>{const{api,writes}=fixture();await assert.rejects(api.confirm('test','STG','import-test-123','test'),/validated import/);assert.equal(writes.length,0);});
+
+test('direct-mode imports and import recovery verify Odoo HTTP then restore both routes',async()=>{
+ const {envoyResources}=await import('../chart/app/project-envoy.mjs');
+ for(const phase of ['starting','recovering']){
+  const s={id:'import-direct-test',project:'test',environment:'test',branch:'PRD',phase,previous:{replicas:1},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const writes=[],urls=[],routes=envoyResources({gatewayName:'edge',httpsListener:'https'},{project:'test',workloadNamespace:'projects',host:'test.example.com'},true).slice(0,2);
+  for(const r of routes)for(const rule of r.spec.rules)for(const ref of rule.backendRefs||[]){ref.name='build-maintenance';ref.port=80;}
+  const record={metadata:{name:s.id,resourceVersion:'1'},data:{state:JSON.stringify(s)}};
+  const k=async(path,body,method)=>{
+   if(method){writes.push({path,body,method});return{status:200,data:body};}
+   if(path.includes('/configmaps?'))return{status:200,data:{items:[record]}};
+   if(path.includes('/deployments/'))return{status:200,data:{metadata:{generation:1,resourceVersion:'1',labels:{'hmlab.io/proxy-mode':'envoy-only'},annotations:{}},spec:{replicas:1,template:{metadata:{annotations:{}}}},status:{observedGeneration:1,availableReplicas:1,updatedReplicas:1}}};
+   if(path.includes('/httproutes/'))return{status:200,data:routes.find(r=>path.endsWith('/'+r.metadata.name))};
+   throw Error('Unexpected '+path);
+  };
+  const saved=globalThis.fetch;globalThis.fetch=async url=>{urls.push(url);return{status:200};};
+  try{const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});await api.reconcile();}finally{globalThis.fetch=saved;}
+  assert.deepEqual(urls,['http://test-odoo.projects.svc/web/login?db=odoo']);
+  assert.equal(writes.filter(w=>w.path.includes('/httproutes/')).length,2);
+  assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='starting'?'completed':'rolled_back');
+ }
+});
