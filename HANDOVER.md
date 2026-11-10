@@ -22,6 +22,37 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## React Builds screen - 2026-11-10
+
+Builds is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=builds. The top
+Builds item now stays in React, preserves refresh/Back navigation and shows all
+retained Production/Staging/Development build groups in the existing layout.
+Environment/search filters, commit/author/version/timing, coloured outcomes,
+errors/full-log dialogs and ready-current-revision Connect are implemented.
+Development remains checks-only. Shared build metadata updates silently every 5s
+without clearing search/filter state or requiring a Refresh button. The existing
+backend's 50-retained-build response limit is unchanged.
+
+Administrator Retry checks uses the existing guarded POST /api/project-builds
+contract and only accepts failed check records. Double submission is blocked in
+the view. Queued or uncertain responses disable that attempt; lost/HTML responses
+never repeat POST automatically. Rolled-back/recovery/active builds cannot issue
+retry requests through the new client. Backend ownership, Origin/header, immutable
+SHA, check/backup/maintenance/rollout/recovery gates remain authoritative/unchanged.
+
+Only preview release **11** was upgraded. Main portal **108**, registry **3**, and
+all 33 other Deployment UIDs/specs are unchanged. 97 backend Node, 37 Python and
+24 UI/client-contract tests pass, plus TypeScript/Vite and both Helm lints.
+Local browser QA used synthetic data: all groups/filter/search/empty results,
+log dialog, non-mutating demo retry and reload-to-Builds passed. No actual live
+retry, GitHub push or Odoo rollout was triggered for this UI verification.
+Public preview deep link/assets and existing portal endpoints return HTTPS 200.
+Actual signed-in acceptance remains for the user. Cloud gates remain disabled.
+
+**Next action: user reviews Builds, then migrate Status next, one screen at a time.**
+Other screens/actions continue using existing portal links. Do not replace the
+working portal. See ui-preview/README.md for cross-laptop commands and boundaries.
+
 ## Branch action toolbar - 2026-11-10
 
 Preview revision **10** replaces the combined branch action label with separate

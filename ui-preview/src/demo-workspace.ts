@@ -1,7 +1,7 @@
 // Synthetic local-only branch, history and log fixtures; no customer data.
 const rev=(n:number)=>n.toString(16).padStart(40,'0');
 const commit=(n:number,date='2026-11-10T13:00:00Z')=>({id:rev(n),message:n===6?'[FIX] Example invalid field':'[IMP] Example addon change '+n,author:'example-developer',date,avatar:null});
-const build=(n:number,phase:string,branch='PRD',extra={})=>({id:'build-'+String(n).padStart(32,'0'),sha:rev(n),branch,phase,message:phase==='failed'?'Example module validation failed':'Example build',createdAt:'2026-11-10T13:00:0'+n+'Z',updatedAt:'2026-11-10T13:01:00Z',version:'20.0',environment:branch==='STG-example'?'example-enterprise-stg-1':'example-enterprise',commits:n===5?[5,4,3,2].map(n=>commit(n)):[],...extra});
+const build=(n:number,phase:string,branch='PRD',extra={})=>({id:'build-'+String(n+(branch==='PRD'?0:branch==='STG-example'?100:200)).padStart(32,'0'),sha:rev(n),branch,phase,author:'example-developer',commitMessage:commit(n).message,environmentType:branch==='PRD'?'production':branch==='STG-example'?'staging':'development',message:phase==='failed'?'Example module validation failed':'Example build',createdAt:'2026-11-10T13:00:0'+n+'Z',updatedAt:'2026-11-10T13:01:00Z',version:'20.0',environment:branch==='STG-example'?'example-enterprise-stg-1':'example-enterprise',commits:n===5?[5,4,3,2].map(n=>commit(n)):[],...extra});
 let buildReads=0,simulatedPush=false;
 function workspaceResponse(path:string){const url=new URL(path,'http://local.invalid'),branch=url.searchParams.get('branch')||'PRD';
  if(url.pathname==='/api/project-branches')return {branches:[{name:'main',revision:rev(6)},{name:'development/sidebar-example',revision:rev(7)}]};

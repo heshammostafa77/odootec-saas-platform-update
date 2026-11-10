@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal and branch History use React and
+The Projects catalogue, Create Project modal, branch History and Builds use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -52,8 +52,7 @@ hmlab-platform using the explicit existing admin kubeconfig on k8s-cp01. Preserv
 all platform-setup values and resources. Host/Gateway/namespace are chart values.
 Rollback/remove this preview release independently; no Odoo data is involved.
 
-Projects and Create Project were accepted by the user. Review branch History in
-the signed-in preview before migrating Builds. Branch actions and other tabs still
+Projects and Create Project were accepted by the user. Review Builds in the signed-in preview before migrating Status. Unmigrated branch actions and other tabs still
 link to the current portal; their implementation is not replaced by this phase. Automated tests use mocked API responses;
 no live subscription was consumed and no test repository/database was created in
 this UI migration. Lost/HTML responses reconcile once against Projects; they never
@@ -106,3 +105,18 @@ failure; branch changes clear its feedback. Fork/Merge/Delete remain links to th
 working portal's controls, with Production/owner guards. SSH/SQL/Submodule are
 disabled because those features are not available. No new branch mutation APIs
 were introduced by this toolbar layout.
+
+## Builds
+
+`/ui-preview/?project=NAME&branch=BRANCH&tab=builds` opens the all-environment
+Builds screen. It reuses the 5s build resource, preserving filter/search and log
+dialog state during updates. The existing backend returns at most 50 retained
+build records. Branch links return to React History; other unmigrated tabs still
+open the current portal. Connect is shown only for the ready serving revision.
+
+Administrator Retry checks calls existing POST /api/project-builds?retry=ID with
+same-origin cookies and X-HMLAB-Project. Only failed checks qualify. The UI blocks
+duplicate attempts and never retries a lost/HTML response automatically. Backend
+Origin/owner/phase/immutable-ref and rollout safeguards are unchanged. API tests
+use mock responses; local demo refuses real retry. No live retry was performed
+for this migration. Next screen after user acceptance: Status.
