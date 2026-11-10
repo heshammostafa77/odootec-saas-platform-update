@@ -1,9 +1,14 @@
 # Projects UI preview
 
-Phase 1 migrates only the Projects catalogue to React and TypeScript with Vite.
+The Projects catalogue and Create Project modal use React and TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
-GET `/api/projects`. It makes no API mutations. Open and Create New continue in
-the existing portal; branch screens and lifecycle behavior are unchanged.
+GET `/api/projects`. Create New opens the migrated modal, reads
+`GET /api/project-repositories`, and submits the existing same-origin
+`POST /api/projects` contract with the required X-HMLAB-Project header. Subscription
+codes stay in the request body and component memory; they are not logged or saved
+to browser storage. The backend still enforces access, subscription, storage,
+capacity and provisioning. Open and successful creation continue into the existing
+branch workspace. No branch screens or backend lifecycle behavior have changed.
 
 The separately installed `platform-ui-preview` Helm release serves only
 `https://portal.cloud.odootec.com/ui-preview/`. No existing portal release upgrade
@@ -24,8 +29,8 @@ npm run serve
 # http://127.0.0.1:4174/ui-preview/
 ```
 
-`?demo=1` uses synthetic fixtures only in the Vite development server. Production
-builds exclude those fixtures. A standalone local production server has no API
+`?demo=1` uses synthetic project/repository fixtures only in the Vite development
+server and refuses project creation. Production builds exclude those fixtures. A standalone local production server has no API
 proxy, so sign-in/data require the same-origin HMLAB deployment.
 
 `npm run package` typechecks, tests, builds and creates ignored compressed static
@@ -44,6 +49,11 @@ hmlab-platform using the explicit existing admin kubeconfig on k8s-cp01. Preserv
 all platform-setup values and resources. Host/Gateway/namespace are chart values.
 Rollback/remove this preview release independently; no Odoo data is involved.
 
-Before migrating the next screen, review the Projects preview with the user.
-Create Project is the suggested next screen; retain backend capacity, ownership,
+Projects was accepted by the user. Before migrating the branch workspace, review
+Create Project in the signed-in preview. Automated tests use mocked API responses;
+no live subscription was consumed and no test repository/database was created in
+this UI migration. Lost/HTML responses reconcile once against Projects; they never
+resubmit POST automatically. Form inputs survive repository refresh and API errors.
+
+Retain backend capacity, ownership,
 subscription, backup and rollback gates. No cloud resources are authorized.

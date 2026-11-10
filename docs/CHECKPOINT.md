@@ -2,6 +2,41 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Create Project preview - 2026-11-10
+
+The user accepted the Projects preview. Create New now opens the React form at
+https://portal.cloud.odootec.com/ui-preview/ with existing/new private repository
+choices, disabled ineligible/assigned repositories, repository refresh, subscription
+code, available Odoo releases and the production HTTPS address preview. The same
+colours, modal and controls are retained. Refresh preserves entered values.
+
+The form uses the existing authenticated same-origin GET repository catalogue and
+POST /api/projects contract. Codes stay in the JSON body and component memory,
+never browser storage or URLs. Backend authorization, subscription, capacity,
+storage, PRD/main creation and deployment gates are unchanged. Confirmed success
+opens the existing branch workspace. Lost/HTML responses check Projects once;
+there is no automatic POST retry. Errors remain visible with a progress-check link.
+
+Only platform-ui-preview was upgraded, to revision **5**. platform-setup remains
+revision **108**, registry **3**. All 33 pre-existing Deployment UIDs/specs are
+unchanged. No database, repository, subscription, Odoo or backend was modified.
+No DigitalOcean resources/deployment were created or enabled.
+
+Validation: 97 backend Node tests, 37 Python tests, 10 UI/API-contract tests,
+TypeScript, production build and both Helm lints passed. Local browser checks used
+synthetic repositories for existing/new modes, disabled options, release selection,
+URL preview, refresh/draft preservation and safe sample submission. Public HTTPS
+HTML/JS/CSS and existing portal/login/API return 200. The live anonymous browser
+loads the new bundle. Actual signed-in project creation remains a user acceptance
+check; this migration did not consume a code or create disposable cloud/lab data.
+
+See ui-preview/README.md for repeatable Windows/Mac commands. Generated bundles,
+local screenshots and test artifacts are ignored/outside Git; package-lock is tracked.
+
+**Next action: user reviews Create Project in the separate preview; migrate the
+branch workspace next, one screen at a time.** Do not replace the working portal.
+This section supersedes the earlier Projects-only next action below.
+
 ## React Projects preview - 2026-11-10
 
 A separate React/TypeScript/Vite Projects catalogue is available at
