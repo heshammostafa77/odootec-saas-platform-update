@@ -2,6 +2,47 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Infrastructure Monitoring - 2026-11-10
+
+Separate preview release **20** adds administrator Infrastructure Monitoring at
+/ui-preview/?screen=infrastructure. The Projects header opens this React screen.
+It reuses only the existing same-origin GET /api/infrastructure endpoint, with
+unchanged backend administrator checks and existing read-only RBAC. No Kubernetes
+mutation, exec session, Secret read, new permission or backend change was added.
+
+The ten views are Overview, Nodes, Namespaces, Pods, Workloads, PostgreSQL,
+Backups, Storage, Networking and Events. They preserve the current plum/teal style,
+cluster readiness cards, main platform database, CloudNativePG HA/placement,
+archiving/recovery windows, backup schedules/results, PV/PVC information, resource
+requests/limits, restarts, Gateway/HTTPRoute/TLS metadata and warning events.
+Namespace/search filters and selected view survive reload in URL parameters.
+Summary cards remain cluster-wide; Nodes and PV tables explicitly remain visible
+with namespace filtering. Tables render at most 200 resources per page. Unknown
+metrics remain unknown, partial collection warnings are prominent, and shared
+local filesystem statistics are never added as per-project storage totals.
+A completed Backup is explicitly distinguished from restore verification.
+
+Data updates every 30 seconds while visible, with pause/resume and retry only on
+collection failure. Background refresh preserves the previous snapshot and open
+resource details; unmount aborts pending reads. Synthetic development fixtures are
+excluded from production assets. The existing portal /infrastructure remains
+available independently.
+
+Verification: 64 UI tests, 97 backend Node tests and 37 Python tests pass (198),
+plus TypeScript/Vite, repository guard and both Helm lints. Synthetic browser QA
+visited all ten views, checked namespace filtering and reload persistence, unknown
+volume metrics, partial warnings and open PostgreSQL details across refresh.
+Live preview/deep link and JS/CSS assets return HTTPS 200. Anonymous infrastructure
+API access returns 401. Signed-in live inventory acceptance remains for the user;
+no browser session or credential was exported. Main portal **108**, registry **3**
+and all **33** non-preview Deployment UIDs/specs remain unchanged. All three nodes
+were Ready before deployment. Only platform-ui-preview was upgraded.
+
+**Next action:** user reviews Infrastructure Monitoring, then migrate the existing
+administrator Subscriptions screen. Keep Shell and native branch-drag acceptance
+on the signed-in acceptance checklist. Do not replace the working portal without
+a complete acceptance pass. DigitalOcean resources and cloud deployment stay disabled.
+
 ## React branch controls - 2026-11-10
 
 The separate preview release is now **19**. Fork, Merge and Delete in the branch

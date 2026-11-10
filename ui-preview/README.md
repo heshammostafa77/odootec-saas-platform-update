@@ -173,3 +173,13 @@ branch protections and all server lifecycle gates remain in force. Ambiguous
 mutation outcomes block branch actions until status is reviewed; no automatic
 mutation retries occur. Local demo mutation attempts are refused. Signed-in live
 acceptance, including native drag behavior, remains pending.
+
+## Administrator Infrastructure Monitoring
+
+Open /ui-preview/?screen=infrastructure (administrator only). The existing read-only
+/api/infrastructure API supplies all ten inventory views. Namespace, view and search
+are URL parameters. Updates run every 30 seconds while visible; pause/resume is
+available and failures retain the last snapshot. Partial collection and unknown
+metrics are explicit. Tables paginate at 200 rows. Cluster-wide summary cards, Nodes
+and PVs remain distinct from namespace filtering. No new RBAC or backend mutation
+was introduced. The signed-in live inventory still needs user acceptance.
