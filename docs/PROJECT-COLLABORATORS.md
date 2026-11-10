@@ -122,3 +122,25 @@ The separate installer repo remains at its reviewed frozen backend/UI source pin
 this security change needs a deliberate matching backend/UI port before enabling
 collaborators in the future cloud installer. Do not copy only the new UI into an
 older backend and assume its authorization is enforced.
+
+## Verified HMLAB deployment (2026-11-10)
+
+Source implementation 7ddec57; backend Helm revision 109; live UI revision 24.
+The owner configured portal-github-login and its reference is active. Chrome
+completed the separate public-data-only OAuth sign-in and reached /projects.
+Live search for a public GitHub username returned a match and the role dialog;
+Cancel was used, and all five project records still contain zero collaborators.
+No real Developer account was granted or impersonated. Developer authorization,
+revocation and project isolation use synthetic tests and a synthetic browser
+fixture; acceptance with the first explicitly authorized real account is next.
+
+All 215 tests, TypeScript/Vite, repository guard, Helm lint and HTTPS assets pass.
+The 32 unrelated Deployment UIDs/specs remain identical; 8 Odoo pods and 8 CNPG
+clusters are healthy. Most recent Odoo pod creation predates this portal update.
+The registry remains revision 3 and GitHub installation remains 178586792.
+
+If rollback is necessary, inspect the current revisions first. The pre-feature
+HMLAB releases are backend 108 and UI 23. Roll back both deliberately with Helm,
+preserving the running databases, project ConfigMaps and Secret. The older
+backend rejects non-owner collaborators rather than granting broader access.
+Do not remove or rotate the existing build App credentials to roll back login.

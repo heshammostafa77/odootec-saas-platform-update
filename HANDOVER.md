@@ -22,24 +22,40 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
-## Project collaborators in progress - 2026-11-10
+## Project collaborators live - 2026-11-10
 
-Read [PROJECT-COLLABORATORS.md](docs/PROJECT-COLLABORATORS.md) for the role matrix,
-identity binding, tests and the separate OAuth login setup. Admins are scoped to
-assigned projects; Developers see Staging only, with no Production/Development,
-settings, backup/download, promotion or deletion access. No real collaborator
-has been added. Existing GitHub repository permissions are unchanged.
+Backend **platform-setup 109** and React **platform-ui-preview 24** deploy source
+**7ddec57**. Read [PROJECT-COLLABORATORS.md](docs/PROJECT-COLLABORATORS.md) for the
+role matrix, immutable GitHub identity binding, tests and separate OAuth setup.
+Admins manage assigned projects. Developers see Staging only: Production and
+Development are hidden, including direct API/build-log/Connect/Shell access.
+Developer settings, backup/download/import, promotion, retry and deletion are
+blocked. No actual collaborator grants were added during implementation/testing.
 
-HMLAB Portal Sign-in was registered under heshammostafa77. The owner must generate
-its client secret and use scripts/configure-github-login.py; never paste it into
-chat or Git. Then activate github.login.existingSecret=portal-github-login while
-preserving installed values. Until activation is verified, external collaborator
-sign-in remains pending; existing owner login still works.
+The owner completed the hidden client-secret handoff for HMLAB Portal Sign-in.
+The existing Secret hmlab-platform/portal-github-login is referenced by
+`github.login.existingSecret`; no credential content is in Git. The private build
+App, its credentials, installation **178586792** and repository permissions stay
+unchanged. Live Chrome verified the separate OAuth consent requests **Public data
+only**, completes sign-in and lands directly at /projects. Live search finds a
+GitHub username and opens the Admin/Developer role dialog; the test was cancelled
+without granting access. Synthetic browser evidence confirms a Staging-only
+Developer workspace; synthetic server tests verify direct Production denial.
 
-Next action: finish the hidden-secret handoff, deploy/verify backend and UI, then
-update this checkpoint with actual Helm revisions and push reviewed work. The
-installer's frozen pins have not been changed; port backend and UI together later.
-Cloud resource creation and cloud live deployment stay disabled.
+Validation: **108 backend Node + 37 Python + 70 UI = 215 tests** pass, plus
+TypeScript/Vite, repository guard and Helm lint. Live/preview HTTPS and all asset
+requests pass; anonymous project/access/search/log/terminal requests disclose no
+project data. Portal HTTPRoutes remain Accepted/ResolvedRefs. All **32 unrelated
+Deployment UIDs/specs** are unchanged; all **8 Odoo pods and 8 PostgreSQL clusters**
+are healthy, with no Odoo pod created during this update. Registry remains 3.
+There were no active builds/imports at rollout. No application/database data,
+project lifecycle or production promotion operations were performed.
+
+Next action: user acceptance with a specifically authorized real collaborator
+and project, if requested. Only then grant that account and test its own GitHub
+session. Do not infer a grant from screenshots or a username search. The installer
+still pins its earlier reviewed backend/UI; port both authorization and UI together
+before enabling this feature there. Cloud resources/live deployment stay disabled.
 
 ## Installer synchronization published - 2026-11-10
 
