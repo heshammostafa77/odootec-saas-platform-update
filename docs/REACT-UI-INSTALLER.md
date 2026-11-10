@@ -89,3 +89,9 @@ backendParityAcceptance=false and providerAcceptance=false.
 - Existing eight release/environment profiles: 72 non-Secret workload objects
   still pass locked schemas. Frozen source and compressed Shell assets preserved.
 - No provider calls, deployment, image/data transfer, DNS or live HMLAB change.
+
+The offline source candidate `0.4.2-react-preparation.1` was created and verified
+from clean implementation commit `9d01f2413824ea565d4bb7090f7ed7dfb76978e9`.
+Its archives stay in ignored local storage; the other laptop can regenerate them
+from that commit with scripts/release_candidate.py. No artifact/image transfer is
+claimed by Git publication.

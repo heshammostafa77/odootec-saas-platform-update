@@ -38,6 +38,8 @@ only an explicitly requested offline integration task, or wait for the user's
 DigitalOcean decision. The previous 20/20 package queue remains historical source
 preparation, not provider acceptance. A new source candidate uses version
 0.4.2-react-preparation.1; do not reuse the old 0.4.1 candidate for this source.
+The new candidate was created and verified from clean implementation commit
+`9d01f2413824ea565d4bb7090f7ed7dfb76978e9`; archives remain local and excluded from Git.
 
 ## Envoy-only follow-up complete — local validation only
 
