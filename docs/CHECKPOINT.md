@@ -2,44 +2,46 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
-## Installer Task 3A complete — 2026-11-10
+## Installer Task 3 complete — 2026-11-10
 
-The user resumed implementation and authorized Task 2A–2F, then Task 3, while
-keeping cloud resource creation and live deployment disabled. Independent installer
-main is **b457acf** in `heshammostafa77/odoo-kubernetes-platform`:
-https://github.com/heshammostafa77/odoo-kubernetes-platform
+Independent installer main is **a278546** in the private repository
+https://github.com/heshammostafa77/odoo-kubernetes-platform .
+All **16/16** packages (1A–1F, 2A–2F and 3A–3D) are complete for offline development.
+The **0.3.0-offline.1** source candidate was built/verified from clean committed
+source. No cloud resource creation, live deployment or existing-data migration
+was authorized or executed. This lab documentation update deploys nothing.
 
-**1A–1F, 2A–2F and 3A are complete for offline development (13/16). Next: 3B portal
-feature integration**, followed by 3C–3D. Pull installer main fast-forward, read its
-AGENTS.md and docs/CHECKPOINT.md, then run `python scripts/handover.py`. Continue
-there, not in the lab chart. The Mac installer clone is
-`/Users/hmostafa/Downloads/odoo-kubernetes-platform`; the Windows clone location may
-differ. Source/control commands do not require the Mac to stay on.
+Continue source work in the installer repository, not this lab chart. On either
+laptop pull its main fast-forward, read AGENTS.md / docs/CHECKPOINT.md and run
+`python scripts/handover.py`; it reports no pending Task 3 subtask. Mac clone:
+`/Users/hmostafa/Downloads/odoo-kubernetes-platform`. Windows may use another path;
+the original Mac can be off. Read installer docs/CLOUD-TEST-RUNBOOK.md for exact
+Windows/Mac setup/test/package commands and docs/PORTAL-PARITY.md for blocked features.
+The installer does not depend on this lab repository's setup-laptop.sh.
 
-Task 2 added pinned artifacts and operator-generated Pod budgets, credential-free
-Terraform validation, ownership/tool/quota preflight, no-echo credential preparation,
-a dependency-ordered DNS/TLS/network bootstrap, persisted target/UID/RV-bound fake
-install/update/resume execution, and isolated TLS/registry/Odoo/database/backup/
-restore/failover smoke plans with bounded UID/PVC cleanup previews. Read installer
-docs/CHECKPOINT-2A.md through CHECKPOINT-2F.md for exact evidence and limits.
+Task 3 adds deterministic maintained source packages with unchanged UI/terminal/
+addon bytes, fresh selected-target GitHub/registry/domain settings and actual
+fake-handler project/staging/build/Connect/shell/log/Monitor/backup/import/code-only
+promotion integration. Shared capacity/ownership/primary guards protect manual
+operations; versioned archive checks preserve existing rollout/recovery gates.
+All **408** local installer tests pass, plus Helm/publication/read-only RBAC audits.
+Eight release/environment profiles with real saved operator contracts and **40**
+non-Secret workload objects pass locked OpenAPI/CRD schema checks. The entire
+frozen baseline also passes. No remote CI execution or live acceptance is claimed.
 
-Task 3A adds reproducible maintained portal source packages/archives, exact frozen
-input verification, unchanged UI/terminal/addon bytes, explicit baseline/package
-test coverage and a read-only source-check CI workflow. All **381** installer tests
-passed, including 54 tests against the actual maintained portal package, plus
-Helm/render audits. The earlier 16-step/269-object installer and ten smoke resource
-schema checks remain recorded in the Task 2 reports. Read CHECKPOINT-3A.md in the
-installer repository. This does not complete the pending 3B feature integration.
-These are offline source/simulation results: production
-transport, live lifecycle and provider acceptance remain disabled. No cloud
-resources, HMLAB portal/DNS/GitHub App, existing Odoo data or server configuration
-changed. No current data was exported or deleted. Independent Odoo image copies,
-destination pulls and real CSI/network/TLS/fencing/failover/S3/restore acceptance
-remain pending. The locally built snapshot-worker archive has not been published.
+Remaining gates: actual account catalog/cost/permission review; independent licensed
+Odoo image copies and destination pulls; worker image publication/pull; reviewed
+live API/SQL/GitHub/S3/DNS/metrics/exec adapters and admission/permission activation;
+real browser/TLS/network/CSI/S3/restore/rollback/failover/physical-fencing/RTO/RPO
+acceptance. Rename, failed-build Retry, recovery unlock and object-version deletion
+remain blocked in the cloud candidate. A later concrete plan/authorization is
+required before creating resources or deploying. The four image digests alone are
+not an image backup; local ignored archives on this Mac are not cross-laptop recovery.
 
-The installer repository is the only source of truth for this new platform. This
-lab-repo update is documentation only and does not deploy anything. It supersedes
-the November 9 Task 2A pause/partial checkpoint and its old stop-before-Task-3 note.
+No HMLAB resources, portal/DNS/App, server settings, databases, attachments, sessions
+or backups were read/exported/modified/deleted in this offline continuation. Prior
+live baseline below is historical, not a fresh live-state verification today.
+This section supersedes earlier Task 3A/3B-next and Task 2 pause descriptions.
 
 ## Deployed state
 
@@ -300,8 +302,9 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For the user's current installer work, use the independent repository and package
-3B described at the top of this checkpoint. Pull its main and run handover.py.
+For the user's installer work, all Task 3 offline subtasks are complete. Review the
+independent source candidate/runbook referenced above and choose a new offline
+adapter/acceptance-design task. Pull installer main and run handover.py first.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,
