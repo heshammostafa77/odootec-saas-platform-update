@@ -22,6 +22,33 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Installer prepared; waiting for DigitalOcean decision — 2026-11-10
+
+Independent installer source is **29d85f7** in the private repository
+https://github.com/heshammostafa77/odoo-kubernetes-platform . All **20/20 source
+packages** are complete for preparation. The separate gated pilot workflow now
+includes saved-plan Terraform execution, explicit-target resumable bootstrap,
+fresh Secret staging and native pilot activation. The default preview stays
+disabled; real-provider acceptance and business-production enablement are pending.
+
+**Next action: wait for the user's decision to start DigitalOcean services.**
+Read installer docs/CHECKPOINT.md, docs/CHECKPOINT-4.md and docs/LIVE-DEPLOYMENT.md.
+Do not execute account discovery, Terraform plan/apply, bootstrap, credentials,
+activation, DNS changes or image transfers now. No HMLAB operation was performed.
+On the other laptop pull installer main before continuing; this lab repo contains
+only a documentation pointer, not a second implementation.
+
+Local installer evidence: **437 tests pass**, both Helm lints and publication/
+default read-only RBAC audit pass; cached schemas validate **304 objects**.
+Loopback/mocked tests do not certify CSI, cloud networking, restore/fencing or
+production safety. Image publication/independent pulls and target acceptance
+remain future work. No password, key, kubeconfig, database backup or proprietary
+source was added to Git. Private deployment journals stay outside Git and need
+secure handover with one operator at a time once deployment is authorized.
+
+This section supersedes the historical Task 3 next action below. Existing lab
+revision 106 is a previously recorded baseline, not freshly verified today.
+
 ## Installer Task 3 complete — 2026-11-10
 
 Independent installer main is **a278546** in the private repository
