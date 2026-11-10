@@ -17,7 +17,7 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1F, 2A-2F and 3A-3B** are complete for offline development (14/16); **3C is next**.
+Packages **1A-1F, 2A-2F and 3A-3C** are complete for offline development (15/16); **3D is next**.
 Steps 1–2 are offline candidates. Read CHECKPOINT-2A.md through CHECKPOINT-2F.md
 for current evidence; older pending descriptions below are historical. Task 3
 portal integration and all real-provider acceptance remain incomplete.
@@ -99,7 +99,9 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**3C — offline parity/update/resume audit**, then 3D source candidate/runbook.
+**3D — versioned offline source candidate and runbook.** Read CHECKPOINT-3C.md
+and PORTAL-PARITY.md for 405 passing regressions and 40 schema-validated workload
+objects. Keep all live acceptance and actual deployment disabled.
 Read CHECKPOINT-3B.md for the actual packaged-handler integration and limitations.
 Keep live transport, resource creation and deployment disabled. Do not interpret
 fake APIs, localhost WebSockets or archive readback fixtures as provider acceptance.

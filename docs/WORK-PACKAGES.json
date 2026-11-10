@@ -164,13 +164,14 @@
     {
       "id": "3C",
       "title": "Run offline feature parity and update/resume regression suite",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "3B",
         "2F"
       ],
       "acceptance": "Baseline plus packaged portal tests, rendered chart/schema/RBAC checks, repeat-install/update/no-op, interrupted workflows and negative ownership tests pass. Document any feature still blocked and all real-cluster acceptance gaps.",
-      "handover": "Do not call source/mock tests proof of networking, CSI, PostgreSQL failover, restore or production readiness."
+      "handover": "Do not call source/mock tests proof of networking, CSI, PostgreSQL failover, restore or production readiness.",
+      "evidence": "docs/CHECKPOINT-3C.md and PORTAL-PARITY.md; all 405 regressions pass, actual eight release/environment profiles validate with real saved operator contracts, 40 workload objects pass locked OpenAPI/CRD schema checks, active read-only RBAC and negative worker guards pass. All live acceptance remains false."
     },
     {
       "id": "3D",

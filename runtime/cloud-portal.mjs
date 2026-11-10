@@ -29,6 +29,8 @@ export function portalSimulation({descriptor,transport,http,store,exec,c,holder,
   const config=copy(descriptor.config);config.enabled=true;
   if(config.installation!==c.installation||config.provisioning.namespace!==c.namespace||config.provisioning.storageClass!==c.policy.storageClass||!config.platformNamespace||new URL(config.origin).protocol!=='https:')fail('Portal and coordinator targets differ');
   if(config.provisioning.buildsEnabled!==true)fail('Cloud builds must use the checked pipeline');
+  const cap=descriptor.capacity;
+  if(!cap||cap.maxStagingPerProject!==c.policy.maxPerProject||cap.maxStagingTotal!==c.policy.maxTotal||cap.maxAgeSeconds!==c.policy.maxAgeSeconds||hash(cap.reserve)!==hash(c.policy.reserve))fail('Selected capacity policy differs from the coordinator');
   if(!credentials?.projectKey||!credentials.sessionKey)fail('Fresh in-memory signing credentials required');
   if(store.endpoint!==config.provisioning.backups.endpoint||store.bucket!==config.provisioning.backups.bucket)fail('Object store target differs from selected backup settings');
   const selectedStore=store;
