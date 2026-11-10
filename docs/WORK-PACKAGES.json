@@ -85,12 +85,13 @@
     {
       "id": "2B",
       "title": "Expand prerequisite and ownership preflight",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "2A"
       ],
       "acceptance": "Offline fixtures cover tool versions, selected APIs/CRDs, CSI class, permissions, quotas, ownership/version conflicts and missing/foreign components. Every optional live read uses the saved explicit target context; no discovery on HMLAB by default.",
-      "handover": "Never blindly reinstall/adopt operators or change PostgreSQL major versions. Return actionable prerequisite failures."
+      "handover": "Continue 2C secure credentials, then 2D-2F and Task 3; creation and live deployment disabled.",
+      "evidence": "docs/CHECKPOINT-2B.md; sanitized offline preflight with target UID/freshness/inventory/tool/API/permission/ownership/chart-image/CSI/worker/quota regressions; no live reader/grants or provider operations."
     },
     {
       "id": "2C",
