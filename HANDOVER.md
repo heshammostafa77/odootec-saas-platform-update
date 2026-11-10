@@ -22,15 +22,15 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
-## Installer Task 2 complete — 2026-11-10
+## Installer Task 3A complete — 2026-11-10
 
 The user resumed implementation and authorized Task 2A–2F, then Task 3, while
 keeping cloud resource creation and live deployment disabled. Independent installer
-main is **79afcb7** in `heshammostafa77/odoo-kubernetes-platform`:
+main is **b457acf** in `heshammostafa77/odoo-kubernetes-platform`:
 https://github.com/heshammostafa77/odoo-kubernetes-platform
 
-**1A–1F and 2A–2F are complete for offline development (12/16). Next: 3A maintained
-portal packaging**, followed by 3B–3D. Pull installer main fast-forward, read its
+**1A–1F, 2A–2F and 3A are complete for offline development (13/16). Next: 3B portal
+feature integration**, followed by 3C–3D. Pull installer main fast-forward, read its
 AGENTS.md and docs/CHECKPOINT.md, then run `python scripts/handover.py`. Continue
 there, not in the lab chart. The Mac installer clone is
 `/Users/hmostafa/Downloads/odoo-kubernetes-platform`; the Windows clone location may
@@ -43,10 +43,14 @@ install/update/resume execution, and isolated TLS/registry/Odoo/database/backup/
 restore/failover smoke plans with bounded UID/PVC cleanup previews. Read installer
 docs/CHECKPOINT-2A.md through CHECKPOINT-2F.md for exact evidence and limits.
 
-All **324** installer regressions passed, plus Helm/render audits. The complete
-16-step/269-object locked bootstrap ran through the fake client and repeated with
-zero writes. All ten disposable smoke manifests passed locked Kubernetes/CRD
-schema validation. These are offline source/simulation results: production
+Task 3A adds reproducible maintained portal source packages/archives, exact frozen
+input verification, unchanged UI/terminal/addon bytes, explicit baseline/package
+test coverage and a read-only source-check CI workflow. All **381** installer tests
+passed, including 54 tests against the actual maintained portal package, plus
+Helm/render audits. The earlier 16-step/269-object installer and ten smoke resource
+schema checks remain recorded in the Task 2 reports. Read CHECKPOINT-3A.md in the
+installer repository. This does not complete the pending 3B feature integration.
+These are offline source/simulation results: production
 transport, live lifecycle and provider acceptance remain disabled. No cloud
 resources, HMLAB portal/DNS/GitHub App, existing Odoo data or server configuration
 changed. No current data was exported or deleted. Independent Odoo image copies,
