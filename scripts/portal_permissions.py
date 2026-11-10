@@ -14,6 +14,7 @@ def proposal(config):
    {'apiGroups':['apps'],'resources':['deployments'],'verbs':['create','patch','delete']},
    {'apiGroups':['batch'],'resources':['jobs'],'verbs':['get','list','create','delete']},
    {'apiGroups':['networking.k8s.io'],'resources':['networkpolicies'],'verbs':['get','list','create','patch','delete']},
+   {'apiGroups':['gateway.envoyproxy.io'],'resources':['backendtrafficpolicies','envoyextensionpolicies'],'verbs':['get','list','create','patch','delete']},
    {'apiGroups':['gateway.networking.k8s.io'],'resources':['httproutes'],'verbs':['get','list','create','patch','delete']},
    {'apiGroups':['postgresql.cnpg.io'],'resources':['clusters'],'verbs':['get','list','create','delete']},
    {'apiGroups':['postgresql.cnpg.io'],'resources':['backups','scheduledbackups'],'verbs':['get','list']},

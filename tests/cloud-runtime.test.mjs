@@ -52,8 +52,8 @@ class API {
       const old=this.objects.get(path);
       if(!old)return {status:404};
       if(body.metadata.resourceVersion!==old.metadata.resourceVersion||body.metadata.uid!==old.metadata.uid)return {status:409};
-      const updated={...old,...(body.spec&&{spec:{...old.spec,...clone(body.spec)}}),
-        ...(body.data&&{data:{...old.data,...body.data}}),metadata:{...old.metadata,resourceVersion:String(++this.serial)}};
+      const merge=(target,patch)=>{if(!patch||typeof patch!=='object'||Array.isArray(patch))return clone(patch);const value={...target};for(const [key,item] of Object.entries(patch)){if(item===null)delete value[key];else value[key]=merge(value[key],item);}return value;};
+      const updated=merge(old,body);updated.metadata.resourceVersion=String(++this.serial);
       this.objects.set(path,updated);return {status:200,data:clone(updated)};
     }
     throw Error('Unexpected mutation '+method);

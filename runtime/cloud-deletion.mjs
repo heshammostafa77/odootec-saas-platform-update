@@ -29,6 +29,10 @@ export function createDeletionCoordinator({coordinator}) {
       if(db&&(!owned(db,entry,session.c)||db.metadata.uid!==entry.databaseUID||!references(db,entry.stateUID)))blocked('DATABASE_OWNERSHIP','Database was replaced during deletion');
       // Validate every original binding / reclaim policy BEFORE scaling or
       // removing anything. Retain/unbound/rebound/foreign storage stops here.
+      for(const [path,uid] of Object.entries(entry.objectUIDs||{}).filter(([path])=>path.startsWith('/apis/gateway.envoyproxy.io/'))){
+        const object=await getObject(session.k,path,true);
+        if(object&&(!owned(object,entry,session.c)||object.metadata.uid!==uid||!references(object,entry.stateUID)))blocked('POLICY_OWNERSHIP','Saved Envoy policy was replaced; deletion requires review');
+      }
       const initial=planStorageCleanup({...snapshot,databasePresent:!!db,workloadsStopped:false},receipt);
       void initial;
       const records=await listAll(session.k,p.maps+'?labelSelector='+encodeURIComponent('hmlab.io/project='+environment+',hmlab.io/build-record=true'),{metadataOnly:true});
@@ -84,7 +88,7 @@ export function createDeletionCoordinator({coordinator}) {
       }
       if(entry.deletion.stage==='metadata') {
         // Metadata-only discovery avoids loading retained source archives.
-        const collections=[p.route.slice(0,p.route.lastIndexOf('/')),'/api/v1/namespaces/'+session.c.namespace+'/services',
+        const collections=['/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+session.c.namespace+'/backendtrafficpolicies','/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+session.c.namespace+'/envoyextensionpolicies',p.route.slice(0,p.route.lastIndexOf('/')),'/api/v1/namespaces/'+session.c.namespace+'/services',
           '/apis/networking.k8s.io/v1/namespaces/'+session.c.namespace+'/networkpolicies',
           '/api/v1/namespaces/'+session.c.namespace+'/secrets',p.maps];
         const objects=[];
@@ -92,6 +96,8 @@ export function createDeletionCoordinator({coordinator}) {
           if(object.metadata.uid===receiptCM.metadata.uid||object.metadata.uid===entry.stateUID)continue;
           if(!owned(object,entry,session.c)||!object.metadata.ownerReferences?.some(o=>o.uid===entry.stateUID||buildUIDs.has(o.uid)))
             blocked('METADATA_OWNERSHIP','Foreign metadata blocks deletion completion');
+          const savedUID=entry.objectUIDs?.[collection+'/'+object.metadata.name];
+          if(savedUID&&savedUID!==object.metadata.uid)blocked('METADATA_OWNERSHIP','Saved workload metadata was replaced');
           objects.push({collection,object});
         }
         // Source/rollback artifacts first, then their build-record owners.

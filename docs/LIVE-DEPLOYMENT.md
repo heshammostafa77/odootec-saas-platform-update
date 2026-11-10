@@ -3,7 +3,7 @@
 Current authorization: **prepare source/tests only, then wait for the user's decision
 to start DigitalOcean services.** No account inspection, Terraform plan/apply,
 Kubernetes connection, Secret upload, pilot activation, DNS change or image copy
-was executed. Source version: **0.4.0-pilot-preparation.1**. HMLAB stays unchanged.
+was executed. Source version: **0.4.1-envoy-preparation.1**. HMLAB stays unchanged.
 This supersedes the Task 3 statement that no native adapters/entry point exist.
 Their implementation is now present; real-provider acceptance is still pending.
 

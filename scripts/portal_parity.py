@@ -35,6 +35,10 @@ def audit(cache=None):
   if len(workloads['results'])!=8:raise ValueError('All selected releases and both environment profiles must render')
   for r in workloads['results']:
    objects=r['objects'];db=next(o for o in objects if o['kind']=='Cluster');app=next(o for o in objects if o['kind']=='Deployment')
+   if [x['name'] for x in app['spec']['template']['spec']['containers']]!=['odoo']:raise ValueError('Odoo sidecar escaped Envoy-only profile')
+   routes=[o for o in objects if o['kind']=='HTTPRoute'];policies=[o for o in objects if o['kind']=='BackendTrafficPolicy'];extensions=[o for o in objects if o['kind']=='EnvoyExtensionPolicy']
+   if len(routes)!=2 or len(policies)!=2 or len(extensions)!=1:raise ValueError('Incomplete direct routing policy set')
+   if any(o['spec'].get('requestBuffer') for o in policies if o['metadata']['name'].endswith('-ws')):raise ValueError('WebSocket buffering is forbidden')
    if db['spec']['instances']!=(3 if r['kind']=='production' else 1):raise ValueError('Wrong HA profile')
    if any(o['kind'] in ['PersistentVolume','PersistentVolumeClaim','VolumeAttachment'] for o in objects):raise ValueError('Static/project scratch storage escaped the cloud path')
    if not any(x['name']=='odoo' and '@sha256:' in x['image'] for x in app['spec']['template']['spec']['containers']):raise ValueError('Destination release image was not selected')

@@ -8,6 +8,7 @@ Helm preview cannot activate them. One replica/Recreate remains required.
 | Area | Offline evidence | Remaining live gate or deliberate limit |
 | --- | --- | --- |
 | Sign-in, owner/App, OAuth PKCE, subscriptions | actual handler + compatible subscription tests | fresh App configuration, callback/browser cookies and account permission review |
+| Envoy-only routing, workers, expiry | actual packaged 2/0/4 controls, compensation, two-route expiry/renewal, UID guards and schema-checked policies | target compiled gzip, client trust, HTTP 101, memory/upload limits and browser acceptance; see ENVOY-ONLY-INSTALLER.md |
 | Existing/new repo, PRD from main, signed push | actual fake GitHub requests and dedup/initial build queue | real App API/webhook delivery, source fetch and registry pulls |
 | Enterprise 18/19/20 and Community 20 | all eight Production/Staging profile renders use compiler + saved release operator contracts | independent licensed image publication and destination pulls |
 | Staging and development | custom staging fork, own neutralized database spec, bounded admission; preserved development factory and cloud rollout tests | database copy/neutralization and email/network isolation on real Pods; no claim of real data copy from fixtures |

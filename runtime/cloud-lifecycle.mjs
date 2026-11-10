@@ -1,3 +1,4 @@
+import {ownedRoutes,maintenanceRoutes,routePaths} from './cloud-envoy.mjs';
 // Simulation-only integration of the real packaged build pipeline with the
 // existing installation journal. No production transport or kubeconfig loader.
 import {createHash} from 'node:crypto';
@@ -43,7 +44,8 @@ export async function environmentResources(session,entry) {
     !owned(deployment,entry,session.c)||!references(deployment,entry.stateUID)||deployment.metadata.uid!==entry.objectUIDs[p.deployment]||
     !owned(route,entry,session.c)||!references(route,entry.stateUID)||route.metadata.uid!==entry.objectUIDs[p.route])
     blocked('ENVIRONMENT_OWNERSHIP','Database, deployment or route identity changed');
-  return {state,db,deployment,route,p};
+  const routes=await ownedRoutes(session,entry);
+  return {state,db,deployment,route,routes,p};
 }
 export async function primaryEpoch(session,entry,db,probe) {
   if(!db.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')||!db.status.currentPrimary||
@@ -81,17 +83,15 @@ export async function stopBuildJobs(session,entry,buildUID) {
 }
 export async function maintenance(session,entry) {
   const p=paths(session.c,entry);
-  const route=await getObject(session.k,p.route,true),deployment=await getObject(session.k,p.deployment,true);
+  const deployment=await getObject(session.k,p.deployment,true);
   let conflict=false;
-  if(route && (!owned(route,entry,session.c)||route.metadata.uid!==entry.objectUIDs[p.route]||!references(route,entry.stateUID)))conflict=true;
-  else if(route) {
-    const rules=route.spec.rules.map(r=>({...r,...(r.backendRefs&&{backendRefs:r.backendRefs.map(b=>({...b,name:'build-maintenance'}))})}));
-    await conditionalPatch(session,p.route,route,{spec:{rules}});
-  }
+  let routeConflict;
+  try{await maintenanceRoutes(session,entry);}catch(error){routeConflict=error;}
   if(deployment && (!owned(deployment,entry,session.c)||deployment.metadata.uid!==entry.objectUIDs[p.deployment]||!references(deployment,entry.stateUID)))conflict=true;
   else if(deployment) {
     await conditionalPatch(session,p.deployment,deployment,{spec:{replicas:0}});
   }
+  if(routeConflict)throw routeConflict;
   if(conflict)blocked('ENVIRONMENT_OWNERSHIP','Maintenance stopped only proven owned resources; a replaced route/deployment needs review');
 }
 
@@ -175,7 +175,7 @@ export function createBuildCoordinator({coordinator,buildFactory,config,probe,in
           if(path===p.maps+'/'+id) {
             if(body.metadata.resourceVersion!==existing.metadata.resourceVersion)blocked('OBJECT_CONFLICT','Build state CAS changed');
             body={...body,metadata:{...body.metadata,uid:record.metadata.uid}};
-          } else if(path===p.deployment||path===p.route) {
+          } else if(path===p.deployment||routePaths(session.c,entry).includes(path)) {
             if(!owned(existing,entry,session.c)||existing.metadata.uid!==entry.objectUIDs[path]||!references(existing,entry.stateUID))blocked('ENVIRONMENT_OWNERSHIP','Live workload was replaced');
             body={...body,metadata:{...body.metadata,uid:existing.metadata.uid}};
           } else blocked('UNEXPECTED_WRITE','Build pipeline attempted an unreviewed patch');

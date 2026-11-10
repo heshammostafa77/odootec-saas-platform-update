@@ -17,6 +17,15 @@ Current portal https://portal.cloud.odootec.com/ remains unchanged. The new
 installation is independent. Recovery scope is the solution and images only,
 not existing Odoo databases/data. New credentials will be configured fresh.
 
+## Envoy-only preparation update
+
+Fresh project and Staging workloads now route directly from Envoy to Odoo. The
+maintained package adapts worker settings, builds/imports, expiry and CSI cleanup
+while preserving ownership, snapshot, rollback and activation gates. The frozen
+upstream snapshot stays unchanged. See [evidence and remaining target
+checks](docs/ENVOY-ONLY-INSTALLER.md). Cloud creation and live deployment remain
+disabled; this update performs no HMLAB operation.
+
 ## What is here
 
 - Frozen portal/chart, shared Odoo addons, terminal assets/licenses and regression

@@ -11,12 +11,32 @@ Real-provider acceptance and business-production enablement remain pending.
 No execution is implied by Git publication. Secrets, state, private journals and
 artifacts stay outside Git; pull main on either laptop before continuing.
 
-Latest local validation: **437 tests passed** — 150 local Python, 97 local Node,
+## Envoy-only follow-up complete — local validation only
+
+User authorized an installer-only update after the HMLAB Envoy rollout. Fresh
+cloud environments now compile to one Odoo container with two owned routes,
+HTTP/WebSocket policies and an extension policy. Worker controls, subscription
+expiry/renewal, build/import readiness, maintenance/rollback and CSI cleanup support
+both routes with cloud reservation/UID/coordinator guards. Frozen upstream/UI/
+terminal/addon bytes and all activation gates are preserved. Shared maintenance/
+expiry support services still use the selected Nginx image.
+
+Read [ENVOY-ONLY-INSTALLER.md](ENVOY-ONLY-INSTALLER.md). The maintained package is
+**0.4.1-envoy-preparation**, with separately pinned HMLAB helper provenance from
+`64d1c2f`; `vendor/hmlab` remains at its original hash. No cloud/HMLAB operations
+or image/data transfers occurred. No existing-cloud migration or production
+acceptance is implied.
+
+Latest local validation: **447 tests passed** — 152 local Python, 105 local Node,
 88 frozen Node, 35 frozen Python, 13 actual overlay build and 54 package Node.
 Publication guard, both Helm lints and the default read-only RBAC audit pass.
-Cached locked schemas also validate **304 objects** (270 bootstrap + 34 pilot)
-across 17 bootstrap steps; largest rendered ConfigMap JSON is 641,427 bytes.
-Provider actions remain unexecuted; remote CI is not claimed.
+Eight release/environment profiles (**72 non-Secret workload objects**) pass the
+cached locked Kubernetes/CNPG/Envoy schemas. Client schema tests do not certify
+admission/CEL, compiled gzip, TLS/network/CSI, primary fencing or real restore.
+Envoy 1.9.3 target acceptance and independent image pulls remain pending.
+
+**Next action remains: wait for the user's DigitalOcean decision.** Resource
+creation, live deployment, account discovery and transfers stay disabled.
 
 ---
 

@@ -224,3 +224,26 @@ test('replacement Job status and a new Staging fork during parent deletion are r
   assert.ok(g.api.objects.has(paths.db+'/example-db'));
   await assert.rejects(g.coordinator().provision(g.input('late-staging','example')),e=>e.code==='SOURCE_OWNERSHIP');
 });
+
+test('a replaced WebSocket route blocks a build before live data changes',async t=>{
+ const f=await setup(t),{build:id}=await f.start();await f.step(id);f.finish(id,'check');await f.step(id);
+ const ws='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/example-odoo-ws';f.api.objects.get(ws).metadata.uid='foreign';
+ await assert.rejects(f.step(id),e=>e.code==='ENVIRONMENT_OWNERSHIP');assert.equal(f.api.objects.has('/apis/batch/v1/namespaces/projects/jobs/'+id+'-backup'),false);
+});
+test('successful CSI environment cleanup removes both Envoy policies and WebSocket route',async t=>{
+ const f=await setup(t),entry=f.entry();
+ let result;for(let i=0;i<12;i++){result=await f.lifecycle().deletion.step('example',entry.stateUID);if(result.complete)break;}
+ assert.equal(result.complete,true);
+ for(const [path,object] of f.api.objects)assert.ok(!(object.metadata?.labels?.['hmlab.io/project']==='example'&&['HTTPRoute','BackendTrafficPolicy','EnvoyExtensionPolicy'].includes(object.kind)),path);
+ assert.equal(f.api.calls.some(x=>x.path.startsWith('/api/v1/persistentvolumes')&&x.method!=='GET'),false);
+});
+
+test('WebSocket replacement during a live phase stops owned Odoo and retains recovery gates',async t=>{
+ const f=await setup(t),{build:id}=await f.start();await f.step(id);f.finish(id,'check');await f.step(id);await f.step(id);assert.equal(f.state(id).phase,'quiescing');
+ const ws='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/example-odoo-ws';f.api.objects.get(ws).metadata.uid='foreign';
+ const r=await f.step(id);assert.equal(r.phase,'recovery_required');assert.equal(f.api.objects.get(f.entry().deploymentPath).spec.replicas,0);assert.equal(f.api.objects.get(ws).metadata.uid,'foreign');assert.equal(f.api.objects.has('/apis/batch/v1/namespaces/projects/jobs/'+id+'-backup'),false);
+});
+test('replaced Envoy policy blocks cleanup before database removal',async t=>{
+ const f=await setup(t),entry=f.entry(),policy='/apis/gateway.envoyproxy.io/v1alpha1/namespaces/projects/backendtrafficpolicies/example-odoo';f.api.objects.get(policy).metadata.uid='replacement-policy';
+ await assert.rejects(f.lifecycle().deletion.step('example',entry.stateUID),e=>e.code==='POLICY_OWNERSHIP');assert.ok(f.api.objects.has(paths.db+'/example-db'));assert.equal(f.api.objects.get(policy).metadata.uid,'replacement-policy');
+});

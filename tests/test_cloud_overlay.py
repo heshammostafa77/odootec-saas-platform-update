@@ -39,3 +39,14 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual(overlay.replace_once('one anchor','anchor','two'),'one two')
         for text in ['missing','anchor anchor']:
             with self.assertRaises(ValueError):overlay.replace_once(text,'anchor','two')
+
+    def test_reviewed_envoy_helper_is_pinned_and_packaged_without_changing_frozen_source(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp)/'chart';report=overlay.render(out)
+            source=ROOT/'overlays/envoy/project-envoy.mjs'
+            self.assertEqual((out/'app/project-envoy.mjs').read_bytes(),source.read_bytes())
+            self.assertEqual(report['proxyMode'],'envoy-only')
+            self.assertEqual(report['envoyUpstream']['files']['chart/app/project-envoy.mjs'],hashlib.sha256(source.read_bytes()).hexdigest())
+            self.assertIn('project-envoy.mjs',(out/'templates/setup.yaml').read_text())
+            self.assertIn('NotIn',(out/'templates/project-proxy-policy.yaml').read_text())

@@ -9,7 +9,7 @@ def validate_policy(p,c):
  load('live_terraform').backend(p['stateBackend'])
 
 def execution_sources():
- paths=[*ROOT.glob('scripts/live_*.py'),*ROOT.glob('scripts/deployment*.py'),ROOT/'scripts/deploy.py',ROOT/'scripts/pilot_activation.py',ROOT/'scripts/credentials.py',ROOT/'scripts/install_engine.py',ROOT/'scripts/install_plan.py',ROOT/'scripts/cloud_overlay.py',*ROOT.glob('runtime/*.mjs'),*ROOT.glob('overlays/*.py')]
+ paths=[*ROOT.glob('scripts/live_*.py'),*ROOT.glob('scripts/deployment*.py'),ROOT/'scripts/deploy.py',ROOT/'scripts/pilot_activation.py',ROOT/'scripts/credentials.py',ROOT/'scripts/install_engine.py',ROOT/'scripts/install_plan.py',ROOT/'scripts/cloud_overlay.py',*ROOT.glob('runtime/*.mjs'),*[p for p in (ROOT/'overlays').rglob('*') if p.is_file() and p.suffix in ['.py','.mjs','.json']]]
  return {str(p.relative_to(ROOT)):file_digest(p) for p in sorted(set(paths))}
 
 def prepare(infra,c,installer,portal,policy,cache,output):

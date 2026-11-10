@@ -30,9 +30,12 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
     blocked('STATE_OWNERSHIP','Environment state must be owned by this installation in the projects namespace');
   const settings=copy(config.provisioning),objects=[];
   snapshotSettings(settings); // cloud compilation never falls back to the lab PVC backend
-  if(settings.namespace!==pilot.workloadNamespace || !settings.postgresImage || !settings.nginxImage ||
+  if(settings.namespace!==pilot.workloadNamespace || !settings.postgresImage ||
     !settings.gatewayName || !settings.gatewayNamespace || !settings.httpsListener)
     blocked('WORKLOAD_CONFIG','Explicit namespace, runtime images and gateway/listener configuration are required');
+  const mode=pilot.record?.data.proxyMode||settings.proxy?.mode||'envoy-only';
+  if(mode!=='envoy-only')blocked('PROXY_MODE','Fresh cloud environments require Envoy-only routing');
+  pilot={...pilot,record:{...pilot.record,data:{...pilot.record?.data,proxyMode:mode}}};
   settings.databaseInstances=sourceProject?1:3;settings.projectCapacity={enabled:true};settings.stagingCapacity={enabled:true};
   settings.checkLocalCapacity=false;settings.localVolumeRecycling={enabled:false};settings.buildsEnabled=true;
   await baseProvision(async(path,body)=>{objects.push({path,body:copy(body)});return {status:201};},
@@ -100,6 +103,6 @@ export async function renderEnvironment({baseProvision,buildFactory,config,pilot
   const demand={environment:sourceProject?'staging':'production',project:sourceProject||pilot.project,environmentName:pilot.project,pods,claims};
   const fingerprint=hash({objects:objects.map(o=>({path:o.path,kind:o.body.kind,name:o.body.metadata.name,
     spec:o.body.spec,...(o.body.kind==='Secret'?{secretHash:hash(o.body.stringData)}:{})})),contract,demand,snapshotStorage:snapshotSettings(settings).s});
-  for(const {body} of objects)body.metadata.annotations={'odoo-platform.io/intent':fingerprint};
+  for(const {body} of objects)body.metadata.annotations={...body.metadata.annotations,'odoo-platform.io/intent':fingerprint};
   return {objects,demand,token,fingerprint,dbName:db.metadata.name,contractImage:contract.operatorImage};
 }

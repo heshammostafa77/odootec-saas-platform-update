@@ -240,3 +240,39 @@ test('daily backup waits for its UTC schedule and blocks invalid schedules witho
  await f.portal.handler.simulationWorkers.backups.reconcile();assert.equal([...f.api.objects.values()].filter(x=>x.kind==='Job').length,0);
  f.portal.config.provisioning.backups.schedule='*/1 * * * *';await assert.rejects(f.portal.handler.simulationWorkers.backups.reconcile(),/daily UTC/);
 });
+
+test('Envoy-only worker settings preserve source and flip the saved WebSocket port',async()=>{
+ const f=create();await f.ready();const dep='/apis/apps/v1/namespaces/projects/deployments/sample-odoo',ws='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/sample-odoo-ws';
+ const original=clone(f.api.objects.get(dep).spec.template.spec.initContainers);
+ for(const workers of [2,0,4]){
+  const result=await f.request('/api/projects?project=sample&workers='+workers,{method:'PATCH',cookie:f.session(),headers:f.auth});assert.equal(result.status,200,JSON.stringify(result.data));
+  const d=f.api.objects.get(dep),r=f.api.objects.get(ws);assert.deepEqual(d.spec.template.spec.containers.map(c=>c.name),['odoo']);assert.deepEqual(d.spec.template.spec.initContainers,original);
+  assert.equal(r.metadata.annotations['hmlab.io/websocket-port'],workers?'8072':'80');assert.equal(r.spec.rules[0].backendRefs[0].port,workers?8072:80);
+ }
+});
+test('real expiry and renewal coordinate both routes and preserve worker port/source',async()=>{
+ const f=create(),record=await f.ready();await f.request('/api/projects?project=sample&workers=2',{method:'PATCH',cookie:f.session(),headers:f.auth});
+ record.data.subscriptionCode='synthetic-expiry';record.data.expiresAt='2000-01-01T00:00:00.000Z';
+ await f.portal.subscriptions.refresh();await f.portal.subscriptions.refresh();
+ const dep='/apis/apps/v1/namespaces/projects/deployments/sample-odoo',routes='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/';
+ for(const suffix of ['sample-odoo','sample-odoo-ws'])for(const rule of f.api.objects.get(routes+suffix).spec.rules)for(const b of rule.backendRefs||[]){assert.equal(b.name,'subscription-expired');assert.equal(b.port,80);}
+ assert.equal(f.api.objects.get(dep).spec.replicas,0);
+ const renewed=await f.portal.subscriptions.renew('sample',record.data.expiresAt);assert.equal(renewed.status,200);
+ await f.portal.subscriptions.refresh();await f.portal.subscriptions.refresh();
+ assert.equal(f.api.objects.get(dep).spec.replicas,1);assert.equal(f.api.objects.get(routes+'sample-odoo-ws').spec.rules[0].backendRefs[0].port,8072);
+});
+test('foreign WebSocket identity and active builds block worker control writes',async()=>{
+ for(const mode of ['foreign','build']){
+  const f=create();await f.ready();const ws='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/sample-odoo-ws';
+  if(mode==='foreign')f.api.objects.get(ws).metadata.uid='replacement';else{const cm=f.api.objects.get(paths.maps+'/reservations'),j=JSON.parse(cm.data.journal);j.entries.sample.activeBuild={id:'another-build',uid:'another-uid'};cm.data.journal=JSON.stringify(j);}
+  const start=f.api.calls.length,r=await f.request('/api/projects?project=sample&workers=2',{method:'PATCH',cookie:f.session(),headers:f.auth});assert.ok(r.status>=409);
+  assert.equal(f.api.calls.slice(start).filter(x=>x.method==='PATCH'&&(x.path.includes('/httproutes/')||x.path.includes('/deployments/'))).length,0);
+ }
+});
+
+test('failed worker workload patch compensates the WebSocket route under the same coordinator',async()=>{
+ const f=create();await f.ready();const dep='/apis/apps/v1/namespaces/projects/deployments/sample-odoo',ws='/apis/gateway.networking.k8s.io/v1/namespaces/projects/httproutes/sample-odoo-ws';
+ f.api.hook=async({path,method})=>path===dep&&method==='PATCH'?{status:409}:undefined;
+ const r=await f.request('/api/projects?project=sample&workers=2',{method:'PATCH',cookie:f.session(),headers:f.auth});assert.equal(r.status,409);
+ assert.equal(f.api.objects.get(ws).metadata.annotations['hmlab.io/websocket-port'],'80');assert.equal(f.api.objects.get(ws).spec.rules[0].backendRefs[0].port,80);assert.ok(!f.api.objects.get(dep).spec.template.spec.containers[0].args.some(x=>x==='--workers=2'));
+});

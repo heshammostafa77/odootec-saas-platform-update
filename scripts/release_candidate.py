@@ -3,7 +3,7 @@
 import argparse,hashlib,importlib.util,json,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-VERSION='0.4.0-pilot-preparation.1'
+VERSION='0.4.1-envoy-preparation.1'
 GATES={'resourceCreationEnabled':False,'productionTransportEnabled':False,'providerAcceptance':False,'independentOdooImagesVerified':False,'existingOdooDataIncluded':False}
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def load(name):

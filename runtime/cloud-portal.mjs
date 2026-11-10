@@ -1,3 +1,4 @@
+import {routePaths} from './cloud-envoy.mjs';
 // Actual packaged portal integration. Defaults accept only in-memory services.
 // The separate pilot entry point supplies branded native adapters after activation.
 import {isLiveServices} from './cloud-live-io.mjs';
@@ -31,6 +32,8 @@ export function portalSimulation(options) {
   if(!live&&(transport?.kind!=='in-memory-test'||http?.kind!=='in-memory-test'||store?.kind!=='in-memory-test'||exec?.kind!=='in-memory-test'))cloudPortalLive();
   if(descriptor.productionTransportEnabled!==false||descriptor.providerAcceptance!==false||descriptor.context!==transport.context||c.clusterUID!==transport.clusterUID)fail('Saved target identity differs');
   const config=copy(descriptor.config);config.enabled=true;
+  if(config.provisioning.proxy?.mode&&config.provisioning.proxy.mode!=='envoy-only')fail('Fresh cloud portal requires Envoy-only routing');
+  config.provisioning.proxy={maxUploadMiB:128,...config.provisioning.proxy,mode:'envoy-only'};
   if(config.installation!==c.installation||config.provisioning.namespace!==c.namespace||config.provisioning.storageClass!==c.policy.storageClass||!config.platformNamespace||new URL(config.origin).protocol!=='https:')fail('Portal and coordinator targets differ');
   if(config.provisioning.buildsEnabled!==true)fail('Cloud builds must use the checked pipeline');
   const cap=descriptor.capacity;
@@ -50,8 +53,9 @@ export function portalSimulation(options) {
   const owned=o=>o?.metadata?.namespace===ns&&o.metadata.labels?.[label]===c.installation&&!o.metadata.deletionTimestamp;
   const coordinator=createCloudCoordinator({transport,metrics,c,holder,baseProvision,buildFactory,now:transport.now});
   const deletion=createDeletionCoordinator({coordinator});
-  const scope=new AsyncLocalStorage();
+  const scope=new AsyncLocalStorage(),controlScope=new AsyncLocalStorage();
   async function exclusive(fn){const current=scope.getStore();if(current){await current.assertHeld();return fn(current);}return coordinator.exclusive(s=>scope.run(s,()=>fn(s)));}
+  const control=fn=>exclusive(()=>controlScope.run(true,fn));
   async function verifyTarget(){const system=await getObject(raw,'/api/v1/namespaces/kube-system');if(system.metadata.uid!==c.clusterUID)fail('Target cluster identity changed');}
   async function kubernetes(path,body,method=body?'POST':'GET',options){
     await verifyTarget();const url=new URL(path,'https://api.invalid'),parts=url.pathname.split('/');
@@ -81,6 +85,14 @@ export function portalSimulation(options) {
     } else {
       const old=await getObject(raw,url.pathname,true);if(!old)return {status:404};
       if(!owned(old))fail('Object ownership changed');
+      if(controlScope.getStore()&&['Deployment','HTTPRoute'].includes(old.kind)){
+        const session=scope.getStore();if(!session)fail('Control change requires the shared coordinator');
+        const project=old.metadata.labels?.['hmlab.io/project'],entry=copy((await session.locked()).data.entries[project]);
+        if(!entry||entry.deletion||entry.recovery||entry.activeBuild||entry.manualActive||entry.manualEpoch)fail('Build, import, deletion or recovery blocks environment controls');
+        await environmentResources(session,entry);
+        if(![entry.deploymentPath,...routePaths(session.c,entry)].includes(url.pathname)||old.metadata.uid!==entry.objectUIDs[url.pathname]||old.metadata.labels?.[reservation]!==entry.token||!old.metadata.ownerReferences?.some(r=>r.uid===entry.stateUID))fail('Control object identity changed');
+      }
+
       if(method==='PATCH'||method==='PUT'){
         if(wanted.metadata?.resourceVersion&&wanted.metadata.resourceVersion!==old.metadata.resourceVersion)fail('Resource version changed');
         wanted.metadata={...wanted.metadata,uid:old.metadata.uid,resourceVersion:old.metadata.resourceVersion};
@@ -108,7 +120,7 @@ export function portalSimulation(options) {
     async admit({project,production=false}){
       return coordinator.exclusive(async s=>{
         const pilot={project:project+'-preview',stateName:'project-'+project+'-preview',workloadNamespace:ns,workloadDeployment:project+'-preview-odoo',host:project+'-preview.'+config.provisioning.baseDomain,
-          record:{metadata:{namespace:ns,uid:'preview-'+project,labels:{[label]:c.installation,'hmlab.io/project':project+'-preview'}},data:{name:project,odooRelease:'20-community'}}};
+          record:{metadata:{namespace:ns,uid:'preview-'+project,labels:{[label]:c.installation,'hmlab.io/project':project+'-preview'}},data:{name:project,odooRelease:'20-community',proxyMode:'envoy-only'}}};
         const compiled=await renderEnvironment({baseProvision,buildFactory,config,pilot,key:credentials.projectKey,sourceProject:production?undefined:project,state:pilot.record,contract:descriptor.contracts[production?'production':'staging']});
         const plan=admitCloud(await s.snapshot((await s.locked()).data.entries),compiled.demand,c.policy,s.now());
         return {simulation:!live,expiresAt:plan.expiresAt};
@@ -186,8 +198,13 @@ export function portalSimulation(options) {
     // The safety wrapper is implemented below, separately from HTTP dispatch.
     return guardManual({session,path,body,method,options,raw,kubernetes,config,probe});
   }
-  const subscriptionAdmin=subscriptions(config,kubernetes);
-  const handler=githubRoutes({config,credentials,kubernetes,html,cloud,projectSubscriptions:subscriptionAdmin});
+  const sub=subscriptions(config,kubernetes);
+  const subscriptionAdmin={...sub,refresh:()=>control(()=>sub.refresh())};
+  const baseHandler=githubRoutes({config,credentials,kubernetes,html,cloud,projectSubscriptions:subscriptionAdmin});
+  const handler=Object.assign((req,...args)=>{
+    const url=new URL(req.url,'https://portal.invalid');
+    return req.method==='PATCH'&&url.pathname==='/api/projects'&&url.searchParams.has('workers')?control(()=>baseHandler(req,...args)):baseHandler(req,...args);
+  },baseHandler);
   return {handler,config,coordinator,cloud,kubernetes,subscriptions:subscriptionAdmin,providerAcceptance:false,productionTransportEnabled:live};
 }
 
@@ -214,7 +231,7 @@ async function guardManual({session,path,body,method,options,raw,kubernetes,conf
       entry.manualActive={id:state.id,phase:state.phase};await session.store(entry);
     }
   }
-  const liveImport=path===resources.p.deployment||path===resources.p.route||current?.data?.state&&['quiescing','backing_up','applying','starting','rolling_back','recovering','recovery_required'].includes(JSON.parse(current.data.state).phase);
+  const liveImport=path===resources.p.deployment||routePaths(session.c,entry).includes(path)||current?.data?.state&&['quiescing','backing_up','applying','starting','rolling_back','recovering','recovery_required'].includes(JSON.parse(current.data.state).phase);
   if(liveImport||wanted?.kind==='Job'&&!wanted.metadata.name.endsWith('-validate')){
     const epoch=await primaryEpoch(session,entry,resources.db,probe);
     if(entry.manualEpoch&&hash(epoch)!==hash(entry.manualEpoch)){

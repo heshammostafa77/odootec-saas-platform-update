@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-RUNTIME=['cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs','cloud-portal.mjs','cloud-live-io.mjs','cloud-live-server.mjs']
+RUNTIME=['cloud-envoy.mjs','cloud-capacity.mjs','cloud-storage.mjs','cloud-snapshot.mjs','cloud-workloads.mjs','cloud-provisioner.mjs','cloud-build-snapshots.mjs','cloud-lifecycle.mjs','cloud-deletion.mjs','cloud-primary.mjs','cloud-portal.mjs','cloud-live-io.mjs','cloud-live-server.mjs']
 
 
 def verify(source):
@@ -33,6 +33,9 @@ def replace_once(text,old,new):
 def render(output,source=None):
     source=Path(source or ROOT/'vendor/hmlab')
     provenance=verify(source)
+    spec=importlib.util.spec_from_file_location('envoy_provenance',ROOT/'overlays/envoy_patches.py')
+    envoy_source=importlib.util.module_from_spec(spec);spec.loader.exec_module(envoy_source)
+    envoy_provenance=envoy_source.verify()
     out=Path(output)
     if out.exists():
         raise ValueError('Output exists; never overwrite an earlier reviewed package')
@@ -42,7 +45,7 @@ def render(output,source=None):
     shutil.copyfile(ROOT/'overlays/project-workload.mjs',app/'project-workload.mjs')
     for name in RUNTIME:
         text=(ROOT/'runtime'/name).read_text()
-        text=text.replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'").replace("'../vendor/hmlab/chart/app/backup-s3.mjs'","'./backup-s3.mjs'")
+        text=text.replace("'../overlays/envoy/project-envoy.mjs'","'./project-envoy.mjs'").replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'").replace("'../vendor/hmlab/chart/app/backup-s3.mjs'","'./backup-s3.mjs'")
         (app/name).write_text(text,encoding='utf-8',newline='\n')
     p=app/'builds.mjs'
     text=p.read_text()
@@ -102,7 +105,10 @@ data:
     manual=importlib.util.module_from_spec(spec);spec.loader.exec_module(manual)
     manual.patch(out,replace_once)
     shutil.copyfile(ROOT/'workers/manual_archive.py',app/'manual_archive.py')
-    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1F','cloudLifecycleEnabled':False,
+    spec=importlib.util.spec_from_file_location('envoy_patches',ROOT/'overlays/envoy_patches.py')
+    envoy=importlib.util.module_from_spec(spec);spec.loader.exec_module(envoy)
+    envoy.patch(out,replace_once)
+    report={'schemaVersion':1,'upstream':provenance['revision'],'checkpoint':'1F','proxyMode':'envoy-only','envoyUpstream':envoy_provenance,'cloudLifecycleEnabled':False,
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(out.rglob('*')) if p.is_file()}}
