@@ -5,19 +5,20 @@ No value flags, environment import, file bundle or live Kubernetes client exists
 import argparse,base64,getpass,importlib.util,json,secrets,subprocess,sys,warnings
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-FIELDS={'bootstrap':{'password'},'connect':{'signing-key'},'github':{'app-id','client-id','client-secret','private-key','webhook-secret'},'backup':{'ACCESS_KEY_ID','ACCESS_SECRET_KEY'},'dns':{'api-token'},'registry':{'.dockerconfigjson'}}
-REPLICAS={'bootstrap':['platformNamespace'],'connect':['platformNamespace','projectsNamespace'],'github':['platformNamespace'],'backup':['platformNamespace','projectsNamespace'],'dns':['platformNamespace'],'registry':['platformNamespace','projectsNamespace']}
+FIELDS={'alertmanager':{'alertmanager.yaml'},'monitoring':{'admin-user','admin-password'},'bootstrap':{'password'},'connect':{'signing-key'},'github':{'app-id','client-id','client-secret','private-key','webhook-secret'},'backup':{'ACCESS_KEY_ID','ACCESS_SECRET_KEY'},'dns':{'api-token'},'registry':{'.dockerconfigjson'}}
+REPLICAS={'alertmanager':['platformNamespace'],'monitoring':['platformNamespace'],'bootstrap':['platformNamespace'],'connect':['platformNamespace','projectsNamespace'],'github':['platformNamespace'],'backup':['platformNamespace','projectsNamespace'],'dns':['platformNamespace'],'registry':['platformNamespace','projectsNamespace']}
 LABEL='odoo-platform.io/installation'
 def platform():
  s=importlib.util.spec_from_file_location('credential_platform',ROOT/'scripts/platform.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
 
 def reference(c,kind):
  platform().validate(c)
- return {'bootstrap':c['secretRefs']['bootstrap'],'connect':c['secretRefs']['connect'],'github':c['github']['existingSecret'],'backup':c['backup']['existingSecret'],'dns':c['dns']['existingSecret'],'registry':c['registry']['pullSecret']}[kind]
+ return {'alertmanager':c['installation']+'-alertmanager','monitoring':c['installation']+'-monitoring-admin','bootstrap':c['secretRefs']['bootstrap'],'connect':c['secretRefs']['connect'],'github':c['github']['existingSecret'],'backup':c['backup']['existingSecret'],'dns':c['dns']['existingSecret'],'registry':c['registry']['pullSecret']}[kind]
 
 def validate_values(kind,values):
  if set(values)!=FIELDS[kind] or any(not isinstance(v,str) or not 1<=len(v.encode())<=65536 or '\x00' in v for v in values.values()):raise ValueError('Invalid credential keys/size; values are redacted')
  if kind in ['bootstrap','connect'] and len(next(iter(values.values())))<32:raise ValueError('Use a generated credential of at least 32 characters')
+ if kind=='monitoring' and len(values['admin-password'])<32:raise ValueError('Use a generated monitoring credential')
  if kind=='github':
   if not values['app-id'].isdigit():raise ValueError('Invalid fresh GitHub App ID')
   # Private key stays on stdin, never argv, logs or an on-disk temp file.
@@ -72,6 +73,8 @@ def prepare(c,kind,existing=None,values=None):
 def collect(kind,prompt=getpass.getpass,tty=None):
  if tty is None:tty=sys.stdin.isatty()
  if not tty:raise ValueError('A real no-echo terminal is required; no stdin/env/argv credential fallback')
+ if kind=='alertmanager':return {'alertmanager.yaml':'route:\n  receiver: discard\nreceivers:\n  - name: discard\n'}
+ if kind=='monitoring':return {'admin-user':'admin','admin-password':secrets.token_urlsafe(48)}
  if kind in ['bootstrap','connect']:return {next(iter(FIELDS[kind])):secrets.token_urlsafe(48)}
  result={}
  with warnings.catch_warnings():

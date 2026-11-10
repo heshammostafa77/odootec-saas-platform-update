@@ -79,7 +79,7 @@ def validate_documents(documents,crds,openapi):
   checked+=1
  return checked
 
-def render_documents(cache):
+def render_documents(cache,namespace="odoo-platform",installation="odoo-platform"):
  import yaml
  # Kubernetes YAML accepts '=' as a literal; PyYAML's YAML 1.1 value tag does not.
  class Loader(yaml.SafeLoader):pass
@@ -89,11 +89,32 @@ def render_documents(cache):
   path=cache/a['filename']
   if a['kind']=='helm':
    with tempfile.TemporaryDirectory() as t:
-    values=Path(t)/'values.json';values.write_text(json.dumps(a.get('values',{})))
-    subprocess.run(['helm','lint',str(path),'-f',str(values),'--kube-version',d['target']['schemaVersion']],check=True,env=env,stdout=subprocess.DEVNULL)
-    r=subprocess.run(['helm','template',a['id'],str(path),'-f',str(values),'--kube-version',d['target']['schemaVersion'],'--include-crds'],check=True,env=env,capture_output=True,text=True)
-    docs.extend(x for x in yaml.load_all(r.stdout,Loader=Loader) if x)
-  elif a['kind']=='manifest':docs.extend(x for x in yaml.load_all(path.read_text(),Loader=Loader) if x)
+    values=Path(t)/'values.json';settings=copy.deepcopy(a.get('values',{}))
+    if a['id']=='monitoring':
+     settings.setdefault('grafana',{})['admin']={'existingSecret':installation+'-monitoring-admin','userKey':'admin-user','passwordKey':'admin-password'}
+     settings.setdefault('prometheus',{}).setdefault('serviceAccount',{})['createTokenSecret']=False
+     for part in ['kubeApiServer','kubelet','kubeControllerManager','coreDns','kubeDns','kubeEtcd','kubeScheduler','kubeProxy']:settings.setdefault(part,{}).setdefault('serviceMonitor',{})['authorization']=None
+     for part in ['kubeApiServer','kubelet']:settings[part]['serviceMonitor']['bearerTokenFile']='/var/run/secrets/kubernetes.io/serviceaccount/token'
+     for part in ['kubeControllerManager','kubeEtcd','kubeScheduler','kubeProxy']:settings[part]['enabled']=False
+     spec=settings['prometheus'].setdefault('prometheusSpec',{})
+     for selector in ['serviceMonitorSelector','podMonitorSelector','probeSelector','ruleSelector']:spec[selector]={'matchLabels':{'odoo-platform.io/installation':installation}}
+     for selector in ['serviceMonitorNamespaceSelector','podMonitorNamespaceSelector','probeNamespaceSelector','ruleNamespaceSelector']:spec[selector]={'matchLabels':{'kubernetes.io/metadata.name':namespace}}
+     spec['podMetadata']={'labels':{'odoo-platform.io/installation':installation,'odoo-platform.io/component':'monitoring'}}
+     settings.setdefault('alertmanager',{}).setdefault('alertmanagerSpec',{}).update({'useExistingSecret':True,'configSecret':installation+'-alertmanager'})
+    values.write_text(json.dumps(settings))
+    subprocess.run(['helm','lint',str(path),'-f',str(values),'--kube-version',d['target']['schemaVersion']],check=True,env=env,capture_output=True)
+    release=installation+'-'+a['id'];release=release if len(release)<=53 else release[:44]+'-'+sha(release.encode())[:8]
+    r=subprocess.run(['helm','template',release,str(path),'-n',namespace,'-f',str(values),'--kube-version',d['target']['schemaVersion'],'--include-crds'],check=True,env=env,capture_output=True,text=True)
+    rendered=[x for x in yaml.load_all(r.stdout,Loader=Loader) if x]
+    for obj in rendered:
+     obj.setdefault('metadata',{}).setdefault('labels',{})['odoo-platform.io/component']=a['id']
+     if a['id']=='monitoring' and obj.get('kind')=='ServiceMonitor' and obj['metadata']['name'].endswith(('-apiserver','-kubelet')):
+      for endpoint in obj['spec']['endpoints']:endpoint['bearerTokenFile']='/var/run/secrets/kubernetes.io/serviceaccount/token';endpoint.pop('authorization',None)
+    docs.extend(rendered)
+  elif a['kind']=='manifest':
+   rendered=[x for x in yaml.load_all(path.read_text(),Loader=Loader) if x]
+   for obj in rendered:obj.setdefault('metadata',{}).setdefault('labels',{})['odoo-platform.io/component']=a['id']
+   docs.extend(rendered)
  spec=importlib.util.spec_from_file_location('dependency_images',ROOT/'scripts/dependency_images.py');images=importlib.util.module_from_spec(spec);spec.loader.exec_module(images)
  pinned,count=images.enforce(docs,d)
  return pinned,count

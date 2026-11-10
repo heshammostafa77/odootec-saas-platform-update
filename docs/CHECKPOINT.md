@@ -17,7 +17,7 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1F and 2A-2C** are complete for offline development (9/16); **2D is next**.
+Packages **1A-1F and 2A-2D** are complete for offline development (10/16); **2E is next**.
 Step 1 is an offline runtime candidate; installer/portal and real acceptance remain incomplete.
 The production transport and portal lifecycle stay disabled; no live readiness
 is certified by fake-API tests. See CHECKPOINT-1F.md and the 1C-1E briefs.

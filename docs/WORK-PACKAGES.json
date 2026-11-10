@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-09",
+  "updated": "2026-11-10",
   "constraints": {
     "digitalOceanCreationAuthorized": false,
     "existingOdooDataMigration": false,
@@ -107,12 +107,13 @@
     {
       "id": "2D",
       "title": "Render dependency-ordered gateway, DNS/TLS and network setup",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "2C"
       ],
       "acceptance": "Offline install/update plans order CRDs/controllers, namespaces, Secrets, issuers/certificates, gateway, database and portal readiness. Domain, DNS mode, endpoint trust and egress are configurable; no cloud MetalLB or fixed lab addresses.",
-      "handover": "Gateway/LoadBalancer creation is still prohibited. Keep the existing portal hostname unchanged."
+      "handover": "Gateway/LoadBalancer creation is still prohibited. Keep the existing portal hostname unchanged.",
+      "evidence": "docs/CHECKPOINT-2D.md; full locked chart/CRD schema validation and ordered 16-step render; network/trust/credential/CRD negative tests; full scripts/check.py passed. No live execution."
     },
     {
       "id": "2E",

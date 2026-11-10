@@ -51,3 +51,10 @@ class CredentialTests(unittest.TestCase):
   sentinel='SYNTHETIC-NOT-A-REAL-CREDENTIAL'
   r=subprocess.run([sys.executable,str(ROOT/'scripts/credentials.py'),'--password',sentinel],capture_output=True,text=True)
   self.assertNotEqual(r.returncode,0);self.assertNotIn(sentinel,r.stdout+r.stderr)
+
+ def test_monitoring_keys_and_alertmanager_config_are_reference_only(self):
+  c=config()
+  for kind in ['monitoring','alertmanager']:
+   values=m.collect(kind,tty=True);p=m.prepare(c,kind,values=values);self.assertEqual(len(p.payloads_for_secure_transport()),1)
+   for key,value in values.items():
+    if key!='admin-user':self.assertNotIn(value,json.dumps(p.redacted()))

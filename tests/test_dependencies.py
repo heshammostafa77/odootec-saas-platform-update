@@ -7,7 +7,7 @@ def load(name):
 deps=load('dependencies');tf=load('validate_terraform')
 class DependencyTests(unittest.TestCase):
  def test_exact_artifact_and_image_locks(self):
-  d=deps.lock();self.assertEqual(len(d['artifacts']),9);self.assertFalse(d['target']['accountCatalogVerified']);self.assertTrue(all(x['digest'].startswith('sha256:') for x in d['images']))
+  d=deps.lock();self.assertEqual(len(d['artifacts']),10);self.assertFalse(d['target']['accountCatalogVerified']);self.assertTrue(all(x['digest'].startswith('sha256:') for x in d['images']))
  def test_modified_release_bytes_fail_closed(self):
   with tempfile.TemporaryDirectory() as t:
    with self.assertRaises((ValueError,OSError)):deps.verify(t)
