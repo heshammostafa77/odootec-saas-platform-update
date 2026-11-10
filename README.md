@@ -109,9 +109,9 @@ this repo. See [image preservation](docs/IMAGES.md) before declaring them backed
 ## Continue between laptops
 
 The three implementation steps are split into 16 dependency-checked packages in
-[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F and 2A-2F** are implemented for offline development (12/16). The rendered
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F, 2A-2F and 3A** are implemented for offline development (13/16). The rendered
 cloud preview has read-only RBAC and excludes lab recycling/static placement.
-**3A maintained portal packaging is next**. Portal integration
+**3B portal feature integration is next**. Portal integration
 and real-cloud acceptance remain incomplete; live provisioning is disabled.
 See [1F audit and limits](docs/CHECKPOINT-1F.md).
 
