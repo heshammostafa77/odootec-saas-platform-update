@@ -1,0 +1,41 @@
+import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {parseCatalog,projectHref,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
+import './styles.css';
+
+function ProjectCard({project}:{project:Project}){
+ const status=projectStatus(project);
+ return <article className="card"><h2>{project.displayName}</h2><dl>
+  <div><dt>Status</dt><dd><span aria-hidden="true" className={'dot'+(status==='Ready'?' ready':'')}/>{status}</dd></div>
+  <div><dt>Version</dt><dd>{project.odooVersion} {project.odooEdition}</dd></div>
+  <div><dt>Location</dt><dd>HMLAB</dd></div>
+  <div><dt>Branch</dt><dd>{project.branch}</dd></div>
+ </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={projectHref(project.name)}>Open ›</a></footer></article>;
+}
+function App(){
+ const [catalog,setCatalog]=useState<Catalog|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[demo,setDemo]=useState(false);
+ const request=useRef<AbortController|null>(null);
+ const refresh=useCallback(async()=>{
+  request.current?.abort();const controller=new AbortController();request.current=controller;setRefreshing(true);
+  try{
+   let data:unknown;
+   if(import.meta.env.DEV&&new URLSearchParams(location.search).get('demo')==='1'){data=(await import('./demo')).demoCatalog;setDemo(true);}
+   else {const r=await fetch('/api/projects',{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json'}});if(!r.ok)throw Error(r.status===401||r.status===403?'Sign in through the current portal, then refresh this preview.':'Projects are temporarily unavailable. Please refresh.');if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The Projects API is temporarily unavailable.');data=await r.json();}
+   if(controller.signal.aborted)return;setCatalog(parseCatalog(data));setError('');
+  }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not load projects.');}
+  finally{if(!controller.signal.aborted){setLoading(false);setRefreshing(false);}}
+ },[]);
+ useEffect(()=>{void refresh();const timer=setInterval(()=>{if(!document.hidden)void refresh();},15000);const focus=()=>void refresh();window.addEventListener('focus',focus);return()=>{clearInterval(timer);window.removeEventListener('focus',focus);request.current?.abort();};},[refresh]);
+ const projects=catalog?visibleProjects(catalog,query):[];
+ return <><header className="top"><a className="brand" href="/projects">HMLAB<small>cloud</small></a><a href="/ui-preview/" aria-current="page">Projects</a>{catalog?.administrator&&<><a className="infrastructure-link" href="/infrastructure">Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details className="project-settings"><summary>Settings</summary><a href="/subscriptions">Subscriptions</a></details></>}<span className="account">{catalog?.user}</span></header>
+ <div className="banner"/>
+ <main><aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Project creation and branch work open the current portal.</span></span><a href="/projects">Current portal ↗</a></aside>
+ <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
+ {!loading&&!catalog?.user&&!error&&<section className="sign-in"><h1>Your Projects</h1><p className="status">{catalog?.configured?'Sign in with GitHub to see your projects.':'A platform administrator needs to connect GitHub.'}</p>{catalog?.configured&&<a className="primary" href="/github/login" target="_blank" rel="noopener noreferrer">Sign in with GitHub ↗</a>}<button className="link" onClick={()=>void refresh()}>I’m signed in — refresh</button></section>}
+ {catalog?.user&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
+ <div className="grid">{(catalog.createEnabled||catalog.projects.some(p=>!p.repository))&&<a className="new" href="/projects" title="Create a project in the current portal"><strong aria-hidden="true">+</strong><span>Create New</span><small>in current portal ↗</small></a>}{projects.map(p=><ProjectCard key={p.name} project={p}/>)}</div>
+ {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
+ <p className="refresh-note">Updates every 15 seconds · Open continues in the current portal.</p></section>}
+ </main></>;
+}
+createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>);

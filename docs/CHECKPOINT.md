@@ -2,6 +2,35 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Projects preview - 2026-11-10
+
+A separate React/TypeScript/Vite Projects catalogue is available at
+https://portal.cloud.odootec.com/ui-preview/ . It retains the existing plum/teal
+palette and cards and reads the existing authenticated Projects API. Sign in
+through the current portal in the same browser, then open the preview. Search,
+status cards and refresh are implemented. Open/Create New continue in the existing
+portal; no branch or lifecycle screens have migrated yet.
+
+Source and local/Windows commands: ui-preview/README.md. Static generated assets
+are ignored and rebuilt from the committed npm lockfile. This is an independent
+Helm release; the working portal stays revision 108 and registry revision 3.
+No API mutations, RBAC, credentials, database or Odoo workload changes are part of
+this UI phase. DigitalOcean creation and deployment remain disabled.
+
+Verification: 97 existing Node tests, 37 Python tests, five preview tests,
+TypeScript checking, Vite production build and both Helm lints passed. The
+independent preview release is revision 3. HTTPS HTML/JS/CSS return 200; route
+Accepted/ResolvedRefs. All 33 existing Deployment UIDs/specs are unchanged.
+Browser checks covered synthetic catalogue/search/empty states locally and the
+live anonymous GitHub sign-in screen. Signed-in catalogue review remains for the
+user in their usual browser. No authenticated browser acceptance is claimed.
+The initial preview-only install failed startup through ConfigMap symlinks; the
+corrected startup has a regression test. No working portal outage occurred.
+
+**Next action: user reviews the Projects preview; migrate Create Project next,
+one screen at a time, after incorporating feedback.** This supersedes the older
+await-next-task note below; do not replace the working portal yet.
+
 ## Envoy lifecycle rollout complete - 2026-11-10
 
 Portal revision **108**, app source **5893047**, is deployed. Worker settings,

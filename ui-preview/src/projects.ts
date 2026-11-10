@@ -1,0 +1,22 @@
+export interface Project {
+  name:string; displayName:string; repository:string|null; ready:boolean; expired:boolean;
+  odooVersion:string; odooEdition:string; branch:string;
+}
+export interface Catalog {configured:boolean;user:string|null;administrator:boolean;createEnabled:boolean;projects:Project[]}
+const object=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('The Projects API returned an unexpected response.');return x as Record<string,unknown>;};
+const text=(x:unknown,fallback='')=>typeof x==='string'?x:fallback;
+export function githubRepository(value:unknown):string|null{
+  if(typeof value!=='string')return null;
+  try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='github.com'&&!u.username&&!u.password&&!u.port&&/^\/[\w.-]+\/[\w.-]+\/?$/.test(u.pathname)&&!u.search&&!u.hash?u.href:null;}catch{return null;}
+}
+export function parseCatalog(value:unknown):Catalog {
+  const data=object(value);if(!Array.isArray(data.projects))throw Error('The Projects API returned an unexpected response.');
+  const projects=data.projects.map(value=>{
+    const p=object(value),name=text(p.name);if(!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,100}$/.test(name))throw Error('The Projects API returned an invalid project name.');
+    return {name,displayName:text(p.displayName,name),repository:githubRepository(p.repository),ready:p.ready===true,expired:p.expired===true,odooVersion:text(p.odooVersion,'20.0'),odooEdition:text(p.odooEdition,'Community'),branch:text(p.branch,'main')};
+  });
+  return {configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,createEnabled:data.createEnabled===true,projects};
+}
+export const visibleProjects=(catalog:Catalog,query:string)=>catalog.projects.filter(p=>p.repository&&p.displayName.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+export const projectHref=(name:string)=>'/projects?'+new URLSearchParams({project:name});
+export const projectStatus=(project:Project)=>project.expired?'Suspended':project.ready?'Ready':'Pending';

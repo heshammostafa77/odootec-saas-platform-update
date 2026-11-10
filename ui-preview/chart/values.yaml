@@ -1,0 +1,10 @@
+image: node:24-alpine
+host: portal.cloud.odootec.com
+gateway:
+  name: hmlab-gateway
+  namespace: metallb-test
+  listener: https
+envoyNamespace: envoy-gateway-system
+resources:
+  requests: {cpu: 25m, memory: 64Mi}
+  limits: {cpu: 200m, memory: 128Mi}
