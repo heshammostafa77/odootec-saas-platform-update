@@ -183,3 +183,8 @@ available and failures retain the last snapshot. Partial collection and unknown
 metrics are explicit. Tables paginate at 200 rows. Cluster-wide summary cards, Nodes
 and PVs remain distinct from namespace filtering. No new RBAC or backend mutation
 was introduced. The signed-in live inventory still needs user acceptance.
+
+Sidebar dragging now uses captured pointer events with a visible branch-name label.
+Staging/Development drops on Production open review only; outside drops cancel.
+Click and keyboard handle access remain. Synthetic browser drag checks passed on
+2026-11-10; signed-in acceptance is still required before portal cutover.

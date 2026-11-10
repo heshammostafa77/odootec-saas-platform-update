@@ -22,6 +22,41 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## React sidebar drag verified - 2026-11-10
+
+Preview release **21** fixes the previously unverified native HTML drag interaction.
+The old draggable button failed to open the merge dialog in IAB. It now uses
+captured pointer events, a movement threshold, a floating ≡ + branch-name label,
+and the Production section as its only drop target. Dropping elsewhere cancels;
+Escape/pointer cancellation clears dragging. A completed drag suppresses click
+fallback, so there is one review dialog. Clicking or keyboard-activating ≡ still
+opens the same review without dragging. No merge is submitted by dropping.
+
+Synthetic browser pointer tests now pass for Staging → Production and Development
+→ Production. Both show the correct source in the existing code-only merge dialog.
+An outside drop was ignored. Staging + opened its custom-name form with PRD as
+source. Exact reviewed SHA confirmation, backend readiness/checks/backup/rollout/
+rollback gates and Production data preservation remain unchanged. No GitHub ref,
+Odoo data, merge or branch/environment creation was changed during these UI tests.
+
+Sidebar scope: Production/Staging/Development groups, filtering, selected-branch
+navigation, version/readiness indicators, Staging +, and Staging/Development merge
+handles are in React. Header Fork/Merge/Delete use the same React dialogs.
+Development branches are discovered from GitHub; no new Development creation API
+was added. Delete branch removes the GitHub branch and queues cleanup; Branch
+Settings > Delete Staging retains its GitHub branch. Production stays protected.
+
+All 64 UI, 97 backend Node and 37 Python tests (198), TypeScript/Vite, repository
+guard and Helm lints pass. Preview/deep link and JS/CSS return HTTPS 200. All three
+nodes Ready before deployment; all **33** non-preview Deployment UIDs/specs are
+unchanged. Main portal **108** and registry **3** are preserved. Only the separate
+preview release changed. Signed-in user acceptance remains before any main portal
+cutover. Shell acceptance is still pending; native drag now has browser evidence.
+
+**Next action:** user reviews sidebar drag in the signed-in preview, then continue
+the existing administrator Subscriptions migration. No cloud resource creation or
+DigitalOcean deployment is enabled.
+
 ## React Infrastructure Monitoring - 2026-11-10
 
 Separate preview release **20** adds administrator Infrastructure Monitoring at
