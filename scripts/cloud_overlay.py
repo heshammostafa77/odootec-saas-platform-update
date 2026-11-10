@@ -15,6 +15,9 @@ def verify(source):
     provenance=json.loads((source/'UPSTREAM.json').read_text())
     if provenance['revision']!='4422bebb59184436c6dfc8765cfc2b8cbf1d366d':
         raise ValueError('Unknown upstream revision; review/rebase the overlay explicitly')
+    actual={str(p.relative_to(source)).replace('\\','/') for p in source.rglob('*') if p.is_file() and '__pycache__' not in p.parts}
+    if actual != set(provenance['files']) | {'UPSTREAM.json'} or any(p.is_symlink() for p in source.rglob('*')):
+        raise ValueError('Frozen upstream file set or symlinks differ')
     for name,digest in provenance['files'].items():
         if hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest:
             raise ValueError('Frozen upstream provenance mismatch: '+name)
@@ -40,7 +43,7 @@ def render(output,source=None):
     for name in RUNTIME:
         text=(ROOT/'runtime'/name).read_text()
         text=text.replace("'../vendor/hmlab/chart/app/staging-capacity.mjs'","'./staging-capacity.mjs'")
-        (app/name).write_text(text,encoding='utf-8')
+        (app/name).write_text(text,encoding='utf-8',newline='\n')
     p=app/'builds.mjs'
     text=p.read_text()
     text="import {boundBuildSpec} from './cloud-workloads.mjs';\n"+text
@@ -68,14 +71,14 @@ def render(output,source=None):
     spec=importlib.util.spec_from_file_location('lifecycle_patches',ROOT/'overlays/lifecycle_patches.py')
     lifecycle=importlib.util.module_from_spec(spec);spec.loader.exec_module(lifecycle)
     text=lifecycle.patch_builds(text,replace_once)
-    p.write_text(text,encoding='utf-8')
-    runner=app/'build-runner.py';runner.write_text(lifecycle.patch_runner(runner.read_text(),replace_once),encoding='utf-8')
+    p.write_text(text,encoding='utf-8',newline='\n')
+    runner=app/'build-runner.py';runner.write_text(lifecycle.patch_runner(runner.read_text(),replace_once),encoding='utf-8',newline='\n')
     shutil.copyfile(ROOT/'workers/build_snapshot.py',app/'build_snapshot.py')
     shutil.copyfile(ROOT/'workers/primary_guard.py',app/'primary_guard.py')
     p=out/'templates/setup.yaml';text=p.read_text()
     extra=''.join('  '+name+': |\n{{ .Files.Get "app/'+name+'" | indent 4 }}\n' for name in [*RUNTIME,'project-workload.lab.mjs','primary_guard.py'])
     text=replace_once(text,'  server.mjs: |',extra+'  server.mjs: |')
-    p.write_text(text,encoding='utf-8')
+    p.write_text(text,encoding='utf-8',newline='\n')
     (out/'templates/build-snapshot-worker.yaml').write_text('''{{- with .Values.github.provisioning }}
 apiVersion: v1
 kind: ConfigMap
@@ -88,7 +91,7 @@ data:
   primary_guard.py: |
 {{ $.Files.Get "app/primary_guard.py" | indent 4 }}
 {{- end }}
-''',encoding='utf-8')
+''',encoding='utf-8',newline='\n')
     spec=importlib.util.spec_from_file_location('cloud_rbac',ROOT/'overlays/cloud_rbac.py')
     hardening=importlib.util.module_from_spec(spec);spec.loader.exec_module(hardening)
     hardening.patch(out,replace_once)
@@ -96,7 +99,7 @@ data:
         'productionTransportEnabled':False,'executedCloudActions':False,
         'files':{str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(out.rglob('*')) if p.is_file()}}
-    (out/'cloud-overlay.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+    (out/'cloud-overlay.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8',newline='\n')
     return report
 
 

@@ -141,12 +141,13 @@
     {
       "id": "3A",
       "title": "Package maintained portal overlays with unchanged UI assets",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1F"
       ],
       "acceptance": "Reproducible packaging applies exact-provenance overlays and includes terminal licenses/assets, addons and tests. UI/layout/version/status/spinner features remain present; CI checks the actual packaged code as well as the frozen baseline.",
-      "handover": "Do not edit vendor/hmlab in place or silently claim upstream tests certify the cloud overlay."
+      "handover": "Do not edit vendor/hmlab in place or silently claim upstream tests certify the cloud overlay.",
+      "evidence": "docs/CHECKPOINT-3A.md; deterministic maintained source packages/archives, frozen UI/terminal/addon byte parity, explicit baseline/package test classification, 54 actual package tests plus full 381-test check suite and source-only CI; production disabled."
     },
     {
       "id": "3B",

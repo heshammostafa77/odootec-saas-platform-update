@@ -1,0 +1,37 @@
+name: Offline portal and installer checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install validation libraries
+        run: python -m pip install -r dependencies/validation-requirements.txt
+      - name: Install checksum-locked Helm locally
+        run: |
+          python - <<'PY'
+          import hashlib,io,json,os,tarfile,urllib.request
+          from pathlib import Path
+          lock=json.loads(Path('dependencies/tools.lock.json').read_text())['helm']
+          data=urllib.request.urlopen(lock['linuxAmd64Source'],timeout=60).read()
+          assert hashlib.sha256(data).hexdigest()==lock['linuxAmd64ArchiveSHA256']
+          target=Path(os.environ['RUNNER_TEMP'])/'hmlab-tools';target.mkdir()
+          with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as archive:
+              member=archive.getmember('linux-amd64/helm');assert member.isfile()
+              (target/'helm').write_bytes(archive.extractfile(member).read())
+          (target/'helm').chmod(0o755)
+          with open(os.environ['GITHUB_PATH'],'a') as stream:stream.write(str(target)+'\n')
+          PY
+      - name: Frozen baseline, maintained package and cloud simulations
+        env:
+          KUBECONFIG: /nonexistent/offline-only
+        run: python scripts/check.py

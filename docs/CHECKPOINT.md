@@ -17,7 +17,7 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1F and 2A-2F** are complete for offline development (12/16); **3A is next**.
+Packages **1A-1F, 2A-2F and 3A** are complete for offline development (13/16); **3B is next**.
 Steps 1–2 are offline candidates. Read CHECKPOINT-2A.md through CHECKPOINT-2F.md
 for current evidence; older pending descriptions below are historical. Task 3
 portal integration and all real-provider acceptance remain incomplete.
@@ -99,10 +99,12 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**2D — dependency-ordered gateway, DNS/TLS and network rendering.** Read
-CHECKPOINT-2A.md through CHECKPOINT-2C.md for exact offline evidence and limits.
-Continue 2D–2F and Task 3, keeping resource creation/live deployment disabled.
-Use only Secret references in plans and preserve existing owned identity.
+**3B — new-install portal feature integration.** Read CHECKPOINT-3A.md and the
+WORK-PACKAGES.json acceptance contract. Use selected target settings and fake APIs;
+keep actual live transport/lifecycle disabled. Complete 3B–3D only with their
+recorded evidence; packaging/facade tests alone do not complete feature integration.
+Read CHECKPOINT-2A.md through CHECKPOINT-2F.md for current installer evidence;
+older pending descriptions below are historical and do not replace those reports.
 
 1F completed offline: replaced inherited portal RBAC with named platform database
 get plus read-only node/Pod/PVC/PV/CSI inventory. No Secret API, exec, wildcard,

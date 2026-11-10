@@ -40,4 +40,12 @@ with tempfile.TemporaryDirectory() as directory:
     shutil.copytree(upstream/'tests',output/'tests')
     run(['node','--test',str(output/'tests/builds.test.mjs')],output)
 
+# Test the exact maintained package, not just its frozen source or one factory.
+package_spec=importlib.util.spec_from_file_location('portal_package_checks',root/'scripts/portal_package.py')
+package=importlib.util.module_from_spec(package_spec);package_spec.loader.exec_module(package)
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/'portal';manifest=package.package(path)
+    run(['node','--test',*[str(path/'tests'/name) for name in manifest['packagedNodeTests']]],path)
+    package.verify(path)
+
 print('All foundation/upstream checks passed. Provider apply and HA acceptance remain pending.')
