@@ -96,12 +96,13 @@
     {
       "id": "2C",
       "title": "Implement secure fresh-install credential workflow",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "2B"
       ],
       "acceptance": "Secrets are entered through a secure local flow without echo/logging/argv exposure or Git publication, existing owned identity is preserved, and namespace replication uses explicit allowed keys. Templates contain references only.",
-      "handover": "Fresh cloud GitHub App and credentials; never export HMLAB credentials or old Odoo data. Dry-run output must redact all values."
+      "handover": "Continue 2D-2F and Task 3; creation and live deployment disabled.",
+      "evidence": "docs/CHECKPOINT-2C.md; no-echo in-memory input/redacted CLI, exact-key namespace replication and owned-identity preservation; real local RSA parser and negative/redaction fixtures. No live Secret client or changes."
     },
     {
       "id": "2D",
