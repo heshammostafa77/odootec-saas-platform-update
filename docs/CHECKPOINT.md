@@ -2,6 +2,25 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## Compact project header - 2026-11-10
+
+Preview revision **9** uses one compact plum project navigation bar, with HMLAB
+branding returning to Projects, project/repository identity and signed-in account
+on the right. The redundant global header is hidden inside an open project.
+Branch name/clone controls and uppercase tabs are compact; the lower strip now
+contains the right-aligned GitHub button without the preview helper caption.
+Sidebar spacing and active teal accent follow the user's reference. Projects-list
+navigation remains unchanged. Other tabs/actions retain their existing portal
+links and availability; this layout polish adds no lifecycle functionality.
+
+Local browser visual QA and logo -> Projects -> reopen navigation passed with
+synthetic data. 18 preview tests, TypeScript/Vite, both Helm lints and 97 Node/37
+Python backend tests pass. HTTPS assets pass and all 33 other Deployment UIDs/specs
+are unchanged. Main portal revision 108 and registry 3 remain unchanged. No Odoo
+or cloud resources/data/permissions were changed.
+
+**Next action: user reviews the compact preview header; continue Builds next.**
+
 ## History initial loading state - 2026-11-10
 
 Preview revision **8** replaces the incomplete Current deployment card during the

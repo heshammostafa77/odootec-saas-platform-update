@@ -93,3 +93,9 @@ Initial History/page loads show an accessible loading spinner until commits and
 initial build metadata are available. Existing rows remain during quiet updates.
 DEV-only `?demo=1&slowHistory=1&project=example-enterprise` delays History by eight
 seconds for visual QA; this fixture is excluded from production builds.
+
+The project workspace has one compact plum navigation bar. Its HMLAB logo returns
+to the React Projects catalogue; the catalogue retains its global administrator
+navigation. Project/account identity is right-aligned, clone/tabs are compact and
+the GitHub button sits at the right of the lower strip. Other tabs still navigate
+to the existing portal; this header change adds no new branch actions.
