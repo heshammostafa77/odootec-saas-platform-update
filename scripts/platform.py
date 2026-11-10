@@ -121,11 +121,11 @@ def plan(c,observed=None):
         existing=[{'name':r['name'],'namespace':r['namespace'],'chart':r['chart'],'status':r['status']} for r in releases if chart in r.get('chart','')]
         steps.append({'component':name,'action':'inspect-existing-and-plan-update' if existing else 'discover-before-planning-install','existing':existing,'ownership':'Must be verified before adoption or upgrade; never blindly reinstall'})
     floor={'databasePVCs':3+3*c['plannedProductionProjects']+c['plannedStagingEnvironments'],
-           'cpuCores':round(1.55+1.775*c['plannedProductionProjects']+.375*c['plannedStagingEnvironments'],3),
-           'memoryGiB':round(3.125+3.515625*c['plannedProductionProjects']+.765625*c['plannedStagingEnvironments'],3),
-           'scope':'Request estimates for portal, Odoo/Nginx and databases only; excludes operators, monitoring, builds, existing workloads, node reserves and backup storage. Not a capacity approval.'}
+           'cpuCores':round(1.85+2.075*c['plannedProductionProjects']+.475*c['plannedStagingEnvironments'],3),
+           'memoryGiB':round(3.5+3.890625*c['plannedProductionProjects']+.890625*c['plannedStagingEnvironments'],3),
+           'scope':'Conservative requests including the pinned Barman-enabled Pod contracts for every database replica; excludes operators, monitoring, builds, existing workloads, node reserves and backup storage. Not a capacity approval.'}
     return {'context':c['context'],'provider':c['provider'],'requestFloorEstimate':floor,'portalHost':'portal.'+c['baseDomain'],'databaseProfile':{'platformInstances':3,'productionInstancesPerProject':3,'stagingInstances':1,'distinctNodesRequired':True,'separatePVCPerDatabaseInstance':True},
-            'steps':steps,'applyReady':False,'blockingImplementationWork':PENDING,'operatorVersions':'Selection and validation pending; lab versions are references only',
+            'steps':steps,'applyReady':False,'blockingImplementationWork':PENDING,'operatorVersions':'dependencies/artifacts.lock.json; offline release/schema locks only, target acceptance pending',
             'transfer':'No images transferred. Use registry-to-registry copy from a trusted server or offline archives on home LAN.'}
 
 

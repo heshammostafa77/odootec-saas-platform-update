@@ -74,12 +74,13 @@
     {
       "id": "2A",
       "title": "Lock compatible dependency artifacts and validate Terraform locally",
-      "status": "pending",
+      "status": "complete",
       "dependsOn": [
         "1B"
       ],
       "acceptance": "Record exact compatible Kubernetes/operator/plugin/Gateway/cert-manager/monitoring chart and image versions with provenance and local chart/CRD validation. Terraform fmt/init-backend-false/validate uses no provider account or resource creation. Do not use example DOKS choices as account validation.",
-      "handover": "Paused by user 2026-11-09. Read docs/CHECKPOINT-2A-PARTIAL.md and finish remaining 2A acceptance before marking complete. Then continue 2B-2F and stop before Task 3. No cloud creation/current portal changes authorized."
+      "handover": "Continue 2B-2F, then Task 3 as authorized 2026-11-10; cloud creation/live deployment remain disabled. Read CHECKPOINT-2A.md for precise offline evidence and target acceptance limits.",
+      "evidence": "docs/CHECKPOINT-2A.md; locked release bytes/OCI manifests; local chart/CRD validation (280 documents/59 CRDs), 25 digest-enforced references; real release-code CNPG/Barman Pod generation; Linux worker BuildKit smoke/OCI audit; credential-free Terraform init-backend-false/validate/schema. Target/provider/fencing acceptance and destination registry publication remain pending."
     },
     {
       "id": "2B",

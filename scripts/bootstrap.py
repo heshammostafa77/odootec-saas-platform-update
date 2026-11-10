@@ -9,6 +9,11 @@ spec=importlib.util.spec_from_file_location('platform_config',Path(__file__).wit
 configmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(configmod)
 
 
+def postgres_image():
+    spec=importlib.util.spec_from_file_location('bootstrap_images',ROOT/'scripts/dependency_images.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+    return m.pin('ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie',json.loads((ROOT/'dependencies/artifacts.lock.json').read_text()))
+
+
 def objects(c):
     configmod.validate(c);ns=c['platformNamespace'];install=c['installation']
     label={'odoo-platform.io/installation':install,'app.kubernetes.io/managed-by':'odoo-platform-installer'}
@@ -26,11 +31,11 @@ def objects(c):
         {'name':'http','protocol':'HTTP','port':80,'allowedRoutes':{'namespaces':{'from':'Same'}}},
         {'name':'https','hostname':'*.'+c['baseDomain'],'protocol':'HTTPS','port':443,'tls':{'mode':'Terminate','certificateRefs':[{'name':install+'-wildcard-tls'}]},'allowedRoutes':{'namespaces':{'from':'Selector','selector':{'matchExpressions':[{'key':'kubernetes.io/metadata.name','operator':'In','values':[ns,c['projectsNamespace']]}]}}}}]}))
     store={'configuration':{'destinationPath':'s3://'+c['backup']['bucket']+'/'+install+'/postgres','endpointURL':c['backup']['endpoint'],
-        's3Credentials':{'accessKeyId':{'name':c['backup']['existingSecret'],'key':'ACCESS_KEY_ID'},'secretAccessKey':{'name':c['backup']['existingSecret'],'key':'ACCESS_SECRET_KEY'}},'wal':{'compression':'gzip'},'data':{'compression':'gzip'}},'retentionPolicy':'30d'}
+        's3Credentials':{'accessKeyId':{'name':c['backup']['existingSecret'],'key':'ACCESS_KEY_ID'},'secretAccessKey':{'name':c['backup']['existingSecret'],'key':'ACCESS_SECRET_KEY'}},'wal':{'compression':'gzip'},'data':{'compression':'gzip'}},'retentionPolicy':'30d','instanceSidecarConfiguration':{'resources':{'requests':{'cpu':'100m','memory':'128Mi','ephemeral-storage':'256Mi'},'limits':{'cpu':'500m','memory':'256Mi','ephemeral-storage':'1Gi'}}}}
     items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-backup',ns,store))
     items.append(obj('postgresql.cnpg.io/v1','Cluster','platform-db',ns,{
-        'instances':3,'imageName':'ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie','enableSuperuserAccess':False,
-        'resources':{'requests':{'cpu':'500m','memory':'1Gi'},'limits':{'cpu':'2','memory':'2Gi'}},
+        'instances':3,'imageName':postgres_image(),'enableSuperuserAccess':False,
+        'resources':{'requests':{'cpu':'500m','memory':'1Gi','ephemeral-storage':'256Mi'},'limits':{'cpu':'2','memory':'2Gi','ephemeral-storage':'1Gi'}},
         'affinity':{'topologyKey':'kubernetes.io/hostname','podAntiAffinityType':'required'},
         'postgresql':{'parameters':{'shared_buffers':'512MB','effective_cache_size':'1GB','work_mem':'4MB','maintenance_work_mem':'64MB','max_connections':'100'}},
         'bootstrap':{'initdb':{'database':'platform','owner':'platform'}},'storage':{'storageClass':c['storageClass'],'size':'10Gi'},
@@ -43,7 +48,7 @@ def portal_values(c):
     configmod.validate(c)
     return {'baseDomain':c['baseDomain'],'portalHost':'portal.'+c['baseDomain'],'auth':{'existingSecret':c['secretRefs']['bootstrap']},
       'gateway':{'enabled':True,'name':c['installation']+'-gateway','namespace':c['platformNamespace'],'httpsListener':'https','httpListener':'http','redirect':True},
-      'postgres':{'clusterName':'platform-db','instances':3,'storageClass':c['storageClass'],'size':'10Gi','image':'ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie','topologyKey':'kubernetes.io/hostname'},
+      'postgres':{'clusterName':'platform-db','instances':3,'storageClass':c['storageClass'],'size':'10Gi','image':postgres_image(),'topologyKey':'kubernetes.io/hostname'},
       'resources':{'requests':{'cpu':'50m','memory':'128Mi'},'limits':{'memory':'512Mi'}},
       # A bootstrap UI preview is safe to render; the unported project lifecycle
       # must NOT be enabled by pretending local admission can manage CSI/HA.

@@ -1,0 +1,20 @@
+{
+  "reviewedOn": "2026-11-10",
+  "helm": {
+    "version": "4.3.1",
+    "supportSource": "https://helm.sh/docs/topics/version_skew/",
+    "darwinArm64ArchiveSHA256": "6b4e61c8cd27d99e5a801e63ff25dd5c70b36875c2cd659d3e9ce6b76fc23198",
+    "source": "https://get.helm.sh/helm-v4.3.1-darwin-arm64.tar.gz"
+  },
+  "terraform": {
+    "version": "1.13.5",
+    "provider": "digitalocean/digitalocean=2.107.0",
+    "backend": "disabled-for-validation"
+  },
+  "go": {
+    "version": "1.27.1",
+    "source": "https://go.dev/dl/",
+    "darwinArm64ArchiveSHA256": "ee215d57e0ec269c60cc9ceca68e6bda321ba9ee5afe24f4b0988703c2d87d12"
+  },
+  "scope": "Public tool releases for local checks; no provider account or resource acceptance"
+}

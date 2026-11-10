@@ -58,7 +58,15 @@
       "version": "v1.9.3",
       "appVersion": "v1.9.3",
       "sha256": "1a152513adbcdb0527d7bbe3ea9b090abeb87e4ec9f34b2c18ac8c37f3177541",
-      "values": {}
+      "values": {
+        "global": {
+          "images": {
+            "envoyProxy": {
+              "image": "docker.io/envoyproxy/envoy@sha256:7369b033550a14997e5d698677b7b51f0210a80754f5d084c5caa1a78268267b"
+            }
+          }
+        }
+      }
     },
     {
       "id": "cert-manager",
@@ -92,6 +100,24 @@
       "provenance": "https://raw.githubusercontent.com/kubernetes/kubernetes/v1.36.2/api/openapi-spec/swagger.json",
       "version": "v1.36.2",
       "sha256": "dcede2063da1d7ad62ecb5af8adb6d7fabd0b52385a7fa0048afb491dac90450"
+    },
+    {
+      "id": "cnpg-source",
+      "kind": "source",
+      "filename": "cnpg-source.tgz",
+      "url": "https://codeload.github.com/cloudnative-pg/cloudnative-pg/tar.gz/refs/tags/v1.30.1",
+      "provenance": "https://codeload.github.com/cloudnative-pg/cloudnative-pg/tar.gz/refs/tags/v1.30.1",
+      "version": "v1.30.1",
+      "sha256": "a7a814f2c5a67412de95061190772f6f297727c2a6178b0f54fbf766b8d56a59"
+    },
+    {
+      "id": "barman-source",
+      "kind": "source",
+      "filename": "barman-source.tgz",
+      "url": "https://codeload.github.com/cloudnative-pg/plugin-barman-cloud/tar.gz/refs/tags/v0.15.1",
+      "provenance": "https://codeload.github.com/cloudnative-pg/plugin-barman-cloud/tar.gz/refs/tags/v0.15.1",
+      "version": "v0.15.1",
+      "sha256": "71784b3bb10c92e63f61048404a24b7754bcd383a9313588802189a5aced8368"
     }
   ],
   "images": [
@@ -597,6 +623,64 @@
         },
         {
           "architecture": "s390x",
+          "os": "linux"
+        }
+      ]
+    },
+    {
+      "reference": "docker.io/envoyproxy/ratelimit:5ae0682e",
+      "digest": "sha256:b95206e32b1a5f824fb06062fbb85bbdfb7f5de54135e92afe8462f22c979681",
+      "platforms": [
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "arm64",
+          "os": "linux"
+        }
+      ]
+    },
+    {
+      "reference": "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.1",
+      "digest": "sha256:39bdbade0c64f7c38bb6d18d6f602b14ad489bc189b709dc9266b49e6647aac1",
+      "platforms": [
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        }
+      ]
+    },
+    {
+      "reference": "quay.io/thanos/thanos:v0.42.5",
+      "digest": "sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7",
+      "platforms": [
+        {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        {
+          "architecture": "arm64",
+          "os": "linux"
+        },
+        {
+          "architecture": "ppc64le",
           "os": "linux"
         }
       ]

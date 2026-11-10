@@ -1,6 +1,6 @@
 # Current checkpoint
 
-Date: 2026-11-09. Target: DigitalOcean Kubernetes; infrastructure DOES NOT EXIST yet.
+Date: 2026-11-10. Target: DigitalOcean Kubernetes; infrastructure DOES NOT EXIST yet.
 
 ## Active user instructions
 
@@ -17,7 +17,7 @@ The user authorized continuing steps 1-3 WITHOUT creating DigitalOcean resources
 and requested small checkpoints for consistent work across the work/home laptops.
 See WORK-PACKAGES.json (16 packages) and TWO-LAPTOP-WORKFLOW.md. Run
 `python scripts/handover.py` from the new installer repository after pulling main.
-Packages **1A-1F** are complete for offline development (6/16); **2A is next**.
+Packages **1A-1F and 2A** are complete for offline development (7/16); **2B is next**.
 Step 1 is an offline runtime candidate; installer/portal and real acceptance remain incomplete.
 The production transport and portal lifecycle stay disabled; no live readiness
 is certified by fake-API tests. See CHECKPOINT-1F.md and the 1C-1E briefs.
@@ -97,16 +97,11 @@ is NOT an image backup. The source snapshot is about 0.86MB uncompressed.
 
 ## Next action
 
-**Paused by the user during 2A on 2026-11-09.** Read
-[CHECKPOINT-2A-PARTIAL.md](CHECKPOINT-2A-PARTIAL.md) before continuing. The user
-expanded scope to complete 2A–2F and stop at Task 3, then explicitly paused work
-until tomorrow. Resume 2A acceptance first. Task 2 packages remain pending (6/16
-complete); the initial 2B draft is not a completed package.
-
-Partial artifact/schema validation, local Terraform validation and Linux worker
-build/smoke evidence are recorded in that checkpoint. No cloud resources or live
-HMLAB deployment changed. Finish the remaining lock/render/worker/operator contract
-review, record evidence and only then move through the subsequent packages.
+**2B — expand prerequisite and ownership preflight.** 2A completed offline;
+read CHECKPOINT-2A.md for artifact, Pod-contract, worker and Terraform evidence
+and remaining real-target limitations. The user authorized continuing through 2B–2F and then Task 3, with all cloud
+resource creation/live deployment still disabled. Creation/live transport remain disabled. The existing
+preflight.py is only a draft; do not mark 2B complete until its review/tests pass.
 
 1F completed offline: replaced inherited portal RBAC with named platform database
 get plus read-only node/Pod/PVC/PV/CSI inventory. No Secret API, exec, wildcard,

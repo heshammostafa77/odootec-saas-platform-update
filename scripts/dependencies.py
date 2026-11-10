@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify cached release bytes and render dependency charts locally. Never installs."""
-import argparse,copy,hashlib,importlib.util,json,os,re,subprocess,sys,tempfile
+import argparse,copy,hashlib,importlib.util,json,os,re,subprocess,sys,tempfile,urllib.request
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 # Avoid scripts/platform.py shadowing Python's stdlib platform for jsonschema.
@@ -23,6 +23,24 @@ def verify(cache):
  for a in d['artifacts']:
   if sha((cache/a['filename']).read_bytes())!=a['sha256']:raise ValueError('Artifact checksum mismatch: '+a['id'])
  return d
+
+def fetch(cache):
+ cache=Path(cache);cache.mkdir(parents=True,exist_ok=True)
+ for artifact in lock()['artifacts']:
+  target=cache/artifact['filename']
+  if not target.exists():
+   with tempfile.TemporaryDirectory(prefix='dependency-download-') as t:
+    temp=Path(t)
+    if artifact['url'].startswith('oci://'):
+     env={k:v for k,v in os.environ.items() if k in ['PATH','SYSTEMROOT','WINDIR','SSL_CERT_FILE']}
+     env.update({'HOME':t,'USERPROFILE':t,'KUBECONFIG':str(temp/'no-cluster'),'HELM_REGISTRY_CONFIG':str(temp/'registry.json')})
+     subprocess.run(['helm','pull',artifact['url'],'--version',artifact['version'],'--destination',t],env=env,check=True,capture_output=True)
+     data=(temp/artifact['filename']).read_bytes()
+    else:
+     with urllib.request.urlopen(artifact['url'],timeout=120) as response:data=response.read(64*1024*1024+1)
+    if len(data)>64*1024*1024 or sha(data)!=artifact['sha256']:raise ValueError('Download size/checksum mismatch: '+artifact['id'])
+    with target.open('xb') as output:output.write(data)
+ return {'verified':len(verify(cache)['artifacts']),'installed':False}
 
 def normalize(schema):
  """OpenAPI extensions unsupported by jsonschema are not claimed validated."""
@@ -61,7 +79,7 @@ def validate_documents(documents,crds,openapi):
   checked+=1
  return checked
 
-def validate(cache):
+def render_documents(cache):
  import yaml
  # Kubernetes YAML accepts '=' as a literal; PyYAML's YAML 1.1 value tag does not.
  class Loader(yaml.SafeLoader):pass
@@ -76,15 +94,29 @@ def validate(cache):
     r=subprocess.run(['helm','template',a['id'],str(path),'-f',str(values),'--kube-version',d['target']['schemaVersion'],'--include-crds'],check=True,env=env,capture_output=True,text=True)
     docs.extend(x for x in yaml.load_all(r.stdout,Loader=Loader) if x)
   elif a['kind']=='manifest':docs.extend(x for x in yaml.load_all(path.read_text(),Loader=Loader) if x)
+ spec=importlib.util.spec_from_file_location('dependency_images',ROOT/'scripts/dependency_images.py');images=importlib.util.module_from_spec(spec);spec.loader.exec_module(images)
+ pinned,count=images.enforce(docs,d)
+ return pinned,count
+
+def validate(cache):
+ d=verify(cache);cache=Path(cache);docs,pins=render_documents(cache)
  crds=[x for x in docs if x['kind']=='CustomResourceDefinition']
  spec=importlib.util.spec_from_file_location('bootstrap_dependency_check',ROOT/'scripts/bootstrap.py');boot=importlib.util.module_from_spec(spec);spec.loader.exec_module(boot)
  config=json.loads((ROOT/'examples/digitalocean.config.json').read_text());bootstrap=boot.objects(config)
  api=json.loads((cache/'kubernetes-openapi.json').read_text())
  count=validate_documents(docs+bootstrap,crds,api)
- return {'validated':count,'crds':len(crds),'artifactSetSHA256':sha((ROOT/'dependencies/artifacts.lock.json').read_bytes()),'serverSideValidated':False,'accountCatalogVerified':False,'installed':False}
+ return {'validated':count,'crds':len(crds),'digestEnforcedImages':pins,'artifactSetSHA256':sha((ROOT/'dependencies/artifacts.lock.json').read_bytes()),'serverSideValidated':False,'accountCatalogVerified':False,'installed':False}
+
+def render(cache,output):
+ out=Path(output)
+ if out.exists():raise ValueError('Output exists; render into a new directory')
+ docs,count=render_documents(cache);out.mkdir(parents=True)
+ (out/'dependencies.resources.json').write_text(json.dumps({'apiVersion':'v1','kind':'List','items':docs},indent=2)+'\n')
+ (out/'render-report.json').write_text(json.dumps({'installed':False,'digestEnforcedImages':count,'lockSHA256':sha((ROOT/'dependencies/artifacts.lock.json').read_bytes())},indent=2)+'\n')
+ return {'rendered':True,'installed':False,'digestEnforcedImages':count}
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('command',choices=['verify','validate']);p.add_argument('--cache',required=True);a=p.parse_args()
- try:print(json.dumps(validate(a.cache) if a.command=='validate' else {'verified':len(verify(a.cache)['artifacts']),'installed':False},indent=2));return 0
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('command',choices=['fetch','verify','validate','render']);p.add_argument('--cache',required=True);p.add_argument('--output');a=p.parse_args()
+ try:print(json.dumps(fetch(a.cache) if a.command=='fetch' else render(a.cache,a.output) if a.command=='render' else validate(a.cache) if a.command=='validate' else {'verified':len(verify(a.cache)['artifacts']),'installed':False},indent=2));return 0
  except (ValueError,OSError,subprocess.CalledProcessError) as e:print('Dependency validation failed: '+str(e),file=sys.stderr);return 2
 if __name__=='__main__':raise SystemExit(main())
