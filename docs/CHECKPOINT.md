@@ -35,6 +35,11 @@ cached locked Kubernetes/CNPG/Envoy schemas. Client schema tests do not certify
 admission/CEL, compiled gzip, TLS/network/CSI, primary fencing or real restore.
 Envoy 1.9.3 target acceptance and independent image pulls remain pending.
 
+The source-only candidate **0.4.1-envoy-preparation.1** was created and verified
+from clean implementation commit `cf5353f`. Its execution/provider/image/data gates
+are all false. Candidate archives remain local and excluded from Git; regenerate
+from a clean commit on the other laptop using `release_candidate.py`.
+
 **Next action remains: wait for the user's DigitalOcean decision.** Resource
 creation, live deployment, account discovery and transfers stay disabled.
 

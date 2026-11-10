@@ -69,6 +69,11 @@ Existing cloud installations are not automatically migrated or adopted.
   render Production and Staging; Production keeps three distinct-worker database
   instances and Staging one. No rollout PVC is reintroduced.
 
+The source-only candidate **0.4.1-envoy-preparation.1** was built and verified from
+clean implementation commit `cf5353f`; every resource-creation, production-transport,
+provider-acceptance, image-verification and existing-data gate remains false. The
+archives are excluded from Git and must be regenerated on the other laptop.
+
 The cache is laptop-local. Reproduce with Python 3.10+, Node 24+, the locked Helm
 and validation dependencies; follow TWO-LAPTOP-WORKFLOW.md. Tests use synthetic
 and loopback services, not the lab or a DigitalOcean account. No new deployment
