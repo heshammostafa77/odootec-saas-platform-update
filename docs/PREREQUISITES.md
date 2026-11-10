@@ -6,7 +6,7 @@ resources are created by these tools. Never use the HMLAB context for cloud test
 
 ## Management laptop
 
-- Python 3.10+, kubectl compatible with the cluster, Helm 3, authorized kubeconfig
+- Python 3.13 recommended, kubectl compatible with the cluster, locked Helm 4.3.1, authorized kubeconfig
   and network/API access. Node 24+ is needed for regression checks. kubeadm is not
   required for using an existing managed cluster.
 - Credentials obtained via the provider's supported flow (doctl is optional).

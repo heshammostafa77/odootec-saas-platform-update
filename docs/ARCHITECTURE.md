@@ -51,7 +51,7 @@ portal worker concurrency. Keep one portal replica. Other stack availability
 (gateway replicas, Odoo replicas, source distribution, cron ownership and registry)
 requires separate design/acceptance; database HA alone is not full-stack HA.
 
-## Changes required before cloud apply
+## Initial review (historical source gaps; see current status below)
 
 1. Replace static slot admission with CSI/PVC/quota-aware admission, effective Pod
    CPU/memory requests, telemetry freshness and explicit workload/node reserves.
@@ -84,7 +84,7 @@ to cloud deployments. Detect the target DOKS version and select a currently
 supported operator/chart/PostgreSQL combination. Never downgrade an existing
 cluster to satisfy an old lab baseline. CRD/API compatibility must be checked
 before pinning a release. The foundation doctor flags baseline incompatibility;
-actual operator selection and validated install locks remain pending.
+the offline release/artifact/Pod-contract locks are now in dependencies/; actual account support and provider acceptance remain pending.
 
 References reviewed 2026-11-09:
 - https://docs.digitalocean.com/products/kubernetes/how-to/connect-to-cluster/
@@ -121,3 +121,13 @@ cannot execute real provisioning; installer/portal integration must review neede
 namespace writes and operator/probe access. See CHECKPOINT-1F.md. Next is 2A;
 production transport, real CSI/failover/provider acceptance and independent image
 preservation remain pending. Portal replicas stay one with Recreate.
+
+## Current Task 3 candidate
+
+Tasks 1–3 implement the reviewed CSI admission/ownership, versioned object snapshots,
+primary/recovery guards, selected-target portal workflows and installer previews
+for offline development. Read PORTAL-PARITY.md, CHECKPOINT-3B.md through
+CHECKPOINT-3D.md and CLOUD-TEST-RUNBOOK.md. Historical source limitations above
+explain the frozen baseline, not a claim those paths are active in the cloud
+overlay. All production transport remains disabled. No cloud resources, HMLAB
+changes, independent Odoo image copies or live failover/restore acceptance occurred.

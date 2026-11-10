@@ -12,7 +12,7 @@ git status --short
 git switch main
 git pull --ff-only origin main
 python scripts/handover.py
-git switch -c codex/3b-cloud-portal-integration
+git switch -c codex/next-offline-review
 ```
 
 Switch/pull only with a clean work tree. If there are local changes or divergence,
@@ -45,9 +45,10 @@ acceptance. Do not mark dependencies complete merely to enable later packages.
 | 3. Portal | 3A maintained package; 3B feature integration; 3C offline parity; 3D cloud-test candidate/runbook |
 
 See WORK-PACKAGES.json for dependencies, acceptance criteria and handover notes.
-Current progress: 1A-1F, 2A-2F and 3A are complete for offline development (13/16).
-3B is next. Read CHECKPOINT-3A.md for maintained package/test evidence and
-CHECKPOINT-2E.md / CHECKPOINT-2F.md for simulation limits.
+Current progress: all 16 packages (1A–1F, 2A–2F, 3A–3D) are complete for offline
+development. Read CHECKPOINT-3D.md and CLOUD-TEST-RUNBOOK.md for the source candidate,
+Windows/Mac commands, recovery and next external gates. There is no pending Task 3
+subtask and no authorized cloud deployment. Continue a newly agreed source task.
 Live project lifecycle remains disabled; read CHECKPOINT-1F.md and the next task criteria.
 Do not create DigitalOcean resources, change DNS/current portal, or migrate old
 Odoo data. Those restrictions persist across laptops and branches.

@@ -6,8 +6,8 @@ authorized scripts/tests only: **do not create DigitalOcean resources yet**.
 Other providers follow through explicit adapters.
 
 **Status: offline infrastructure/bootstrap tooling, not a deployable cloud/HA release.** The
-portal source and its tests are preserved, but the lab's storage/admission/rollback
-assumptions still need porting. No new cluster was created or modified and no
+maintained portal and CSI/HA lifecycle paths are implemented and tested offline;
+live adapters and real-provider acceptance remain blocked. No new cluster was created or modified and no
 Odoo image layers were transferred. See [checkpoint](docs/CHECKPOINT.md).
 
 Current portal https://portal.cloud.odootec.com/ remains unchanged. The new
@@ -45,7 +45,7 @@ python scripts/solution.py template
 These commands generate local files/intents only. They never execute Terraform
 apply, call cloud APIs or create services. Pinned Terraform/provider tooling has passed credential-free local validation;
 account catalogs, costs and provider acceptance remain unverified. Platform preview retains the current UI source but disables GitHub/project
-provisioning until CSI/HA lifecycle adaptations are implemented. Follow
+provisioning until live adapters and real-provider acceptance are complete. Follow
 [Infrastructure](docs/INFRASTRUCTURE.md), [Bootstrap](docs/BOOTSTRAP.md), and
 [solution-only recovery](docs/SOLUTION-RECOVERY.md).
 
@@ -109,10 +109,12 @@ this repo. See [image preservation](docs/IMAGES.md) before declaring them backed
 ## Continue between laptops
 
 The three implementation steps are split into 16 dependency-checked packages in
-[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A-1F, 2A-2F and 3A** are implemented for offline development (13/16). The rendered
-cloud preview has read-only RBAC and excludes lab recycling/static placement.
-**3B portal feature integration is next**. Portal integration
-and real-cloud acceptance remain incomplete; live provisioning is disabled.
+[WORK-PACKAGES.json](docs/WORK-PACKAGES.json). Packages **1A–1F, 2A–2F and 3A–3D** are complete for offline development (16/16).
+The versioned **0.3.0-offline.1** source candidate includes selected-target portal
+workflows and parity/recovery evidence. Cloud creation/live deployment remain
+unavailable. Follow the [clean-laptop/candidate runbook](docs/CLOUD-TEST-RUNBOOK.md)
+and [feature parity/limits](docs/PORTAL-PARITY.md). Independent image copies and
+real-cloud acceptance remain pending.
 See [1F audit and limits](docs/CHECKPOINT-1F.md).
 
 ```sh

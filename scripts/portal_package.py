@@ -12,10 +12,10 @@ import shutil
 import tarfile
 ROOT=Path(__file__).resolve().parents[1]
 BASELINE_ONLY={
- 'odoo-releases.test.mjs':'Lab provisionProject is disabled; cloud release routing is Task 3B.',
+ 'odoo-releases.test.mjs':'Lab provisionProject is disabled; selected-target release routing is covered by cloud portal/parity tests.',
  'project-delete.test.mjs':'Lab scrub/PV cleanup is forbidden; covered by cloud lifecycle/CSI tests.',
  'staging-capacity.test.mjs':'Local-slot placement is disabled; covered by cloud admission/runtime tests.',
- 'staging-build-dedup.test.mjs':'Lab GitHub entry point is disabled pending Task 3B integration.',
+ 'staging-build-dedup.test.mjs':'Lab GitHub entry point is disabled cloud simulation replaces the legacy entry point.',
  'volume-recycling.test.mjs':'Local PV recycling is deliberately absent from cloud packages.'}
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()

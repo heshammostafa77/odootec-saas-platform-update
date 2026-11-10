@@ -13,7 +13,7 @@ instruction to copy current HMLAB data into it.
 2. The four selected Odoo image binaries in an independent private registry or
    verified offline archives. Digest references alone cannot recreate lost layers.
 3. Access to supported public dependencies (or separately mirrored charts/images),
-   and an actual validated version lock for the new cluster. Pinning/target
+   and the recorded offline version/artifact locks. Live account/provider
    acceptance remains pending; this is not an air-gapped release.
 4. New infrastructure/domain/account access and fresh per-installation GitHub App,
    signing/bootstrap/pull/backup credentials through a trusted flow. Existing lab
