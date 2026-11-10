@@ -2,6 +2,40 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Monitor screen - 2026-11-10
+
+Monitor is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=monitor.
+The existing dark dashboard, SVG chart colours, branch header/sidebar, collapsible
+sections and supported hour/6h/24h/2d/7d ranges are retained. All existing panels
+are preserved: System CPU/memory/pod I/O; Storage database/volume/Filestore; HTTP;
+Mail; historical Odoo log occurrences and slow route groups. Filestore continues
+to mean PostgreSQL attachment payload bytes, already included in database size.
+
+The existing owner-only GET /api/project-monitor contract is unchanged, including
+metric queries, units, retention, environment selection and permissions. React
+refreshes every 30 seconds while visible and on focus, with 15-second bounded reads,
+no overlapping requests, cancellation/isolation on range/branch change, and retained
+charts during background refresh failures. Open sections survive updates and range
+changes. Missing/nonfinite samples remain unknown; chart paths break on missing
+samples/collection gaps and isolated samples have markers. Actual zero remains
+measurable. Partial metric-query failures are explicit, including alongside any
+successful series. An initial spinner and error-only Retry replace a normal
+Refresh button. Development has no persistent Odoo monitoring dashboard.
+
+Only preview release **14** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 35 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified rendered charts, PostgreSQL filestore values, time-range changes and
+preserved section expansion through a range change and automatic refresh. Panel
+parity, missing/zero values, units and chart gaps/isolated points are tested.
+HTTPS Monitor deep link/assets and existing portal endpoints pass; synthetic
+fixtures are excluded from production assets. No signed-in live chart acceptance,
+stress test, new metric collection or infrastructure/data mutation is claimed.
+
+**Next action: user reviews Monitor, then migrate Backups next, one screen at a
+time.** Preserve the working portal and all existing backup/import/restore guards.
+Cloud resource creation and DigitalOcean deployment remain disabled.
+
 ## React Odoo Logs screen - 2026-11-10
 
 Odoo runtime Logs is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=logs.

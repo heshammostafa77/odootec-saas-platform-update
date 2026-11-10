@@ -76,3 +76,18 @@ body.branch-view .banner,body.branch-view .project-settings,body.branch-view .in
 .log-output{height:clamp(240px,65vh,850px);margin:0;padding:4px 14px;overflow:auto;border-top:1px solid #484f58;font:12px/1.55 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .log-warning{color:#ffcf70}.log-error{color:#ff9898}
 .log-output .log-entry{display:block}.log-tools input{max-width:100%}.odoo-logs .log-error-message{color:#ff9898}.log-tools button{cursor:pointer}
+
+/* Monitor keeps the established dark dashboard and chart palette. */
+.monitor{background:#16191e;color:#e1e6ed;padding:12px 16px;min-height:420px}
+.monitor-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.monitor-controls select,.monitor-controls button{width:auto;margin:0;background:#2c333c;color:inherit;border:1px solid #555d68;border-radius:4px;padding:5px 9px}
+.monitor-status,.monitor-note{color:#bec8d4;font-size:12px;margin:0}
+.monitor details{border-top:1px solid #343941;padding:8px 0}
+.monitor summary{cursor:pointer;font-weight:650;padding:4px}
+.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:8px;margin:8px 0}
+.monitor-card{background:#20252b;border:1px solid #363c44;border-radius:6px;padding:12px;min-width:0}
+.monitor-card h3{font-size:14px;margin:0 0 7px}
+.monitor-card svg{display:block;width:100%;height:auto;margin:8px 0;color:#aeb9c5}
+.monitor-legend{display:flex;flex-wrap:wrap;gap:7px 14px;font-size:12px}
+.monitor-stat{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #343941;padding:5px 0}
+.monitor-error{color:#ff9898}.monitor-chart-title{color:#bec8d4}.monitor-stat strong{white-space:nowrap}
