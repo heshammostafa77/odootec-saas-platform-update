@@ -22,6 +22,25 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Installer synchronization published - 2026-11-10
+
+Both repositories are synchronized for the current React implementation. Read
+[INSTALLER-REACT-SYNC.md](docs/INSTALLER-REACT-SYNC.md) for exact cross-repository
+versions, exclusions, tests and two-laptop steps. Installer main is
+767d0c09487a007df038ef11b140cc13c81c8a7d; package 0.4.2-react-preparation pins
+HMLAB React source 6017ed578aee7158a32e61b6050d9910892966b8 separately from its
+frozen backend. The verified source candidate remains local, outside Git.
+
+Local evidence: 453 installer tests + 67 actual UI tests, TypeScript/Vite, Helm
+and locked schemas pass. The portable UI chart is parameterized and inactive.
+It is not yet included in native pilot activation; API/backend and real-provider
+acceptance remain required. No cloud/HMLAB deployment, image/data transfer or
+credential change was performed during repository synchronization.
+
+HMLAB remains live UI release 23 and backend 108 from the authorized cutover.
+Next action remains signed-in live acceptance, then administrator Subscriptions
+when requested. Keep future cloud resource creation/live deployment disabled.
+
 ## React live portal cutover - 2026-11-10
 
 The user authorized making React the live portal. Release platform-ui-preview
