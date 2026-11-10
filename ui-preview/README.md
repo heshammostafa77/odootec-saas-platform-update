@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal, branch History and Builds use React and
+The Projects catalogue, Create Project modal, branch History, Builds and Status use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -120,3 +120,9 @@ duplicate attempts and never retries a lost/HTML response automatically. Backend
 Origin/owner/phase/immutable-ref and rollout safeguards are unchanged. API tests
 use mock responses; local demo refuses real retry. No live retry was performed
 for this migration. Next screen after user acceptance: Status.
+
+Status stays in the preview at `?project=NAME&tab=status`, using the existing
+`GET /api/project-status` every minute and on focus. It displays ready-replica,
+PostgreSQL and backup-storage checks, with unknown uptime for insufficient history.
+Background refresh retains prior measurements and reports refresh errors explicitly.
+No infrastructure checks or monitoring permissions are changed.

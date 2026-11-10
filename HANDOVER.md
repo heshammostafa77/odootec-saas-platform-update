@@ -22,6 +22,33 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## React Status screen - 2026-11-10
+
+Status is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=status.
+Project navigation stays in React and preserves the selected project/branch through
+reload and Back. The existing illustration, plum header, service tables and uptime
+cards are retained. The read-only /api/project-status endpoint supplies Platform,
+Production, PostgreSQL and backup-storage availability, database readiness detail
+and latest completed backup time. Monitoring semantics and permissions are unchanged.
+
+Reads refresh every minute while visible and on focus. Initial load shows a spinner;
+background refresh retains prior measurements and explicitly reports errors/stale
+measurements with Retry. Uptime remains unknown below 95% history coverage or for
+malformed/out-of-range values. Backup storage has no historical uptime series;
+no fake zero/100% values are introduced. No ordinary Refresh button was added.
+
+Only preview release **12** was upgraded. Main portal **108**, registry **3**, and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 27 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified the Status layout, partial history, Builds navigation, Back and reload.
+Production bundles exclude demo fixtures. Live HTTPS Status deep link/assets and
+existing portal endpoints return 200. Signed-in live data acceptance remains for
+the user; no failover, data mutation, GitHub push or Odoo restart was performed.
+
+**Next action: user reviews Status, then migrate the Odoo Logs screen next, one
+screen at a time.** Keep the working portal available. Other screens retain their
+existing portal links. DigitalOcean creation and deployment remain disabled.
+
 ## React Builds screen - 2026-11-10
 
 Builds is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=builds. The top
