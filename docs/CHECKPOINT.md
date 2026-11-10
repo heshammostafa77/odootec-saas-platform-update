@@ -2,6 +2,20 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## History initial loading state - 2026-11-10
+
+Preview revision **8** replaces the incomplete Current deployment card during the
+first read/page change with an accessible teal spinner and Loading history… .
+It waits for initial commits and build metadata; quiet refreshes retain already
+loaded rows. Reduced-motion users receive a static indicator. A DEV-only 8-second
+fixture verified the spinner then normal History, without the temporary card.
+18 preview tests, TypeScript/build, both Helm lints and 97 Node/37 Python backend
+tests pass. The slow fixture is absent from production assets. Existing portal
+revision 108/registry 3 and all 33 other Deployment UIDs/specs are unchanged.
+
+**Next action: user reviews the History loading polish; continue Builds next.**
+No cloud resources/deployment or Odoo data changes are authorized by this polish.
+
 ## Silent History refresh - 2026-11-10
 
 Removed the History update-interval text, normal Refresh history button and

@@ -88,3 +88,8 @@ pushes. Delivery includes webhook/API latency. Background reads retain existing
 rows, pagination availability, focus and expanded groups. DEV-only
 `?demo=1&simulatePush=1&project=example-enterprise` simulates an incoming push after
 a few build polls; this fixture is not shipped to Kubernetes.
+
+Initial History/page loads show an accessible loading spinner until commits and
+initial build metadata are available. Existing rows remain during quiet updates.
+DEV-only `?demo=1&slowHistory=1&project=example-enterprise` delays History by eight
+seconds for visual QA; this fixture is excluded from production builds.

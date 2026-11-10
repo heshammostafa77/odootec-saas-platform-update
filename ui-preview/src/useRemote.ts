@@ -11,7 +11,7 @@ export function useRemote<T>(url:string,parse:(value:unknown)=>T,interval:number
   setState(old=>old.key===url?{...old,loading:true}:{key:url,error:'',loading:true});
   try{
    let value:unknown;
-   if(import.meta.env.DEV&&demo)value=(await import('./demo-workspace')).demoWorkspace(url);
+   if(import.meta.env.DEV&&demo)value=await (await import('./demo-workspace')).demoWorkspace(url);
    else value=await readJson(await fetch(url,{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json'}}));
    const data=parse(value);if(!controller.signal.aborted&&generation.current===id)setState({key:url,data,error:'',loading:false});
   }catch(e){if(!controller.signal.aborted&&generation.current===id)setState(old=>({...old,key:url,error:e instanceof Error?e.message:'Could not refresh this view.',loading:false}));}
