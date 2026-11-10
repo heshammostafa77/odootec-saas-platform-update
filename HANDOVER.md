@@ -22,6 +22,17 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## History deployment message removed - 2026-11-10
+
+Live React UI revision **25** removes the general “Deployment in progress” message
+above branch History. Per-build progress/status, logs and automatic refresh remain.
+Backend remains **111**; no Odoo/PostgreSQL deployment or data changes were needed.
+UI package checks (70 tests, TypeScript, Vite), repository checks (110 Node and
+39 Python tests) and Helm lint pass. Public HTTPS serves the exact packaged JS,
+with the banner absent and per-build status retained. Installed UI values were
+preserved. Installer/cloud deployment remain disabled/pending as recorded below.
+Next action: user acceptance of the simplified History screen.
+
 ## Password-independent Connect live - 2026-11-10
 
 Backend **111** enables v2 Connect for all eight existing Odoo environments and

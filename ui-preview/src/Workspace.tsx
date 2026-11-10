@@ -26,7 +26,6 @@ function History({project,environment,branch,kind,page,builds,buildError,buildsL
  return <section className="history" aria-label="Branch history">
   {kind==='Development'&&<p className="history-context">Development runs isolated checks. There is no persistent Odoo deployment for this branch.</p>}
   {(project.expired||environment.expired)&&<p className="history-context">Project suspended. Contact the platform administrator to renew.</p>}
-  {environment.building&&kind!=='Development'&&<p className="history-context">Deployment in progress. The last healthy deployment remains available when possible.</p>}
   {resource.error&&<p className="status error" role="alert">{resource.error} <button className="link" onClick={()=>void resource.refresh()}>Retry history</button></p>}
   {buildError&&<p className="status error" role="status">Build status could not be refreshed. {buildError}</p>}
   {resource.data&&!resource.data.commits.length&&<p className="history-context">No commits on this branch.</p>}
