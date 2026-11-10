@@ -22,6 +22,21 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Project hostname field styling - 2026-11-10
+
+Preview revision **18** styles Project Settings > Project Name as a joined URL
+control: shaded https:// prefix, flexible editable name and parameterized shaded
+domain suffix. An italic note sits beneath, with Save name aligned right. Existing
+validation, disabled/busy state and DNS/Gateway/TLS rename behavior are unchanged.
+No domain-blocking checkbox or backend behavior was added. Local synthetic browser
+QA verified layout and Save enabling on edit; no real DNS rename was submitted.
+
+All 54 UI, 97 backend Node and 37 Python tests pass; TypeScript/Vite and Helm lints
+pass. Main portal **108**, registry **3** and all **33** other Deployment UIDs/specs
+are unchanged. HTTPS preview/assets pass. Only the separate preview was deployed.
+Cloud gates remain disabled. Review this polish, then continue the pending Shell
+acceptance/branch-management migration described below; do not replace the portal.
+
 ## React administrator Shell - 2026-11-10
 
 Shell is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=shell.
