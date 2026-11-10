@@ -62,6 +62,8 @@ data:
 
   staging-capacity.mjs: |
 {{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
+  project-access.mjs: |
+{{ .Files.Get "app/project-access.mjs" | indent 4 }}
   github.mjs: |
 {{ .Files.Get "app/github.mjs" | indent 4 }}
   projects.html: |
@@ -199,6 +201,15 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ required "Set github.existingSecret to the GitHub App credential Secret" $.Values.github.existingSecret }}
+                  key: {{ $key }}
+{{- end }}
+{{- end }}
+{{- if and .Values.github.enabled (dig "login" "existingSecret" "" .Values.github) }}
+{{- range $key, $env := dict "client-id" "GITHUB_LOGIN_CLIENT_ID" "client-secret" "GITHUB_LOGIN_CLIENT_SECRET" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.github.login.existingSecret | quote }}
                   key: {{ $key }}
 {{- end }}
 {{- end }}

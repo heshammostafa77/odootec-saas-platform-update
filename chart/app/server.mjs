@@ -94,8 +94,8 @@ const projects = githubRoutes({
   config: githubConfig,
   projectSubscriptions,
   credentials: {
-    clientId: process.env.GITHUB_CLIENT_ID,
-    clientSecret: process.env.GITHUB_CLIENT_SECRET,
+    clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,
+    clientSecret: process.env.GITHUB_LOGIN_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET,
     appId: process.env.GITHUB_APP_ID,
     privateKey: process.env.GITHUB_PRIVATE_KEY,
     webhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
@@ -130,7 +130,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
   if(url.pathname.startsWith('/terminal-assets/')){
     const name=url.pathname.slice('/terminal-assets/'.length),types={'xterm.js':'text/javascript','addon-fit.js':'text/javascript','xterm.css':'text/css'};
-    if(req.method!=='GET'||!types[name]||!projects.isOwner(req))return send(403,{error:'Terminal assets are restricted to the administrator.'});
+    if(req.method!=='GET'||!types[name]||!await projects.canUseShellAssets(req))return send(403,{error:'Terminal assets are restricted to the administrator.'});
     res.writeHead(200,{'Content-Type':types[name],'Content-Encoding':'gzip'});return res.end(readFileSync('/terminal/'+name+'.gz'));
   }
   if (await projects(req, res, send)) return;

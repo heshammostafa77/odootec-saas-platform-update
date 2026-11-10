@@ -1,3 +1,4 @@
+import {stagingEnvironments} from './subscriptions.mjs';
 // Availability uses observed ready replicas / PostgreSQL collector samples, not request latency.
 export function availabilityWindow(average,count,days,step=300){
   const expected=Math.floor(days*86400/step)+1;
@@ -26,9 +27,16 @@ export function projectStatus({config,kubernetes,projects,backups}){
   }
   async function object(path){try{const r=await kubernetes(path);return r.status===200?r.data:null;}catch{return null;}}
   function deploymentState(d){return d?Number(d.status?.availableReplicas||0)>0:null;}
-  async function collect(project){
+  async function collect(project,branch){
     const pilot=(await projects()).find(p=>p.project===project&&!p.record.data.deleting);
     if(!pilot){const e=Error('Project unavailable.');e.status=404;throw e;}
+    if(branch){
+      const stage=stagingEnvironments(pilot.record.data).find(s=>s.configured&&s.branch===branch);
+      if(!stage){const e=Error('Staging unavailable.');e.status=404;throw e;}
+      const d=await object('/apis/apps/v1/namespaces/'+ns+'/deployments/'+stage.name+'-odoo');
+      const service={group:'Staging',name:stage.host,online:deploymentState(d),detail:'Odoo ready replicas · '+branch,history:await history(deploymentSignal(ns,stage.name+'-odoo'))};
+      return {project,operational:service.online===true,services:[service],averages:service.history,updatedAt:new Date().toISOString(),method:'Staging ready replicas sampled every 5 minutes. Uptime requires 95% history coverage.'};
+    }
     const [portal,production,database,archive]=await Promise.all([
       object('/apis/apps/v1/namespaces/'+portalNs+'/deployments/'+portalName),
       object('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment),
@@ -54,9 +62,10 @@ export function projectStatus({config,kubernetes,projects,backups}){
     });
     return {project,operational,services,averages,updatedAt:new Date().toISOString(),method:'Availability sampled every 5 minutes. Uptime requires at least 95% history coverage for each window. Backup storage is checked live; historical storage uptime is not collected.',latestBackupAt:latest?.createdAt||null};
   }
-  return async project=>{
-    const old=cache.get(project);if(old&&Date.now()-old.at<30000)return old.promise;
-    const promise=collect(project);cache.set(project,{at:Date.now(),promise});if(cache.size>100)cache.delete(cache.keys().next().value);
-    try{return await promise;}catch(error){cache.delete(project);throw error;}
+  return async (project,branch)=>{
+    const key=JSON.stringify([project,branch||null]);
+    const old=cache.get(key);if(old&&Date.now()-old.at<30000)return old.promise;
+    const promise=collect(project,branch);cache.set(key,{at:Date.now(),promise});if(cache.size>100)cache.delete(cache.keys().next().value);
+    try{return await promise;}catch(error){cache.delete(key);throw error;}
   };
 }

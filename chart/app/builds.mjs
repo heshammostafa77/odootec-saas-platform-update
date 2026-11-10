@@ -501,5 +501,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
-  return { enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
 }

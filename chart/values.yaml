@@ -24,6 +24,9 @@ resources:
   limits:
     memory: 192Mi
 github:
+  # Optional separate public-identity OAuth app; build App credentials stay private.
+  login:
+    existingSecret: ""
   provisioning: {}
   enabled: false
   existingSecret: ""

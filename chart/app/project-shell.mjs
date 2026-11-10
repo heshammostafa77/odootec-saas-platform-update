@@ -25,7 +25,7 @@ export function shellAdmission(req,config,isOwner){
  const url=new URL(req.url,'http://localhost');
  return url.pathname==='/api/project-shell/socket'&&Boolean(config.provisioning?.shellEnabled);
 }
-export function projectShell({config,kubernetes,resolve,isOwner}){
+export function projectShell({config,kubernetes,resolve,isOwner,authorize=async()=>true,actor=()=>config.owner}){
  const sessions=new Map(),server=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
  const ns=config.provisioning?.namespace;
  const reject=(socket,status)=>{if(!socket.destroyed)socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');};
@@ -52,8 +52,9 @@ export function projectShell({config,kubernetes,resolve,isOwner}){
   const id='shell-'+randomBytes(12).toString('hex');
   sessions.set(id,{project});let upstream;
   try{
+   if(!await authorize(req,project,branch)){reject(socket,'403 Forbidden');sessions.delete(id);return;}
    const selected=await target(project,branch);
-   if(socket.destroyed||!isOwner(req))throw Error('Session unavailable');
+   if(socket.destroyed||!isOwner(req)||!await authorize(req,project,branch))throw Error('Session unavailable');
    const query=new URLSearchParams({container:'odoo',stdin:'true',stdout:'true',stderr:'false',tty:'true'});selected.command.forEach(c=>query.append('command',c));
    upstream=new WebSocket('wss://kubernetes.default.svc/api/v1/namespaces/'+ns+'/pods/'+selected.pod+'/exec?'+query,'v5.channel.k8s.io',{
     headers:{Authorization:'Bearer '+readFileSync(account+'token','utf8').trim()},ca:readFileSync(account+'ca.crt'),handshakeTimeout:10000,perMessageDeflate:false,maxPayload:1048576});
@@ -62,7 +63,7 @@ export function projectShell({config,kubernetes,resolve,isOwner}){
    await new Promise((resolve,reject)=>{upstream.once('open',resolve);upstream.once('error',reject);});
    if(socket.destroyed)throw Error('Browser disconnected');
    const auditPath='/api/v1/namespaces/'+ns+'/configmaps/'+id;
-   const audit=await kubernetes('/api/v1/namespaces/'+ns+'/configmaps',{apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/project':selected.pilot.project,'hmlab.io/shell-session':'true'}},data:{project,branch,pod:selected.pod,owner:config.owner,startedAt:new Date().toISOString(),state:'connected'}});
+   const audit=await kubernetes('/api/v1/namespaces/'+ns+'/configmaps',{apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/project':selected.pilot.project,'hmlab.io/shell-session':'true'}},data:{project,branch,pod:selected.pod,owner:actor(req),startedAt:new Date().toISOString(),state:'connected'}});
    if(audit.status!==201)throw Error('Could not record shell session');
    if(upstream.readyState!==WebSocket.OPEN)throw Error('Remote shell exited before the browser connected');
    server.handleUpgrade(req,socket,head,ws=>{client=ws;});
@@ -91,7 +92,7 @@ export function projectShell({config,kubernetes,resolve,isOwner}){
    if(ended)return;
    timer=setInterval(async()=>{if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
     if(!pong)return stop('Browser connection inactive');pong=false;if(client.readyState===WebSocket.OPEN)client.ping();
-    if(checking)return;checking=true;try{const current=await target(project,branch);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
+    if(checking)return;checking=true;try{if(!await authorize(req,project,branch))return stop('Project access revoked');const current=await target(project,branch);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
    },15000);timer.unref();
   }catch(error){sessions.delete(id);upstream?.terminate();console.error('Shell connection:',id,error.message);reject(socket,'503 Service Unavailable');}
  }

@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac,generateKeyPairSync} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {githubRoutes} from '../chart/app/github.mjs';
+import {grants,projectRole,developerCatalog,developerRequest} from '../chart/app/project-access.mjs';
+import {stagingEnvironments} from '../chart/app/subscriptions.mjs';
+const key='synthetic-collaborator-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
+const stage={name:'sample-stg-one',branch:'STG-one',configured:true,host:'stage.example.com'};
+const clone=structuredClone;
+function fixture(){
+ const parent={metadata:{name:'project-sample',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'sample',host:'production.example.com',repository:'https://github.com/owner/sample',fullName:'owner/sample',repositoryId:'1',branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([stage]),collaborators:JSON.stringify([{id:20,login:'developer',role:'developer'},{id:30,login:'admin',role:'admin'}])}};
+ const other={...clone(parent),metadata:{...parent.metadata,name:'project-other'},data:{...parent.data,name:'other',collaborators:'[]'}};
+ const records=[parent,other],writes=[],reads=[];
+ const build=(id,branch,environment,project='sample')=>({metadata:{name:'build-'+id.repeat(32),labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id:'build-'+id.repeat(32),project,branch,environment,phase:'failed',createdAt:'2026-11-10T00:00:00Z'})}});
+ const builds=[build('a','PRD','sample'),build('b','STG-one',stage.name),build('c','STG-other','other-stg','other')];
+ const k=async(path,body,method=body?'POST':'GET')=>{
+  reads.push(path);
+  if(body){writes.push({path,body,method});const r=records.find(r=>path.endsWith('/'+r.metadata.name));if(r&&method==='PATCH'){if(body.metadata.resourceVersion!==r.metadata.resourceVersion)return {status:409};Object.assign(r.data,body.data);r.metadata.resourceVersion=String(Number(r.metadata.resourceVersion)+1);return {status:200,data:clone(r)};}return {status:201,data:clone(body)};}
+  if(path.includes('project-record'))return {status:200,data:{items:clone(records)}};
+  if(path.includes('build-record'))return {status:200,data:{items:clone(builds)}};
+  const record=[...records,...builds].find(r=>path.endsWith('/'+r.metadata.name));if(record)return {status:200,data:clone(record)};
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{generation:1,annotations:{}},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'PRODUCTION-SECRET'}},spec:{containers:[]}}},status:{availableReplicas:1,updatedReplicas:1,observedGeneration:1}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+  return {status:404};
+ };
+ const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:''};
+ const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:''});
+ async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
+  const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
+  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update(session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
+  let result;const headersOut={};const res={setHeader(k,v){headersOut[k]=v;},writeHead(status,h){result={status,headers:{...headersOut,...h}};},end(body){if(result)result.body=body;}};await handler(req,res,(status,body)=>{result={status,body};});return result;
+ }
+ return {parent,other,writes,reads,call,handler,config};
+}
+test('grant identity is immutable, roles are explicit, corrupt grants fail closed',()=>{
+ const d={collaborators:JSON.stringify([{id:20,login:'old-name',role:'developer'}])};assert.equal(projectRole({id:20,login:'renamed'},'owner',d),'developer');assert.equal(projectRole({id:99,login:'old-name'},'owner',d),null);assert.equal(projectRole({login:'old-name'},'owner',d),null);assert.throws(()=>grants({collaborators:'[{"id":20,"login":"x","role":"owner"}]'}));
+ const result=developerCatalog({name:'p',displayName:'p',repository:'repo',host:'secret',backup:'secret',revision:'secret'},[]);assert.equal(result.host,'');assert.equal(result.backup,undefined);assert.equal(result.revision,'');
+});
+test('Developer catalogue includes assigned Staging only, never Production fields or unassigned projects',async()=>{
+ const f=fixture(),r=await f.call('/api/projects');assert.equal(r.status,200);assert.equal(r.body.administrator,false);assert.equal(r.body.createEnabled,false);assert.equal(r.body.projects.length,1);assert.equal(r.body.projects[0].branch,'STG-one');assert.equal(r.body.projects[0].canDelete,false);assert.equal(r.body.projects[0].staging[0].canShell,true);const root={...r.body.projects[0],staging:[]};assert.doesNotMatch(JSON.stringify(root),/production.example|PRODUCTION-SECRET|PRD/);
+});
+test('Developer direct URLs reject every Production read and administrative mutation before any write',async()=>{
+ const f=fixture();await new Promise(r=>setImmediate(r));f.writes.length=0;
+ const paths=['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-storage','/api/project-backups','/api/project-backups/download','/api/project-imports','/api/project-collaborators','/api/github-users','/api/project-merge'];
+ for(const path of paths)assert.equal((await f.call(path+'?project=sample&branch=PRD')).status,403,path);
+ for(const path of ['/api/projects','/api/project-branch','/api/staging-environment','/api/project-collaborators'])for(const method of ['DELETE','PATCH'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,method)).status,403,path+method);
+ for(const path of ['/api/project-merge','/api/staging-fork','/api/project-builds','/api/project-backups','/api/project-imports/confirm'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,'POST')).status,403,path);
+ assert.equal((await f.call('/github/connect?project=sample')).status,403);assert.deepEqual(f.writes,[]);
+});
+test('cross-project access, recycled login, revoked ID and branch omission fail closed',async()=>{
+ const f=fixture();for(const user of [{login:'developer',id:99},{login:'developer'}, {login:'stranger',id:90}])assert.equal((await f.call('/api/project-branches?project=sample',user)).status,403);
+ assert.equal((await f.call('/api/project-branches?project=other')).status,403);
+ assert.equal((await f.call('/api/project-logs?project=sample')).status,403);
+ assert.equal((await f.call('/api/project-branches?project=sample')).status,200);
+ f.parent.data.collaborators='[]';assert.equal((await f.call('/api/project-branches?project=sample')).status,403);assert.equal((await f.call('/api/projects')).body.projects.length,0);
+});
+test('Staging builds are filtered and guessed Production/cross-project build IDs cannot open logs',async()=>{
+ const f=fixture(),r=await f.call('/api/project-builds?project=sample');assert.equal(r.status,200);assert.deepEqual(r.body.builds.map(b=>b.branch),['STG-one']);
+ assert.equal((await f.call('/api/project-builds?build=build-'+'a'.repeat(32))).status,403);
+ assert.equal((await f.call('/api/project-builds?build=build-'+'c'.repeat(32))).status,403);
+ assert.equal((await f.call('/api/project-builds?project=other&build=build-'+'b'.repeat(32))).status,403);
+ assert.equal((await f.call('/api/project-builds?build=build-'+'b'.repeat(32))).status,200);
+});
+test('project Admin can manage only their project; version conflicts and CSRF cannot change grants',async()=>{
+ const f=fixture(),admin={login:'admin',id:30};assert.equal((await f.call('/api/project-collaborators?project=sample',admin)).status,200);assert.equal((await f.call('/api/project-collaborators?project=other',admin)).status,403);
+ assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'DELETE',{id:20,version:'stale'})).status,409);
+ assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'DELETE',{id:20,version:'1'},{origin:'https://evil.invalid'})).status,403);
+ const removed=await f.call('/api/project-collaborators?project=sample',admin,'DELETE',{id:20,version:'1'});assert.equal(removed.status,200);assert.equal((await f.call('/api/project-branches?project=sample')).status,403);
+ assert.equal((await f.call('/api/project-repositories',admin)).status,403);assert.equal((await f.call('/api/projects',admin,'POST')).status,403);
+});
+test('search and grant creation verify GitHub account ID, role changes remain project scoped',async t=>{
+ const f=fixture(),admin={login:'admin',id:30};let searches=0;
+ t.mock.method(globalThis,'fetch',async url=>{const u=String(url);const value=u.includes('/app/installations/')?{account:{login:'owner'}}:u.includes('/access_tokens')?{token:'synthetic'}:u.includes('/search/users')?(searches++,{items:[{id:40,login:'new-user',type:'User'}]}):{id:40,login:'new-user',type:'User',name:'New User'};return new Response(JSON.stringify(value),{status:200});});
+ assert.equal((await f.call('/api/github-users?project=sample&q=ne',admin)).body.users.length,0);
+ assert.equal((await f.call('/api/github-users?project=sample&q=new',admin)).body.users[0].id,40);await f.call('/api/github-users?project=sample&q=new',admin);assert.equal(searches,1);
+ const body={id:40,login:'new-user',role:'developer',version:'1'};assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'POST',{...body,id:41})).status,409);
+ assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'POST',body)).status,200);
+ const added={id:40,login:'renamed-user'};assert.equal((await f.call('/api/project-branches?project=sample',added)).status,200);assert.equal((await f.call('/api/project-branches?project=other',added)).status,403);
+ assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'PATCH',{...body,version:'2',role:'admin'})).status,200);assert.equal((await f.call('/api/project-collaborators?project=sample',added)).status,200);
+});
+test('Developer Shell rejects Production and foreign projects before resolving any Pod',async()=>{
+ const f=fixture(),s=Buffer.from(JSON.stringify({login:'developer',id:20,exp:Date.now()+60000})).toString('base64url'),cookie='hmlab_session='+s+'.'+createHmac('sha256',key).update(s).digest('base64url');
+ for(const [project,branch] of [['sample','PRD'],['other','STG-one']]){let response='';const socket={destroyed:false,end(v){response=v;}};const before=f.reads.filter(p=>p.includes('/pods')).length;await f.handler.upgrade({url:'/api/project-shell/socket?'+new URLSearchParams({project,branch}),headers:{origin:f.config.origin,cookie}},socket,Buffer.alloc(0));assert.match(response,/403/);assert.equal(f.reads.filter(p=>p.includes('/pods')).length,before);}
+});
+
+test('OAuth accepts only owner or a granted immutable GitHub ID and includes ID in the signed session',async t=>{
+ const f=fixture();let user={id:20,login:'new-developer-name'};
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
+ const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
+ const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update(raw).digest('base64url');
+ const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
+ const session=r.headers['Set-Cookie'].find(c=>c.startsWith('hmlab_session=')).split('=')[1].split('.')[0];assert.equal(JSON.parse(Buffer.from(session,'base64url')).id,20);
+ user={id:99,login:'developer'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403);
+});
+test('Developer Status reads only Staging readiness; does not query Production or backups',async()=>{
+ const f=fixture();await new Promise(r=>setImmediate(r));f.reads.length=0;
+ const r=await f.call('/api/project-status?project=sample&branch=STG-one');assert.equal(r.status,200);assert.deepEqual(r.body.services.map(s=>s.group),['Staging']);assert.equal(r.body.services[0].name,'stage.example.com');assert.ok(!f.reads.some(p=>p.endsWith('/deployments/sample-odoo')||p.includes('/clusters/sample-db')));
+});
+test('removing another admin and invalid role updates use compare-and-swap; owner grant is protected',async t=>{
+ const f=fixture(),admin={id:30,login:'admin'};
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/app/installations/')?{account:{login:'owner'}}:String(url).includes('/access_tokens')?{token:'synthetic'}:{id:1,login:'owner',type:'User'}),{status:200}));
+ const url='/api/project-collaborators?project=sample';assert.equal((await f.call(url,admin,'POST',{id:1,login:'owner',role:'admin',version:'1'})).status,403);assert.equal((await f.call(url,admin,'POST',{id:40,login:'new-user',role:'superadmin',version:'1'})).status,400);
+ const r=await f.call(url,admin,'DELETE',{id:30,version:'1'});assert.equal(r.status,200);assert.equal((await f.call(url,admin)).status,403);
+});

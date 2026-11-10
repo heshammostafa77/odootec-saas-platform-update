@@ -1,3 +1,4 @@
+import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { stagingAdmission } from './staging-capacity.mjs';
@@ -848,9 +849,67 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
 
   const sessionFor = req => {
     const session = configured && unpack(req, 'hmlab_session');
-    return session && config.allowedUsers.some(login => login.toLowerCase() === session.login?.toLowerCase())
-      ? session : null;
+    return session && typeof session.login==='string' && (Number.isSafeInteger(session.id) || config.allowedUsers.some(login=>login.toLowerCase()===session.login.toLowerCase())) ? session : null;
   };
+  const ownerSession=session=>Boolean(session?.login?.toLowerCase()===config.owner.toLowerCase());
+  async function accessProject(session,name){
+    if(!session||!name)return {role:null,pilot:null};
+    const pilot=pilots.find(p=>p.project===name)||(await dynamicProjects()).find(p=>p.project===name);
+    if(!pilot)return {role:null,pilot:null};
+    const state=await project(pilot);
+    return {pilot,role:projectRole(session,config.owner,state?.data)};
+  }
+  const userSearchCache=new Map();
+  let searchWindow=Date.now(),searchCount=0;
+  async function collaborators(req,url,pilot,session){
+    const state=await project(pilot),data=state?.data;
+    if(!data||!pilot.dynamic||pilot.parentStateName){const e=Error('Collaborators require a project created through the portal.');e.status=404;throw e;}
+    const list=grants(data);
+    if(url.pathname==='/api/github-users'){
+      if(req.method!=='GET')return [405,{error:'Read-only search endpoint.'}];
+      const q=(url.searchParams.get('q')||'').trim();
+      if(!/^[a-z\d-]{3,39}$/i.test(q))return [200,{users:[]}];
+      const key=q.toLowerCase(),old=userSearchCache.get(key);
+      if(old&&Date.now()-old.at<60000)return [200,old.result];
+      if(Date.now()-searchWindow>=60000){searchWindow=Date.now();searchCount=0;}
+      if(++searchCount>20)return [429,{error:'GitHub search is busy. Wait a minute and try again.'}];
+      // Public account lookup requires no new repository permissions.
+      const result=await apiRequest('/search/users?'+new URLSearchParams({q:q+' in:login type:user',per_page:'10'}),await installationToken());
+      const users=(result.items||[]).filter(u=>u.type==='User').map(publicProfile);
+      const body={users};userSearchCache.set(key,{at:Date.now(),result:body});if(userSearchCache.size>100)userSearchCache.delete(userSearchCache.keys().next().value);
+      return [200,body];
+    }
+    const view=()=>({owner:config.owner,version:state.metadata.resourceVersion,collaborators:list});
+    if(req.method==='GET')return [200,view()];
+    if(!['POST','PATCH','DELETE'].includes(req.method))return [405,{error:'Method not allowed.'}];
+    if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')return [403,{error:'Invalid collaborator request.'}];
+    let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>4096)return [413,{error:'Request too large.'}];}
+    let input;try{input=JSON.parse(raw);}catch{return [400,{error:'Invalid request.'}];}
+    if(!input||typeof input!=='object'||Array.isArray(input))return [400,{error:'Invalid request.'}];
+    if(input.version!==state.metadata.resourceVersion)return [409,{error:'Collaborators changed. Reload the list before saving.'}];
+    if(!Number.isSafeInteger(input.id)||input.id<=0)return [400,{error:'Select a GitHub account.'}];
+    const index=list.findIndex(g=>g.id===input.id);
+    if(req.method==='DELETE'){
+      if(index<0)return [404,{error:'Collaborator not found.'}];
+      if(list[index].login.toLowerCase()===config.owner.toLowerCase())return [403,{error:'The platform owner cannot be removed.'}];
+      list.splice(index,1);
+    }else{
+      if(!['admin','developer'].includes(input.role)||! /^[a-z\d-]{1,39}$/i.test(input.login||''))return [400,{error:'Select Admin or Developer and a GitHub account.'}];
+      const profile=publicProfile(await apiRequest('/users/'+encodeURIComponent(input.login),await installationToken()));
+      if(profile.id!==input.id)return [409,{error:'GitHub account identity changed. Search again.'}];
+      if(profile.login.toLowerCase()===config.owner.toLowerCase())return [403,{error:'The platform owner already has full access.'}];
+      if(req.method==='POST'&&index>=0)return [409,{error:'This collaborator already has access.'}];
+      if(req.method==='PATCH'&&index<0)return [404,{error:'Collaborator not found.'}];
+      if(index<0&&list.length>=100)return [409,{error:'Project collaborator limit reached.'}];
+      const grant={...profile,role:input.role,updatedAt:new Date().toISOString(),updatedBy:session.login};
+      if(index<0)list.push(grant);else list[index]=grant;
+    }
+    const result=await kubernetes(projectMaps+'/'+state.metadata.name,{metadata:{resourceVersion:state.metadata.resourceVersion},data:{collaborators:JSON.stringify(list)}},'PATCH');
+    if(result.status===409)return [409,{error:'Collaborators changed. Reload the list before saving.'}];
+    if(result.status!==200)throw Error('Could not save collaborator access. Reload to check the result.');
+    return [200,{owner:config.owner,version:result.data.metadata.resourceVersion,collaborators:list}];
+  }
+
 
   const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest, resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
@@ -900,16 +959,40 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
-      if(path==='/api/project-status'){
-        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase())send(403,{error:'Only the portal administrator can view service availability.'});
+      const scoped=path.startsWith('/api/project-')&&!['/api/project-repositories'].includes(path)||['/api/staging-fork','/api/staging-environment','/github/connect'].includes(path)||path==='/api/projects'&&['PATCH','DELETE'].includes(req.method)||path==='/api/github-users';
+      let role=null,accessPilot=null;
+      if(scoped){
+        if(!session){send(403,{error:'Sign in with GitHub.'});return true;}
+        let name=url.searchParams.get('project');
+        const buildId=url.searchParams.get('build')||url.searchParams.get('retry');
+        if(path==='/api/project-builds'&&buildId){
+          const identity=await builds.identity(buildId);
+          if(name&&identity.project!==name){send(403,{error:'Project access denied.'});return true;}
+          name=identity.project;
+          if(url.searchParams.has('branch')&&url.searchParams.get('branch')!==identity.branch){send(403,{error:'Branch access denied.'});return true;}
+          url.searchParams.set('branch',identity.branch);
+        }
+        const access=await accessProject(session,name);role=access.role;accessPilot=access.pilot;
+        if(!role){send(403,{error:'Project access denied.'});return true;}
+        if(role==='developer'&&buildId){const identity=await builds.identity(buildId);if(identity.development||identity.environmentType!=='staging'||!stagingEnvironments(accessPilot.record.data).some(s=>s.configured&&s.name===identity.environment&&s.branch===identity.branch)){send(403,{error:'Build access denied.'});return true;}}
+        const requestedBranch=url.searchParams.get(path==='/github/connect'?'environment':'branch');
+        if(role==='developer'&&!developerRequest(path,req.method,requestedBranch,accessPilot.record.data,stagingEnvironments)){
+          send(403,{error:'Developer access is limited to Staging. This action is unavailable.'});return true;
+        }
+      }
+      const projectAdministrator=ownerSession(session)||role==='admin';
+      if(path==='/api/project-collaborators'||path==='/api/github-users'){
+        const [code,body]=await collaborators(req,url,accessPilot,session);send(code,body);
+      } else if(path==='/api/project-status'){
+        if(!session||!role && !projectAdministrator)send(403,{error:'Only the portal administrator can view service availability.'});
         else if(req.method!=='GET')send(405,{error:'Read-only availability endpoint.'});
-        else send(200,await statusPage(url.searchParams.get('project')));
+        else send(200,await statusPage(url.searchParams.get('project'),role==='developer'?url.searchParams.get('branch'):null));
       } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'){
-        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase())send(403,{error:'Sign in as the project owner to import databases.'});
+        if(!session||!projectAdministrator)send(403,{error:'Sign in as the project owner to import databases.'});
         else if(!imports)send(503,{error:'Configure private backup storage before importing.'});
         else{
           const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
@@ -921,7 +1004,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           }else send(405,{error:'Method not allowed.'});
         }
       } else if (path === '/api/project-backups'  || path === '/api/project-backups/download') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) send(403,{error:'Sign in as the project owner to access backups.'});
+        if (!session || !projectAdministrator) send(403,{error:'Sign in as the project owner to access backups.'});
         else if (!backups) send(503,{error:'Configure private backup storage to enable project backups.'});
         else {
           const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
@@ -934,15 +1017,15 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           } else send(405,{error:'Method not allowed.'});
         }
       } else if (path === '/api/project-builds') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) send(403, { error: 'Sign in as the project owner to view builds.' });
+        if (!session || !role && !projectAdministrator) send(403, { error: 'Sign in as the project owner to view builds.' });
         else if (req.method === 'POST' && url.searchParams.has('retry') && builds) {
           if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
           else send(202, await builds.retry(url.searchParams.get('retry')));
         } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
         else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
-        else send(200, { builds: builds ? await builds.list(url.searchParams.get('project'), url.searchParams.get('branch')) : [] });
+        else {const rows=builds?await builds.list(url.searchParams.get('project'),url.searchParams.get('branch')):[];send(200,{builds:role==='developer'?rows.filter(b=>b.environmentType==='staging'&&stagingAccess(accessPilot.record.data,b.branch,stagingEnvironments)).map(({backup,...b})=>b):rows});}
       } else if (path === '/github/connect' && req.method === 'GET') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+        if (!session || !role && !projectAdministrator) {
           redirect('/projects');
           return true;
         }
@@ -984,13 +1067,19 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         res.end(html);
       } else if (path === '/api/projects' && req.method === 'GET') {
         const catalog = session ? [...pilots, ...await dynamicProjects()] : [];
+        const visible=[];
+        for(const pilot of catalog){const state=await project(pilot),r=projectRole(session,config.owner,state?.data);if(!r)continue;
+          const item=await describePilot(pilot,true);item.role=r;
+          if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
+          else visible.push(item);
+        }
         send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
           session && session.login.toLowerCase() === config.owner.toLowerCase()),
         administrator: Boolean(session && session.login.toLowerCase() === config.owner.toLowerCase()),
         odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
-        user: session?.login ?? null, projects: await Promise.all(catalog.map(pilot => describePilot(pilot, session?.login.toLowerCase() === config.owner.toLowerCase()))) });
+        user: session?.login ?? null, projects: visible });
       } else if (path === '/api/projects' && req.method === 'PATCH') {
-        if (!projectMaps || !session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+        if (!projectMaps || !session || !projectAdministrator ||
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Only the project owner can change production settings.' });
           return true;
@@ -1063,7 +1152,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
             ? { workers: Number(workers) } : { error: 'The deployment changed. Refresh and retry.' });
         }
       } else if (path === '/api/projects' && req.method === 'DELETE') {
-        if (!projectMaps || !session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+        if (!projectMaps || !session || !projectAdministrator ||
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Only the project owner can delete projects.' });
         } else {
@@ -1072,7 +1161,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           send(status, body);
         }
       } else if (path === '/api/project-merge' && ['GET','POST'].includes(req.method)) {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+        if (!session || !projectAdministrator ||
             (req.method === 'POST' && (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
           send(403, {error:'Only the project owner can merge branches into Production.'}); return true;
         }
@@ -1099,7 +1188,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         send(status,body);
       } else if(path==='/api/project-branch'&&req.method==='DELETE'){
         const branch=url.searchParams.get('branch');
-        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase()||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Only the project owner can delete branches.'});
+        if(!session||!projectAdministrator||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Only the project owner can delete branches.'});
         else if(!branchCleanup)send(503,{error:'Branch cleanup is not configured.'});
         else if(!branch||req.headers['x-hmlab-confirm-branch']!==branch)send(400,{error:'Type the exact branch name to confirm permanent deletion.'});
         else{
@@ -1107,7 +1196,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
         }
       } else if (path === '/api/staging-environment' && req.method === 'DELETE') {
-        if(!session||session.login.toLowerCase()!==config.owner.toLowerCase()||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
+        if(!session||!projectAdministrator||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
           send(403,{error:'Only the project owner can delete Staging.'}); return true;
         }
         const [status,body]=await provisionOne(async()=>{
@@ -1129,7 +1218,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         });
         send(status,body);
       } else if (path === '/api/staging-fork' && req.method === 'POST') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase() ||
+        if (!session || !projectAdministrator ||
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Only the project owner can create staging branches.' });
           return true;
@@ -1141,7 +1230,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           send(status, body);
         }
       } else if (path === '/api/project-storage' && req.method === 'GET') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+        if (!session || !projectAdministrator) {
           send(403, { error: 'Only the portal owner can view project storage.' });
           return true;
         }
@@ -1180,7 +1269,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         });
       } else if (path === '/api/project-monitor' && req.method === 'GET') {
         res.setHeader('Cache-Control', 'no-store');
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+        if (!session || !role && !projectAdministrator) {
           send(403, { error: 'Only the portal owner can view monitoring.' });
           return true;
         }
@@ -1227,7 +1316,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         send(200, { panels, start: end - duration, end });
       } else if (path === '/api/project-logs' && req.method === 'GET') {
         res.setHeader('Cache-Control', 'no-store');
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+        if (!session || !role && !projectAdministrator) {
           send(403, { error: 'Only the portal owner can read Odoo logs.' });
           return true;
         }
@@ -1292,6 +1381,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           avatar: entry.author?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? entry.author.avatar_url : null
         })) });
       } else if (path === '/api/project-branches' && req.method === 'GET') {
+        if(role==='developer'){send(200,{branches:[]});return true;}
         if (!session) {
           send(401, { error: 'Sign in with GitHub to view branches.' });
           return true;
@@ -1315,7 +1405,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         }
         send(200, { branches });
       } else if (path === '/api/project-repositories' && req.method === 'GET') {
-        if (!session || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+        if (!session || !projectAdministrator) {
           send(403, { error: 'Sign in as the GitHub installation owner to create projects.' });
         } else if (!projectMaps || !credentials.projectKey) send(404, { error: 'Project provisioning is disabled.' });
         else send(200, {
@@ -1346,19 +1436,20 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
             redirect_uri: callback, code, code_verifier: state.verifier })
         });
         const user = await apiRequest('/user', auth.access_token);
-        if (!config.allowedUsers.some(login => login.toLowerCase() === user.login.toLowerCase())) {
+        if (!ownerSession(user) && !(await dynamicProjects()).some(p=>projectRole(user,config.owner,p.record.data))) {
           send(403, { error: 'This GitHub account has no HMLAB project access.' });
           return true;
         }
         res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
-          cookie('hmlab_session', pack({ login: user.login, exp: Date.now() + 28800000 }), 28800)]);
+          cookie('hmlab_session', pack({ login: user.login, id:user.id, exp: Date.now() + 28800000 }), 28800)]);
         redirect('/projects');
       } else if (path === '/api/projects' && req.method === 'POST') {
+        if(session&&!ownerSession(session)){send(403,{error:'Only the platform owner can create projects.'});return true;}
         if (!session) send(401, { error: 'Sign in with an authorized GitHub account.' });
         else if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid project request.' });
         } else if (url.searchParams.has('repository') || url.searchParams.has('newRepository')) {
-          if (!projectMaps || !credentials.projectKey || session.login.toLowerCase() !== config.owner.toLowerCase()) {
+          if (!projectMaps || !credentials.projectKey || !projectAdministrator) {
             send(403, { error: 'Project provisioning is unavailable for this account.' });
           } else {
             let raw = '';
@@ -1399,11 +1490,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       } else send(404, { error: 'Page unavailable.' });
     } catch (error) {
       console.error(error.message);
-      send(502, { error: error.message });
+      send(error.status||502, { error: error.message });
     }
     return true;
   };
-  const shells=projectShell({config,kubernetes,isOwner:req=>sessionFor(req)?.login.toLowerCase()===config.owner.toLowerCase(),resolve:async(project,branch)=>{
+  const shells=projectShell({config,kubernetes,isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch)=>{const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch)=>{
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
     if(branch===parent.record.data.branch)return parent;
@@ -1413,6 +1504,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   handler.upgrade=shells.upgrade;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));
+  handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,config.owner,p.record.data)));};
   handler.isOwner = req => sessionFor(req)?.login.toLowerCase() === config.owner.toLowerCase();
   return handler;
 }

@@ -2,6 +2,25 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## Project collaborators in progress - 2026-11-10
+
+Read [PROJECT-COLLABORATORS.md](PROJECT-COLLABORATORS.md) for the role matrix,
+identity binding, tests and the separate OAuth login setup. Admins are scoped to
+assigned projects; Developers see Staging only, with no Production/Development,
+settings, backup/download, promotion or deletion access. No real collaborator
+has been added. Existing GitHub repository permissions are unchanged.
+
+HMLAB Portal Sign-in was registered under heshammostafa77. The owner must generate
+its client secret and use scripts/configure-github-login.py; never paste it into
+chat or Git. Then activate github.login.existingSecret=portal-github-login while
+preserving installed values. Until activation is verified, external collaborator
+sign-in remains pending; existing owner login still works.
+
+Next action: finish the hidden-secret handoff, deploy/verify backend and UI, then
+update this checkpoint with actual Helm revisions and push reviewed work. The
+installer's frozen pins have not been changed; port backend and UI together later.
+Cloud resource creation and cloud live deployment stay disabled.
+
 ## Installer synchronization published - 2026-11-10
 
 Both repositories are synchronized for the current React implementation. Read
