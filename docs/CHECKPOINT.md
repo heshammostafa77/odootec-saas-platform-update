@@ -2,6 +2,38 @@
 
 Date: 2026-11-10. Resume from shared GitHub main after a fast-forward pull.
 
+## React Odoo Logs screen - 2026-11-10
+
+Odoo runtime Logs is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=logs.
+It retains the dark viewer, existing branch header/sidebar and plum/teal style.
+The existing owner-only GET /api/project-logs contract supplies the selected
+Production/Staging Odoo pod's latest 500 lines, bounded by the backend to 256KiB.
+Development has no persistent Odoo and cannot open runtime logs. Backend ownership,
+branch selection and existing session-ID redaction remain unchanged.
+
+The view refreshes every five seconds while visible and on focus, with bounded
+12-second requests, no overlap and abort/isolation on branch changes. Pause cancels
+an in-flight read and stops log polling; Resume reads again immediately. Existing
+rows remain during background refresh/failure; errors and Retry are explicit.
+Search and All/Warnings/Errors/Warnings and errors filters retain multiline
+tracebacks and classify CRITICAL as error. Logs render only as escaped React text.
+Filters survive background updates. Auto-follow only scrolls when already at the
+bottom, allowing older rows to be read. Logs selection survives branch navigation,
+reload and Back. No ordinary Refresh button or new backend permission was added.
+
+Only preview release **13** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 30 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA covered severity/search/tracebacks, Pause, automatic pod/update changes with
+filters retained, Staging/Development navigation and reload. HTTPS preview deep
+link/assets and existing portal endpoints pass. No signed-in live log acceptance
+is claimed; raw customer logs and browser sessions were not exported or committed.
+Production assets exclude synthetic fixtures. No Odoo restart or data change.
+
+**Next action: user reviews Odoo Logs, then migrate Monitor next, one screen at a
+time.** Keep the working portal available; remaining screens link to it. Cloud
+resource creation and DigitalOcean deployment remain disabled.
+
 ## React Status screen - 2026-11-10
 
 Status is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=status.

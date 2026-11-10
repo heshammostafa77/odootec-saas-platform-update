@@ -1,6 +1,6 @@
 # Projects UI preview
 
-The Projects catalogue, Create Project modal, branch History, Builds and Status use React and
+The Projects catalogue, Create Project modal, branch History, Builds, Status and Odoo Logs use React and
 TypeScript with Vite.
 It reuses the current portal's CSS palette, cards and existing authenticated
 GET `/api/projects`. Create New opens the migrated modal, reads
@@ -126,3 +126,10 @@ Status stays in the preview at `?project=NAME&tab=status`, using the existing
 PostgreSQL and backup-storage checks, with unknown uptime for insufficient history.
 Background refresh retains prior measurements and reports refresh errors explicitly.
 No infrastructure checks or monitoring permissions are changed.
+
+Odoo runtime Logs uses `?project=NAME&branch=BRANCH&tab=logs` and the existing
+owner-only `GET /api/project-logs`, every five seconds while visible. Search and
+severity filters retain tracebacks. Pause stops/cancels reads; Resume reads again.
+The backend still selects the newest serving Odoo pod and limits reads to 500
+lines/256KiB. Development has no runtime log view. Output is plain text, held only
+in component memory. No customer logs or sessions belong in Git.
