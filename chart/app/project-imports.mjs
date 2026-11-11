@@ -74,7 +74,12 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
       fail('Code or deployment changed. Validate a new import against the current revision.');
     return deployment;
   }
-  const sftp=projectSftpImports({settings:storage.sftp,storage,client:sftpClient,k,maps,environment,reserve,state,save,all,store,assertTarget});
+  const sftpWorkspace={...storage};
+  for(const field of ['importScratchSize','importMaxExpandedBytes','importDatabaseSize']){
+    if(storage.sftp?.[field]!==undefined)sftpWorkspace[field]=storage.sftp[field];
+  }
+  const workspace=s=>s.sftp?sftpWorkspace:storage;
+  const sftp=projectSftpImports({settings:storage.sftp,storage:sftpWorkspace,client:sftpClient,k,maps,environment,reserve,state,save,all,store,assertTarget});
   async function start(project,branch,req){
     const length=Number(req.headers['content-length']);
     if(req.headers['content-type']?.split(';')[0]!=='application/zip'||!Number.isSafeInteger(length)||length<=0||length>(storage.importMaxUploadBytes||2147483648))fail('Upload an Odoo ZIP within the configured size limit.',422);
@@ -88,7 +93,7 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   }
   async function state(id){if(!/^import-[a-z0-9-]{1,55}$/.test(id||''))fail('Invalid import identifier.',400);return checked(maps+'/'+id);}
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
-    sftpEnabled:Boolean(sftp&&(pilot.parentStateName||storage.sftp.allowProduction===true)),
+    sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
       .map(({id,phase,message,createdAt,report,safetyBackupId,environment})=>({id,phase,message,createdAt,report,safetyBackupId,environment}))};}
   async function log(project, branch, environment) {
@@ -124,15 +129,15 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   function podBase(s,apply=false){return {restartPolicy:'Never',automountServiceAccountToken:false,
     securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
     imagePullSecrets:s.previous.template.spec.imagePullSecrets||[],
-    volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:storage.importScratchSize||'10Gi'}},
+    volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
       ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
   function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
     IMPORT_SOURCE_KEY:s.sourceKey,IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
-    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(storage.importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
+    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
   function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:['python3','/import-runner/import.py',mode],env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
-    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?storage.importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':storage.importScratchSize||'10Gi'}},
+    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':workspace(s).importScratchSize||'10Gi'}},
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
   async function job(s,type){
     const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
@@ -147,11 +152,11 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     const pod=podBase(s,type!=='validate');pod.volumes.push(...codeVolumes);
     const ca=storage.caSecret?[{name:'import-ca',mountPath:'/cert',readOnly:true}]:[];
     if(type==='validate'){
-      pod.volumes.push({name:'checkdb',emptyDir:{sizeLimit:storage.importDatabaseSize||'10Gi'}});
+      pod.volumes.push({name:'checkdb',emptyDir:{sizeLimit:workspace(s).importDatabaseSize||'10Gi'}});
       const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
       pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'download',pgImage,'download',secrets(s),[...mounts,...ca]),
         {name:'postgres',image:pgImage,restartPolicy:'Always',command:['sh','-ec','initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB'],
-          volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi',...(s.sftp&&{'ephemeral-storage':storage.importDatabaseSize||'10Gi'})},limits:{cpu:'1',memory:'512Mi',...(s.sftp&&{'ephemeral-storage':storage.importDatabaseSize||'10Gi'})}},
+          volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})},limits:{cpu:'1',memory:'512Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})}},
           startupProbe:{exec:{command:['pg_isready','-h','127.0.0.1','-U','odoo','-d','postgres']},periodSeconds:2,failureThreshold:60}},
         worker(s,'restore-test',pgImage,'restore-test'),worker(s,'validate',app.image,'validate',odooEnv,[...mounts,...codeMounts])];
       pod.containers=[worker(s,'publish',pgImage,'publish',secrets(s),[...mounts,...ca])];

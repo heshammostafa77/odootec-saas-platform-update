@@ -41,7 +41,7 @@ function fixture() {
     throw Error('Unexpected Kubernetes operation '+path);
   };
   const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'test',importScratchSize:'64Gi',
-    sftp:{enabled:true,host:'sftp.internal',hostFingerprint,maxUploadBytes:8*1024**3}}}},sftpClient:gateway,
+    sftp:{enabled:true,host:'sftp.internal',allowedEnvironments:['sample-stg'],hostFingerprint,maxUploadBytes:8*1024**3}}}},sftpClient:gateway,
     store:{async uploadMultipart(key,stream,bytes,checksum){assert.match(key,/source\.zip$/);assert.equal(bytes,zip.length);assert.equal(checksum,sha256);for await(const chunk of stream)assert.deepEqual(chunk,zip);return {size:bytes,sha256:checksum};}},
     resolve:async(project,branch)=>({project:project+(branch==='STG'?'-stg':''),workloadDeployment:'sample-odoo',host:'project.example.com',
       parentStateName:branch==='STG'?'parent':undefined,record:{data:{provisioned:'true'}}}),
@@ -52,6 +52,7 @@ function fixture() {
 test('portal authorizes one branch and owner, then verifies the transfer before queuing isolated validation',async()=>{
   const {api,leases,records,deployment,calls}=fixture();
   await assert.rejects(api.sftp.catalog('sample','PRD',owner),/Staging only/);
+  await assert.rejects(api.sftp.catalog('other','STG',owner),/not enabled/);
   await assert.rejects(api.sftp.action('sample','STG',owner,{action:'register',publicKey:'not-a-public-key'}),/Ed25519/);
   const {fingerprint}=await api.sftp.action('sample','STG',owner,{action:'register',publicKey:publicKey()});
   const session=await api.sftp.action('sample','STG',owner,{action:'start',fingerprint,size:zip.length,sha256});

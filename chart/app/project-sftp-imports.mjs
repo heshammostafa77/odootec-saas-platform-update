@@ -21,9 +21,17 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     if(result.status!==200)fail('SSH key registration is unavailable.',503);
     return {keys:JSON.parse(result.data.data.keys),record:result.data};
   };
+  const allowed=settings.allowedEnvironments;
+  if(allowed!==undefined&&(!Array.isArray(allowed)||allowed.length<1||allowed.length>16||
+    !allowed.every(name=>typeof name==='string'&&/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))))
+    throw Error('Configure valid SFTP pilot environment names');
+  function allows(pilot){
+    return Boolean((pilot.parentStateName||settings.allowProduction===true)&&(!allowed||allowed.includes(pilot.project)));
+  }
   const scope=async(project,branch)=>{
     const pilot=await environment(project,branch);
     if(!pilot.parentStateName&&settings.allowProduction!==true)fail('SSH uploads are enabled for Staging only.',403);
+    if(!allows(pilot))fail('SSH uploads are not enabled for this environment.',403);
     return pilot;
   };
   const descriptor=(s,info={})=>({id:s.id,phase:s.phase,bytes:info.bytes??0,size:s.sftp.size,expiresAt:s.sftp.expiresAt,
@@ -119,5 +127,5 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     await save(record,s,'queued','SFTP upload verified; isolated validation queued.');
     await gateway.remove(s.id).catch(()=>{});
   }
-  return {catalog,action,transfer};
+  return {allows,catalog,action,transfer};
 }
