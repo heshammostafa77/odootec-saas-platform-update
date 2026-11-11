@@ -82,6 +82,58 @@ to Git for Windows' `openssl.exe`. Run the root repository checks and React
 package checks. The gateway chart requires image, storage, Secret reference and
 VPN CIDR inputs for lint and template.
 
+## HMLAB public endpoint
+
+The live portal serves backend 117 and UI 30 with `projectAccess: true` and
+`allowProduction: false`. **Project Settings → SSH Access** lets an
+administrator select eligible Staging environments and list up to 16 exact
+source IPv4 addresses. A lease requires a registered Ed25519 key and a TCP
+peer on its approved IP list. Complete or cancel active uploads before editing
+the project policy. Settings use a version check to prevent stale edits.
+
+The `hmlab-sftp` release in `hmlab-transfer` pins the SFTP-only MetalLB
+Service `hmlab-sftp-sftp` to `10.0.0.61:2222`. Its LoadBalancer uses
+`externalTrafficPolicy: Local` to preserve source IP, and `sourceCIDRs` feeds
+both the Service source ranges and the Kubernetes NetworkPolicy. The HTTPS API
+uses the separate in-cluster Service on TCP 9443. Gateway revision 2 runs
+`sha256:dd4069affe6cd668825a813495f752cddad68c381ce2ca0631d09a83a4e22c81`
+from the k8s-w02 image cache. The node-local spool is 4 GiB and the upload
+limit is 3 GiB. Publish the image to a private registry before moving or
+rebuilding that worker.
+
+### FortiGate and DNS cutover
+
+1. Identify the FortiGate WAN interface and public IPv4. Ask the uploader for
+   the public IPv4 their laptop uses off VPN and create a `/32` source object.
+2. In **Policy & Objects → Virtual IPs**, create an IPv4 port-forwarding VIP
+   on the WAN interface, mapping public TCP 2222 to `10.0.0.61` TCP 2222.
+3. In **Firewall Policy**, create a WAN-to-lab policy with the approved source
+   object, the VIP as destination and a TCP 2222 service. Enable session logs
+   and preserve the source IP by leaving source NAT off. For central NAT,
+   verify the matching central SNAT rules also preserve it. Leave the policy
+   disabled until the gateway source ranges are set.
+4. Upgrade the gateway Helm release with `sourceCIDRs` containing the
+   approved public `/32` entries. The rollout currently allows only the lab
+   control-plane test address. Remove that entry for the public cutover.
+   Keep `requireClientIPs: true`, the pinned VIP and the dedicated SFTP
+   Service. Set the project's SSH Access IP list to the same approved address
+   and enable only the chosen Staging branch.
+5. Create a DNS-only A record for `sftp.cloud.odootec.com` pointing at the
+   FortiGate WAN IPv4. If the public name changes, update the portal's SFTP
+   `host` setting. Enable the FortiGate policy and test from the approved
+   address off VPN. Confirm the host fingerprint, resume a partial upload,
+   and verify rejection from an unapproved source. The Production switch
+   requires a separate platform configuration change.
+
+On the internal lab path, the pinned host key responded on the new Service.
+The portal returned 403 for anonymous settings requests, disabled Staging and
+Production, 200 for the temporarily enabled test Staging branch, and 409 for a
+stale settings edit. The temporary test policy was revoked. Odoo Deployment and
+PostgreSQL cluster identities and specs matched the pre-rollout baseline.
+External DNS and WAN connectivity still need verification.
+
+[FortiGate port-forwarding VIP documentation](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/155333/virtual-ips-with-port-forwarding)
+
 ## HMLAB VPN pilot, 2026-11-11
 
 - Built `localhost/hmlab-sftp-import:ab22885` for Linux AMD64 as UID/GID

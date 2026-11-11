@@ -2,7 +2,17 @@
 
 Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
 
-## Large backup SFTP upload implementation
+## Public SFTP access for HMLAB
+
+The 2026-11-11 rollout activated **Project Settings → SSH Access** on the live
+portal (backend 117, UI 30). The `hmlab-sftp` release is at revision 2 in
+`hmlab-transfer`. FortiGate should target the pinned MetalLB address
+`10.0.0.61:2222`. Public DNS, the source allowlist and the inbound FortiGate
+rule are pending. No branch is enabled by default. Production is gated off.
+Follow the [public SFTP cutover instructions](SFTP-BACKUP-UPLOAD.md#hmlab-public-endpoint)
+before testing from outside the VPN.
+
+## Completed large backup SFTP VPN pilot
 
 Backups can offer an opt-in Staging upload session tied to a project admin,
 branch and registered Ed25519 public key. The private gateway reserves disk
@@ -17,8 +27,7 @@ Odoo 20 backup over VPN at byte 22,806,528. The portal verified SHA-256 and
 restored the backup into isolated PostgreSQL with all 14 attachments matching.
 A follow-up VPN test verified clean OpenSSH upload and resume exits after fixing
 the gateway's subsystem close. The pilot branch, gateway and test storage were
-removed. The live portal serves revisions 116 and 29 using the pre-pilot
-configuration, with SFTP disabled. See the pilot record for the rebuilt image
+removed. The live portal returned to the pre-pilot configuration at revisions 116 and 29 after the test. See the pilot record for the rebuilt image
 and the remaining checks for a persistent private VPN route.
 
 ## Branch Logs sources live - 2026-11-11
