@@ -4,6 +4,27 @@ import {backupStore} from './backup-s3.mjs';
 import {buildLock} from './builds.mjs';
 import {expired,pausedAnnotation} from './subscriptions.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
+const importPhases = {
+  uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
+  queued: ['INFO', 'Upload complete. Isolated validation is queued.'],
+  validating: ['INFO', 'Restoring the ZIP into an isolated database for validation.'],
+  ready: ['INFO', 'Validation passed. Waiting for confirmation to replace the database.'],
+  quiescing: ['INFO', 'Replacement confirmed. Stopping application writes.'],
+  backing_up: ['INFO', 'Application stopped. Creating the safety backup.'],
+  applying: ['INFO', 'Safety backup complete. Restoring the validated database.'],
+  starting: ['INFO', 'Database restored. Checking Odoo readiness.'],
+  completed: ['INFO', 'Database import completed and Odoo is ready.'],
+  rolling_back: ['WARNING', 'Import or readiness failed. Restoring the safety backup.'],
+  recovering: ['WARNING', 'Checking readiness of the original database.'],
+  rolled_back: ['WARNING', 'Import rolled back and the original database is ready.'],
+  failed: ['ERROR', 'Database import failed. See Backups for the operation status.'],
+  recovery_required: ['ERROR', 'Recovery requires an administrator. Maintenance remains enabled.']
+};
+
+function importEvents(state) {
+  const history = Array.isArray(state.logEvents) ? state.logEvents : [];
+  return history.length ? history : [{ phase: state.phase, at: state.updatedAt || state.createdAt }];
+}
 const clone=x=>JSON.parse(JSON.stringify(x));
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,store:providedStore}) {
@@ -13,7 +34,13 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Import Kubernetes operation failed ('+r.status+')');return r.data;};
   const path=s=>'/apis/apps/v1/namespaces/'+ns+'/deployments/'+s.environment+'-odoo';
   const all=async()=> (await checked(maps+'?labelSelector=hmlab.io/import-record=true')).items;
-  const save=async(record,s,phase,message)=>{s={...s,phase,message,updatedAt:new Date().toISOString()};await checked(maps+'/'+s.id,{metadata:{resourceVersion:record.metadata.resourceVersion},data:{state:JSON.stringify(s)}},'PATCH');};
+  const save=async(record,s,phase,message)=>{
+    const updatedAt = new Date().toISOString();
+    const logEvents = importEvents(s);
+    s = { ...s, phase, message, updatedAt,
+      logEvents: [...logEvents, ...(phase === s.phase ? [] : [{phase, at:updatedAt}])].slice(-24) };
+    await checked(maps+'/'+s.id,{metadata:{resourceVersion:record.metadata.resourceVersion},data:{state:JSON.stringify(s)}},'PATCH');
+  };
   async function environment(project,branch){const p=await resolve(project,branch);if(!p||p.record.data.deleting||!p.record.data.provisioned||expired(p.record.data))fail('Choose an active Production or Staging environment.');return p;}
   async function hasActive(project){return(await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===project&&!terminal.has(s.phase)&&s.phase!=='ready';});}
   async function start(project,branch,req){
@@ -41,6 +68,21 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   async function list(project,branch){await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
       .map(({id,phase,message,createdAt,report,safetyBackupId,environment})=>({id,phase,message,createdAt,report,safetyBackupId,environment}))};}
+  async function log(project, branch, environment) {
+    const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
+      record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
+      .filter(state => state.project === project && state.branch === branch && state.environment === environment &&
+        /^import-[a-z0-9-]{1,55}$/.test(state.id));
+    const lines = states.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
+      .flatMap(state => importEvents(state).slice(-24).flatMap(event => {
+        if (!Object.hasOwn(importPhases, event.phase) || !Number.isFinite(Date.parse(event.at))) return [];
+        const [level, message] = importPhases[event.phase];
+        return [{ at: new Date(event.at).toISOString(), level, message, id: state.id }];
+      })).sort((a,b)=>a.at.localeCompare(b.at))
+      .map(event => event.at + ' ' + event.level + ' [' + event.id + '] ' + event.message);
+    return { pod: null, logs: lines.join('\n'), context: 'Recent database imports',
+      ...(!lines.length && {message:'No database import activity is available for this branch.'}) };
+  }
   async function confirm(project,branch,id,confirmation){
     const record=await state(id),s=JSON.parse(record.data.state);
     if(s.project!==project||s.branch!==branch||s.phase!=='ready')fail('Choose a validated import for this environment.');
@@ -163,5 +205,5 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     if(record)try{await step(record);}catch(error){const s=JSON.parse(record.data.state);console.error('Import reconciliation:',s.id,error.message);if(['queued','validating'].includes(s.phase))await save(record,s,'failed',error.message);}
     for(const record of records){const s=JSON.parse(record.data.state);if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,confirm,reconcile,hasActive};
+  return {start,list,log,confirm,reconcile,hasActive};
 }

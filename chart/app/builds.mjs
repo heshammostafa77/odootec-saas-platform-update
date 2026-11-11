@@ -11,6 +11,16 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const snapshotGuard=readFileSync(new URL('./snapshot-guard.py',import.meta.url),'utf8');
 const runner = readFileSync(new URL('./build-runner.py', import.meta.url), 'utf8');
 
+const requirementsMessages = {
+  blocked: 'requirements.txt contains Python dependencies. Automatic pip installation is disabled. Use an administrator-built Odoo image.',
+  empty: 'requirements.txt is empty. No packages were installed.',
+  absent: 'No requirements.txt was found at the repository root. No packages were installed.'
+};
+function requirementsOutcome(output) {
+  if (output.includes('Python requirements need an administrator-built base image; automatic pip installation is not enabled')) return 'blocked';
+  return /^HMLAB_REQUIREMENTS:(blocked|empty|absent)\s*$/m.exec(output)?.[1];
+}
+
 export function buildDiagnostics(logs) {
   const results = []; let type = 'build', active = null, traceback = [];
   for (const line of logs.split('\n')) {
@@ -350,6 +360,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (status !== 'passed') return;
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + state.id + '-check'));
       const log = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=source&tailLines=5', undefined, 'GET', { plainText: true });
+      const requirements = requirementsOutcome(String(log.data));
+      if (requirements) state.dependencyCheck = { outcome: requirements, at: new Date().toISOString() };
       state.modules = JSON.parse(String(log.data).split('\n').find(line => line.startsWith('BUILD_MODULES:')).slice(14));
       if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
@@ -452,6 +464,37 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
     } finally { running = false; }
   }
+  async function dependencyLog(project, branch, environment) {
+    const state = (await all()).map(record => JSON.parse(record.data.state))
+      .filter(build => build.project === project && build.branch === branch && build.environment === environment && !build.development)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (!state) return { pod: null, logs: '', message: 'No dependency checks have been recorded for this branch.' };
+    const context = 'Build ' + state.id;
+    const unavailable = { pod: null, logs: '', context, message: 'No dependency check output is available for this build. The check may be pending or its logs may have expired.' };
+    if (!/^build-[a-f0-9]{32}$/.test(state.id)) return unavailable;
+    const format = (outcome, at) => {
+      if (!Object.hasOwn(requirementsMessages, outcome) || !Number.isFinite(Date.parse(at))) return unavailable;
+      const level = outcome === 'blocked' ? 'ERROR' : 'INFO';
+      return { pod: null, context, logs: new Date(at).toISOString() + ' ' + level + ' ' + requirementsMessages[outcome] };
+    };
+    if (state.dependencyCheck) return format(state.dependencyCheck.outcome, state.dependencyCheck.at);
+    if (state.phase === 'failed' && requirementsOutcome(state.message || '') === 'blocked') {
+      return format('blocked', state.updatedAt || state.createdAt);
+    }
+    const jobName = state.id + '-check';
+    const job = await checked(jobs + '/' + jobName, undefined, 'GET', [200, 404]);
+    if (!job?.metadata?.uid || job.metadata.labels?.['hmlab.io/project'] !== environment || job.metadata.labels?.['hmlab.io/build'] !== 'true') return unavailable;
+    const listing = await checked(core + '/pods?' + new URLSearchParams({ labelSelector: 'job-name=' + jobName }));
+    const pod = listing.items.find(item => item.metadata.labels?.['hmlab.io/project'] === environment &&
+      item.metadata.ownerReferences?.some(owner => owner.kind === 'Job' && owner.name === jobName && owner.uid === job.metadata.uid) &&
+      item.status?.initContainerStatuses?.some(container => container.name === 'source' && !container.state?.waiting));
+    if (!pod) return unavailable;
+    const result = await k(core + '/pods/' + encodeURIComponent(pod.metadata.name) + '/log?' +
+      new URLSearchParams({ container: 'source', tailLines: '60', limitBytes: '8192' }),
+      undefined, 'GET', { plainText: true, maxResponseBytes: 16384 });
+    if (result.status !== 200 || typeof result.data !== 'string') return unavailable;
+    return format(requirementsOutcome(result.data), state.updatedAt || state.createdAt);
+  }
   async function logs(id) {
     if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
     const record = await checked(maps + '/' + id);
@@ -501,5 +544,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
 }

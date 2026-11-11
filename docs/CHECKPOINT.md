@@ -2,6 +2,27 @@
 
 Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
 
+## Branch Logs sources prepared - 2026-11-11
+
+The React Logs tab offers odoo.log, pip.log and import-database.log. The pip view
+shows the latest matching branch build's requirements.txt check. It reports the
+outcome with fixed messages. Automatic pip installation remains disabled and
+nonempty requirements still require an administrator-built image.
+
+Database import logs record timestamped upload, validation, confirmation, safety
+backup, restore, readiness and rollback milestones for recent operations.
+Milestones live in the existing import record and follow its retention policy.
+Older records show their last recorded phase. Import logs are restricted to
+project administrators. Staging Developers can read Odoo and dependency logs for
+their assigned Staging environments. The new sources use the existing log API
+with an allowlisted source selector and omit raw package or database output.
+
+Repository checks, TypeScript, 70 UI tests, Vite packaging and both Helm lints
+passed. The unrelated ConfigMap symlink test was excluded on Windows due to the
+account's symlink permission. Local Chrome verified switching among all three
+sources with synthetic data. The next release needs both the portal backend
+and React UI. The live Monitor rollout remains UI revision 26 / backend 111.
+
 ## Larger branch Monitor charts - 2026-11-11
 
 The React Monitor now uses taller plots, larger axis labels and legends, and up

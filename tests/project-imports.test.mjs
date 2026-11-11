@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {projectImports} from '../chart/app/project-imports.mjs';
 function fixture(phase='ready'){
  const s={id:'import-test-123',project:'test',branch:'PRD',environment:'test',phase,revision:'abc',prefix:'imports/test/123',previous:{replicas:1},createdAt:new Date().toISOString()};
- const writes=[];const record=()=>({metadata:{resourceVersion:'1'},data:{state:JSON.stringify(s)}});
+ const writes=[];const record=()=>({metadata:{resourceVersion:'1',labels:{'hmlab.io/import-record':'true','hmlab.io/project':s.environment}},data:{state:JSON.stringify(s)}});
  const k=async(path,body,method)=>{if(method){writes.push({path,body,method});if(path.includes('/configmaps/'))Object.assign(s,JSON.parse(body.data.state));return {status:200,data:{}};}
   if(path.includes('/configmaps?'))return {status:200,data:{items:[record()]}};
   if(path.includes('/configmaps/'))return {status:200,data:record()};
@@ -39,4 +39,19 @@ test('direct-mode imports and import recovery verify Odoo HTTP then restore both
   assert.equal(writes.filter(w=>w.path.includes('/httproutes/')).length,2);
   assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='starting'?'completed':'rolled_back');
  }
+});
+
+test('import log retains phase transitions and excludes other branches and raw restore errors',async()=>{
+ const {api,s}=fixture('validating');
+ s.message='private database error details';
+ s.logEvents=[{phase:'uploading',at:s.createdAt},{phase:'validating',at:s.createdAt}];
+ await api.reconcile();
+ const result=await api.log('test','PRD','test');
+ assert.match(result.logs,/Uploading the backup ZIP/);
+ assert.match(result.logs,/isolated database for validation/);
+ assert.match(result.logs,/ERROR \[import-test-123\] Database import failed/);
+ assert.doesNotMatch(result.logs,/private database error|Kubernetes events/);
+ assert.equal((await api.log('test','STG-one','test')).logs,'');
+ assert.equal((await api.log('other','PRD','test')).logs,'');
+ assert.equal((await api.log('test','PRD','another-environment')).logs,'');
 });

@@ -147,3 +147,31 @@ test('Envoy-only build readiness and recovery use direct Odoo HTTP and both rout
   assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='deploying'?'succeeded':'rolled_back');
  }
 });
+
+test('dependency log uses only an owned check pod and returns fixed messages instead of raw output',async()=>{
+ const id='build-'+'e'.repeat(32),jobName=id+'-check',calls=[];
+ const state={id,project:'sample',environment:'sample-stg',branch:'STG',phase:'checking',createdAt:'2026-11-11T00:00:00Z'};
+ const job={metadata:{uid:'owned-job',labels:{'hmlab.io/project':'sample-stg','hmlab.io/build':'true'}}};
+ const pod={metadata:{name:'check-pod',labels:{'hmlab.io/project':'sample-stg'},ownerReferences:[{kind:'Job',name:jobName,uid:'foreign-job'}]},
+   status:{initContainerStatuses:[{name:'source',state:{terminated:{exitCode:1}}}]}};
+ const k=async(path,body)=>{
+   assert.equal(body,undefined);calls.push(path);
+   if(path.includes('/configmaps?'))return {status:200,data:{items:[{data:{state:JSON.stringify(state)}}]}};
+   if(path.endsWith('/jobs/'+jobName))return {status:200,data:job};
+   if(path.includes('/pods?'))return {status:200,data:{items:[pod]}};
+   if(path.includes('/check-pod/log?container=source'))return {status:200,data:'HMLAB_REQUIREMENTS:blocked\nprivate index credential'};
+   throw Error('Unexpected request '+path);
+ };
+ const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}}});
+ assert.equal((await pipeline.dependencyLog('sample','PRD','sample')).logs,'');
+ assert.equal((await pipeline.dependencyLog('sample','STG','sample-stg')).logs,'');
+ assert.ok(calls.every(path=>!path.includes('/log?')));
+ pod.metadata.ownerReferences[0].uid='owned-job';
+ const output=await pipeline.dependencyLog('sample','STG','sample-stg');
+ assert.match(output.logs,/ERROR requirements\.txt contains Python dependencies/);
+ assert.doesNotMatch(output.logs,/credential/);
+ state.dependencyCheck={outcome:'empty',at:state.createdAt};
+ calls.length=0;
+ assert.match((await pipeline.dependencyLog('sample','STG','sample-stg')).logs,/INFO requirements\.txt is empty/);
+ assert.equal(calls.length,1);
+});

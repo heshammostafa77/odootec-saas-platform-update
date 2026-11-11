@@ -24,6 +24,7 @@ def extract():
     destination = WORK / 'addons'
     destination.mkdir(parents=True, exist_ok=True)
     total = count = 0
+    requirements_seen = False
     with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
         for member in source:
             total += member.size
@@ -37,7 +38,9 @@ def extract():
             if not relative:
                 continue
             if relative == ('requirements.txt',) and member.isfile():
+                requirements_seen = True
                 if source.extractfile(member).read().strip():
+                    print('HMLAB_REQUIREMENTS:blocked', flush=True)
                     raise ValueError('Python requirements need an administrator-built base image; automatic pip installation is not enabled')
             if relative[0] != 'addons':
                 continue
@@ -55,6 +58,7 @@ def extract():
             if target.suffix == '.xml':
                 ET.fromstring(content)
             target.write_bytes(content)
+    print('HMLAB_REQUIREMENTS:empty' if requirements_seen else 'HMLAB_REQUIREMENTS:absent', flush=True)
     modules = []
     versions = {}
     for path in sorted(destination.glob('*/__manifest__.py')):

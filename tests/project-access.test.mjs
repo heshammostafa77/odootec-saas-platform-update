@@ -109,3 +109,15 @@ test('authorized Staging Connect asserts the portal actor and a purpose/database
  const encoded=/name="ticket" value="([A-Za-z0-9_.-]+)"/.exec(r.body)[1].split('.')[0];
  const c=JSON.parse(Buffer.from(encoded,'base64url'));assert.equal(c.purpose,'odoo-connect-v2');assert.equal(c.db,'odoo');assert.equal(c.sub,'developer');assert.equal(c.aud,'stage.example.com');assert.equal(c.password,undefined);
 });
+
+test('branch log source selection preserves Staging access and restricts import logs to admins',async()=>{
+ const f=fixture(),base='/api/project-logs?project=sample&branch=';
+ const dependency=await f.call(base+'STG-one&source=pip');
+ assert.equal(dependency.status,200);
+ assert.equal(dependency.body.context,'Build build-'+'b'.repeat(32));
+ assert.equal((await f.call(base+'PRD&source=pip')).status,403);
+ assert.equal((await f.call(base+'STG-one&source=import')).status,403);
+ assert.equal((await f.call(base+'STG-one&source=import',{login:'admin',id:30})).status,200);
+ assert.equal((await f.call(base+'STG-one&source=unrecognized')).status,400);
+ assert.equal(f.writes.length,0);
+});

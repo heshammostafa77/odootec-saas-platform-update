@@ -1322,6 +1322,15 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         }
         const name = url.searchParams.get('project');
         const branch = url.searchParams.get('branch');
+        const source = url.searchParams.get('source') ?? 'odoo';
+        if (!['odoo', 'pip', 'import'].includes(source)) {
+          send(400, { error: 'Choose an available log source.' });
+          return true;
+        }
+        if (source === 'import' && !projectAdministrator) {
+          send(403, { error: 'Only project administrators can read database import logs.' });
+          return true;
+        }
         let pilot = (await dynamicProjects()).find(candidate => candidate.project === name);
         if (!pilot?.record.data.provisioned || pilot.record.data.deleting) {
           send(404, { error: 'This project has no available deployment.' });
@@ -1334,6 +1343,16 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
             return true;
           }
           pilot = stagingPilot(pilot, stage);
+        }
+        if (source === 'pip') {
+          send(200, builds ? await builds.dependencyLog(name, branch, pilot.project) :
+            { logs: '', pod: null, message: 'Dependency checks are unavailable for this branch.' });
+          return true;
+        }
+        if (source === 'import') {
+          send(200, imports ? await imports.log(name, branch, pilot.project) :
+            { logs: '', pod: null, message: 'Database imports are unavailable for this branch.' });
+          return true;
         }
         const pods = '/api/v1/namespaces/' + pilot.workloadNamespace + '/pods';
         const listing = await kubernetes(pods + '?' + new URLSearchParams({
