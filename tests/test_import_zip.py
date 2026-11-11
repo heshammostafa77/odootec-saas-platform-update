@@ -11,8 +11,18 @@ class ImportZipTests(unittest.TestCase):
     def test_valid_backup_and_filestore(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);name='ab/'+'a'*40
-            worker.extract_zip(self.archive(root,{'filestore/'+name:b'bytes'}),root,'20.0',10000)
-            self.assertEqual((root/'data/filestore/odoo'/name).read_bytes(),b'bytes')
+            archive=self.archive(root,{'filestore/'+name:b'bytes','filestore/checklist/'+name:b''})
+            worker.extract_zip(archive,root,'20.0',10000)
+            filestore=root/'data/filestore/odoo'
+            self.assertEqual((filestore/name).read_bytes(),b'bytes')
+            self.assertFalse((filestore/'checklist').exists())
+
+    def test_reject_nonempty_or_nonstandard_checklist_entries(self):
+        for name,contents in [('ab/'+'a'*40,b'not empty'),('arbitrary',b'')]:
+            with self.subTest(name=name),tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                with self.assertRaisesRegex(ValueError,'Unsupported filestore path'):
+                    worker.extract_zip(self.archive(root,{'filestore/checklist/'+name:contents}),root,'20.0',10000)
     def test_reject_traversal_wrong_version_and_expansion(self):
         for extra,version,limit in [({'../outside':b'x'},'20.0',10000),({},'19.0',10000),({},'20.0',1),({'filestore/arbitrary':b'x'},'20.0',10000)]:
             with self.subTest(extra=extra,version=version,limit=limit),tempfile.TemporaryDirectory() as d:

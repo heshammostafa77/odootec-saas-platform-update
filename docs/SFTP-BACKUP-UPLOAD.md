@@ -84,7 +84,7 @@ VPN CIDR inputs for lint and template.
 
 ## HMLAB public endpoint
 
-The live portal serves backend 118 and UI 31 with `projectAccess: true`.
+The live portal serves backend 120 and UI 31 with `projectAccess: true`.
 `allowProduction: true` and `allowedProductionEnvironments: [hmlab-ee20-verify]`
 make that Production environment eligible. The general `allowedEnvironments`
 setting, when configured, still applies to all environments. In **Project
@@ -138,7 +138,10 @@ PostgreSQL cluster identities and specs matched the pre-rollout baseline.
 
 The later check from odootecsrv1 on 2026-11-11 resolved the SFTP hostname to
 41.32.30.30 and matched the gateway's Ed25519 host key on port 2222. The
-public ZIP upload and resume test is pending. The earlier diagnosis follows.
+real PRD upload passed SHA-256 verification and isolated validation after
+the import worker was updated to accept empty filestore cleanup markers and
+migrate files through Odoo's raw attachment field. A public Staging upload
+resume test is pending. The earlier diagnosis follows.
 
 
 On 2026-11-11, the gateway Pod and the TCP 2222 service endpoint were healthy.

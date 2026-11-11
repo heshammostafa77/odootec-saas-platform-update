@@ -38,6 +38,11 @@ def extract_zip(source,root,expected_version,max_bytes):
             if item.filename=='dump.sql':target=root/'dump.sql'
             elif item.filename.startswith('filestore/'):
                 relative=item.filename[len('filestore/'):]
+                # Odoo includes empty garbage collection markers in ZIP backups.
+                if (item.file_size == 0
+                        and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG)
+                        and re.fullmatch(r'checklist/[0-9a-f]{2}/[0-9a-f]{40}', relative)):
+                    continue
                 if not re.fullmatch(r'[0-9a-f]{2}/[0-9a-f]{40}',relative):raise ValueError('Unsupported filestore path')
                 target=root/'data/filestore/odoo'/relative
             else:continue
@@ -89,7 +94,7 @@ def restore(source,replace=False):
 
 
 PREPARE='''
-import os,hashlib,re,base64
+import os,hashlib,re
 from pathlib import Path
 from odoo.modules.module import get_modules
 p=env['ir.config_parameter'].sudo()
@@ -107,11 +112,11 @@ for attachment in env['ir.attachment'].sudo().browse([row[0] for row in env.cr.f
     if not re.fullmatch(r'[0-9a-f]{2}/[0-9a-f]{40}',name):raise ValueError('Unsupported attachment storage path')
     path=Path('/work/data/filestore/odoo')/name
     if not path.is_file():raise ValueError('The backup is missing filestore attachment '+str(attachment.id))
-    digest=hashlib.sha1()
-    with path.open('rb') as stream:
-        for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
-    if attachment.checksum and digest.hexdigest()!=attachment.checksum:raise ValueError('Attachment checksum differs: '+str(attachment.id))
-    attachment.write({'datas':base64.b64encode(path.read_bytes())})
+    content=path.read_bytes()
+    checksum=hashlib.sha1(content).hexdigest()
+    if attachment.checksum and checksum!=attachment.checksum:raise ValueError('Attachment checksum differs: '+str(attachment.id))
+    attachment.with_context(image_no_postprocess=True).write({'raw':content})
+    if attachment.checksum!=checksum:raise ValueError('Migrated attachment checksum differs: '+str(attachment.id))
 set_parameter('ir_attachment.location','db')
 env['ir.attachment'].sudo().force_storage()
 env.flush_all()

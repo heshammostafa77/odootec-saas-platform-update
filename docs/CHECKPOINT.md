@@ -4,24 +4,30 @@ Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
 
 ## Public SFTP access for HMLAB
 
-Live portal backend **118**, UI **31**, and SFTP gateway **4**. The gateway
+Live portal backend **120**, UI **31**, and SFTP gateway **4**. The gateway
 uses the pinned MetalLB address 10.0.0.61:2222 and allows the uploader
 46.101.81.178/32. From odootecsrv1, sftp.cloud.odootec.com now resolves to
 41.32.30.30 and returns the expected Ed25519 host key on TCP 2222.
 
 **Project Settings → SSH Access** has a full-width IPv4 field and individual
 branch rows. Chrome checked the layout at 1440px and 420px with synthetic data.
-The only eligible Production branch is hmlab-ee20-verify PRD. Live checks
-verified that its project opt-in is unchecked and four other Production
-projects remain ineligible. The ZIP limit is 3 GiB. Use the existing uploader
-SSH key. A simulated PRD upload passed checksum verification and queued
-isolated validation. The repository checks passed with 118 Node and 39 Python
-tests. Backend Helm lint and the six Odoo module ConfigMap comparisons passed.
+The only eligible Production branch is hmlab-ee20-verify PRD. The ZIP limit is
+3 GiB. The first real PRD upload from odootecsrv1 passed its SHA-256 check.
+Its isolated validation exposed two compatibility issues in the import
+worker. Revision 119 skipped standard empty Odoo filestore cleanup markers.
+Revision 120 migrated files using the raw attachment field and verified
+their checksums after writing. Other unexpected filestore paths still fail.
 
-Next action: enable the intended branch in Project Settings and complete a
-Staging upload, resume, and isolated validation using the real SFTP endpoint.
-If a PRD import is requested, verify its backup size and obtain confirmation
-in the portal before replacement. See [SFTP-BACKUP-UPLOAD.md](SFTP-BACKUP-UPLOAD.md).
+The same stored ZIP passed isolated validation on retry. Operation
+`import-hmlab-ee20-verify-mwcjr5ov-4d4c8d` is ready for review with 13
+database-backed attachments. The Production Deployment UID and generation
+matched the pre-validation check, PostgreSQL was healthy, and the live login
+returned HTTP 200. Repository checks passed with 118 Node and 40 Python tests.
+Helm lint passed and the installed Odoo shared-state payloads match the chart.
+
+Next action: review the validation result under PRD → Backups. Database
+replacement requires explicit confirmation and a safety backup. A public
+Staging upload resume test remains pending. See [SFTP-BACKUP-UPLOAD.md](SFTP-BACKUP-UPLOAD.md).
 
 ## Completed large backup SFTP VPN pilot
 
