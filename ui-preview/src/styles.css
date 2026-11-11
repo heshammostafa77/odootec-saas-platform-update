@@ -84,11 +84,11 @@ body.branch-view .banner,body.branch-view .project-settings,body.branch-view .in
 .monitor-status,.monitor-note{color:#bec8d4;font-size:12px;margin:0}
 .monitor details{border-top:1px solid #343941;padding:8px 0}
 .monitor summary{cursor:pointer;font-weight:650;padding:4px}
-.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:8px;margin:8px 0}
+.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(480px,calc((100% - 12px)/2))),1fr));gap:12px;margin:10px 0}
 .monitor-card{background:#20252b;border:1px solid #363c44;border-radius:6px;padding:12px;min-width:0}
-.monitor-card h3{font-size:14px;margin:0 0 7px}
-.monitor-card svg{display:block;width:100%;height:auto;margin:8px 0;color:#aeb9c5}
-.monitor-legend{display:flex;flex-wrap:wrap;gap:7px 14px;font-size:12px}
+.monitor-card h3{font-size:15px;margin:0 0 8px}
+.monitor-card svg{display:block;width:100%;margin:10px 0;color:#ccd6e1;font-size:13px}
+.monitor-legend{display:flex;flex-wrap:wrap;gap:7px 14px;font-size:13px}
 .monitor-stat{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #343941;padding:5px 0}
 .monitor-error{color:#ff9898}.monitor-chart-title{color:#bec8d4}.monitor-stat strong{white-space:nowrap}
 

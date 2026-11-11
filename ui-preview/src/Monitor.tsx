@@ -1,11 +1,61 @@
-import {useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {useRemote} from './useRemote';
 import {chartDomain,chartPath,isolatedPoints,metricValue,parseMonitor,ranges,type Metric} from './monitor-data';
 const colors=['#8bd178','#78b3ff','#f0c46b','#ff999b','#d2a1ff','#78dfd2'];
 const time=(value:number)=>new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function Chart({metric,start,end}:{metric:Metric;start:number;end:number}){
- const {minimum,maximum}=chartDomain(metric.series);
- return <><svg viewBox="0 0 620 175" role="img" aria-label={metric.title}><title>{metric.title} · {time(start)} to {time(end)}</title>{[0,1,2,3,4].map(i=><g key={i}><line x1="88" x2="610" y1={10+i*34} y2={10+i*34} stroke="#3a424c"/><text x="0" y={14+i*34} fill="currentColor" fontSize="11">{metricValue(maximum-(maximum-minimum)*i/4,metric.unit)}</text></g>)}{metric.series.map((s,i)=><g key={i}><path d={chartPath(s.points,start,end,minimum,maximum)} fill="none" stroke={colors[i%colors.length]} strokeWidth="2" strokeLinecap="round"/>{isolatedPoints(s.points,start,end).map(([t,v])=><circle key={t} cx={88+522*(t-start)/(end-start)} cy={146-136*(v!-minimum)/(maximum-minimum)} r="3" fill={colors[i%colors.length]}/>)}</g>)}{[start,(start+end)/2,end].map((t,i)=><text key={i} x={[88,349,610][i]} y="168" textAnchor={(['start','middle','end'] as const)[i]} fill="currentColor" fontSize="11">{time(t)}</text>)}</svg><div className="monitor-legend">{metric.series.map((s,i)=><span key={i} style={{color:colors[i%colors.length]}}>● {s.name} · {metricValue(s.points.at(-1)?.[1],metric.unit)}</span>)}</div></>;
+  const svg=useRef<SVGSVGElement>(null);
+  const [width,setWidth]=useState(620);
+
+  useLayoutEffect(()=>{
+    const element=svg.current!;
+    const resize=()=>{
+      const measured=element.clientWidth;
+      if(measured>0)setWidth(measured);
+    };
+    resize();
+    const observer=new ResizeObserver(resize);
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[]);
+
+  const height=244;
+  const left=94,right=Math.max(left+1,width-12),top=12,bottom=214;
+  const {minimum,maximum}=chartDomain(metric.series);
+  const project=(time:number,value:number):[number,number]=>[
+    left+(right-left)*(time-start)/(end-start),
+    bottom-(bottom-top)*(value-minimum)/(maximum-minimum)
+  ];
+  const ticks=width<440?[start,end]:[start,(start+end)/2,end];
+
+  return <>
+    <svg ref={svg} viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={metric.title}>
+      <title>{metric.title} · {time(start)} to {time(end)}</title>
+      {[0,1,2,3,4].map(i=>{
+        const value=maximum-(maximum-minimum)*i/4;
+        const [,y]=project(start,value);
+        return <g key={i}>
+          <line x1={left} x2={right} y1={y} y2={y} stroke="#3a424c"/>
+          <text x={left-9} y={y+4} textAnchor="end" fill="currentColor">{metricValue(value,metric.unit)}</text>
+        </g>;
+      })}
+      {metric.series.map((series,i)=>{
+        const color=colors[i%colors.length];
+        return <g key={i}>
+          <path d={chartPath(series.points,start,end,project)} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/>
+          {isolatedPoints(series.points,start,end).map(([t,v])=>{
+            const [x,y]=project(t,v!);
+            return <circle key={t} cx={x} cy={y} r="3" fill={color}/>;
+          })}
+        </g>;
+      })}
+      {ticks.map(t=><text key={t} x={project(t,minimum)[0]} y={height-6}
+        textAnchor={t===start?'start':t===end?'end':'middle'} fill="currentColor">{time(t)}</text>)}
+    </svg>
+    <div className="monitor-legend">{metric.series.map((series,i)=>
+      <span key={i} style={{color:colors[i%colors.length]}}>● {series.name} · {metricValue(series.points.at(-1)?.[1],metric.unit)}</span>
+    )}</div>
+  </>;
 }
 export function Monitor({project,branch,demo}:{project:string;branch:string;demo:boolean}){
  const [hours,setHours]=useState(6),[open,setOpen]=useState(new Set(['System']));

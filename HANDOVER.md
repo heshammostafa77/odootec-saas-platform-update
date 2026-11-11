@@ -22,6 +22,20 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Larger branch Monitor charts - 2026-11-11
+
+The React Monitor now uses taller plots, larger axis labels and legends, and up
+to two columns with a one-column layout on narrow screens. Plots and tick labels
+resize together. The Windows UI packager now normalizes asset path separators.
+
+Synthetic Chrome previews at 1600px and 480px confirmed the layout. TypeScript,
+Vite, UI packaging, both Helm lints and repository checks passed. 69 UI tests
+passed with the ConfigMap symlink startup test excluded from the passing run
+because this Windows account could not create a symlink.
+
+The larger charts are prepared for a separate portal UI release. Live deployment
+remains UI revision 25 / backend revision 111 per the previous rollout.
+
 ## History deployment message removed - 2026-11-10
 
 Live React UI revision **25** removes the general “Deployment in progress” message
