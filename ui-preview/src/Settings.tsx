@@ -15,27 +15,39 @@ function SftpAccessForm({project,policy,demo,onSaved}:{project:string;policy:Sft
   const [environments,setEnvironments]=useState(policy.environments);
   const change=useChange(demo,()=>{});
   const disabled=change.busy||change.uncertain;
-  return <form onSubmit={event=>{event.preventDefault();void change.run(
-    ()=>saveSftpAccess(project,policy.revision,ips,environments),'SSH access saved.',onSaved);}}>
-    <label>Allowed source IPv4 addresses
-      <textarea value={ips} onChange={event=>setIPs(event.target.value)} maxLength={300} rows={3} disabled={disabled}/>
-    </label>
-    <p>Enter one address per line. The uploader must also have a registered SSH key.</p>
-    <fieldset disabled={disabled}><legend>Backup upload access</legend>
-      {policy.branches.length===0&&<p>No environments are eligible for SSH uploads.</p>}
-      {policy.branches.map(branch=><label key={branch.id}>
+  const hasProduction = policy.branches.some(branch=>branch.production);
+  return <form className="sftp-access-form" onSubmit={event=>{
+    event.preventDefault();
+    void change.run(()=>saveSftpAccess(project,policy.revision,ips,environments),'SSH access saved.',onSaved);
+  }}>
+    <div className="sftp-access-field">
+      <label htmlFor="sftp-source-ips">Allowed source IPv4 addresses</label>
+      <textarea id="sftp-source-ips" aria-describedby="sftp-source-help"
+        value={ips} onChange={event=>setIPs(event.target.value)} maxLength={300} rows={3}
+        spellCheck={false} disabled={disabled}/>
+      <p id="sftp-source-help">Enter one IPv4 address per line. Uploaders also need a registered SSH public key.</p>
+    </div>
+    <fieldset disabled={disabled}>
+      <legend>Backup upload access</legend>
+      {policy.branches.length===0&&<p>No branches are eligible for SSH backup uploads.</p>}
+      {policy.branches.map(branch=><label className="sftp-access-branch" key={branch.id}>
         <input type="checkbox" checked={environments.includes(branch.id)}
-          onChange={event=>setEnvironments(event.target.checked?[...environments,branch.id]:environments.filter(id=>id!==branch.id))}/>
-        {branch.branch} ({branch.production?'Production':'Staging'})
+          onChange={event=>setEnvironments(current=>event.target.checked
+            ? [...current,branch.id] : current.filter(id=>id!==branch.id))}/>
+        <span className="sftp-access-branch-name">{branch.branch}</span>
+        <span className="sftp-access-branch-kind">{branch.production?'Production':'Staging'}</span>
       </label>)}
+      {!hasProduction&&<p>Production is unavailable for SSH backup uploads on this project.</p>}
     </fieldset>
-    {change.message&&<p role="status">{change.message}</p>}
-    <button disabled={disabled}>Save SSH access</button>
+    <div className="sftp-access-actions">
+      {change.message&&<p role="status">{change.message}</p>}
+      <button type="submit" disabled={disabled}>Save SSH access</button>
+    </div>
   </form>;
 }
 function ProjectSftpAccess({project,demo}:{project:string;demo:boolean}) {
   const access=useRemote(sftpAccessUrl(project),parseSftpAccess,0,demo,'',true,15000);
-  return <Section title="SSH Access" description="Control which branches can receive backup uploads and which source IPs can connect.">
+  return <Section title="SSH Access" description="Choose which branches accept SFTP backup uploads and which source IPs can connect.">
     {access.error&&<p role="alert">{access.error} <button onClick={()=>void access.refresh()}>Reload settings</button></p>}
     {!access.data&&access.loading&&<p role="status">Loading SSH access…</p>}
     {access.data&&<SftpAccessForm key={access.data.revision} project={project} policy={access.data} demo={demo}

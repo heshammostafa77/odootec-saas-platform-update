@@ -12,6 +12,11 @@ LoadBalancer and NetworkPolicy. The gateway Pod and service endpoint were health
 on the last check. The FortiGate VIP was created. The inbound policy's final
 source and enabled state still need verification.
 
+UI revision **31** adds a full-width IPv4 field, individual branch rows and a
+message explaining when Production is unavailable for SSH backup uploads.
+Chrome verified the form with synthetic project data at 1440px and 420px.
+The live /projects page serves the checked JS and CSS.
+
 **Resume on the home laptop.** The exact Cloudflare A record for
 `sftp.cloud.odootec.com` was still proxied and pointed at `41.32.30.30`.
 The hostname keyscan from `odootecsrv1` produced no host key. Confirm the WAN

@@ -140,3 +140,88 @@ main.infrastructure-container{max-width:1800px;margin:28px auto;padding:0 24px 6
 .collaborators-content{position:relative}.collaborator-search{width:100%;box-sizing:border-box}.collaborator-row{display:flex;align-items:center;gap:10px;border:1px solid #d9dce1;border-top:0;padding:10px 12px;min-height:40px}.collaborator-row img,.collaborator-results img{width:32px;height:32px;border-radius:4px}.collaborator-row a{flex:1;min-width:0;overflow-wrap:anywhere}.collaborator-row select{margin-left:auto;min-width:130px}.collaborator-row small{color:#168c91}.collaborator-remove{color:#c84646;border:0;background:none;font-size:22px}.collaborator-owner{margin-left:auto;color:#718096;font-size:13px}.collaborator-results{list-style:none;margin:8px 0;padding:0;border:1px solid #d9dce1;box-shadow:0 3px 10px #0001;max-height:280px;overflow:auto}.collaborator-results button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid #eee;border-radius:0;background:white;text-align:left;padding:10px}.collaborator-results button:hover{background:#f5f3f6}.collaborator-dialog{max-width:1000px;width:90vw}.collaborator-dialog-body{display:grid;grid-template-columns:1fr 2fr;gap:30px;padding:15px 0}.collaborator-profile{border-right:1px solid #ddd;padding-right:24px;overflow-wrap:anywhere}.collaborator-profile img{width:120px;height:120px;border-radius:50%}.collaborator-permissions{border-collapse:collapse;width:100%;font-size:13px;margin-top:20px}.collaborator-permissions td,.collaborator-permissions th{border-bottom:1px solid #ddd;padding:12px 6px;text-align:left}.collaborator-permissions td:not(:first-child){text-align:center;color:#25834a}.collaborator-permissions th{background:#f4eff4}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:700px){.collaborator-dialog-body{grid-template-columns:1fr}.collaborator-profile{border:0}.collaborator-row{flex-wrap:wrap}}
 
 .collaborator-dialog .backup-dialog-actions button.primary{background:#714b67;border-color:#714b67;color:white}
+
+.sftp-access-form {
+  display: grid;
+  gap: 20px;
+}
+.sftp-access-field {
+  display: grid;
+  gap: 7px;
+}
+.sftp-access-field label, .sftp-access-form legend {
+  font-weight: 600;
+}
+.sftp-access-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 82px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  padding: 10px 12px;
+  font: 13px/1.6 ui-monospace, monospace;
+}
+.sftp-access-form :focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.sftp-access-form p {
+  margin: 0;
+}
+.sftp-access-form fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f7f8fa;
+}
+.sftp-access-form legend {
+  padding: 0 5px;
+}
+.sftp-access-branch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
+  cursor: pointer;
+}
+.sftp-access-branch:has(:checked) {
+  border-color: var(--plum);
+}
+.sftp-access-branch input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--plum);
+}
+.sftp-access-branch-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.sftp-access-branch-kind {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sftp-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.sftp-access-actions p {
+  flex: 1 1 220px;
+}
