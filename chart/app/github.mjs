@@ -823,6 +823,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       canShell: Boolean(canMonitor && config.provisioning?.shellEnabled && pilot.dynamic && state?.data.provisioned),
       canMonitor: Boolean(canMonitor && config.prometheusUrl && pilot.dynamic && state?.data.provisioned),
       canDelete: Boolean(pilot.dynamic && !pilot.parentStateName),
+      sftpAccessSettings: Boolean(pilot.dynamic && !pilot.parentStateName &&
+        config.provisioning?.backups?.sftp?.enabled && config.provisioning.backups.sftp.projectAccess),
       httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
         ? Number(deployment.spec.template.spec.containers.find(container => container.name === 'odoo')
           ?.args?.find(arg => arg.startsWith('--workers='))?.split('=')[1] ?? 0) : null,
@@ -960,7 +962,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -988,6 +990,14 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       const projectAdministrator=ownerSession(session)||role==='admin';
       if(path==='/api/project-collaborators'||path==='/api/github-users'){
         const [code,body]=await collaborators(req,url,accessPilot,session);send(code,body);
+      } else if(path==='/api/project-ssh-access'){
+        res.setHeader('Cache-Control','no-store');
+        if(!projectAdministrator)send(403,{error:'Only project administrators can manage SSH access.'});
+        else if(!imports?.sftp)send(404,{error:'SSH uploads are disabled.'});
+        else if(req.method==='GET')send(200,imports.sftp.accessSettings(accessPilot));
+        else if(req.method!=='PATCH')send(405,{error:'Method not allowed.'});
+        else if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Invalid SSH settings request.'});
+        else send(200,await imports.sftp.updateAccess(accessPilot,await smallJson(req)));
       } else if(path==='/api/project-status'){
         if(!session||!role && !projectAdministrator)send(403,{error:'Only the portal administrator can view service availability.'});
         else if(req.method!=='GET')send(405,{error:'Read-only availability endpoint.'});

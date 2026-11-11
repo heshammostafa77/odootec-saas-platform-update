@@ -1,10 +1,37 @@
 import {object} from './branch-history.ts';
 import {validHost,validProjectName,type Fetcher} from './create-project.ts';
 export class SettingsUncertain extends Error{}
+export interface SftpAccess {
+  clientIPs:string[];
+  environments:string[];
+  branches:{id:string;branch:string;production:boolean}[];
+  revision:string;
+}
+export function parseSftpAccess(value:unknown):SftpAccess {
+  const data=object(value);
+  if(!Array.isArray(data.clientIPs)||!data.clientIPs.every(ip=>typeof ip==='string')||
+      !Array.isArray(data.environments)||!data.environments.every(id=>typeof id==='string')||
+      !Array.isArray(data.branches)||typeof data.revision!=='string')throw Error('SSH access settings are unavailable.');
+  const branches=data.branches.map(value=>{
+    const branch=object(value);
+    if(typeof branch.id!=='string'||typeof branch.branch!=='string'||typeof branch.production!=='boolean')
+      throw Error('Invalid SSH environment details.');
+    return {id:branch.id,branch:branch.branch,production:branch.production};
+  });
+  return {clientIPs:data.clientIPs,environments:data.environments,branches,revision:data.revision};
+}
+export const sftpAccessUrl=(project:string)=>'/api/project-ssh-access?'+new URLSearchParams({project});
+export function saveSftpAccess(project:string,revision:string,clientIPs:string,environments:string[],fetcher:Fetcher=fetch) {
+  const ips=clientIPs.split(/[\s,]+/).filter(Boolean);
+  return request(sftpAccessUrl(project),'PATCH',{'Content-Type':'application/json'},data=>{
+    parseSftpAccess(data);
+    return true;
+  },fetcher,JSON.stringify({revision,clientIPs:ips,environments}));
+}
 const uncertain=()=>new SettingsUncertain('The portal could not confirm the change. Check project status before retrying. This request will not be repeated automatically.');
 export interface StorageData {database:{bytes:number;sampledAt:number}|null;attachments:{bytes:number;sampledAt:number}|null;provisioned:string;instances:number|null}
 export function parseStorage(value:unknown):StorageData{const d=object(value);const metric=(value:unknown)=>{if(!value)return null;const m=object(value);return typeof m.bytes==='number'&&Number.isFinite(m.bytes)&&m.bytes>=0&&typeof m.sampledAt==='number'&&Number.isFinite(m.sampledAt)?{bytes:m.bytes,sampledAt:m.sampledAt}:null;};return {database:metric(d.database),attachments:metric(d.attachments),provisioned:typeof d.provisioned==='string'?d.provisioned:'Unavailable',instances:typeof d.instances==='number'&&Number.isSafeInteger(d.instances)&&d.instances>0?d.instances:null};}
-async function request(url:string,method:string,headers:Record<string,string>,verify:(data:Record<string,unknown>)=>boolean,fetcher:Fetcher){let response:Response,d:Record<string,unknown>;try{response=await fetcher(url,{method,credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json',...headers},signal:AbortSignal.timeout(120000)});if(!response.headers.get('content-type')?.includes('application/json'))throw uncertain();d=object(await response.json());}catch{throw uncertain();}if(response.status>=400&&response.status<500)throw Error(typeof d.error==='string'?d.error:'The portal refused the change.');if(!response.ok||!verify(d))throw uncertain();return d;}
+async function request(url:string,method:string,headers:Record<string,string>,verify:(data:Record<string,unknown>)=>boolean,fetcher:Fetcher,body?:string){let response:Response,d:Record<string,unknown>;try{response=await fetcher(url,{method,credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json',...headers},signal:AbortSignal.timeout(120000),body});if(!response.headers.get('content-type')?.includes('application/json'))throw uncertain();d=object(await response.json());}catch{throw uncertain();}if(response.status>=400&&response.status<500)throw Error(typeof d.error==='string'?d.error:'The portal refused the change.');if(!response.ok||!verify(d))throw uncertain();return d;}
 export function renameProject(project:string,name:string,fetcher:Fetcher=fetch){if(!validProjectName(name))throw Error('Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.');return request('/api/projects?'+new URLSearchParams({project,rename:name}),'PATCH',{},d=>typeof d.host==='string'&&validHost(d.host),fetcher);}
 export function setWorkers(project:string,workers:number,fetcher:Fetcher=fetch){if(![0,2,3,4].includes(workers))throw Error('Choose threaded mode or 2 to 4 HTTP workers.');return request('/api/projects?'+new URLSearchParams({project,workers:String(workers)}),'PATCH',{},d=>d.workers===workers,fetcher);}
 export function setDevelopment(project:string,policy:string,modules:string,fetcher:Fetcher=fetch){const names=[...new Set(modules.split(',').map(v=>v.trim()).filter(Boolean))];if(!['all','selected','none'].includes(policy)||names.length>100||names.some(v=>!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(v))||policy==='selected'&&!names.length)throw Error('Choose a valid policy and module technical names.');return request('/api/projects?'+new URLSearchParams({project,developmentModulePolicy:policy,developmentModules:names.join(',')}),'PATCH',{},d=>d.developmentModulePolicy===policy&&Array.isArray(d.developmentModules),fetcher);}

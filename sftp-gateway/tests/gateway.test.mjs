@@ -21,7 +21,7 @@ test('SFTP key isolation, append-only resume, sealing and revocation over the re
   const host=utils.generateKeyPairSync('ed25519'),user=utils.generateKeyPairSync('ed25519'),wrong=utils.generateKeyPairSync('ed25519');
   let now=Date.now();
   const token='x'.repeat(43);
-  const service=gateway({root:join(root,'spool'),hostKey:host.private,tls,token,capacityBytes:1024,now:()=>now});
+  const service=gateway({root:join(root,'spool'),hostKey:host.private,tls,token,capacityBytes:1024,requireClientIPs:true,now:()=>now});
   const clients=[];
   try {
     service.ssh.listen(0,'127.0.0.1');service.api.listen(0,'127.0.0.1');
@@ -48,6 +48,12 @@ test('SFTP key isolation, append-only resume, sealing and revocation over the re
 
     const lease={publicKey:user.public,size:9,expiresAt:now+10000,resumeUntil:now+60000};
     assert.equal((await api('PUT','',lease,false)).status,403);
+    assert.equal((await api('PUT','',lease)).status,422);
+    assert.equal((await api('PUT','',{...lease,clientIPs:['192.0.2.15']})).status,200);
+    await assert.rejects(connect(user.private));
+    assert.equal((await api('PUT','',{...lease,clientIPs:['127.0.0.1']})).status,409);
+    assert.equal((await api('DELETE')).status,200);
+    lease.clientIPs=['127.0.0.1'];
     assert.equal((await api('PUT','',lease)).status,200);
     await assert.rejects(connect(wrong.private));
     const shell=await connect(user.private);

@@ -1,4 +1,6 @@
 import {ed25519PublicKey,importGateway} from './import-sftp.mjs';
+import {isIPv4} from 'node:net';
+import {stagingEnvironments} from './subscriptions.mjs';
 import {quantity} from './staging-capacity.mjs';
 
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
@@ -25,8 +27,53 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
   if(allowed!==undefined&&(!Array.isArray(allowed)||allowed.length<1||allowed.length>16||
     !allowed.every(name=>typeof name==='string'&&/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))))
     throw Error('Configure valid SFTP pilot environment names');
+  const eligible=(id,production)=>(!production||settings.allowProduction===true)&&(!allowed||allowed.includes(id));
+  const projectAccess=settings.projectAccess===true;
+  function accessPolicy(pilot) {
+    try {
+      const {clientIPs,environments}=JSON.parse(pilot.record.data.sftpAccess||'{}');
+      if(validIPs(clientIPs)&&Array.isArray(environments))return {clientIPs,environments};
+    } catch {}
+    return {clientIPs:[],environments:[]};
+  }
+  function validIPs(ips) {
+    return Array.isArray(ips)&&ips.length<=16&&ips.every(ip=>typeof ip==='string'&&isIPv4(ip)&&ip!=='0.0.0.0');
+  }
   function allows(pilot){
-    return Boolean((pilot.parentStateName||settings.allowProduction===true)&&(!allowed||allowed.includes(pilot.project)));
+    if(!eligible(pilot.project,!pilot.parentStateName))return false;
+    const {clientIPs,environments}=accessPolicy(pilot);
+    return !projectAccess||clientIPs.length>0&&environments.includes(pilot.project);
+  }
+  function accessSettings(pilot) {
+    if(!projectAccess||!pilot?.dynamic||pilot.record.data.deleting)fail('SSH project settings are unavailable.',404);
+    const branches=[{id:pilot.project,branch:pilot.record.data.branch,production:true},
+      ...stagingEnvironments(pilot.record.data).filter(s=>s.configured&&!s.deleting)
+        .map(s=>({id:s.name,branch:s.branch,production:false}))].filter(s=>eligible(s.id,s.production));
+    const policy=accessPolicy(pilot);
+    return {branches,clientIPs:policy.clientIPs,environments:policy.environments.filter(id=>branches.some(b=>b.id===id)),
+      revision:pilot.record.metadata.resourceVersion};
+  }
+  async function updateAccess(pilot,input) {
+    accessSettings(pilot);
+    const lock='project:'+pilot.project;
+    if(acting.has(lock))fail('Another SSH upload action is in progress.');
+    acting.add(lock);
+    try {
+      const path=maps+'/'+pilot.stateName,current=await k(path);
+      if(current.status!==200||current.data.metadata.uid!==pilot.record.metadata.uid)fail('Project changed. Reload settings.');
+      const latest=accessSettings({...pilot,record:current.data});
+      if(input.revision!==latest.revision)fail('Project changed. Reload settings.');
+      const {clientIPs,environments}=input;
+      if(!validIPs(clientIPs)||!Array.isArray(environments)||environments.length>16||
+          environments.some(id=>!latest.branches.some(branch=>branch.id===id))||environments.length&&!clientIPs.length)
+        fail('Enter up to 16 IPv4 addresses and select eligible environments.',422);
+      if((await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===pilot.project&&['ssh_uploading','ssh_transfer'].includes(s.phase);}))
+        fail('Cancel or complete active SSH uploads before changing access.');
+      const policy={clientIPs:[...new Set(clientIPs)].sort(),environments:[...new Set(environments)].sort()};
+      const saved=await k(path,{metadata:{resourceVersion:latest.revision},data:{sftpAccess:JSON.stringify(policy)}},'PATCH');
+      if(saved.status!==200)fail('Project changed. Reload settings.');
+      return accessSettings({...pilot,record:saved.data});
+    } finally {acting.delete(lock);}
   }
   const scope=async(project,branch)=>{
     const pilot=await environment(project,branch);
@@ -37,7 +84,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
   const descriptor=(s,info={})=>({id:s.id,phase:s.phase,bytes:info.bytes??0,size:s.sftp.size,expiresAt:s.sftp.expiresAt,
     resumeUntil:s.sftp.resumeUntil,sealed:info.sealed===true,host,port,hostFingerprint,path:'/backup.zip'});
   async function grant(s,key) {
-    const response=await gateway.grant(s.id,{publicKey:key.publicKey,size:s.sftp.size,expiresAt:s.sftp.expiresAt,resumeUntil:s.sftp.resumeUntil});
+    const response=await gateway.grant(s.id,{publicKey:key.publicKey,size:s.sftp.size,expiresAt:s.sftp.expiresAt,resumeUntil:s.sftp.resumeUntil,clientIPs:s.sftp.clientIPs});
     if(response.hostFingerprint!==hostFingerprint){await gateway.remove(s.id).catch(()=>{});fail('SFTP server fingerprint differs from portal settings.',502);}
     return descriptor(s,response);
   }
@@ -58,6 +105,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     if(locks.some(lock=>acting.has(lock)))fail('Another upload action is in progress.');
     locks.forEach(lock=>acting.add(lock));
     try {
+      const pilot=await scope(project,branch);
       const {keys,record}=await readKeys(id);
       if(input.action==='register') {
         const key=ed25519PublicKey(input.publicKey);
@@ -79,7 +127,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
           fail('Enter the ZIP size in bytes and its SHA-256 checksum.',422);
         const time=now();
         const {s}=await reserve(project,branch,{phase:'ssh_uploading',message:'Waiting for the SFTP upload',
-          sftp:{ownerId:id,fingerprint:key.fingerprint,size:input.size,sha256:input.sha256,expiresAt:time+2*hour,resumeUntil:time+24*hour}});
+          sftp:{ownerId:id,fingerprint:key.fingerprint,size:input.size,sha256:input.sha256,expiresAt:time+2*hour,resumeUntil:time+24*hour,...(projectAccess?{clientIPs:accessPolicy(pilot).clientIPs}:{})}});
         return grant(s,key);
       }
       if(!['renew','finish','cancel'].includes(input.action))fail('Unknown SSH upload action.',400);
@@ -127,5 +175,5 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     await save(record,s,'queued','SFTP upload verified; isolated validation queued.');
     await gateway.remove(s.id).catch(()=>{});
   }
-  return {allows,catalog,action,transfer};
+  return {allows,catalog,action,transfer,accessSettings,updateAccess};
 }

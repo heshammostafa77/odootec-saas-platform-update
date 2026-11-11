@@ -2,6 +2,7 @@ import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, openSync, closeSync, fstatSync, fsyncSync, readFileSync,
   readdirSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, writeFileSync, writeSync} from 'node:fs';
 import {createServer} from 'node:https';
+import {isIPv4} from 'node:net';
 import {join, resolve} from 'node:path';
 import ssh2 from 'ssh2';
 
@@ -20,7 +21,7 @@ async function jsonBody(req) {
   return JSON.parse(content);
 }
 
-export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
+export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=false,now=Date.now}) {
   if(!/^[A-Za-z0-9_-]{43,128}$/.test(token||'') || !Number.isSafeInteger(capacityBytes) || capacityBytes<=0)
     throw Error('Set a random gateway token and a positive staging capacity');
   root=resolve(root);
@@ -58,7 +59,8 @@ export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
   },1000);
   sweep.unref();
 
-  const ssh=new Server({hostKeys:[hostKey],ident:'HMLAB-SFTP'},client=>{
+  const ssh=new Server({hostKeys:[hostKey],ident:'HMLAB-SFTP'},(client,{ip})=>{
+    const sourceIP=ip?.replace(/^::ffff:/i,'');
     if(clients.size>=32){client.end();return;}
     clients.add(client);
     let id,fd,handle,allowed=false,sftpOpen=false;
@@ -76,6 +78,8 @@ export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
       if(ctx.method!=='publickey'||!validId(ctx.username))return ctx.reject(['publickey']);
       const lease=get(ctx.username);
       if(!lease || lease.sealed || lease.expiresAt<=now() || connections.has(ctx.username))return ctx.reject(['publickey']);
+      if((requireClientIPs||lease.clientIPs) && !lease.clientIPs?.includes(sourceIP))
+        return ctx.reject(['publickey']);
       const key=utils.parseKey(lease.publicKey);
       if(key instanceof Error || key.type!==ctx.key.algo || !key.getPublicSSH().equals(ctx.key.data))return ctx.reject(['publickey']);
       if(!ctx.signature)return ctx.accept();
@@ -161,8 +165,12 @@ export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
           !Number.isSafeInteger(input.expiresAt)||!Number.isSafeInteger(input.resumeUntil)||
           input.expiresAt<=now()||input.expiresAt>now()+14400000||input.resumeUntil<input.expiresAt||input.resumeUntil>now()+86460000)
           return reply(res,422,{error:'Invalid upload lease.'});
+        const {clientIPs}=input;
+        if((requireClientIPs||clientIPs!==undefined) && (!Array.isArray(clientIPs) || !clientIPs.length ||
+            clientIPs.length>16 || clientIPs.some(ip=>typeof ip!=='string'||!isIPv4(ip)||ip==='0.0.0.0')))
+          return reply(res,422,{error:'Set approved IPv4 addresses for this upload.'});
         const old=get(id);
-        if(old && (old.sealed||old.publicKey!==input.publicKey||old.size!==input.size||old.resumeUntil!==input.resumeUntil||old.resumeUntil<=now()))
+        if(old && (old.sealed||old.publicKey!==input.publicKey||old.size!==input.size||JSON.stringify(old.clientIPs)!==JSON.stringify(clientIPs)||old.resumeUntil!==input.resumeUntil||old.resumeUntil<=now()))
           return reply(res,409,{error:'Upload lease cannot be changed.'});
         if(!old) {
           const existing=leases(), disk=statfsSync(root);
@@ -170,7 +178,7 @@ export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
             existing.reduce((sum,s)=>sum+Math.max(0,s.size-bytes(s.id)),0)+input.size+64*1024*1024>disk.bavail*disk.bsize)
             return reply(res,409,{error:'SFTP staging has insufficient capacity.'});
         }
-        save({id,publicKey:input.publicKey,size:input.size,expiresAt:input.expiresAt,resumeUntil:input.resumeUntil,sealed:false});
+        save({id,publicKey:input.publicKey,clientIPs,size:input.size,expiresAt:input.expiresAt,resumeUntil:input.resumeUntil,sealed:false});
         return reply(res,200,{hostFingerprint,bytes:bytes(id)});
       }
       const lease=get(id);

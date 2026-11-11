@@ -49,6 +49,10 @@ export function SftpUpload({project,branch,blocked,onClose,onChanged}:{project:s
     finally {void catalog.refresh();sending.current=false;setBusy(false);}
   }
 
+  async function copy(command:string) {
+    try {await navigator.clipboard.writeText(command);setMessage('Command copied.');}
+    catch {setMessage('Clipboard access is unavailable. Select and copy the command.');}
+  }
   const data=catalog.data;
   return <dialog ref={dialog} className="backup-dialog" aria-labelledby="sftp-upload-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
     <h2 id="sftp-upload-title">Upload via SSH</h2>
@@ -76,7 +80,12 @@ export function SftpUpload({project,branch,blocked,onClose,onChanged}:{project:s
         <p>Server fingerprint <code>{s.hostFingerprint}</code></p>
         <p>Connect with the registered private key after verifying the server fingerprint.</p>
         <pre>{'sftp -P '+s.port+' '+s.id+'@'+s.host}</pre>
-        <p>Upload to <code>{s.path}</code>. To resume, use <code>reput</code> with the same local ZIP and destination.</p>
+        <button type="button" onClick={()=>void copy('sftp -P '+s.port+' '+s.id+'@'+s.host)}>Copy connection command</button>
+        <p>Run the file command inside SFTP. Replace <code>backup.zip</code> with your local filename.</p>
+        <pre>{(s.bytes>0?'reput':'put')+' "backup.zip" '+s.path}</pre>
+        <button type="button" onClick={()=>void copy((s.bytes>0?'reput':'put')+' "backup.zip" '+s.path)}>
+          {s.bytes>0?'Copy resume command':'Copy upload command'}
+        </button>
         <p>SSH lease expires {new Date(s.expiresAt).toLocaleString()}. Partial upload expires {new Date(s.resumeUntil).toLocaleString()}.</p>
         {s.phase==='ssh_transfer'?<p role="status">Copying to private backup storage…</p>:<div className="backup-dialog-actions">
           <button disabled={busy} onClick={()=>void send('cancel',{id:s.id})}>Cancel upload</button>

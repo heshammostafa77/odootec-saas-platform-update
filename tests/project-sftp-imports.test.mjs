@@ -15,8 +15,15 @@ function publicKey() {
   return 'ssh-ed25519 '+blob.toString('base64')+' synthetic';
 }
 
-function fixture() {
+function fixture({projectAccess=false}={}) {
   const records=new Map(),leases=new Map(),calls=[];
+  const projectRecord={metadata:{name:'project-sample',uid:'project-uid',resourceVersion:'1'},
+    data:{branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([
+      {name:'sample-stg',branch:'STG',host:'stage.example.com',configured:true},
+      {name:'sample-other',branch:'STG-other',host:'other.example.com',configured:true}
+    ])}};
+  records.set(projectRecord.metadata.name,projectRecord);
+  const pilot={project:'sample',stateName:'project-sample',dynamic:true,record:projectRecord};
   const deployment={metadata:{uid:'deployment-original',annotations:{}},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'abc'}}}},status:{availableReplicas:1}};
   const gateway={
     async grant(id,lease){leases.set(id,{...lease,bytes:0});return {hostFingerprint,bytes:0};},
@@ -35,18 +42,18 @@ function fixture() {
     if(path.includes('/configmaps/')){
       const name=path.split('/').at(-1),record=records.get(name);
       if(!record)return {status:404};
-      if(method==='PATCH'){record.data=body.data;record.metadata.resourceVersion=String(Number(record.metadata.resourceVersion)+1);}
+      if(method==='PATCH'){record.data={...record.data,...body.data};record.metadata.resourceVersion=String(Number(record.metadata.resourceVersion)+1);}
       return {status:200,data:record};
     }
     throw Error('Unexpected Kubernetes operation '+path);
   };
   const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'test',importScratchSize:'64Gi',
-    sftp:{enabled:true,host:'sftp.internal',allowedEnvironments:['sample-stg'],hostFingerprint,maxUploadBytes:8*1024**3}}}},sftpClient:gateway,
+    sftp:{enabled:true,projectAccess,host:'sftp.internal',allowedEnvironments:['sample-stg'],hostFingerprint,maxUploadBytes:8*1024**3}}}},sftpClient:gateway,
     store:{async uploadMultipart(key,stream,bytes,checksum){assert.match(key,/source\.zip$/);assert.equal(bytes,zip.length);assert.equal(checksum,sha256);for await(const chunk of stream)assert.deepEqual(chunk,zip);return {size:bytes,sha256:checksum};}},
     resolve:async(project,branch)=>({project:project+(branch==='STG'?'-stg':''),workloadDeployment:'sample-odoo',host:'project.example.com',
-      parentStateName:branch==='STG'?'parent':undefined,record:{data:{provisioned:'true'}}}),
+      parentStateName:branch==='STG'?'parent':undefined,record:projectRecord}),
     hasBuild:async()=>false,backups:{}});
-  return {api,leases,records,deployment,calls};
+  return {api,leases,records,deployment,calls,pilot};
 }
 
 test('portal authorizes one branch and owner, then verifies the transfer before queuing isolated validation',async()=>{
@@ -72,4 +79,25 @@ test('portal authorizes one branch and owner, then verifies the transfer before 
   assert.equal(state.sourceSha256,sha256);
   assert.equal(leases.has(session.id),false);
   assert.ok(calls.every(c=>c.method!=='PATCH'||c.path.includes('/configmaps/')));
+});
+
+test('requires per-project SSH policy and preserves the approved IPs for the lifetime of an upload',async()=>{
+  const {api,leases,pilot}=fixture({projectAccess:true});
+  const initial=api.sftp.accessSettings(pilot);
+  assert.deepEqual(initial.branches,[{id:'sample-stg',branch:'STG',production:false}]);
+  await assert.rejects(api.sftp.catalog('sample','STG',owner),/not enabled/);
+  const access={revision:initial.revision,clientIPs:['198.51.100.22'],environments:['sample-stg']};
+  await assert.rejects(api.sftp.updateAccess(pilot,{...access,clientIPs:['0.0.0.0']}),/IPv4/);
+  await assert.rejects(api.sftp.updateAccess(pilot,{...access,environments:['sample-other']}),/eligible/);
+  const saved=await api.sftp.updateAccess(pilot,access);
+  assert.deepEqual(saved.clientIPs,access.clientIPs);
+  await assert.rejects(api.sftp.updateAccess(pilot,access),/Reload settings/);
+  const {fingerprint}=await api.sftp.action('sample','STG',owner,{action:'register',publicKey:publicKey()});
+  const {id}=await api.sftp.action('sample','STG',owner,{action:'start',fingerprint,size:zip.length,sha256});
+  assert.deepEqual(leases.get(id).clientIPs,access.clientIPs);
+  const revoke={revision:saved.revision,clientIPs:[],environments:[]};
+  await assert.rejects(api.sftp.updateAccess(pilot,revoke),/active SSH uploads/);
+  await api.sftp.action('sample','STG',owner,{action:'cancel',id});
+  await api.sftp.updateAccess(pilot,revoke);
+  await assert.rejects(api.sftp.catalog('sample','STG',owner),/not enabled/);
 });

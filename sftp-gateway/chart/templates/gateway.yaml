@@ -1,6 +1,8 @@
 {{- $name := .Release.Name }}
-{{- if not .Values.vpnCIDRs }}{{ fail "Set the approved VPN client CIDRs" }}{{ end }}
-{{- range .Values.vpnCIDRs }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") }}{{ fail "SFTP requires restricted VPN source networks" }}{{ end }}{{ end }}
+{{- $sources := default .Values.vpnCIDRs .Values.sourceCIDRs }}
+{{- if not $sources }}{{ fail "Set the approved SFTP client source CIDRs" }}{{ end }}
+{{- range $sources }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") }}{{ fail "SFTP requires restricted source networks" }}{{ end }}{{ end }}
+{{- if and .Values.loadBalancer.enabled (not .Values.requireClientIPs) }}{{ fail "The SFTP LoadBalancer requires per-upload client IP enforcement" }}{{ end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -52,6 +54,8 @@ spec:
           env:
             - name: STAGING_CAPACITY_BYTES
               value: {{ .Values.stagingCapacityBytes | quote }}
+            - name: REQUIRE_CLIENT_IPS
+              value: {{ .Values.requireClientIPs | quote }}
             - name: GATEWAY_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ required "Set the gateway token Secret" .Values.tokenSecret | quote }}, key: token}
@@ -77,6 +81,25 @@ spec:
   ports:
     - {name: sftp, port: 2222, targetPort: sftp}
     - {name: api, port: 9443, targetPort: api}
+{{- if .Values.loadBalancer.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-sftp
+  {{- with .Values.loadBalancer.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  allocateLoadBalancerNodePorts: false
+  loadBalancerSourceRanges: {{ toJson $sources }}
+  selector: {app.kubernetes.io/instance: {{ $name }}}
+  ports:
+    - {name: sftp, port: 2222, targetPort: sftp}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
