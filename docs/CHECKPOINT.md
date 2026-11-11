@@ -4,10 +4,22 @@ Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
 
 ## Public SFTP access for HMLAB
 
-Live portal backend **120**, UI **31**, and SFTP gateway **4**. The gateway
+Live portal backend **121**, UI **32**, and SFTP gateway **4**. The gateway
 uses the pinned MetalLB address 10.0.0.61:2222 and allows the uploader
 46.101.81.178/32. From odootecsrv1, sftp.cloud.odootec.com now resolves to
 41.32.30.30 and returns the expected Ed25519 host key on TCP 2222.
+
+The platform administrator can manage Production eligibility and register
+account SSH public keys under **Projects → Settings → Production SFTP**.
+Eligibility persists on each project record. The installed Helm allowlist
+provides the default for projects without a saved choice. Disabling clears
+the Production opt-in after active Production uploads finish. Project admins
+still select PRD and set the source IPv4 addresses under project SSH Access.
+Registered Ed25519 public keys are shared with the account's existing upload
+dialog. Live policy verification found five projects and preserved the existing
+hmlab-ee20-verify PRD selection. Desktop and mobile Chrome checks exercised
+both controls with synthetic data. Live HTTPS assets and anonymous API denial
+passed. Repository validation passed with 120 Node, 40 Python and 71 UI tests.
 
 **Project Settings → SSH Access** has a full-width IPv4 field and individual
 branch rows. Chrome checked the layout at 1440px and 420px with synthetic data.

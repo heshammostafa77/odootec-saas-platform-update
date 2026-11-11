@@ -121,3 +121,13 @@ test('branch log source selection preserves Staging access and restricts import 
  assert.equal((await f.call(base+'STG-one&source=unrecognized')).status,400);
  assert.equal(f.writes.length,0);
 });
+
+test('Production SFTP administration rejects anonymous users and project collaborators',async()=>{
+  const f=fixture();
+  const path='/api/admin/production-sftp';
+  for(const user of [{}, {login:'developer',id:20}, {login:'admin',id:30}]){
+    for(const method of ['GET','PATCH','POST'])
+      assert.equal((await f.call(path,user,method)).status,403);
+  }
+  assert.equal((await f.call(path,{login:'owner',id:1})).status,404);
+});

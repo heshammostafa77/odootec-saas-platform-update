@@ -84,9 +84,18 @@ VPN CIDR inputs for lint and template.
 
 ## HMLAB public endpoint
 
-The live portal serves backend 120 and UI 31 with `projectAccess: true`.
+The live portal serves backend 121 and UI 32 with `projectAccess: true`.
 `allowProduction: true` and `allowedProductionEnvironments: [hmlab-ee20-verify]`
-make that Production environment eligible. The general `allowedEnvironments`
+make that Production environment eligible. **Projects → Settings → Production SFTP** lets the platform administrator
+set each project's eligibility and register Ed25519 public keys for their
+GitHub account. A saved choice overrides the Production allowlist default.
+The global `allowProduction` setting controls whether PRD can be eligible.
+A project administrator selects PRD and sets source IPv4 addresses separately.
+Existing account keys are available on both screens. Turning eligibility off
+requires completing or cancelling active Production uploads and clears the PRD
+selection, so re-enabling requires a fresh project opt-in.
+
+The general `allowedEnvironments`
 setting, when configured, still applies to all environments. In **Project
 Settings → SSH Access**, an administrator can select eligible branches and
 list up to 16 exact source IPv4 addresses. Production requires the same

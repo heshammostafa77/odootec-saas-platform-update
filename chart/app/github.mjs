@@ -962,10 +962,29 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
+      if(path==='/api/admin/production-sftp'){
+        res.setHeader('Cache-Control','no-store');
+        const sftp=imports?.sftp;
+        if(!ownerSession(session))send(403,{error:'Only the platform administrator can manage Production SFTP.'});
+        else if(!sftp)send(404,{error:'SSH uploads are disabled.'});
+        else if(req.method==='GET'){
+          const projects=(await dynamicProjects()).filter(p=>p.record.data.provisioned&&!p.record.data.deleting);
+          send(200,{projects:projects.map(sftp.productionSettings),keys:await sftp.accountKeys(session.id)});
+        }else if(!['PATCH','POST'].includes(req.method))send(405,{error:'Method not allowed.'});
+        else if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')
+          send(403,{error:'Invalid SSH settings request.'});
+        else if(req.method==='POST')send(200,await sftp.registerAccountKey(session.id,(await smallJson(req)).publicKey));
+        else{
+          const pilot=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project')&&p.record.data.provisioned&&!p.record.data.deleting);
+          if(!pilot)send(404,{error:'Project is unavailable.'});
+          else send(200,await sftp.updateProduction(pilot,await smallJson(req)));
+        }
+        return true;
+      }
       const scoped=path.startsWith('/api/project-')&&!['/api/project-repositories'].includes(path)||['/api/staging-fork','/api/staging-environment','/github/connect'].includes(path)||path==='/api/projects'&&['PATCH','DELETE'].includes(req.method)||path==='/api/github-users';
       let role=null,accessPilot=null;
       if(scoped){

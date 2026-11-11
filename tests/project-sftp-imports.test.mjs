@@ -122,3 +122,32 @@ test('Production SFTP eligibility is scoped and still requires project opt-in be
   assert.equal(JSON.parse(records.get(id).data.state).phase,'queued');
   assert.ok(calls.every(call=>call.method!=='PATCH'||call.path.includes('/configmaps/')));
 });
+
+test('admin overrides preserve the existing allowlist default, isolate account keys and revoke project opt-in',async()=>{
+  const {api,pilot}=fixture({projectAccess:true,sftpSettings:{
+    allowProduction:true,allowedEnvironments:undefined,allowedProductionEnvironments:['sample']
+  }});
+  const initial=api.sftp.productionSettings(pilot);
+  assert.equal(initial.eligible,true);
+  assert.equal(initial.selected,false);
+  assert.equal(api.sftp.productionSettings({...pilot,project:'other'}).eligible,false);
+  const key=publicKey();
+  const {fingerprint}=await api.sftp.registerAccountKey(owner,key);
+  assert.deepEqual(await api.sftp.accountKeys(owner),[fingerprint]);
+  assert.deepEqual(await api.sftp.accountKeys(owner+1),[]);
+  assert.deepEqual(await api.sftp.registerAccountKey(owner,key),{fingerprint});
+  const saved=await api.sftp.updateAccess(pilot,{revision:initial.revision,clientIPs:['198.51.100.22'],
+    environments:['sample','sample-stg']});
+  await assert.rejects(api.sftp.updateProduction(pilot,{revision:initial.revision,eligible:false}),/Reload settings/);
+  const {id}=await api.sftp.action('sample','PRD',owner,{action:'start',fingerprint,size:zip.length,sha256});
+  await assert.rejects(api.sftp.updateProduction(pilot,{revision:saved.revision,eligible:false}),/active Production upload/);
+  await api.sftp.action('sample','PRD',owner,{action:'cancel',id});
+  const disabled=await api.sftp.updateProduction(pilot,{revision:saved.revision,eligible:false});
+  assert.equal(disabled.eligible,false);
+  await assert.rejects(api.sftp.catalog('sample','PRD',owner),/not enabled/);
+  const enabled=await api.sftp.updateProduction(pilot,{revision:disabled.revision,eligible:true});
+  assert.equal(enabled.eligible,true);
+  assert.equal(enabled.selected,false);
+  assert.deepEqual(api.sftp.accessSettings(pilot).environments,['sample-stg']);
+  assert.deepEqual((await api.sftp.catalog('sample','STG',owner)).keys,[fingerprint]);
+});

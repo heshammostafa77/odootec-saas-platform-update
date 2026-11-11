@@ -225,3 +225,97 @@ main.infrastructure-container{max-width:1800px;margin:28px auto;padding:0 24px 6
 .sftp-access-actions p {
   flex: 1 1 220px;
 }
+
+.platform-settings-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  left: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  box-shadow: 0 8px 20px #29203424;
+}
+.project-settings .platform-settings-menu a {
+  position: static;
+  display: block;
+  padding: 8px 12px;
+  border: 0;
+}
+.platform-settings-menu a:hover, .platform-settings-menu a:focus-visible {
+  background: #f4eef3;
+}
+main.sftp-admin-container {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 32px 24px 56px;
+}
+.sftp-admin-heading { margin: 0 0 24px; }
+.sftp-admin-heading h1 { margin: 0 0 8px; font-size: 30px; }
+.sftp-admin p { margin: 0 0 16px; color: var(--muted); line-height: 1.55; }
+.sftp-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.sftp-admin-card {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 3px 10px #2920340c;
+}
+.sftp-admin-card h2 { font-size: 19px; margin: 0 0 8px; }
+.sftp-admin-card h3 { font-size: 14px; margin: 22px 0 10px; }
+.sftp-admin-card input, .sftp-admin-card textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px 11px;
+  font: inherit;
+  color: inherit;
+}
+.sftp-admin-card textarea { resize: vertical; font: 13px/1.5 ui-monospace, monospace; }
+.sftp-admin :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+.sftp-admin-list { padding: 0; margin: 12px 0 0; list-style: none; }
+.sftp-admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sftp-admin-project { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.sftp-admin-project span { color: var(--muted); font-size: 12px; }
+.sftp-admin-badge { border-radius: 5px; padding: 4px 7px; background: #eef1f5; font-size: 12px; }
+.sftp-admin-badge.is-eligible { background: #f3eaf2; color: #65405e; }
+.sftp-admin-badge.is-active { background: #e8f5eb; color: #18692f; }
+.sftp-admin-switch {
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: #727982;
+  cursor: pointer;
+}
+.sftp-admin-switch span { display: block; width: 18px; height: 18px; border-radius: 50%; background: white; }
+.sftp-admin-switch[aria-checked="true"] { background: var(--plum); }
+.sftp-admin-switch[aria-checked="true"] span { transform: translateX(18px); }
+.sftp-admin-key-form { display: grid; gap: 8px; }
+.sftp-admin-key-form label { font-weight: 600; }
+.sftp-admin-key-form button { justify-self: end; }
+.sftp-admin-key-list li { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
+.sftp-admin .sftp-admin-feedback { padding: 10px 12px; background: #e8f5eb; color: #18692f; border-radius: 6px; }
+@media (max-width: 780px) {
+  .sftp-admin-grid { grid-template-columns: 1fr; }
+  main.sftp-admin-container { padding: 20px 14px 38px; }
+  .sftp-admin-card { padding: 16px; }
+}
