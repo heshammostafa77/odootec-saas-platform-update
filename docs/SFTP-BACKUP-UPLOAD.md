@@ -84,10 +84,13 @@ VPN CIDR inputs for lint and template.
 
 ## HMLAB public endpoint
 
-The live portal serves backend 117 and UI 30 with `projectAccess: true` and
-`allowProduction: false`. **Project Settings → SSH Access** lets an
-administrator select eligible Staging environments and list up to 16 exact
-source IPv4 addresses. A lease requires a registered Ed25519 key and a TCP
+The live portal serves backend 118 and UI 31 with `projectAccess: true`.
+`allowProduction: true` and `allowedProductionEnvironments: [hmlab-ee20-verify]`
+make that Production environment eligible. The general `allowedEnvironments`
+setting, when configured, still applies to all environments. In **Project
+Settings → SSH Access**, an administrator can select eligible branches and
+list up to 16 exact source IPv4 addresses. Production requires the same
+explicit project opt-in and existing isolated validation and confirmation. A lease requires a registered Ed25519 key and a TCP
 peer on its approved IP list. Complete or cancel active uploads before editing
 the project policy. Settings use a version check to prevent stale edits.
 
@@ -133,6 +136,11 @@ stale settings edit. The temporary test policy was revoked. Odoo Deployment and
 PostgreSQL cluster identities and specs matched the pre-rollout baseline.
 ### WAN troubleshooting checkpoint
 
+The later check from odootecsrv1 on 2026-11-11 resolved the SFTP hostname to
+41.32.30.30 and matched the gateway's Ed25519 host key on port 2222. The
+public ZIP upload and resume test is pending. The earlier diagnosis follows.
+
+
 On 2026-11-11, the gateway Pod and the TCP 2222 service endpoint were healthy.
 The Service and NetworkPolicy both allowed `46.101.81.178/32`. FortiGate
 showed the `Allow HMLAB SFTP` VIP on physical `wan`, mapping TCP 2222 to
@@ -168,7 +176,7 @@ and received no key. The direct WAN test is pending.
    the intended Staging branch. Register the uploader server's Ed25519 public
    key under **Backups → Upload via SSH**. Test a synthetic ZIP upload,
    interruption and resume, SHA-256 verification, and isolated validation.
-   Confirm an unapproved source is denied. Production uploads are disabled.
+   Confirm an unapproved source is denied.
 
 [Cloudflare guidance for SSH DNS records](https://developers.cloudflare.com/dns/proxy-status/use-cases/#non-http-services)
 

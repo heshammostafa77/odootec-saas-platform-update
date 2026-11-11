@@ -23,11 +23,18 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     if(result.status!==200)fail('SSH key registration is unavailable.',503);
     return {keys:JSON.parse(result.data.data.keys),record:result.data};
   };
-  const allowed=settings.allowedEnvironments;
-  if(allowed!==undefined&&(!Array.isArray(allowed)||allowed.length<1||allowed.length>16||
-    !allowed.every(name=>typeof name==='string'&&/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))))
-    throw Error('Configure valid SFTP pilot environment names');
-  const eligible=(id,production)=>(!production||settings.allowProduction===true)&&(!allowed||allowed.includes(id));
+  const {allowedEnvironments,allowedProductionEnvironments}=settings;
+  for(const list of [allowedEnvironments,allowedProductionEnvironments]){
+    if(list!==undefined&&(!Array.isArray(list)||list.length<1||list.length>16||
+      !list.every(name=>typeof name==='string'&&/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))))
+      throw Error('Configure valid SFTP environment names');
+  }
+  function eligible(id,production) {
+    if(allowedEnvironments&&!allowedEnvironments.includes(id))return false;
+    if(!production)return true;
+    return settings.allowProduction===true&&
+      (!allowedProductionEnvironments||allowedProductionEnvironments.includes(id));
+  }
   const projectAccess=settings.projectAccess===true;
   function accessPolicy(pilot) {
     try {

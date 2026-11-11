@@ -4,27 +4,24 @@ Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
 
 ## Public SFTP access for HMLAB
 
-The 2026-11-11 rollout activated **Project Settings → SSH Access** on the live
-portal (backend 117, UI 30). The `hmlab-sftp` release is at revision 4 in
-`hmlab-transfer`. FortiGate should target the pinned MetalLB address
-`10.0.0.61:2222`. The uploader `46.101.81.178/32` is active on the
-LoadBalancer and NetworkPolicy. The gateway Pod and service endpoint were healthy
-on the last check. The FortiGate VIP was created. The inbound policy's final
-source and enabled state still need verification.
+Live portal backend **118**, UI **31**, and SFTP gateway **4**. The gateway
+uses the pinned MetalLB address 10.0.0.61:2222 and allows the uploader
+46.101.81.178/32. From odootecsrv1, sftp.cloud.odootec.com now resolves to
+41.32.30.30 and returns the expected Ed25519 host key on TCP 2222.
 
-UI revision **31** adds a full-width IPv4 field, individual branch rows and a
-message explaining when Production is unavailable for SSH backup uploads.
-Chrome verified the form with synthetic project data at 1440px and 420px.
-The live /projects page serves the checked JS and CSS.
+**Project Settings → SSH Access** has a full-width IPv4 field and individual
+branch rows. Chrome checked the layout at 1440px and 420px with synthetic data.
+The only eligible Production branch is hmlab-ee20-verify PRD. Live checks
+verified that its project opt-in is unchecked and four other Production
+projects remain ineligible. The ZIP limit is 3 GiB. Use the existing uploader
+SSH key. A simulated PRD upload passed checksum verification and queued
+isolated validation. The repository checks passed with 118 Node and 39 Python
+tests. Backend Helm lint and the six Odoo module ConfigMap comparisons passed.
 
-**Resume on the home laptop.** The exact Cloudflare A record for
-`sftp.cloud.odootec.com` was still proxied and pointed at `41.32.30.30`.
-The hostname keyscan from `odootecsrv1` produced no host key. Confirm the WAN
-address and test TCP 2222 directly from that server. The
-[WAN troubleshooting checkpoint](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint)
-has the command, expected fingerprint and firewall checks. Complete the
-Staging upload, resume and isolated validation after WAN connectivity works.
-Production uploads are disabled.
+Next action: enable the intended branch in Project Settings and complete a
+Staging upload, resume, and isolated validation using the real SFTP endpoint.
+If a PRD import is requested, verify its backup size and obtain confirmation
+in the portal before replacement. See [SFTP-BACKUP-UPLOAD.md](SFTP-BACKUP-UPLOAD.md).
 
 ## Completed large backup SFTP VPN pilot
 

@@ -15,7 +15,7 @@ function publicKey() {
   return 'ssh-ed25519 '+blob.toString('base64')+' synthetic';
 }
 
-function fixture({projectAccess=false}={}) {
+function fixture({projectAccess=false,sftpSettings={}}={}) {
   const records=new Map(),leases=new Map(),calls=[];
   const projectRecord={metadata:{name:'project-sample',uid:'project-uid',resourceVersion:'1'},
     data:{branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([
@@ -48,7 +48,7 @@ function fixture({projectAccess=false}={}) {
     throw Error('Unexpected Kubernetes operation '+path);
   };
   const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'test',importScratchSize:'64Gi',
-    sftp:{enabled:true,projectAccess,host:'sftp.internal',allowedEnvironments:['sample-stg'],hostFingerprint,maxUploadBytes:8*1024**3}}}},sftpClient:gateway,
+    sftp:{enabled:true,projectAccess,host:'sftp.internal',allowedEnvironments:['sample-stg'],hostFingerprint,maxUploadBytes:8*1024**3,...sftpSettings}}}},sftpClient:gateway,
     store:{async uploadMultipart(key,stream,bytes,checksum){assert.match(key,/source\.zip$/);assert.equal(bytes,zip.length);assert.equal(checksum,sha256);for await(const chunk of stream)assert.deepEqual(chunk,zip);return {size:bytes,sha256:checksum};}},
     resolve:async(project,branch)=>({project:project+(branch==='STG'?'-stg':''),workloadDeployment:'sample-odoo',host:'project.example.com',
       parentStateName:branch==='STG'?'parent':undefined,record:projectRecord}),
@@ -100,4 +100,25 @@ test('requires per-project SSH policy and preserves the approved IPs for the lif
   await api.sftp.action('sample','STG',owner,{action:'cancel',id});
   await api.sftp.updateAccess(pilot,revoke);
   await assert.rejects(api.sftp.catalog('sample','STG',owner),/not enabled/);
+});
+
+
+test('Production SFTP eligibility is scoped and still requires project opt-in before validation',async()=>{
+  const {api,leases,pilot,records,calls}=fixture({projectAccess:true,sftpSettings:{
+    allowProduction:true,allowedEnvironments:undefined,allowedProductionEnvironments:['sample']
+  }});
+  const initial=api.sftp.accessSettings(pilot);
+  assert.deepEqual(initial.branches.map(b=>b.id),['sample','sample-stg','sample-other']);
+  assert.ok(api.sftp.accessSettings({...pilot,project:'other'}).branches.every(b=>!b.production));
+  await assert.rejects(api.sftp.catalog('other','PRD',owner),/not enabled/);
+  await assert.rejects(api.sftp.catalog('sample','PRD',owner),/not enabled/);
+  await api.sftp.updateAccess(pilot,{revision:initial.revision,clientIPs:['198.51.100.22'],
+    environments:['sample','sample-stg']});
+  const {fingerprint}=await api.sftp.action('sample','PRD',owner,{action:'register',publicKey:publicKey()});
+  const {id}=await api.sftp.action('sample','PRD',owner,{action:'start',fingerprint,size:zip.length,sha256});
+  leases.get(id).bytes=zip.length;
+  await api.sftp.action('sample','PRD',owner,{action:'finish',id});
+  await api.reconcile();
+  assert.equal(JSON.parse(records.get(id).data.state).phase,'queued');
+  assert.ok(calls.every(call=>call.method!=='PATCH'||call.path.includes('/configmaps/')));
 });
