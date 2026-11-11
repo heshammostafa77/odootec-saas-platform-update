@@ -50,16 +50,24 @@ worker. Revision 119 skipped standard empty Odoo filestore cleanup markers.
 Revision 120 migrated files using the raw attachment field and verified
 their checksums after writing. Other unexpected filestore paths still fail.
 
-The same stored ZIP passed isolated validation on retry. Operation
-`import-hmlab-ee20-verify-mwcjr5ov-4d4c8d` is ready for review with 13
-database-backed attachments. The Production Deployment UID and generation
-matched the pre-validation check, PostgreSQL was healthy, and the live login
-returned HTTP 200. Repository checks passed with 118 Node and 40 Python tests.
-Helm lint passed and the installed Odoo shared-state payloads match the chart.
+The first PRD import, `import-hmlab-ee20-verify-mwcjr5ov-4d4c8d`,
+passed isolated validation and completed on 2026-11-11 at 22:18 Cairo time
+after confirmation and a safety backup. The report counted 5 contacts,
+23 installed modules and 13 PostgreSQL-backed attachments. Its safety backup
+is recorded as `import-hmlab-ee20-verify-mwcjr5ov-4d4c8d-safety`.
 
-Next action: review the validation result under PRD → Backups. Database
-replacement requires explicit confirmation and a safety backup. A public
-Staging upload resume test remains pending. See [SFTP-BACKUP-UPLOAD.md](docs/SFTP-BACKUP-UPLOAD.md).
+The second PRD upload, `import-hmlab-ee20-verify-mwckl42i-c40ddb`, passed
+SHA-256 verification but failed isolated validation at 22:28 Cairo time
+because 12 installed custom addons were missing from the target code.
+The portal did not enter the replacement workflow for this upload. PRD
+Odoo and PostgreSQL were Ready on the handover check, and the live login
+returned HTTP 200.
+
+Next action: obtain the matching Odoo 20 addon revisions, deploy them to
+Staging and validate the second backup there before promoting the addon
+code to PRD. The exact module names are in the
+[SFTP import runbook](docs/SFTP-BACKUP-UPLOAD.md#production-import-results). The public
+Staging upload resume test also remains pending.
 
 ## Completed large backup SFTP VPN pilot
 

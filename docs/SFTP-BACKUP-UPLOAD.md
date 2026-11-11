@@ -194,6 +194,37 @@ and received no key. The direct WAN test is pending.
 
 [FortiGate port-forwarding VIP documentation](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/155333/virtual-ips-with-port-forwarding)
 
+## Production import results
+
+On 2026-11-11, the confirmed first SFTP import into hmlab-ee20-verify PRD
+completed at 22:18 Cairo time after creating its safety backup. The report
+counted 5 contacts, 23 installed modules and 13 PostgreSQL-backed attachments.
+
+The second ZIP (30,182,610 bytes) passed SHA-256 verification. Operation
+`import-hmlab-ee20-verify-mwckl42i-c40ddb` failed isolated validation at 22:28
+Cairo time. The worker reported these installed addons missing from the
+Odoo 20 target revision `26be516`:
+
+```text
+odootec_sso
+odt_property_unit_dashboard
+property_commission_ee
+property_contract_management
+property_dashboard
+property_landlord_management_ee
+property_maintenance
+property_management_ee
+property_penalty_ee
+property_rent_report_ee
+property_sale_purchase_ee
+zatca_partner_edi
+```
+
+PRD remained Ready and served the earlier import. For this backup, obtain
+the matching addon code, deploy it to Staging and validate the backup there.
+A Production replacement requires its own validation, confirmation and
+safety backup.
+
 ## HMLAB VPN pilot, 2026-11-11
 
 - Built `localhost/hmlab-sftp-import:ab22885` for Linux AMD64 as UID/GID
