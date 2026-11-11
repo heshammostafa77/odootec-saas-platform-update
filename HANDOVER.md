@@ -22,7 +22,7 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
-## Branch Logs sources prepared - 2026-11-11
+## Branch Logs sources live - 2026-11-11
 
 The React Logs tab offers odoo.log, pip.log and import-database.log. The pip view
 shows the latest matching branch build's requirements.txt check. It reports the
@@ -40,8 +40,25 @@ with an allowlisted source selector and omit raw package or database output.
 Repository checks, TypeScript, 70 UI tests, Vite packaging and both Helm lints
 passed. The unrelated ConfigMap symlink test was excluded on Windows due to the
 account's symlink permission. Local Chrome verified switching among all three
-sources with synthetic data. The next release needs both the portal backend
-and React UI. The live Monitor rollout remains UI revision 26 / backend 111.
+sources with synthetic data.
+
+Live on 2026-11-11 from source `15b9ae4` at backend revision **114** and React UI
+revision **27**. Both Deployments rolled out and routes are Accepted/ResolvedRefs.
+Installed Helm values match the previous releases. Four installed backend files
+match the chart, and the live JS/CSS hashes match the reviewed build. All three
+log sources reject anonymous requests. Eight Odoo Deployments and their CNPG
+clusters are healthy. Signed-in Logs acceptance remains a user review step.
+
+The first backend attempt, revision 112, encountered CRLF in the Windows
+archive of the immutable addon files. Helm restored the prior code as revision
+113. The corrected LF archive rendered matching addon data before deployment.
+All six shared-state ConfigMap payloads match the previous and current manifests
+and live objects. The three immutable v2 ConfigMaps retained their original UIDs.
+Git now enforces LF for Helm addon Python files. For a future backend upgrade,
+compare rendered immutable data with the live ConfigMaps before applying.
+
+If reverting the feature, roll back UI to revision 26 before rolling back the
+backend to revision 113. Verify current revision and active operations first.
 
 ## Larger branch Monitor charts - 2026-11-11
 
