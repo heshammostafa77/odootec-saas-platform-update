@@ -27,10 +27,19 @@ when another authorized laptop connects directly to the servers.
 The 2026-11-11 rollout activated **Project Settings → SSH Access** on the live
 portal (backend 117, UI 30). The `hmlab-sftp` release is at revision 4 in
 `hmlab-transfer`. FortiGate should target the pinned MetalLB address
-`10.0.0.61:2222`. The approved uploader /32 is active in both Kubernetes ingress controls.
-Public DNS and the inbound FortiGate test are pending. No branch is enabled by default. Production is gated off.
-Follow the [public SFTP cutover instructions](docs/SFTP-BACKUP-UPLOAD.md#hmlab-public-endpoint)
-before testing from outside the VPN.
+`10.0.0.61:2222`. The uploader `46.101.81.178/32` is active on the
+LoadBalancer and NetworkPolicy. The gateway Pod and service endpoint were healthy
+on the last check. The FortiGate VIP was created. The inbound policy's final
+source and enabled state still need verification.
+
+**Resume on the home laptop.** The exact Cloudflare A record for
+`sftp.cloud.odootec.com` was still proxied and pointed at `41.32.30.30`.
+The hostname keyscan from `odootecsrv1` produced no host key. Confirm the WAN
+address and test TCP 2222 directly from that server. The
+[WAN troubleshooting checkpoint](docs/SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint)
+has the command, expected fingerprint and firewall checks. Complete the
+Staging upload, resume and isolated validation after WAN connectivity works.
+Production uploads are disabled.
 
 ## Completed large backup SFTP VPN pilot
 

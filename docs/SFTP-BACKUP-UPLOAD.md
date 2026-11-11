@@ -131,7 +131,46 @@ The portal returned 403 for anonymous settings requests, disabled Staging and
 Production, 200 for the temporarily enabled test Staging branch, and 409 for a
 stale settings edit. The temporary test policy was revoked. Odoo Deployment and
 PostgreSQL cluster identities and specs matched the pre-rollout baseline.
-External DNS and WAN connectivity still need verification.
+### WAN troubleshooting checkpoint
+
+On 2026-11-11, the gateway Pod and the TCP 2222 service endpoint were healthy.
+The Service and NetworkPolicy both allowed `46.101.81.178/32`. FortiGate
+showed the `Allow HMLAB SFTP` VIP on physical `wan`, mapping TCP 2222 to
+`10.0.0.61:2222`. The policy draft selected `SD-WAN` to `lan`, the VIP,
+the `Kubernetes SFTP` service and source NAT off. The draft still showed
+`Source: all`. Verify the saved policy uses the exact uploader `/32`,
+TCP 2222 and session logging before testing. If the incoming policy uses
+`SD-WAN`, confirm the VIP's physical `wan` belongs to that zone.
+
+Cloudflare's exact A record for `sftp.cloud.odootec.com` was **Proxied**
+with configured target `41.32.30.30`. Public DNS returned Cloudflare addresses.
+The uploader ran `ssh-keyscan` against the hostname from `odootecsrv1`
+and received no key. The direct WAN test is pending.
+
+1. Confirm `41.32.30.30` is the public address on the FortiGate WAN that
+   receives SFTP. From the SSH session on `odootecsrv1` (uploader
+   `46.101.81.178`), test the confirmed WAN address directly.
+
+   ```bash
+   ssh-keyscan -4 -T 5 -p 2222 -t ed25519 41.32.30.30
+   ```
+
+   A returned key should match the gateway's Ed25519 fingerprint
+   `SHA256:t6wYDs2icE+1cIAbzjaVZet5wcn2cjGL7aFmiyQ5urk`. Pipe a returned key
+   through `ssh-keygen -lf -` to compare. If the direct scan returns nothing,
+   inspect FortiGate traffic logs for source `46.101.81.178` and TCP destination
+   port `2222`. Use the policy match and action to check WAN arrival, DNAT,
+   or forwarding to the MetalLB address.
+2. Switch only the SFTP A record to **DNS only** (gray cloud) after confirming
+   its target. Verify that the hostname resolves to the WAN IPv4 from the
+   uploader and repeat the keyscan with `sftp.cloud.odootec.com`.
+3. Under **Project Settings → SSH Access**, enter `46.101.81.178` and enable
+   the intended Staging branch. Register the uploader server's Ed25519 public
+   key under **Backups → Upload via SSH**. Test a synthetic ZIP upload,
+   interruption and resume, SHA-256 verification, and isolated validation.
+   Confirm an unapproved source is denied. Production uploads are disabled.
+
+[Cloudflare guidance for SSH DNS records](https://developers.cloudflare.com/dns/proxy-status/use-cases/#non-http-services)
 
 [FortiGate port-forwarding VIP documentation](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/155333/virtual-ips-with-port-forwarding)
 
