@@ -53,6 +53,13 @@ test('SFTP key isolation, append-only resume, sealing and revocation over the re
     const shell=await connect(user.private);
     await assert.rejects(new Promise((resolve,reject)=>shell.exec('echo disallowed',(error,channel)=>error?reject(error):resolve(channel))));
     await close(shell);
+    const finishing=await connect(user.private);
+    const channel=await call(finishing,'subsys','sftp');
+    const ended=once(channel,'close',{signal:AbortSignal.timeout(3000)});
+    channel.resume();
+    channel.eof();
+    await ended;
+    await close(finishing);
     const first=await connect(user.private);
     const a=await call(first,'sftp');
     await assert.rejects(call(a,'open','/another.zip','w'));

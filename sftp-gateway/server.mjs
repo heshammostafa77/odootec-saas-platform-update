@@ -95,6 +95,11 @@ export function gateway({root,hostKey,tls,token,capacityBytes,now=Date.now}) {
       for(const kind of ['pty','env','shell','exec','x11','auth-agent','subsystem'])session.on(kind,(accept,reject)=>reject?.());
       session.on('sftp',acceptSftp=>{
         const sftp=acceptSftp();
+        session.once('end',()=>{
+          // OpenSSH sends EOF and waits for the server to close the SFTP channel.
+          try{closeFile();}catch{return client.end();}
+          sftp.end();
+        });
         const check=(rid,fn)=>{
           const lease=get(id);
           if(!allowed || !lease || lease.sealed || lease.expiresAt<=now())return sftp.status(rid,status.PERMISSION_DENIED);

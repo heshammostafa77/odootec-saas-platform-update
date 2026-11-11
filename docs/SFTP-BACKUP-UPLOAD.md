@@ -45,14 +45,18 @@ storage credentials or a Kubernetes token.
 
 For example, configure the portal values under `github.provisioning.backups`.
 The example limits are design inputs and need capacity validation on the target.
+Use exact environment IDs from Kubernetes in `allowedEnvironments` to restrict
+the first rollout. The nested workspace sizes apply only to SFTP imports.
 
 ```yaml
-importScratchSize: 48Gi
-importMaxExpandedBytes: 10737418240
-importDatabaseSize: 24Gi
 sftp:
   enabled: true
   allowProduction: false
+  allowedEnvironments:
+    - example-project-stg-0123456789ab
+  importScratchSize: 48Gi
+  importMaxExpandedBytes: 10737418240
+  importDatabaseSize: 24Gi
   host: sftp.vpn.example.com
   port: 2222
   hostFingerprint: REPLACE_WITH_VERIFIED_ED25519_FINGERPRINT
@@ -78,9 +82,57 @@ to Git for Windows' `openssl.exe`. Run the root repository checks and React
 package checks. The gateway chart requires image, storage, Secret reference and
 VPN CIDR inputs for lint and template.
 
-Before enabling the first live feature, run a disposable Staging pilot over VPN
-with a representative ZIP larger than 2 GiB. Verify the host fingerprint from
-the laptop, interrupt and resume, reject wrong-key and expired access, and check
-the actual object hash, restored database, attachments and recovery behavior.
-Check that only the selected project admin can finish or renew a lease. Enable
-Production only after reviewing those results and the limits.
+## HMLAB VPN pilot, 2026-11-11
+
+- Built `localhost/hmlab-sftp-import:ab22885` for Linux AMD64 as UID/GID
+  `1000:1000`. The image config ID was
+  `sha256:7cce7465c9ecdaced3d0f6f3dff69ac70c0c263c744eac11c25b8aeca3aff1de`.
+  The Kubernetes node ran manifest
+  `sha256:b2937466b2abd62dfbd866b3b95d609c668f4019877a74dd3c84afc6eb0c41bd`.
+  The first rollout needed the exact digest reference registered in the node's
+  containerd image store. Rebuild from the repository with
+  `docker build --platform linux/amd64 -t hmlab-sftp-import:local ./sftp-gateway`.
+- The portal created `STG-sftp-vpn-pilot` in `hmlab-project-test`. The allowlist
+  targeted that environment alone, and both its Production and existing Staging
+  branches returned HTTP 403 for SFTP. OpenSSH pinned the gateway's Ed25519 host
+  key over a loopback-only SSH and Kubernetes port-forward tunnel over VPN.
+  The gateway used a dedicated 4 GiB PVC and a 3 GiB upload cap. The SFTP-only
+  validation workspace used 16 GiB scratch and a 10 GiB isolated database limit.
+- The synthetic Odoo 20 Community ZIP was 2,156,457,420 bytes (2.01 GiB), with
+  SHA-256 `7aa47ad8e100fcc4f3cb00c300d7436ad5bb5329dc7a5b411912f3b961af7db1`.
+  It contained a freshly initialized SQL dump with test attachments and
+  incompressible ZIP padding to exercise the transfer size.
+  The original client key needed its Windows passphrase quoting corrected.
+  After interrupting OpenSSH and closing its remaining SSH subprocess, the
+  renewed lease retained exactly 22,806,528 bytes. The same client key and
+  `reput` resumed from that offset.
+
+- The large transfer delivered every byte. Its OpenSSH client waited for the
+  SFTP subsystem to close after EOF, so the portal sealed the file after
+  checking the byte count. The portal completed the private multipart copy
+  with the expected SHA-256. The isolated Odoo restore reached `ready` and
+  matched all 14 PostgreSQL attachments (95,569 bytes, fingerprint
+  `32a9aa2ad0d37504d3bc392388771f62`). The report showed 17 installed modules and
+  outbound mail disabled. The pilot stopped at isolated validation.
+- The rebuilt gateway responds to OpenSSH EOF by closing the subsystem. The
+  updated image config ID was
+  `sha256:c45e160e000c16f631d21f55c4fb14383bca7027fedfe63e4f666006ee24426f`,
+  and the retest ran manifest
+  `sha256:336fa694a5c184d37f871c542a2c9426f8e394c67736e993a4ea1205bc1acb08`.
+  A second VPN test uploaded 196,608 bytes and resumed to 1,048,576 bytes.
+  Both OpenSSH commands exited 0. The rebuilt image is available on the work
+  laptop as `localhost/hmlab-sftp-import:openssh-eof-pilot`.
+
+- The portal removed the disposable GitHub branch and its Staging environment.
+  The three synthetic import objects, registered test key, gateway namespace,
+  PVC/PV, temporary Secrets and port-forward processes were removed. The live
+  portal rolled back to the previous values at backend revision 116 and UI
+  revision 29. All nonpilot Odoo Deployment and PostgreSQL cluster specs and
+  identities matched their pre-pilot baseline. The portal returned HTTP 200.
+- Verification passed for 116 backend tests, 39 Python tests, 71 React tests
+  in Linux, TypeScript, Vite, Helm lint and the gateway SSH/TLS regression.
+
+Before making SFTP generally available, verify a persistent private VPN route
+and its source-address restrictions with the target CNI. Exercise a
+representative large Odoo database and filestore on disposable Staging to size
+restore resources and verify replacement and recovery.

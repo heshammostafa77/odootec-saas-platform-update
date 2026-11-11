@@ -32,13 +32,14 @@ before queueing the existing isolated validation. The existing confirmation,
 safety backup and rollback steps remain required for replacement.
 
 See [SFTP-BACKUP-UPLOAD.md](docs/SFTP-BACKUP-UPLOAD.md) for the Windows workflow,
-capacity inputs, Secret references and VPN-only gateway chart. Source checks
-passed: 116 backend Node tests, 39 Python tests, 70 UI tests, the loopback SSH/TLS
-test, TypeScript, Vite and Helm lint (including the opt-in renders). The Windows
-ConfigMap symlink test was excluded due to local permission. The Docker Linux
-engine was unavailable, so the gateway image build and disposable multi-GiB
-Staging pilot are still pending. The live portal currently serves backend 114
-and UI 27. SFTP activation requires the private gateway and pilot.
+capacity inputs, Secret references and VPN-only gateway chart. On 2026-11-11, the disposable HMLAB Staging pilot resumed a 2.01 GiB synthetic
+Odoo 20 backup over VPN at byte 22,806,528. The portal verified SHA-256 and
+restored the backup into isolated PostgreSQL with all 14 attachments matching.
+A follow-up VPN test verified clean OpenSSH upload and resume exits after fixing
+the gateway's subsystem close. The pilot branch, gateway and test storage were
+removed. The live portal serves revisions 116 and 29 using the pre-pilot
+configuration, with SFTP disabled. See the pilot record for the rebuilt image
+and the remaining checks for a persistent private VPN route.
 
 ## Branch Logs sources live - 2026-11-11
 
