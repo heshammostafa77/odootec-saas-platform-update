@@ -95,7 +95,7 @@ The `hmlab-sftp` release in `hmlab-transfer` pins the SFTP-only MetalLB
 Service `hmlab-sftp-sftp` to `10.0.0.61:2222`. Its LoadBalancer uses
 `externalTrafficPolicy: Local` to preserve source IP, and `sourceCIDRs` feeds
 both the Service source ranges and the Kubernetes NetworkPolicy. The HTTPS API
-uses the separate in-cluster Service on TCP 9443. Gateway revision 2 runs
+uses the separate in-cluster Service on TCP 9443. Gateway revision 4 runs
 `sha256:dd4069affe6cd668825a813495f752cddad68c381ce2ca0631d09a83a4e22c81`
 from the k8s-w02 image cache. The node-local spool is 4 GiB and the upload
 limit is 3 GiB. Publish the image to a private registry before moving or
@@ -113,8 +113,9 @@ rebuilding that worker.
    verify the matching central SNAT rules also preserve it. Leave the policy
    disabled until the gateway source ranges are set.
 4. Upgrade the gateway Helm release with `sourceCIDRs` containing the
-   approved public `/32` entries. The rollout currently allows only the lab
-   control-plane test address. Remove that entry for the public cutover.
+   approved public `/32` entries. Revision 4 replaced the internal test
+   address with the approved uploader address and verified it on the live
+   Service and NetworkPolicy.
    Keep `requireClientIPs: true`, the pinned VIP and the dedicated SFTP
    Service. Set the project's SSH Access IP list to the same approved address
    and enable only the chosen Staging branch.

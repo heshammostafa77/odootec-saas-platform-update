@@ -25,10 +25,10 @@ when another authorized laptop connects directly to the servers.
 ## Public SFTP access for HMLAB
 
 The 2026-11-11 rollout activated **Project Settings → SSH Access** on the live
-portal (backend 117, UI 30). The `hmlab-sftp` release is at revision 2 in
+portal (backend 117, UI 30). The `hmlab-sftp` release is at revision 4 in
 `hmlab-transfer`. FortiGate should target the pinned MetalLB address
-`10.0.0.61:2222`. Public DNS, the source allowlist and the inbound FortiGate
-rule are pending. No branch is enabled by default. Production is gated off.
+`10.0.0.61:2222`. The approved uploader /32 is active in both Kubernetes ingress controls.
+Public DNS and the inbound FortiGate test are pending. No branch is enabled by default. Production is gated off.
 Follow the [public SFTP cutover instructions](docs/SFTP-BACKUP-UPLOAD.md#hmlab-public-endpoint)
 before testing from outside the VPN.
 

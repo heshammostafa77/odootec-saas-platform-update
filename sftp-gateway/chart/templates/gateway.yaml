@@ -118,7 +118,7 @@ spec:
             matchLabels: {app.kubernetes.io/instance: {{ .Values.portalRelease }}}
       ports: [{protocol: TCP, port: 9443}]
     - from:
-        {{- range .Values.vpnCIDRs }}
+        {{- range $sources }}
         - ipBlock: {cidr: {{ . | quote }}}
         {{- end }}
       ports: [{protocol: TCP, port: 2222}]
