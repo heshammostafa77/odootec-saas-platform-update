@@ -33,8 +33,12 @@ Vite, UI packaging, both Helm lints and repository checks passed. 69 UI tests
 passed with the ConfigMap symlink startup test excluded from the passing run
 because this Windows account could not create a symlink.
 
-The larger charts are prepared for a separate portal UI release. Live deployment
-remains UI revision 25 / backend revision 111 per the previous rollout.
+Live UI revision **26** deploys source `d820bbf` with the installed Helm values
+preserved. The UI Deployment rolled out and its HTTPRoute reported Accepted
+and ResolvedRefs. Public HTTPS returned 200 for /projects, /infrastructure and
+/ui-preview/, and the served JS/CSS hashes match the reviewed build. Backend
+revision **111** and registry revision **3** were verified. Signed-in review of
+the Monitor layout remains a user acceptance step. UI rollback target is 25.
 
 ## History deployment message removed - 2026-11-10
 
