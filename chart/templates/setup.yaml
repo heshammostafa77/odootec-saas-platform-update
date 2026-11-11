@@ -41,6 +41,12 @@ data:
 {{ .Files.Get "app/build-runner.py" | indent 4 }}
   odoo-releases.mjs: |
 {{ .Files.Get "app/odoo-releases.mjs" | indent 4 }}
+  import-sftp.mjs: |
+{{ .Files.Get "app/import-sftp.mjs" | indent 4 }}
+  project-sftp-imports.mjs: |
+{{ .Files.Get "app/project-sftp-imports.mjs" | indent 4 }}
+  import-multipart.mjs: |
+{{ .Files.Get "app/import-multipart.mjs" | indent 4 }}
   project-imports.mjs: |
 {{ .Files.Get "app/project-imports.mjs" | indent 4 }}
   project-shell.mjs: |
@@ -249,6 +255,15 @@ spec:
                   key: api-token
 {{- end }}
 {{- end }}
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+            - name: SFTP_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the SFTP gateway token Secret" .tokenSecret }}
+                  key: token
+{{- end }}
+{{- end }}
 {{- if .Values.github.addonPilot }}
             - name: ODOO_CONNECT_KEY
               valueFrom:
@@ -282,6 +297,13 @@ spec:
               readOnly: true
 {{- end }}
 {{- end }}
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+            - name: sftp-ca
+              mountPath: /sftp-ca
+              readOnly: true
+{{- end }}
+{{- end }}
       volumes:
         - name: terminal-assets
           configMap:
@@ -289,6 +311,16 @@ spec:
         - name: app
           configMap:
             name: {{ $name }}-app
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+        - name: sftp-ca
+          secret:
+            secretName: {{ required "Set the SFTP gateway CA Secret" .caSecret }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+{{- end }}
+{{- end }}
 {{- with .Values.github.provisioning.backups }}
 {{- if and .enabled .caSecret }}
         - name: backup-ca

@@ -1,3 +1,4 @@
+import {uploadImportMultipart} from './import-multipart.mjs';
 import {createHash,createHmac} from 'node:crypto';
 import {request} from 'node:https';
 import {Transform} from 'node:stream';
@@ -67,9 +68,26 @@ export function backupStore(settings) {
       req.setTimeout(120000,()=>stop(Error('Import upload stalled')));req.on('error',reject);count.on('error',stop);source.on('aborted',()=>stop(Error('Import upload interrupted')));source.pipe(count).pipe(req);
     });
   }
+  function uploadMultipart(key,source,length,checksum) {
+    const send=async(method,query,payload)=>{
+      const signed=signedS3(auth,key,query,new Date(),method,sha(payload));
+      const res=await new Promise((resolve,reject)=>{
+        const req=request(signed.url,{method,ca,headers:{...signed.headers,'Content-Length':payload.length,
+          ...(method==='POST'&&{'Content-Type':query.uploads===''?'application/zip':'application/xml'})}},resolve);
+        req.setTimeout(120000,()=>req.destroy(Error('Multipart storage request timed out')));
+        req.on('error',reject);
+        req.end(payload);
+      });
+      if(![200,204].includes(res.statusCode)){res.resume();throw Error('Multipart storage request failed');}
+      let body='';
+      for await(const chunk of res){body+=chunk;if(body.length>1024*1024){res.destroy();throw Error('Multipart response is too large');}}
+      return {body,etag:res.headers.etag};
+    };
+    return uploadImportMultipart(send,source,length,checksum);
+  }
   async function remove(key) {
     const signed=signedS3(auth,key,{},new Date(),'DELETE');
     await new Promise((resolve,reject)=>{const req=request(signed.url,{method:'DELETE',headers:signed.headers,ca},res=>{res.resume();[200,204,404].includes(res.statusCode)?resolve():reject(Error('Temporary import cleanup failed'));});req.on('error',reject);req.end();});
   }
-  return {list,get,upload,remove,json:async key=>JSON.parse(await small(key))};
+  return {list,get,upload,uploadMultipart,remove,json:async key=>JSON.parse(await small(key))};
 }

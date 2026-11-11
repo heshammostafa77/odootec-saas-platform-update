@@ -2,10 +2,13 @@ import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
 import {randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {buildLock} from './builds.mjs';
+import {projectSftpImports} from './project-sftp-imports.mjs';
 import {expired,pausedAnnotation} from './subscriptions.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
+  ssh_uploading: ['INFO', 'Waiting for the SFTP upload.'],
+  ssh_transfer: ['INFO', 'Upload sealed. Copying to private storage and verifying the checksum.'],
   queued: ['INFO', 'Upload complete. Isolated validation is queued.'],
   validating: ['INFO', 'Restoring the ZIP into an isolated database for validation.'],
   ready: ['INFO', 'Validation passed. Waiting for confirmation to replace the database.'],
@@ -27,7 +30,7 @@ function importEvents(state) {
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
-export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,store:providedStore}) {
+export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,store:providedStore,sftpClient}) {
   const settings=config.provisioning,storage=settings?.backups;
   if(!storage?.enabled)return null;
   const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
@@ -43,29 +46,49 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   };
   async function environment(project,branch){const p=await resolve(project,branch);if(!p||p.record.data.deleting||!p.record.data.provisioned||expired(p.record.data))fail('Choose an active Production or Staging environment.');return p;}
   async function hasActive(project){return(await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===project&&!terminal.has(s.phase)&&s.phase!=='ready';});}
+  const reserving=new Set();
+  async function reserve(project,branch,fields){
+    if(reserving.has(project))fail('Another import is being prepared.');
+    reserving.add(project);
+    try {
+      const pilot=await environment(project,branch);
+      if(await hasBuild(project)||await hasActive(project))fail('Wait for the current build or import to finish.');
+      const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
+      if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail('Wait until this environment is Ready.');
+      const id='import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
+      const prefix=storage.prefix+'-imports/'+pilot.project+'/'+id;
+      let s={id,project,branch,environment:pilot.project,host:pilot.host,staging:Boolean(pilot.parentStateName),version:pilot.record.data.odooVersion||'20.0',
+        revision:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',previous:clone(deployment.spec),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
+        prefix,sourceKey:prefix+'/source.zip',deploymentUID:deployment.metadata.uid,...fields};
+      if(fields.sftp&&!s.deploymentUID)fail('Deployment identity could not be verified.');
+      const record={apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/import-record':'true','hmlab.io/project':pilot.project}},data:{state:JSON.stringify(s)}};
+      const created=await checked(maps,record,'POST');
+      return {s,created};
+    } finally {reserving.delete(project);}
+  }
+  async function assertTarget(s,pilot){
+    if(pilot.project!==s.environment)fail('The import environment changed. Start a new import.');
+    const deployment=await checked(path(s));
+    if((s.deploymentUID&&deployment.metadata.uid!==s.deploymentUID)||deployment.metadata.annotations?.[buildLock]||
+        (deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision)
+      fail('Code or deployment changed. Validate a new import against the current revision.');
+    return deployment;
+  }
+  const sftp=projectSftpImports({settings:storage.sftp,storage,client:sftpClient,k,maps,environment,reserve,state,save,all,store,assertTarget});
   async function start(project,branch,req){
-    const pilot=await environment(project,branch);
-    if(await hasBuild(project)||await hasActive(project))fail('Wait for the current build or import to finish.');
     const length=Number(req.headers['content-length']);
     if(req.headers['content-type']?.split(';')[0]!=='application/zip'||!Number.isSafeInteger(length)||length<=0||length>(storage.importMaxUploadBytes||2147483648))fail('Upload an Odoo ZIP within the configured size limit.',422);
-    const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
-    if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail('Wait until this environment is Ready.');
-    const id='import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
-    const prefix=storage.prefix+'-imports/'+pilot.project+'/'+id;
-    let s={id,project,branch,environment:pilot.project,host:pilot.host,staging:Boolean(pilot.parentStateName),version:pilot.record.data.odooVersion||'20.0',
-      revision:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',previous:clone(deployment.spec),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
-      phase:'uploading',message:'Uploading private import ZIP',prefix,sourceKey:prefix+'/source.zip'};
-    const record={apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/import-record':'true','hmlab.io/project':pilot.project}},data:{state:JSON.stringify(s)}};
-    const created=await checked(maps,record,'POST');
+    const {s,created}=await reserve(project,branch,{phase:'uploading',message:'Uploading private import ZIP'});
     try{
       const uploaded=await store.upload(s.sourceKey,req,length,storage.importMaxUploadBytes||2147483648);
       s.sourceSha256=uploaded.sha256;s.size=uploaded.size;
       await save(created,s,'queued','Upload complete; isolated validation queued');
-      return {id,phase:'queued'};
+      return {id:s.id,phase:'queued'};
     }catch(error){await save(created,s,'failed',error.message);throw error;}
   }
   async function state(id){if(!/^import-[a-z0-9-]{1,55}$/.test(id||''))fail('Invalid import identifier.',400);return checked(maps+'/'+id);}
-  async function list(project,branch){await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
+  async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
+    sftpEnabled:Boolean(sftp&&(pilot.parentStateName||storage.sftp.allowProduction===true)),
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
       .map(({id,phase,message,createdAt,report,safetyBackupId,environment})=>({id,phase,message,createdAt,report,safetyBackupId,environment}))};}
   async function log(project, branch, environment) {
@@ -87,8 +110,9 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     const record=await state(id),s=JSON.parse(record.data.state);
     if(s.project!==project||s.branch!==branch||s.phase!=='ready')fail('Choose a validated import for this environment.');
     if(confirmation!==s.environment)fail('Type the exact environment name to confirm database replacement.',422);
-    const pilot=await environment(project,branch),deployment=await checked(path(s));
-    if(await hasActive(project)||await hasBuild(project)||deployment.metadata.annotations?.[buildLock]||(deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision)fail('Code or deployment changed. Validate a new import against the current revision.');
+    const pilot=await environment(project,branch);
+    await assertTarget(s,pilot);
+    if(await hasActive(project)||await hasBuild(project))fail('Wait for the current build or import to finish.');
     if((await backups.list(project,pilot.parentStateName?undefined:branch)).running)fail('Wait until the current backup finishes.');
     await save(record,s,'quiescing','Import confirmed; stopping application writes before the safety backup');
     return {id,phase:'quiescing'};
@@ -108,7 +132,7 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
   function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:['python3','/import-runner/import.py',mode],env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
-    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':storage.importScratchSize||'10Gi'}},
+    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?storage.importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':storage.importScratchSize||'10Gi'}},
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
   async function job(s,type){
     const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
@@ -127,7 +151,7 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
       const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
       pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'download',pgImage,'download',secrets(s),[...mounts,...ca]),
         {name:'postgres',image:pgImage,restartPolicy:'Always',command:['sh','-ec','initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB'],
-          volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi'},limits:{cpu:'1',memory:'512Mi'}},
+          volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi',...(s.sftp&&{'ephemeral-storage':storage.importDatabaseSize||'10Gi'})},limits:{cpu:'1',memory:'512Mi',...(s.sftp&&{'ephemeral-storage':storage.importDatabaseSize||'10Gi'})}},
           startupProbe:{exec:{command:['pg_isready','-h','127.0.0.1','-U','odoo','-d','postgres']},periodSeconds:2,failureThreshold:60}},
         worker(s,'restore-test',pgImage,'restore-test'),worker(s,'validate',app.image,'validate',odooEnv,[...mounts,...codeMounts])];
       pod.containers=[worker(s,'publish',pgImage,'publish',secrets(s),[...mounts,...ca])];
@@ -157,6 +181,10 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc'+directHealthPath(d),{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
   async function step(record){const s=JSON.parse(record.data.state);if(terminal.has(s.phase)||s.phase==='ready')return;
     if(s.phase==='uploading'){if(Date.now()-Date.parse(s.createdAt)>1800000)await save(record,s,'failed','Upload did not complete. Retry with a new ZIP.');return;}
+    if(s.phase==='ssh_transfer'){
+      if(!sftp||s.sftp.resumeUntil<=Date.now())return save(record,s,'failed','SSH upload expired before storage transfer completed.');
+      return sftp.transfer(record,s);
+    }
     if(s.phase==='queued'){await job(s,'validate');return save(record,s,'validating','Restoring and validating the ZIP in an isolated database');}
     if(s.phase==='validating'){
       const result=await jobState(s.id+'-validate');if(result==='failed')return save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
@@ -201,9 +229,14 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
   }
   let running=false;
   async function reconcile(){if(running)return;running=true;try{
-    const records=await all();const record=records.find(r=>{const s=JSON.parse(r.data.state);return !terminal.has(s.phase)&&!['ready','uploading'].includes(s.phase);})||records.find(r=>JSON.parse(r.data.state).phase==='uploading');
+    const records=await all();const record=records.find(r=>{const s=JSON.parse(r.data.state);return !terminal.has(s.phase)&&!['ready','uploading','ssh_uploading'].includes(s.phase);})||records.find(r=>JSON.parse(r.data.state).phase==='uploading');
     if(record)try{await step(record);}catch(error){const s=JSON.parse(record.data.state);console.error('Import reconciliation:',s.id,error.message);if(['queued','validating'].includes(s.phase))await save(record,s,'failed',error.message);}
-    for(const record of records){const s=JSON.parse(record.data.state);if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
+    for(const record of records){const s=JSON.parse(record.data.state);
+      if(s.phase==='ssh_uploading'&&s.sftp.resumeUntil<=Date.now()){
+        await save(record,s,'failed','SSH upload expired.');
+        continue;
+      }
+      if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive};
+  return {start,list,log,confirm,reconcile,hasActive,sftp};
 }

@@ -1,0 +1,11 @@
+image: ""
+storageClass: ""
+stagingStorage: 32Gi
+stagingCapacityBytes: 25769803776
+hostKeySecret: ""
+tlsSecret: ""
+tokenSecret: ""
+portalNamespace: hmlab-platform
+portalRelease: platform-setup
+vpnCIDRs: []
+imagePullSecrets: []

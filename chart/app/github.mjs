@@ -4,6 +4,7 @@ import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.
 import { stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { projectStatus } from './project-status.mjs';
+import {smallJson} from './import-sftp.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -959,7 +960,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -991,12 +992,19 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         if(!session||!role && !projectAdministrator)send(403,{error:'Only the portal administrator can view service availability.'});
         else if(req.method!=='GET')send(405,{error:'Read-only availability endpoint.'});
         else send(200,await statusPage(url.searchParams.get('project'),role==='developer'?url.searchParams.get('branch'):null));
-      } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'){
+      } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'||path==='/api/project-imports/ssh'){
         if(!session||!projectAdministrator)send(403,{error:'Sign in as the project owner to import databases.'});
         else if(!imports)send(503,{error:'Configure private backup storage before importing.'});
         else{
           const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
-          if(req.method==='GET'&&path==='/api/project-imports')send(200,await imports.list(project,branch));
+          if(path==='/api/project-imports/ssh'){
+            res.setHeader('Cache-Control','no-store');
+            if(!imports.sftp)send(404,{error:'SSH uploads are disabled.'});
+            else if(req.method==='GET')send(200,await imports.sftp.catalog(project,branch,session.id));
+            else if(req.method!=='POST')send(405,{error:'Method not allowed.'});
+            else if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Invalid upload request.'});
+            else send(200,await imports.sftp.action(project,branch,session.id,await smallJson(req)));
+          } else if(req.method==='GET'&&path==='/api/project-imports')send(200,await imports.list(project,branch));
           else if(req.method==='POST'){
             if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Invalid import request.'});
             else if(path.endsWith('/confirm'))send(202,await imports.confirm(project,branch,url.searchParams.get('id'),url.searchParams.get('confirmation')));

@@ -11,7 +11,7 @@ function fixture(phase='ready'){
   if(path.includes('/jobs/'))return {status:200,data:{status:{conditions:[{type:'Failed',status:'True'}]}}};
   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
   throw Error('Unexpected request '+path);};
- const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});
+ const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({project:'test',record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});
  return {api,s,writes};
 }
 test('replacement requires exact environment confirmation',async()=>{const{api,writes}=fixture();await assert.rejects(api.confirm('test','PRD','import-test-123','wrong'),/exact environment/);assert.equal(writes.length,0);});
@@ -34,7 +34,7 @@ test('direct-mode imports and import recovery verify Odoo HTTP then restore both
    throw Error('Unexpected '+path);
   };
   const saved=globalThis.fetch;globalThis.fetch=async url=>{urls.push(url);return{status:200};};
-  try{const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});await api.reconcile();}finally{globalThis.fetch=saved;}
+  try{const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({project:'test',record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});await api.reconcile();}finally{globalThis.fetch=saved;}
   assert.deepEqual(urls,['http://test-odoo.projects.svc/web/login?db=odoo']);
   assert.equal(writes.filter(w=>w.path.includes('/httproutes/')).length,2);
   assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='starting'?'completed':'rolled_back');

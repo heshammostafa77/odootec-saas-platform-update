@@ -22,6 +22,24 @@ This repository contains implementation and non-secret configuration, not the fu
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.
 
+## Large backup SFTP upload implementation
+
+Backups can offer an opt-in Staging upload session tied to a project admin,
+branch and registered Ed25519 public key. The private gateway reserves disk
+capacity, permits append-only transfer of one ZIP, supports lease renewal and
+seals the file before private multipart storage. The portal checks SHA-256
+before queueing the existing isolated validation. The existing confirmation,
+safety backup and rollback steps remain required for replacement.
+
+See [SFTP-BACKUP-UPLOAD.md](docs/SFTP-BACKUP-UPLOAD.md) for the Windows workflow,
+capacity inputs, Secret references and VPN-only gateway chart. Source checks
+passed: 116 backend Node tests, 39 Python tests, 70 UI tests, the loopback SSH/TLS
+test, TypeScript, Vite and Helm lint (including the opt-in renders). The Windows
+ConfigMap symlink test was excluded due to local permission. The Docker Linux
+engine was unavailable, so the gateway image build and disposable multi-GiB
+Staging pilot are still pending. The live portal currently serves backend 114
+and UI 27. SFTP activation requires the private gateway and pilot.
+
 ## Branch Logs sources live - 2026-11-11
 
 The React Logs tab offers odoo.log, pip.log and import-database.log. The pip view

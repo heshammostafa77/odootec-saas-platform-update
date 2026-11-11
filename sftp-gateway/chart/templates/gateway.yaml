@@ -1,0 +1,101 @@
+{{- $name := .Release.Name }}
+{{- if not .Values.vpnCIDRs }}{{ fail "Set the approved VPN client CIDRs" }}{{ end }}
+{{- range .Values.vpnCIDRs }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") }}{{ fail "SFTP requires restricted VPN source networks" }}{{ end }}{{ end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-staging
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ required "Set the staging storage class" .Values.storageClass | quote }}
+  resources:
+    requests: {storage: {{ .Values.stagingStorage | quote }}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ $name }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toJson . }}
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ required "Set the built and reviewed gateway image" .Values.image | quote }}
+          ports:
+            - {name: sftp, containerPort: 2222}
+            - {name: api, containerPort: 9443}
+          readinessProbe:
+            tcpSocket: {port: api}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - name: STAGING_CAPACITY_BYTES
+              value: {{ .Values.stagingCapacityBytes | quote }}
+            - name: GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ required "Set the gateway token Secret" .Values.tokenSecret | quote }}, key: token}
+          volumeMounts:
+            - {name: staging, mountPath: /staging}
+            - {name: host-key, mountPath: /host-key, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: staging
+          persistentVolumeClaim: {claimName: {{ $name }}-staging}
+        - name: host-key
+          secret: {secretName: {{ required "Set the stable SSH host key Secret" .Values.hostKeySecret | quote }}, defaultMode: 288}
+        - name: tls
+          secret: {secretName: {{ required "Set the internal API TLS Secret" .Values.tlsSecret | quote }}, defaultMode: 288}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/instance: {{ $name }}}
+  ports:
+    - {name: sftp, port: 2222, targetPort: sftp}
+    - {name: api, port: 9443, targetPort: api}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ $name }}}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.portalNamespace }}}
+          podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Values.portalRelease }}}
+      ports: [{protocol: TCP, port: 9443}]
+    - from:
+        {{- range .Values.vpnCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 2222}]

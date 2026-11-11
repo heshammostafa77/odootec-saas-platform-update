@@ -1,0 +1,5 @@
+apiVersion: v2
+name: hmlab-sftp-import
+description: Private SFTP staging gateway for Odoo ZIP imports
+version: 0.1.0
+type: application
