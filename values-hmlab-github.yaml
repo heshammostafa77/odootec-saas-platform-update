@@ -33,6 +33,8 @@ github:
       caSecret: hmlab-rustfs
       schedule: "0 1 * * *"
       scratchSize: 4Gi
+      sftp:
+        host: sftp.dev.odootec.com
       importMaxUploadBytes: 2147483648
       importMaxExpandedBytes: 10737418240
       importScratchSize: 10Gi
@@ -54,27 +56,27 @@ github:
       - id: 18-enterprise
         version: "18.0"
         edition: Enterprise
-        image: registry.cloud.odootec.com/odoo-enterprise@sha256:0ad14da5cae302bd11caff7d9262811808c72a007bfc6e45eacdcf05c01bb113
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:0ad14da5cae302bd11caff7d9262811808c72a007bfc6e45eacdcf05c01bb113
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state-18
       - id: 19-enterprise
         version: "19.0"
         edition: Enterprise
-        image: registry.cloud.odootec.com/odoo-enterprise@sha256:788c57f1cb0f49dd2e7f7ddca2ffcaf0c4a2d2ae6ea1de513186d8aac4ed73ab
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:788c57f1cb0f49dd2e7f7ddca2ffcaf0c4a2d2ae6ea1de513186d8aac4ed73ab
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state-19
       - id: 20-enterprise
         version: "20.0"
         edition: Enterprise
-        image: registry.cloud.odootec.com/odoo-enterprise@sha256:0874db018c76043dc1c3bfae524fca76bdab945e2591808d492c4bcbf53245ec
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:0874db018c76043dc1c3bfae524fca76bdab945e2591808d492c4bcbf53245ec
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state
     nginxImage: nginx:1.30.6-alpine
     gatewayDataPlaneNamespace: envoy-gateway-system
-    reservedNames: [app, hmlab-new-repo-test-stg]
+    reservedNames: [app, hmlab-new-repo-test-stg, registry, sftp]
     cloudflareDns:
       zoneId: 73429d0d4f494285225cc460dab01fe9
       address: 41.32.30.29

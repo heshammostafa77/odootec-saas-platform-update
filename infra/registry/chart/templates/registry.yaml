@@ -145,21 +145,27 @@ spec:
       ports:
         - port: 8080
   egress: []
+{{- $routes := list (dict "name" .Release.Name "host" .Values.host "listener" .Values.gateway.listener) }}
+{{- with .Values.legacyRoute.host }}
+{{- $routes = append $routes (dict "name" (printf "%s-legacy" $.Release.Name) "host" . "listener" (required "Set legacyRoute.listener" $.Values.legacyRoute.listener)) }}
+{{- end }}
+{{- range $routes }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ .name }}
 spec:
-  hostnames: [{{ .Values.host | quote }}]
+  hostnames: [{{ .host | quote }}]
   parentRefs:
-    - name: {{ required "Set gateway.name" .Values.gateway.name }}
-      namespace: {{ required "Set gateway.namespace" .Values.gateway.namespace }}
-      sectionName: {{ .Values.gateway.listener }}
+    - name: {{ required "Set gateway.name" $.Values.gateway.name }}
+      namespace: {{ required "Set gateway.namespace" $.Values.gateway.namespace }}
+      sectionName: {{ .listener }}
   rules:
     - timeouts:
         request: 900s
         backendRequest: 900s
       backendRefs:
-        - name: {{ .Release.Name }}
+        - name: {{ $.Release.Name }}
           port: 80
+{{- end }}

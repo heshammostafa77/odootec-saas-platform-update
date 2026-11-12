@@ -1,5 +1,10 @@
 # Large backup uploads over SFTP
 
+The live HMLAB upload endpoint is `sftp.dev.odootec.com:2222`. Its DNS-only A
+record points to `41.32.30.30`. Use the connection details and verified SSH
+fingerprint shown in the portal. The `sftp.cloud.odootec.com` references in
+the pilot and troubleshooting history below refer to the previous hostname.
+
 The branch **Backups → Upload via SSH** workflow is available when the portal is
 configured with a private gateway. The first profile allows Staging only.
 Register each laptop's Ed25519 public key once. The portal stores public keys

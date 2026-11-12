@@ -1,4 +1,5 @@
 host: registry.example.com
+legacyRoute: {}
 registryImage: registry:3.0.0
 proxyImage: nginx:1.30.6-alpine
 authSecret: hmlab-registry-auth

@@ -7,8 +7,10 @@ truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 ## HMLAB Odoo domain
 
 The live lab serves Odoo on `*.dev.odootec.com` and the portal at
-https://portal.dev.odootec.com. Backend revision **123** and React UI revision
-**33** serve the new portal address. See the
+https://portal.dev.odootec.com. Backend revision **124** and React UI revision
+**33** serve the portal. The private image registry is
+https://registry.dev.odootec.com, and the portal advertises
+`sftp.dev.odootec.com:2222` for backup uploads. See the
 [domain cutover checkpoint](docs/CHECKPOINT.md#hmlab-odoo-domain-cutover) for
 Gateway, TLS, verification and the remaining dependencies before the
 DigitalOcean DNS cutover.
@@ -1018,7 +1020,7 @@ release numbers and resource state naturally change.
 | Portal | https://portal.dev.odootec.com, `hmlab-platform` | GitHub sign-in, project control plane |
 | Projects | `hmlab-projects` | Odoo, project databases, build/check/backup/import Jobs |
 | Monitoring | `hmlab-monitoring` | Prometheus/Grafana, kube-state metrics and event collection |
-| Registry | https://registry.cloud.odootec.com | Private pinned Enterprise images |
+| Registry | https://registry.dev.odootec.com | Private pinned Enterprise images |
 | Gateway | `metallb-test/hmlab-gateway` | Existing Envoy Gateway and wildcard TLS |
 
 Observed operators: CloudNativePG 1.30.1, Barman Cloud plugin 0.15.1,

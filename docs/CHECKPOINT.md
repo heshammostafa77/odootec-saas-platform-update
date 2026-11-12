@@ -43,12 +43,29 @@ HTTP 401. One-click Connect created a session on all nine environments, and
 WebSockets returned HTTP 101 on the Production and Staging samples. The
 old portal routes and temporary cutover routes have been removed.
 
-Before repointing `cloud.odootec.com` to DigitalOcean, plan the remaining HMLAB
-hostnames. `registry.cloud.odootec.com` still serves pinned Enterprise images,
-`sftp.cloud.odootec.com` still serves backup uploads, and
-`app.cloud.odootec.com` still serves a lab test endpoint. Move or retain the
-exact DNS records as needed, and retire the temporary Odoo aliases after
-clients update bookmarks. DigitalOcean infrastructure remains pending.
+### Registry and SFTP hostnames
+
+The canonical registry is `registry.dev.odootec.com` at `41.32.30.29`.
+Registry revision **4** serves it with the existing wildcard certificate and
+persistent image storage. Pull Secrets cover the new hostname in both workload
+namespaces. Authenticated pulls of the same pinned Odoo 18, 19 and 20 Enterprise
+digests passed on both Kubernetes workers. The six existing Enterprise workloads
+were rolled out sequentially with the same digests at the new hostname.
+All nine Odoo workloads and their PostgreSQL clusters were Ready afterward.
+
+Portal backend revision **124** uses these registry references for new
+Enterprise projects and advertises `sftp.dev.odootec.com:2222` for backup
+uploads. The SFTP DNS-only A record points to `41.32.30.30`, which reaches
+the same gateway and Ed25519 host key from the approved uploader `odootecsrv1`.
+The existing gateway release remains **4**. Both service names are reserved
+against new Odoo project hostname collisions.
+
+The old registry route remains available for older clients and rollback
+revisions. The previous SFTP DNS record remains available for upload clients
+with saved instructions. Before repointing `cloud.odootec.com` to DigitalOcean,
+review these temporary compatibility addresses, the old Odoo HTTPS aliases
+and the `app.cloud.odootec.com` lab test endpoint. DigitalOcean infrastructure
+remains pending.
 
 ## Public SFTP access for HMLAB
 

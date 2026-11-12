@@ -1,8 +1,8 @@
 # HMLAB private image registry
 
-The Helm chart serves `registry.cloud.odootec.com` through the existing Envoy Gateway HTTPS listener and wildcard certificate. It stores image layers on the 50 GiB `hmlab-registry-data` claim. HMLAB uses a local PV on `k8s-w02`; the registry is persistent but single-node and is not highly available. The PV uses Retain and the chart keeps its PVC on uninstall. Arrange registry storage backups separately.
+The Helm chart serves `registry.dev.odootec.com` through the Envoy Gateway `https-dev` listener and wildcard certificate. The HMLAB values retain a temporary route at `registry.cloud.odootec.com` for existing clients and older rollback revisions. It stores image layers on the 50 GiB `hmlab-registry-data` claim. HMLAB uses a local PV on `k8s-w02`; the registry is persistent but single-node and is not highly available. The PV uses Retain and the chart keeps its PVC on uninstall. Arrange registry storage backups separately.
 
-Authentication is required. `hmlab-build` can push and pull; `hmlab-pull` can only read. Credentials remain in Kubernetes Secrets, never in chart values or this repository. The `hmlab-registry-pull` image pull Secret exists in `hmlab-platform` and `hmlab-projects`; provision it explicitly for any additional workload namespace.
+Authentication is required. `hmlab-build` can push and pull; `hmlab-pull` can only read. Credentials remain in Kubernetes Secrets, never in chart values or this repository. The `hmlab-registry-pull` image pull Secret in `hmlab-platform` and `hmlab-projects` covers both hostnames during the transition. Provision the new hostname explicitly for any additional workload namespace.
 
 Chart upgrades use `infra/registry/values-hmlab.yaml`. The existing `hmlab-registry-auth` Secret must contain `htpasswd`, `push-htpasswd`, and `http-secret`. Cloudflare DNS is managed using the existing platform DNS integration; the chart itself does not manage DNS.
 
