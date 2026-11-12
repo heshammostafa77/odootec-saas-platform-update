@@ -1,5 +1,35 @@
 # Current checkpoint
 
+## Talabat production rehearsal
+
+On 2026-11-12, the managed `talabat` PRD rehearsal completed a fresh backup
+using the existing daily backup job template. The Odoo neutralization flag
+was then cleared only in the managed PRD database. Odoo 20 loaded Budget
+Management, a synthetic contact create/read/rollback passed, and both the
+managed internal login page and the customer-facing pilot login returned HTTP
+200. The customer address still serves the original pilot database.
+
+The follow-up trial test confirmed that Odoo also activates the
+`web.neutralize_banner` view. Deactivating the view in the managed PRD removed
+the banner from the authenticated `/odoo` response. One-click Connect returned
+HTTP 303, the authenticated workspace returned HTTP 200, and both Enterprise
+and Budget Management were installed.
+
+A temporary due Odoo scheduled action generated one email. Odoo marked it
+sent and the local SMTP capture verified the recipient and subject. Cleanup
+removed the action, email and SMTP server. The rehearsal uses the current
+trial. Production SMTP delivery, Enterprise registration after the trial, and
+the customer hostname cutover remain outside the verified rehearsal.
+
+Browser verification initially timed out because the rehearsal NetworkPolicies
+blocked Envoy ingress. Restored ingress from the HMLAB Envoy proxy on TCP 8069
+and 8072 to the managed PRD and Staging pods. Chrome verified that each Connect
+button opens the signed-in Odoo home on its own hostname, and Staging still
+shows Odoo's neutralization banner. Standard provisioning already creates the
+gateway ingress rule for new managed SaaS projects and Staging branches.
+The live repairs were limited to the two Talabat NetworkPolicies. The policies
+allow ingress from the HMLAB Envoy proxy pods on the existing routes.
+
 ## Talabat workspace listing
 
 Portal release **138** and React release **44** classify the existing `talabat`
@@ -80,11 +110,13 @@ Ready. Contact fingerprints and all 46 non-asset PostgreSQL attachment payload
 fingerprints matched across the live pilot, managed PRD and Staging. The Budget
 Management addon is installed in all three. Staging has the Odoo neutralization
 flag, no active real SMTP server, and egress restricted to PostgreSQL and DNS.
-Both managed environments have public Gateway ingress removed during rehearsal.
+Both managed environments initially had public Gateway ingress removed during
+rehearsal. Ingress was later restored at their rehearsal hostnames for browser
+verification.
 The live pilot still serves the customer. The managed PRD daily backup schedule
 is enabled at 01:00 UTC, and the first scheduled run remains unverified.
-The Store still uses its existing provisioning path. Future subscriptions
-need a separate change to create and link a standard managed project on approval.
+Talabat's existing order still uses the legacy provider. New eligible
+Construction approvals use the managed provisioning flow documented above.
 
 The pilot hostname's label is longer than the regular project rename form
 accepts. The cutover must transfer that exact hostname to the managed routes

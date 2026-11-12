@@ -16,7 +16,7 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **9**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **10**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
@@ -39,6 +39,9 @@ can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
 The Talabat migration rehearsal and its current worker capacity requirement
 are recorded in [the migration checkpoint](docs/CHECKPOINT.md#talabat-managed-project-migration-rehearsal).
+Talabat's managed PRD and Staging Connect buttons were verified in Chrome after
+Envoy access was restored. The [production rehearsal results](docs/CHECKPOINT.md#talabat-production-rehearsal)
+record the Enterprise trial, local SMTP test and remaining go-live checks.
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
 at portal backend revision **129** and React UI revision **35**. The platform
