@@ -13,16 +13,16 @@ for the default-settings trial, failed requests and remaining checks.
 
 **Platform Odoo modules:** the private
 [hmlab-odoo-modules repository](https://github.com/heshammostafa77/hmlab-odoo-modules)
-contains Odoo 18/19 and Odoo 20 variants. The portal enhancement is on
-`codex/platform-odoo-modules`. See the
+contains Odoo 18/19 and Odoo 20 variants. New projects use digest-pinned images with
+bundled platform modules. See the
 [platform modules checkpoint](docs/CHECKPOINT.md#platform-odoo-modules)
 for the release and deployment state.
 
 ## HMLAB Odoo domain
 
 The live lab serves Odoo on `*.dev.odootec.com` and the portal at
-https://portal.dev.odootec.com. Backend revision **124** and React UI revision
-**33** serve the portal. The private image registry is
+https://portal.dev.odootec.com. Backend revision **125** and React UI revision
+**34** serve the portal. The private image registry is
 https://registry.dev.odootec.com, and the portal advertises
 `sftp.dev.odootec.com:2222` for backup uploads. See the
 [domain cutover checkpoint](docs/CHECKPOINT.md#hmlab-odoo-domain-cutover) for

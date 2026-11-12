@@ -1,6 +1,7 @@
 # Current checkpoint
 
-Date: 2026-11-12. Resume from shared GitHub main after a fast-forward pull.
+Date: 2026-11-12. For platform module verification, fast-forward pull
+`codex/platform-odoo-modules` before continuing.
 
 ## Platform Odoo modules
 
@@ -17,8 +18,8 @@ with zero custom addons runs through the normal build and initial database
 setup. Existing repositories use their PRD commit, and standard production
 builds keep new customer addons available for explicit installation. The
 legacy probe deployment path remains available for installations that
-operate with the build worker disabled. The new modules repository is
-excluded from the customer project picker.
+operate with the build worker disabled. The new modules repository is ineligible for deployment and is disabled
+in the customer project picker.
 
 An administrator can register a digest-pinned runtime with
 `platformModulesInImage: true` in `github.provisioning.odooReleases`.
@@ -37,22 +38,30 @@ rejected its replay, and persisted the authenticated session in PostgreSQL.
 Repository and React UI checks passed. The backend and React UI deployment
 bundles passed local Helm lint.
 
-At the last successful SSH check, the live portal was at revision 124.
-Registry publishing Job `hmlab-platform/odoo-module-publish-e150c92f5e06-v2`
-started writing the Community layers. It references the existing registry
-build Secret and maps its old hostname to the canonical registry only
-inside the Job. LAN SSH timed out before the final digests could be read.
-On the live deployment attempt, the Mac was on the HMLAB subnet, but
-Proxmox, the control plane and both workers were unreachable. The portal
-enhancement has not been deployed.
+Live on 2026-11-12 at `https://portal.dev.odootec.com` with backend
+Helm revision **125** and React UI revision **34**. Both server dry runs
+passed. The upgrades reused the installed values. Use
+`values-hmlab-platform-modules.yaml` for the four digest-pinned runtime
+overrides. Job `odoo-module-publish-e150c92f5e06-v3` completed and the four
+`odoo-module-verify-*` jobs initialized fresh PostgreSQL databases using the
+matching Odoo release, installed `hmlab_shared_state`, and verified database
+attachment storage. Existing project Deployment UIDs and generations were
+unchanged during the upgrade. The existing `hmlab-ee20-verify` was Ready and
+its HTTPS Connect flow established an authenticated Odoo session.
 
-Next action: check the publishing Job result and confirm all image digests.
-Test each candidate with the correct Odoo version and PostgreSQL. Lint the
-chart against the installed values before changing catalog defaults. Then
-deploy the portal and verify a new README-only repository and an existing
-customer-addon repository in disposable HMLAB projects, including portal
-Connect and persisted sessions. Verify a representative existing project
-before migrating any existing runtime.
+Production capacity admission blocked both Create Project test requests
+before Kubernetes provisioning. The README-only path also stopped before
+repository creation. At the check, workers had 715m and 680m of CPU
+unreserved. The Production admission policy requires 1,500m free on one worker.
+The private `hmlab-modules-addon-test` repository is a fixture for the
+existing-repository test and contains `addons/customer_smoke` at `d915ddb`.
+
+Next action: once an eligible worker has sufficient CPU headroom, deploy the
+README-only Community 20 project and the existing-repository Enterprise 19
+fixture through Create Project. Verify both reach Ready, Connect persists
+sessions in PostgreSQL, and the customer addon is available for manual
+installation. Keep the existing project runtimes on their current images.
+The Helm revisions before the rollout were backend 124 and UI 33.
 
 ## Odoo PostgreSQL failover pilot
 
