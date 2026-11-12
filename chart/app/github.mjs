@@ -985,7 +985,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
       displayName: pilot.dynamic && !pilot.parentStateName ? (state.data.displayName || pilot.host?.split('.')[0] || pilot.project) : pilot.project,
-      saasManaged: Boolean(state?.data.saasOrderId),
+      saasManaged: Boolean(state?.data.saasOrderId || state?.data.saasWorkspaceOrderId),
       host: pilot.host || pilot.project + '.' + config.origin.split('.').slice(1).join('.'),
       revision: template?.['hmlab.io/git-revision'] || null,
       message: template?.['hmlab.io/git-message'] || null,

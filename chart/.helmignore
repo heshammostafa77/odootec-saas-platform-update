@@ -1,4 +1,5 @@
 # Local verification artifacts are never part of a Helm release.
 .DS_Store
+._*
 app/__pycache__/
 *.pyc

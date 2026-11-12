@@ -119,7 +119,7 @@ test('managed workspace link is restricted to the administrator and the live ten
   const host = 'tenant.example.test';
   const order = {id, status:'ready', instance_url:'https://'+host+'/web/login'};
   let project = {name:'talabat',host};
-  let lookups = 0;
+  let lookups = 0, pilotLookups = 0;
   const {route,resolveRuntime} = saasSubscriptionRoutes({
     projects:{isOwner:req=>req.owner,identity:()=>({id:42})},
     viewers:{hasViewer:async()=>true},
@@ -130,7 +130,11 @@ test('managed workspace link is restricted to the administrator and the live ten
       lookups++;
       return new Map([[id,project]]);
     },
-    kubernetes:async()=>assert.fail('A managed order must never resolve to the pilot workload')
+    kubernetes:async path=>{
+      assert.equal(path,'/apis/apps/v1/namespaces/test-tenants/deployments/kit-'+id);
+      pilotLookups++;
+      return {status:404};
+    }
   });
   async function report(owner, search = '') {
     let response;
@@ -144,6 +148,15 @@ test('managed workspace link is restricted to the administrator and the live ten
   assert.equal((await report(true)).subscriptions[0].managed_project,'talabat');
   assert.equal((await report(true,'?id='+id)).subscription.managed_project,'talabat');
   assert.equal(await resolveRuntime(id,'PRD'),null);
-  project = {name:'talabat',host:'unrelated.example.test'};
+  assert.equal(pilotLookups,0);
+  project = {name:'talabat',host:'workspace.example.test'};
   assert.equal((await report(true)).subscriptions[0].managed_project,undefined);
+  project.serving_host = host;
+  const linked = (await report(true)).subscriptions[0];
+  assert.equal(linked.managed_project,'talabat');
+  assert.equal(linked.managed_workspace_only,true);
+  assert.equal(linked.instance_url,order.instance_url);
+  assert.equal((await report(false)).subscriptions[0].managed_project,undefined);
+  await resolveRuntime(id,'PRD');
+  assert.equal(pilotLookups,1);
 });

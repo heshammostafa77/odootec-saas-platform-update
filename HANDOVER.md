@@ -38,7 +38,7 @@ Construction Kit template stays outside the tenant runtime resolver. HMLAB admin
 can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
 The Talabat migration rehearsal and its current worker capacity requirement
-are recorded in [the migration checkpoint](docs/CHECKPOINT.md#talabat-managed-project-migration).
+are recorded in [the migration checkpoint](docs/CHECKPOINT.md#talabat-managed-project-migration-rehearsal).
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
 at portal backend revision **129** and React UI revision **35**. The platform

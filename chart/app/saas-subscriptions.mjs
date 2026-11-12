@@ -28,10 +28,19 @@ export function saasSubscriptionProjects(query) {
   return async ids => {
     if (!ids.length) return new Map();
     const {rows: automatic} = await query(`
-      SELECT data->>'saasOrderId' AS subscription_id, data->>'name' AS name, data->>'host' AS host
-      FROM portal_catalog.records
-      WHERE data->>'saasOrderId' = ANY($1::text[]) AND data->>'saasPhase' = 'ready'
-        AND data->>'provisioned' = 'true' AND coalesce(data->>'deleting', '') = ''
+      SELECT coalesce(project.data->>'saasOrderId', project.data->>'saasWorkspaceOrderId') AS subscription_id,
+             project.data->>'name' AS name, project.data->>'host' AS host,
+             CASE WHEN NOT (project.data ? 'saasOrderId') THEN project.data->>'saasWorkspaceServingHost' END AS serving_host
+      FROM portal_catalog.records project
+      WHERE project.data->>'provisioned' = 'true' AND coalesce(project.data->>'deleting', '') = ''
+        AND (
+          (project.data->>'saasOrderId' = ANY($1::text[]) AND project.data->>'saasPhase' = 'ready')
+          OR (NOT (project.data ? 'saasOrderId') AND project.data->>'saasWorkspaceOrderId' = ANY($1::text[])
+              AND nullif(project.data->>'saasWorkspaceServingHost', '') IS NOT NULL)
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM portal_catalog.saas_package_projects package WHERE package.project_uid = project.uid
+        )
     `, [ids]);
     const links = new Map(automatic.map(row => [row.subscription_id, row]));
     const remaining = ids.filter(id => !links.has(id));
@@ -57,14 +66,14 @@ export function saasSubscriptionProjects(query) {
   };
 }
 
-function managedProjectName(subscription, links) {
+function managedProjectName(subscription, links, workspaceOnly = true) {
   const project = links.get(subscription?.id);
   if (subscription?.status !== 'ready' || !project ||
       !/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(project.name ?? '')) return null;
   try {
     const url = new URL(subscription.instance_url);
     return url.protocol === 'https:' && !url.username && !url.password &&
-      url.hostname === project.host ? project.name : null;
+      url.hostname === (workspaceOnly ? project.serving_host || project.host : project.host) ? project.name : null;
   } catch { return null; }
 }
 
@@ -91,7 +100,7 @@ export function saasSubscriptionRoutes({ viewers, projects, managedProjects, ori
     if (!enabled || !runtimeNamespace || branch !== 'PRD' || !runtimeId.test(id ?? '')) return null;
     const report = await readReport(new URLSearchParams({id}));
     if (report?.subscription?.id !== id || report.subscription.status !== 'ready') return null;
-    if (managedProjects && managedProjectName(report.subscription, await managedProjects([id]))) return null;
+    if (managedProjects && managedProjectName(report.subscription, await managedProjects([id]), false)) return null;
     const name = 'kit-' + id;
     const selector = {'saas.odootec.com/order': id};
     const deployment = await kubernetes('/apis/apps/v1/namespaces/' + runtimeNamespace + '/deployments/' + name);
@@ -167,7 +176,11 @@ export function saasSubscriptionRoutes({ viewers, projects, managedProjects, ori
                 const links = await managedProjects(ids);
                 for (const item of items) {
                   const name = managedProjectName(item, links);
-                  if (name) item.managed_project = name;
+                  if (name) {
+                    item.managed_project = name;
+                    const project = links.get(item.id);
+                    if (project.serving_host && project.serving_host !== project.host) item.managed_workspace_only = true;
+                  }
                 }
               }
               send(200, report);

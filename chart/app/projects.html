@@ -1419,7 +1419,7 @@ function render() {
     grid.append(tile);
   }
   const search = el('search').value.toLowerCase();
-  for (const project of projects.filter(item => item.repository && item.displayName.toLowerCase().includes(search))) {
+  for (const project of projects.filter(item => !item.saasManaged && item.repository && item.displayName.toLowerCase().includes(search))) {
     const card = create('article', '', 'card');
     card.append(create('h2', project.displayName));
     const fields = create('dl');

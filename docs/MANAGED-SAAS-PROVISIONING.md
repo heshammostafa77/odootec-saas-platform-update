@@ -48,6 +48,18 @@ Shell, Monitor, Logs, Production backups and neutralized Staging forks.
 Provisioning does not create a Staging branch automatically. The Store records
 the selected seat count; Odoo user limits are not yet enforced by the Store.
 
+## Link an existing pilot to its separate workspace
+
+For a rehearsal or other existing tenant with a separate HMLAB project, first
+verify the exact Ready Store order ID and its serving HTTPS hostname. In the
+platform database, confirm the matching workspace UID and that it is not a
+package template. Apply `scripts/link-saas-workspace.psql` with psql variables
+`project_uid`, `order_id` and `serving_host`. The binding is presentation only:
+the workspace is listed under **SaaS Subscriptions**, **Open** opens its full
+workspace for the administrator, and **Open Odoo** still uses the Store's
+customer address. The existing pilot remains the source for customer access
+and its own runtime tools.
+
 ## Verify and roll back
 
 Test with a disposable order and confirm the source project, its repository and

@@ -19,7 +19,7 @@ const date = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'
 type Subscription = {
   id: string; company: string; solution: string; term: number; seats: number;
   status: string; provisioning_finished_at?: string | null; reviewed_at: string | null; ready_at: string | null; instance_url: string | null;
-  managed_project?: string;
+  managed_project?: string; managed_workspace_only?: boolean;
 };
 type Viewer = {id: string; login: string};
 
@@ -212,7 +212,8 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
   const remote = useRemote(subscriptionsEndpoint + '?' + new URLSearchParams({id}), parseSubscription, 15000, false, '', true, 12000);
   const item = remote.error ? undefined : remote.data;
   const managed = item && managedProjectHref(item);
-  const toolTabs = {shell: shell && !managed, monitor: runtime && !managed, logs: runtime && !managed};
+  const usesPilot = !managed || item?.managed_workspace_only === true;
+  const toolTabs = {shell: shell && usesPilot, monitor: runtime && usesPilot, logs: runtime && usesPilot};
   const tab: WorkspaceTab = tabs.find(value => value === view && (!(value in toolTabs) ||
     toolTabs[value as keyof typeof toolTabs])) ?? 'history';
   const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;

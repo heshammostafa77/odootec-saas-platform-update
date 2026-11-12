@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## Talabat workspace listing
+
+Portal release **138** and React release **44** classify the existing `talabat`
+workspace under **SaaS Subscriptions** through a catalog-only link to its Ready
+Store order. The administrator's **Open** action opens the full managed
+workspace; **Open Odoo** uses the existing pilot URL. No workload, route, Store
+order or customer data was changed. The Construction template stays in the
+normal Projects list. See `scripts/link-saas-workspace.psql` and the
+[managed provisioning runbook](MANAGED-SAAS-PROVISIONING.md) for the binding.
+
+
 
 ## Managed provisioning from SaaS approvals
 
