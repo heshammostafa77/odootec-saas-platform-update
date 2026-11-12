@@ -71,10 +71,24 @@ receipt job was removed before enabling SMTP. The store administrator
 confirmed receipt of the reset email. Verify SMTP egress from the second
 Kubernetes worker before customer launch.
 
-**Next action:** register the verified, pinned Construction Kit seed,
-configure the reader Secret and implement the restricted HMLAB
-provisioning API. Configure off-cluster store database backup, then verify a
-disposable tenant end to end.
+The Construction Kit pilot API is deployed in `odootec-construction-pilot`
+at `https://provisioner.dev.odootec.com`. It uses namespaced Kubernetes
+permissions, bearer authentication, a single immutable order slot, and
+the pinned Construction Kit release and verified seed. The test used the
+actual store handlers and worker with a disposable PostgreSQL database.
+Order `54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5` reached Ready after the
+Odoo 20 bootstrap fix. The tenant URL is
+`https://kit-54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5.dev.odootec.com/web/login`.
+Fresh tenant authentication and a Budget Management query succeeded.
+Unauthenticated API access and cross-account order details were denied.
+Retrying the order reused the tenant. Receipt and ready emails were
+captured in the test process. The test tenant remains available for review.
+
+**Next action:** define which real customer accounts can use the live
+provisioner and how they receive tenant access. Then replace the pilot slot
+and fixed package registration with the live catalog and release lookup,
+wire the public store, and configure off-cluster store database backup.
+The public store still accepts requests for manual review.
 See the [store runbook](../store/README.md).
 
 Date: 2026-11-12. For platform module verification, fast-forward pull

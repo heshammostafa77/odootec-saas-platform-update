@@ -103,9 +103,12 @@ at approval time and records the returned `project:<uuid>` reference on the
 request. Remapping affects future approvals. A removed project cannot be
 substituted by a new project with the same name.
 
-HMLAB provisioning still needs a dedicated HTTPS service identity with access
-only to store-owned projects. Resolve the stored source UUID to an approved,
-sanitized release before cloning.
+The Construction Kit rehearsal uses a dedicated HTTPS API and namespaced
+service account. Its pinned release ties the source UUID to the verified
+database checksum, Odoo image, and addon bundle. The pilot accepts one
+synthetic customer and creates only one tenant. The public store does not use
+this pilot endpoint. The service contract for expanding beyond the pilot is
+below.
 
 - `POST /v1/instances`: accepts `{id, template, company, customerEmail, seats, term}`.
   Repeated requests with the same `Idempotency-Key` must resolve to the same
@@ -117,6 +120,18 @@ sanitized release before cloning.
   backup:{completedAt},logs:[{level,message}]}`. Provide only tenant-scoped,
   redacted logs and operational summaries. Never return credentials or raw
   infrastructure metadata.
+
+The pilot manifests and registration script are in [provisioner](provisioner).
+Registration runs on the HMLAB control plane and takes the path to the verified
+dump. It creates a fresh namespace, stores the checksum-pinned seed privately,
+and adds that namespace to the existing HTTPS listener. Use `smoke.mjs` with
+a disposable loopback PostgreSQL database, `PILOT_TEST_DATABASE_URL`,
+`PILOT_PROVIDER_URL`, and the pilot token supplied through stdin. The smoke
+test drives store signup, order approval, and the worker against the live API.
+It captures mail locally. Replaying the same slot in a fresh test database
+requires its UUID in `PILOT_RETRY_ORDER_ID`. The provisioner creates tenant
+credentials as a Kubernetes Secret. Customer self-service access, tenant
+backup reporting, and billing or seat enforcement are outside this rehearsal.
 
 Create one master HMLAB project per vertical. Release a tested combination of
 pinned Odoo image, pinned addon revisions and a sanitized database seed with its
