@@ -1,6 +1,7 @@
 import { smallJson } from './import-sftp.mjs';
 
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
+const subscriptionId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const grantsTable = 'portal_catalog.saas_subscription_viewers';
 
 export function saasSubscriptionViewers(query) {
@@ -41,16 +42,21 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
         if (req.method !== 'GET') send(405, {error: 'Method not allowed.'});
         else {
           const page = url.searchParams.get('page') ?? '1';
-          if (!/^[1-9][0-9]{0,5}$/.test(page)) send(422, {error: 'Invalid page.'});
+          const id = url.searchParams.get('id');
+          if (id !== null && !subscriptionId.test(id)) send(422, {error: 'Invalid subscription.'});
+          else if (!/^[1-9][0-9]{0,5}$/.test(page)) send(422, {error: 'Invalid page.'});
           else {
             const target = new URL('/api/internal/saas-subscriptions', storeUrl);
-            target.searchParams.set('page', page);
+            target.searchParams.set(id === null ? 'page' : 'id', id ?? page);
             const response = await fetcher(target, {
               headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
               signal: AbortSignal.timeout(8000), redirect: 'error'
             });
-            if (!response.ok) throw Error('Store reporting unavailable');
-            send(200, await response.json());
+            if (response.status === 404 && id !== null) send(404, {error: 'Subscription unavailable.'});
+            else {
+              if (!response.ok) throw Error('Store reporting unavailable');
+              send(200, await response.json());
+            }
           }
         }
       } else if (req.method === 'GET') {

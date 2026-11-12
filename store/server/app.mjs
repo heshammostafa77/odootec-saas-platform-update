@@ -222,18 +222,27 @@ export function storeApp({ db, provider, env = process.env }) {
       return error(res, 403, 'SaaS subscription reporting access denied.');
     }
     const page = req.query.page ?? '1';
+    const id = req.query.id;
+    if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
     if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
+    const projectReport = `SELECT s.id, a.company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       WHERE s.status IN ('provisioning','ready','failed')`;
+    const report = row => ({...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null});
+    if (id !== undefined) {
+      const {rows:[row]} = await db.query(
+        `SELECT r.*, p.completed_at AS provisioning_finished_at
+         FROM (${projectReport} AND s.id=$1) r
+         LEFT JOIN jobs p ON p.dedupe_key='provision:'||r.id`, [id]);
+      if (!row) return error(res, 404, 'Subscription unavailable.');
+      return res.json({subscription: report(row)});
+    }
     const pageSize = 50;
     const {rows} = await db.query(
-      `SELECT s.id, a.company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
-       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
-       WHERE s.status IN ('provisioning','ready','failed')
-       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
+      `${projectReport} ORDER BY s.reviewed_at DESC NULLS LAST, s.id
        LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize]);
     res.json({
-      subscriptions: rows.slice(0, pageSize).map(row => ({
-        ...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null
-      })),
+      subscriptions: rows.slice(0, pageSize).map(report),
       hasMore: rows.length > pageSize
     });
   });

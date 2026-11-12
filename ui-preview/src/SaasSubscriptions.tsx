@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
+import {projectsPath} from './ui-location';
 
 const subscriptionsEndpoint = '/api/saas-subscriptions';
 const viewersEndpoint = '/api/admin/saas-subscription-viewers';
@@ -14,7 +15,7 @@ const date = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'
 
 type Subscription = {
   id: string; company: string; solution: string; term: number; seats: number;
-  status: string; reviewed_at: string | null; ready_at: string | null; instance_url: string | null;
+  status: string; provisioning_finished_at?: string | null; reviewed_at: string | null; ready_at: string | null; instance_url: string | null;
 };
 type Viewer = {id: string; login: string};
 
@@ -97,7 +98,7 @@ function SubscriptionCard({item}: {item: Subscription}) {
       <div><dt>Approved</dt><dd>{displayDate(item.reviewed_at)}</dd></div>
       {item.ready_at && <div><dt>Ready since</dt><dd>{displayDate(item.ready_at)}</dd></div>}
     </dl>
-    {href && <footer><a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a></footer>}
+    <footer>{href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a>}<a href={subscriptionHref(item.id)} aria-label={'Open workspace for '+item.company}>Open ›</a></footer>
   </article>;
 }
 
@@ -122,5 +123,124 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
       <button className="refresh" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button>
     </nav>}
     {administrator && <div className="sftp-admin saas-viewer-access"><ViewerAccess/></div>}
+  </section>;
+}
+
+const tabs = ['history', 'status', 'settings'] as const;
+type WorkspaceTab = typeof tabs[number];
+const day = new Intl.DateTimeFormat(undefined, {dateStyle:'long'});
+const clock = new Intl.DateTimeFormat(undefined, {timeStyle:'short'});
+
+function subscriptionHref(id?: string, view?: WorkspaceTab) {
+  const params = new URLSearchParams({screen:'saas-subscriptions'});
+  if (id) params.set('subscription', id);
+  if (view && view !== 'history') params.set('view', view);
+  return projectsPath() + '?' + params;
+}
+
+function parseSubscription(value: unknown): Subscription {
+  const result = value as {subscription?: Subscription} | null;
+  if (typeof result?.subscription?.id !== 'string') throw Error('SaaS subscription information is unavailable.');
+  return result.subscription;
+}
+
+function Unavailable({label}: {label: string}) {
+  return <span className="menu-item unavailable" aria-disabled="true" title="Unavailable for this SaaS instance">{label}</span>;
+}
+
+function SubscriptionHistory({item, connect}: {item: Subscription; connect: string | null}) {
+  const approved = item.reviewed_at;
+  const finished = item.ready_at ?? item.provisioning_finished_at ?? null;
+  const events = [
+    ...(item.status === 'ready' ? [{title:'Deployment ready', at:finished, summary:'The Odoo instance is ready.'}] :
+      item.status === 'failed' ? [{title:'Provisioning needs attention', at:finished, summary:'The Store did not complete provisioning.'}] : []),
+    {title:'Subscription approved', at:approved, summary:'The Store queued the Production instance.'}
+  ];
+  const groups = new Map<string, typeof events>();
+  for (const event of events) {
+    const timestamp = event.at ? Date.parse(event.at) : NaN;
+    const key = Number.isFinite(timestamp) ? day.format(timestamp) : 'Date unavailable';
+    const group = groups.get(key) ?? [];
+    group.push(event);
+    groups.set(key, group);
+  }
+  return <section className="history" aria-label="Deployment history">
+    {item.status === 'provisioning' && <p className="history-context" role="status">The Store is provisioning this instance.</p>}
+    {[...groups].map(([label, entries])=><section className="history-day" key={label}>
+      <h2>{label}</h2>
+      <div className="history-rows">{entries.map(event=><article className="commit-row" key={event.title}>
+        <div className="commit-info">
+          <strong>{event.title}</strong>
+          {event.at && Number.isFinite(Date.parse(event.at)) && <span className="commit-meta"> · {clock.format(Date.parse(event.at))}</span>}
+          <p>{event.summary}</p>
+        </div>
+        {connect && event.title==='Deployment ready' && <div className="commit-actions">
+          <a className="connect" href={connect} target="_blank" rel="noopener noreferrer">Connect ↗</a>
+          <span className="deployment-ready">Deployment ready</span>
+        </div>}
+      </article>)}</div>
+    </section>)}
+  </section>;
+}
+
+export function SaasSubscriptionWorkspace({id, account}: {id: string; account: string}) {
+  const view = new URLSearchParams(location.search).get('view');
+  const tab: WorkspaceTab = view === 'status' || view === 'settings' ? view : 'history';
+  const remote = useRemote(subscriptionsEndpoint + '?' + new URLSearchParams({id}), parseSubscription, 15000, false, '', true, 12000);
+  const item = remote.error ? undefined : remote.data;
+  const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;
+  return <section className="workspace workspace-compact saas-workspace" aria-label={item ? item.company + ' workspace' : 'SaaS workspace'}>
+    <div className="workspace-head">
+      <a className="workspace-brand" href={subscriptionHref()} aria-label="HMLAB cloud — SaaS Subscriptions">HMLAB<small>cloud</small></a>
+      <nav className="project-nav" aria-label="SaaS workspace navigation">
+        <a className="menu-item" href={subscriptionHref()}>SaaS Subscriptions</a>
+        <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>Production</a>
+        <a className="menu-item" href={subscriptionHref(id,'status')} aria-current={tab==='status'?'page':undefined}>Status</a>
+        <a className="menu-item" href={subscriptionHref(id,'settings')} aria-current={tab==='settings'?'page':undefined}>Subscription</a>
+      </nav>
+      <strong className="project-identity">{item?.company}</strong>
+      <span className="workspace-account">{account}</span>
+    </div>
+    <div className="workspace-body">
+      <aside className="branches" aria-label="SaaS environments">
+        <section className="branch-group">
+          <h2>Production</h2>
+          <a className="branch-button" href={subscriptionHref(id)} aria-current="page">
+            <span>PRD</span>
+            <span className={'dot'+(item?.status==='ready'?' ready':'')} aria-hidden="true"/>
+          </a>
+        </section>
+        <section className="branch-group"><h2>Staging</h2><p>No staging environment</p></section>
+        <section className="branch-group"><h2>Development</h2><p>No development environment</p></section>
+      </aside>
+      <div className="branch-main">
+        <div className="branch-heading"><h2>PRD</h2>{connect && <a className="connect" href={connect} target="_blank" rel="noopener noreferrer">Open Odoo ↗</a>}</div>
+        <nav className="branch-tabs" aria-label="Production navigation">
+          <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>History</a>
+          {['Shell','Editor','Monitor','Logs','Backups','Upgrade','Tools'].map(label=><Unavailable key={label} label={label}/>)}
+          <a className="menu-item" href={subscriptionHref(id,'settings')} aria-current={tab==='settings'?'page':undefined}>Settings</a>
+        </nav>
+        <div className="branch-toolbar"><span>Production</span>{connect && <span>{new URL(connect).hostname}</span>}</div>
+        {!item && !remote.error && <p className="project-data" role="status">Loading subscription…</p>}
+        {remote.error && <p className="project-data status error" role="alert">{remote.error} <button className="link" onClick={()=>void remote.refresh()}>Retry</button></p>}
+        {item && (tab==='history'?<SubscriptionHistory item={item} connect={connect}/>:<div className="project-data">
+          <article className="card saas-workspace-details">
+            <h2>{tab==='status'?'Provisioning status':'Subscription details'}</h2>
+            <dl>
+              <div><dt>Status</dt><dd>{statuses[item.status] || item.status}</dd></div>
+              {tab==='status'?<>
+                <div><dt>Approved</dt><dd>{displayDate(item.reviewed_at)}</dd></div>
+                <div><dt>Ready since</dt><dd>{displayDate(item.ready_at)}</dd></div>
+              </>:<>
+                <div><dt>Customer</dt><dd>{item.company}</dd></div>
+                <div><dt>Solution</dt><dd>{solutions[item.solution] || item.solution}</dd></div>
+                <div><dt>Term</dt><dd>{item.term} {item.term===1?'month':'months'}</dd></div>
+                <div><dt>Users</dt><dd>{item.seats}</dd></div>
+              </>}
+            </dl>
+          </article>
+        </div>)}
+      </div>
+    </div>
   </section>;
 }

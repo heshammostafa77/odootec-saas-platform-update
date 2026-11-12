@@ -77,12 +77,13 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const result=await call('/subscriptions',request);
   assert.equal(result.status,201);
   const {id}=result.body.subscription;
-  const report = async token => fetch('http://127.0.0.1:'+server.address().port+'/api/internal/saas-subscriptions', {
+  const report = async (token, query='') => fetch('http://127.0.0.1:'+server.address().port+'/api/internal/saas-subscriptions'+query, {
     headers: token ? {Authorization:'Bearer '+token} : {}
   });
   assert.equal((await report()).status,403);
   assert.equal((await report('local-package-reader')).status,403);
   assert.deepEqual((await (await report(env.STORE_REPORT_TOKEN)).json()).subscriptions,[]);
+  assert.equal((await report(env.STORE_REPORT_TOKEN,'?id='+id)).status,404);
   const unused=await call('/subscriptions',request);
   const unusedId=unused.body.subscription.id;
   const unusedPath='/admin/requests/'+unusedId;
@@ -130,6 +131,8 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal(reported.status,'ready');
   assert.equal(reported.instance_url,'https://example.com/odoo');
   assert.equal(hasMore,false);
+  const {subscription:detail}=await (await report(env.STORE_REPORT_TOKEN,'?id='+id)).json();
+  assert.deepEqual(detail,{...reported,provisioning_finished_at:completed.provisioning_finished_at});
   assert.deepEqual(Object.keys(reported).sort(),[
     'company','id','instance_url','ready_at','reviewed_at','seats','solution','status','term'
   ]);

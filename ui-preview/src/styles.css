@@ -341,3 +341,9 @@ main.sftp-admin-container {
 .saas-subscription-card dl { flex: 1; }
 .saas-subscription-card footer { justify-content: flex-end; }
 .saas-viewer-access { margin-top: 24px; }
+.saas-subscription-card footer { gap: 12px; }
+.saas-workspace .branch-button { display: flex; justify-content: space-between; align-items: center; }
+.saas-workspace .branch-heading .connect { align-self: center; }
+.saas-workspace .branch-toolbar { overflow-wrap: anywhere; gap: 12px; }
+.saas-workspace .commit-info p { margin: 8px 0 0; }
+.saas-workspace-details { max-width: 680px; min-height: auto; }
