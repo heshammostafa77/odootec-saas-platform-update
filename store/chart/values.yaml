@@ -9,6 +9,7 @@ acceptRequests: false
 initializeSchema: true
 hmlabSecret: ""
 smtpSecret: ""
+reportingSecret: ""
 gateway:
   name: hmlab-gateway
   namespace: metallb-test

@@ -48,7 +48,8 @@ test('customer request, admin approval and provisioned instance are isolated by 
     HMLAB_PACKAGE_API_URL:'http://127.0.0.1:'+fixture.address().port,
     HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
     STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true',
-    STORE_PILOT_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key'
+    STORE_PILOT_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key',
+    STORE_REPORT_TOKEN:'local-test-report-token'
   };
   const provider=hmlab(env);
   const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
@@ -76,6 +77,12 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const result=await call('/subscriptions',request);
   assert.equal(result.status,201);
   const {id}=result.body.subscription;
+  const report = async token => fetch('http://127.0.0.1:'+server.address().port+'/api/internal/saas-subscriptions', {
+    headers: token ? {Authorization:'Bearer '+token} : {}
+  });
+  assert.equal((await report()).status,403);
+  assert.equal((await report('local-package-reader')).status,403);
+  assert.deepEqual((await (await report(env.STORE_REPORT_TOKEN)).json()).subscriptions,[]);
   const unused=await call('/subscriptions',request);
   const unusedId=unused.body.subscription.id;
   const unusedPath='/admin/requests/'+unusedId;
@@ -117,6 +124,15 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.ok(completed.provisioning_finished_at);
   assert.ok(completed.access_email_sent_at);
   assert.equal(completed.access_email_error,null);
+  const {subscriptions:[reported],hasMore}=await (await report(env.STORE_REPORT_TOKEN)).json();
+  assert.equal(reported.id,id);
+  assert.equal(reported.company,'Harbor');
+  assert.equal(reported.status,'ready');
+  assert.equal(reported.instance_url,'https://example.com/odoo');
+  assert.equal(hasMore,false);
+  assert.deepEqual(Object.keys(reported).sort(),[
+    'company','id','instance_url','ready_at','reviewed_at','seats','solution','status','term'
+  ]);
   assert.deepEqual((await call('/subscriptions/'+id+'/details',{cookie:owner.cookie})).body.details,{
     monitoring:{status:'Operational',availability:null},backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
   });

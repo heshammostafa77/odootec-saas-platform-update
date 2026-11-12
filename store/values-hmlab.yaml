@@ -1,8 +1,9 @@
 host: store.dev.odootec.com
-image: registry.dev.odootec.com/odootec-store@sha256:9631301f6d70fd21f6bb763874d50afff248a1e68d450a788dd716fe834385e9
+image: registry.dev.odootec.com/odootec-store@sha256:f76ec6c580ee1c18a2a56f5dedf9e005e333c7eaad8827a8c7a2b0d24b5d2171
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
 acceptRequests: true
 smtpSecret: odootec-store-smtp
 hmlabSecret: odootec-store-live-pilot
+reportingSecret: saas-store-report

@@ -1,5 +1,27 @@
 # Current checkpoint
 
+## SaaS subscriptions in HMLAB
+
+The **SaaS Subscriptions** menu is separate from the Projects catalog and SaaS
+Packages settings. Portal backend revision **131**, UI revision **36**, and
+Store revision **7** provide the live view. The report reads approved orders
+in Provisioning, Ready, or Needs attention from the Store. Talabat is already
+included and keeps its original instance. Pending and declined requests are
+managed in the Store admin page.
+
+The platform administrator can grant or revoke read-only report access by
+GitHub username. Grants bind verified GitHub account IDs and are checked on
+every report request. A user with only this grant can sign in to the report
+without being a project collaborator. The initial live viewer list is empty.
+The report includes company, plan, status, approval and ready timestamps,
+and the instance login URL. Odoo credentials remain in the Store access flow.
+
+For deployment, run `scripts/saas-subscription-viewers.psql` against the
+platform catalog. Configure the same dedicated reporting token through
+the `saas-store-report` Secret in the portal and Store namespaces, using key
+`token`. Use the chart values for the Store report origin and Secret names.
+The portal backend verified that the Store reports Talabat as Ready.
+
 ## First build for new Odoo projects
 
 Portal backend revision **130** accepts Kubernetes Deployment specs that omit

@@ -1,5 +1,6 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
+import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { subscriptions } from './subscriptions.mjs';
 import { githubRoutes } from './github.mjs';
 import { infrastructureMonitor } from './infrastructure.mjs';
@@ -97,6 +98,7 @@ if (projectSubscriptions) {
 }
 const projects = githubRoutes({
   config: githubConfig,
+  canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
   projectSubscriptions,
   credentials: {
     clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,
@@ -122,6 +124,13 @@ const packages = saasPackageRoutes({
   origin: githubConfig.origin,
   token: process.env.SAAS_PACKAGE_READER_TOKEN
 });
+const saasSubscriptions = saasSubscriptionRoutes({
+  viewers: postgresCatalog?.saasViewers,
+  projects,
+  origin: githubConfig.origin,
+  storeUrl: process.env.SAAS_STORE_REPORT_URL,
+  token: process.env.SAAS_STORE_REPORT_TOKEN
+});
 
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -137,6 +146,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
   const url = new URL(req.url, 'http://localhost');
   if (await packages(req, url, send)) return;
+  if (await saasSubscriptions.route(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
     if (projects.isSignedIn(req)) {
       res.writeHead(303, { Location: '/projects' });

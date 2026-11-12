@@ -18,6 +18,8 @@ postgres:
   image: ""
   topologyKey: kubernetes.io/hostname
 saasPackageReaderSecret: ""
+saasStoreReportSecret: ""
+saasStoreReportUrl: ""
 catalog:
   enabled: false
   image: ""

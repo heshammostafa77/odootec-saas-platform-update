@@ -1,8 +1,10 @@
 import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { enqueue, transaction } from './db.mjs';
 import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
 import { validTenantAccess } from './tenant-access.mjs';
+import { safeInstanceUrl } from './hmlab.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -212,6 +214,28 @@ export function storeApp({ db, provider, env = process.env }) {
           !/^[\w-]{43}$/.test(access.password)) return error(res,502,'Tenant access is temporarily unavailable.');
       res.json({login:access.login,password:access.password,url:order.instance_url});
     } catch { error(res,502,'Tenant access is temporarily unavailable.'); }
+  });
+  app.get('/api/internal/saas-subscriptions', async (req, res) => {
+    const token = env.STORE_REPORT_TOKEN;
+    const hash = value => Buffer.from(digest(value), 'hex');
+    if (!token || !timingSafeEqual(hash(req.get('authorization') || ''), hash('Bearer ' + token))) {
+      return error(res, 403, 'SaaS subscription reporting access denied.');
+    }
+    const page = req.query.page ?? '1';
+    if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
+    const pageSize = 50;
+    const {rows} = await db.query(
+      `SELECT s.id, a.company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       WHERE s.status IN ('provisioning','ready','failed')
+       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
+       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize]);
+    res.json({
+      subscriptions: rows.slice(0, pageSize).map(row => ({
+        ...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null
+      })),
+      hasMore: rows.length > pageSize
+    });
   });
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(

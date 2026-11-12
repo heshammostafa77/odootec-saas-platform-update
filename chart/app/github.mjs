@@ -23,7 +23,7 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -1116,6 +1116,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
           session && session.login.toLowerCase() === config.owner.toLowerCase()),
         administrator: Boolean(session && session.login.toLowerCase() === config.owner.toLowerCase()),
+        saasSubscriptions: ownerSession(session) || Boolean(session && await canViewSaas(session)),
         odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
         user: session?.login ?? null, projects: visible });
       } else if (path === '/api/projects' && req.method === 'PATCH') {
@@ -1495,13 +1496,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             redirect_uri: callback, code, code_verifier: state.verifier })
         });
         const user = await apiRequest('/user', auth.access_token);
-        if (!ownerSession(user) && !(await dynamicProjects()).some(p=>projectRole(user,config.owner,p.record.data))) {
-          send(403, { error: 'This GitHub account has no HMLAB project access.' });
+        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,config.owner,p.record.data));
+        if (!projectAccess && !await canViewSaas(user)) {
+          send(403, { error: 'This GitHub account has no HMLAB access.' });
           return true;
         }
         res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
           cookie('hmlab_session', pack({ login: user.login, id:user.id, exp: Date.now() + 28800000 }), 28800)]);
-        redirect('/projects');
+        redirect(projectAccess ? '/projects' : '/projects?screen=saas-subscriptions');
       } else if (path === '/api/projects' && req.method === 'POST') {
         if(session&&!ownerSession(session)){send(403,{error:'Only the platform owner can create projects.'});return true;}
         if (!session) send(401, { error: 'Sign in with an authorized GitHub account.' });
@@ -1565,5 +1567,16 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,config.owner,p.record.data)));};
   handler.isOwner = req => sessionFor(req)?.login.toLowerCase() === config.owner.toLowerCase();
+  handler.identity = sessionFor;
+  handler.isOwnerIdentity = ownerSession;
+  handler.lookupGithubUser = async login => {
+    try {
+      const user = await apiRequest('/users/' + encodeURIComponent(login), await installationToken());
+      return user.type === 'User' ? publicProfile(user) : null;
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+  };
   return handler;
 }

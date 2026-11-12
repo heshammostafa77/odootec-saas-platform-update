@@ -5,3 +5,5 @@ catalog:
   host: platform-db-rw.hmlab-platform.svc
   existingSecret: platform-catalog-app
   caSecret: platform-db-ca
+saasStoreReportSecret: saas-store-report
+saasStoreReportUrl: https://store.dev.odootec.com

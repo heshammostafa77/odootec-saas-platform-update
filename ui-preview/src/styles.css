@@ -333,3 +333,10 @@ main.sftp-admin-container {
   .saas-package-row {grid-template-columns:1fr}
   .saas-package-row button {margin-top:0;justify-self:start}
 }
+
+.saas-subscription-table { overflow-x: auto; }
+.saas-subscription-table table { width: 100%; border-collapse: collapse; }
+.saas-subscription-table :is(th, td) { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.saas-subscription-table thead { background: #f4f5f7; }
+.saas-subscription-table a, .saas-subscription-table .sftp-admin-badge { white-space: nowrap; }
+.saas-subscription-pagination { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
