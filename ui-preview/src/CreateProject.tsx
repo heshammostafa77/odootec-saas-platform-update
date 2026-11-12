@@ -38,7 +38,7 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  return <dialog className="create-project" ref={dialog} aria-labelledby="create-title" onCancel={event=>{if(submitting.current)event.preventDefault();else onClose();}}>
   <form onSubmit={submit} aria-busy={busy}>
    <h2 id="create-title">Deploy Your Platform</h2>
-   <p className="info">Production deploys from PRD, created from main when needed. Main stays under Development. New repositories get a starter addon and deploy automatically. Existing repositories use their code on PRD.</p>
+   <p className="info">Production deploys from PRD, created from main when needed. Main stays under Development. HMLAB installs its platform modules automatically. Your repository holds any custom addons.</p>
    <fieldset disabled={busy}><legend className="sr-only">Project configuration</legend>
     <div className="repository-tabs" role="group" aria-label="Repository source"><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Use existing repository</button>{catalog.createEnabled&&<button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button>}</div>
     {mode==='existing'?<label>GitHub repository<select aria-label="GitHub repository" value={selected} onChange={event=>{setSelected(event.target.value);setError('');}} required disabled={loading}>

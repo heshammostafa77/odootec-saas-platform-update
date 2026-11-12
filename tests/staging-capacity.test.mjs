@@ -56,7 +56,13 @@ test('full admission requires current metrics and never mutates infrastructure',
 test('new staging resources and placement preserve production templates',async()=>{
  for(const source of [undefined,'production']){
   const objects=[];
-  await provisionProject(async(path,o)=>{objects.push(o);return{status:201};},{owner:'admin',provisioning:{odooImage:'image',databaseInstances:1,buildsEnabled:true,stagingCapacity:{enabled:true}}},{project:'sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{}}},'test',source,source?{node:'worker',backupVolume:'backup'}:undefined);
+  await provisionProject(async(path,o)=>{
+   if(path.endsWith('/deployments/production-odoo'))return{status:200,data:{spec:{template:{spec:{
+    containers:[{name:'odoo',image:'image',args:['--addons-path=/mnt/extra-addons']}],
+    volumes:[{name:'module',configMap:{name:'project-shared-state-v2'}}]
+   }}}}};
+   objects.push(o);return{status:201};
+  },{owner:'admin',provisioning:{odooImage:'image',databaseInstances:1,buildsEnabled:true,stagingCapacity:{enabled:true}}},{project:'sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{}}},'test',source,source?{node:'worker',backupVolume:'backup'}:undefined);
   const pod=objects.find(o=>o.kind==='Deployment').spec.template.spec,db=objects.find(o=>o.kind==='Cluster');
   assert.deepEqual(pod.containers[0].resources,source?stagingResources.odoo:undefined);
   assert.deepEqual(db.spec.resources,source?stagingResources.database:undefined);

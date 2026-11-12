@@ -2,6 +2,53 @@
 
 Date: 2026-11-12. Resume from shared GitHub main after a fast-forward pull.
 
+## Platform Odoo modules
+
+Private source repository: `heshammostafa77/hmlab-odoo-modules`, initial
+revision `e150c92f5e06`. It contains the shared session, attachment, and
+Connect addon, with a variant for Odoo 18/19 and another for Odoo 20.
+Both use the technical module name `hmlab_shared_state`. The Dockerfile
+bundles the selected variant into `/opt/hmlab/addons`. The chart retains
+the existing ConfigMap variants for older deployments.
+
+Portal branch `codex/platform-odoo-modules` removes the starter addon
+requirement from the build-worker path. A GitHub-initialized repository
+with zero custom addons runs through the normal build and initial database
+setup. Existing repositories use their PRD commit, and standard production
+builds keep new customer addons available for explicit installation. The
+legacy probe deployment path remains available for installations that
+operate with the build worker disabled. The new modules repository is
+excluded from the customer project picker.
+
+An administrator can register a digest-pinned runtime with
+`platformModulesInImage: true` in `github.provisioning.odooReleases`.
+For Community, set the ID to `20-community` to replace the catalog default.
+Use the existing `hmlab-registry-pull` reference for private runtime images.
+The portal selects the bundled module path and requires Connect ticket v2.
+A new Staging fork inherits the running Production image and platform addons
+source rather than adopting a later catalog default.
+
+Local validation passed the real Odoo 20 Community build runner with a
+README-only archive and with one customer addon, each against a disposable
+UTF-8 PostgreSQL 18.6 database. Both installed `hmlab_shared_state` and set
+`ir_attachment.location=db`. The second build listed its custom addon as
+available for installation. Repository and React UI checks passed.
+
+At the last successful SSH check, the live portal was at revision 124.
+Registry publishing Job `hmlab-platform/odoo-module-publish-e150c92f5e06-v2`
+started writing the Community layers. It references the existing registry
+build Secret and maps its old hostname to the canonical registry only
+inside the Job. LAN SSH timed out before the final digests could be read.
+The portal enhancement has not been deployed.
+
+Next action: check the publishing Job result and confirm all image digests.
+Test each candidate with the correct Odoo version and PostgreSQL. Lint the
+chart against the installed values before changing catalog defaults. Then
+deploy the portal and verify a new README-only repository and an existing
+customer-addon repository in disposable HMLAB projects, including portal
+Connect and persisted sessions. Verify a representative existing project
+before migrating any existing runtime.
+
 ## Odoo PostgreSQL failover pilot
 
 On 2026-11-12, tested one Odoo pod with two CloudNativePG 18.6 instances

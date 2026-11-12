@@ -145,7 +145,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   const projectSelector = '?labelSelector=hmlab.io%2Fproject-record%3Dtrue';
   const slug = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
   const stagingResourceName = /-stg-[a-f0-9]{12}$/;
-  const reservedNames = new Set([...pilots.map(pilot => pilot.project), new URL(config.origin).hostname.split('.')[0],
+  const reservedNames = new Set(['hmlab-odoo-modules', ...pilots.map(pilot => pilot.project), new URL(config.origin).hostname.split('.')[0],
     ...(config.provisioning?.reservedNames || [])]);
   const eligible = repo => repo.private && !repo.archived && !repo.disabled && repo.default_branch &&
     repo.owner.login.toLowerCase() === config.owner.toLowerCase() &&
@@ -414,7 +414,9 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       if (error.status !== 404) throw error;
       return { error: 'The repository was created. Grant the HMLAB GitHub App access to it, then retry with the same name and code.' };
     }
-    if (!state.data?.data.provisioned) await seedStarterAddon(repo, repositoryAccess, release);
+    if (!config.provisioning.buildsEnabled && !state.data?.data.provisioned) {
+      await seedStarterAddon(repo, repositoryAccess, release);
+    }
     const pilot = state.data?.data.provisioned ? dynamicPilot(state.data) :
       await createDynamicProject(String(repo.id), fullName, code, release.id);
     if (!pilot || pilot.error) return pilot;
@@ -623,7 +625,8 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     if (pilot.dynamic && config.provisioning.buildsEnabled) {
       return send(202, await builds.enqueue(pilot, event, live.data, event.ref !== 'refs/heads/' + state.data.branch));
     }
-    if (pilot.dynamic && live.data.spec.template.metadata.annotations?.['hmlab.io/build-id']) {
+    if (pilot.dynamic && (live.data.spec.template.metadata.annotations?.['hmlab.io/build-id'] ||
+        !live.data.spec.template.spec.volumes.some(volume => volume.name === 'custom-addon'))) {
       return send(503, { error: 'The build worker is disabled. Re-enable it before deploying this project.' });
     }
     if (live.data.spec.template.metadata.annotations?.['hmlab.io/git-revision'] === sha) {

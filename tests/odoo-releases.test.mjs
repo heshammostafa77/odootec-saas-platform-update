@@ -40,3 +40,46 @@ test('Connect module selection is versioned with explicit legacy rollback and cu
  assert.equal(selectedRelease({...settings,connectTicketVersion:1},'18-enterprise').sharedStateConfigMap,'project-shared-state-18');
  assert.equal(selectedRelease({...settings,odooReleases:[{...settings.odooReleases[0],sharedStateConfigMap:'custom-admin-module'}]},'18-enterprise').sharedStateConfigMap,'custom-admin-module');
 });
+
+test('build-worker projects can boot from a pinned bundled image without a starter addon or module mount', async () => {
+  const image = 'registry.example/odoo@sha256:' + 'a'.repeat(64);
+  const release = { id: '20-community', version: '20.0', edition: 'Community',
+    image, platformModulesInImage: true };
+  const provisioning = { ...settings, buildsEnabled: true, odooReleases: [release] };
+  const objects = [];
+  await provisionProject(async (_path, object) => { objects.push(object); return { status: 201 }; },
+    { owner: 'admin', provisioning },
+    { project: 'sample', stateName: 'project-sample', workloadNamespace: 'test', workloadDeployment: 'sample-odoo' },
+    'test-key');
+  const deployment = objects.find(item => item.kind === 'Deployment');
+  const pod = deployment.spec.template.spec;
+  assert.equal(deployment.spec.replicas, 0);
+  assert.equal(pod.initContainers, undefined);
+  assert.equal(pod.containers[0].image, image);
+  assert.ok(pod.containers[0].args.includes('--addons-path=/opt/hmlab/addons,/mnt/extra-addons'));
+  assert.ok(!pod.volumes.some(volume => ['module', 'custom-addon'].includes(volume.name)));
+  assert.throws(() => selectedRelease({ odooReleases: [{ ...release, image: 'registry.example/odoo:latest' }] }),
+    /pinned by digest/);
+});
+
+test('Staging forks keep the running Production runtime when catalog defaults change', async () => {
+  const liveImage = 'registry.example/odoo@sha256:' + 'b'.repeat(64);
+  const sourcePod = {
+    containers: [{ name: 'odoo', image: liveImage, args: ['--addons-path=/mnt/extra-addons,/mnt/project-addons'] }],
+    volumes: [{ name: 'module', configMap: { name: 'project-shared-state-v2' } }],
+    imagePullSecrets: [{ name: 'existing-pull' }]
+  };
+  const objects = [];
+  await provisionProject(async (path, object) => {
+    if (path.endsWith('/deployments/source-odoo')) return { status: 200, data: { spec: { template: { spec: sourcePod } } } };
+    objects.push(object);
+    return { status: 201 };
+  }, { owner: 'admin', provisioning: { ...settings, buildsEnabled: true } },
+  { project: 'sample', stateName: 'project-sample', workloadNamespace: 'test', workloadDeployment: 'sample-odoo' },
+  'test-key', 'source');
+  const pod = objects.find(item => item.kind === 'Deployment').spec.template.spec;
+  assert.equal(pod.containers[0].image, liveImage);
+  assert.ok(pod.containers[0].args.includes('--addons-path=/mnt/extra-addons'));
+  assert.equal(pod.volumes.find(volume => volume.name === 'module').configMap.name, 'project-shared-state-v2');
+  assert.deepEqual(pod.imagePullSecrets, sourcePod.imagePullSecrets);
+});

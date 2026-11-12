@@ -24,6 +24,22 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const budgets = (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
+  let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
+  if (sourceProject && settings.buildsEnabled) {
+    const source = await kubernetes('/apis/apps/v1/namespaces/' + namespace + '/deployments/' + sourceProject + '-odoo');
+    const pod = source.data?.spec?.template?.spec;
+    const app = pod?.containers.find(container => container.name === 'odoo');
+    const paths = app?.args?.find(arg => arg.startsWith('--addons-path='))?.slice('--addons-path='.length).split(',');
+    const module = pod?.volumes?.find(volume => volume.name === 'module')?.configMap?.name;
+    if (source.status !== 200 || !app?.image || !paths?.length || (!module && !paths.includes('/opt/hmlab/addons'))) {
+      throw new Error('Could not determine the Production Odoo runtime for this Staging fork.');
+    }
+    release.image = app.image;
+    release.addonsPath = paths.filter(path => path !== '/mnt/project-addons').join(',');
+    release.platformModulesInImage = !module;
+    release.sharedStateConfigMap = module;
+    pullSecrets = pod.imagePullSecrets || [];
+  }
   const addonsPath = release.addonsPath || '/mnt/extra-addons';
   const mode=(pilot.record?.data ? pilot.record.data.proxyMode||'nginx' : settings.proxy?.mode||'nginx');
   if(!['nginx','envoy-only'].includes(mode))throw Error('Unknown project proxy mode');
@@ -58,9 +74,10 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   env.unshift(fromSecret('PASSWORD', database + '-app', 'password'));
   env.push(fromSecret('HMLAB_CONNECT_KEY', secret, 'signing-key'),
     fromSecret('HMLAB_CONNECT_PASSWORD', secret, 'odoo-password'));
+  const legacyBuild = !settings.buildsEnabled;
   const mounts = [
-    { name: 'module', mountPath: '/mnt/extra-addons/hmlab_shared_state', readOnly: true },
-    { name: 'custom-addon', mountPath: '/mnt/extra-addons/hmlab_build_probe', readOnly: true }
+    ...(!release.platformModulesInImage ? [{ name: 'module', mountPath: '/mnt/extra-addons/hmlab_shared_state', readOnly: true }] : []),
+    ...(legacyBuild ? [{ name: 'custom-addon', mountPath: '/mnt/extra-addons/hmlab_build_probe', readOnly: true }] : [])
   ];
   const odoo = { ...(budgets && {resources:budgets.odoo}), image: release.image, env, volumeMounts: mounts, securityContext: { allowPrivilegeEscalation: false } };
 
@@ -128,9 +145,9 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     template: { metadata: { labels }, spec: {
       ...(nodeSelector && {nodeSelector}),
       automountServiceAccountToken: false,
-      ...(release.imagePullSecret && { imagePullSecrets: [{ name: release.imagePullSecret }] }),
+      ...(pullSecrets.length && { imagePullSecrets: pullSecrets }),
       securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
-      initContainers: [{
+      ...(legacyBuild && { initContainers: [{
         ...odoo, name: 'build-addon', command: ['sh', '-ec'], args: [`
           python3 -c 'import ast,pathlib,xml.etree.ElementTree as xml; p=pathlib.Path("/mnt/extra-addons/hmlab_build_probe"); ast.literal_eval((p/"__manifest__.py").read_text()); xml.parse(p/"probe.xml")'
           /entrypoint.sh odoo -d odoo -i ${release.edition === 'Enterprise' ? 'web_enterprise' : 'web'},hmlab_shared_state,hmlab_build_probe -u hmlab_build_probe --without-demo=all --stop-after-init --no-http --addons-path=${addonsPath}
@@ -163,7 +180,7 @@ ${sourceProject ? stagingNeutralization : ''}
 env.cr.commit()
 PY
         `]
-      }],
+      }] }),
       containers: [
         { ...odoo, name: 'odoo', args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
           '--max-cron-threads=0', '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
@@ -174,9 +191,9 @@ PY
           volumeMounts: [{ name: 'gateway', mountPath: '/etc/nginx/conf.d', readOnly: true }] }
       ],
       volumes: [
-        { name: 'module', configMap: { name: release.sharedStateConfigMap || 'project-shared-state' } },
+        ...(!release.platformModulesInImage ? [{ name: 'module', configMap: { name: release.sharedStateConfigMap || 'project-shared-state' } }] : []),
         { name: 'gateway', configMap: { name: 'project-odoo-gateway' } },
-        { name: 'custom-addon', configMap: { name: 'pending-addon' } }
+        ...(legacyBuild ? [{ name: 'custom-addon', configMap: { name: 'pending-addon' } }] : [])
       ]
     } }
   } });

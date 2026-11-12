@@ -71,12 +71,10 @@ def extract():
         if manifest.get('installable', True):
             modules.append(name)
             versions[name] = manifest.get('version', '1.0')
-    if not modules:
-        raise ValueError('No installable addons were found in addons/')
     (WORK / 'versions.json').write_text(json.dumps(versions))
     (WORK / 'modules.json').write_text(json.dumps(modules))
     print('BUILD_MODULES:' + json.dumps(modules), flush=True)
-    print('Validated source syntax, XML and manifests: ' + ', '.join(modules), flush=True)
+    print('Validated source syntax, XML and manifests: ' + (', '.join(modules) or 'no customer addons'), flush=True)
 
 
 def validate_storage():
@@ -159,7 +157,6 @@ def canonical_version(version):
 
 def _execute(check):
     validate_storage()
-    modules = json.loads((WORK / 'modules.json').read_text())
     addons = os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'
     neutralized = check or os.environ.get('HMLAB_NEUTRALIZE_DATABASE') == 'true'
     # Existing test copies must be scrubbed before executing repository tests.

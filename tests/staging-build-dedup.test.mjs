@@ -30,7 +30,7 @@ function fixture(){
   if(path.includes('labelSelector=hmlab.io%2Fproject-record'))return {status:200,data:{items:[copy(parent)]}};
   if(path.includes('labelSelector=hmlab.io%2Fbuild-record'))return {status:200,data:{items:[...records.values()].map(copy)}};
   if(path.endsWith('/project-sample'))return {status:200,data:copy(parent)};
-  if(path.includes('/deployments/'))return {status:200,data:{metadata:{annotations:{}},spec:{template:{metadata:{annotations:{'hmlab.io/git-revision':sha}},spec:{containers:[]}}},status:{availableReplicas:1}}};
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{annotations:{}},spec:{template:{metadata:{annotations:{'hmlab.io/git-revision':sha}},spec:{containers:[{name:'odoo',image:'odoo-image',args:['--addons-path=/mnt/extra-addons']}],volumes:[{name:'module',configMap:{name:'project-shared-state-v2'}}]}}},status:{availableReplicas:1}}};
   return {status:404};
  };
  const credentials={appId:'1',clientId:'test-client',clientSecret:'synthetic-test',webhookSecret:'synthetic-test',sessionKey:'synthetic-session',projectKey:'synthetic-project',

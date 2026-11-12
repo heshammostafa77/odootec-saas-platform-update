@@ -52,6 +52,9 @@ class ArchiveChecks(unittest.TestCase):
 
     def test_valid_addon(self):
         self.assertEqual(self.check_archive({'addons/demo/__manifest__.py': "{'name':'Demo'}", 'addons/demo/__init__.py': ''}), ['demo'])
+    def test_readme_only_repo_needs_no_customer_addon(self):
+        self.assertEqual(self.check_archive({'README.md': '# Customer project'}), [])
+        self.assertEqual(runner.module_plan({}, {}), {'install': [], 'upgrade': [], 'available': []})
     def test_bad_python(self):
         with self.assertRaises(SyntaxError): self.check_archive({'addons/demo/__init__.py':'def bad('})
     def test_traversal(self):

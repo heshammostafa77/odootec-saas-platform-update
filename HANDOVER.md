@@ -11,6 +11,13 @@ in 18.47 seconds and the original session and attachment survived.
 See the [failover checkpoint](docs/CHECKPOINT.md#odoo-postgresql-failover-pilot)
 for the default-settings trial, failed requests and remaining checks.
 
+**Platform Odoo modules:** the private
+[hmlab-odoo-modules repository](https://github.com/heshammostafa77/hmlab-odoo-modules)
+contains Odoo 18/19 and Odoo 20 variants. The portal enhancement is on
+`codex/platform-odoo-modules`. See the
+[platform modules checkpoint](docs/CHECKPOINT.md#platform-odoo-modules)
+for the release and deployment state.
+
 ## HMLAB Odoo domain
 
 The live lab serves Odoo on `*.dev.odootec.com` and the portal at
