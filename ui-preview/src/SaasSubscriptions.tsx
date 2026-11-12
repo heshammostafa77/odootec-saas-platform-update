@@ -1,4 +1,7 @@
 import {useEffect, useState} from 'react';
+import {Monitor} from './Monitor';
+import {OdooLogs} from './OdooLogs';
+import {Shell} from './Shell';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
 import {projectsPath} from './ui-location';
@@ -139,7 +142,7 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
   </section>;
 }
 
-const tabs = ['history', 'status', 'settings'] as const;
+const tabs = ['history', 'status', 'settings', 'shell', 'monitor', 'logs'] as const;
 type WorkspaceTab = typeof tabs[number];
 const day = new Intl.DateTimeFormat(undefined, {dateStyle:'long'});
 const clock = new Intl.DateTimeFormat(undefined, {timeStyle:'short'});
@@ -196,9 +199,11 @@ function SubscriptionHistory({item, connect}: {item: Subscription; connect: stri
   </section>;
 }
 
-export function SaasSubscriptionWorkspace({id, account}: {id: string; account: string}) {
+export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: string; account: string; runtime: boolean; shell: boolean}) {
   const view = new URLSearchParams(location.search).get('view');
-  const tab: WorkspaceTab = view === 'status' || view === 'settings' ? view : 'history';
+  const toolTabs = {shell, monitor: runtime, logs: runtime};
+  const tab: WorkspaceTab = tabs.find(value => value === view && (!(value in toolTabs) ||
+    toolTabs[value as keyof typeof toolTabs])) ?? 'history';
   const remote = useRemote(subscriptionsEndpoint + '?' + new URLSearchParams({id}), parseSubscription, 15000, false, '', true, 12000);
   const item = remote.error ? undefined : remote.data;
   const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;
@@ -230,13 +235,22 @@ export function SaasSubscriptionWorkspace({id, account}: {id: string; account: s
         <div className="branch-heading"><h2>PRD</h2>{connect && <a className="connect" href={connect} target="_blank" rel="noopener noreferrer">Open Odoo ↗</a>}</div>
         <nav className="branch-tabs" aria-label="Production navigation">
           <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>History</a>
-          {['Shell','Editor','Monitor','Logs','Backups','Upgrade','Tools'].map(label=><Unavailable key={label} label={label}/>)}
+          {(['Shell','Editor','Monitor','Logs','Backups','Upgrade','Tools'] as const).map(label=>{
+            const tool = label.toLowerCase() as keyof typeof toolTabs;
+            return toolTabs[tool] && item?.status==='ready'
+              ? <a key={label} className="menu-item" href={subscriptionHref(id,tool)} aria-current={tab===tool?'page':undefined}>{label}</a>
+              : <Unavailable key={label} label={label}/>;
+          })}
           <a className="menu-item" href={subscriptionHref(id,'settings')} aria-current={tab==='settings'?'page':undefined}>Settings</a>
         </nav>
         <div className="branch-toolbar"><span>Production</span>{connect && <span>{new URL(connect).hostname}</span>}</div>
         {!item && !remote.error && <p className="project-data" role="status">Loading subscription…</p>}
         {remote.error && <p className="project-data status error" role="alert">{remote.error}</p>}
-        {item && (tab==='history'?<SubscriptionHistory item={item} connect={connect}/>:<div className="project-data">
+        {item && (tab==='history'?<SubscriptionHistory item={item} connect={connect}/>:
+          item.status==='ready' && tab==='shell'?<Shell project={id} branch="PRD" demo={false} saas/>:
+          item.status==='ready' && tab==='monitor'?<Monitor project={id} branch="PRD" demo={false} saas/>:
+          item.status==='ready' && tab==='logs'?<OdooLogs project={id} branch="PRD" demo={false} canReadImports={false} saas/>:
+          tab==='status' || tab==='settings'?<div className="project-data">
           <article className="card saas-workspace-details">
             <h2>{tab==='status'?'Provisioning status':'Subscription details'}</h2>
             <dl>
@@ -252,7 +266,7 @@ export function SaasSubscriptionWorkspace({id, account}: {id: string; account: s
               </>}
             </dl>
           </article>
-        </div>)}
+        </div>:<p className="project-data">The Production instance is not ready.</p>)}
       </div>
     </div>
   </section>;

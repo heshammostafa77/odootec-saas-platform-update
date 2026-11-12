@@ -29,34 +29,35 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
  const sessions=new Map(),server=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
  const ns=config.provisioning?.namespace;
  const reject=(socket,status)=>{if(!socket.destroyed)socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');};
- async function target(project,branch){
-  const pilot=await resolve(project,branch);
+ async function target(project,branch,scope){
+  const pilot=await resolve(project,branch,scope);
   if(!pilot||pilot.record.data.deleting||!pilot.record.data.provisioned||expired(pilot.record.data))throw Error('Choose an active deployed Production or Staging branch.');
-  const d=await kubernetes('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
+  const namespace=pilot.workloadNamespace||ns;
+  const d=pilot.deployment ? {status:200,data:pilot.deployment} : await kubernetes('/apis/apps/v1/namespaces/'+namespace+'/deployments/'+pilot.workloadDeployment);
   if(d.status!==200||d.data.metadata.annotations?.[buildLock]||!d.data.spec.replicas||!d.data.status?.availableReplicas)throw Error('This environment is not available for a shell.');
-  const selector=new URLSearchParams({labelSelector:'hmlab.io/project='+pilot.project});
-  const pods=await kubernetes('/api/v1/namespaces/'+ns+'/pods?'+selector);
-  if(pods.status!==200)throw Error('Could not locate the Odoo pod.');
   const labels=d.data.spec.selector.matchLabels;
+  const selector=new URLSearchParams({labelSelector:Object.entries(labels).map(([key,value])=>key+'='+value).join(',')});
+  const pods=await kubernetes('/api/v1/namespaces/'+namespace+'/pods?'+selector);
+  if(pods.status!==200)throw Error('Could not locate the Odoo pod.');
   const pod=pods.data.items.find(p=>!p.metadata.deletionTimestamp&&p.status.phase==='Running'&&p.metadata.ownerReferences?.some(o=>o.kind==='ReplicaSet')&&
    Object.entries(labels).every(([key,value])=>p.metadata.labels[key]===value)&&p.spec.containers.some(c=>c.name==='odoo')&&p.status.containerStatuses?.find(c=>c.name==='odoo')?.ready);
   if(!pod)throw Error('No ready Odoo container is available.');
   const app=d.data.spec.template.spec.containers.find(c=>c.name==='odoo');
-  return {pilot,pod:pod.metadata.name,command:shellCommand({project:pilot.project,branch,production:!pilot.parentStateName,version:pilot.record.data.odooVersion||'20.0',addons:app.args.find(a=>a.startsWith('--addons-path='))?.slice(14)||'/mnt/extra-addons'})};
+  return {pilot,namespace,pod:pod.metadata.name,command:shellCommand({project:pilot.project,branch,production:!pilot.parentStateName,version:pilot.record.data.odooVersion||'20.0',addons:app?.args?.find(a=>a.startsWith('--addons-path='))?.slice(14)||'/mnt/extra-addons'})};
  }
  async function upgrade(req,socket,head){
   if(!shellAdmission(req,config,isOwner)){reject(socket,'403 Forbidden');return;}
   if(sessions.size>=4){reject(socket,'429 Too Many Requests');return;}
-  const url=new URL(req.url,'http://localhost'),project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
+  const url=new URL(req.url,'http://localhost'),project=url.searchParams.get('project'),branch=url.searchParams.get('branch'),scope=url.searchParams.get('scope');
   if([...sessions.values()].filter(s=>s.project===project).length>=2){reject(socket,'429 Too Many Requests');return;}
   const id='shell-'+randomBytes(12).toString('hex');
   sessions.set(id,{project});let upstream;
   try{
-   if(!await authorize(req,project,branch)){reject(socket,'403 Forbidden');sessions.delete(id);return;}
-   const selected=await target(project,branch);
-   if(socket.destroyed||!isOwner(req)||!await authorize(req,project,branch))throw Error('Session unavailable');
+   if(!await authorize(req,project,branch,scope)){reject(socket,'403 Forbidden');sessions.delete(id);return;}
+   const selected=await target(project,branch,scope);
+   if(socket.destroyed||!isOwner(req)||!await authorize(req,project,branch,scope))throw Error('Session unavailable');
    const query=new URLSearchParams({container:'odoo',stdin:'true',stdout:'true',stderr:'false',tty:'true'});selected.command.forEach(c=>query.append('command',c));
-   upstream=new WebSocket('wss://kubernetes.default.svc/api/v1/namespaces/'+ns+'/pods/'+selected.pod+'/exec?'+query,'v5.channel.k8s.io',{
+   upstream=new WebSocket('wss://kubernetes.default.svc/api/v1/namespaces/'+selected.namespace+'/pods/'+selected.pod+'/exec?'+query,'v5.channel.k8s.io',{
     headers:{Authorization:'Bearer '+readFileSync(account+'token','utf8').trim()},ca:readFileSync(account+'ca.crt'),handshakeTimeout:10000,perMessageDeflate:false,maxPayload:1048576});
    // Buffer the greeting until the browser WebSocket handshake completes.
    const initial=[];let client;const early=data=>{if(initial.length<100)initial.push(Buffer.from(data));};upstream.on('message',early);
@@ -92,7 +93,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    if(ended)return;
    timer=setInterval(async()=>{if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
     if(!pong)return stop('Browser connection inactive');pong=false;if(client.readyState===WebSocket.OPEN)client.ping();
-    if(checking)return;checking=true;try{if(!await authorize(req,project,branch))return stop('Project access revoked');const current=await target(project,branch);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
+    if(checking)return;checking=true;try{if(!await authorize(req,project,branch,scope))return stop('Project access revoked');const current=await target(project,branch,scope);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
    },15000);timer.unref();
   }catch(error){sessions.delete(id);upstream?.terminate();console.error('Shell connection:',id,error.message);reject(socket,'503 Service Unavailable');}
  }

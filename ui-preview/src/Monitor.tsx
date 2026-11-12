@@ -57,9 +57,9 @@ function Chart({metric,start,end}:{metric:Metric;start:number;end:number}){
     )}</div>
   </>;
 }
-export function Monitor({project,branch,demo}:{project:string;branch:string;demo:boolean}){
+export function Monitor({project,branch,demo,saas=false}:{project:string;branch:string;demo:boolean;saas?:boolean}){
  const [hours,setHours]=useState(6),[open,setOpen]=useState(new Set(['System']));
- const resource=useRemote('/api/project-monitor?'+new URLSearchParams({project,branch,hours:String(hours)}),parseMonitor,30000,demo,'',true,15000),data=resource.data;
+ const resource=useRemote((saas?'/api/saas-subscription-monitor?':'/api/project-monitor?')+new URLSearchParams({project,branch,hours:String(hours)}),parseMonitor,30000,demo,'',true,15000),data=resource.data;
  const partial=data?.sections.some(s=>s.metrics.some(p=>p.error));
  return <section className="monitor" aria-label="Odoo monitoring dashboard"><div className="monitor-controls"><select aria-label="Monitoring time range" value={hours} onChange={e=>setHours(Number(e.target.value))}>{ranges.map(([hours,label])=><option value={hours} key={hours}>{label}</option>)}</select><p className="monitor-status" role="status">{data?(partial?'Some metrics are unavailable · ':'')+'Updated '+new Date(data.updatedAt).toLocaleTimeString()+' · Refreshes every 30 seconds':resource.loading?'Loading monitoring data…':'Monitoring unavailable.'}</p></div>
  {resource.error&&<p className="monitor-note monitor-error" role="alert">{resource.error} {data?'Showing the last successful measurement. ':''}<button className="link" onClick={()=>void resource.refresh()}>Retry</button></p>}

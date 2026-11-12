@@ -26,7 +26,9 @@ See the [store runbook](store/README.md) on `codex/odootec-store`.
 
 **SaaS Subscriptions:** the separate menu reads approved customer instances
 from the Store, including Talabat. Search by customer or solution. Open a card for the Production workspace,
-deployment history, status, and subscription details. HMLAB administrators
+deployment history, status, and subscription details. Ready SaaS instances have
+administrator-only Shell, Monitor, and Odoo Logs in their own workspace. The
+Construction Kit template stays outside the tenant runtime resolver. HMLAB administrators
 can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
 

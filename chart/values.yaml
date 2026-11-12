@@ -20,6 +20,8 @@ postgres:
 saasPackageReaderSecret: ""
 saasStoreReportSecret: ""
 saasStoreReportUrl: ""
+saasRuntimeNamespace: ""
+saasRuntimeShell: false
 catalog:
   enabled: false
   image: ""

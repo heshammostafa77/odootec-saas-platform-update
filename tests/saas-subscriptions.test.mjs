@@ -67,3 +67,49 @@ test('only the owner manages grants and viewers can read only while granted', as
   assert.equal((await call(report,owner)).code,200);
   assert.equal(reads,4);
 });
+
+test('tenant tools bind the approved order to its own Odoo workload and exclude reporting viewers', async () => {
+  const id = '2f1db241-4a04-4689-93a1-d17b94ac2360';
+  const name = 'kit-' + id;
+  const namespace = 'test-tenants';
+  const order = {'saas.odootec.com/order':id};
+  const labels = {...order, 'saas.odootec.com/role':'odoo'};
+  const deployment = {
+    metadata:{name, namespace, labels:order},
+    spec:{selector:{matchLabels:order}, template:{metadata:{labels}}}
+  };
+  const requests = [];
+  let mismatch = false;
+  const routes = saasSubscriptionRoutes({
+    projects:{isOwner:req=>req.owner}, viewers:{hasViewer:async()=>true},
+    storeUrl:'https://store.example.test', token:'test', runtimeNamespace:namespace,
+    fetcher:async url=>Response.json({subscription:{id:url.searchParams.get('id'),status:'ready'}}),
+    kubernetes:async path=>{
+      requests.push(path);
+      if (path.includes('/deployments/')) {
+        assert.equal(path,'/apis/apps/v1/namespaces/'+namespace+'/deployments/'+name);
+        return {status:200,data:mismatch?{...deployment,metadata:{...deployment.metadata,name:'construction-saas-ket'}}:deployment};
+      }
+      if (path.includes('/pods?')) return {status:200,data:{items:[
+        {metadata:{name:'template-pod',labels:{}},spec:{containers:[{name:'odoo'}]}},
+        {metadata:{name:name+'-pod',labels},spec:{containers:[{name:'odoo'}]}}
+      ]}};
+      assert.match(path,new RegExp('^/api/v1/namespaces/'+namespace+'/pods/'+name+'-pod/log\\?'));
+      return {status:200,data:'Odoo log S/session-id'};
+    }
+  });
+  async function logs(owner) {
+    let response;
+    const url = new URL('https://portal.example.test/api/saas-subscription-logs?project='+id+'&branch=PRD');
+    await routes.route({owner,method:'GET'},url,(status,data)=>{response={status,data};});
+    return response;
+  }
+  assert.equal((await logs(false)).status,403);
+  assert.equal(requests.length,0);
+  assert.equal(await routes.resolveRuntime('construction-saas-ket','PRD'),null);
+  assert.equal(await routes.resolveRuntime(id,'STG'),null);
+  assert.deepEqual(await logs(true),{status:200,data:{pod:name+'-pod',logs:'Odoo log S/[redacted]'}});
+  mismatch = true;
+  assert.equal((await logs(true)).status,404);
+  assert.equal(requests.length,4);
+});

@@ -98,6 +98,8 @@ if (projectSubscriptions) {
 }
 const projects = githubRoutes({
   config: githubConfig,
+  saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
+  resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
   canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
   projectSubscriptions,
   credentials: {
@@ -126,6 +128,9 @@ const packages = saasPackageRoutes({
 });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,
+  runtimeNamespace: process.env.SAAS_RUNTIME_NAMESPACE,
+  prometheusUrl: githubConfig.prometheusUrl,
+  kubernetes,
   projects,
   origin: githubConfig.origin,
   storeUrl: process.env.SAAS_STORE_REPORT_URL,

@@ -1,3 +1,4 @@
+import {projectMonitor} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
@@ -8,7 +9,6 @@ import {smallJson} from './import-sftp.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
-import { readFileSync } from 'node:fs';
 import { buildPipeline, buildLock } from './builds.mjs';
 import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
@@ -23,7 +23,7 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, canViewSaas = async () => false }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, resolveSaasShell, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -928,7 +928,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   } });
   let imports;
   const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project))});
-  imports = projectImports({kubernetes,catalogRequest,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch)=>{
+  imports = projectImports({kubernetes,catalogRequest,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
+    if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
     if(branch===parent.record.data.branch)return parent;
@@ -1116,6 +1117,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
           session && session.login.toLowerCase() === config.owner.toLowerCase()),
         administrator: Boolean(session && session.login.toLowerCase() === config.owner.toLowerCase()),
+        saasRuntime: Boolean(saasRuntimeEnabled && ownerSession(session)),
+        saasShell: Boolean(resolveSaasShell && config.provisioning?.shellEnabled && ownerSession(session)),
         saasSubscriptions: ownerSession(session) || Boolean(session && await canViewSaas(session)),
         odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
         user: session?.login ?? null, projects: visible });
@@ -1330,31 +1333,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(400, { error: 'Choose a supported time range.' });
           return true;
         }
-        const end = Math.floor(Date.now() / 1000);
-        const duration = hours * 3600;
-        const step = Math.max(30, Math.ceil(duration / 240));
-        const definitions = JSON.parse(readFileSync(new URL('./project-monitor.json', import.meta.url)));
-        const panels = await Promise.all(definitions.map(async panel => {
-          if (panel.type === 'row') return { title: panel.title, type: 'row' };
-          const queries = await Promise.allSettled(panel.targets.map(async target => {
-            const query = target.expr.replaceAll('${environment:regex}', environment).replaceAll('${environment}', environment)
-              .replaceAll('$__rate_interval', Math.max(120, step + 30) + 's').replaceAll('$__range', duration + 's');
-            const url = new URL(target.instant ? '/api/v1/query' : '/api/v1/query_range', config.prometheusUrl);
-            url.search = new URLSearchParams(target.instant ? { query, time: end } :
-              { query, start: end - duration, end, step });
-            const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
-            const result = await response.json();
-            if (!response.ok || result.status !== 'success') throw new Error('Metric query failed.');
-            return result.data.result.map(series => ({
-              name: target.legendFormat.replace(/\{\{(\w+)\}\}/g, (_, label) => series.metric[label] || ''),
-              points: (series.values || [series.value]).map(([t, value]) => [t, Number.isFinite(Number(value)) ? Number(value) : null])
-            }));
-          }));
-          return { title: panel.title, description: panel.description, type: panel.type,
-            unit: panel.fieldConfig.defaults.unit, error: queries.some(q => q.status === 'rejected'),
-            series: queries.flatMap(q => q.status === 'fulfilled' ? q.value : []) };
-        }));
-        send(200, { panels, start: end - duration, end });
+        send(200, await projectMonitor({prometheusUrl: config.prometheusUrl, environment, hours}));
       } else if (path === '/api/project-logs' && req.method === 'GET') {
         res.setHeader('Cache-Control', 'no-store');
         if (!session || !role && !projectAdministrator) {
@@ -1555,7 +1534,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     return true;
   };
-  const shells=projectShell({config,kubernetes,isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch)=>{const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch)=>{
+  const shells=projectShell({config,kubernetes,isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
+    if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
     if(branch===parent.record.data.branch)return parent;

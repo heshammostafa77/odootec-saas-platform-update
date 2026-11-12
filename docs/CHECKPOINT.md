@@ -3,7 +3,7 @@
 ## SaaS subscriptions in HMLAB
 
 The **SaaS Subscriptions** menu is separate from the Projects catalog and SaaS
-Packages settings. Portal backend revision **133**, UI revision **40**, and
+Packages settings. Portal backend revision **134**, UI revision **41**, and
 Store revision **9** provide the live view. The report reads approved orders
 in Provisioning, Ready, or Needs attention from the Store. Talabat is already
 included and keeps its original instance. Pending and declined requests are
@@ -14,8 +14,23 @@ The list and workspace update automatically while visible and on window focus.
 The card's **Open** link enters a full-width Production workspace with a
 bookmarkable History, Status, and Subscription view. History uses Store
 approval and provisioning timestamps. Connect opens the instance login.
-Repository and runtime tools depend on a standard project integration and
-are unavailable in the current SaaS workspace.
+Ready tenant PRD workspaces expose Shell, Monitor, and auto-refreshing Odoo
+Logs to the platform administrator. The portal verifies the Ready Store order
+and matches its immutable ID to the dedicated tenant deployment in
+`saasRuntimeNamespace`. The Helm role is scoped to that namespace, with
+`pods/exec` enabled separately by `saasRuntimeShell`. Viewers keep read-only
+subscription access. The portal refuses to resolve the Construction Kit
+template as a subscription. The rollout verified Talabat log data, CPU, memory,
+disk I/O, volume metrics, shell command prerequisites, and anonymous access
+denial. The template Deployment and PostgreSQL Cluster retained their UIDs and
+generations. The authenticated browser terminal still needs a click-through check.
+
+SaaS staging, branch builds/promotion and backup operations still need tenant
+lifecycle integration. Tenant provisioning currently creates a dedicated
+Production deployment and database from a seed, without a tenant Git
+repository. Implement tenant-scoped branch and database ownership before
+enabling those actions. Keep the Construction Kit repository, Production
+database and deployment dedicated to the template.
 
 The platform administrator can grant or revoke read-only report access by
 GitHub username. Grants bind verified GitHub account IDs and are checked on

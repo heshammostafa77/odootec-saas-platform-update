@@ -1,7 +1,9 @@
+import {projectMonitor} from './project-monitor.mjs';
 import { smallJson } from './import-sftp.mjs';
 
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
 const subscriptionId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const runtimeId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const grantsTable = 'portal_catalog.saas_subscription_viewers';
 
 export function saasSubscriptionViewers(query) {
@@ -22,15 +24,76 @@ export function saasSubscriptionViewers(query) {
   };
 }
 
-export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, token, fetcher = fetch }) {
+export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, token, runtimeNamespace, kubernetes, prometheusUrl, fetcher = fetch }) {
   const enabled = Boolean(viewers && storeUrl && token);
   async function canView(session) {
     if (!enabled || !session) return false;
     return viewers.hasViewer(session.id);
   }
 
+  async function readReport(params) {
+    const target = new URL('/api/internal/saas-subscriptions', storeUrl);
+    target.search = params;
+    const response = await fetcher(target, {
+      headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
+      signal: AbortSignal.timeout(8000), redirect: 'error'
+    });
+    if (response.status === 404 && params.has('id')) return null;
+    if (!response.ok) throw Error('Store reporting unavailable');
+    return response.json();
+  }
+
+  async function resolveRuntime(id, branch) {
+    if (!enabled || !runtimeNamespace || branch !== 'PRD' || !runtimeId.test(id ?? '')) return null;
+    const report = await readReport(new URLSearchParams({id}));
+    if (report?.subscription?.id !== id || report.subscription.status !== 'ready') return null;
+    const name = 'kit-' + id;
+    const selector = {'saas.odootec.com/order': id};
+    const deployment = await kubernetes('/apis/apps/v1/namespaces/' + runtimeNamespace + '/deployments/' + name);
+    if (deployment.status === 404) return null;
+    if (deployment.status !== 200) throw Error('Tenant workload unavailable');
+    const data = deployment.data;
+    if (data.metadata.name !== name || data.metadata.namespace !== runtimeNamespace ||
+        data.metadata.deletionTimestamp || data.metadata.labels?.['saas.odootec.com/order'] !== id ||
+        data.spec.selector.matchLabels?.['saas.odootec.com/order'] !== id ||
+        data.spec.template.metadata.labels?.['saas.odootec.com/role'] !== 'odoo') return null;
+    return {project: name, workloadNamespace: runtimeNamespace, workloadDeployment: name, selector,
+      deployment: data, record: {data: {provisioned: true, odooVersion: '20.0'}}};
+  }
+
+  async function runtime(req, url, send, path) {
+    if (!projects.isOwner(req)) return send(403, {error: 'Only the platform administrator can access tenant runtime tools.'});
+    if (req.method !== 'GET') return send(405, {error: 'Method not allowed.'});
+    const tenant = await resolveRuntime(url.searchParams.get('project'), url.searchParams.get('branch'));
+    if (!tenant) return send(404, {error: 'No deployed Odoo instance for this subscription.'});
+    if (path === '/api/saas-subscription-monitor') {
+      const hours = Number(url.searchParams.get('hours') || 6);
+      if (![1, 6, 24, 48, 168].includes(hours)) return send(400, {error: 'Choose a supported time range.'});
+      if (!prometheusUrl) return send(503, {error: 'Monitoring is unavailable.'});
+      return send(200, await projectMonitor({prometheusUrl, environment:tenant.project, hours, namespace:runtimeNamespace}));
+    }
+    const pods = '/api/v1/namespaces/' + runtimeNamespace + '/pods';
+    const labelSelector = Object.entries({...tenant.selector, 'saas.odootec.com/role':'odoo'}).map(([k,v]) => k + '=' + v).join(',');
+    const listing = await kubernetes(pods + '?' + new URLSearchParams({labelSelector}));
+    if (listing.status !== 200) throw Error('Tenant pods unavailable');
+    const pod = listing.data.items.filter(item => !item.metadata.deletionTimestamp &&
+      item.metadata.labels?.['saas.odootec.com/order'] === url.searchParams.get('project') &&
+      item.metadata.labels?.['saas.odootec.com/role'] === 'odoo' && item.spec.containers.some(c => c.name === 'odoo'))
+      .sort((a,b) => b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
+    if (!pod) return send(200, {logs: '', pod: null});
+    const logs = await kubernetes(pods + '/' + encodeURIComponent(pod.metadata.name) + '/log?' +
+      new URLSearchParams({container:'odoo', tailLines:'500', limitBytes:'262144'}), undefined, 'GET', {plainText:true});
+    if (logs.status !== 200) return send(409, {error: 'Odoo logs are temporarily unavailable.'});
+    send(200, {pod:pod.metadata.name, logs:logs.data.replace(/\bS\/[A-Za-z0-9_-]+/g, 'S/[redacted]')});
+  }
+
   const route = async (req, url, send) => {
     const access = url.pathname === '/api/admin/saas-subscription-viewers';
+    if (['/api/saas-subscription-logs','/api/saas-subscription-monitor'].includes(url.pathname)) {
+      try { await runtime(req, url, send, url.pathname); }
+      catch { send(503, {error: 'SaaS runtime information is temporarily unavailable.'}); }
+      return true;
+    }
     if (!access && url.pathname !== '/api/saas-subscriptions') return false;
     const owner = projects.isOwner(req);
     try {
@@ -48,18 +111,11 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
           else if (!/^[1-9][0-9]{0,5}$/.test(page)) send(422, {error: 'Invalid page.'});
           else if (search.length > 120) send(422, {error: 'Search is too long.'});
           else {
-            const target = new URL('/api/internal/saas-subscriptions', storeUrl);
-            target.searchParams.set(id === null ? 'page' : 'id', id ?? page);
-            if (id === null && search) target.searchParams.set('q', search);
-            const response = await fetcher(target, {
-              headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
-              signal: AbortSignal.timeout(8000), redirect: 'error'
-            });
-            if (response.status === 404 && id !== null) send(404, {error: 'Subscription unavailable.'});
-            else {
-              if (!response.ok) throw Error('Store reporting unavailable');
-              send(200, await response.json());
-            }
+            const params = new URLSearchParams(id === null ? {page} : {id});
+            if (id === null && search) params.set('q', search);
+            const report = await readReport(params);
+            if (!report) send(404, {error: 'Subscription unavailable.'});
+            else send(200, report);
           }
         }
       } else if (req.method === 'GET') {
@@ -97,5 +153,5 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
     }
     return true;
   };
-  return {route, enabled, canView};
+  return {route, enabled, canView, resolveRuntime};
 }

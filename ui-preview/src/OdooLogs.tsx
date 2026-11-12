@@ -9,10 +9,10 @@ const sourceLabels = {
 };
 type LogSource = keyof typeof sourceLabels;
 
-export function OdooLogs({project,branch,demo,canReadImports}:{project:string;branch:string;demo:boolean;canReadImports:boolean}){
+export function OdooLogs({project,branch,demo,canReadImports,saas=false}:{project:string;branch:string;demo:boolean;canReadImports:boolean;saas?:boolean}){
   const [source,setSource]=useState<LogSource>('odoo');
   const [search,setSearch]=useState(''),[level,setLevel]=useState<Level>('all'),[paused,setPaused]=useState(false);
-  const resource=useRemote('/api/project-logs?'+new URLSearchParams({project,branch,source}),parseOdooLogs,5000,demo,'',!paused,12000);
+  const resource=useRemote((saas?'/api/saas-subscription-logs?':'/api/project-logs?')+new URLSearchParams({project,branch,source}),parseOdooLogs,5000,demo,'',!paused,12000);
   const visible=useMemo(()=>filterLogs(resource.data?.entries||[],level,search),[resource.data,level,search]);
   const output=useRef<HTMLPreElement>(null),atEnd=useRef(true);
 
@@ -39,7 +39,7 @@ export function OdooLogs({project,branch,demo,canReadImports}:{project:string;br
         atEnd.current=true;
       }}>
         <option value="odoo">{sourceLabels.odoo}</option>
-        <option value="pip">{sourceLabels.pip}</option>
+        {!saas&&<option value="pip">{sourceLabels.pip}</option>}
         {canReadImports&&<option value="import">{sourceLabels.import}</option>}
       </select>
       <input type="search" aria-label="Search logs" placeholder="Search logs…" value={search} onChange={e=>setSearch(e.target.value)}/>
