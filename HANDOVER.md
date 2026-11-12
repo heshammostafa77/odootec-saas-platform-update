@@ -11,6 +11,11 @@ in 18.47 seconds and the original session and attachment survived.
 See the [failover checkpoint](docs/CHECKPOINT.md#odoo-postgresql-failover-pilot)
 for the default-settings trial, failed requests and remaining checks.
 
+**Portal PostgreSQL catalog:** five projects and the activation registry
+were copied to a restricted shadow schema in `platform-db`. Parity and an
+isolated logical restore passed. The live portal still uses ConfigMaps.
+See the [catalog migration checkpoint](docs/CHECKPOINT.md#portal-postgresql-catalog-migration).
+
 **Platform Odoo modules:** the private
 [hmlab-odoo-modules repository](https://github.com/heshammostafa77/hmlab-odoo-modules)
 contains Odoo 18/19 and Odoo 20 variants. New projects use digest-pinned images with

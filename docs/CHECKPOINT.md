@@ -3,6 +3,41 @@
 Date: 2026-11-12. For platform module verification, fast-forward pull
 `codex/platform-odoo-modules` before continuing.
 
+## Portal PostgreSQL catalog migration
+
+On 2026-11-12 the live `hmlab-platform/platform-db` PostgreSQL database
+`platform` received a read-only shadow copy for the portal migration. The
+`portal_catalog_shadow.records` table holds the five project ConfigMaps
+and the activation registry, including 24 activation-code entries.
+`scripts/platform-catalog-backfill.py` verifies every field and the source
+resource versions without emitting record contents. Independent parity
+verification passed. Public schema and table access are revoked. The
+portal continues to read and write Kubernetes, so the shadow copy can
+become stale.
+
+The CloudNativePG Backup `platform-db-catalog-migration-20261112` completed
+through the existing Barman Cloud plugin and RustFS. A separate logical
+catalog dump restored into a temporary PostgreSQL 18.6 pod with no TCP
+listener. The restored rows matched by SHA-256, including collaborator and
+subscription fields. The temporary pod was deleted. The new RustFS physical
+backup has not been restored into a separate CNPG cluster.
+
+Run the backfill again before cutover, using an explicitly verified context.
+
+```sh
+ssh k8s-cp01 'sudo -n python3 - backfill --kubeconfig /etc/kubernetes/admin.conf --context kubernetes-admin@kubernetes' \
+  < scripts/platform-catalog-backfill.py
+```
+
+Next action on `codex/platform-catalog-postgres`: implement the PostgreSQL
+catalog store with a least-privilege database role and concurrency checks.
+Inventory all readers and writers, including branch cleanup, subscription
+reconciliation, and SFTP settings. Test those paths and recover the latest
+RustFS backup in a separate cluster before switching the portal. Coordinate
+a final consistent copy and a single writer at cutover, and exercise rollback
+without reverting any catalog updates. Keep workloads, Odoo databases and
+secrets in their existing stores.
+
 ## Platform Odoo modules
 
 Private source repository: `heshammostafa77/hmlab-odoo-modules`, initial
