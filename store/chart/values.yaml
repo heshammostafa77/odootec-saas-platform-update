@@ -5,6 +5,7 @@ databaseSecret: ""
 databaseCaSecret: ""
 cnpgCluster: ""
 preview: true
+acceptRequests: false
 initializeSchema: true
 hmlabSecret: ""
 smtpSecret: ""

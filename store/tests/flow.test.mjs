@@ -45,7 +45,7 @@ test('customer request, admin approval and provisioned instance are isolated by 
     HMLAB_STORE_API_TOKEN:'local-test-token',
     HMLAB_PACKAGE_API_URL:'http://127.0.0.1:'+fixture.address().port,
     HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
-    STORE_ORIGIN:'http://127.0.0.1:4173'
+    STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true'
   };
   const provider=hmlab(env);
   const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
@@ -73,6 +73,13 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const result=await call('/subscriptions',request);
   assert.equal(result.status,201);
   const {id}=result.body.subscription;
+  const unused=await call('/subscriptions',request);
+  const unusedId=unused.body.subscription.id;
+  const unusedPath='/admin/requests/'+unusedId;
+  assert.equal((await call(unusedPath,{method:'DELETE',cookie:owner.cookie})).status,403);
+  assert.equal((await call(unusedPath,{method:'DELETE',cookie:admin.cookie})).status,204);
+  assert.equal((await db.query('SELECT 1 FROM jobs WHERE dedupe_key=$1',['received:'+unusedId])).rowCount,0);
+  assert.equal((await db.query("SELECT 1 FROM jobs WHERE kind='provision'")).rowCount,0);
   const approval='/admin/requests/'+id+'/decision';
   const decision={method:'POST',body:{decision:'approve'}};
   assert.equal((await call(approval,{...decision,cookie:owner.cookie})).status,403);
@@ -81,6 +88,7 @@ test('customer request, admin approval and provisioned instance are isolated by 
   source=template;
   const approvals=await Promise.all([1,2].map(()=>call(approval,{...decision,cookie:admin.cookie})));
   assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await call('/admin/requests/'+id,{method:'DELETE',cookie:admin.cookie})).status,409);
   source=null;
   const messages=[];
   const deliver=async (recipient,email)=>messages.push({recipient,subject:email.subject});
@@ -106,7 +114,7 @@ test('public preview exposes catalog mode and blocks account and subscription wr
   t.after(()=>server.close());
   await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/api';
-  assert.deepEqual(await (await fetch(base+'/session')).json(),{account:null,preview:true});
+  assert.deepEqual(await (await fetch(base+'/session')).json(),{account:null,preview:true,acceptingRequests:false});
   for (const path of ['/accounts','/subscriptions','/password/request','/admin/requests/00000000-0000-0000-0000-000000000000/decision']) {
     const response=await fetch(base+path,{method:'POST',headers:{'X-Store-Request':'1',Origin:origin}});
     assert.equal(response.status,503);

@@ -41,10 +41,12 @@ requests 5 GiB from the node filesystem; this is not a filesystem quota.
 The `https-dev` listener namespace selector includes `odootec-store`.
 The existing read-only registry pull Secret was provisioned in that namespace.
 
-Preview mode is enabled. It serves the catalog but blocks signup, password
-reset requests, subscriptions and approval decisions. Before disabling preview,
-configure the provider, an approved template, SMTP, an administrator and
-off-cluster database backups, then verify the complete pilot flow.
+Keep `preview: true` to display the developer pilot banner. After reserving the
+administrator account, set `acceptRequests: true` to open signup and let users
+submit requests for manual review. Signup and request submission do not create
+HMLAB jobs. Administrators can decline or delete unused requests. Approval
+requires the HMLAB provider, and a request with an instance cannot be deleted
+from the store. Public password reset and notifications also require SMTP.
 
 Build the Docker image from this directory and publish it to the private
 registry. Use a digest reference for `image` in the Helm chart. Use a dedicated
@@ -60,14 +62,30 @@ Prepare these Secret references in the store namespace:
 
 Set `cnpgCluster` to use the operator's generated application login and CA
 instead of providing `databaseSecret` and `databaseCaSecret`. The Helm schema
-job initializes the database before install and upgrade. Create the first administrator with
-`node server/create-admin.mjs <email>`, supplying the password through stdin.
+job initializes the database before install and upgrade. On the HMLAB Mac, use
+`bash scripts/set-store-admin-password.sh hmr@odootec.com` from the repository
+root to create the first administrator through hidden local prompts. For an
+existing administrator, append `--reset-password` to rotate the password and
+invalidate their existing sessions.
 For an HMLAB deployment, verify that the `https-dev` listener allows the store
 namespace, DNS resolves to the correct ingress, and the certificate covers the
 store hostname. The Helm chart ships a separate web Deployment, worker Deployment,
-Service and HTTPRoute. Configure SMTP and verify mail delivery before accepting
-customer requests. For the pilot, verify the customer's email and entitlement
+Service and HTTPRoute. Configure SMTP and verify mail delivery before onboarding
+customers. For the pilot, verify the customer's email and entitlement
 during the manual approval step.
+
+### Google Workspace mail
+
+In Google Admin, go to **Apps → Google Workspace → Gmail → Routing → SMTP relay
+service**. Allow registered Workspace senders, authorize the actual static
+public outbound IP used by the store workers, and require TLS. Verify egress
+from both workers before relying on a single IP. Use a dedicated Workspace
+sender when available. After the relay policy is active, set `smtpSecret` to
+the name of a Kubernetes Secret in `odootec-store` containing
+`SMTP_URL=smtp://smtp-relay.gmail.com:587` and
+`STORE_MAIL_FROM=OdooTec SaaS <your-registered-sender@odootec.com>`. The mail
+worker requires STARTTLS. Verify delivery to an internal test mailbox before
+opening the pilot to customers.
 
 ## HMLAB provider contract
 

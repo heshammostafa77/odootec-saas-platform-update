@@ -10,9 +10,10 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **1**). It uses a dedicated two-instance PostgreSQL cluster. Public
-signup and requests are paused until SMTP, store database backups, and the
-first real HMLAB template and provisioning workflow are verified.
+revision **2**). It uses a dedicated two-instance PostgreSQL cluster. The
+developer pilot banner can stay visible when signup and requests open. Set
+up the store administrator first. Real approval and provisioning still
+need a sanitized PRD template and the HMLAB provider.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**

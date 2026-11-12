@@ -41,10 +41,10 @@ function useData(path, interval=0) {
 }
 
 function Brand() { return <a href="/" className="brand"><span className="mark" aria-hidden="true"><i/><i/></span><strong>OdooTec</strong> Store</a>; }
-function Header({account,preview}) {
+function Header({account,acceptingRequests}) {
   async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
   return <header className="header"><div className="header-inner"><Brand/><nav aria-label="Store navigation"><a href="/#solutions">Solutions</a>{account && <a href="/account">My subscriptions</a>}{account?.role==='admin' && <a href="/admin">Admin</a>}</nav>
-    {account ? <button className="button outline" onClick={signOut}>Sign out</button> : !preview && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
+    {account ? <button className="button outline" onClick={signOut}>Sign out</button> : acceptingRequests !== false && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
 }
 function Status({value}) { return <span className={'status '+value}>{statusLabels[value] || value}</span>; }
 function ErrorNotice({message}) { return message && <p className="error" role="alert">{message}</p>; }
@@ -146,11 +146,29 @@ function Admin() {
     try { await api('/admin/requests/'+current.id+'/decision',{method:'POST',body:JSON.stringify({decision})}); reload(); setState({busy:false,error:''}); }
     catch(error) { setState({busy:false,error:error.message}); }
   }
+  async function remove() {
+    if (!confirm('Delete the subscription request for ' + current.company + '?')) return;
+    setState({busy:true,error:''});
+    try {
+      await api('/admin/requests/'+current.id,{method:'DELETE'});
+      setSelected(null);
+      reload();
+      setState({busy:false,error:''});
+    } catch(error) { setState({busy:false,error:error.message}); }
+  }
   return <main className="shell page"><p className="context">OdooTec SaaS Platform</p><h1>Subscription requests</h1><ErrorNotice message={error}/>
     {!data&&!error&&<p role="status">Loading requests…</p>}{data&&!rows.length&&<div className="panel"><p>There are no subscription requests yet.</p></div>}
     {current && <div className="split admin-layout"><div className="panel table-wrap"><table><thead><tr><th>Customer</th><th>Solution</th><th>Term</th><th>Users</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} className={r.id===current.id?'selected':''}><td><button className="row-link" onClick={()=>setSelected(r.id)}>{r.company}</button></td><td>{products[r.solution].name}</td><td>{r.term} mo.</td><td>{r.seats}</td><td><Status value={r.status}/></td></tr>)}</tbody></table></div>
       <section className="panel summary"><h2>{current.company}</h2><p className="muted">{current.email}</p><dl><div><dt>Solution</dt><dd>{products[current.solution].name}</dd></div><div><dt>Term</dt><dd>{current.term} months</dd></div><div><dt>Users</dt><dd>{current.seats}</dd></div><div><dt>Status</dt><dd><Status value={current.status}/></dd></div></dl>
-      {current.status==='review' && <><p className="note">Approval queues an HMLAB Production instance.</p><ErrorNotice message={state.error}/><div className="actions"><button className="button primary" disabled={state.busy} onClick={()=>decide('approve')}>Approve request</button><button className="button secondary" disabled={state.busy} onClick={()=>decide('decline')}>Decline</button></div></>}</section>
+      <ErrorNotice message={state.error}/>
+      {current.status==='review' && <p className="note">{data?.approvalAvailable ? 'Approval queues an HMLAB Production instance.' : 'Provisioning is pending setup. Requests can still be reviewed.'}</p>}
+      <div className="actions">
+        {current.status==='review' && <>
+          <button className="button primary" disabled={state.busy || !data?.approvalAvailable} onClick={()=>decide('approve')}>Approve request</button>
+          <button className="button secondary" disabled={state.busy} onClick={()=>decide('decline')}>Decline</button>
+        </>}
+        {['review','declined'].includes(current.status) && <button className="button secondary" disabled={state.busy} onClick={remove}>Delete request</button>}
+      </div></section>
     </div>}
   </main>;
 }
@@ -159,12 +177,13 @@ function App() {
   const {data,error}=useData('/session');
   const account=data?.account;
   const preview=data?.preview;
+  const acceptingRequests=data?.acceptingRequests;
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
   const protectedRoute=['/request','/account','/admin'].includes(path);
   let content;
-  if (preview && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
+  if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
   else if (path==='/request') content=<RequestForm/>;
@@ -174,7 +193,7 @@ function App() {
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  return <><Header account={account} preview={preview}/>{preview && <div className="preview-banner">Pilot preview · Subscription requests are not open yet.</div>}{content}</>;
+  return <><Header account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

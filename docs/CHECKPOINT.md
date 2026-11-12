@@ -32,7 +32,16 @@ package to a provisioned project. The additive PostgreSQL migration created
 `portal_catalog.saas_package_projects`. Mappings use project UUIDs and are
 removed when their source project is deleted. The mappings start empty.
 The store approval code now resolves a mapping on demand and saves the
-source UUID with the request. Store revision 1 still serves the public preview.
+source UUID with the request.
+
+Store revision **2** adds an independent request intake switch and admin
+deletion of unused requests. The health endpoint passed; signup is still
+closed pending first administrator creation. Integration tests used disposable
+PostgreSQL and a mock provider. The Construction Kit mapping points to
+`construction-saas-ket` on PRD. The temporary `base_account_budget` addon
+was found at the repository root; the build scans `addons/<module>`. Move it
+to `addons/base_account_budget/`, validate its build, then install it
+explicitly on the test PRD before releasing a sanitized PRD-derived seed.
 
 Helm rolled back the first portal attempt because the Mac tar archive had
 included AppleDouble files that matched the immutable module ConfigMap glob.
@@ -42,11 +51,12 @@ Deployment changes. Use `COPYFILE_DISABLE=1` or macOS tar `--disable-copyfile`
 when packaging the charts on macOS and compare the rendered immutable
 ConfigMaps with the installed release.
 
-**Next action:** select a source project for the first package and register a
-sanitized, pinned vertical release. Configure the reader Secret and implement
-the restricted HMLAB provisioning API described in the [store runbook](../store/README.md).
-Configure store SMTP and off-cluster store database backup, then verify a
-disposable tenant and email delivery before enabling customer requests.
+**Next action:** create the first store administrator with the hidden-prompt
+helper in the [store runbook](../store/README.md), then enable request intake
+while keeping the pilot banner. Register a sanitized, pinned Construction Kit
+release, configure the reader Secret and implement the restricted HMLAB
+provisioning API. Configure Google Workspace relay and off-cluster store
+database backup, then verify a disposable tenant and internal email delivery.
 
 Date: 2026-11-12. For platform module verification, fast-forward pull
 `codex/platform-odoo-modules` before continuing.

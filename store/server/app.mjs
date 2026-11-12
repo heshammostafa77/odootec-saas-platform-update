@@ -11,6 +11,8 @@ const error = (res, status, message) => res.status(status).json({ error: message
 
 export function storeApp({ db, provider, env = process.env }) {
   const preview = env.STORE_PREVIEW === 'true';
+  const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
+    ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
   const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
   if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
   const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
@@ -83,9 +85,9 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('SELECT 1 FROM subscriptions LIMIT 1');
     res.json({ ok:true });
   });
-  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview }));
+  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview, acceptingRequests }));
   function openForRequests(_req, res, next) {
-    if (preview) return error(res,503,'The store is in preview. Subscriptions are not open yet.');
+    if (!acceptingRequests) return error(res,503,'Subscription requests are currently closed.');
     next();
   }
   app.post('/api/accounts', openForRequests, limitAuth, async (req, res) => {
@@ -156,7 +158,7 @@ export function storeApp({ db, provider, env = process.env }) {
     const { rows } = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
     res.json({ subscriptions:rows });
   });
-  app.post('/api/subscriptions', openForRequests, account, signedIn, async (req, res) => {
+  app.post('/api/subscriptions', openForRequests, account, signedIn, limitAuth, async (req, res) => {
     const { solution, term, seats } = req.body || {};
     if (!solutions.has(solution) || !terms.has(term) || !Number.isInteger(seats) || seats < 1 || seats > 1000) {
       return error(res, 422, 'Choose a solution, a supported term, and 1–1000 users.');
@@ -195,7 +197,28 @@ export function storeApp({ db, provider, env = process.env }) {
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
       'SELECT s.*,a.company,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id ORDER BY s.requested_at DESC LIMIT 100');
-    res.json({ requests:rows });
+    res.json({ requests:rows, approvalAvailable: acceptingRequests && Boolean(provider?.resolveTemplate) });
+  });
+  app.delete('/api/admin/requests/:id', account, admin, async (req, res) => {
+    const { id } = req.params;
+    if (!uuid.test(id)) return error(res,404,'Subscription unavailable.');
+    const result = await transaction(db, async client => {
+      const { rows:[request] } = await client.query(
+        'SELECT status, instance_id FROM subscriptions WHERE id=$1 FOR UPDATE', [id]);
+      if (!request) return 404;
+      if (!['review','declined'].includes(request.status) || request.instance_id) return 409;
+      const { rows:[receipt] } = await client.query(
+        'SELECT completed_at IS NULL AND lease_until > now() AS sending FROM jobs WHERE dedupe_key=$1 FOR UPDATE',
+        ['received:'+id]);
+      if (receipt?.sending) return 423;
+      await client.query('DELETE FROM jobs WHERE dedupe_key=$1', ['received:'+id]);
+      await client.query('DELETE FROM subscriptions WHERE id=$1', [id]);
+      return 204;
+    });
+    if (result === 404) return error(res,404,'Subscription unavailable.');
+    if (result === 409) return error(res,409,'Only pending or declined requests without an instance can be deleted.');
+    if (result === 423) return error(res,423,'The receipt email is being sent. Try again shortly.');
+    res.sendStatus(204);
   });
   app.post('/api/admin/requests/:id/decision', openForRequests, account, admin, async (req, res) => {
     const { decision } = req.body || {};
