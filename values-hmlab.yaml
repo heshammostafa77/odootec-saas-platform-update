@@ -1,4 +1,9 @@
-baseDomain: cloud.odootec.com
+baseDomain: dev.odootec.com
+# The portal keeps its existing OAuth and webhook hostname during the Odoo cutover.
+portalHost: portal.cloud.odootec.com
+github:
+  provisioning:
+    httpsListener: https-dev
 auth:
   existingSecret: platform-setup-auth
 gateway:

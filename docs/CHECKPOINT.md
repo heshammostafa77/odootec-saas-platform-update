@@ -1,6 +1,40 @@
 # Current checkpoint
 
-Date: 2026-11-11. Resume from shared GitHub main after a fast-forward pull.
+Date: 2026-11-12. Resume from shared GitHub main after a fast-forward pull.
+
+## HMLAB Odoo domain cutover
+
+Live portal backend revision **122** serves new Production and Staging instances
+under `dev.odootec.com`. The Cloudflare DNS-only wildcard A record
+`*.dev.odootec.com` points to `41.32.30.29`, alongside the existing apex A record.
+The Envoy Gateway `metallb-test/hmlab-gateway` uses its `https-dev` listener
+for Odoo. The Ready cert-manager Certificate `metallb-test/hmlab-dev-wildcard`
+uses `letsencrypt-prod` to manage the Secret `hmlab-dev-wildcard-tls`.
+`values-hmlab.yaml` sets the Odoo base domain and pins the portal hostname
+independently. Platform Setup shows the same base domain.
+
+All five Production and four Staging environments switched canonical hostnames.
+The migration changed the Odoo base URL and Connect target, then rolled the Odoo
+Deployments one at a time. The database data, volumes and Git repositories
+were preserved. The migration checked for file-backed attachments before
+restarting each Odoo pod. Both HTTP and WebSocket routes serve the new address.
+The former Odoo HTTPS addresses remain temporary aliases on the original
+`https` listener. Port 80 redirects the new wildcard to HTTPS. Migration
+receipts are on the control plane under `/var/lib/hmlab-operations/dev-domain/`.
+
+All nine new hostnames returned HTTP 200 over verified TLS and one-click Connect
+established an Odoo session on each. WebSocket upgrade returned HTTP 101 on
+`hmlab-ee20-verify` Production and `hmlab-project-test` Staging. Rendering against
+the installed portal configuration verified the default HTTP and WebSocket
+routes for future environments. The GitHub installation ID was preserved.
+
+Before repointing `cloud.odootec.com` to DigitalOcean, plan the remaining HMLAB
+hostnames. `portal.cloud.odootec.com` is still the GitHub OAuth callback, webhook
+and Connect origin. `registry.cloud.odootec.com` still serves pinned Enterprise
+images and `sftp.cloud.odootec.com` still serves backup uploads. The lab test
+endpoint `app.cloud.odootec.com` also uses the old Gateway listener. Move or
+retain the exact DNS records as needed, and retire the temporary Odoo aliases
+after clients update bookmarks. DigitalOcean infrastructure remains pending.
 
 ## Public SFTP access for HMLAB
 

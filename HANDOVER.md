@@ -4,6 +4,15 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
+## HMLAB Odoo domain
+
+The live lab serves Odoo on `*.dev.odootec.com`. Portal backend revision **122**
+uses this base domain for new Production and Staging environments. The portal
+still runs at https://portal.cloud.odootec.com. See the
+[domain cutover checkpoint](docs/CHECKPOINT.md#hmlab-odoo-domain-cutover) for
+Gateway, TLS, verification and the remaining dependencies before the
+DigitalOcean DNS cutover.
+
 **Production PostgreSQL baseline:** larger Production PostgreSQL profile applied to all
 five Production environments. PostgreSQL requests 500m CPU / 1Gi memory and has
 limits of 2 CPU / 2Gi, with shared_buffers 512MB and effective_cache_size 1GB.
