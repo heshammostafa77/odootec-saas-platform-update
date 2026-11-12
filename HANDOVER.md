@@ -10,14 +10,15 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **5**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **6**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
 seed and the live HMLAB pilot API. Live provisioning requires manual approval
 and is enabled for one designated Construction Kit test order. Other requests
 remain in manual review. The ready email links to the signed-in customer portal
-to reveal the initial Odoo credentials.
+to reveal the initial Odoo credentials. The admin request panel shows
+provisioning activity, elapsed time, and access email status.
 See the [pilot checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot). The store
 worker uses Google Workspace SMTP relay with `saas@odootec.com`. The store
 administrator confirmed that the reset message reached the inbox.

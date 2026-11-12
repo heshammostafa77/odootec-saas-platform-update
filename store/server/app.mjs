@@ -215,7 +215,15 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
-      'SELECT s.*,a.company,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id ORDER BY s.requested_at DESC LIMIT 100');
+      `SELECT s.*,a.company,a.email,
+         p.completed_at AS provisioning_finished_at,
+         p.error IS NOT NULL AS provisioning_error,
+         CASE WHEN n.completed_at IS NOT NULL AND n.error IS NULL THEN n.completed_at END AS access_email_sent_at,
+         CASE WHEN n.error IS NULL THEN NULL WHEN n.completed_at IS NULL THEN 'retrying' ELSE 'failed' END AS access_email_error
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       LEFT JOIN jobs p ON p.dedupe_key='provision:'||s.id
+       LEFT JOIN jobs n ON n.dedupe_key='ready:'||s.id
+       ORDER BY s.requested_at DESC LIMIT 100`);
     const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
     const occupied = pilotEmail && (await db.query(
       "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;

@@ -104,9 +104,19 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal(provisioning.length,1);
   assert.equal(provisioning[0].template,template);
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'provisioning');
+  const inProgress=(await call('/admin/requests',{cookie:admin.cookie})).body.requests.find(row=>row.id===id);
+  assert.equal(inProgress.status,'provisioning');
+  assert.ok(inProgress.reviewed_at);
+  assert.equal(inProgress.provisioning_finished_at,null);
+  assert.equal(inProgress.access_email_sent_at,null);
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
   while(await workOnce(worker)) {}
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'ready');
+  const completed=(await call('/admin/requests',{cookie:admin.cookie})).body.requests.find(row=>row.id===id);
+  assert.equal(completed.status,'ready');
+  assert.ok(completed.provisioning_finished_at);
+  assert.ok(completed.access_email_sent_at);
+  assert.equal(completed.access_email_error,null);
   assert.deepEqual((await call('/subscriptions/'+id+'/details',{cookie:owner.cookie})).body.details,{
     monitoring:{status:'Operational',availability:null},backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
   });

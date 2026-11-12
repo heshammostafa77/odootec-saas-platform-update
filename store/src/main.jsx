@@ -159,6 +159,31 @@ function TenantAccess({order}) {
     </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show initial credentials'}</button>}
   </section>;
 }
+function ProvisioningActivity({request}) {
+  const {status,reviewed_at,ready_at,provisioning_finished_at,provisioning_error,access_email_sent_at,access_email_error}=request;
+  const [now,setNow]=useState(Date.now);
+  useEffect(() => {
+    if (status!=='provisioning') return;
+    setNow(Date.now());
+    const timer=setInterval(()=>setNow(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[status,reviewed_at]);
+  if (!reviewed_at || !['provisioning','ready','failed'].includes(status)) return null;
+  const finishedAt=ready_at || provisioning_finished_at;
+  const seconds=Math.max(0,Math.floor(((finishedAt?Date.parse(finishedAt):now)-Date.parse(reviewed_at))/1000));
+  const duration=seconds>=60 ? Math.floor(seconds/60)+'m '+seconds%60+'s' : seconds+'s';
+  return <section aria-label="Provisioning activity">
+    <h3>Provisioning activity</h3>
+    {(finishedAt || status==='provisioning') && <p><strong>{duration}</strong> {status==='provisioning'?'elapsed':'total'}</p>}
+    <ul>
+      <li>Approved and queued · {date(reviewed_at)}</li>
+      {status==='provisioning' && <li>{provisioning_error?'Retrying provisioning':'Preparing your Odoo instance'}</li>}
+      {status==='failed' && <li>Provisioning did not complete{finishedAt?' · '+date(finishedAt):''}</li>}
+      {status==='ready' && <li>Odoo instance ready · {date(ready_at)}</li>}
+      {status==='ready' && <li>{access_email_sent_at?'Access email sent · '+date(access_email_sent_at):access_email_error==='failed'?'Access email could not be sent':access_email_error==='retrying'?'Retrying access email':'Access email queued'}</li>}
+    </ul>
+  </section>;
+}
 function Admin() {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
@@ -166,6 +191,7 @@ function Admin() {
   const rows=data?.requests || [];
   const current=rows.find(r=>r.id===selected) || rows.find(r=>r.status==='review') || rows[0];
   async function decide(decision) {
+    setSelected(current.id);
     setState({busy:true,error:''});
     try { await api('/admin/requests/'+current.id+'/decision',{method:'POST',body:JSON.stringify({decision})}); reload(); setState({busy:false,error:''}); }
     catch(error) { setState({busy:false,error:error.message}); }
@@ -185,6 +211,7 @@ function Admin() {
     {current && <div className="split admin-layout"><div className="panel table-wrap"><table><thead><tr><th>Customer</th><th>Solution</th><th>Term</th><th>Users</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} className={r.id===current.id?'selected':''}><td><button className="row-link" onClick={()=>setSelected(r.id)}>{r.company}</button></td><td>{products[r.solution].name}</td><td>{r.term} mo.</td><td>{r.seats}</td><td><Status value={r.status}/></td></tr>)}</tbody></table></div>
       <section className="panel summary"><h2>{current.company}</h2><p className="muted">{current.email}</p><dl><div><dt>Solution</dt><dd>{products[current.solution].name}</dd></div><div><dt>Term</dt><dd>{current.term} months</dd></div><div><dt>Users</dt><dd>{current.seats}</dd></div><div><dt>Status</dt><dd><Status value={current.status}/></dd></div></dl>
       <ErrorNotice message={state.error}/>
+      <ProvisioningActivity key={current.id} request={current}/>
       {current.status==='review' && <p className="note">{current.approvalAvailable ? 'Approval queues the Construction pilot instance.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
       <div className="actions">
         {current.status==='review' && <>

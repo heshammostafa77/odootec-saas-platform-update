@@ -93,9 +93,14 @@ can be approved for provisioning. Administrators can decline or delete
 unprovisioned requests. The ready email contains a 24-hour access link;
 revealing the initial credentials requires the matching store login.
 
-**Next action:** run the customer test from public signup through request,
-administrator approval, receipt and ready emails, and Odoo login. Verify the
-customer can retrieve the initial credentials only through their own store
+The live customer submitted the talabat request and approved it as store
+administrator. The Odoo instance reached Ready in 98 seconds. The worker
+completed the receipt and ready email jobs without errors. Store revision
+**6** keeps the reviewed request selected and shows provisioning activity,
+elapsed or completed duration, and access email status.
+
+**Next action:** confirm receipt in the customer's inbox and complete the
+live Odoo login using the emailed access link and the customer's own store
 session. Before broader rollout, replace the pilot slot with general catalog
 and release lookup and configure off-cluster store database backup.
 See the [store runbook](../store/README.md).
