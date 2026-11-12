@@ -41,10 +41,10 @@ function useData(path, interval=0) {
 }
 
 function Brand() { return <a href="/" className="brand"><span className="mark" aria-hidden="true"><i/><i/></span><strong>OdooTec</strong> Store</a>; }
-function Header({account}) {
+function Header({account,preview}) {
   async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
   return <header className="header"><div className="header-inner"><Brand/><nav aria-label="Store navigation"><a href="/#solutions">Solutions</a>{account && <a href="/account">My subscriptions</a>}{account?.role==='admin' && <a href="/admin">Admin</a>}</nav>
-    {account ? <button className="button outline" onClick={signOut}>Sign out</button> : <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
+    {account ? <button className="button outline" onClick={signOut}>Sign out</button> : !preview && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
 }
 function Status({value}) { return <span className={'status '+value}>{statusLabels[value] || value}</span>; }
 function ErrorNotice({message}) { return message && <p className="error" role="alert">{message}</p>; }
@@ -158,12 +158,14 @@ function Admin() {
 function App() {
   const {data,error}=useData('/session');
   const account=data?.account;
+  const preview=data?.preview;
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
   const protectedRoute=['/request','/account','/admin'].includes(path);
   let content;
-  if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
+  if (preview && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
+  else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
   else if (path==='/request') content=<RequestForm/>;
   else if (path==='/account') content=<Account account={account}/>;
@@ -172,7 +174,7 @@ function App() {
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  return <><Header account={account}/>{content}</>;
+  return <><Header account={account} preview={preview}/>{preview && <div className="preview-banner">Pilot preview · Subscription requests are not open yet.</div>}{content}</>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

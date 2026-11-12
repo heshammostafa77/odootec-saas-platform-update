@@ -31,19 +31,22 @@ spec:
             capabilities: {drop: ["ALL"]}
           env:
             - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
-            - {name: PG_CA_PATH, value: /database-ca/ca.crt}
+            - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
+            {{- include "odootec-store.databaseEnv" $ | nindent 12 }}
 {{- if eq $component "web" }}
 {{- range $solution, $template := $values.templates }}
             - {name: {{ printf "STORE_TEMPLATE_%s" (upper $solution) }}, value: {{ $template | quote }}}
 {{- end }}
 {{- end }}
+{{- if or (not $values.cnpgCluster) $values.hmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
           envFrom:
-            - secretRef: {name: {{ required "Set databaseSecret" $values.databaseSecret | quote }}}
+            {{- include "odootec-store.databaseEnvFrom" $ | nindent 12 }}
 {{- with $values.hmlabSecret }}
             - secretRef: {name: {{ . | quote }}}
 {{- end }}
 {{- if and (eq $component "worker") $values.smtpSecret }}
             - secretRef: {name: {{ $values.smtpSecret | quote }}}
+{{- end }}
 {{- end }}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
@@ -57,10 +60,7 @@ spec:
             timeoutSeconds: 8
 {{- end }}
       volumes:
-        - name: database-ca
-          secret:
-            secretName: {{ required "Set databaseCaSecret" $values.databaseCaSecret | quote }}
-            items: [{key: ca.crt, path: ca.crt}]
+        {{- include "odootec-store.databaseVolume" $ | nindent 8 }}
 ---
 {{- end }}
 apiVersion: v1

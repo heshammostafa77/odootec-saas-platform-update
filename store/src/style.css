@@ -122,3 +122,4 @@ tr.selected { background: #e4f0ea; }
   .page { padding-block: 30px; }
   .page-heading, .instance { flex-wrap: wrap; }
 }
+.preview-banner{padding:.55rem 1rem;text-align:center;background:#dcece6;color:#16453d;font-size:.875rem}

@@ -32,6 +32,20 @@ It creates test records, so use a fresh database for each run.
 
 ## Pilot deployment
 
+The HMLAB release is deployed in namespace `odootec-store`. The pinned image
+and preview flag are in [values-hmlab.yaml](values-hmlab.yaml).
+[`infra/hmlab-database.yaml`](infra/hmlab-database.yaml) records its separate
+CloudNativePG cluster and retained local storage. The local directory
+`/var/lib/hmlab-volumes/odootec-store-db` exists on both workers. Each claim
+requests 5 GiB from the node filesystem; this is not a filesystem quota.
+The `https-dev` listener namespace selector includes `odootec-store`.
+The existing read-only registry pull Secret was provisioned in that namespace.
+
+Preview mode is enabled. It serves the catalog but blocks signup, password
+reset requests, subscriptions and approval decisions. Before disabling preview,
+configure the provider, an approved template, SMTP, an administrator and
+off-cluster database backups, then verify the complete pilot flow.
+
 Build the Docker image from this directory and publish it to the private
 registry. Use a digest reference for `image` in the Helm chart. Use a dedicated
 database and login with no access to the portal catalog or Odoo databases.
@@ -44,8 +58,9 @@ Prepare these Secret references in the store namespace:
 | `hmlabSecret` | `HMLAB_STORE_API_URL`, `HMLAB_STORE_API_TOKEN` |
 | `smtpSecret` | `SMTP_URL`, `STORE_MAIL_FROM` |
 
-Run `node server/migrate.mjs` as a one-off job with the store database connection
-and CA before routing traffic. Create the first administrator with
+Set `cnpgCluster` to use the operator's generated application login and CA
+instead of providing `databaseSecret` and `databaseCaSecret`. The Helm schema
+job initializes the database before install and upgrade. Create the first administrator with
 `node server/create-admin.mjs <email>`, supplying the password through stdin.
 For an HMLAB deployment, verify that the `https-dev` listener allows the store
 namespace, DNS resolves to the correct ingress, and the certificate covers the

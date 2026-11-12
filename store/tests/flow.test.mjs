@@ -86,3 +86,16 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.deepEqual(messages.map(m=>m.subject),['We received your request','Your Odoo instance is ready']);
   assert.ok(messages.every(message=>message.recipient==='one@example.test'));
 });
+
+test('public preview exposes catalog mode and blocks account and subscription writes', async t => {
+  const origin='http://127.0.0.1:4173';
+  const server=storeApp({env:{STORE_ORIGIN:origin,STORE_PREVIEW:'true'}}).listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/api';
+  assert.deepEqual(await (await fetch(base+'/session')).json(),{account:null,preview:true});
+  for (const path of ['/accounts','/subscriptions','/password/request','/admin/requests/00000000-0000-0000-0000-000000000000/decision']) {
+    const response=await fetch(base+path,{method:'POST',headers:{'X-Store-Request':'1',Origin:origin}});
+    assert.equal(response.status,503);
+  }
+});

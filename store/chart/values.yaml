@@ -3,6 +3,9 @@ imagePullSecret: ""
 host: store.dev.odootec.com
 databaseSecret: ""
 databaseCaSecret: ""
+cnpgCluster: ""
+preview: true
+initializeSchema: true
 hmlabSecret: ""
 smtpSecret: ""
 templates: {}

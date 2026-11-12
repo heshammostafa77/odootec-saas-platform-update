@@ -4,11 +4,12 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
-**OdooTec SaaS Store:** the separate React and Node.js pilot lives under
-[`store/`](store/README.md) on `codex/odootec-store`. Its request and approval
-flow passed against disposable PostgreSQL and a test provisioning endpoint.
-The planned hostname is `store.dev.odootec.com`. The live provider API and
-versioned vertical templates are still pending.
+**OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
+preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
+revision **1**). It uses a dedicated two-instance PostgreSQL cluster. Public
+signup and requests are paused until SMTP, store database backups, and the
+first real HMLAB template and provisioning workflow are verified.
+See the [store runbook](store/README.md) on `codex/odootec-store`.
 
 **Odoo PostgreSQL failover pilot:** one isolated Odoo pod recovered through
 the unchanged CNPG read/write service after automatic replica promotion.
