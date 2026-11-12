@@ -73,7 +73,8 @@ Kubernetes worker before customer launch.
 
 The Construction Kit pilot API is deployed in `odootec-construction-pilot`
 at `https://provisioner.dev.odootec.com`. It uses namespaced Kubernetes
-permissions, bearer authentication, a single immutable order slot, and
+permissions, bearer authentication, separate slots for the rehearsal and
+the designated live test order, and
 the pinned Construction Kit release and verified seed. The test used the
 actual store handlers and worker with a disposable PostgreSQL database.
 Order `54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5` reached Ready after the
@@ -84,11 +85,19 @@ Unauthenticated API access and cross-account order details were denied.
 Retrying the order reused the tenant. Receipt and ready emails were
 captured in the test process. The test tenant remains available for review.
 
-**Next action:** define which real customer accounts can use the live
-provisioner and how they receive tenant access. Then replace the pilot slot
-and fixed package registration with the live catalog and release lookup,
-wire the public store, and configure off-cluster store database backup.
-The public store still accepts requests for manual review.
+Store revision **5** connects the public store to the pilot API for one
+designated Construction Kit order. Both store deployments rolled out, and
+the live web deployment resolved the pinned Construction Kit source.
+Signup and request intake remain open. Only the designated test order
+can be approved for provisioning. Administrators can decline or delete
+unprovisioned requests. The ready email contains a 24-hour access link;
+revealing the initial credentials requires the matching store login.
+
+**Next action:** run the customer test from public signup through request,
+administrator approval, receipt and ready emails, and Odoo login. Verify the
+customer can retrieve the initial credentials only through their own store
+session. Before broader rollout, replace the pilot slot with general catalog
+and release lookup and configure off-cluster store database backup.
 See the [store runbook](../store/README.md).
 
 Date: 2026-11-12. For platform module verification, fast-forward pull

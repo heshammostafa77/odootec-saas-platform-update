@@ -2,6 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { enqueue, transaction } from './db.mjs';
 import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
+import { validTenantAccess } from './tenant-access.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -14,6 +15,8 @@ export function storeApp({ db, provider, env = process.env }) {
   const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
     ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
   const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
+  const pilotEmail = env.STORE_PILOT_EMAIL;
+  const canApprove = row => !pilotEmail || row.solution === 'construction' && row.email === pilotEmail;
   if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
   const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
@@ -194,10 +197,29 @@ export function storeApp({ db, provider, env = process.env }) {
       } });
     } catch { error(res,502,'Instance details are temporarily unavailable.'); }
   });
+  app.post('/api/subscriptions/:id/access', account, signedIn, limitAuth, async (req,res) => {
+    if (!uuid.test(req.params.id) || !provider?.access) return error(res,404,'Tenant access unavailable.');
+    const {rows:[order]} = await db.query(
+      "SELECT id,account_id,instance_id,instance_url,ready_at FROM subscriptions WHERE id=$1 AND account_id=$2 AND status='ready'",
+      [req.params.id,req.account.id]);
+    if (!order) return error(res,404,'Tenant access unavailable.');
+    if (!validTenantAccess(env.STORE_TENANT_ACCESS_KEY,order,req.body?.token)) {
+      return error(res,403,'Open the access link from your ready email. The link is valid for 24 hours.');
+    }
+    try {
+      const access = await provider.access(order.instance_id);
+      if (access?.login !== req.account.email || typeof access.password !== 'string' ||
+          !/^[\w-]{43}$/.test(access.password)) return error(res,502,'Tenant access is temporarily unavailable.');
+      res.json({login:access.login,password:access.password,url:order.instance_url});
+    } catch { error(res,502,'Tenant access is temporarily unavailable.'); }
+  });
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
       'SELECT s.*,a.company,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id ORDER BY s.requested_at DESC LIMIT 100');
-    res.json({ requests:rows, approvalAvailable: acceptingRequests && Boolean(provider?.resolveTemplate) });
+    const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
+    const occupied = pilotEmail && (await db.query(
+      "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;
+    res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && !occupied && canApprove(row)})) });
   });
   app.delete('/api/admin/requests/:id', account, admin, async (req, res) => {
     const { id } = req.params;
@@ -224,15 +246,22 @@ export function storeApp({ db, provider, env = process.env }) {
     const { decision } = req.body || {};
     if (!uuid.test(req.params.id) || !['approve','decline'].includes(decision)) return error(res,422,'Choose an approval decision.');
     const approved = decision === 'approve';
-    const { rows:[current] } = await db.query('SELECT solution,status FROM subscriptions WHERE id=$1',[req.params.id]);
+    const { rows:[current] } = await db.query('SELECT s.solution,s.status,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',[req.params.id]);
     if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
     let template = null;
     if (approved) {
+      if (!canApprove(current)) return error(res,403,'Only the selected Construction pilot customer can be provisioned.');
       try { template = await provider?.resolveTemplate(current.solution); }
       catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
       if (!template) return error(res,503,'Link a source project to this package in HMLAB before approving.');
     }
     const result = await transaction(db, async client => {
+      if (approved && pilotEmail) {
+        await client.query('SELECT pg_advisory_xact_lock(2420617)');
+        const occupied = await client.query(
+          "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail]);
+        if (occupied.rowCount) return null;
+      }
       const { rows:[row] } = await client.query(
         "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,
         [req.params.id,approved?'provisioning':'declined',template,req.account.id]);

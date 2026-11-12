@@ -24,7 +24,7 @@ test('customer request, admin approval and provisioned instance are isolated by 
       return res.end(JSON.stringify({template:source}));
     }
     assert.equal(req.headers.authorization,'Bearer local-test-token');
-    if (req.method==='POST') {
+    if (req.method==='POST' && req.url==='/v1/instances') {
       let body='';
       for await (const chunk of req) body+=chunk;
       const request=JSON.parse(body);
@@ -33,6 +33,8 @@ test('customer request, admin approval and provisioned instance are isolated by 
       res.end(JSON.stringify({id:'harbor-demo',status:'provisioning'}));
     } else if (req.url==='/v1/instances/harbor-demo/details') {
       res.end(JSON.stringify({monitoring:{status:'Operational'},logs:[{level:'INFO',message:'Odoo ready',internal:'hidden'}],internal:'hidden'}));
+    } else if (req.url==='/v1/instances/harbor-demo/access') {
+      res.end(JSON.stringify({login:'one@example.test',password:'a'.repeat(43)}));
     } else {
       assert.equal(req.url,'/v1/instances/harbor-demo');
       res.end(JSON.stringify({id:'harbor-demo',status:'ready',url:'https://example.com/odoo'}));
@@ -45,7 +47,8 @@ test('customer request, admin approval and provisioned instance are isolated by 
     HMLAB_STORE_API_TOKEN:'local-test-token',
     HMLAB_PACKAGE_API_URL:'http://127.0.0.1:'+fixture.address().port,
     HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
-    STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true'
+    STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true',
+    STORE_PILOT_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key'
   };
   const provider=hmlab(env);
   const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
@@ -86,18 +89,23 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal((await call(approval,{...decision,cookie:admin.cookie})).status,503);
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'review');
   source=template;
+  const otherOrder=await call('/subscriptions',{...request,cookie:other.cookie});
+  const otherId=otherOrder.body.subscription.id;
+  assert.equal((await call('/admin/requests/'+otherId+'/decision',{...decision,cookie:admin.cookie})).status,403);
+  assert.equal((await call('/admin/requests/'+otherId,{method:'DELETE',cookie:admin.cookie})).status,204);
   const approvals=await Promise.all([1,2].map(()=>call(approval,{...decision,cookie:admin.cookie})));
   assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409]);
   assert.equal((await call('/admin/requests/'+id,{method:'DELETE',cookie:admin.cookie})).status,409);
   source=null;
   const messages=[];
-  const deliver=async (recipient,email)=>messages.push({recipient,subject:email.subject});
-  while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}
+  const deliver=async (recipient,email)=>messages.push({recipient,subject:email.subject,text:email.text});
+  const worker={db,provider,deliver,origin:env.STORE_ORIGIN,tenantAccessKey:env.STORE_TENANT_ACCESS_KEY};
+  while(await workOnce(worker)) {}
   assert.equal(provisioning.length,1);
   assert.equal(provisioning[0].template,template);
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'provisioning');
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
-  while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}
+  while(await workOnce(worker)) {}
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'ready');
   assert.deepEqual((await call('/subscriptions/'+id+'/details',{cookie:owner.cookie})).body.details,{
     monitoring:{status:'Operational',availability:null},backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
@@ -106,6 +114,16 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal((await call('/subscriptions',{cookie:other.cookie})).body.subscriptions.length,0);
   assert.deepEqual(messages.map(m=>m.subject),['We received your request','Your Odoo instance is ready']);
   assert.ok(messages.every(message=>message.recipient==='one@example.test'));
+  const accessToken=messages[1].text.match(/#access=([\w-]{43})/)?.[1];
+  assert.ok(accessToken);
+  assert.ok(!messages[1].text.includes('a'.repeat(43)));
+  const access='/subscriptions/'+id+'/access';
+  const credentials=await call(access,{method:'POST',cookie:owner.cookie,body:{token:accessToken}});
+  assert.deepEqual(credentials.body,{login:'one@example.test',password:'a'.repeat(43),url:'https://example.com/odoo'});
+  assert.equal((await call(access,{method:'POST',cookie:other.cookie,body:{token:accessToken}})).status,404);
+  assert.equal((await call(access,{method:'POST',cookie:owner.cookie,body:{token:'z'.repeat(43)}})).status,403);
+  await db.query("UPDATE subscriptions SET ready_at=now()-interval '25 hours' WHERE id=$1",[id]);
+  assert.equal((await call(access,{method:'POST',cookie:owner.cookie,body:{token:accessToken}})).status,403);
 });
 
 test('public preview exposes catalog mode and blocks account and subscription writes', async t => {

@@ -38,7 +38,8 @@ export function hmlab(env) {
       method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':request.id}, body:JSON.stringify(request)
     }),
     status: id => call(instancePath(id)),
-    details: id => call(instancePath(id) + '/details')
+    details: id => call(instancePath(id) + '/details'),
+    access: id => call(instancePath(id) + '/access', {method:'POST'})
   };
 }
 

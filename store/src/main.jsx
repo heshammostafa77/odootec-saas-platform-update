@@ -70,6 +70,10 @@ function Auth({mode}) {
       const path=signIn?'/session':create?'/accounts':forgot?'/password/request':'/password/reset';
       const result=await api(path,{method:'POST',body:JSON.stringify({...fields,...(!signIn&&!create&&!forgot && {token:location.hash.slice(1)})})});
       if (result?.account) {
+        if (signIn && location.pathname==='/account') {
+          location.reload();
+          return;
+        }
         const next=location.pathname==='/request' ? location.pathname+location.search : new URLSearchParams(location.search).get('next');
         location.assign(next && /^\/request(?:\?|$)/.test(next) ? next : result.account.role==='admin'?'/admin':'/account');
       } else if (!forgot) location.assign('/sign-in');
@@ -132,8 +136,28 @@ function Account({account}) {
     {selected && <><label className="selector">Subscription<select value={selected.id} onChange={event=>setId(event.target.value)}>{rows.map(r=><option key={r.id} value={r.id}>{products[r.solution].name} · {date(r.requested_at)}</option>)}</select></label>
     <section className="panel instance"><div><h2>{products[selected.solution].name}</h2><p>{selected.term} {selected.term===1?'month':'months'} · {selected.seats} users</p><Status value={selected.status}/></div>
     {selected.status==='ready'&&selected.instance_url&&<a className="button primary" href={selected.instance_url} target="_blank" rel="noreferrer">Open Odoo ↗</a>}</section>
-    {selected.status==='ready' && <InstanceDetails key={selected.id} id={selected.id}/>}</>}
+    {selected.status==='ready' && <><TenantAccess key={selected.id} order={selected}/><InstanceDetails key={selected.id} id={selected.id}/></>}</>}
   </main>;
+}
+function TenantAccess({order}) {
+  const [state,setState]=useState({busy:false,error:'',credentials:null});
+  const token=new URLSearchParams(location.hash.slice(1)).get('access');
+  if (!token || new URLSearchParams(location.search).get('subscription')!==order.id) return null;
+  async function reveal() {
+    setState({busy:true,error:'',credentials:null});
+    try {
+      const credentials=await api('/subscriptions/'+order.id+'/access',{method:'POST',body:JSON.stringify({token})});
+      setState({busy:false,error:'',credentials});
+    } catch(error) { setState({busy:false,error:error.message,credentials:null}); }
+  }
+  return <section className="panel"><h2>Odoo access</h2><ErrorNotice message={state.error}/>
+    {state.credentials ? <>
+      <p>Username <code>{state.credentials.login}</code></p>
+      <p>Initial password <code style={{overflowWrap:'anywhere'}}>{state.credentials.password}</code></p>
+      <p>Change this password after your first Odoo sign-in.</p>
+      <a className="button primary" href={state.credentials.url} target="_blank" rel="noreferrer">Open Odoo ↗</a>
+    </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show initial credentials'}</button>}
+  </section>;
 }
 function Admin() {
   const {data,error,reload}=useData('/admin/requests',10000);
@@ -161,10 +185,10 @@ function Admin() {
     {current && <div className="split admin-layout"><div className="panel table-wrap"><table><thead><tr><th>Customer</th><th>Solution</th><th>Term</th><th>Users</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} className={r.id===current.id?'selected':''}><td><button className="row-link" onClick={()=>setSelected(r.id)}>{r.company}</button></td><td>{products[r.solution].name}</td><td>{r.term} mo.</td><td>{r.seats}</td><td><Status value={r.status}/></td></tr>)}</tbody></table></div>
       <section className="panel summary"><h2>{current.company}</h2><p className="muted">{current.email}</p><dl><div><dt>Solution</dt><dd>{products[current.solution].name}</dd></div><div><dt>Term</dt><dd>{current.term} months</dd></div><div><dt>Users</dt><dd>{current.seats}</dd></div><div><dt>Status</dt><dd><Status value={current.status}/></dd></div></dl>
       <ErrorNotice message={state.error}/>
-      {current.status==='review' && <p className="note">{data?.approvalAvailable ? 'Approval queues an HMLAB Production instance.' : 'Provisioning is pending setup. Requests can still be reviewed.'}</p>}
+      {current.status==='review' && <p className="note">{current.approvalAvailable ? 'Approval queues the Construction pilot instance.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
       <div className="actions">
         {current.status==='review' && <>
-          <button className="button primary" disabled={state.busy || !data?.approvalAvailable} onClick={()=>decide('approve')}>Approve request</button>
+          <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>decide('approve')}>Approve request</button>
           <button className="button secondary" disabled={state.busy} onClick={()=>decide('decline')}>Decline</button>
         </>}
         {['review','declined'].includes(current.status) && <button className="button secondary" disabled={state.busy} onClick={remove}>Delete request</button>}

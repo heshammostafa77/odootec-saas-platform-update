@@ -4,6 +4,7 @@ const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'
 
 export function email(kind, data, origin) {
   const dashboard = new URL('/account', origin).href;
+  const access = data.accessToken && new URL('/account?subscription='+data.id+'#access='+data.accessToken,origin).href;
   const content = {
     received: {
       title:'We received your request',
@@ -12,8 +13,8 @@ export function email(kind, data, origin) {
     },
     ready: {
       title:'Your Odoo instance is ready',
-      body:data.company+' is ready to use.',
-      link:data.instance_url, action:'Open Odoo', secondary:dashboard
+      body:data.company+' is ready to use.'+(access?' Sign in to the customer portal to view your Odoo login. The access link is valid for 24 hours.':''),
+      link:access || data.instance_url, action:access?'Get Odoo access':'Open Odoo', secondary:dashboard
     },
     reset: {
       title:'Reset your OdooTec Store password',

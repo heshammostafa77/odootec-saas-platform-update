@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { enqueue, transaction } from './db.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
 import { email } from './mail.mjs';
+import { tenantAccessToken } from './tenant-access.mjs';
 
 const maxAttempts = 16;
 
-export async function workOnce({ db, provider, deliver, origin }) {
+export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
   const kinds = [...(provider ? ['provision'] : []), ...(deliver ? ['received','ready','reset'] : [])];
   if (!kinds.length) return false;
@@ -47,7 +48,8 @@ export async function workOnce({ db, provider, deliver, origin }) {
     } else {
       const currentReset = job.kind !== 'reset' || (await db.query(
         "SELECT 1 FROM password_resets WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(6)])).rowCount;
-      if (currentReset) await deliver(request.email,email(job.kind,request,origin),job.id);
+      const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
+      if (currentReset) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }
   } catch {

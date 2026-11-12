@@ -103,12 +103,24 @@ at approval time and records the returned `project:<uuid>` reference on the
 request. Remapping affects future approvals. A removed project cannot be
 substituted by a new project with the same name.
 
-The Construction Kit rehearsal uses a dedicated HTTPS API and namespaced
-service account. Its pinned release ties the source UUID to the verified
-database checksum, Odoo image, and addon bundle. The pilot accepts one
-synthetic customer and creates only one tenant. The public store does not use
-this pilot endpoint. The service contract for expanding beyond the pilot is
-below.
+The Construction Kit pilot uses a dedicated HTTPS API and namespaced service
+account. Its pinned release ties the source UUID to the verified database
+checksum, Odoo image, and addon bundle. It has separate single-order slots
+for the synthetic rehearsal and the designated live customer. Store signup
+and request intake remain public. An administrator can approve provisioning
+only for the designated Construction Kit test customer.
+
+For the live test, create the customer account at `/create-account` and
+submit a Construction Kit request. Sign in with the separate administrator
+account at `/admin` and approve the request. The customer sees the result at
+`/account` and receives a ready email with a 24-hour access link. The link
+requires the matching store account to reveal the initial Odoo credentials.
+The customer should change the initial password after signing in to Odoo.
+The admin portal can delete pending or declined requests that have no tenant.
+Configure the store's existing HMLAB Secret reference with
+`STORE_PILOT_EMAIL` and `STORE_TENANT_ACCESS_KEY` in addition to the provider
+and reader settings. Keep both the access signing key and provider token
+out of Git.
 
 - `POST /v1/instances`: accepts `{id, template, company, customerEmail, seats, term}`.
   Repeated requests with the same `Idempotency-Key` must resolve to the same
@@ -130,8 +142,8 @@ a disposable loopback PostgreSQL database, `PILOT_TEST_DATABASE_URL`,
 test drives store signup, order approval, and the worker against the live API.
 It captures mail locally. Replaying the same slot in a fresh test database
 requires its UUID in `PILOT_RETRY_ORDER_ID`. The provisioner creates tenant
-credentials as a Kubernetes Secret. Customer self-service access, tenant
-backup reporting, and billing or seat enforcement are outside this rehearsal.
+credentials as a Kubernetes Secret. Tenant backup reporting and billing or
+seat enforcement are outside this rehearsal.
 
 Create one master HMLAB project per vertical. Release a tested combination of
 pinned Odoo image, pinned addon revisions and a sanitized database seed with its

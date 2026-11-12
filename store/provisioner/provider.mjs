@@ -15,6 +15,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const hash = value => createHash('sha256').update(value).digest();
 const labels = id => ({ 'saas.odootec.com/order': id });
 const nameFor = id => 'kit-' + id;
+const pilotSlots = ['construction-pilot-order','construction-live-test-order'];
 const gateway = { name:'hmlab-gateway', namespace:'metallb-test', sectionName:'https-dev' };
 
 function k8s(path, body) {
@@ -101,7 +102,8 @@ async function reconcile(id, order) {
   const secret = name + '-login';
   const hostname = name + '.' + config.domain;
   const dbEnv = [env('HOST',db + '-rw'),env('USER','odoo'),fromSecret('PASSWORD',db + '-app','password')];
-  const slot = await get('ConfigMap','construction-pilot-order');
+  const slots = await Promise.all(pilotSlots.map(slot => get('ConfigMap',slot)));
+  const slot = slots.find(item => item?.data.id === id);
   if (!slot || slot.data.id !== id) return null;
   if (order && slot.data.fingerprint !== order.fingerprint) {
     throw Object.assign(new Error('The order differs from the original submission.'), {status:409});
@@ -188,18 +190,30 @@ const server = createServer(async (req,res) => {
     if (req.method === 'POST' && url.pathname === '/v1/instances') {
       const order = await body(req);
       if (!order || !uuid.test(order.id) || req.headers['idempotency-key'] !== order.id ||
-          order.template !== config.template || order.customerEmail !== config.pilotEmail ||
+          order.template !== config.template || ![config.pilotEmail,config.livePilotEmail].filter(Boolean).includes(order.customerEmail) ||
           typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
           ![1,3,6,12,24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000) {
         return send(422,{error:'Order does not match the registered pilot release.'});
       }
       const fingerprint = hash(JSON.stringify([order.template,order.company,order.customerEmail,order.term,order.seats])).toString('hex');
-      await create('ConfigMap','construction-pilot-order',order.id,{immutable:true,
+      const slot = order.customerEmail === config.livePilotEmail ? pilotSlots[1] : pilotSlots[0];
+      await create('ConfigMap',slot,order.id,{immutable:true,
         data:{id:order.id,email:order.customerEmail,company:order.company,fingerprint}});
       return send(202,await reconcile(order.id,{fingerprint}));
     }
-    const match = /^\/v1\/instances\/([^/]+)(\/details)?$/.exec(url.pathname);
-    if (req.method === 'GET' && match && uuid.test(match[1])) {
+    const match = /^\/v1\/instances\/([^/]+)(\/details|\/access)?$/.exec(url.pathname);
+    if (req.method === 'POST' && match?.[2] === '/access' && uuid.test(match[1])) {
+      const slot = await get('ConfigMap',pilotSlots[1]);
+      if (!config.livePilotEmail || slot?.data.id !== match[1] || slot.data.email !== config.livePilotEmail) {
+        return send(404,{error:'Tenant access unavailable.'});
+      }
+      const instance = await reconcile(match[1]);
+      if (instance?.status !== 'ready') return send(409,{error:'Tenant is not ready.'});
+      const secret = await get('Secret',nameFor(match[1])+'-login');
+      if (!secret?.data.password) return send(503,{error:'Tenant access unavailable.'});
+      return send(200,{login:slot.data.email,password:Buffer.from(secret.data.password,'base64').toString('utf8')});
+    }
+    if (req.method === 'GET' && match && match[2] !== '/access' && uuid.test(match[1])) {
       const instance = await reconcile(match[1]);
       if (!instance) return send(404,{error:'Instance unavailable.'});
       return match[2]
