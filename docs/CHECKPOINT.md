@@ -53,10 +53,17 @@ Deployment changes. Use `COPYFILE_DISABLE=1` or macOS tar `--disable-copyfile`
 when packaging the charts on macOS and compare the rendered immutable
 ConfigMaps with the installed release.
 
+Store revision **4** configures the worker to use Google Workspace SMTP relay
+as `OdooTec SaaS <saas@odootec.com>` through the `odootec-store-smtp` Secret.
+Google accepted the sender and recipient over STARTTLS from the current worker.
+The probe stopped before message submission. The disposable smoke-test
+receipt job was removed before enabling SMTP. Verify inbox delivery and SMTP
+egress from the second Kubernetes worker before customer launch.
+
 **Next action:** register a sanitized, pinned Construction Kit release,
 configure the reader Secret and implement the restricted HMLAB
-provisioning API. Configure Google Workspace relay and off-cluster store
-database backup, then verify a disposable tenant and internal email delivery.
+provisioning API. Configure off-cluster store database backup, then verify a
+disposable tenant and internal email delivery.
 See the [store runbook](../store/README.md).
 
 Date: 2026-11-12. For platform module verification, fast-forward pull

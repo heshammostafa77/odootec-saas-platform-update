@@ -4,3 +4,4 @@ imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
 acceptRequests: true
+smtpSecret: odootec-store-smtp
