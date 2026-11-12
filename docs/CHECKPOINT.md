@@ -32,14 +32,19 @@ Local validation passed the real Odoo 20 Community build runner with a
 README-only archive and with one customer addon, each against a disposable
 UTF-8 PostgreSQL 18.6 database. Both installed `hmlab_shared_state` and set
 `ir_attachment.location=db`. The second build listed its custom addon as
-available for installation. Repository and React UI checks passed.
+available for installation. Both also accepted a valid Connect ticket,
+rejected its replay, and persisted the authenticated session in PostgreSQL.
+Repository and React UI checks passed. The backend and React UI deployment
+bundles passed local Helm lint.
 
 At the last successful SSH check, the live portal was at revision 124.
 Registry publishing Job `hmlab-platform/odoo-module-publish-e150c92f5e06-v2`
 started writing the Community layers. It references the existing registry
 build Secret and maps its old hostname to the canonical registry only
 inside the Job. LAN SSH timed out before the final digests could be read.
-The portal enhancement has not been deployed.
+On the live deployment attempt, the Mac was on the HMLAB subnet, but
+Proxmox, the control plane and both workers were unreachable. The portal
+enhancement has not been deployed.
 
 Next action: check the publishing Job result and confirm all image digests.
 Test each candidate with the correct Odoo version and PostgreSQL. Lint the
