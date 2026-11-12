@@ -10,7 +10,7 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **8**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **9**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
@@ -25,7 +25,7 @@ administrator confirmed that the reset message reached the inbox.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
 
 **SaaS Subscriptions:** the separate menu reads approved customer instances
-from the Store, including Talabat. Open a card for the Production workspace,
+from the Store, including Talabat. Search by customer or solution. Open a card for the Production workspace,
 deployment history, status, and subscription details. HMLAB administrators
 can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).

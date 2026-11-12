@@ -131,6 +131,14 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal(reported.status,'ready');
   assert.equal(reported.instance_url,'https://example.com/odoo');
   assert.equal(hasMore,false);
+  for (const q of ['HARBOR','odoo construction']) {
+    const response = await report(env.STORE_REPORT_TOKEN,'?'+new URLSearchParams({q}));
+    assert.deepEqual((await response.json()).subscriptions,[reported]);
+  }
+  for (const q of ['unknown company','%']) {
+    const response = await report(env.STORE_REPORT_TOKEN,'?'+new URLSearchParams({q}));
+    assert.deepEqual((await response.json()).subscriptions,[]);
+  }
   const {subscription:detail}=await (await report(env.STORE_REPORT_TOKEN,'?id='+id)).json();
   assert.deepEqual(detail,{...reported,provisioning_finished_at:completed.provisioning_finished_at});
   assert.deepEqual(Object.keys(reported).sort(),[

@@ -336,10 +336,11 @@ main.sftp-admin-container {
 
 .saas-subscription-pagination { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 
-.saas-subscription-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 310px)); }
+.saas-subscription-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 345px), 345px)); }
 .saas-subscription-card :is(h2, dd) { overflow-wrap: anywhere; }
 .saas-subscription-card { display: flex; flex-direction: column; }
 .saas-subscription-card dl { flex: 1; }
+.saas-subscription-card dl div { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
 .saas-subscription-card footer { justify-content: flex-end; }
 .saas-viewer-access { margin-top: 24px; }
 .saas-subscription-card footer { gap: 12px; }

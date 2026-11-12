@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
 import {projectsPath} from './ui-location';
@@ -103,17 +103,30 @@ function SubscriptionCard({item}: {item: Subscription}) {
 }
 
 export function SaasSubscriptions({administrator}: {administrator: boolean}) {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const remote = useRemote(subscriptionsEndpoint + '?page=' + page, parseSubscriptions, 15000, false, '', true, 12000);
+  useEffect(() => {
+    const term = query.trim();
+    if (term === search) return;
+    const timer = setTimeout(() => {
+      setSearch(term);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+  const params = new URLSearchParams({page: String(page)});
+  if (search) params.set('q', search);
+  const remote = useRemote(subscriptionsEndpoint + '?' + params, parseSubscriptions, 15000, false, '', true, 12000);
   const data = remote.error ? undefined : remote.data;
   return <section aria-labelledby="saas-subscription-heading">
     <div className="toolbar">
       <h1 id="saas-subscription-heading">SaaS Subscriptions</h1>
-      <button className="refresh" onClick={()=>void remote.refresh()} disabled={remote.loading}>{remote.loading?'Refreshing…':'Refresh'}</button>
+      <input className="search" type="search" placeholder="Search customer or solution" aria-label="Search SaaS subscriptions" value={query} maxLength={120} onChange={event=>setQuery(event.target.value)}/>
     </div>
     {remote.loading && !data && <p role="status">Loading SaaS subscriptions…</p>}
     {remote.error && <p role="alert" className="status error">{remote.error}</p>}
-    {data?.subscriptions.length === 0 && <p className="empty">No approved SaaS subscriptions on this page.</p>}
+    {data?.subscriptions.length === 0 && <p className="empty">{search?'No SaaS subscriptions match your search.':'No approved SaaS subscriptions on this page.'}</p>}
     {Boolean(data?.subscriptions.length) && <div className="grid saas-subscription-grid" aria-label="Customer instances">
       {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item}/>)}
     </div>}
@@ -222,7 +235,7 @@ export function SaasSubscriptionWorkspace({id, account}: {id: string; account: s
         </nav>
         <div className="branch-toolbar"><span>Production</span>{connect && <span>{new URL(connect).hostname}</span>}</div>
         {!item && !remote.error && <p className="project-data" role="status">Loading subscription…</p>}
-        {remote.error && <p className="project-data status error" role="alert">{remote.error} <button className="link" onClick={()=>void remote.refresh()}>Retry</button></p>}
+        {remote.error && <p className="project-data status error" role="alert">{remote.error}</p>}
         {item && (tab==='history'?<SubscriptionHistory item={item} connect={connect}/>:<div className="project-data">
           <article className="card saas-workspace-details">
             <h2>{tab==='status'?'Provisioning status':'Subscription details'}</h2>

@@ -43,11 +43,14 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
         else {
           const page = url.searchParams.get('page') ?? '1';
           const id = url.searchParams.get('id');
+          const search = url.searchParams.get('q')?.trim() ?? '';
           if (id !== null && !subscriptionId.test(id)) send(422, {error: 'Invalid subscription.'});
           else if (!/^[1-9][0-9]{0,5}$/.test(page)) send(422, {error: 'Invalid page.'});
+          else if (search.length > 120) send(422, {error: 'Search is too long.'});
           else {
             const target = new URL('/api/internal/saas-subscriptions', storeUrl);
             target.searchParams.set(id === null ? 'page' : 'id', id ?? page);
+            if (id === null && search) target.searchParams.set('q', search);
             const response = await fetcher(target, {
               headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
               signal: AbortSignal.timeout(8000), redirect: 'error'

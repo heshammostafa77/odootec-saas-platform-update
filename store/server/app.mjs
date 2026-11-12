@@ -223,8 +223,10 @@ export function storeApp({ db, provider, env = process.env }) {
     }
     const page = req.query.page ?? '1';
     const id = req.query.id;
+    const search = req.query.q ?? '';
     if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
     if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
+    if (typeof search !== 'string' || search.length > 120) return error(res, 422, 'Invalid search.');
     const projectReport = `SELECT s.id, a.company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
        WHERE s.status IN ('provisioning','ready','failed')`;
@@ -239,8 +241,15 @@ export function storeApp({ db, provider, env = process.env }) {
     }
     const pageSize = 50;
     const {rows} = await db.query(
-      `${projectReport} ORDER BY s.reviewed_at DESC NULLS LAST, s.id
-       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize]);
+      `${projectReport}
+       AND ($3 = '' OR strpos(lower(a.company), lower($3)) > 0 OR
+         strpos(lower(CASE s.solution
+           WHEN 'construction' THEN 'Odoo Construction'
+           WHEN 'property' THEN 'Odoo Property Management'
+           WHEN 'fund' THEN 'Odoo Fund Management'
+           ELSE s.solution END), lower($3)) > 0)
+       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
+       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize, search.trim()]);
     res.json({
       subscriptions: rows.slice(0, pageSize).map(report),
       hasMore: rows.length > pageSize

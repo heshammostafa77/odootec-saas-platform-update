@@ -29,7 +29,11 @@ test('only the owner manages grants and viewers can read only while granted', as
         assert.equal(url.href,'https://store.example.test/api/internal/saas-subscriptions?id='+id);
         return Response.json({subscription:{id,company:'Example customer'}});
       }
-      assert.equal(url.href,'https://store.example.test/api/internal/saas-subscriptions?page=1');
+      if (url.searchParams.has('q')) {
+        assert.equal(url.href,'https://store.example.test/api/internal/saas-subscriptions?page=1&q=Odoo+Construction');
+      } else {
+        assert.equal(url.href,'https://store.example.test/api/internal/saas-subscriptions?page=1');
+      }
       return Response.json({subscriptions:[{company:'Example customer'}],hasMore:false});
     }
   });
@@ -54,10 +58,12 @@ test('only the owner manages grants and viewers can read only while granted', as
   assert.equal((await call(access,reviewer)).code,403);
   assert.equal((await call(report,reviewer,'POST')).code,405);
   assert.equal((await call(report,reviewer)).data.subscriptions[0].company,'Example customer');
+  assert.equal((await call(report+'?q=Odoo+Construction',reviewer)).code,200);
+  assert.equal((await call(report+'?q='+'a'.repeat(121),reviewer)).code,422);
   assert.equal((await call(report+'?id='+id,reviewer)).data.subscription.id,id);
   assert.equal((await call(report+'?id=invalid',reviewer)).code,422);
   assert.equal((await call(access,owner,'DELETE',{id:'42'})).code,200);
   assert.equal((await call(report+'?id='+id,reviewer)).code,403);
   assert.equal((await call(report,owner)).code,200);
-  assert.equal(reads,3);
+  assert.equal(reads,4);
 });
