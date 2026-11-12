@@ -1,5 +1,18 @@
 # Current checkpoint
 
+## OdooTec SaaS Store pilot
+
+The approved storefront, customer account, subscription request form, admin
+approval queue, background worker, and receipt and ready emails are implemented
+in [`store/`](../store/README.md) on `codex/odootec-store`. The integration
+test used disposable PostgreSQL, a mock HMLAB API and captured email delivery.
+The storefront uses illustrative Odoo workspaces.
+
+**Next action:** register one sanitized and pinned vertical release, implement
+the restricted HMLAB provisioning API in the store runbook, and verify a real
+disposable tenant before opening the storefront. Prepare the separate store
+database, SMTP and HTTPS route for that pilot. No live store was deployed.
+
 Date: 2026-11-12. For platform module verification, fast-forward pull
 `codex/platform-odoo-modules` before continuing.
 

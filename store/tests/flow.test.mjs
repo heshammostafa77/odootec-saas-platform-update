@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { storeApp } from '../server/app.mjs';
+import { connect } from '../server/db.mjs';
+import { hmlab } from '../server/hmlab.mjs';
+import { workOnce } from '../server/jobs.mjs';
+import { hashPassword } from '../server/security.mjs';
+
+test('customer request, admin approval and provisioned instance are isolated by account', {skip:!process.env.STORE_TEST_DATABASE_URL}, async t => {
+  const db=connect({DATABASE_URL:process.env.STORE_TEST_DATABASE_URL});
+  t.after(()=>db.end());
+  await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
+  const provisioning=[];
+  const fixture=createServer(async (req,res)=>{
+    assert.equal(req.headers.authorization,'Bearer local-test-token');
+    res.setHeader('Content-Type','application/json');
+    if (req.method==='POST') {
+      let body='';
+      for await (const chunk of req) body+=chunk;
+      const request=JSON.parse(body);
+      assert.equal(req.headers['idempotency-key'],request.id);
+      provisioning.push(request);
+      res.end(JSON.stringify({id:'harbor-demo',status:'provisioning'}));
+    } else if (req.url==='/v1/instances/harbor-demo/details') {
+      res.end(JSON.stringify({monitoring:{status:'Operational'},logs:[{level:'INFO',message:'Odoo ready',internal:'hidden'}],internal:'hidden'}));
+    } else {
+      assert.equal(req.url,'/v1/instances/harbor-demo');
+      res.end(JSON.stringify({id:'harbor-demo',status:'ready',url:'https://example.com/odoo'}));
+    }
+  }).listen(0,'127.0.0.1');
+  t.after(()=>fixture.close());
+  await once(fixture,'listening');
+  const env={
+    HMLAB_STORE_API_URL:'http://127.0.0.1:'+fixture.address().port,
+    HMLAB_STORE_API_TOKEN:'local-test-token', STORE_TEMPLATE_CONSTRUCTION:'construction@v1',
+    STORE_ORIGIN:'http://127.0.0.1:4173'
+  };
+  const provider=hmlab(env);
+  const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  async function call(path,{method='GET',body,cookie,origin=env.STORE_ORIGIN}={}) {
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/api'+path,{
+      method,headers:{'Content-Type':'application/json','X-Store-Request':'1',Origin:origin,...(cookie && {Cookie:cookie})},
+      body:body && JSON.stringify(body)
+    });
+    return {status:response.status,cookie:response.headers.get('set-cookie')?.split(';')[0],
+      body:response.headers.get('content-type')?.includes('json') ? await response.json() : null};
+  }
+  const password='a-local-integration-test-password';
+  const adminEmail='admin@example.test';
+  await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES($1,'Store',$2,'admin')",[adminEmail,await hashPassword(password)]);
+  const owner=await call('/accounts',{method:'POST',body:{email:'one@example.test',company:'Harbor',password}});
+  const other=await call('/accounts',{method:'POST',body:{email:'two@example.test',company:'Other',password}});
+  const admin=await call('/session',{method:'POST',body:{email:adminEmail,password}});
+  assert.equal(owner.status,201);
+  assert.equal(other.status,201);
+  assert.equal(admin.body.account.role,'admin');
+  const request={method:'POST',cookie:owner.cookie,body:{solution:'construction',term:12,seats:20}};
+  assert.equal((await call('/subscriptions',{...request,origin:'https://different.example'})).status,403);
+  const result=await call('/subscriptions',request);
+  assert.equal(result.status,201);
+  const {id}=result.body.subscription;
+  const approval='/admin/requests/'+id+'/decision';
+  const decision={method:'POST',body:{decision:'approve'}};
+  assert.equal((await call(approval,{...decision,cookie:owner.cookie})).status,403);
+  const approvals=await Promise.all([1,2].map(()=>call(approval,{...decision,cookie:admin.cookie})));
+  assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409]);
+  const messages=[];
+  const deliver=async (recipient,email)=>messages.push({recipient,subject:email.subject});
+  while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}
+  assert.equal(provisioning.length,1);
+  assert.equal(provisioning[0].template,'construction@v1');
+  assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'provisioning');
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}
+  assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'ready');
+  assert.deepEqual((await call('/subscriptions/'+id+'/details',{cookie:owner.cookie})).body.details,{
+    monitoring:{status:'Operational',availability:null},backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
+  });
+  assert.equal((await call('/subscriptions/'+id+'/details',{cookie:other.cookie})).status,404);
+  assert.equal((await call('/subscriptions',{cookie:other.cookie})).body.subscriptions.length,0);
+  assert.deepEqual(messages.map(m=>m.subject),['We received your request','Your Odoo instance is ready']);
+  assert.ok(messages.every(message=>message.recipient==='one@example.test'));
+});

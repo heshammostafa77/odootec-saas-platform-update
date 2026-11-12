@@ -1,0 +1,12 @@
+image: ""
+imagePullSecret: ""
+host: store.dev.odootec.com
+databaseSecret: ""
+databaseCaSecret: ""
+hmlabSecret: ""
+smtpSecret: ""
+templates: {}
+gateway:
+  name: hmlab-gateway
+  namespace: metallb-test
+  listener: https-dev

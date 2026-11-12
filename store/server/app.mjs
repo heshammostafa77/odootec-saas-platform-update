@@ -1,0 +1,224 @@
+import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { enqueue, transaction } from './db.mjs';
+import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
+
+const solutions = new Set(['construction', 'property', 'fund']);
+const terms = new Set([1, 3, 6, 12, 24]);
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at';
+const error = (res, status, message) => res.status(status).json({ error: message });
+
+export function storeApp({ db, provider, env = process.env }) {
+  const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
+  if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
+  const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
+  const app = express();
+  app.disable('x-powered-by');
+  if (env.STORE_TRUST_PROXY) app.set('trust proxy', env.STORE_TRUST_PROXY);
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Referrer-Policy','strict-origin-when-cross-origin');
+    res.set('X-Frame-Options','DENY');
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!['GET', 'HEAD'].includes(req.method) &&
+        (req.get('x-store-request') !== '1' || req.get('origin') && req.get('origin') !== origin.origin)) {
+      return error(res, 403, 'Invalid request origin.');
+    }
+    next();
+  }, express.json({ limit: '16kb' }));
+
+  const authAttempts = new Map();
+  function limitAuth(req, res, next) {
+    const now = Date.now();
+    for (const [key, record] of authAttempts) {
+      if (record.until <= now) authAttempts.delete(key);
+    }
+    const key = req.ip;
+    const record = authAttempts.get(key) || { count: 0, until: now + 60000 };
+    if (record.count >= 12 || authAttempts.size >= 2000 && !authAttempts.has(key)) {
+      return error(res, 429, 'Too many attempts. Try again in one minute.');
+    }
+    record.count++;
+    authAttempts.set(key, record);
+    next();
+  }
+  function sessionToken(req) {
+    const value = req.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie+'='))?.slice(cookie.length+1);
+    return /^[\w-]{43}$/.test(value || '') ? digest(value) : null;
+  }
+  async function account(req, res, next) {
+    const key = sessionToken(req);
+    if (key) {
+      const { rows } = await db.query(
+        'SELECT a.id,a.email,a.company,a.role FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
+      req.account = rows[0];
+    }
+    next();
+  }
+  function signedIn(req, res, next) {
+    if (!req.account) return error(res, 401, 'Sign in to continue.');
+    next();
+  }
+  function admin(req, res, next) {
+    if (req.account?.role !== 'admin') return error(res, 403, 'Administrator access is required.');
+    next();
+  }
+  async function signIn(req, res, id) {
+    const token = newToken();
+    await transaction(db, async client => {
+      const existing = sessionToken(req);
+      if (existing) await client.query('DELETE FROM sessions WHERE token_hash=$1', [existing]);
+      await client.query('INSERT INTO sessions(token_hash,account_id) VALUES ($1,$2)', [digest(token),id]);
+    });
+    res.cookie(cookie, token, { ...cookieOptions, maxAge: 12 * 3600000 });
+  }
+
+  app.get('/api/health', async (_req, res) => {
+    await db.query('SELECT 1 FROM subscriptions LIMIT 1');
+    res.json({ ok:true });
+  });
+  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null }));
+  app.post('/api/accounts', limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const company = typeof req.body?.company === 'string' ? req.body.company.trim() : '';
+    const password = req.body?.password;
+    if (!validEmail(email) || company.length < 2 || company.length > 100 || !validPassword(password)) {
+      return error(res, 422, 'Enter a company, a valid email, and a password of 12–128 characters.');
+    }
+    const { rows } = await db.query(
+      "INSERT INTO accounts(email,company,password_hash) VALUES ($1,$2,$3) ON CONFLICT(email) DO NOTHING RETURNING id",
+      [email,company,await hashPassword(password)]);
+    if (!rows.length) return error(res, 409, 'An account already uses this email.');
+    await signIn(req, res, rows[0].id);
+    res.status(201).json({ account:{ id:rows[0].id,email,company,role:'customer' } });
+  });
+  app.post('/api/session', limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const { rows } = await db.query('SELECT id,email,company,role,password_hash FROM accounts WHERE email=$1', [email]);
+    const user = rows[0];
+    if (!await checkPassword(req.body?.password, user?.password_hash)) return error(res, 401, 'Email or password is incorrect.');
+    await signIn(req, res, user.id);
+    const { password_hash, ...profile } = user;
+    res.json({ account:profile });
+  });
+  app.delete('/api/session', async (req, res) => {
+    const key = sessionToken(req);
+    if (key) await db.query('DELETE FROM sessions WHERE token_hash=$1', [key]);
+    res.clearCookie(cookie, cookieOptions).sendStatus(204);
+  });
+  app.post('/api/password/request', limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const { rows } = await db.query('SELECT id FROM accounts WHERE email=$1', [email]);
+    if (rows.length) {
+      const token = newToken();
+      const key = digest(token);
+      await transaction(db, async client => {
+        await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key,rows[0].id]);
+        await enqueue(client,'reset','reset:'+key,{ email, token });
+      });
+    }
+    res.sendStatus(202);
+  });
+  app.post('/api/password/reset', limitAuth, async (req, res) => {
+    const { token, password } = req.body || {};
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token) || !validPassword(password)) {
+      return error(res, 422, 'Enter a valid reset link and a password of 12–128 characters.');
+    }
+    const hash = await hashPassword(password);
+    const changed = await transaction(db, async client => {
+      const key = digest(token);
+      const candidate = await client.query('SELECT account_id FROM password_resets WHERE token_hash=$1 AND expires_at>now()', [key]);
+      if (!candidate.rows.length) return false;
+      const id = candidate.rows[0].account_id;
+      await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [id]);
+      const consumed = await client.query('DELETE FROM password_resets WHERE token_hash=$1 AND expires_at>now() RETURNING account_id', [key]);
+      if (!consumed.rows.length) return false;
+      await client.query('UPDATE accounts SET password_hash=$1 WHERE id=$2', [hash,id]);
+      await client.query('DELETE FROM password_resets WHERE account_id=$1', [id]);
+      await client.query('DELETE FROM sessions WHERE account_id=$1', [id]);
+      return true;
+    });
+    if (!changed) return error(res, 410, 'This reset link is expired or has already been used.');
+    res.clearCookie(cookie, cookieOptions).sendStatus(204);
+  });
+
+  app.get('/api/subscriptions', account, signedIn, async (req, res) => {
+    const { rows } = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
+    res.json({ subscriptions:rows });
+  });
+  app.post('/api/subscriptions', account, signedIn, async (req, res) => {
+    const { solution, term, seats } = req.body || {};
+    if (!solutions.has(solution) || !terms.has(term) || !Number.isInteger(seats) || seats < 1 || seats > 1000) {
+      return error(res, 422, 'Choose a solution, a supported term, and 1–1000 users.');
+    }
+    const subscription = await transaction(db, async client => {
+      const { rows:[row] } = await client.query(
+        'INSERT INTO subscriptions(account_id,solution,term,seats) VALUES ($1,$2,$3,$4) RETURNING '+projection,
+        [req.account.id,solution,term,seats]);
+      await enqueue(client,'received','received:'+row.id,{ subscriptionId:row.id });
+      return row;
+    });
+    res.status(201).json({ subscription });
+  });
+  app.get('/api/subscriptions/:id/details', account, signedIn, async (req, res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const { rows:[row] } = await db.query('SELECT instance_id,status FROM subscriptions WHERE id=$1 AND account_id=$2',
+      [req.params.id,req.account.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || !row.instance_id || !provider) return res.json({ details:null });
+    try {
+      const data = await provider.details(row.instance_id);
+      const availability = data?.monitoring?.availability;
+      const completedAt = data?.backup?.completedAt;
+      res.json({ details: {
+        monitoring: {
+          status: typeof data?.monitoring?.status === 'string' ? data.monitoring.status.slice(0, 80) : null,
+          availability: Number.isFinite(availability) && availability >= 0 && availability <= 100 ? availability : null
+        },
+        backup: { completedAt: typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? new Date(completedAt).toISOString() : null },
+        logs: Array.isArray(data?.logs) ? data.logs.slice(0, 20).filter(entry =>
+          ['DEBUG','INFO','WARNING','ERROR','CRITICAL'].includes(entry?.level) && typeof entry.message === 'string'
+        ).map(({level,message}) => ({level,message:message.slice(0, 2000)})) : []
+      } });
+    } catch { error(res,502,'Instance details are temporarily unavailable.'); }
+  });
+  app.get('/api/admin/requests', account, admin, async (_req, res) => {
+    const { rows } = await db.query(
+      'SELECT s.*,a.company,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id ORDER BY s.requested_at DESC LIMIT 100');
+    res.json({ requests:rows });
+  });
+  app.post('/api/admin/requests/:id/decision', account, admin, async (req, res) => {
+    const { decision } = req.body || {};
+    if (!uuid.test(req.params.id) || !['approve','decline'].includes(decision)) return error(res,422,'Choose an approval decision.');
+    const approved = decision === 'approve';
+    const { rows:[current] } = await db.query('SELECT solution,status FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
+    const template = approved ? env['STORE_TEMPLATE_' + current.solution.toUpperCase()] : null;
+    if (approved && (!provider || !template)) return error(res,503,'Provisioning is unavailable for this solution.');
+    const result = await transaction(db, async client => {
+      const { rows:[row] } = await client.query(
+        "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,
+        [req.params.id,approved?'provisioning':'declined',template,req.account.id]);
+      if (row && approved) await enqueue(client,'provision','provision:'+row.id,{ subscriptionId:row.id });
+      return row;
+    });
+    if (!result) return error(res,409,'This request has already been reviewed.');
+    res.json({ subscription:result });
+  });
+
+  app.use('/api', (_req, res) => error(res,404,'Endpoint unavailable.'));
+  const dist = fileURLToPath(new URL('../dist', import.meta.url));
+  app.use(express.static(dist, { index:false, maxAge:3600000 }));
+  app.get(/.*/, (_req, res) => res.sendFile(dist+'/index.html'));
+  app.use((failure, _req, res, _next) => {
+    if (failure.status === 400 || failure.status === 413) return error(res,failure.status,'Invalid request body.');
+    console.error('Store request failed', failure.code || failure.name);
+    error(res,500,'Something went wrong. Try again.');
+  });
+  return app;
+}

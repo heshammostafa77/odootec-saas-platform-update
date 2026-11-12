@@ -24,6 +24,10 @@ patterns = {
     'credential URL': rb'https?://[^\s/:]+:[^\s/@]+@',
     'kubeconfig credentials': rb'(?m)^\s*(?:client-key-data|client-certificate-data):\s*\S+',
 }
+store_artwork = {
+    f'store/public/images/{name}.webp'
+    for name in ('hero', 'construction', 'property', 'fund')
+}
 for raw in names.split(b'\0'):
     if not raw:
         continue
@@ -44,8 +48,13 @@ for raw in names.split(b'\0'):
         import gzip
         blob = gzip.decompress(blob)
     elif b'\0' in blob:
-        errors.append((name, 'unexpected binary file; review before publishing'))
-        continue
+        # Only the four reviewed storefront illustrations, without metadata chunks.
+        simple_webp = (blob[:4] == b'RIFF' and blob[8:16] == b'WEBPVP8 '
+                       and int.from_bytes(blob[4:8], 'little') + 8 == len(blob)
+                       and (int.from_bytes(blob[16:20], 'little') + 1) // 2 * 2 + 20 == len(blob))
+        if name not in store_artwork or not simple_webp:
+            errors.append((name, 'unexpected binary file; review before publishing'))
+            continue
     for label, pattern in patterns.items():
         if re.search(pattern, blob):
             errors.append((name, label))
