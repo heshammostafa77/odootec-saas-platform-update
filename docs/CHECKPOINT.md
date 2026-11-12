@@ -5,77 +5,44 @@ Date: 2026-11-12. For platform module verification, fast-forward pull
 
 ## Portal PostgreSQL catalog migration
 
-On 2026-11-12 the live `hmlab-platform/platform-db` PostgreSQL database
-`platform` received a read-only shadow copy for the portal migration. The
-`portal_catalog_shadow.records` table holds the five project ConfigMaps
-and the activation registry, including 24 activation-code entries.
-`scripts/platform-catalog-backfill.py` verifies every field and the source
-resource versions without emitting record contents. Independent parity
-verification passed. Public schema and table access are revoked. The
-portal continues to read and write Kubernetes, so the shadow copy can
-become stale.
+Live on 2026-11-12 at `portal.dev.odootec.com`. Helm backend revision
+**126** uses `hmlab-platform/platform-db` as the source of truth for the
+project catalog and subscription activation registry. The frontend remains
+at revision **34**. The upgrade reused the installed values and preserved
+the GitHub installation ID. Use `values-hmlab-catalog.yaml` for the pinned
+portal image and references to the catalog login and PostgreSQL CA.
+CloudNativePG manages the restricted `portal_catalog_app` login.
 
-The CloudNativePG Backup `platform-db-catalog-migration-20261112` completed
-through the existing Barman Cloud plugin and RustFS. A separate logical
-catalog dump restored into a temporary PostgreSQL 18.6 pod with no TCP
-listener. The restored rows matched by SHA-256, including collaborator and
-subscription fields. The temporary pod was deleted. The new RustFS physical
-backup has not been restored into a separate CNPG cluster.
+The active `portal_catalog.records` table holds projects, subscriptions,
+collaborators, staging branches, branch cleanup state, and per-project
+SFTP settings. Kubernetes still owns workloads, static pilot ConfigMaps,
+registered SFTP public keys, build and import artifacts, and backup jobs.
+The pre-cutover project and activation ConfigMaps remain as a frozen
+snapshot. Do not use their old maintenance scripts to edit live catalog
+records. Odoo project Deployment UIDs and generations matched before and
+after the cutover.
 
-The portal implementation is on `codex/platform-catalog-postgres`.
-`catalog.enabled` defaults to false. With it enabled, the project catalog,
-subscription and activation records, collaborator settings, staging and
-branch cleanup records, and project SFTP settings use `platform-db`. Static
-pilot ConfigMaps, registered SFTP public keys, build and import artifacts,
-workloads, and backup jobs retain their current stores. The application
-uses a dedicated role, verifies the PostgreSQL TLS certificate, and fails
-readiness if the seeded catalog is unavailable. A global PostgreSQL
-sequence prevents stale edits from overwriting later versions, including
-after a project name is reused.
+- Restored physical RustFS backup `20261112T103437` into a fresh
+  CloudNativePG cluster with a dedicated volume. All six shadow catalog
+  records matched the source by SHA-256. A published-image portal rehearsal
+  connected over TLS, exercised subscription claims and stale edits, and
+  recovered its writes after a restart. Removed the rehearsal and its
+  dedicated restore resources after verification.
+- During the cutover, stopped the ConfigMap-backed portal, refreshed its
+  shadow copy, and initialized the active schema. All fields and source
+  identities matched for **5 projects and 24 activation-code entries**.
+  Authenticated project, collaborator, subscription and SFTP views matched
+  their pre-cutover snapshot, and public HTTPS returned 200.
+- The first backup of the active catalog completed through Barman Cloud
+  and RustFS as `platform-db-catalog-live-20261112` (backup ID
+  `20261112T110052`). The existing scheduled backups continue.
 
-The repository suite and both Helm lint configurations passed. A local
-PostgreSQL 18.6 test initialized the schema from sample shadow records and
-verified identity preservation, concurrent edits, simultaneous claims on a
-single activation code, renewal, deletion preconditions, and role privileges.
-
-Next action before live cutover:
-
-1. Restore the latest physical RustFS backup into a separate CNPG cluster
-   and verify the catalog. Use a fresh restore target and its own volume.
-2. Publish the catalog runtime from `images/portal-catalog` for the lab
-   worker architecture and record the image digest. Configure the
-   `portal_catalog_app` login using a dedicated Secret with `username`
-   and `password` keys. Use the CNPG read/write service hostname and CA
-   Secret. Rehearse the enabled chart against an isolated database.
-3. Record the current Helm revision and installed values. Stop the old
-   portal Deployment and wait for its pods to exit, including background
-   reconcilers. Keep any maintenance tools that write the source
-   ConfigMaps paused. Refresh the shadow schema with the backfill command,
-   then run `scripts/platform-catalog-init.psql` as a database administrator
-   against the `platform` database on the current primary. This bootstrap
-   runs in one transaction and refuses an existing active schema.
-4. Run `verify-target` using the backfill script to compare names, source
-   UIDs and all record values before admitting writes. Enable the Helm
-   catalog settings with the pinned image and Secret references. Verify
-   portal readiness, project lists, collaborator access, subscriptions and
-   SFTP settings. Older ConfigMap maintenance scripts such as
-   `scripts/apply-envoy-lifecycle.py` must not edit catalog records after
-   cutover.
-5. Before the first PostgreSQL write, the old portal can resume from the
-   frozen ConfigMaps. Once PostgreSQL accepts writes, roll back application
-   code only to a tested release that still uses the PostgreSQL catalog.
-   Switching back to ConfigMaps at that point requires a separately tested
-   reverse migration while all portal writers are stopped.
-
-To refresh the shadow schema or compare the active schema during the
-maintenance window, use the verified Kubernetes context:
-
-```sh
-ssh k8s-cp01 'sudo -n python3 - backfill --kubeconfig /etc/kubernetes/admin.conf --context kubernetes-admin@kubernetes' \
-  < scripts/platform-catalog-backfill.py
-ssh k8s-cp01 'sudo -n python3 - verify-target --kubeconfig /etc/kubernetes/admin.conf --context kubernetes-admin@kubernetes' \
-  < scripts/platform-catalog-backfill.py
-```
+Use a PostgreSQL-aware portal release with catalog mode enabled for future
+application rollbacks. Helm revision 125 reads the frozen ConfigMaps and
+would miss writes made after the switch. Reverting to ConfigMaps requires
+a separate, tested reverse migration while catalog writers are stopped.
+For a disaster recovery rehearsal, the latest active-catalog backup is
+the starting point for restoring `portal_catalog.records`.
 
 ## Platform Odoo modules
 

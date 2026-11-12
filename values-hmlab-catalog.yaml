@@ -1,0 +1,7 @@
+catalog:
+  enabled: true
+  image: registry.dev.odootec.com/portal-catalog@sha256:041c9bedfeea6c6d009d28914cec8101d93ec9addc95e04d77ba0c4c00e0b9d0
+  imagePullSecret: hmlab-registry-pull
+  host: platform-db-rw.hmlab-platform.svc
+  existingSecret: platform-catalog-app
+  caSecret: platform-db-ca

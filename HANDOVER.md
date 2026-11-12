@@ -11,10 +11,10 @@ in 18.47 seconds and the original session and attachment survived.
 See the [failover checkpoint](docs/CHECKPOINT.md#odoo-postgresql-failover-pilot)
 for the default-settings trial, failed requests and remaining checks.
 
-**Portal PostgreSQL catalog:** five projects and the activation registry
-were copied to a restricted shadow schema in `platform-db`. Parity and an
-isolated logical restore passed. The optional PostgreSQL store is implemented
-and tested locally. The live portal still uses ConfigMaps.
+**Portal PostgreSQL catalog:** live at backend revision **126**. The portal
+uses `platform-db` for project and subscription metadata. The isolated
+physical restore and portal rehearsal passed. The first active catalog
+backup completed in RustFS.
 See the [catalog migration checkpoint](docs/CHECKPOINT.md#portal-postgresql-catalog-migration).
 
 **Platform Odoo modules:** the private
@@ -27,7 +27,7 @@ for the release and deployment state.
 ## HMLAB Odoo domain
 
 The live lab serves Odoo on `*.dev.odootec.com` and the portal at
-https://portal.dev.odootec.com. Backend revision **125** and React UI revision
+https://portal.dev.odootec.com. Backend revision **126** and React UI revision
 **34** serve the portal. The private image registry is
 https://registry.dev.odootec.com, and the portal advertises
 `sftp.dev.odootec.com:2222` for backup uploads. See the
