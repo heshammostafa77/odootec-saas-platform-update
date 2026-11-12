@@ -5,15 +5,15 @@ const done=new Set(['completed','cancelled']);
 export const branchDeletions=data=>JSON.parse(data.branchDeletions||'[]');
 export const branchDeleted=(data,branch)=>branchDeletions(data).some(r=>r.branch===branch&&['awaiting_cleanup','cleaning'].includes(r.phase));
 const fingerprint=s=>s&&JSON.stringify([s.name,s.revision||'',s.createdAt||'']);
-export function branchDeletion({kubernetes:k,config,projects,installationToken,apiRequest,builds,imports,stagingPilot,cleanup,provisionOne}) {
+export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,installationToken,apiRequest,builds,imports,stagingPilot,cleanup,provisionOne}) {
  const settings=config.provisioning,maps='/api/v1/namespaces/'+settings.namespace+'/configmaps';let running=false,lastAudit=0;
  const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
  async function update(pilot,change,attempts=1){
   for(let attempt=0;attempt<attempts;attempt++){
-  const path=maps+'/'+pilot.stateName,r=await k(path);
+  const path=maps+'/'+pilot.stateName,r=await catalogRequest(path);
   if(r.status!==200||r.data.metadata.uid!==pilot.record.metadata.uid||r.data.data.deleting)fail('Project changed or is being deleted.');
   const data=change(r.data.data);
-  const saved=await k(path,{metadata:{resourceVersion:r.data.metadata.resourceVersion},data},'PATCH');
+  const saved=await catalogRequest(path,{metadata:{resourceVersion:r.data.metadata.resourceVersion},data},'PATCH');
   if(saved.status===409&&attempt+1<attempts)continue;
   if(saved.status!==200)fail('Project changed; retry branch cleanup.');
   return {...pilot,record:saved.data};

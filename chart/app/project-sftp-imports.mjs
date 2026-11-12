@@ -6,7 +6,7 @@ import {quantity} from './staging-capacity.mjs';
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
 const hour=3600000;
 
-export function projectSftpImports({settings,storage,client,k,maps,environment,reserve,state,save,all,store,assertTarget,now=Date.now}) {
+export function projectSftpImports({settings,storage,client,k,catalogRequest=k,maps,environment,reserve,state,save,all,store,assertTarget,now=Date.now}) {
   if(settings?.enabled!==true)return null;
   const gateway=client||importGateway(settings);
   const {host,port=2222,hostFingerprint,maxUploadBytes}=settings;
@@ -68,7 +68,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     if(acting.has(lock))fail('Another SSH upload action is in progress.');
     acting.add(lock);
     try {
-      const path=maps+'/'+pilot.stateName,current=await k(path);
+      const path=maps+'/'+pilot.stateName,current=await catalogRequest(path);
       if(current.status!==200||current.data.metadata.uid!==pilot.record.metadata.uid)fail('Project changed. Reload settings.');
       const latest=accessSettings({...pilot,record:current.data});
       if(input.revision!==latest.revision)fail('Project changed. Reload settings.');
@@ -79,7 +79,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
       if((await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===pilot.project&&['ssh_uploading','ssh_transfer'].includes(s.phase);}))
         fail('Cancel or complete active SSH uploads before changing access.');
       const policy={clientIPs:[...new Set(clientIPs)].sort(),environments:[...new Set(environments)].sort()};
-      const saved=await k(path,{metadata:{resourceVersion:latest.revision},data:{sftpAccess:JSON.stringify(policy)}},'PATCH');
+      const saved=await catalogRequest(path,{metadata:{resourceVersion:latest.revision},data:{sftpAccess:JSON.stringify(policy)}},'PATCH');
       if(saved.status!==200)fail('Project changed. Reload settings.');
       return accessSettings({...pilot,record:saved.data});
     } finally {acting.delete(lock);}
@@ -102,7 +102,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
     acting.add(lock);
     try {
       const path=maps+'/'+pilot.stateName;
-      const current=await k(path);
+      const current=await catalogRequest(path);
       if(current.status!==200||current.data.metadata.uid!==pilot.record.metadata.uid||
         current.data.metadata.resourceVersion!==input.revision||
         current.data.data.deleting||!current.data.data.provisioned)fail('Project changed. Reload settings.');
@@ -118,7 +118,7 @@ export function projectSftpImports({settings,storage,client,k,maps,environment,r
         if(policy.environments.includes(pilot.project))
           data.sftpAccess=JSON.stringify({...policy,environments:policy.environments.filter(id=>id!==pilot.project)});
       }
-      const saved=await k(path,{metadata:{resourceVersion:input.revision},data},'PATCH');
+      const saved=await catalogRequest(path,{metadata:{resourceVersion:input.revision},data},'PATCH');
       if(saved.status!==200)fail('Project changed. Reload settings.');
       return productionSettings({...pilot,record:saved.data});
     } finally {acting.delete(lock);}

@@ -28,7 +28,7 @@ export function stagingEnvironments(data) {
     configured: true, legacy: true }, ...custom];
 }
 
-export function subscriptions(config, kubernetes) {
+export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
   const namespace = config.provisioning?.namespace;
   if (!namespace) return null;
   const maps = '/api/v1/namespaces/' + namespace + '/configmaps';
@@ -44,9 +44,9 @@ export function subscriptions(config, kubernetes) {
 
   async function updateCodes(change, initialize = false) {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const current = await kubernetes(registry);
+      const current = await catalogRequest(registry);
       if (current.status === 404 && initialize) {
-        const created = await kubernetes(maps, {
+        const created = await catalogRequest(maps, {
           apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'subscription-activation-codes' }
         });
         if (![201, 409].includes(created.status)) throw new Error('Could not create the activation registry.');
@@ -56,7 +56,7 @@ export function subscriptions(config, kubernetes) {
       if (current.status !== 200) throw new Error('Could not read activation codes.');
       const update = change(current.data.data || {});
       if (!update || update === true) return Boolean(update);
-      const result = await kubernetes(registry, {
+      const result = await catalogRequest(registry, {
         metadata: { resourceVersion: current.data.metadata.resourceVersion },
         data: update
       }, 'PATCH');
@@ -90,7 +90,7 @@ export function subscriptions(config, kubernetes) {
   }
 
   async function list() {
-    const result = await kubernetes(maps + '?labelSelector=hmlab.io%2Fproject-record%3Dtrue');
+    const result = await catalogRequest(maps + '?labelSelector=hmlab.io%2Fproject-record%3Dtrue');
     if (result.status !== 200) throw new Error('Could not read subscription records.');
     return result.data.items.filter(record => record.data.provisioned);
   }
@@ -100,7 +100,7 @@ export function subscriptions(config, kubernetes) {
     const path = deployments + '/' + name;
     const live = await kubernetes(path);
     if (live.status !== 200) throw new Error('Could not read the subscription workload.');
-    const current = await kubernetes(maps + '/' + record.metadata.name);
+    const current = await catalogRequest(maps + '/' + record.metadata.name);
     if (current.status !== 200) throw new Error('Could not confirm the subscription expiry.');
     if (current.data.data.deleting) return;
     const workload = live.data;
@@ -147,7 +147,7 @@ export function subscriptions(config, kubernetes) {
     const update = current
       ? { expiresAt: requestedExpiry === null ? extendMonth(current) : new Date(selectedExpiry).toISOString() }
       : newSubscription();
-    const result = await kubernetes(path, {
+    const result = await catalogRequest(path, {
       metadata: { resourceVersion: record.metadata.resourceVersion },
       data: update
     }, 'PATCH');

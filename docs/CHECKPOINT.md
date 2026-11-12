@@ -22,21 +22,60 @@ listener. The restored rows matched by SHA-256, including collaborator and
 subscription fields. The temporary pod was deleted. The new RustFS physical
 backup has not been restored into a separate CNPG cluster.
 
-Run the backfill again before cutover, using an explicitly verified context.
+The portal implementation is on `codex/platform-catalog-postgres`.
+`catalog.enabled` defaults to false. With it enabled, the project catalog,
+subscription and activation records, collaborator settings, staging and
+branch cleanup records, and project SFTP settings use `platform-db`. Static
+pilot ConfigMaps, registered SFTP public keys, build and import artifacts,
+workloads, and backup jobs retain their current stores. The application
+uses a dedicated role, verifies the PostgreSQL TLS certificate, and fails
+readiness if the seeded catalog is unavailable. A global PostgreSQL
+sequence prevents stale edits from overwriting later versions, including
+after a project name is reused.
+
+The repository suite and both Helm lint configurations passed. A local
+PostgreSQL 18.6 test initialized the schema from sample shadow records and
+verified identity preservation, concurrent edits, simultaneous claims on a
+single activation code, renewal, deletion preconditions, and role privileges.
+
+Next action before live cutover:
+
+1. Restore the latest physical RustFS backup into a separate CNPG cluster
+   and verify the catalog. Use a fresh restore target and its own volume.
+2. Publish the catalog runtime from `images/portal-catalog` for the lab
+   worker architecture and record the image digest. Configure the
+   `portal_catalog_app` login using a dedicated Secret with `username`
+   and `password` keys. Use the CNPG read/write service hostname and CA
+   Secret. Rehearse the enabled chart against an isolated database.
+3. Record the current Helm revision and installed values. Stop the old
+   portal Deployment and wait for its pods to exit, including background
+   reconcilers. Keep any maintenance tools that write the source
+   ConfigMaps paused. Refresh the shadow schema with the backfill command,
+   then run `scripts/platform-catalog-init.psql` as a database administrator
+   against the `platform` database on the current primary. This bootstrap
+   runs in one transaction and refuses an existing active schema.
+4. Run `verify-target` using the backfill script to compare names, source
+   UIDs and all record values before admitting writes. Enable the Helm
+   catalog settings with the pinned image and Secret references. Verify
+   portal readiness, project lists, collaborator access, subscriptions and
+   SFTP settings. Older ConfigMap maintenance scripts such as
+   `scripts/apply-envoy-lifecycle.py` must not edit catalog records after
+   cutover.
+5. Before the first PostgreSQL write, the old portal can resume from the
+   frozen ConfigMaps. Once PostgreSQL accepts writes, roll back application
+   code only to a tested release that still uses the PostgreSQL catalog.
+   Switching back to ConfigMaps at that point requires a separately tested
+   reverse migration while all portal writers are stopped.
+
+To refresh the shadow schema or compare the active schema during the
+maintenance window, use the verified Kubernetes context:
 
 ```sh
 ssh k8s-cp01 'sudo -n python3 - backfill --kubeconfig /etc/kubernetes/admin.conf --context kubernetes-admin@kubernetes' \
   < scripts/platform-catalog-backfill.py
+ssh k8s-cp01 'sudo -n python3 - verify-target --kubeconfig /etc/kubernetes/admin.conf --context kubernetes-admin@kubernetes' \
+  < scripts/platform-catalog-backfill.py
 ```
-
-Next action on `codex/platform-catalog-postgres`: implement the PostgreSQL
-catalog store with a least-privilege database role and concurrency checks.
-Inventory all readers and writers, including branch cleanup, subscription
-reconciliation, and SFTP settings. Test those paths and recover the latest
-RustFS backup in a separate cluster before switching the portal. Coordinate
-a final consistent copy and a single writer at cutover, and exercise rollback
-without reverting any catalog updates. Keep workloads, Odoo databases and
-secrets in their existing stores.
 
 ## Platform Odoo modules
 

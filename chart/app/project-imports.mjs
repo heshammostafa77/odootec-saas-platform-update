@@ -30,7 +30,7 @@ function importEvents(state) {
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
-export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,store:providedStore,sftpClient}) {
+export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient}) {
   const settings=config.provisioning,storage=settings?.backups;
   if(!storage?.enabled)return null;
   const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
@@ -79,7 +79,7 @@ export function projectImports({kubernetes:k,config,resolve,hasBuild,backups,sto
     if(storage.sftp?.[field]!==undefined)sftpWorkspace[field]=storage.sftp[field];
   }
   const workspace=s=>s.sftp?sftpWorkspace:storage;
-  const sftp=projectSftpImports({settings:storage.sftp,storage:sftpWorkspace,client:sftpClient,k,maps,environment,reserve,state,save,all,store,assertTarget});
+  const sftp=projectSftpImports({settings:storage.sftp,storage:sftpWorkspace,client:sftpClient,k,catalogRequest,maps,environment,reserve,state,save,all,store,assertTarget});
   async function start(project,branch,req){
     const length=Number(req.headers['content-length']);
     if(req.headers['content-type']?.split(';')[0]!=='application/zip'||!Number.isSafeInteger(length)||length<=0||length>(storage.importMaxUploadBytes||2147483648))fail('Upload an Odoo ZIP within the configured size limit.',422);

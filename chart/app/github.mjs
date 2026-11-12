@@ -23,7 +23,7 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-export function githubRoutes({ config, credentials, kubernetes, html, projectSubscriptions }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -240,7 +240,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       const name = pilot.project + '-stg-' + suffix;
       if (!await storageAvailable(name)) return [409, noStorage];
       stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
-      const saved = await kubernetes(path, {
+      const saved = await catalogRequest(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
       }, 'PATCH');
@@ -282,11 +282,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     const target = stagingPilot(pilot, stage);
     await provisionProject(kubernetes, config, target, credentials.projectKey, pilot.project, stage.capacityPlan);
     await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, target.host);
-    const current = await kubernetes(path);
+    const current = await catalogRequest(path);
     if (current.status !== 200) throw new Error('Could not confirm the staging reservation.');
     const updated = stagingEnvironments(current.data.data).filter(item => !item.legacy)
       .map(item => item.branch === branch ? { ...item, configured: true } : item);
-    const saved = await kubernetes(path, {
+    const saved = await catalogRequest(path, {
       metadata: { resourceVersion: current.data.metadata.resourceVersion },
       data: { stagingEnvironments: JSON.stringify(updated) }
     }, 'PATCH');
@@ -305,7 +305,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
 
   async function dynamicProjects() {
     if (!projectMaps) return [];
-    const result = await kubernetes(projectMaps + projectSelector);
+    const result = await catalogRequest(projectMaps + projectSelector);
     if (result.status !== 200) throw new Error('Could not list projects.');
     return result.data.items.map(dynamicPilot);
   }
@@ -370,7 +370,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
     const release = selectedRelease(config.provisioning, releaseId);
-    const state = await kubernetes(projectMaps + '/project-' + name);
+    const state = await catalogRequest(projectMaps + '/project-' + name);
     if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) {
       return { error: 'Retry with the Odoo version originally selected for this project.' };
     }
@@ -465,7 +465,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     }
     const stateName = 'project-' + name;
     const path = projectMaps + '/' + stateName;
-    const existing = await kubernetes(path);
+    const existing = await catalogRequest(path);
     if (![200, 404].includes(existing.status)) throw new Error('Could not check the project reservation.');
     if (existing.data && (existing.data.data.repositoryId !== id ||
         existing.data.metadata.labels?.['hmlab.io/project-record'] !== 'true')) {
@@ -498,14 +498,14 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       const main = await ensureBranch(repoPath, 'main', source.object.sha, access);
       await ensureBranch(repoPath, 'PRD', main.object.sha, access);
     }
-    const result = await kubernetes(projectMaps, {
+    const result = await catalogRequest(projectMaps, {
       apiVersion: 'v1', kind: 'ConfigMap',
       metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
       data: { name, proxyMode:config.provisioning.proxy?.mode||'nginx', ...(capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)}), host: name + '.' + config.provisioning.baseDomain,
         repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
         odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition }
     });
-    const record = result.status === 409 ? (await kubernetes(path)).data : result.data;
+    const record = result.status === 409 ? (await catalogRequest(path)).data : result.data;
     if (![201, 409].includes(result.status) || record?.data?.repositoryId !== id ||
         record.metadata.labels?.['hmlab.io/project-record'] !== 'true') {
       throw new Error('This project name is already reserved or could not be created.');
@@ -514,11 +514,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     await provisionProject(kubernetes, config, pilot, credentials.projectKey, undefined, capacityPlan);
     await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, pilot.host);
     if (record.data.provisioned) return pilot;
-    const update = await kubernetes(path, {
+    const update = await catalogRequest(path, {
       metadata: { resourceVersion: record.metadata.resourceVersion },
       data: { provisioned: 'true', subscriptionCode: code, expiresAt: extendMonth() }
     }, 'PATCH');
-    if (update.status === 409 && (await kubernetes(path)).data?.data.provisioned) return pilot;
+    if (update.status === 409 && (await catalogRequest(path)).data?.data.provisioned) return pilot;
     if (update.status !== 200) throw new Error('Could not save the project status. Retry from Create Project.');
     if (!created) {
       const deployment = await deployInitialBranch(repo, record.data.branch, access);
@@ -541,7 +541,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       if (current.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active rollout or database recovery to finish before deleting the project.' }];
     }
     if (!record.data.deleting) {
-      const marked = await kubernetes(path, {
+      const marked = await catalogRequest(path, {
         metadata: { resourceVersion: record.metadata.resourceVersion },
         data: { deleting: 'true' }
       }, 'PATCH');
@@ -559,7 +559,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     for(const stage of stages) await cleanup(stage);
     await cleanup(pilot);
     await projectSubscriptions.retire(name);
-    const removed = await kubernetes(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
+    const removed = await catalogRequest(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
     if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record. Retry Delete Project.');
     return [200, { deleted: name }];
   }
@@ -663,7 +663,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
         volume.name === 'custom-addon' ? { ...volume, configMap: { name } } : volume);
       let suspended = false;
       if (pilot.dynamic) {
-        const latest = await kubernetes(projectMaps + '/' + (pilot.parentStateName || pilot.stateName));
+        const latest = await catalogRequest(projectMaps + '/' + (pilot.parentStateName || pilot.stateName));
         if (latest.status !== 200) throw new Error('Could not confirm the project subscription.');
         if (latest.data.data.deleting) return send(200, { message: 'Project deletion in progress.' });
         suspended = expired(latest.data.data);
@@ -784,7 +784,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       if (changed.status !== 200) throw new Error('The Odoo deployment changed. Retry the rename.');
       changedDeployment = true;
       await setHosts([host, ...route.spec.hostnames.filter(value => value !== pilot.host && value !== host)]);
-      const saved = await kubernetes(projectMaps + '/' + pilot.stateName, {
+      const saved = await catalogRequest(projectMaps + '/' + pilot.stateName, {
         metadata: { resourceVersion: pilot.record.metadata.resourceVersion }, data: { host }
       }, 'PATCH');
       if (saved.status !== 200) throw new Error('The project record changed. Retry the rename.');
@@ -910,7 +910,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
       const grant={...profile,role:input.role,updatedAt:new Date().toISOString(),updatedBy:session.login};
       if(index<0)list.push(grant);else list[index]=grant;
     }
-    const result=await kubernetes(projectMaps+'/'+state.metadata.name,{metadata:{resourceVersion:state.metadata.resourceVersion},data:{collaborators:JSON.stringify(list)}},'PATCH');
+    const result=await catalogRequest(projectMaps+'/'+state.metadata.name,{metadata:{resourceVersion:state.metadata.resourceVersion},data:{collaborators:JSON.stringify(list)}},'PATCH');
     if(result.status===409)return [409,{error:'Collaborators changed. Reload the list before saving.'}];
     if(result.status!==200)throw Error('Could not save collaborator access. Reload to check the result.');
     return [200,{owner:config.owner,version:result.data.metadata.resourceVersion,collaborators:list}];
@@ -928,7 +928,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
   } });
   let imports;
   const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project))});
-  imports = projectImports({kubernetes,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch)=>{
+  imports = projectImports({kubernetes,catalogRequest,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch)=>{
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
     if(branch===parent.record.data.branch)return parent;
@@ -954,7 +954,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
     void reconcile();
   }
 
-  const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
+  const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
     cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
   if(branchCleanup && config.enabled){
     const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
@@ -1144,7 +1144,7 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           } else if (!pilot || pilot.record.data.deleting) {
             send(404, { error: 'Project unavailable.' });
           } else {
-            const result = await kubernetes(projectMaps + '/' + pilot.record.metadata.name, {
+            const result = await catalogRequest(projectMaps + '/' + pilot.record.metadata.name, {
               metadata: { resourceVersion: pilot.record.metadata.resourceVersion },
               data: { developmentModulePolicy: policy, developmentModules: JSON.stringify(modules) }
             }, 'PATCH');
@@ -1248,11 +1248,11 @@ export function githubRoutes({ config, credentials, kubernetes, html, projectSub
           if(req.headers['x-hmlab-confirm-staging']!==stage.branch)return [400,{error:'Type the exact Staging branch name to confirm deletion.'}];
           if(await builds.hasActive(parent.project)||(imports && await imports.hasActive(parent.project)))return [409,{error:'Wait for active builds or imports to finish before deleting Staging.'}];
           const path=projectMaps+'/'+parent.record.metadata.name;
-          const saved=await kubernetes(path,{metadata:{resourceVersion:parent.record.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stages.map(s=>s.name===stage.name?{...s,deleting:'true'}:s))}},'PATCH');
+          const saved=await catalogRequest(path,{metadata:{resourceVersion:parent.record.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stages.map(s=>s.name===stage.name?{...s,deleting:'true'}:s))}},'PATCH');
           if(saved.status!==200)return [409,{error:'Project changed. Refresh and retry.'}];
           await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,stagingPilot(parent,stage));
-          const current=await kubernetes(path);
-          const result=await kubernetes(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
+          const current=await catalogRequest(path);
+          const result=await catalogRequest(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
           if(result.status!==200)return [409,{error:'Cleanup completed. Retry to finish removing the Staging record.'}];
           return [200,{message:'Staging deleted. The GitHub branch was kept.'}];
         });

@@ -1,4 +1,5 @@
 {{- $name := .Release.Name }}
+{{- $catalog := .Values.catalog | default dict }}
 {{- $host := default (printf "portal.%s" .Values.baseDomain) .Values.portalHost }}
 apiVersion: v1
 kind: ConfigMap
@@ -7,6 +8,8 @@ metadata:
 data:
   server.mjs: |
 {{ .Files.Get "app/server.mjs" | indent 4 }}
+  project-catalog.mjs: |
+{{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
   infrastructure.mjs: |
 {{ .Files.Get "app/infrastructure.mjs" | indent 4 }}
   infrastructure-ui.js: |
@@ -183,13 +186,35 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+{{- if and $catalog.enabled $catalog.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ $catalog.imagePullSecret | quote }}
+{{- end }}
       containers:
         - name: setup
+{{- if $catalog.enabled }}
+          image: {{ required "Set catalog.image to the catalog runtime image" $catalog.image | quote }}
+{{- else }}
           image: {{ .Values.image | quote }}
+{{- end }}
           command: ["node", "/app/server.mjs"]
           ports:
             - containerPort: 8080
           env:
+{{- if $catalog.enabled }}
+            - name: PORTAL_CATALOG_HOST
+              value: {{ required "Set catalog.host to the PostgreSQL read/write service DNS name" $catalog.host | quote }}
+            - name: PORTAL_CATALOG_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set catalog.existingSecret to the catalog role Secret" $catalog.existingSecret | quote }}
+                  key: username
+            - name: PORTAL_CATALOG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $catalog.existingSecret | quote }}
+                  key: password
+{{- end }}
             - name: SETUP_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -276,6 +301,9 @@ spec:
             httpGet:
               path: /healthz
               port: 8080
+{{- if $catalog.enabled }}
+            timeoutSeconds: 10
+{{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -284,6 +312,11 @@ spec:
           resources:
 {{ toYaml .Values.resources | indent 12 }}
           volumeMounts:
+{{- if $catalog.enabled }}
+            - name: portal-catalog-ca
+              mountPath: /portal-catalog-ca
+              readOnly: true
+{{- end }}
             - name: terminal-assets
               mountPath: /terminal
               readOnly: true
@@ -305,6 +338,13 @@ spec:
 {{- end }}
 {{- end }}
       volumes:
+{{- if $catalog.enabled }}
+        - name: portal-catalog-ca
+          secret:
+            secretName: {{ required "Set catalog.caSecret to the PostgreSQL CA Secret" $catalog.caSecret | quote }}
+            items:
+              - {key: ca.crt, path: ca.crt}
+{{- end }}
         - name: terminal-assets
           configMap:
             name: {{ $name }}-terminal-assets

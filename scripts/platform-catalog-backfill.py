@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 
-SCHEMA = "portal_catalog_shadow"
 REGISTRY = "subscription-activation-codes"
 
 DDL = """
@@ -31,6 +30,12 @@ REVOKE ALL ON portal_catalog_shadow.records FROM PUBLIC;
 READ = """
 SELECT COALESCE(jsonb_agg(to_jsonb(records) ORDER BY name), '[]'::jsonb)
 FROM portal_catalog_shadow.records;
+"""
+
+VERIFY_TARGET = """
+SELECT COALESCE(jsonb_agg(jsonb_build_object('name', name, 'source_uid', uid, 'data', data)
+                         ORDER BY name), '[]'::jsonb)
+FROM portal_catalog.records;
 """
 
 
@@ -92,10 +97,16 @@ COMMIT;
     run(psql, sql)
 
 
-def verify(psql, records):
-    saved = json.loads(run(psql, READ))
-    if saved != records:
-        raise RuntimeError("Catalog mismatch. Refresh the shadow copy and retry.")
+def verify(psql, records, target=False):
+    if target:
+        fields = ("name", "source_uid", "data")
+        expected = [{field: record[field] for field in fields} for record in records]
+        saved = json.loads(run(psql, VERIFY_TARGET))
+    else:
+        expected = records
+        saved = json.loads(run(psql, READ))
+    if saved != expected:
+        raise RuntimeError("Catalog mismatch. Investigate the source and destination before proceeding.")
     projects = sum(record["kind"] == "project" for record in records)
     codes = sum(key.startswith("code-") for key in next(
         record["data"] for record in records if record["kind"] == "activation_registry"
@@ -105,7 +116,7 @@ def verify(psql, records):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("backfill", "verify"))
+    parser.add_argument("action", choices=("backfill", "verify", "verify-target"))
     parser.add_argument("--kubeconfig", required=True)
     parser.add_argument("--context", required=True)
     parser.add_argument("--project-namespace", default="hmlab-projects")
@@ -125,7 +136,7 @@ def main():
         backfill(psql, records)
         if records != catalog(kubectl, args.project_namespace):
             raise RuntimeError("The source changed during backfill. Run it again before comparing.")
-    verify(psql, records)
+    verify(psql, records, target=args.action == "verify-target")
 
 
 if __name__ == "__main__":

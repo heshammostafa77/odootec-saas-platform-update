@@ -1,0 +1,7 @@
+{
+  "name": "hmlab-portal-catalog-runtime",
+  "private": true,
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

@@ -17,6 +17,13 @@ postgres:
   size: 10Gi
   image: ""
   topologyKey: kubernetes.io/hostname
+catalog:
+  enabled: false
+  image: ""
+  imagePullSecret: ""
+  host: ""
+  existingSecret: ""
+  caSecret: ""
 resources:
   requests:
     cpu: 50m

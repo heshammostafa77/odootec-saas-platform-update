@@ -1,3 +1,4 @@
+import { openPostgresCatalog } from './project-catalog.mjs';
 import { subscriptions } from './subscriptions.mjs';
 import { githubRoutes } from './github.mjs';
 import { infrastructureMonitor } from './infrastructure.mjs';
@@ -80,7 +81,10 @@ function configuration(input, storageClasses) {
 }
 
 const githubConfig = JSON.parse(asset('github.json'));
-const projectSubscriptions = subscriptions(githubConfig, kubernetes);
+const postgresCatalog = process.env.PORTAL_CATALOG_HOST
+  ? openPostgresCatalog(githubConfig.provisioning?.namespace) : null;
+const catalogRequest = postgresCatalog?.request ?? kubernetes;
+const projectSubscriptions = subscriptions(githubConfig, kubernetes, catalogRequest);
 const infrastructure = infrastructureMonitor(kubernetes, githubConfig, process.env.NAMESPACE, defaults.clusterName);
 if (projectSubscriptions) {
   async function reconcileSubscriptions() {
@@ -107,6 +111,7 @@ const projects = githubRoutes({
     sessionKey: password
   },
   kubernetes,
+  catalogRequest,
   html: asset('projects.html')
 });
 
@@ -118,7 +123,10 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
-  if (req.url === '/healthz' && req.method === 'GET') return send(200, { ok: true });
+  if (req.url === '/healthz' && req.method === 'GET') {
+    const ok = !postgresCatalog || await postgresCatalog.ready().catch(() => false);
+    return send(ok ? 200 : 503, { ok });
+  }
   const url = new URL(req.url, 'http://localhost');
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
     if (projects.isSignedIn(req)) {
