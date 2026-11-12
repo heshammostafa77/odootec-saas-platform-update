@@ -3,4 +3,4 @@ image: registry.dev.odootec.com/odootec-store@sha256:4826d9dbade6f52c5774a125cff
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
-acceptRequests: false
+acceptRequests: true

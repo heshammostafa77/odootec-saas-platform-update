@@ -34,10 +34,12 @@ removed when their source project is deleted. The mappings start empty.
 The store approval code now resolves a mapping on demand and saves the
 source UUID with the request.
 
-Store revision **2** adds an independent request intake switch and admin
-deletion of unused requests. The health endpoint passed; signup is still
-closed pending first administrator creation. Integration tests used disposable
-PostgreSQL and a mock provider. The Construction Kit mapping points to
+Store revision **3** opens request intake with the pilot banner, after
+verifying the administrator account exists. A live Construction Kit request
+from a disposable account stayed in manual review with no instance or
+provisioning job; the customer could not delete it. The administrator can
+delete it in the store. Integration tests used disposable PostgreSQL and a
+mock provider. The Construction Kit mapping points to
 `construction-saas-ket` on PRD. The temporary `base_account_budget` addon
 was found at the repository root; the build scans `addons/<module>`. Move it
 to `addons/base_account_budget/`, validate its build, then install it
@@ -51,12 +53,11 @@ Deployment changes. Use `COPYFILE_DISABLE=1` or macOS tar `--disable-copyfile`
 when packaging the charts on macOS and compare the rendered immutable
 ConfigMaps with the installed release.
 
-**Next action:** create the first store administrator with the hidden-prompt
-helper in the [store runbook](../store/README.md), then enable request intake
-while keeping the pilot banner. Register a sanitized, pinned Construction Kit
-release, configure the reader Secret and implement the restricted HMLAB
+**Next action:** register a sanitized, pinned Construction Kit release,
+configure the reader Secret and implement the restricted HMLAB
 provisioning API. Configure Google Workspace relay and off-cluster store
 database backup, then verify a disposable tenant and internal email delivery.
+See the [store runbook](../store/README.md).
 
 Date: 2026-11-12. For platform module verification, fast-forward pull
 `codex/platform-odoo-modules` before continuing.
