@@ -6,9 +6,9 @@ truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
 ## HMLAB Odoo domain
 
-The live lab serves Odoo on `*.dev.odootec.com`. Portal backend revision **122**
-uses this base domain for new Production and Staging environments. The portal
-still runs at https://portal.cloud.odootec.com. See the
+The live lab serves Odoo on `*.dev.odootec.com` and the portal at
+https://portal.dev.odootec.com. Backend revision **123** and React UI revision
+**33** serve the new portal address. See the
 [domain cutover checkpoint](docs/CHECKPOINT.md#hmlab-odoo-domain-cutover) for
 Gateway, TLS, verification and the remaining dependencies before the
 DigitalOcean DNS cutover.
@@ -1015,7 +1015,7 @@ release numbers and resource state naturally change.
 | Worker 1 | 10.0.0.52, `k8s-w01` | Odoo, PostgreSQL and local storage |
 | Worker 2 | 10.0.0.53, `k8s-w02` | Odoo, PostgreSQL, registry and local storage |
 | RustFS | https://10.0.0.54:9000 | Private S3-compatible backup service, bucket `hmlab-postgres` |
-| Portal | https://portal.cloud.odootec.com, `hmlab-platform` | GitHub sign-in, project control plane |
+| Portal | https://portal.dev.odootec.com, `hmlab-platform` | GitHub sign-in, project control plane |
 | Projects | `hmlab-projects` | Odoo, project databases, build/check/backup/import Jobs |
 | Monitoring | `hmlab-monitoring` | Prometheus/Grafana, kube-state metrics and event collection |
 | Registry | https://registry.cloud.odootec.com | Private pinned Enterprise images |

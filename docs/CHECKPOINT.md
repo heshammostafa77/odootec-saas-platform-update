@@ -28,13 +28,27 @@ established an Odoo session on each. WebSocket upgrade returned HTTP 101 on
 the installed portal configuration verified the default HTTP and WebSocket
 routes for future environments. The GitHub installation ID was preserved.
 
+### Portal hostname
+
+Backend revision **123** and React UI revision **33** now serve
+`https://portal.dev.odootec.com` via the existing `https-dev` listener and wildcard
+certificate. The separate GitHub OAuth app has the exact new
+`/github/callback` URL, and the existing GitHub build app delivers to
+`https://portal.dev.odootec.com/github/webhook`. The app installation ID and
+webhook signature configuration were preserved. All nine Odoo deployments
+were restarted sequentially to accept Connect from the new portal origin.
+The GitHub OAuth flow reached the authenticated Projects page in Chrome.
+A signed webhook ping returned HTTP 200 and an unsigned request returned
+HTTP 401. One-click Connect created a session on all nine environments, and
+WebSockets returned HTTP 101 on the Production and Staging samples. The
+old portal routes and temporary cutover routes have been removed.
+
 Before repointing `cloud.odootec.com` to DigitalOcean, plan the remaining HMLAB
-hostnames. `portal.cloud.odootec.com` is still the GitHub OAuth callback, webhook
-and Connect origin. `registry.cloud.odootec.com` still serves pinned Enterprise
-images and `sftp.cloud.odootec.com` still serves backup uploads. The lab test
-endpoint `app.cloud.odootec.com` also uses the old Gateway listener. Move or
-retain the exact DNS records as needed, and retire the temporary Odoo aliases
-after clients update bookmarks. DigitalOcean infrastructure remains pending.
+hostnames. `registry.cloud.odootec.com` still serves pinned Enterprise images,
+`sftp.cloud.odootec.com` still serves backup uploads, and
+`app.cloud.odootec.com` still serves a lab test endpoint. Move or retain the
+exact DNS records as needed, and retire the temporary Odoo aliases after
+clients update bookmarks. DigitalOcean infrastructure remains pending.
 
 ## Public SFTP access for HMLAB
 

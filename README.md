@@ -76,8 +76,8 @@ or recover the retained data before making that volume available to a new claim.
 ## HMLAB GitHub pilot
 
 Register a private GitHub App under the pilot account. Use the portal URL as
-the homepage, `https://portal.cloud.odootec.com/github/callback` as the OAuth
-callback, and `https://portal.cloud.odootec.com/github/webhook` as the active
+the homepage, `https://portal.dev.odootec.com/github/callback` as the OAuth
+callback, and `https://portal.dev.odootec.com/github/webhook` as the active
 webhook. Set a random webhook secret, subscribe to Push, and grant Contents
 read and Repository creation write. Install on the personal account and select
 only repositories used for this pilot. Verify the app can see the new repository

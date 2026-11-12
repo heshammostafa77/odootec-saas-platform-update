@@ -14,7 +14,7 @@ lifecycle behavior has changed. History preserves project/branch/page in the URL
 and keeps Connect on the actual healthy live revision, opening Odoo in a new tab.
 
 The separately installed `platform-ui-preview` Helm release serves only
-`https://portal.cloud.odootec.com/ui-preview/`. No existing portal release upgrade
+`https://portal.dev.odootec.com/ui-preview/`. No existing portal release upgrade
 is needed. Sign in through the current portal in the same browser, then open or
 refresh the preview. The GitHub sign-in link opens the existing login flow in a
 new tab; returning focus refreshes the catalogue. Anonymous visitors see sign-in,

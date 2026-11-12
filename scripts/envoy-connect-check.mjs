@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {createHmac} from 'node:crypto';
 const config=JSON.parse(readFileSync('/app/github.json'));
-if(process.env.NAMESPACE!=='hmlab-platform'||config.origin!=='https://portal.cloud.odootec.com')throw Error('Unexpected portal');
+if(process.env.NAMESPACE!=='hmlab-platform'||config.origin!=='https://portal.dev.odootec.com')throw Error('Unexpected portal');
 const [project,branch]=process.argv.slice(2);
 if(!['hmlab-ee18-verify','hmlab-ee19-verify','hmlab-ee20-verify','hmlab-project-test','shada-custom-addons'].includes(project)||!branch||branch.length>200)throw Error('Explicit existing HMLAB target required');
 const v=Buffer.from(JSON.stringify({login:config.owner,exp:Date.now()+60000})).toString('base64url');

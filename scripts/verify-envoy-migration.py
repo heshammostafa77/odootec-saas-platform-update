@@ -2,14 +2,16 @@
 """HMLAB-only HTTPS Connect checks. Tickets/cookies stay in process memory, never logs."""
 import argparse,hashlib,json,re,subprocess,socket,ssl,base64
 import requests
+from pathlib import Path
 TARGETS={'hmlab-ee18-verify','hmlab-ee19-verify','hmlab-ee20-verify','hmlab-project-test','shada-custom-addons'}
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--project',required=True,choices=sorted(TARGETS));p.add_argument('--branch',required=True);p.add_argument('--host',required=True);p.add_argument('--environment');a=p.parse_args()
- if not re.fullmatch(r'[a-z0-9-]+\.cloud\.odootec\.com',a.host):raise ValueError('Unexpected host')
- command="sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf exec -i -n hmlab-platform deployment/platform-setup -- node --input-type=module - "+a.project+' '+__import__('shlex').quote(a.branch)+' < /tmp/hmlab-envoy-connect-check.mjs'
- html=subprocess.run(['ssh','k8s-cp01',command],check=True,capture_output=True,text=True).stdout;ticket=re.search(r'name="ticket" value="([A-Za-z0-9_.-]+)"',html)
+ if not re.fullmatch(r'[a-z0-9-]+\.(?:dev|cloud)\.odootec\.com',a.host):raise ValueError('Unexpected host')
+ command="sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf exec -i -n hmlab-platform deployment/platform-setup -- node --input-type=module - "+a.project+' '+__import__('shlex').quote(a.branch)
+ helper=Path(__file__).with_name('envoy-connect-check.mjs').read_text()
+ html=subprocess.run(['ssh','k8s-cp01',command],input=helper,check=True,capture_output=True,text=True).stdout;ticket=re.search(r'name="ticket" value="([A-Za-z0-9_.-]+)"',html)
  if not ticket:raise RuntimeError('No actual Connect form')
- s=requests.Session();origin='https://'+a.host;r=s.post(origin+'/hmlab/connect',data={'ticket':ticket[1]},headers={'Origin':'https://portal.cloud.odootec.com'},allow_redirects=False,timeout=30)
+ s=requests.Session();origin='https://'+a.host;r=s.post(origin+'/hmlab/connect',data={'ticket':ticket[1]},headers={'Origin':'https://portal.dev.odootec.com'},allow_redirects=False,timeout=30)
  assert r.status_code==303 and s.cookies.get('session_id'),'Connect login failed'
  def rpc(model,method,args):
   r=s.post(origin+'/web/dataset/call_kw/'+model+'/'+method,json={'jsonrpc':'2.0','id':1,'method':'call','params':{'model':model,'method':method,'args':args,'kwargs':{}}},timeout=30);data=r.json();assert r.status_code==200 and 'error' not in data,model+' RPC failed';return data['result']

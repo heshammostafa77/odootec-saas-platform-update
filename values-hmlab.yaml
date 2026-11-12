@@ -1,6 +1,5 @@
 baseDomain: dev.odootec.com
-# The portal keeps its existing OAuth and webhook hostname during the Odoo cutover.
-portalHost: portal.cloud.odootec.com
+portalHost: portal.dev.odootec.com
 github:
   provisioning:
     httpsListener: https-dev
@@ -10,6 +9,7 @@ gateway:
   enabled: true
   name: hmlab-gateway
   namespace: metallb-test
+  httpsListener: https-dev
   redirect: true
 # Retained build/source metadata can exceed the original setup-only memory budget.
 resources:
