@@ -4,6 +4,13 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
+**Odoo PostgreSQL failover pilot:** one isolated Odoo pod recovered through
+the unchanged CNPG read/write service after automatic replica promotion.
+With the pilot-only 15-second shutdown window, sustained writes resumed
+in 18.47 seconds and the original session and attachment survived.
+See the [failover checkpoint](docs/CHECKPOINT.md#odoo-postgresql-failover-pilot)
+for the default-settings trial, failed requests and remaining checks.
+
 ## HMLAB Odoo domain
 
 The live lab serves Odoo on `*.dev.odootec.com` and the portal at

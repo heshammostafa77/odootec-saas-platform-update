@@ -2,6 +2,39 @@
 
 Date: 2026-11-12. Resume from shared GitHub main after a fast-forward pull.
 
+## Odoo PostgreSQL failover pilot
+
+On 2026-11-12, tested one Odoo pod with two CloudNativePG 18.6 instances
+(operator 1.30.1) on different HMLAB Kubernetes workers in the disposable
+`hmlab-failover-pilot` namespace. Odoo used PostgreSQL-backed sessions and
+attachments and the CNPG `odoo-pilot-db-rw` service. The pilot has synthetic
+data, two dedicated 5 GiB local PVs, and no public route. Existing projects,
+the portal database and the Kubernetes workers were left untouched.
+
+- Default shutdown settings: graceful deletion of the primary pod led to
+  automatic promotion in about 182 seconds, based on the shutdown log and
+  cluster timestamps. The request harness stopped at its 150-second limit;
+  this run did not measure application recovery time.
+- With only the pilot's `smartShutdownTimeout` set to 15 seconds, a second
+  graceful deletion promoted the standby in 16.64 seconds. The same
+  read/write service pointed to the new primary. Sustained Odoo writes
+  resumed at 18.47 seconds; the former primary streamed as a replica again
+  at 28.41 seconds. Times are relative to submitting the deletion.
+- During the second trial, 12 Odoo write requests failed (five HTTP errors
+  and seven client timeouts). All 11 acknowledged test writes were present
+  after promotion. The original logged-in session still worked, an attachment
+  downloaded with the same SHA-256, and the Odoo pod was not restarted.
+- The disposable pilot remains provisioned. The sanitized machine report is
+  at `/var/lib/hmlab-operations/odoo-postgres-failover-pilot.json` on the control
+  plane. The trial did not cover node loss, network partition, public ingress
+  or acknowledged-write durability under an abrupt asynchronous failover.
+  No Production PostgreSQL cluster was converted to two instances.
+
+Recommended next check: test an isolated worker-loss scenario with realistic
+writes and backups before adopting per-project PostgreSQL HA. Validate
+recovery and acknowledged-write loss separately; Odoo pod redundancy is a
+separate test.
+
 ## HMLAB Odoo domain cutover
 
 Live portal backend revision **122** serves new Production and Staging instances
