@@ -18,7 +18,7 @@ The migration changed the Odoo base URL and Connect target, then rolled the Odoo
 Deployments one at a time. The database data, volumes and Git repositories
 were preserved. The migration checked for file-backed attachments before
 restarting each Odoo pod. Both HTTP and WebSocket routes serve the new address.
-The former Odoo HTTPS addresses remain temporary aliases on the original
+The former Odoo HTTPS addresses initially used aliases on the original
 `https` listener. Port 80 redirects the new wildcard to HTTPS. Migration
 receipts are on the control plane under `/var/lib/hmlab-operations/dev-domain/`.
 
@@ -60,18 +60,27 @@ the same gateway and Ed25519 host key from the approved uploader `odootecsrv1`.
 The existing gateway release remains **4**. Both service names are reserved
 against new Odoo project hostname collisions.
 
-The old registry route remains available for clients configured with
-`registry.cloud.odootec.com` and older Kubernetes revisions. At the Nginx test
-endpoint retirement, 46 historical ReplicaSets referenced that hostname and
-all had zero desired replicas. Current Enterprise deployments use the new
-hostname. The previous SFTP DNS record remains available for upload clients
-with saved instructions.
+### Retirement of cloud HTTPS
 
-The `app.cloud.odootec.com` Nginx test endpoint was retired by removing its
-exact DNS record and both Gateway routes. Envoy returned HTTP 404 for its
-hostname after removal. Before repointing `cloud.odootec.com` to DigitalOcean,
-review the registry and SFTP compatibility addresses and the old Odoo HTTPS
-aliases. DigitalOcean infrastructure remains pending.
+Registry Helm revision **5** removed the legacy registry route. The exact
+`registry.cloud.odootec.com` DNS record and the old registry hostname entries in
+both pull Secrets were removed. The nine Odoo environments now use only their
+`dev.odootec.com` HTTPS hostnames. The old Envoy `https` listener, cert-manager
+Certificate `metallb-test/hmlab-wildcard`, and Secret
+`metallb-test/hmlab-wildcard-tls` were removed. The nine Odoo hosts, portal, and
+canonical registry passed HTTPS checks afterward. Both workers also passed an
+authenticated pull check using the new registry after the credential cleanup.
+
+The control plane holds six private Deployment pod template patches under
+`/var/lib/hmlab-operations/registry-dev-rollback-mml6sg9g/`. Each patch preserves
+the pre-move image digest and references `registry.dev.odootec.com`. Each was
+checked against the running template and accepted in a Kubernetes server-side
+dry run. See the [registry rollback procedure](../infra/registry/README.md#rollback)
+before restoring a template.
+
+The Nginx test endpoint `app.cloud.odootec.com` was retired earlier. The old SFTP
+DNS record remains available for clients with saved instructions. SFTP uses the
+gateway SSH host key. DigitalOcean infrastructure remains pending.
 
 ## Public SFTP access for HMLAB
 

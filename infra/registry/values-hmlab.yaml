@@ -1,7 +1,4 @@
 host: registry.dev.odootec.com
-legacyRoute:
-  host: registry.cloud.odootec.com
-  listener: https
 gateway:
   name: hmlab-gateway
   namespace: metallb-test
