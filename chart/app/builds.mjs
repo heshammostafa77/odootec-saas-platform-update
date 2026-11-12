@@ -178,9 +178,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
         { name: 'BUILD_WEB_MODULE', value: state.webModule },
-        ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256},
-          ...(mode === 'upgrade' ? ['LOGIN','COMPANY','PASSWORD'].map(key =>
-            secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : [])] : [])],
+        ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256}] : []),
+        ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
+        ...((seed || state.saasBootstrap) && mode === 'upgrade' ? ['LOGIN','COMPANY','PASSWORD'].map(key =>
+          secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : [])],
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2', memory: '2Gi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
@@ -332,13 +333,16 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           .split(',').filter(p => p !== '/mnt/project-addons').join(','),
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
       delete state.saasSeed;
+      delete state.saasBootstrap;
       const data = environment.record.data;
       if (data.saasOrderId && state.fresh && !state.development && state.environment === state.project) {
         if (data.saasPhase !== 'provisioning' || state.sha !== data.saasRevision || !data.saasSeed)
-          return save(record,state,'failed','The initial SaaS build must use its approved database and code.');
-        const {seedSha256,seedSecrets,image} = JSON.parse(data.saasSeed);
+          return save(record,state,'failed','The initial SaaS build must use its approved release.');
+        const {seedSha256,seedSecrets,bootstrapModule,image} = JSON.parse(data.saasSeed);
         if (app.image !== image) return save(record,state,'failed','The initial Odoo image differs from the approved SaaS release.');
-        state.saasSeed = {seedSha256,seedSecrets};
+        if (bootstrapModule === 'initial_database') state.saasBootstrap = bootstrapModule;
+        else if (seedSha256 && seedSecrets?.length) state.saasSeed = {seedSha256,seedSecrets};
+        else return save(record,state,'failed','The approved SaaS release is missing its database initialization settings.');
       }
       const deployedBuild = deployment.spec.template.metadata.annotations?.['hmlab.io/build-id'];
       if (deployedBuild && !state.development) {

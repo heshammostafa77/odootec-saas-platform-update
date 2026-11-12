@@ -31,6 +31,37 @@ database and run `npm test`. It tests the real store API and PostgreSQL schema,
 a fake HMLAB service, captured emails and access from a second customer account.
 It creates test records, so use a fresh database for each run.
 
+## Dashboard release and rollback checklist
+
+Before publishing, review the four dashboard screens at desktop and phone
+widths. Run the Store production build and the legacy and managed integration
+tests against separate disposable PostgreSQL databases. Set
+`STORE_MANAGED_TEST_DATABASE_URL` for the managed test. Confirm that a customer
+cannot read another account’s subscription and that approval and decline act
+only on the selected request. Include a temporary provisioning failure in the
+managed test and verify the retry creates one project and one ready email.
+
+Before an authorized rollout, record the installed Helm revision, both running
+image digests, and the Store preview, signup, and provider settings. As of the
+2026-11-12 read-only check, the Store release was revision 10. Recheck it at
+release time. Pin the candidate image by digest and preserve the installed
+Secret references. The dashboard redesign uses the existing schema and APIs.
+
+After rollout, check the web and worker deployments, public HTTPS and the
+developer pilot banner. Use authorized test accounts to verify customer sign-in,
+subscription selection, Odoo launch, Instance health, backup status, and log
+filters. Check the admin queue and review screen against an existing request.
+Use the local rehearsal evidence for approval and retry unless a live test order
+has been authorized separately. Keep the rollout only if both roles can open
+their screens and the worker and existing orders remain healthy.
+
+If the dashboard blocks access, shows another account’s data, misroutes a
+decision, or affects the worker, roll the `odootec-store` release in namespace
+`odootec-store` back to the recorded known-good Helm revision. Verify both
+deployments are ready with their previous image digests, then repeat HTTPS,
+sign-in, customer isolation, and queue checks. Keep the Store database and
+existing orders in place during a dashboard rollback.
+
 ## Pilot deployment
 
 The HMLAB release is deployed in namespace `odootec-store`. The pinned image

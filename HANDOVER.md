@@ -10,13 +10,18 @@ tenants remain separate. See
 [the managed provisioning runbook](docs/MANAGED-SAAS-PROVISIONING.md) and the
 checkpoint for deployment and smoke-test evidence.
 
+Construction now provisions from the pinned GitHub `main` revision into an
+empty database. The legacy HMLAB template project has been retired. See the
+[live cutover checkpoint](docs/CHECKPOINT.md#construction-kit-repository-cutover)
+for the Talabat replacement and release revisions.
+
 **New Odoo projects:** portal backend revision **130** fixes the first build
 for projects whose Odoo image includes all platform modules. See the
 [first-build checkpoint](docs/CHECKPOINT.md#first-build-for-new-odoo-projects).
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **10**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **11**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
@@ -29,6 +34,9 @@ See the [pilot checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot). The sto
 worker uses Google Workspace SMTP relay with `saas@odootec.com`. The store
 administrator confirmed that the reset message reached the inbox.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
+The customer and administrator dashboard redesign is verified locally. See the
+[dashboard checkpoint](docs/CHECKPOINT.md#store-dashboard-design) for test scope
+and the [release and rollback checklist](store/README.md#dashboard-release-and-rollback-checklist).
 
 **SaaS Subscriptions:** the separate menu reads approved customer instances
 from the Store, including Talabat. Search by customer or solution. Open a card for the Production workspace,
@@ -37,18 +45,24 @@ administrator-only Shell, Monitor, and Odoo Logs in their own workspace. The
 Construction Kit template stays outside the tenant runtime resolver. HMLAB administrators
 can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
+The live subscription list shows one Ready Talabat workspace. The original
+order is retired and retained in Store history. See the
+[recovery checkpoint](docs/CHECKPOINT.md#saas-subscription-list-recovery).
 The Talabat migration rehearsal and its current worker capacity requirement
 are recorded in [the migration checkpoint](docs/CHECKPOINT.md#talabat-managed-project-migration-rehearsal).
 Talabat's managed PRD and Staging Connect buttons were verified in Chrome after
 Envoy access was restored. The [production rehearsal results](docs/CHECKPOINT.md#talabat-production-rehearsal)
 record the Enterprise trial, local SMTP test and remaining go-live checks.
+The [Talabat cutover checklist](docs/TALABAT-CUTOVER-CHECKLIST.md) covers the
+maintenance window and rollback. The checkpoint records the latest
+[read-only health check](docs/CHECKPOINT.md#hmlab-read-only-health-check) and
+[backup and restore evidence](docs/CHECKPOINT.md#talabat-backup-and-restore-evidence).
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
-at portal backend revision **129** and React UI revision **35**. The platform
-owner can link or clear a provisioned source project for each package.
-The mapping uses the project UUID in PostgreSQL. See the
-[store checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot) for the remaining
-store integration and pilot steps.
+at portal backend revision **139** and React UI revision **45**. The platform
+owner can select a GitHub repository, ref and Odoo runtime. The portal pins
+the commit and runtime image in PostgreSQL for future approvals. See the
+[repository cutover checkpoint](docs/CHECKPOINT.md#construction-kit-repository-cutover).
 
 **Odoo PostgreSQL failover pilot:** one isolated Odoo pod recovered through
 the unchanged CNPG read/write service after automatic replica promotion.

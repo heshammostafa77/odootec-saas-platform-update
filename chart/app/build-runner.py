@@ -156,13 +156,17 @@ def canonical_version(version):
     return adapt_version(version)
 
 
-def restore_saas_seed():
+def require_empty_saas_database():
     import psycopg2
     with psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=5) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public')")
             if cursor.fetchone()[0]:
-                raise ValueError('The SaaS seed requires an empty PostgreSQL database')
+                raise ValueError('SaaS initialization requires an empty PostgreSQL database')
+
+
+def restore_saas_seed():
+    require_empty_saas_database()
     checksum = hashlib.sha256()
     with NamedTemporaryFile(dir=WORK, prefix='seed-', suffix='.dump') as dump:
         parts = sorted(Path('/seed').glob('part-*'))
@@ -185,12 +189,18 @@ def restore_saas_seed():
 def _execute(check):
     validate_storage()
     seeded = bool(os.environ.get('SAAS_SEED_SHA256'))
+    bootstrap = os.environ.get('SAAS_BOOTSTRAP_MODULE')
+    fresh = os.environ.get('FRESH_DATABASE') == 'true'
+    if bootstrap:
+        if seeded or not fresh or bootstrap != 'initial_database' or os.environ.get('BUILD_DEVELOPMENT') == 'true':
+            raise ValueError('The SaaS bootstrap module is only allowed on a fresh database')
+        require_empty_saas_database()
     if seeded:
         restore_saas_seed()
     addons = os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'
     neutralized = check or os.environ.get('HMLAB_NEUTRALIZE_DATABASE') == 'true'
     # Existing test copies must be scrubbed before executing repository tests.
-    if neutralized and (seeded or os.environ.get('FRESH_DATABASE') != 'true'):
+    if neutralized and (seeded or not fresh):
         neutralize(addons)
     versions = json.loads((WORK / 'versions.json').read_text())
     installed = database_modules()
@@ -199,12 +209,17 @@ def _execute(check):
                        os.environ.get('BUILD_DEVELOPMENT') == 'true',
                        os.environ.get('DEVELOPMENT_MODULE_POLICY', 'all'),
                        json.loads(os.environ.get('DEVELOPMENT_MODULES', '[]')), canonical_version)
+    if bootstrap:
+        if bootstrap not in versions:
+            raise ValueError('An installable addons/initial_database module is required')
+        plan['install'].append(bootstrap)
+        plan['available'] = [name for name in plan['available'] if name != bootstrap]
     print('BUILD_MODULE_PLAN:' + json.dumps(plan, sort_keys=True), flush=True)
     command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
                '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state',
                '--addons-path=' + addons]
     install = plan['install'][:]
-    if os.environ.get('FRESH_DATABASE') == 'true':
+    if fresh:
         install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]
     if install:
         command += ['-i', ','.join(sorted(set(install)))]
@@ -215,6 +230,8 @@ def _execute(check):
     else:
         command += ['--no-http']
     subprocess.run(command, check=True)
+    if bootstrap and bootstrap not in database_modules():
+        raise ValueError('The SaaS bootstrap module did not install')
     # Preserve icons/assets made while upgrading; initialize forked databases' Connect identity.
     setup = '''
 import os

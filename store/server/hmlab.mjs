@@ -34,10 +34,10 @@ export function hmlab(env) {
       if (!source) return null;
       try {
         const result = await source((managed ? managedPath + '/source?' : '/api/saas-packages/source?') + new URLSearchParams({ package: solution }));
-        const reference = managed ? /^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}@[0-9a-f]{64}$/ :
+        const reference = managed ? /^(?:project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|package:(?:construction|property|fund))@[0-9a-f]{64}$/ :
           /^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
         if (!reference.test(result?.template)) {
-          throw new Error('Invalid SaaS source project reference.');
+          throw new Error('Invalid SaaS source reference.');
         }
         return result.template;
       } catch (error) {

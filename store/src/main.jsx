@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
@@ -7,8 +7,12 @@ const products = {
   property:{ name:'Odoo Property Management', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
   fund:{ name:'Odoo Fund Management', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
-const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention' };
+const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired' };
 const moneylessTerms = [1,3,6,12,24];
+const hostname = value => {
+  try { return new URL(value).hostname; }
+  catch { return ''; }
+};
 const date = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
 
 async function api(path, options = {}) {
@@ -41,8 +45,8 @@ function useData(path, interval=0) {
 }
 
 function Brand() { return <a href="/" className="brand"><span className="mark" aria-hidden="true"><i/><i/></span><strong>OdooTec</strong> Store</a>; }
+async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
 function Header({account,acceptingRequests}) {
-  async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
   return <header className="header"><div className="header-inner"><Brand/><nav aria-label="Store navigation"><a href="/#solutions">Solutions</a>{account && <a href="/account">My subscriptions</a>}{account?.role==='admin' && <a href="/admin">Admin</a>}</nav>
     {account ? <button className="button outline" onClick={signOut}>Sign out</button> : acceptingRequests !== false && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
 }
@@ -116,28 +120,134 @@ function RequestForm() {
     <section className="panel summary"><h2>Request summary</h2><dl><div><dt>Odoo solution</dt><dd>{products[solution].name}</dd></div><div><dt>Subscription term</dt><dd>{term} {term===1?'month':'months'}</dd></div><div><dt>Number of users</dt><dd>{seats || '—'}</dd></div></dl></section>
   </div></main>;
 }
+const termLabel = months => months + (months === 1 ? ' month' : ' months');
+
+function Facts({items}) {
+  return <dl className="dashboard-facts">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+function Workspace({account, navigation, children}) {
+  return <div className="store-workspace">
+    <aside className="workspace-sidebar">
+      <a href="/" className="workspace-brand">OdooTec <span>Cloud</span></a>
+      <nav aria-label="Workspace navigation">{navigation}</nav>
+    </aside>
+    <div className="workspace-body">
+      <header className="workspace-bar"><a href="/">Store</a>
+        {account.role==='admin' && <a href={location.pathname==='/admin'?'/account':'/admin'}>{location.pathname==='/admin'?'My subscription':'Admin'}</a>}
+        <span>{account.company || account.email}</span><button className="row-link" onClick={signOut}>Sign out</button>
+      </header>
+      <main className="workspace-content dashboard">{children}</main>
+    </div>
+  </div>;
+}
+
+function WorkspaceHeading({section, title, description, action}) {
+  return <div className="workspace-heading">
+    <div><p className="muted">{section}</p><h1>{title}</h1><p className="muted">{description}</p></div>
+    {action}
+  </div>;
+}
+
+function OdooLink({url}) {
+  return url && <a className="button primary" href={url} target="_blank" rel="noreferrer">Open Odoo ↗</a>;
+}
+
 function InstanceDetails({id}) {
   const {data,error}=useData('/subscriptions/'+id+'/details',30000);
+  const [section,setSection]=useState('Overview');
+  const [level,setLevel]=useState('all');
   const details=data?.details;
-  return <><ErrorNotice message={error}/><div className="metrics">
-    <section className="panel"><h2>Monitoring</h2><p className="metric">{details?.monitoring?.status || 'Unavailable'}</p>{Number.isFinite(details?.monitoring?.availability) && <p>{details.monitoring.availability}% availability</p>}</section>
-    <section className="panel"><h2>Last successful backup</h2><p>{details?.backup?.completedAt ? date(details.backup.completedAt) : 'No backup status available.'}</p></section>
-    <section className="panel"><h2>Recent logs</h2>{details?.logs?.length ? <ul className="logs">{details.logs.slice(0,20).map((log,i)=><li key={i}><strong>{log.level}</strong> {log.message}</li>)}</ul> : <p>No logs available.</p>}</section>
-  </div></>;
+  const logs=details?.logs || [];
+  const visibleLogs=logs.filter(log=>level==='all' || (level==='ERROR' ? ['ERROR','CRITICAL'].includes(log.level) : log.level===level));
+  const pending=!data&&!error;
+  return <section className="instance-details" aria-label="Instance details">
+    <nav className="workspace-tabs" aria-label="Instance details sections">
+      {['Overview','Monitoring','Backups','Logs'].map(tab=><button key={tab} aria-pressed={tab===section} onClick={()=>setSection(tab)}>{tab}</button>)}
+    </nav>
+    <ErrorNotice message={error}/>
+    {pending && <p role="status" className="panel muted">Loading instance details…</p>}
+    {data && <>
+      {['Overview','Monitoring'].includes(section) && <div className="instance-metrics health-metrics">
+        <section className="panel"><h3>Monitoring</h3><p className="metric">{details?.monitoring?.status || 'Unavailable'}</p></section>
+        <section className="panel"><h3>Availability</h3><p className="metric">{Number.isFinite(details?.monitoring?.availability) ? details.monitoring.availability+'%' : 'Unavailable'}</p></section>
+        <section className="panel"><h3>CPU and memory</h3><p className="muted">Resource metrics are unavailable.</p></section>
+      </div>}
+      {['Overview','Backups'].includes(section) && <section className="panel">
+        <div className="dashboard-toolbar"><h3>Latest backup</h3>{section==='Overview' && <button className="row-link" onClick={()=>setSection('Backups')}>View backups</button>}</div>
+        <p className={details?.backup?.completedAt?'metric':'muted'}>{details?.backup?.completedAt ? date(details.backup.completedAt) : 'No successful backup reported.'}</p>
+      </section>}
+      {['Overview','Logs'].includes(section) && <section className="panel dashboard-logs">
+        <div className="dashboard-toolbar"><h3>Recent Odoo logs</h3>{section==='Overview'
+          ? <button className="row-link" onClick={()=>setSection('Logs')}>View all logs</button>
+          : <select aria-label="Log severity" value={level} onChange={event=>setLevel(event.target.value)}><option value="all">All levels</option><option value="WARNING">Warnings</option><option value="ERROR">Errors</option></select>}</div>
+        {(section==='Overview' ? logs.slice(0,3) : visibleLogs).length
+          ? <ul className="log-entries">{(section==='Overview' ? logs.slice(0,3) : visibleLogs).map((log,i)=><li key={i}><strong data-level={log.level}>{log.level}</strong><span>{log.message}</span></li>)}</ul>
+          : <p className="muted">{logs.length?'No recent logs match this filter.':'No logs available.'}</p>}
+      </section>}
+    </>}
+  </section>;
 }
+
+function ActivitySteps({steps}) {
+  return <ol className="workspace-steps">{steps.map(([label,detail,state])=><li key={label} data-state={state}>
+    <strong>{label}</strong>{detail && <span>{detail}</span>}
+  </li>)}</ol>;
+}
+
 function Account({account}) {
   const {data,error}=useData('/subscriptions',10000);
   const [id,setId]=useState(new URLSearchParams(location.search).get('subscription'));
+  const [screen,setScreen]=useState('My subscription');
   const rows=data?.subscriptions || [];
-  const selected=rows.find(r=>r.id===id) || rows[0];
-  return <main className="shell page"><div className="page-heading"><div><p className="context">{account.company}</p><h1>My subscriptions</h1></div><a className="button primary" href="/request">New request</a></div>
-    <ErrorNotice message={error}/>{!data&&!error&&<p role="status">Loading subscriptions…</p>}
+  const selected=rows.find(row=>row.id===id) || rows[0];
+  const ready=selected?.status==='ready';
+  const url=ready && selected.instance_url;
+  const title=products[selected?.solution]?.name || selected?.solution;
+  const progressMessage={
+    review:'Your subscription request is awaiting manual approval.',
+    provisioning:'Your Odoo instance is being prepared.',
+    declined:'Your subscription request was declined.',
+    retired:'This Odoo instance has been retired.',
+    failed:'Your Odoo instance could not be provisioned.'
+  };
+  const launch=screen==='Instance health' && <OdooLink url={url}/>;
+  return <Workspace account={account} navigation={<>
+    {['My subscription','Instance health'].map(tab=><button key={tab} aria-current={screen===tab?'page':undefined} onClick={()=>setScreen(tab)}>{tab}</button>)}
+    <a href="/request">New request</a>
+  </>}>
+    <WorkspaceHeading section={screen==='My subscription'?'Subscription':'Instances'} title={screen}
+      description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
+    <ErrorNotice message={error}/>
+    {!data&&!error&&<p role="status" className="panel">Loading subscriptions…</p>}
     {data&&!rows.length&&<div className="panel"><p>You haven’t requested a subscription yet.</p><a href="/#solutions">Explore solutions →</a></div>}
-    {selected && <><label className="selector">Subscription<select value={selected.id} onChange={event=>setId(event.target.value)}>{rows.map(r=><option key={r.id} value={r.id}>{products[r.solution].name} · {date(r.requested_at)}</option>)}</select></label>
-    <section className="panel instance"><div><h2>{products[selected.solution].name}</h2><p>{selected.term} {selected.term===1?'month':'months'} · {selected.seats} users</p><Status value={selected.status}/></div>
-    {selected.status==='ready'&&selected.instance_url&&<a className="button primary" href={selected.instance_url} target="_blank" rel="noreferrer">Open Odoo ↗</a>}</section>
-    {selected.status==='ready' && <><TenantAccess key={selected.id} order={selected}/><InstanceDetails key={selected.id} id={selected.id}/></>}</>}
-  </main>;
+    {selected && <div className="dashboard-stack">
+      <label className="workspace-picker">{screen==='My subscription'?'Subscription':'Instance'}
+        <select value={selected.id} onChange={event=>setId(event.target.value)}>
+          {rows.map(row=><option key={row.id} value={row.id}>{products[row.solution]?.name || row.solution} · {date(row.requested_at)}</option>)}
+        </select>
+      </label>
+      {screen==='My subscription' ? <>
+        <section className="panel"><div className="instance"><div><h2>{title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={selected.status}/></div>
+          <Facts items={[
+            ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
+            ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : [])
+          ]}/>
+        </section>
+        {ready && <section className="panel"><div className="instance"><div><h3>Your instance</h3><p className="muted">{url ? hostname(url) : 'Managed Odoo instance'}</p></div><OdooLink url={url}/></div></section>}
+        {ready && <TenantAccess key={selected.id} order={selected}/>}
+        <section className="panel"><h3>Subscription request</h3>
+          <ActivitySteps steps={[
+            ['Submitted',date(selected.requested_at),'done'],
+            ['Approved',selected.reviewed_at && date(selected.reviewed_at),['provisioning','ready','failed'].includes(selected.status)?'done':'pending'],
+            [selected.status==='failed'?'Provisioning failed':'Ready',selected.ready_at && date(selected.ready_at),ready?'done':selected.status==='failed'?'failed':'pending']
+          ]}/>
+          {progressMessage[selected.status] && <p className="note" role="status">{progressMessage[selected.status]}</p>}
+        </section>
+      </> : ready ? <><div><Status value={selected.status}/> {url && <span className="muted">{hostname(url)}</span>}</div><InstanceDetails key={selected.id} id={selected.id}/></> :
+        <p className="panel muted" role="status">{progressMessage[selected.status] || 'Instance details become available when Odoo is ready.'}</p>}
+    </div>}
+  </Workspace>;
 }
 function TenantAccess({order}) {
   const [state,setState]=useState({busy:false,error:'',credentials:null});
@@ -172,56 +282,102 @@ function ProvisioningActivity({request}) {
   const finishedAt=ready_at || provisioning_finished_at;
   const seconds=Math.max(0,Math.floor(((finishedAt?Date.parse(finishedAt):now)-Date.parse(reviewed_at))/1000));
   const duration=seconds>=60 ? Math.floor(seconds/60)+'m '+seconds%60+'s' : seconds+'s';
-  return <section aria-label="Provisioning activity">
+  return <section className="provisioning-activity" aria-label="Provisioning activity">
     <h3>Provisioning activity</h3>
     {(finishedAt || status==='provisioning') && <p><strong>{duration}</strong> {status==='provisioning'?'elapsed':'total'}</p>}
-    <ul>
-      <li>Approved and queued · {date(reviewed_at)}</li>
-      {status==='provisioning' && <li>{provisioning_error?'Retrying provisioning':'Preparing your Odoo instance'}</li>}
-      {status==='failed' && <li>Provisioning did not complete{finishedAt?' · '+date(finishedAt):''}</li>}
-      {status==='ready' && <li>Odoo instance ready · {date(ready_at)}</li>}
-      {status==='ready' && <li>{access_email_sent_at?'Access email sent · '+date(access_email_sent_at):access_email_error==='failed'?'Access email could not be sent':access_email_error==='retrying'?'Retrying access email':'Access email queued'}</li>}
-    </ul>
+    <ActivitySteps steps={[
+      ['Approved and queued',date(reviewed_at),'done'],
+      [status==='failed'?'Provisioning failed':status==='ready'?'Instance ready':provisioning_error?'Retrying provisioning':'Preparing instance',
+        finishedAt && date(finishedAt),status==='failed'?'failed':status==='ready'?'done':'active'],
+      ['Access email',access_email_sent_at?'Sent · '+date(access_email_sent_at):access_email_error==='failed'?'Delivery failed':access_email_error==='retrying'?'Retrying delivery':status==='ready'?'Queued':null,
+        access_email_sent_at?'done':access_email_error==='failed'?'failed':'pending']
+    ]}/>
   </section>;
 }
-function Admin() {
+function Admin({account}) {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
-  const [state,setState]=useState({busy:false,error:''});
+  const [search,setSearch]=useState('');
+  const [status,setStatus]=useState('all');
+  const [state,setState]=useState({busy:false,error:'',id:null});
   const rows=data?.requests || [];
-  const current=rows.find(r=>r.id===selected) || rows.find(r=>r.status==='review') || rows[0];
-  async function decide(decision) {
-    setSelected(current.id);
-    setState({busy:true,error:''});
-    try { await api('/admin/requests/'+current.id+'/decision',{method:'POST',body:JSON.stringify({decision})}); reload(); setState({busy:false,error:''}); }
-    catch(error) { setState({busy:false,error:error.message}); }
-  }
-  async function remove() {
-    if (!confirm('Delete the subscription request for ' + current.company + '?')) return;
-    setState({busy:true,error:''});
+  const query=search.trim().toLowerCase();
+  const filtered=rows.filter(row=>(status==='all'||row.status===status) &&
+    [row.company,row.email,row.id,products[row.solution]?.name].some(value=>value?.toLowerCase().includes(query)));
+  const current=rows.find(row=>row.id===selected);
+  const reviewBack=useRef(null);
+  const requestButtons=useRef(new Map());
+  const previousSelection=useRef(null);
+  useEffect(() => {
+    if (selected) reviewBack.current?.focus();
+    else requestButtons.current.get(previousSelection.current)?.focus();
+    previousSelection.current=selected;
+  },[selected]);
+
+  async function updateRequest(decision) {
+    const {id,company}=current;
+    if (decision==='delete' && !confirm('Delete the subscription request for '+company+'?')) return;
+    setSelected(id);
+    setState({busy:true,error:'',id});
     try {
-      await api('/admin/requests/'+current.id,{method:'DELETE'});
-      setSelected(null);
+      const path='/admin/requests/'+id;
+      if (decision==='delete') await api(path,{method:'DELETE'});
+      else await api(path+'/decision',{method:'POST',body:JSON.stringify({decision})});
+      if (decision==='delete') setSelected(null);
       reload();
-      setState({busy:false,error:''});
-    } catch(error) { setState({busy:false,error:error.message}); }
+      setState({busy:false,error:'',id});
+    } catch(error) { setState({busy:false,error:error.message,id}); }
   }
-  return <main className="shell page"><p className="context">OdooTec SaaS Platform</p><h1>Subscription requests</h1><ErrorNotice message={error}/>
-    {!data&&!error&&<p role="status">Loading requests…</p>}{data&&!rows.length&&<div className="panel"><p>There are no subscription requests yet.</p></div>}
-    {current && <div className="split admin-layout"><div className="panel table-wrap"><table><thead><tr><th>Customer</th><th>Solution</th><th>Term</th><th>Users</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} className={r.id===current.id?'selected':''}><td><button className="row-link" onClick={()=>setSelected(r.id)}>{r.company}</button></td><td>{products[r.solution].name}</td><td>{r.term} mo.</td><td>{r.seats}</td><td><Status value={r.status}/></td></tr>)}</tbody></table></div>
-      <section className="panel summary"><h2>{current.company}</h2><p className="muted">{current.email}</p><dl><div><dt>Solution</dt><dd>{products[current.solution].name}</dd></div><div><dt>Term</dt><dd>{current.term} months</dd></div><div><dt>Users</dt><dd>{current.seats}</dd></div><div><dt>Status</dt><dd><Status value={current.status}/></dd></div></dl>
-      <ErrorNotice message={state.error}/>
-      <ProvisioningActivity key={current.id} request={current}/>
-      {current.status==='review' && <p className="note">{current.approvalAvailable ? 'Approval queues the Construction pilot instance.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
-      <div className="actions">
-        {current.status==='review' && <>
-          <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>decide('approve')}>Approve request</button>
-          <button className="button secondary" disabled={state.busy} onClick={()=>decide('decline')}>Decline</button>
-        </>}
-        {['review','declined'].includes(current.status) && <button className="button secondary" disabled={state.busy} onClick={remove}>Delete request</button>}
-      </div></section>
-    </div>}
-  </main>;
+
+  return <Workspace account={account} navigation={<button aria-current="page" disabled={state.busy} onClick={()=>setSelected(null)}>Subscription requests</button>}>
+    <ErrorNotice message={error}/>
+    {!selected ? <>
+      <WorkspaceHeading section="Subscriptions" title="Subscription requests" description="Review and approve subscription requests for OdooTec Cloud."/>
+      {!data&&!error&&<p className="panel" role="status">Loading requests…</p>}
+      {data && <>
+        <div className="request-counts" aria-label="Recent request counts">
+          {['review','provisioning','ready','failed'].map(value=><button key={value} type="button" data-status={value} aria-pressed={status===value} onClick={()=>setStatus(status===value?'all':value)}>
+            <span>{statusLabels[value]}</span><strong>{rows.filter(row=>row.status===value).length}</strong>
+          </button>)}
+        </div>
+        <div className="dashboard-stack">
+          <div className="dashboard-toolbar">
+            <input type="search" aria-label="Search requests" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/>
+            <select aria-label="Request status" value={status} onChange={event=>setStatus(event.target.value)}>
+              <option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          {filtered.length ? <div className="panel table-wrap"><table aria-label="Subscription requests"><thead><tr><th scope="col">Customer</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col">Users</th><th scope="col">Status</th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}>
+            <td><button className="row-link" ref={node=>{
+              if (node) requestButtons.current.set(row.id,node);
+              else requestButtons.current.delete(row.id);
+            }} onClick={()=>setSelected(row.id)}>{row.company} <span aria-hidden="true">›</span></button></td><td>{products[row.solution]?.name || row.solution}</td><td className="term-cell">{row.term} mo.</td><td>{row.seats}</td><td><Status value={row.status}/></td>
+          </tr>)}</tbody></table></div> : <p className="panel" role="status">{rows.length?'No requests match your search and filters.':'There are no subscription requests yet.'}</p>}
+        </div>
+      </>}
+    </> : <>
+      <button ref={reviewBack} className="row-link workspace-back" disabled={state.busy} onClick={()=>setSelected(null)}>← Subscription requests</button>
+      <WorkspaceHeading section="Subscriptions" title="Review request" description="Review this subscription and its provisioning activity."/>
+      {!current && <p className="panel" role="status">This request is no longer available.</p>}
+        {current && <section className="panel request-detail" aria-label="Selected request">
+          <div className="request-detail-header"><h2>{current.company}</h2><Status value={current.status}/></div><p className="muted">{current.email}</p>
+          <Facts items={[
+            ['Solution',products[current.solution]?.name || current.solution],['Term',termLabel(current.term)],['Users',current.seats],['Requested',date(current.requested_at)]
+          ]}/>
+          {state.id===current.id && <ErrorNotice message={state.error}/>}
+          <ProvisioningActivity key={current.id} request={current}/>
+          {current.status==='review' && <p className="note">{current.approvalAvailable ? 'Approval queues provisioning for this subscription.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
+          <div className="actions">
+            {current.status==='ready' && current.instance_url && <a className="button secondary" href={current.instance_url} target="_blank" rel="noreferrer">Open Odoo ↗</a>}
+            {current.status==='review' && <>
+              <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>updateRequest('approve')}>Approve request</button>
+              <button className="button secondary" disabled={state.busy} onClick={()=>updateRequest('decline')}>Decline</button>
+            </>}
+            {['review','declined'].includes(current.status) && <button className="button danger" disabled={state.busy} onClick={()=>updateRequest('delete')}>Delete request</button>}
+          </div>
+        </section>}
+    </>}
+  </Workspace>;
 }
 
 function App() {
@@ -239,12 +395,13 @@ function App() {
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
   else if (path==='/request') content=<RequestForm/>;
   else if (path==='/account') content=<Account account={account}/>;
-  else if (path==='/admin') content=account.role==='admin'?<Admin/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin') content=account.role==='admin'?<Admin account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  return <><Header account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
+  const workspace=account && (path==='/account' || (path==='/admin' && account.role==='admin'));
+  return <>{!workspace && <Header account={account} acceptingRequests={acceptingRequests}/>} {preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

@@ -1,5 +1,105 @@
 # Current checkpoint
 
+## SaaS subscription list recovery
+
+On 2026-11-12, the Store report returned both Talabat orders successfully.
+The portal returned HTTP 503 because the retired order had no automatic
+workspace link and the catalog lacked the optional legacy bindings table.
+The catalog client masks the PostgreSQL error code the fallback expects.
+Applied `scripts/saas-subscription-projects.psql` to the live `platform`
+database. The additive migration created the table and granted the portal
+catalog role SELECT access. Apply this migration when bringing up SaaS
+reporting on another cluster.
+
+The live list, search and new order detail returned HTTP 200. In signed-in
+Chrome the newer Talabat card showed Ready, and its Open link loaded PRD in
+the managed project. The Store status of the earlier order
+(`c648553f-6b98-4cc4-a028-5c02fb9d0a1e`) was changed to `retired` after
+verifying that its deployment and routes were gone. Chrome then showed one
+Ready Talabat card. The original order remains in Store history. The schema
+change is live, and the Store's capitalized Retired label is in local source.
+The Store flow tests with disposable PostgreSQL and the frontend build passed.
+
+## Construction Kit repository cutover
+
+The Construction Kit repository's default branch, `main`, contains the former
+`PRD` history and the `initial_database` addon at commit `aa6e299`. The source
+repository's `PRD` branch and the legacy project `construction-saas-ket` are gone.
+On 2026-11-12, the live Construction package was linked to this commit and the
+20.0 Enterprise runtime after the additive catalog migration and Helm rollouts:
+`platform-setup` 139, `platform-ui-preview` 45, and `odootec-store` 11.
+
+A new Talabat request (`786e8cec-f425-4b16-9051-a3f960249008`) reached Ready
+in 246 seconds. The independent production database installed both
+`initial_database` and `base_account_budget`. HTTPS and tenant authentication
+passed, and the Store marked the access email sent. See the
+[live instance](https://saas-786e8cecf4254b169051a3f96.dev.odootec.com/web/login).
+
+The old customer-facing Talabat pilot was retired after verification. Its
+retained local PV `hmlab-project-local-w01-14` is Released; scrub it through the
+storage lifecycle before any reuse. The old Store order is recorded as retired.
+
+After the operator deleted the separate `talabat` rehearsal project, the
+rehearsal and its Staging environment were absent from the project catalog and
+Kubernetes. The replacement order's workspace
+`saas-786e8cecf4254b169051a3f96` remained Ready. The Odoo login returned HTTP
+200, its PostgreSQL instance was Ready, and both addons were still installed.
+The Construction package still pointed to the pinned GitHub revision.
+
+## Store dashboard design
+
+The customer workspace (`/account`) has My subscription and Instance health
+screens. It shows the selected plan, request progress, Odoo access and the
+available monitoring, backup timestamp and logs. CPU and memory charts,
+backup size and retention await Store API fields. The administrator workspace
+(`/admin`) has a searchable queue and a dedicated review screen. It shows
+recorded provisioning milestones, duration and access email status.
+
+The Store production build passed. Chrome verified the four screens at 1366
+and 390 pixels with a local Talabat-style fixture. Checks covered keyboard
+navigation, empty and loading states, denied admin access, provisioning
+failure, log filtering and approval of the selected request only. Review
+screenshots are in the ignored local `artifacts/store-dashboard-review/` folder.
+Repository checks passed with 128 JavaScript and 41 Python tests. Two tests
+were skipped and local Helm was unavailable. The React portal type check,
+build and all 71 tests passed. The Store’s three integration tests use separate
+disposable local PostgreSQL databases and mock provisioning and email.
+
+The dashboard changes have been verified locally. The live Store is at Helm revision 11.
+Live deployment and a signed-in check with Talabat's actual data are pending.
+See the [Store release and rollback checklist](../store/README.md#dashboard-release-and-rollback-checklist).
+
+## HMLAB read-only health check
+
+On 2026-11-12 at approximately 20:10 UTC, the control plane and both workers
+were Ready. All 17 CloudNativePG clusters reported healthy. The platform and
+Store databases each had two ready instances. Talabat’s managed PRD, managed
+Staging, and customer-facing pilot each had one ready PostgreSQL instance.
+The most recent restart on the current pods was the Store replica at 18:16 UTC,
+reported as Completed. The current managed Talabat pods showed zero restarts.
+
+Kubernetes reported six Available 10 GiB project PVs and 32 Bound PVs across
+the cluster. Kubelet reported 166.6 GiB and 159.7 GiB free on the worker root
+and image filesystems. The direct worker SSH host keys differed from the saved
+keys. Dedicated mount free space was not checked over SSH. The portal, Store,
+managed Talabat PRD, managed Staging, and the original customer-facing pilot
+each returned HTTP 200 with successful TLS verification from the LAN.
+
+## Talabat backup and restore evidence
+
+The most recent verified restore recorded in this handover used the online
+pilot dump described in the migration rehearsal below. Its SHA-256 manifest
+verified. The restored PRD and Staging matched the pilot's contact fingerprints
+and all 46 checked non-asset attachment fingerprints. That recovery point is
+the rehearsal export. A final write-frozen backup and isolated restore remain
+part of the cutover procedure.
+
+The managed PRD backup job `talabat-production-rehearsal-backup` completed at
+19:22:04 UTC on 2026-11-12. It is annotated as manual and owned by
+`talabat-daily`, which explains the matching CronJob last-success time. The
+CronJob's last-schedule field was empty. The first scheduled artifact and an
+isolated restore from the managed PRD RustFS backup remain unverified.
+
 ## Talabat production rehearsal
 
 On 2026-11-12, the managed `talabat` PRD rehearsal completed a fresh backup
@@ -126,6 +226,8 @@ backup. Keep the old database for rollback, and record how any writes accepted
 after the switch would be preserved. Insert the Store order to project binding
 after verifying the final HTTPS route, access and data. Any later pilot cleanup
 must preserve the Store subscription's existing credential retrieval path.
+See the [Talabat cutover and rollback checklist](TALABAT-CUTOVER-CHECKLIST.md)
+for the preflight, maintenance sequence and operator decisions.
 
 ## SaaS subscriptions in HMLAB
 

@@ -540,6 +540,29 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return result.data;
   }
 
+  async function resolveSaasRepository({ repository, ref, odooRelease }) {
+    const runtime = releaseCatalog(config.provisioning).find(item => item.id === odooRelease);
+    if (!runtime || !/@sha256:[a-f0-9]{64}$/.test(runtime.image))
+      throw Object.assign(Error('Choose an Odoo runtime with a pinned image.'), { status: 422 });
+    try {
+      const access = await installationToken();
+      const path = '/repos/' + repository;
+      const repo = await apiRequest(path, access);
+      if (!repo.private || repo.archived || repo.disabled || repo.owner?.login.toLowerCase() !== config.owner.toLowerCase() ||
+          repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.name.startsWith('saas-'))
+        throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
+      const commit = await apiRequest(path + '/commits/' + encodeURIComponent(ref), access);
+      if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('GitHub did not return a commit.');
+      const manifest = await apiRequest(path + '/contents/addons/initial_database/__manifest__.py?ref=' + commit.sha, access);
+      if (manifest.type !== 'file') throw Object.assign(Error('The selected revision must include addons/initial_database/__manifest__.py.'), { status: 422 });
+      return { repository: repo.full_name, repositoryId: String(repo.id), ref, revision: commit.sha, odooRelease, image: runtime.image };
+    } catch (error) {
+      if (error.status === 404) throw Object.assign(Error('Check the GitHub App access, the selected revision, and addons/initial_database/__manifest__.py.'), { status: 422 });
+      if (error.status === 422) throw error;
+      throw Object.assign(Error('Could not verify the package source with GitHub.'), { status: 503 });
+    }
+  }
+
   async function reserveManaged(order, release) {
     if (!managedSaasEnabled || !configured || !projectMaps || !builds || !credentials.projectKey || !backups)
       return {status:503,body:{error:'Managed project provisioning is disabled.'}};
@@ -626,6 +649,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     if (!data.saasRevision) {
       access = await installationToken();
+      if (release.bootstrapModule) {
+        const source = await apiRequest('/repos/' + release.repository, access);
+        if (String(source.id) !== release.repositoryId || source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !source.private) {
+          await saveManaged(record,{saasPhase:'failed'});
+          return;
+        }
+      }
       const head = await apiRequest(path + '/git/ref/heads/' + encodeURIComponent(repo.default_branch),access);
       const revision = await seedManagedRepository({source:release.repository,revision:release.revision,
         target:repo.full_name,initialHead:head.object.sha,access});
@@ -1704,6 +1734,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }});
   handler.upgrade=shells.upgrade;
   handler.reserveManaged = reserveManaged;
+  handler.resolveSaasRepository = resolveSaasRepository;
+  handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
+    .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
+    .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
   handler.accessManaged = accessManaged;
   handler.configured = configured;

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { smallJson } from './import-sftp.mjs';
+import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -31,12 +32,25 @@ export const managedOrderFingerprint = order => digest(JSON.stringify([
 ])).toString('hex');
 
 function releaseReference(template, release) {
+  if (release.bootstrapModule) {
+    const { repository, repositoryId, revision, odooRelease, image } = release;
+    return template + '@' + digest(JSON.stringify([repository, repositoryId, revision, odooRelease, image, release.bootstrapModule])).toString('hex');
+  }
   const {package: name, repository, revision, seedSha256, seedSecrets, odooRelease, image} = release;
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, reserve, status, access }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access }) {
   const base = '/api/internal/managed-saas';
+  async function repositoryRelease(name) {
+    if (!['construction', 'property', 'fund'].includes(name)) return null;
+    const mapping = await mappedRepository?.(name);
+    if (!mapping) return undefined;
+    const release = mapping.source;
+    return release && githubRepository.test(release.repository) && /^[1-9][0-9]*$/.test(release.repositoryId) &&
+      /^[a-f0-9]{40}$/.test(release.revision) && /^[a-z0-9-]+$/.test(release.odooRelease) &&
+      /@sha256:[a-f0-9]{64}$/.test(release.image) ? { ...release, package: name, bootstrapModule } : null;
+  }
   return async (req, url, send) => {
     if (url.pathname !== base && !url.pathname.startsWith(base + '/')) return false;
     if (!token || !timingSafeEqual(digest(req.headers.authorization ?? ''), digest('Bearer ' + token))) {
@@ -45,9 +59,12 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, reserve, st
     }
     try {
       if (url.pathname === base + '/source' && req.method === 'GET') {
-        const template = await mappedTemplate(url.searchParams.get('package'));
-        if (!managedRelease(releases, template)) send(404, { error: 'No approved SaaS release is registered.' });
-        else send(200, { template: releaseReference(template, managedRelease(releases, template)) });
+        const name = url.searchParams.get('package');
+        const repository = await repositoryRelease(name);
+        const template = repository === undefined ? await mappedTemplate(name) : 'package:' + name;
+        const release = repository === undefined ? managedRelease(releases, template) : repository;
+        if (!release) send(404, { error: 'No approved SaaS release is registered.' });
+        else send(200, { template: releaseReference(template, release) });
       } else if (url.pathname === base && req.method === 'POST') {
         const order = await smallJson(req);
         if (!order || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
@@ -57,9 +74,10 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, reserve, st
           send(422, { error: 'Invalid managed SaaS order.' });
         } else {
           const template = typeof order.template === 'string' ? order.template.split('@')[0] : '';
-          const release = managedRelease(releases, template);
+          const fromRepository = template.startsWith('package:');
+          const release = fromRepository ? await repositoryRelease(template.slice(8)) : managedRelease(releases, template);
           const allowed = release && releaseReference(template, release) === order.template &&
-            await mappedTemplate(release.package) === template;
+            (fromRepository || await mappedTemplate(release.package) === template);
           const result = await reserve(order, allowed ? release : null);
           send(result.status, result.body);
         }

@@ -9,10 +9,39 @@ const packages = new Map([
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const eligible = "p.name LIKE 'project-%' AND p.data->>'provisioned' = 'true' AND NOT (p.data ?| ARRAY['saasOrderId','saasWorkspaceOrderId']) AND coalesce(p.data->>'deleting', '') = ''";
 const table = 'portal_catalog.saas_package_projects';
+const repositoryTable = 'portal_catalog.saas_package_repositories';
 const records = 'portal_catalog.records';
+export const githubRepository = /^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9_.-]{1,100}$/i;
+export const bootstrapModule = 'initial_database';
 
 export function saasPackageCatalog(query) {
   return {
+    async repositorySettings() {
+      const { rows } = await query(`
+        SELECT coalesce(n.package, l.package) AS package, n.source, n.revision, (l.package IS NOT NULL) AS legacy
+        FROM ${repositoryTable} n FULL JOIN ${table} l USING (package)
+      `);
+      return [...packages].map(([id, name]) => {
+        const row = rows.find(row => row.package === id);
+        return { id, name, source: row?.source ?? null, revision: row?.revision ?? null,
+          legacy: Boolean(row?.legacy && !row.revision) };
+      });
+    },
+    async saveRepository(id, source, revision) {
+      const { rowCount } = await query(`
+        INSERT INTO ${repositoryTable} AS mapping (package, source, revision)
+        SELECT $1, $2, $3 WHERE $4::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM ${repositoryTable} WHERE package = $1 AND revision = $4
+        )
+        ON CONFLICT (package) DO UPDATE SET source = excluded.source, revision = excluded.revision
+        WHERE mapping.revision = $4
+      `, [id, source, randomUUID(), revision]);
+      return rowCount === 1;
+    },
+    async resolveRepository(id) {
+      const { rows } = await query(`SELECT source FROM ${repositoryTable} WHERE package = $1`, [id]);
+      return rows[0];
+    },
     async list() {
       const { rows } = await query(`
         SELECT p.uid AS "projectUid", p.data->>'name' AS name,
@@ -67,7 +96,7 @@ export function saasPackageCatalog(query) {
 
 const hash = value => createHash('sha256').update(value).digest();
 
-export function saasPackageRoutes({ catalog, isOwner, origin, token }) {
+export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSource, odooReleases }) {
   return async (req, url, send) => {
     const admin = url.pathname === '/api/admin/saas-packages';
     if (!admin && url.pathname !== '/api/saas-packages/source') return false;
@@ -86,20 +115,25 @@ export function saasPackageRoutes({ catalog, isOwner, origin, token }) {
         const template = packages.has(id) ? await catalog.resolve(id) : null;
         send(template ? 200 : 404, template ? { template } : { error: 'No source project is linked to this package.' });
       } else if (admin && req.method === 'GET') {
-        send(200, await catalog.list());
+        send(200, { packages: await catalog.repositorySettings(), releases: odooReleases() });
       } else if (admin && req.method === 'PATCH') {
         if (req.headers.origin !== origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid package settings request.' });
         } else {
-          const { projectUid, revision } = await smallJson(req);
-          if (!packages.has(id) || (projectUid !== null && (typeof projectUid !== 'string' || !uuid.test(projectUid))) ||
-              (revision !== null && (typeof revision !== 'string' || !uuid.test(revision))) ||
-              (projectUid === null && revision === null)) {
-            send(422, { error: 'Choose a package and an available project.' });
-          } else if (!await catalog.save(id, projectUid, revision)) {
-            send(409, { error: 'The mapping changed or the selected project is unavailable. Reload the settings and try again.' });
+          const { source, revision } = await smallJson(req);
+          if (!packages.has(id) || (source !== null && (!source || typeof source.repository !== 'string' ||
+              !githubRepository.test(source.repository) || typeof source.ref !== 'string' ||
+              !/^[a-z0-9][a-z0-9._/-]{0,119}$/i.test(source.ref) ||
+              !odooReleases().some(release => release.id === source.odooRelease))) ||
+              (revision !== null && (typeof revision !== 'string' || !uuid.test(revision)))) {
+            send(422, { error: 'Enter a GitHub repository, branch or commit, and a supported Odoo version.' });
           } else {
-            send(200, { saved: true });
+            const pinned = source === null ? null : await resolveSource(source);
+            if (!await catalog.saveRepository(id, pinned, revision)) {
+              send(409, { error: 'The mapping changed. Reload the settings and try again.' });
+            } else {
+              send(200, { saved: true });
+            }
           }
         }
       } else {

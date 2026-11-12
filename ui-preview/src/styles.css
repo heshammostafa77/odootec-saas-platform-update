@@ -326,7 +326,9 @@ main.sftp-admin-container {
 .saas-package-row h2 {margin:0 0 .5rem}
 .saas-package-row button {margin-top:1.4rem}
 .saas-project-picker label {display:block;font-size:.875rem;font-weight:600;margin-bottom:.35rem}
-.saas-project-picker select {width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:4px;background:white;color:inherit}
+.saas-project-picker :is(input,select) {width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:4px;background:white;color:inherit;font:inherit}
+.saas-repository-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.75rem;margin-top:.65rem}
+.saas-repository-fields :is(input,select) {display:block;margin-top:.35rem}
 .saas-project-picker p {margin:.5rem 0 0;overflow-wrap:anywhere}
 .saas-reload {margin-top:.75rem}
 @media(max-width:700px) {

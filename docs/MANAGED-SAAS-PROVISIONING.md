@@ -6,7 +6,28 @@ configured. Earlier orders and queued jobs keep their original provider.
 The Store keeps the request, approval and email queue. HMLAB owns the repository,
 PRD workload, PostgreSQL cluster, HTTPS hostname and project backups.
 
-## Publish a package release
+## Publish a repository release
+
+In **Settings → SaaS Packages**, enter the private GitHub repository, the
+branch or commit to pin, and the Odoo release. For Construction, use
+`heshammostafa77/construction-saas-kit`, `main`, and **20.0 Enterprise**.
+Saving verifies the repository through the existing GitHub App and pins the
+commit and the Odoo image. To publish new code, save the mapping again. Existing
+tenant projects retain their own repositories and databases.
+
+Put the installable `initial_database` addon under `addons/`. Its manifest
+declares the modules every new customer should receive. Provisioning starts
+with an empty PostgreSQL database, skips demo data, and verifies the bootstrap
+addon is installed before the first deployment is marked Ready. Enterprise
+activation remains separate from the Store subscription.
+
+For rollout, first apply `scripts/saas-package-projects.psql` to the platform
+catalog, deploy the compatible Store web and worker, then deploy the portal
+backend and UI. Save the Construction mapping and verify a disposable order
+before deleting the old `construction-saas-ket` project. Existing legacy
+orders still use the release they reserved.
+
+## Legacy project releases
 
 1. Link the template in **Settings → SaaS Packages**. Record its project UID,
    approved PRD commit SHA, repository and pinned Odoo runtime image.

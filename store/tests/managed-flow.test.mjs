@@ -21,6 +21,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
   const projects = new Map(), requests = [], delivered = [];
   const token = 'local-managed-test';
+  let statusAttempts = 0;
   const route = managedSaasRoutes({
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
     reserve:async (order,approved) => {
@@ -31,7 +32,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
       if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),fingerprint:managedOrderFingerprint(order)});
       return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
     },
-    status:async id => ({status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).name+'.example.test/web/login'}})
+    status:async id => {
+      statusAttempts += 1;
+      if (statusAttempts === 1) return {status:503,body:{}};
+      return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).name+'.example.test/web/login'}};
+    }
   });
   const api = createServer(async (req,res)=>{
     const send = (status,body) => res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(body));
@@ -75,6 +80,12 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal(projects.size,1);
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
   assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'provisioning');
+  assert.equal(await workOnce(work),false);
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  assert.equal(await workOnce(work),true);
+  assert.equal(statusAttempts,2);
+  assert.equal(projects.size,1);
   const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[id]);
   assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+projects.get(id).name+'.example.test/web/login'});
   assert.equal((await fetch(apiUrl+'/api/internal/managed-saas/managed-'+id)).status,403);

@@ -161,6 +161,11 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal((await call(access,{method:'POST',cookie:owner.cookie,body:{token:'z'.repeat(43)}})).status,403);
   await db.query("UPDATE subscriptions SET ready_at=now()-interval '25 hours' WHERE id=$1",[id]);
   assert.equal((await call(access,{method:'POST',cookie:owner.cookie,body:{token:accessToken}})).status,403);
+  await db.query("UPDATE subscriptions SET status='retired' WHERE id=$1",[id]);
+  assert.deepEqual((await (await report(env.STORE_REPORT_TOKEN)).json()).subscriptions,[]);
+  assert.equal((await report(env.STORE_REPORT_TOKEN,'?id='+id)).status,404);
+  assert.equal((await call(access,{method:'POST',cookie:owner.cookie,body:{token:accessToken}})).status,404);
+  assert.equal((await call('/admin/requests',{cookie:admin.cookie})).body.requests.find(row=>row.id===id).status,'retired');
 });
 
 test('public preview exposes catalog mode and blocks account and subscription writes', async t => {
