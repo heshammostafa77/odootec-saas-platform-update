@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { buildPipeline } from '../chart/app/builds.mjs';
 const sha = 'a'.repeat(40);
 const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
-  { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [], volumeMounts: [] }
-], volumes: [], initContainers: [] } } };
+  { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [] }
+], initContainers: [] } } };
 function fixture(phase, options = {}) {
   const writes = [];
   const state = { id: 'build-' + 'b'.repeat(32), environment: 'sample', project: 'sample', branch: 'PRD', sha,
@@ -50,6 +50,28 @@ test('candidate retains worker settings while installing immutable source withou
   assert.ok(candidate.spec.containers[0].args.includes('--workers=4'));
   assert.deepEqual(candidate.spec.initContainers.map(c=>c.name),['source']);
   assert.equal(candidate.metadata.annotations['hmlab.io/git-revision'],sha);
+  assert.deepEqual(candidate.spec.volumes.map(volume=>volume.name),['runner','bundle','source']);
+});
+
+test('first Production build creates an isolated check with no platform volume mounts', async t => {
+  const f=fixture('queued');
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([1,2,3])));
+  const k=async(path,body)=>{
+    if(body){
+      f.writes.push({path,body});
+      return {status:path.endsWith(f.state.id)?200:201,data:body};
+    }
+    if(path.includes('/deployments/')) return {status:200,data:{metadata:{},spec:previous}};
+    if(path.includes('/clusters/')) return {status:200,data:{spec:{imageName:'postgres'}}};
+    throw Error('Unexpected '+path);
+  };
+  const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},
+    resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',
+    apiRequest:async()=>({commit:{sha}})});
+  await pipeline.step(f.record);
+  const job=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template.spec;
+  assert.deepEqual(job.containers[0].volumeMounts.map(mount=>mount.name),['runner','bundle','source']);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
 });
 
 test('HTTP readiness connection failures trigger rollback rather than an endless wait',async t=>{

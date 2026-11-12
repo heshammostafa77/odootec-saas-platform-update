@@ -160,7 +160,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   function odoo(state, mode) {
     const platform = state.previous.template.spec.containers.find(c => c.name === 'odoo');
-    const mounts = platform.volumeMounts.filter(m => !['custom-addon', 'source', 'runner', 'bundle'].includes(m.name));
+    const mounts = (platform.volumeMounts ?? []).filter(m => !['custom-addon', 'source', 'runner', 'bundle'].includes(m.name));
     const env = mode === 'check' ? [
       { name: 'HOST', value: '127.0.0.1' }, { name: 'USER', value: 'odoo' }, { name: 'PASSWORD', value: 'unused-local-trust' },
       { name: 'HMLAB_SESSION_DSN', value: 'postgresql://odoo@127.0.0.1:5432/odoo' }
@@ -189,7 +189,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       volumes: [{ name: 'backups', ...(state.development ? { emptyDir: { sizeLimit: '2Gi' } } :
         { persistentVolumeClaim: { claimName: state.environment + '-build-backups' } }) }] };
     if (type === 'check' || type === 'upgrade') {
-      const platformVolumes = state.previous.template.spec.volumes.filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
+      const platformVolumes = (state.previous.template.spec.volumes ?? []).filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
       spec.volumes.push(...platformVolumes, ...sourceSpec(state).volumes);
       spec.initContainers = [extraction(state)];
       if (type === 'check') {
@@ -256,12 +256,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function candidate(state) {
     const template = clone(state.previous.template);
     const spec = template.spec;
-    spec.volumes = spec.volumes.filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
+    spec.volumes = (spec.volumes ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     spec.volumes.push(...sourceSpec(state).volumes);
     spec.initContainers = [extraction(state)];
     spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
     const app = spec.containers.find(c => c.name === 'odoo');
-    app.volumeMounts = app.volumeMounts.filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
+    app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');

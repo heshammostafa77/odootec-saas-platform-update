@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## First build for new Odoo projects
+
+Portal backend revision **130** accepts Kubernetes Deployment specs that omit
+`volumes` and `volumeMounts` when all platform modules are bundled in the Odoo
+image. The shared build worker handles those fields during isolated checks,
+the upgrade job, and preparation of the Production deployment. The original
+`construction-saas-ket` PRD build at `a44708e8` failed before its checks on this
+case. The retry of the same commit passed isolated checks, took a rollback
+snapshot, and completed the Production upgrade. The Deployment has one ready
+replica and the public Odoo login page returned HTTP 200.
+
 ## OdooTec SaaS Store pilot
 
 Public preview went live on 2026-11-12 at `https://store.dev.odootec.com` with

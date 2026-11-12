@@ -4,6 +4,10 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
+**New Odoo projects:** portal backend revision **130** fixes the first build
+for projects whose Odoo image includes all platform modules. See the
+[first-build checkpoint](docs/CHECKPOINT.md#first-build-for-new-odoo-projects).
+
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
 revision **1**). It uses a dedicated two-instance PostgreSQL cluster. Public
