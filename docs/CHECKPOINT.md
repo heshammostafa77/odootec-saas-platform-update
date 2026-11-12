@@ -40,10 +40,20 @@ from a disposable account stayed in manual review with no instance or
 provisioning job; the customer could not delete it. The administrator can
 delete it in the store. Integration tests used disposable PostgreSQL and a
 mock provider. The Construction Kit mapping points to
-`construction-saas-ket` on PRD. The temporary `base_account_budget` addon
-was found at the repository root; the build scans `addons/<module>`. Move it
-to `addons/base_account_budget/`, validate its build, then install it
-explicitly on the test PRD before releasing a sanitized PRD-derived seed.
+`construction-saas-ket` on PRD. Commit `1aa733180ded1a21e6402de98dac66526ce157a0`
+moved the pilot addon into `addons/base_account_budget/`. HMLAB deployed build
+`build-7bbeb838c23ab7951ca8a4d50bf10dc0` and the administrator installed it.
+
+The verified pilot seed is at
+`/home/ubuntu/construction-kit-template.PjMtZy/odoo.dump` on `k8s-cp01`.
+Its SHA-256 is `f48c5db2a310b3bfae3ccddaf244d2377a6110d321bde2f747b63eb6f172ef33`.
+The Odoo image digest is
+`sha256:1004c6dce084ccb4c79f4421cbb66f32bb7c3bc4d98de4d1ccebd220a0aadd1a`.
+An isolated Odoo process loaded the Budget Management models from the
+sanitized copy. Restoring the exported dump into a second scratch database
+verified the installed addon, 54 retained attachments, and the absence of
+inherited passwords, API keys, passkeys, sessions, scheduled jobs and
+outgoing mail. Restore future tenants with new credentials and identifiers.
 
 Helm rolled back the first portal attempt because the Mac tar archive had
 included AppleDouble files that matched the immutable module ConfigMap glob.
@@ -57,13 +67,14 @@ Store revision **4** configures the worker to use Google Workspace SMTP relay
 as `OdooTec SaaS <saas@odootec.com>` through the `odootec-store-smtp` Secret.
 Google accepted the sender and recipient over STARTTLS from the current worker.
 The probe stopped before message submission. The disposable smoke-test
-receipt job was removed before enabling SMTP. Verify inbox delivery and SMTP
-egress from the second Kubernetes worker before customer launch.
+receipt job was removed before enabling SMTP. The store administrator
+confirmed receipt of the reset email. Verify SMTP egress from the second
+Kubernetes worker before customer launch.
 
-**Next action:** register a sanitized, pinned Construction Kit release,
+**Next action:** register the verified, pinned Construction Kit seed,
 configure the reader Secret and implement the restricted HMLAB
 provisioning API. Configure off-cluster store database backup, then verify a
-disposable tenant and internal email delivery.
+disposable tenant end to end.
 See the [store runbook](../store/README.md).
 
 Date: 2026-11-12. For platform module verification, fast-forward pull
