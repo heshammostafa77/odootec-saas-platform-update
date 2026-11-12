@@ -25,7 +25,7 @@ administrator confirmed that the reset message reached the inbox.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
 
 **SaaS Subscriptions:** the separate menu reads approved customer instances
-from the Store, including Talabat. HMLAB administrators can grant or revoke
+from the Store, including Talabat, using the Projects card layout. HMLAB administrators can grant or revoke
 read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
 

@@ -85,39 +85,42 @@ function ViewerAccess() {
   </section>;
 }
 
+function SubscriptionCard({item}: {item: Subscription}) {
+  const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+  return <article className="card saas-subscription-card">
+    <h2>{item.company}</h2>
+    <dl>
+      <div><dt>Status</dt><dd><span aria-hidden="true" className={'dot'+(item.status==='ready'?' ready':'')}/>{statuses[item.status] || item.status}</dd></div>
+      <div><dt>Solution</dt><dd>{solutions[item.solution] || item.solution}</dd></div>
+      <div><dt>Term</dt><dd>{item.term} {item.term===1?'month':'months'}</dd></div>
+      <div><dt>Users</dt><dd>{item.seats}</dd></div>
+      <div><dt>Approved</dt><dd>{displayDate(item.reviewed_at)}</dd></div>
+      {item.ready_at && <div><dt>Ready since</dt><dd>{displayDate(item.ready_at)}</dd></div>}
+    </dl>
+    {href && <footer><a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a></footer>}
+  </article>;
+}
+
 export function SaasSubscriptions({administrator}: {administrator: boolean}) {
   const [page, setPage] = useState(1);
   const remote = useRemote(subscriptionsEndpoint + '?page=' + page, parseSubscriptions, 15000, false, '', true, 12000);
   const data = remote.error ? undefined : remote.data;
-  return <section className="sftp-admin" aria-labelledby="saas-subscription-heading">
-    <header className="sftp-admin-heading">
+  return <section aria-labelledby="saas-subscription-heading">
+    <div className="toolbar">
       <h1 id="saas-subscription-heading">SaaS Subscriptions</h1>
-      <p>Customer instances approved through the OdooTec Store.</p>
-    </header>
-    <section className="sftp-admin-card">
-      <h2>Customer instances</h2>
-      {remote.loading && !data && <p role="status">Loading SaaS subscriptions…</p>}
-      {remote.error && <p role="alert" className="status error">{remote.error} <button className="link" onClick={()=>void remote.refresh()}>Retry</button></p>}
-      {data?.subscriptions.length === 0 && <p>No approved SaaS subscriptions on this page.</p>}
-      {Boolean(data?.subscriptions.length) && <div className="saas-subscription-table"><table>
-        <thead><tr><th scope="col">Customer</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col">Users</th><th scope="col">Status</th><th scope="col">Approved</th><th scope="col">Ready</th><th scope="col">Instance</th></tr></thead>
-        <tbody>{data?.subscriptions.map(item=>{
-          const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
-          return <tr key={item.id}>
-            <th scope="row">{item.company}</th><td>{solutions[item.solution] || item.solution}</td>
-            <td>{item.term} mo.</td><td>{item.seats}</td>
-            <td><span className={'sftp-admin-badge'+(item.status==='ready'?' is-active':'')}>{statuses[item.status] || item.status}</span></td>
-            <td>{displayDate(item.reviewed_at)}</td><td>{displayDate(item.ready_at)}</td>
-            <td>{href ? <a href={href} target="_blank" rel="noopener noreferrer">Open Odoo ↗</a> : '—'}</td>
-          </tr>;
-        })}</tbody>
-      </table></div>}
-      {(page > 1 || data?.hasMore) && <nav className="saas-subscription-pagination" aria-label="SaaS subscription pages">
-        <button className="refresh" disabled={page === 1} onClick={()=>setPage(page-1)}>Previous</button>
-        <span>Page {page}</span>
-        <button className="refresh" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button>
-      </nav>}
-    </section>
-    {administrator && <ViewerAccess/>}
+      <button className="refresh" onClick={()=>void remote.refresh()} disabled={remote.loading}>{remote.loading?'Refreshing…':'Refresh'}</button>
+    </div>
+    {remote.loading && !data && <p role="status">Loading SaaS subscriptions…</p>}
+    {remote.error && <p role="alert" className="status error">{remote.error}</p>}
+    {data?.subscriptions.length === 0 && <p className="empty">No approved SaaS subscriptions on this page.</p>}
+    {Boolean(data?.subscriptions.length) && <div className="grid" aria-label="Customer instances">
+      {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item}/>)}
+    </div>}
+    {(page > 1 || data?.hasMore) && <nav className="saas-subscription-pagination" aria-label="SaaS subscription pages">
+      <button className="refresh" disabled={page === 1} onClick={()=>setPage(page-1)}>Previous</button>
+      <span>Page {page}</span>
+      <button className="refresh" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button>
+    </nav>}
+    {administrator && <div className="sftp-admin saas-viewer-access"><ViewerAccess/></div>}
   </section>;
 }
