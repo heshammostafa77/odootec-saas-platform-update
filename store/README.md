@@ -71,10 +71,23 @@ during the manual approval step.
 
 ## HMLAB provider contract
 
-The live portal does not currently implement this contract. Implement a dedicated
-HTTPS service identity with access only to store-owned projects. Configure
-`templates.construction`, `templates.property` and `templates.fund` with approved,
-immutable release IDs as they become available.
+In the HMLAB portal, open **Projects → Settings → SaaS Packages**. The platform
+owner can link each package to an existing provisioned project. Links are stored
+in `portal_catalog.saas_package_projects`. Apply
+[`scripts/saas-package-projects.psql`](../scripts/saas-package-projects.psql)
+to the `platform` database before deploying the portal update.
+
+For the store integration, configure `saasPackageReaderSecret` on the portal
+with a `token` key. Set `HMLAB_PACKAGE_API_URL` to the HTTPS portal origin and
+`HMLAB_PACKAGE_READER_TOKEN` to the same token in the store's HMLAB integration
+Secret. The store reads `GET /api/saas-packages/source?package=construction`
+at approval time and records the returned `project:<uuid>` reference on the
+request. Remapping affects future approvals. A removed project cannot be
+substituted by a new project with the same name.
+
+HMLAB provisioning still needs a dedicated HTTPS service identity with access
+only to store-owned projects. Resolve the stored source UUID to an approved,
+sanitized release before cloning.
 
 - `POST /v1/instances`: accepts `{id, template, company, customerEmail, seats, term}`.
   Repeated requests with the same `Idempotency-Key` must resolve to the same

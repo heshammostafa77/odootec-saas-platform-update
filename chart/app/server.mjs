@@ -1,4 +1,5 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
+import { saasPackageRoutes } from './saas-packages.mjs';
 import { subscriptions } from './subscriptions.mjs';
 import { githubRoutes } from './github.mjs';
 import { infrastructureMonitor } from './infrastructure.mjs';
@@ -115,6 +116,13 @@ const projects = githubRoutes({
   html: asset('projects.html')
 });
 
+const packages = saasPackageRoutes({
+  catalog: postgresCatalog?.saasPackages,
+  isOwner: projects.isOwner,
+  origin: githubConfig.origin,
+  token: process.env.SAAS_PACKAGE_READER_TOKEN
+});
+
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -128,6 +136,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
     return send(ok ? 200 : 503, { ok });
   }
   const url = new URL(req.url, 'http://localhost');
+  if (await packages(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
     if (projects.isSignedIn(req)) {
       res.writeHead(303, { Location: '/projects' });

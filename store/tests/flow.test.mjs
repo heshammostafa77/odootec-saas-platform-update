@@ -14,9 +14,16 @@ test('customer request, admin approval and provisioned instance are isolated by 
   t.after(()=>db.end());
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
   const provisioning=[];
+  const template='project:12cf4d37-b33b-42dd-830a-67cf5f384f66';
+  let source=null;
   const fixture=createServer(async (req,res)=>{
-    assert.equal(req.headers.authorization,'Bearer local-test-token');
     res.setHeader('Content-Type','application/json');
+    if (req.url==='/api/saas-packages/source?package=construction') {
+      assert.equal(req.headers.authorization,'Bearer local-package-reader');
+      res.statusCode=source?200:404;
+      return res.end(JSON.stringify({template:source}));
+    }
+    assert.equal(req.headers.authorization,'Bearer local-test-token');
     if (req.method==='POST') {
       let body='';
       for await (const chunk of req) body+=chunk;
@@ -35,7 +42,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
   await once(fixture,'listening');
   const env={
     HMLAB_STORE_API_URL:'http://127.0.0.1:'+fixture.address().port,
-    HMLAB_STORE_API_TOKEN:'local-test-token', STORE_TEMPLATE_CONSTRUCTION:'construction@v1',
+    HMLAB_STORE_API_TOKEN:'local-test-token',
+    HMLAB_PACKAGE_API_URL:'http://127.0.0.1:'+fixture.address().port,
+    HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
     STORE_ORIGIN:'http://127.0.0.1:4173'
   };
   const provider=hmlab(env);
@@ -67,13 +76,17 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const approval='/admin/requests/'+id+'/decision';
   const decision={method:'POST',body:{decision:'approve'}};
   assert.equal((await call(approval,{...decision,cookie:owner.cookie})).status,403);
+  assert.equal((await call(approval,{...decision,cookie:admin.cookie})).status,503);
+  assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'review');
+  source=template;
   const approvals=await Promise.all([1,2].map(()=>call(approval,{...decision,cookie:admin.cookie})));
   assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409]);
+  source=null;
   const messages=[];
   const deliver=async (recipient,email)=>messages.push({recipient,subject:email.subject});
   while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}
   assert.equal(provisioning.length,1);
-  assert.equal(provisioning[0].template,'construction@v1');
+  assert.equal(provisioning[0].template,template);
   assert.equal((await call('/subscriptions',{cookie:owner.cookie})).body.subscriptions[0].status,'provisioning');
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
   while(await workOnce({db,provider,deliver,origin:env.STORE_ORIGIN})) {}

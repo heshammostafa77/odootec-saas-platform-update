@@ -319,3 +319,17 @@ main.sftp-admin-container {
   main.sftp-admin-container { padding: 20px 14px 38px; }
   .sftp-admin-card { padding: 16px; }
 }
+
+.saas-package-card {display:grid;gap:0}
+.saas-package-row {display:grid;grid-template-columns:minmax(11rem,1fr) minmax(12rem,2fr) auto;gap:1rem;align-items:start;padding:1rem 0}
+.saas-package-row + .saas-package-row {border-top:1px solid var(--line)}
+.saas-package-row h2 {margin:0 0 .5rem}
+.saas-package-row button {margin-top:1.4rem}
+.saas-project-picker label {display:block;font-size:.875rem;font-weight:600;margin-bottom:.35rem}
+.saas-project-picker select {width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:4px;background:white;color:inherit}
+.saas-project-picker p {margin:.5rem 0 0;overflow-wrap:anywhere}
+.saas-reload {margin-top:.75rem}
+@media(max-width:700px) {
+  .saas-package-row {grid-template-columns:1fr}
+  .saas-package-row button {margin-top:0;justify-self:start}
+}

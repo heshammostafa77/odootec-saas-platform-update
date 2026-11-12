@@ -10,6 +10,8 @@ data:
 {{ .Files.Get "app/server.mjs" | indent 4 }}
   project-catalog.mjs: |
 {{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
+  saas-packages.mjs: |
+{{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
   infrastructure.mjs: |
 {{ .Files.Get "app/infrastructure.mjs" | indent 4 }}
   infrastructure-ui.js: |
@@ -201,6 +203,13 @@ spec:
           ports:
             - containerPort: 8080
           env:
+{{- with .Values.saasPackageReaderSecret }}
+            - name: SAAS_PACKAGE_READER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: token
+{{- end }}
 {{- if $catalog.enabled }}
             - name: PORTAL_CATALOG_HOST
               value: {{ required "Set catalog.host to the PostgreSQL read/write service DNS name" $catalog.host | quote }}

@@ -33,11 +33,6 @@ spec:
             - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
             - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
             {{- include "odootec-store.databaseEnv" $ | nindent 12 }}
-{{- if eq $component "web" }}
-{{- range $solution, $template := $values.templates }}
-            - {name: {{ printf "STORE_TEMPLATE_%s" (upper $solution) }}, value: {{ $template | quote }}}
-{{- end }}
-{{- end }}
 {{- if or (not $values.cnpgCluster) $values.hmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
           envFrom:
             {{- include "odootec-store.databaseEnvFrom" $ | nindent 12 }}

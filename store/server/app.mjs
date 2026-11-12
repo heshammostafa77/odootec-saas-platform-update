@@ -203,8 +203,12 @@ export function storeApp({ db, provider, env = process.env }) {
     const approved = decision === 'approve';
     const { rows:[current] } = await db.query('SELECT solution,status FROM subscriptions WHERE id=$1',[req.params.id]);
     if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
-    const template = approved ? env['STORE_TEMPLATE_' + current.solution.toUpperCase()] : null;
-    if (approved && (!provider || !template)) return error(res,503,'Provisioning is unavailable for this solution.');
+    let template = null;
+    if (approved) {
+      try { template = await provider?.resolveTemplate(current.solution); }
+      catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
+      if (!template) return error(res,503,'Link a source project to this package in HMLAB before approving.');
+    }
     const result = await transaction(db, async client => {
       const { rows:[row] } = await client.query(
         "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,

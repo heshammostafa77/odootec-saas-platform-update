@@ -15,9 +15,26 @@ covered the artwork and the subscription preview message. The integration
 test exercised the complete workflow using disposable PostgreSQL, a mock
 HMLAB API, and captured email delivery.
 
-**Next action:** register one sanitized and pinned vertical release, implement
-the restricted HMLAB provisioning API described in the [store runbook](../store/README.md),
-configure store SMTP and off-cluster store database backup, then verify a real
+The **SaaS Packages** page is live under **Projects → Settings** in backend
+revision **129** and UI revision **35**. The platform owner can link each
+package to a provisioned project. The additive PostgreSQL migration created
+`portal_catalog.saas_package_projects`. Mappings use project UUIDs and are
+removed when their source project is deleted. The mappings start empty.
+The store approval code now resolves a mapping on demand and saves the
+source UUID with the request. Store revision 1 still serves the public preview.
+
+Helm rolled back the first portal attempt because the Mac tar archive had
+included AppleDouble files that matched the immutable module ConfigMap glob.
+The corrected archive excluded the metadata files. Before the successful
+upgrade, the rendered diff showed only the portal application ConfigMap and
+Deployment changes. Use `COPYFILE_DISABLE=1` or macOS tar `--disable-copyfile`
+when packaging the charts on macOS and compare the rendered immutable
+ConfigMaps with the installed release.
+
+**Next action:** select a source project for the first package and register a
+sanitized, pinned vertical release. Configure the reader Secret and implement
+the restricted HMLAB provisioning API described in the [store runbook](../store/README.md).
+Configure store SMTP and off-cluster store database backup, then verify a
 disposable tenant and email delivery before enabling customer requests.
 
 Date: 2026-11-12. For platform module verification, fast-forward pull

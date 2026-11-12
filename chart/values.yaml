@@ -17,6 +17,7 @@ postgres:
   size: 10Gi
   image: ""
   topologyKey: kubernetes.io/hostname
+saasPackageReaderSecret: ""
 catalog:
   enabled: false
   image: ""

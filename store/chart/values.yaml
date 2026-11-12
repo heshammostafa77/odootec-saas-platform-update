@@ -8,7 +8,6 @@ preview: true
 initializeSchema: true
 hmlabSecret: ""
 smtpSecret: ""
-templates: {}
 gateway:
   name: hmlab-gateway
   namespace: metallb-test

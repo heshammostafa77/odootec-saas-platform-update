@@ -11,6 +11,13 @@ signup and requests are paused until SMTP, store database backups, and the
 first real HMLAB template and provisioning workflow are verified.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
 
+**SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
+at portal backend revision **129** and React UI revision **35**. The platform
+owner can link or clear a provisioned source project for each package.
+The mapping uses the project UUID in PostgreSQL. See the
+[store checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot) for the remaining
+store integration and pilot steps.
+
 **Odoo PostgreSQL failover pilot:** one isolated Odoo pod recovered through
 the unchanged CNPG read/write service after automatic replica promotion.
 With the pilot-only 15-second shutdown window, sustained writes resumed
