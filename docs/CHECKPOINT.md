@@ -3,12 +3,13 @@
 ## SaaS subscriptions in HMLAB
 
 The **SaaS Subscriptions** menu is separate from the Projects catalog and SaaS
-Packages settings. Portal backend revision **132**, UI revision **38**, and
+Packages settings. Portal backend revision **132**, UI revision **39**, and
 Store revision **8** provide the live view. The report reads approved orders
 in Provisioning, Ready, or Needs attention from the Store. Talabat is already
 included and keeps its original instance. Pending and declined requests are
 managed in the Store admin page. The SaaS list uses the Projects card grid
-with subscription fields and an Odoo login link on Ready cards.
+with wider cards for the existing subscription fields and an Odoo login
+link on Ready cards.
 The card's **Open** link enters a full-width Production workspace with a
 bookmarkable History, Status, and Subscription view. History uses Store
 approval and provisioning timestamps. Connect opens the instance login.

@@ -336,6 +336,7 @@ main.sftp-admin-container {
 
 .saas-subscription-pagination { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 
+.saas-subscription-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 310px)); }
 .saas-subscription-card :is(h2, dd) { overflow-wrap: anywhere; }
 .saas-subscription-card { display: flex; flex-direction: column; }
 .saas-subscription-card dl { flex: 1; }

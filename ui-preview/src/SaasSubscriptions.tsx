@@ -114,7 +114,7 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
     {remote.loading && !data && <p role="status">Loading SaaS subscriptions…</p>}
     {remote.error && <p role="alert" className="status error">{remote.error}</p>}
     {data?.subscriptions.length === 0 && <p className="empty">No approved SaaS subscriptions on this page.</p>}
-    {Boolean(data?.subscriptions.length) && <div className="grid" aria-label="Customer instances">
+    {Boolean(data?.subscriptions.length) && <div className="grid saas-subscription-grid" aria-label="Customer instances">
       {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item}/>)}
     </div>}
     {(page > 1 || data?.hasMore) && <nav className="saas-subscription-pagination" aria-label="SaaS subscription pages">
