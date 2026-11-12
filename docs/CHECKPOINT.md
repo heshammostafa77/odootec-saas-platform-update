@@ -60,12 +60,18 @@ the same gateway and Ed25519 host key from the approved uploader `odootecsrv1`.
 The existing gateway release remains **4**. Both service names are reserved
 against new Odoo project hostname collisions.
 
-The old registry route remains available for older clients and rollback
-revisions. The previous SFTP DNS record remains available for upload clients
-with saved instructions. Before repointing `cloud.odootec.com` to DigitalOcean,
-review these temporary compatibility addresses, the old Odoo HTTPS aliases
-and the `app.cloud.odootec.com` lab test endpoint. DigitalOcean infrastructure
-remains pending.
+The old registry route remains available for clients configured with
+`registry.cloud.odootec.com` and older Kubernetes revisions. At the Nginx test
+endpoint retirement, 46 historical ReplicaSets referenced that hostname and
+all had zero desired replicas. Current Enterprise deployments use the new
+hostname. The previous SFTP DNS record remains available for upload clients
+with saved instructions.
+
+The `app.cloud.odootec.com` Nginx test endpoint was retired by removing its
+exact DNS record and both Gateway routes. Envoy returned HTTP 404 for its
+hostname after removal. Before repointing `cloud.odootec.com` to DigitalOcean,
+review the registry and SFTP compatibility addresses and the old Odoo HTTPS
+aliases. DigitalOcean infrastructure remains pending.
 
 ## Public SFTP access for HMLAB
 
