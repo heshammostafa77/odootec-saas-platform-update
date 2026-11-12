@@ -8,6 +8,8 @@ preview: true
 acceptRequests: false
 initializeSchema: true
 hmlabSecret: ""
+managedHmlabSecret: ""
+managedTestEmail: ""
 smtpSecret: ""
 reportingSecret: ""
 gateway:

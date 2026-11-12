@@ -1,0 +1,112 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { smallJson } from './import-sftp.mjs';
+
+const exec = promisify(execFile);
+const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const orderId = new RegExp('^' + uuid + '$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access)?$');
+const digest = value => createHash('sha256').update(value).digest();
+export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
+export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
+
+export function managedRelease(releases, template) {
+  if (!new RegExp('^project:' + uuid + '$').test(template ?? '') || !Object.hasOwn(releases, template.slice(8))) return null;
+  const release = releases[template.slice(8)];
+  if (!release || !['construction','property','fund'].includes(release.package) || !/^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/i.test(release.repository || '') ||
+      !/^[a-f0-9]{40}$/.test(release.revision || '') || !/^[a-f0-9]{64}$/.test(release.seedSha256 || '') ||
+      !Array.isArray(release.seedSecrets) || !release.seedSecrets.length || release.seedSecrets.length > 128 ||
+      new Set(release.seedSecrets).size !== release.seedSecrets.length ||
+      !release.seedSecrets.every(name => typeof name === 'string' && /^saas-seed-[a-z0-9-]{1,60}$/.test(name)) ||
+      !/^[a-z0-9-]+$/.test(release.odooRelease || '') || !/@sha256:[a-f0-9]{64}$/.test(release.image || '')) return null;
+  return release;
+}
+
+export const managedOrderFingerprint = order => digest(JSON.stringify([
+  order.template, order.company, order.customerEmail, order.term, order.seats
+])).toString('hex');
+
+function releaseReference(template, release) {
+  const {package: name, repository, revision, seedSha256, seedSecrets, odooRelease, image} = release;
+  return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
+}
+
+export function managedSaasRoutes({ token, releases, mappedTemplate, reserve, status, access }) {
+  const base = '/api/internal/managed-saas';
+  return async (req, url, send) => {
+    if (url.pathname !== base && !url.pathname.startsWith(base + '/')) return false;
+    if (!token || !timingSafeEqual(digest(req.headers.authorization ?? ''), digest('Bearer ' + token))) {
+      send(403, { error: 'Managed SaaS access denied.' });
+      return true;
+    }
+    try {
+      if (url.pathname === base + '/source' && req.method === 'GET') {
+        const template = await mappedTemplate(url.searchParams.get('package'));
+        if (!managedRelease(releases, template)) send(404, { error: 'No approved SaaS release is registered.' });
+        else send(200, { template: releaseReference(template, managedRelease(releases, template)) });
+      } else if (url.pathname === base && req.method === 'POST') {
+        const order = await smallJson(req);
+        if (!order || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
+            typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
+            typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
+            ![1, 3, 6, 12, 24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000) {
+          send(422, { error: 'Invalid managed SaaS order.' });
+        } else {
+          const template = typeof order.template === 'string' ? order.template.split('@')[0] : '';
+          const release = managedRelease(releases, template);
+          const allowed = release && releaseReference(template, release) === order.template &&
+            await mappedTemplate(release.package) === template;
+          const result = await reserve(order, allowed ? release : null);
+          send(result.status, result.body);
+        }
+      } else {
+        const match = instancePath.exec(url.pathname);
+        const result = match && (req.method === 'GET' && match[3] !== '/access'
+          ? await status(match[2], match[3] === '/details')
+          : req.method === 'POST' && match[3] === '/access' ? await access(match[2]) : null);
+        send(result?.status ?? 404, result?.body ?? { error: 'Managed SaaS instance unavailable.' });
+      }
+    } catch (error) {
+      send(error.status || 503, { error: error.status ? error.message : 'Managed SaaS provisioning is temporarily unavailable.' });
+    }
+    return true;
+  };
+}
+
+// Transfer only the approved tree. Do not check out or execute repository files.
+export async function seedManagedRepository({ source, revision, target, initialHead, access }) {
+  const path = await mkdtemp(join(tmpdir(), 'hmlab-saas-'));
+  try {
+    const git = async (...args) => (await exec('git', args, {
+      cwd: path, timeout: 45000, maxBuffer: 1024 * 1024,
+      env: { PATH: process.env.PATH, HOME: path, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+        GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + access).toString('base64'),
+        GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' }
+    })).stdout.trim();
+    await git('init', '--bare', '--quiet');
+    await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + source + '.git', revision);
+    const tree = await git('rev-parse', 'FETCH_HEAD^{tree}');
+    await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + target + '.git', initialHead);
+    const targetUrl = 'https://github.com/' + target + '.git';
+    const heads = new Map((await git('ls-remote', '--heads', targetUrl, 'refs/heads/main', 'refs/heads/PRD'))
+      .split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
+    const existing = heads.get('refs/heads/PRD');
+    if (existing && existing === heads.get('refs/heads/main')) {
+      if (existing !== initialHead) await git('fetch', '--no-tags', '--depth=1', targetUrl, existing);
+      if (await git('rev-parse', 'FETCH_HEAD^{tree}') === tree) return existing;
+    }
+    if (heads.has('refs/heads/PRD') || (heads.has('refs/heads/main') && heads.get('refs/heads/main') !== initialHead))
+      throw Error('The managed repository was modified.');
+    const commit = await git('-c', 'user.name=HMLAB SaaS', '-c', 'user.email=saas@odootec.com',
+      'commit-tree', tree, '-p', initialHead, '-m', 'Seed the approved SaaS release');
+    await git('push', '--atomic', targetUrl, commit + ':refs/heads/main', commit + ':refs/heads/PRD');
+    return commit;
+  } catch {
+    throw Error('Could not seed the private managed repository.');
+  } finally { await rm(path, { recursive: true, force: true }); }
+}

@@ -4,6 +4,12 @@ Prepared 2026-11-07 for continued work from either laptop. The private repositor
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
 
+**Managed SaaS provisioning:** Store approval creates and links a standard
+HMLAB project for an approved Construction release. The template and legacy
+tenants remain separate. See
+[the managed provisioning runbook](docs/MANAGED-SAAS-PROVISIONING.md) and the
+checkpoint for deployment and smoke-test evidence.
+
 **New Odoo projects:** portal backend revision **130** fixes the first build
 for projects whose Odoo image includes all platform modules. See the
 [first-build checkpoint](docs/CHECKPOINT.md#first-build-for-new-odoo-projects).
@@ -31,6 +37,8 @@ administrator-only Shell, Monitor, and Odoo Logs in their own workspace. The
 Construction Kit template stays outside the tenant runtime resolver. HMLAB administrators
 can grant or revoke read-only access by GitHub username. See the
 [SaaS reporting checkpoint](docs/CHECKPOINT.md#saas-subscriptions-in-hmlab).
+The Talabat migration rehearsal and its current worker capacity requirement
+are recorded in [the migration checkpoint](docs/CHECKPOINT.md#talabat-managed-project-migration).
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
 at portal backend revision **129** and React UI revision **35**. The platform

@@ -161,12 +161,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function odoo(state, mode) {
     const platform = state.previous.template.spec.containers.find(c => c.name === 'odoo');
     const mounts = (platform.volumeMounts ?? []).filter(m => !['custom-addon', 'source', 'runner', 'bundle'].includes(m.name));
+    const seed = state.saasSeed;
     const env = mode === 'check' ? [
       { name: 'HOST', value: '127.0.0.1' }, { name: 'USER', value: 'odoo' }, { name: 'PASSWORD', value: 'unused-local-trust' },
       { name: 'HMLAB_SESSION_DSN', value: 'postgresql://odoo@127.0.0.1:5432/odoo' }
     ] : platform.env;
     return { name: 'odoo', image: state.image, command: ['python3', '/runner/runner.py', mode],
-      volumeMounts: [...mounts, ...sourceSpec(state).mounts],
+      volumeMounts: [...mounts, ...sourceSpec(state).mounts, ...(seed ? [{name:'saas-seed',mountPath:'/seed',readOnly:true}] : [])],
       env: [...env, { name: 'HMLAB_NEUTRALIZE_DATABASE', value: mode === 'check' || (!state.development && state.environment !== state.project) ? 'true' : 'false' },
         { name: 'BUILD_ADDONS_PATH', value: state.addonsPath },
         { name: 'BUILD_REVISION', value: state.sha },
@@ -176,7 +177,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
-        { name: 'BUILD_WEB_MODULE', value: state.webModule }],
+        { name: 'BUILD_WEB_MODULE', value: state.webModule },
+        ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256},
+          ...(mode === 'upgrade' ? ['LOGIN','COMPANY','PASSWORD'].map(key =>
+            secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : [])] : [])],
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2', memory: '2Gi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
@@ -191,6 +195,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (type === 'check' || type === 'upgrade') {
       const platformVolumes = (state.previous.template.spec.volumes ?? []).filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
       spec.volumes.push(...platformVolumes, ...sourceSpec(state).volumes);
+      if (state.saasSeed) spec.volumes.push({name:'saas-seed',projected:{sources:state.saasSeed.seedSecrets.map((name,index) => (
+        {secret:{name,items:[{key:'part',path:'part-' + String(index).padStart(3,'0')} ]}}
+      ))}});
       spec.initContainers = [extraction(state)];
       if (type === 'check') {
         if (!state.development) spec.initContainers.push({ ...pg(state,
@@ -324,6 +331,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         addonsPath: (app.args.find(a => a.startsWith('--addons-path='))?.split('=')[1] || '/mnt/extra-addons')
           .split(',').filter(p => p !== '/mnt/project-addons').join(','),
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
+      delete state.saasSeed;
+      const data = environment.record.data;
+      if (data.saasOrderId && state.fresh && !state.development && state.environment === state.project) {
+        if (data.saasPhase !== 'provisioning' || state.sha !== data.saasRevision || !data.saasSeed)
+          return save(record,state,'failed','The initial SaaS build must use its approved database and code.');
+        const {seedSha256,seedSecrets,image} = JSON.parse(data.saasSeed);
+        if (app.image !== image) return save(record,state,'failed','The initial Odoo image differs from the approved SaaS release.');
+        state.saasSeed = {seedSha256,seedSecrets};
+      }
       const deployedBuild = deployment.spec.template.metadata.annotations?.['hmlab.io/build-id'];
       if (deployedBuild && !state.development) {
         const prior = await checked(maps + '/' + deployedBuild);

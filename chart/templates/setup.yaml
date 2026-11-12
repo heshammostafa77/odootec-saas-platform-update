@@ -12,6 +12,8 @@ data:
 {{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
   saas-packages.mjs: |
 {{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
+  managed-saas.mjs: |
+{{ .Files.Get "app/managed-saas.mjs" | indent 4 }}
   saas-subscriptions.mjs: |
 {{ .Files.Get "app/saas-subscriptions.mjs" | indent 4 }}
   infrastructure.mjs: |
@@ -189,6 +191,9 @@ spec:
       serviceAccountName: {{ $name }}
       securityContext:
         runAsUser: 1000
+{{- if .Values.managedSaasSecret }}
+        fsGroup: 1000
+{{- end }}
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
@@ -221,6 +226,15 @@ spec:
                 secretKeyRef:
                   name: {{ . | quote }}
                   key: token
+{{- end }}
+{{- with .Values.managedSaasSecret }}
+            - name: MANAGED_SAAS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: token
+            - name: MANAGED_SAAS_RELEASES
+              value: {{ $.Values.managedSaasReleases | toJson | quote }}
 {{- end }}
 {{- with .Values.saasPackageReaderSecret }}
             - name: SAAS_PACKAGE_READER_TOKEN
@@ -340,6 +354,10 @@ spec:
           resources:
 {{ toYaml .Values.resources | indent 12 }}
           volumeMounts:
+{{- if .Values.managedSaasSecret }}
+            - name: managed-git
+              mountPath: /tmp
+{{- end }}
 {{- if $catalog.enabled }}
             - name: portal-catalog-ca
               mountPath: /portal-catalog-ca
@@ -366,6 +384,10 @@ spec:
 {{- end }}
 {{- end }}
       volumes:
+{{- if .Values.managedSaasSecret }}
+        - name: managed-git
+          emptyDir: {sizeLimit: 256Mi}
+{{- end }}
 {{- if $catalog.enabled }}
         - name: portal-catalog-ca
           secret:

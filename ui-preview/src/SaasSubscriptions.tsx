@@ -19,6 +19,7 @@ const date = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'
 type Subscription = {
   id: string; company: string; solution: string; term: number; seats: number;
   status: string; provisioning_finished_at?: string | null; reviewed_at: string | null; ready_at: string | null; instance_url: string | null;
+  managed_project?: string;
 };
 type Viewer = {id: string; login: string};
 
@@ -89,8 +90,15 @@ function ViewerAccess() {
   </section>;
 }
 
-function SubscriptionCard({item}: {item: Subscription}) {
+function managedProjectHref(item: Subscription) {
+  return item.managed_project && /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(item.managed_project)
+    ? projectsPath() + '?' + new URLSearchParams({project: item.managed_project})
+    : null;
+}
+
+function SubscriptionCard({item, administrator}: {item: Subscription; administrator: boolean}) {
   const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+  const workspace = administrator && managedProjectHref(item) || subscriptionHref(item.id);
   return <article className="card saas-subscription-card">
     <h2>{item.company}</h2>
     <dl>
@@ -101,7 +109,7 @@ function SubscriptionCard({item}: {item: Subscription}) {
       <div><dt>Approved</dt><dd>{displayDate(item.reviewed_at)}</dd></div>
       {item.ready_at && <div><dt>Ready since</dt><dd>{displayDate(item.ready_at)}</dd></div>}
     </dl>
-    <footer>{href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a>}<a href={subscriptionHref(item.id)} aria-label={'Open workspace for '+item.company}>Open ›</a></footer>
+    <footer>{href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a>}<a href={workspace} aria-label={'Open workspace for '+item.company}>Open ›</a></footer>
   </article>;
 }
 
@@ -131,7 +139,7 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
     {remote.error && <p role="alert" className="status error">{remote.error}</p>}
     {data?.subscriptions.length === 0 && <p className="empty">{search?'No SaaS subscriptions match your search.':'No approved SaaS subscriptions on this page.'}</p>}
     {Boolean(data?.subscriptions.length) && <div className="grid saas-subscription-grid" aria-label="Customer instances">
-      {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item}/>)}
+      {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item} administrator={administrator}/>)}
     </div>}
     {(page > 1 || data?.hasMore) && <nav className="saas-subscription-pagination" aria-label="SaaS subscription pages">
       <button className="refresh" disabled={page === 1} onClick={()=>setPage(page-1)}>Previous</button>
@@ -201,11 +209,12 @@ function SubscriptionHistory({item, connect}: {item: Subscription; connect: stri
 
 export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: string; account: string; runtime: boolean; shell: boolean}) {
   const view = new URLSearchParams(location.search).get('view');
-  const toolTabs = {shell, monitor: runtime, logs: runtime};
-  const tab: WorkspaceTab = tabs.find(value => value === view && (!(value in toolTabs) ||
-    toolTabs[value as keyof typeof toolTabs])) ?? 'history';
   const remote = useRemote(subscriptionsEndpoint + '?' + new URLSearchParams({id}), parseSubscription, 15000, false, '', true, 12000);
   const item = remote.error ? undefined : remote.data;
+  const managed = item && managedProjectHref(item);
+  const toolTabs = {shell: shell && !managed, monitor: runtime && !managed, logs: runtime && !managed};
+  const tab: WorkspaceTab = tabs.find(value => value === view && (!(value in toolTabs) ||
+    toolTabs[value as keyof typeof toolTabs])) ?? 'history';
   const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;
   return <section className="workspace workspace-compact saas-workspace" aria-label={item ? item.company + ' workspace' : 'SaaS workspace'}>
     <div className="workspace-head">
@@ -215,6 +224,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
         <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>Production</a>
         <a className="menu-item" href={subscriptionHref(id,'status')} aria-current={tab==='status'?'page':undefined}>Status</a>
         <a className="menu-item" href={subscriptionHref(id,'settings')} aria-current={tab==='settings'?'page':undefined}>Subscription</a>
+        {managed && <a className="menu-item" href={managed}>Managed project ↗</a>}
       </nav>
       <strong className="project-identity">{item?.company}</strong>
       <span className="workspace-account">{account}</span>

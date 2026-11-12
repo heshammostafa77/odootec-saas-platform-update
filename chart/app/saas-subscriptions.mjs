@@ -24,7 +24,51 @@ export function saasSubscriptionViewers(query) {
   };
 }
 
-export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, token, runtimeNamespace, kubernetes, prometheusUrl, fetcher = fetch }) {
+export function saasSubscriptionProjects(query) {
+  return async ids => {
+    if (!ids.length) return new Map();
+    const {rows: automatic} = await query(`
+      SELECT data->>'saasOrderId' AS subscription_id, data->>'name' AS name, data->>'host' AS host
+      FROM portal_catalog.records
+      WHERE data->>'saasOrderId' = ANY($1::text[]) AND data->>'saasPhase' = 'ready'
+        AND data->>'provisioned' = 'true' AND coalesce(data->>'deleting', '') = ''
+    `, [ids]);
+    const links = new Map(automatic.map(row => [row.subscription_id, row]));
+    const remaining = ids.filter(id => !links.has(id));
+    if (!remaining.length) return links;
+    const {rows} = await query(`
+      SELECT link.subscription_id, project.data->>'name' AS name, project.data->>'host' AS host
+      FROM portal_catalog.saas_subscription_projects link
+      JOIN portal_catalog.records project ON project.uid = link.project_uid
+      WHERE link.subscription_id = ANY($1::uuid[])
+        AND project.data->>'provisioned' = 'true'
+        AND coalesce(project.data->>'deleting', '') = ''
+        AND NOT EXISTS (
+          SELECT 1 FROM portal_catalog.saas_package_projects package
+          WHERE package.project_uid = link.project_uid
+        )
+    `, [remaining]).catch(error => {
+      // Existing installations may not have enabled manual pilot bindings.
+      if (error.code === '42P01') return {rows:[]};
+      throw error;
+    });
+    for (const row of rows) links.set(row.subscription_id,row);
+    return links;
+  };
+}
+
+function managedProjectName(subscription, links) {
+  const project = links.get(subscription?.id);
+  if (subscription?.status !== 'ready' || !project ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(project.name ?? '')) return null;
+  try {
+    const url = new URL(subscription.instance_url);
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      url.hostname === project.host ? project.name : null;
+  } catch { return null; }
+}
+
+export function saasSubscriptionRoutes({ viewers, projects, managedProjects, origin, storeUrl, token, runtimeNamespace, kubernetes, prometheusUrl, fetcher = fetch }) {
   const enabled = Boolean(viewers && storeUrl && token);
   async function canView(session) {
     if (!enabled || !session) return false;
@@ -47,6 +91,7 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
     if (!enabled || !runtimeNamespace || branch !== 'PRD' || !runtimeId.test(id ?? '')) return null;
     const report = await readReport(new URLSearchParams({id}));
     if (report?.subscription?.id !== id || report.subscription.status !== 'ready') return null;
+    if (managedProjects && managedProjectName(report.subscription, await managedProjects([id]))) return null;
     const name = 'kit-' + id;
     const selector = {'saas.odootec.com/order': id};
     const deployment = await kubernetes('/apis/apps/v1/namespaces/' + runtimeNamespace + '/deployments/' + name);
@@ -115,7 +160,18 @@ export function saasSubscriptionRoutes({ viewers, projects, origin, storeUrl, to
             if (id === null && search) params.set('q', search);
             const report = await readReport(params);
             if (!report) send(404, {error: 'Subscription unavailable.'});
-            else send(200, report);
+            else {
+              if (owner && managedProjects) {
+                const items = id === null ? report.subscriptions : [report.subscription];
+                const ids = items.filter(item => item?.status === 'ready' && runtimeId.test(item.id)).map(item => item.id);
+                const links = await managedProjects(ids);
+                for (const item of items) {
+                  const name = managedProjectName(item, links);
+                  if (name) item.managed_project = name;
+                }
+              }
+              send(200, report);
+            }
           }
         }
       } else if (req.method === 'GET') {

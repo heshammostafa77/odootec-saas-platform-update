@@ -18,6 +18,8 @@ postgres:
   image: ""
   topologyKey: kubernetes.io/hostname
 saasPackageReaderSecret: ""
+managedSaasSecret: ""
+managedSaasReleases: {}
 saasStoreReportSecret: ""
 saasStoreReportUrl: ""
 saasRuntimeNamespace: ""

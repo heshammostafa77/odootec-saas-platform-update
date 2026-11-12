@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { saasPackageCatalog } from './saas-packages.mjs';
-import { saasSubscriptionViewers } from './saas-subscriptions.mjs';
+import { saasSubscriptionProjects, saasSubscriptionViewers } from './saas-subscriptions.mjs';
 
 const registry = 'subscription-activation-codes';
 const projectLabel = 'hmlab.io/project-record';
@@ -96,6 +96,7 @@ export function openPostgresCatalog(namespace) {
   return {
     request: postgresCatalog(query, namespace),
     saasPackages: saasPackageCatalog(query),
+    saasProjects: saasSubscriptionProjects(query),
     saasViewers: saasSubscriptionViewers(query),
     ready: async () => (await query(
       'SELECT 1 FROM ' + table + ' WHERE name = $1', [registry])).rows.length === 1

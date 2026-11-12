@@ -113,3 +113,37 @@ test('tenant tools bind the approved order to its own Odoo workload and exclude 
   assert.equal((await logs(true)).status,404);
   assert.equal(requests.length,4);
 });
+
+test('managed workspace link is restricted to the administrator and the live tenant hostname', async () => {
+  const id = '2f1db241-4a04-4689-93a1-d17b94ac2360';
+  const host = 'tenant.example.test';
+  const order = {id, status:'ready', instance_url:'https://'+host+'/web/login'};
+  let project = {name:'talabat',host};
+  let lookups = 0;
+  const {route,resolveRuntime} = saasSubscriptionRoutes({
+    projects:{isOwner:req=>req.owner,identity:()=>({id:42})},
+    viewers:{hasViewer:async()=>true},
+    storeUrl:'https://store.example.test', token:'test', runtimeNamespace:'test-tenants',
+    fetcher:async url=>Response.json(url.searchParams.has('id') ? {subscription:order} : {subscriptions:[order]}),
+    managedProjects:async ids=>{
+      assert.deepEqual(ids,[id]);
+      lookups++;
+      return new Map([[id,project]]);
+    },
+    kubernetes:async()=>assert.fail('A managed order must never resolve to the pilot workload')
+  });
+  async function report(owner, search = '') {
+    let response;
+    const url = new URL('https://portal.example.test/api/saas-subscriptions'+search);
+    await route({owner,method:'GET'},url,(status,data)=>{response={status,data};});
+    assert.equal(response.status,200);
+    return response.data;
+  }
+  assert.equal((await report(false)).subscriptions[0].managed_project,undefined);
+  assert.equal(lookups,0);
+  assert.equal((await report(true)).subscriptions[0].managed_project,'talabat');
+  assert.equal((await report(true,'?id='+id)).subscription.managed_project,'talabat');
+  assert.equal(await resolveRuntime(id,'PRD'),null);
+  project = {name:'talabat',host:'unrelated.example.test'};
+  assert.equal((await report(true)).subscriptions[0].managed_project,undefined);
+});

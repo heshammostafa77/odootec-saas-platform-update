@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tarfile
+from tempfile import NamedTemporaryFile
 import xml.etree.ElementTree as ET
 
 WORK = Path('/work')
@@ -155,12 +156,41 @@ def canonical_version(version):
     return adapt_version(version)
 
 
+def restore_saas_seed():
+    import psycopg2
+    with psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public')")
+            if cursor.fetchone()[0]:
+                raise ValueError('The SaaS seed requires an empty PostgreSQL database')
+    checksum = hashlib.sha256()
+    with NamedTemporaryFile(dir=WORK, prefix='seed-', suffix='.dump') as dump:
+        parts = sorted(Path('/seed').glob('part-*'))
+        if not parts:
+            raise ValueError('No SaaS seed shards were mounted')
+        for part in parts:
+            chunk = part.read_bytes()
+            checksum.update(chunk)
+            dump.write(chunk)
+        dump.flush()
+        if checksum.hexdigest() != os.environ['SAAS_SEED_SHA256']:
+            raise ValueError('SaaS database seed checksum mismatch')
+        pg = dict(os.environ, PGHOST=os.environ['HOST'], PGUSER=os.environ['USER'], PGPASSWORD=os.environ['PASSWORD'])
+        subprocess.run(['pg_restore', '--single-transaction', '--no-owner', '--no-acl',
+                        '--dbname=odoo', dump.name], env=pg, check=True)
+    if 'base' not in database_modules():
+        raise ValueError('The SaaS seed does not contain an initialized Odoo database')
+
+
 def _execute(check):
     validate_storage()
+    seeded = bool(os.environ.get('SAAS_SEED_SHA256'))
+    if seeded:
+        restore_saas_seed()
     addons = os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'
     neutralized = check or os.environ.get('HMLAB_NEUTRALIZE_DATABASE') == 'true'
     # Existing test copies must be scrubbed before executing repository tests.
-    if neutralized and os.environ.get('FRESH_DATABASE') != 'true':
+    if neutralized and (seeded or os.environ.get('FRESH_DATABASE') != 'true'):
         neutralize(addons)
     versions = json.loads((WORK / 'versions.json').read_text())
     installed = database_modules()
@@ -194,6 +224,25 @@ get = getattr(p, 'get_str', None) or p.get_param
 set = getattr(p, 'set_str', None) or p.set_param
 set('ir_attachment.location', 'db')
 env['ir.attachment'].sudo().force_storage()
+if os.environ.get('SAAS_LOGIN'):
+    from uuid import uuid4
+    admin = env.ref('base.user_admin').sudo()
+    # Keep service/public users usable by Odoo but disable cloned human logins.
+    service_users = [env.ref(x, raise_if_not_found=False) for x in
+                     ('base.user_root', 'base.public_user', 'base.default_user', 'base.template_portal_user')]
+    excluded = [admin.id] + [user.id for user in service_users if user]
+    env['res.users'].sudo().search([('id', 'not in', excluded)]).write({'active': False})
+    admin.write({'name': os.environ['SAAS_COMPANY'], 'login': os.environ['SAAS_LOGIN'],
+                 'email': os.environ['SAAS_LOGIN'], 'password': os.environ['SAAS_PASSWORD']})
+    set('database.uuid', str(uuid4()))
+    set('database.secret', uuid4().hex + uuid4().hex)
+    set('web.base.url.freeze', 'True')
+    set('hmlab.connect_initialized', '1')
+    for table in ('hmlab_http_session', 'hmlab_connect_ticket'):
+        env.cr.execute("SELECT to_regclass(%s)", (table,))
+        if env.cr.fetchone()[0]:
+            env.cr.execute('TRUNCATE ' + table)
+    env['ir.mail_server'].sudo().search([]).write({'active': False})
 if os.environ.get('HMLAB_CONNECT_PASSWORD') and not get('hmlab.connect_initialized'):
     admin=env.ref('base.user_admin')
     if os.environ.get('HMLAB_ENVIRONMENT') != 'staging' or getattr(admin, '_hmlab_connect_version', 1) < 2:

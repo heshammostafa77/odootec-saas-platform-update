@@ -1,5 +1,89 @@
 # Current checkpoint
 
+
+## Managed provisioning from SaaS approvals
+
+Construction approvals now use the standard HMLAB project lifecycle. Store
+approval pins the package release, then its worker uses the order UUID to
+reserve and link a single private managed project. The legacy provider remains
+configured for orders that were already using it. See
+[managed provisioning](MANAGED-SAAS-PROVISIONING.md) for release registration
+and verification.
+
+HMLAB portal release **135**, React release **43** and Store release **10**
+are live. The Store web and worker rollouts passed, and the live Store resolves
+Construction through the managed provider. Property and Fund are not enabled
+for provisioning. The registered Construction release uses the existing approved template, PRD commit
+`1aa733180ded1a21e6402de98dac66526ce157a0`, pinned Odoo 20 Enterprise image,
+and the verified immutable seed shards. The template's deployment and commit
+were unchanged. Talabat's existing pilot and managed rehearsal were preserved.
+
+Disposable smoke order `e8856d72-b4e4-40f2-86f1-dbd185a0a434` used a separate
+local Store database and the real HMLAB provider. Its project
+`saas-e8856d72b4e440f286f1dbd18` reached Ready in **126 seconds**; the catalog
+link, HTTPS login, locally captured ready message and Odoo authentication with
+customer credentials passed. A run of its Production backup job completed.
+The disposable managed project remains available through its workspace deep
+link; the synthetic order does not appear in the live Store. No mail was sent
+by the smoke test.
+
+## Talabat managed project migration rehearsal
+
+The approved migration creates a standard Odoo 20 Enterprise project alongside
+Talabat's serving pilot, then validates a restore and isolated Staging fork
+before the hostname is handed over. The approved source revision is
+`1aa733180ded1a21e6402de98dac66526ce157a0` in the private
+`heshammostafa77/construction-saas-kit` repository. The pilot and template both
+use the pinned platform image in the pilot checkpoint below.
+
+On 2026-11-12, standard Create Project rejected `talabat` at CPU admission.
+There was no managed Deployment or PostgreSQL Cluster. Kubernetes reported
+815m and 1,180m unreserved on the two 4-vCPU workers against a 1,500m
+Production requirement on one eligible worker. Twelve local PVs were Available.
+Both Kubernetes workers now have 6 vCPUs (Proxmox VMs 202 and 203). The host
+has 16 logical CPUs and 16 assigned vCPUs across its four running VMs. Both
+workers picked up the new count after sequential graceful shutdowns and are
+Ready and schedulable. After recovery, `k8s-w01` had 2,815m CPU unreserved and
+`k8s-w02` had 3,180m. All 14 PostgreSQL clusters were healthy and the portal,
+Store, and Talabat login returned HTTP 200 through the gateway. Recheck full
+admission, including current memory and storage metrics, when retrying project
+creation.
+
+The local portal change adds an operator-managed binding from Store order ID
+to immutable project UID. Apply `scripts/saas-subscription-projects.psql` before
+deploying the portal changes. The app has SELECT access only. It exposes the
+managed project link to the platform owner when the Store order is Ready and
+its HTTPS hostname matches the provisioned project's canonical hostname.
+Projects linked as SaaS package templates are excluded. Existing SaaS viewers
+retain access to the subscription report.
+
+An online rehearsal dump of Talabat's pilot PostgreSQL database is available
+under `~/talabat-rehearsal.8VCieMSy/` on `k8s-cp01`. It is 8,691,390 bytes,
+its archive listing includes `ir_attachment` data, and its SHA-256 manifest
+verified. The portal created the managed `talabat` project, and the private
+tenant repository was seeded at `f9309b32128bc7739087ed83a1e766a520d3b5ce`
+with the approved template tree. Isolated validation reported 5 contacts,
+81 installed modules and 57 attachments. The PRD import completed after a
+safety backup, and `STG-rehearsal` was forked from the restored PRD and reached
+Ready. Contact fingerprints and all 46 non-asset PostgreSQL attachment payload
+fingerprints matched across the live pilot, managed PRD and Staging. The Budget
+Management addon is installed in all three. Staging has the Odoo neutralization
+flag, no active real SMTP server, and egress restricted to PostgreSQL and DNS.
+Both managed environments have public Gateway ingress removed during rehearsal.
+The live pilot still serves the customer. The managed PRD daily backup schedule
+is enabled at 01:00 UTC, and the first scheduled run remains unverified.
+The Store still uses its existing provisioning path. Future subscriptions
+need a separate change to create and link a standard managed project on approval.
+
+The pilot hostname's label is longer than the regular project rename form
+accepts. The cutover must transfer that exact hostname to the managed routes
+and update the catalog and Connect host together. Verify route and deployment
+UIDs before touching either. Quiesce pilot writes before taking the final
+backup. Keep the old database for rollback, and record how any writes accepted
+after the switch would be preserved. Insert the Store order to project binding
+after verifying the final HTTPS route, access and data. Any later pilot cleanup
+must preserve the Store subscription's existing credential retrieval path.
+
 ## SaaS subscriptions in HMLAB
 
 The **SaaS Subscriptions** menu is separate from the Projects catalog and SaaS

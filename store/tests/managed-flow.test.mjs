@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { managedSaasRoutes, managedOrderFingerprint, managedProjectSlug } from '../../chart/app/managed-saas.mjs';
+import { storeApp } from '../server/app.mjs';
+import { connect } from '../server/db.mjs';
+import { hmlab } from '../server/hmlab.mjs';
+import { workOnce } from '../server/jobs.mjs';
+import { hashPassword } from '../server/security.mjs';
+
+const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
+const release = {package:'construction',repository:'test-owner/approved-construction',revision:'a'.repeat(40),
+  seedSha256:'b'.repeat(64),seedSecrets:['saas-seed-construction-part-000'],odooRelease:'20-enterprise',image:'registry.example.test/odoo@sha256:'+'c'.repeat(64)};
+
+test('Store signup and approval provision exactly one managed HMLAB project and link its HTTPS instance',
+  {skip:!process.env.STORE_MANAGED_TEST_DATABASE_URL}, async t => {
+  const db = connect({DATABASE_URL:process.env.STORE_MANAGED_TEST_DATABASE_URL});
+  t.after(() => db.end());
+  await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
+  const projects = new Map(), requests = [], delivered = [];
+  const token = 'local-managed-test';
+  const route = managedSaasRoutes({
+    token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
+    reserve:async (order,approved) => {
+      requests.push(order.id);
+      const existing = projects.get(order.id);
+      if (existing && existing.fingerprint !== managedOrderFingerprint(order)) return {status:409,body:{}};
+      if (!existing && !approved) return {status:422,body:{}};
+      if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),fingerprint:managedOrderFingerprint(order)});
+      return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
+    },
+    status:async id => ({status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).name+'.example.test/web/login'}})
+  });
+  const api = createServer(async (req,res)=>{
+    const send = (status,body) => res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(body));
+    if (!await route(req,new URL(req.url,'http://127.0.0.1'),send)) send(404,{});
+  }).listen(0,'127.0.0.1');
+  t.after(()=>api.close());
+  await once(api,'listening');
+  const apiUrl = 'http://127.0.0.1:'+api.address().port;
+  const env = {HMLAB_MANAGED_API_URL:apiUrl,HMLAB_MANAGED_API_TOKEN:token,STORE_PILOT_EMAIL:'legacy@example.test',
+    STORE_MANAGED_TEST_EMAIL:'managed@example.test',STORE_TENANT_ACCESS_KEY:'managed-access-test'};
+  const provider = hmlab(env);
+  const app = storeApp({db,provider,env}).listen(0,'127.0.0.1');
+  t.after(()=>app.close());
+  await once(app,'listening');
+  const origin = 'http://127.0.0.1:'+app.address().port;
+  const post = async (path,body,cookie) => {
+    const r = await fetch(origin+'/api'+path,{method:'POST',headers:{'Content-Type':'application/json',
+      'X-Store-Request':'1',...(cookie&&{Cookie:cookie})},body:JSON.stringify(body)});
+    return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};
+  };
+  const password = 'local-test-password-only';
+  await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES('admin@example.test','Test Store',$1,'admin')",[await hashPassword(password)]);
+  const owner = await post('/accounts',{email:'managed@example.test',company:'Managed test',password});
+  const admin = await post('/session',{email:'admin@example.test',password});
+  assert.equal(owner.status,201);
+  assert.equal(admin.status,200);
+  const order = await post('/subscriptions',{solution:'construction',term:12,seats:20},owner.cookie);
+  assert.equal(order.status,201);
+  const {id} = order.body.subscription;
+  assert.equal(projects.size,0);
+  const approve = '/admin/requests/'+id+'/decision';
+  assert.equal((await post(approve,{decision:'approve'},owner.cookie)).status,403);
+  assert.equal((await post(approve,{decision:'approve'},admin.cookie)).body.subscription.status,'provisioning');
+  assert.equal((await post(approve,{decision:'approve'},admin.cookie)).status,409);
+  const work = {db,provider,origin,tenantAccessKey:env.STORE_TENANT_ACCESS_KEY};
+  assert.equal(await workOnce(work),true);
+  assert.deepEqual(requests,[id]);
+  const template = await provider.resolveTemplate('construction');
+  await provider.provision({id,template,company:'Managed test',customerEmail:'managed@example.test',seats:20,term:12},true);
+  await assert.rejects(provider.provision({id,template,company:'Different',customerEmail:'managed@example.test',seats:20,term:12},true),{status:409});
+  assert.equal(projects.size,1);
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  assert.equal(await workOnce(work),true);
+  const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[id]);
+  assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+projects.get(id).name+'.example.test/web/login'});
+  assert.equal((await fetch(apiUrl+'/api/internal/managed-saas/managed-'+id)).status,403);
+  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
+  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
+  assert.equal(delivered.length,2);
+  assert.ok(delivered.every(([email])=>email==='managed@example.test'));
+  assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
+});

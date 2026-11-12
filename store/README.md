@@ -8,8 +8,9 @@ before a worker provisions the tenant. There is no payment step.
 The store owns accounts, sessions, subscription requests and its job queue in
 a dedicated PostgreSQL database. HMLAB owns the customer Odoo project, production
 instance, database, route, backups and operations. The selected term and seat
-count are passed to HMLAB. The store does not yet enforce Odoo seat limits or
-suspend expired instances automatically.
+count are passed to HMLAB. The Store does not enforce Odoo seat limits. Managed
+project expiry is applied by HMLAB; the legacy pilot keeps its original lifecycle.
+See [managed provisioning](../docs/MANAGED-SAAS-PROVISIONING.md).
 
 ## Local verification
 

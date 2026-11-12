@@ -17,8 +17,10 @@ export function storeApp({ db, provider, env = process.env }) {
   const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
     ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
   const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
-  const pilotEmail = env.STORE_PILOT_EMAIL;
-  const canApprove = row => !pilotEmail || row.solution === 'construction' && row.email === pilotEmail;
+  const managed = provider?.managed === true;
+  const pilotEmail = managed ? null : env.STORE_PILOT_EMAIL;
+  const canApprove = row => managed ? !env.STORE_MANAGED_TEST_EMAIL || row.email === env.STORE_MANAGED_TEST_EMAIL :
+    !pilotEmail || row.solution === 'construction' && row.email === pilotEmail;
   if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
   const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
@@ -300,10 +302,11 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
     let template = null;
     if (approved) {
-      if (!canApprove(current)) return error(res,403,'Only the selected Construction pilot customer can be provisioned.');
+      if (!canApprove(current)) return error(res,403,'Only the selected pilot customer can be provisioned.');
       try { template = await provider?.resolveTemplate(current.solution); }
       catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
-      if (!template) return error(res,503,'Link a source project to this package in HMLAB before approving.');
+      if (!template) return error(res,503,managed ? 'This package has no approved HMLAB release.' :
+        'Link a source project to this package in HMLAB before approving.');
     }
     const result = await transaction(db, async client => {
       if (approved && pilotEmail) {
@@ -315,7 +318,7 @@ export function storeApp({ db, provider, env = process.env }) {
       const { rows:[row] } = await client.query(
         "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,
         [req.params.id,approved?'provisioning':'declined',template,req.account.id]);
-      if (row && approved) await enqueue(client,'provision','provision:'+row.id,{ subscriptionId:row.id });
+      if (row && approved) await enqueue(client,'provision','provision:'+row.id,{ subscriptionId:row.id, ...(managed && {managed:true}) });
       return row;
     });
     if (!result) return error(res,409,'This request has already been reviewed.');

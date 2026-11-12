@@ -17,15 +17,26 @@ function client(env, base, token) {
 
 export function hmlab(env) {
   const call = client(env, env.HMLAB_STORE_API_URL, env.HMLAB_STORE_API_TOKEN);
-  if (!call) return null;
+  const managed = client(env, env.HMLAB_MANAGED_API_URL, env.HMLAB_MANAGED_API_TOKEN);
+  if (!call && !managed) return null;
   const readPackage = client(env, env.HMLAB_PACKAGE_API_URL, env.HMLAB_PACKAGE_READER_TOKEN);
-  const instancePath = id => '/v1/instances/' + encodeURIComponent(id);
+  const managedPath = '/api/internal/managed-saas';
+  function instance(id, suffix = '', options) {
+    const isManaged = id.startsWith('managed-');
+    const request = isManaged ? managed : call;
+    if (!request) throw Error('The original provisioning provider is unavailable.');
+    return request((isManaged ? managedPath : '/v1/instances') + '/' + encodeURIComponent(id) + suffix, options);
+  }
   return {
+    managed: Boolean(managed),
     async resolveTemplate(solution) {
-      if (!readPackage) return null;
+      const source = managed || readPackage;
+      if (!source) return null;
       try {
-        const result = await readPackage('/api/saas-packages/source?' + new URLSearchParams({ package: solution }));
-        if (!/^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(result?.template)) {
+        const result = await source((managed ? managedPath + '/source?' : '/api/saas-packages/source?') + new URLSearchParams({ package: solution }));
+        const reference = managed ? /^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}@[0-9a-f]{64}$/ :
+          /^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+        if (!reference.test(result?.template)) {
           throw new Error('Invalid SaaS source project reference.');
         }
         return result.template;
@@ -34,12 +45,16 @@ export function hmlab(env) {
         throw error;
       }
     },
-    provision: request => call('/v1/instances', {
-      method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':request.id}, body:JSON.stringify(request)
-    }),
-    status: id => call(instancePath(id)),
-    details: id => call(instancePath(id) + '/details'),
-    access: id => call(instancePath(id) + '/access', {method:'POST'})
+    provision(request, useManaged = false) {
+      const send = useManaged ? managed : call;
+      if (!send) throw Error('The original provisioning provider is unavailable.');
+      return send(useManaged ? managedPath : '/v1/instances', {
+        method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':request.id}, body:JSON.stringify(request)
+      });
+    },
+    status: id => instance(id),
+    details: id => instance(id, '/details'),
+    access: id => instance(id, '/access', {method:'POST'})
   };
 }
 

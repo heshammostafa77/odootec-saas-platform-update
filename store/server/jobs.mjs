@@ -4,8 +4,6 @@ import { safeInstanceUrl } from './hmlab.mjs';
 import { email } from './mail.mjs';
 import { tenantAccessToken } from './tenant-access.mjs';
 
-const maxAttempts = 16;
-
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
   const kinds = [...(provider ? ['provision'] : []), ...(deliver ? ['received','ready','reset'] : [])];
@@ -16,6 +14,8 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         AND (lease_until IS NULL OR lease_until<now()) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
       RETURNING *`, [lease,kinds]);
   if (!job) return false;
+  const managed = job.kind === 'provision' && job.payload.managed === true;
+  const maxAttempts = managed ? 60 : 16;
   try {
     const { rows:[request] } = job.kind === 'reset' ? {rows:[job.payload]} : await db.query(
       'SELECT s.*,a.email,a.company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
@@ -24,8 +24,10 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
     if (job.kind === 'provision') {
       const instance = request.instance_id ? await provider.status(request.instance_id) : await provider.provision({
         id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term
-      });
+      }, managed);
       if (typeof instance.id !== 'string' || !/^[\w.-]{1,120}$/.test(instance.id) ||
+          (managed && instance.id !== 'managed-' + request.id) ||
+          (!managed && instance.id.startsWith('managed-')) ||
           (request.instance_id && request.instance_id !== instance.id) ||
           !['queued','provisioning','ready','failed'].includes(instance.status)) throw new Error('Invalid provisioning response.');
       const url = safeInstanceUrl(instance.url);

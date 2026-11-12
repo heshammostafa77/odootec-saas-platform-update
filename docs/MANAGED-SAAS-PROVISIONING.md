@@ -1,0 +1,66 @@
+# Managed SaaS provisioning
+
+The Store queues provisioning only after an administrator approves an order.
+New approvals use the managed provider when its dedicated URL and Secret are
+configured. Earlier orders and queued jobs keep their original provider.
+The Store keeps the request, approval and email queue. HMLAB owns the repository,
+PRD workload, PostgreSQL cluster, HTTPS hostname and project backups.
+
+## Publish a package release
+
+1. Link the template in **Settings → SaaS Packages**. Record its project UID,
+   approved PRD commit SHA, repository and pinned Odoo runtime image.
+2. Prepare an approved PostgreSQL custom dump from that revision. Use only a
+   sanitized template, with attachments already in PostgreSQL. Remove customer
+   records, mail credentials, API keys, Enterprise registration data and
+   integration secrets before publishing. Don't use a tenant dump as a seed.
+3. Split the dump in order into 512 KiB parts (up to 128 parts in this pilot).
+   Store each as a separate immutable Secret named `saas-seed-...` in the project
+   namespace, with key `part`. Verify the SHA-256 of the concatenated parts.
+   Keep dump bytes and Secret material out of Git.
+4. Set the portal's `managedSaasSecret` (a dedicated Secret with key `token`)
+   and `managedSaasReleases` entry keyed by project UID. The entry fields are
+   `package`, `repository`, `revision`, `seedSha256`, `seedSecrets`
+   (ordered), `odooRelease` and `image` (digest reference). Deploy the portal
+   catalog runtime with Git installed. The GitHub App needs access to the
+   template and each new private repository, with repository creation and
+   Contents write permission. Keep the existing OAuth and installation.
+5. Set Store Helm value `managedHmlabSecret` to a dedicated Secret with
+   `HMLAB_MANAGED_API_URL` (portal HTTPS origin) and
+   `HMLAB_MANAGED_API_TOKEN` (matching token). Set `managedTestEmail` to the
+   controlled pilot mailbox until ready to accept other approvals. Leave the
+   legacy provider configuration in place for existing customers.
+
+At approval, HMLAB returns a reference tied to the registered release. A
+changed mapping or release cannot silently substitute a different template
+before reservation. Retries resume the same order and project. HMLAB creates
+an independent private repository, copies the exact approved Git tree to
+`main` and `PRD`, and uses the existing capacity, isolated build, safety
+snapshot and rollout checks. The seed is restored into an empty database;
+the runner clears copied sessions, disables copied human accounts and outgoing
+mail servers, and sets a tenant-specific Odoo administrator. Ready requires
+the pinned build to succeed, Kubernetes readiness, and a verified HTTPS
+login endpoint. Portal owners can open the full managed workspace from
+**SaaS Subscriptions**. GitHub SaaS viewers retain report access only.
+
+The managed PRD workspace uses the same tools as other projects, including
+Shell, Monitor, Logs, Production backups and neutralized Staging forks.
+Provisioning does not create a Staging branch automatically. The Store records
+the selected seat count; Odoo user limits are not yet enforced by the Store.
+
+## Verify and roll back
+
+Test with a disposable order and confirm the source project, its repository and
+serving tenants were not changed. The local PostgreSQL integration test uses
+`STORE_MANAGED_TEST_DATABASE_URL`. `store/tests/live-managed-smoke.mjs`
+explicitly creates a disposable project through the live provider using a
+local Store database named `managed-smoke` and captures its email in memory.
+Supply the dedicated provider token on stdin and set
+`STORE_MANAGED_SMOKE_DATABASE_URL` and `STORE_MANAGED_SMOKE_API_URL`.
+It checks signup, approval, Ready, the access link and Odoo authentication.
+
+To stop new managed approvals, close intake and retain the managed provider for
+existing orders that still need status and access. After the first live managed
+order, roll back only to a version that understands managed instance IDs. Wait
+for pending managed orders to finish before removing a release. Use the normal managed project deletion workflow for a
+disposable test project; it preserves the GitHub repository.

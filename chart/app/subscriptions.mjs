@@ -124,7 +124,7 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
   }
 
   async function refresh() {
-    for (const record of (await list()).filter(item => item.data.subscriptionCode && !item.data.deleting)) {
+    for (const record of (await list()).filter(item => (item.data.subscriptionCode || item.data.saasPhase === 'ready') && !item.data.deleting)) {
       for (const environment of [record.data.name, ...stagingEnvironments(record.data).filter(stage => stage.configured).map(stage => stage.name)]) {
         try { await reconcile(record, environment); }
         catch (error) { console.error(error.message, environment); }

@@ -2,6 +2,7 @@ import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
 import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { subscriptions } from './subscriptions.mjs';
+import { managedSaasRoutes } from './managed-saas.mjs';
 import { githubRoutes } from './github.mjs';
 import { infrastructureMonitor } from './infrastructure.mjs';
 import { request } from 'node:https';
@@ -96,7 +97,9 @@ if (projectSubscriptions) {
   }
   void reconcileSubscriptions();
 }
+const managedSaasEnabled = Boolean(process.env.MANAGED_SAAS_TOKEN && postgresCatalog);
 const projects = githubRoutes({
+  managedSaasEnabled,
   config: githubConfig,
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
@@ -128,6 +131,7 @@ const packages = saasPackageRoutes({
 });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,
+  managedProjects: postgresCatalog?.saasProjects,
   runtimeNamespace: process.env.SAAS_RUNTIME_NAMESPACE,
   prometheusUrl: githubConfig.prometheusUrl,
   kubernetes,
@@ -137,6 +141,12 @@ const saasSubscriptions = saasSubscriptionRoutes({
   token: process.env.SAAS_STORE_REPORT_TOKEN
 });
 
+const managedSaas = managedSaasRoutes({
+  token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
+  releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
+  mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
+  reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged
+});
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -150,6 +160,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
     return send(ok ? 200 : 503, { ok });
   }
   const url = new URL(req.url, 'http://localhost');
+  if (await managedSaas(req, url, send)) return;
   if (await packages(req, url, send)) return;
   if (await saasSubscriptions.route(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {

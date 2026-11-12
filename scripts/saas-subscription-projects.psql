@@ -1,0 +1,10 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.saas_subscription_projects (
+    subscription_id uuid PRIMARY KEY,
+    project_uid uuid NOT NULL UNIQUE REFERENCES portal_catalog.records(uid) ON DELETE CASCADE
+);
+REVOKE ALL ON portal_catalog.saas_subscription_projects FROM PUBLIC;
+GRANT SELECT ON portal_catalog.saas_subscription_projects TO portal_catalog_app;
+COMMIT;

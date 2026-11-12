@@ -7,7 +7,7 @@ const packages = new Map([
   ['fund', 'Odoo Fund Management']
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const eligible = "p.name LIKE 'project-%' AND p.data->>'provisioned' = 'true' AND coalesce(p.data->>'deleting', '') = ''";
+const eligible = "p.name LIKE 'project-%' AND p.data->>'provisioned' = 'true' AND NOT (p.data ? 'saasOrderId') AND coalesce(p.data->>'deleting', '') = ''";
 const table = 'portal_catalog.saas_package_projects';
 const records = 'portal_catalog.records';
 

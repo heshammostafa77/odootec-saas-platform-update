@@ -23,7 +23,9 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, resolveSaasShell, canViewSaas = async () => false }) {
+import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository } from './managed-saas.mjs';
+
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -366,7 +368,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   async function createRepository(name, code, releaseId) {
-    if (!slug.test(name) || stagingResourceName.test(name) || reservedNames.has(name)) {
+    if (!slug.test(name) || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
     const release = selectedRelease(config.provisioning, releaseId);
@@ -460,6 +462,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const repo = await apiRequest(repoPath, access);
     if (!eligible(repo) || String(repo.id) !== id) return null;
     const name = repo.name.toLowerCase();
+    if (name.startsWith('saas-')) return {error:'This repository name is reserved for managed SaaS projects.'};
     if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) {
       return { error: 'This project name is already reserved.' };
     }
@@ -525,6 +528,144 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (deployment.error) return deployment;
     }
     return pilot;
+  }
+
+  const managedResult = (id, status, host) => ({id:'managed-' + id, status,
+    ...(status === 'ready' && {url:'https://' + host + '/web/login'})});
+
+  async function managedRecord(id) {
+    const result = await catalogRequest(projectMaps + '/project-' + managedProjectSlug(id));
+    if (result.status === 404) return null;
+    if (result.status !== 200) throw Error('Could not read managed project.');
+    return result.data;
+  }
+
+  async function reserveManaged(order, release) {
+    if (!managedSaasEnabled || !configured || !projectMaps || !builds || !credentials.projectKey || !backups)
+      return {status:503,body:{error:'Managed project provisioning is disabled.'}};
+    const fingerprint = managedOrderFingerprint(order);
+    const reply = record => record?.data.saasOrderId === order.id && record.data.saasFingerprint === fingerprint && !record.data.deleting
+      ? {status:202,body:managedResult(order.id,record.data.saasPhase || 'queued',record.data.host)}
+      : {status:409,body:{error:'The managed project reservation differs from the original order.'}};
+    const existing = await managedRecord(order.id);
+    if (existing) return reply(existing);
+    if (!release || !releaseCatalog(config.provisioning).some(item => item.id === release.odooRelease && item.image === release.image))
+      return {status:422,body:{error:'The approved SaaS template is unavailable.'}};
+    const odoo = selectedRelease(config.provisioning,release.odooRelease);
+    const name = managedProjectSlug(order.id);
+    const result = await catalogRequest(projectMaps, {
+      metadata:{name:'project-' + name,labels:{'hmlab.io/project-record':'true'}},
+      data:{ name, host:name + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
+        odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.company.trim(),
+        saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
+        saasSeed:JSON.stringify(release), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
+    });
+    if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
+    return reply(result.status === 201 ? result.data : await managedRecord(order.id));
+  }
+
+  async function saveManaged(record, data) {
+    const updated = await catalogRequest(projectMaps + '/' + record.metadata.name,
+      {metadata:{resourceVersion:record.metadata.resourceVersion},data},'PATCH');
+    if (updated.status !== 200) throw Error('The managed project reservation changed.');
+    return updated.data;
+  }
+
+  async function reconcileManaged(record) {
+    const data = record.data;
+    const id = data.saasOrderId;
+    if (!data.provisioned && Date.now() - Date.parse(data.saasCreatedAt) > 15 * 60000) {
+      await saveManaged(record,{saasPhase:'failed'});
+      return;
+    }
+    if (data.provisioned) {
+      const pilot = dynamicPilot(record);
+      const jobs = await builds.list(pilot.project, data.branch);
+      const build = jobs.find(item => item.sha === data.saasRevision && item.environment === pilot.project);
+      if (!build) {
+        await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:data.saasRevision,head_commit:{message:'Seed the approved SaaS release'}});
+      } else if (['failed','rolled_back','recovery_required','superseded'].includes(build.phase)) {
+        await saveManaged(record,{saasPhase:'failed'});
+      } else if (build.phase === 'succeeded' && (await describePilot(pilot)).ready) {
+        await ensureProjectDns(config.provisioning.cloudflareDns,credentials.cloudflareDnsToken,pilot.host);
+        const verified = await new Promise(resolve => {
+          const probe = httpsRequest({hostname:config.provisioning.cloudflareDns?.address || pilot.host,
+            servername:pilot.host,path:'/web/login',headers:{Host:pilot.host},signal:AbortSignal.timeout(5000)}, response => {
+            response.resume();
+            resolve(response.statusCode === 200);
+          });
+          probe.on('error', () => resolve(false));
+          probe.end();
+        });
+        if (!verified) return;
+        await saveManaged(record,{saasPhase:'ready',saasSeed:null,expiresAt:managedExpiry(Number(data.saasTerm))});
+      }
+      return;
+    }
+    const capacityPlan = data.capacityPlan ? JSON.parse(data.capacityPlan) : await admitStaging({project:data.name,production:true,projects:await dynamicProjects()});
+    if (!await storageAvailable(data.name)) return;
+    if (!data.capacityPlan && capacityPlan) record = await saveManaged(record,{capacityPlan:JSON.stringify(capacityPlan)});
+    let access = await installationToken();
+    const release = JSON.parse(data.saasSeed);
+    if (selectedRelease(config.provisioning,release.odooRelease).image !== release.image) {
+      await saveManaged(record,{saasPhase:'failed'});
+      return;
+    }
+    const path = '/repos/' + config.owner + '/' + data.name;
+    const marker = repositoryMarker(data.name, id);
+    let repo;
+    try { repo = await apiRequest(path,access); }
+    catch (error) {
+      if (error.status !== 404) throw error;
+      repo = await apiRequest(config.personal ? '/user/repos' : '/orgs/' + config.owner + '/repos',access,'POST',
+        {name:data.name,private:true,auto_init:true,description:marker});
+    }
+    if (!eligible(repo) || repo.description !== marker || (data.repositoryId && data.repositoryId !== String(repo.id))) {
+      await saveManaged(record,{saasPhase:'failed'});
+      return;
+    }
+    if (!data.saasRevision) {
+      access = await installationToken();
+      const head = await apiRequest(path + '/git/ref/heads/' + encodeURIComponent(repo.default_branch),access);
+      const revision = await seedManagedRepository({source:release.repository,revision:release.revision,
+        target:repo.full_name,initialHead:head.object.sha,access});
+      record = await saveManaged(record,{repository:repo.html_url,repositoryId:String(repo.id),fullName:repo.full_name,
+        saasRevision:revision,saasPhase:'provisioning'});
+    }
+    const pilot = dynamicPilot(record);
+    await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
+    await saveManaged(record,{provisioned:'true'});
+  }
+
+  async function statusManaged(id, details = false) {
+    const record = await managedRecord(id);
+    if (!record || record.data.saasOrderId !== id || record.data.deleting)
+      return {status:404,body:{error:'Managed project unavailable.'}};
+    const body = managedResult(id,record.data.saasPhase,record.data.host);
+    if (details && body.status === 'ready') {
+      const pilot = dynamicPilot(record);
+      body.monitoring = {status:(await describePilot(pilot)).ready ? 'Operational' : 'Unavailable'};
+      const entries = await backups.list(pilot.project,record.data.branch).catch(() => null);
+      body.backup = {completedAt:entries?.backups.find(item => item.status === 'completed')?.createdAt || null};
+    }
+    return {status:200,body};
+  }
+
+  async function accessManaged(id) {
+    const record = await managedRecord(id);
+    if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting ||
+        expired(record.data) || !(await describePilot(dynamicPilot(record))).ready)
+      return {status:404,body:{error:'Managed project access unavailable.'}};
+    return {status:200,body:{login:record.data.saasEmail,password:managedPassword(credentials.projectKey,id)}};
+  }
+
+  function managedExpiry(months) {
+    const date = new Date();
+    const day = date.getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + months);
+    date.setUTCDate(Math.min(day,new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate()));
+    return date.toISOString();
   }
 
   async function deleteProject(name, confirmation) {
@@ -604,6 +745,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         candidate.record.data.repositoryId === String(event.repository?.id));
     if (!pilot) return send(200, { message: 'Push ignored.' });
     if (pilot.dynamic) {
+      if (pilot.record.data.saasOrderId && pilot.record.data.saasPhase !== 'ready')
+        return send(200, {message:'Initial managed release is pinned.'});
       const stage = stagingEnvironments(pilot.record.data)
         .find(item => event.ref === 'refs/heads/' + item.branch);
       if (stage?.deleting) return send(200, {message: 'Staging deletion in progress.'});
@@ -711,7 +854,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const workload = pilot => '/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + pilot.workloadDeployment;
 
   async function renameProduction(projectName, name) {
-    if (!slug.test(name || '') || stagingResourceName.test(name) || reservedNames.has(name)) {
+    if (!slug.test(name || '') || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
       return [422, { error: 'Choose an available name of up to 30 lowercase letters, numbers, and hyphens.' }];
     }
     const projects = await dynamicProjects();
@@ -719,6 +862,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!pilot || !(await describePilot(pilot)).ready) {
       return [409, { error: 'A ready production deployment is required.' }];
     }
+    if (pilot.record.data.saasOrderId) return [409, {error:'The Store uses this project’s canonical hostname.'}];
     const host = name + pilot.host.slice(pilot.host.indexOf('.'));
     if (host === pilot.host) return [200, { host }];
     if (projects.some(item => item.project !== projectName && (item.project === name || item.host === host))) {
@@ -840,7 +984,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
-      displayName: pilot.dynamic && !pilot.parentStateName ? (pilot.host?.split('.')[0] || pilot.project) : pilot.project,
+      displayName: pilot.dynamic && !pilot.parentStateName ? (state.data.displayName || pilot.host?.split('.')[0] || pilot.project) : pilot.project,
+      saasManaged: Boolean(state?.data.saasOrderId),
       host: pilot.host || pilot.project + '.' + config.origin.split('.').slice(1).join('.'),
       revision: template?.['hmlab.io/git-revision'] || null,
       message: template?.['hmlab.io/git-message'] || null,
@@ -955,6 +1100,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     void reconcile();
   }
 
+  if (managedSaasEnabled && configured && projectMaps && builds && backups && credentials.projectKey) {
+    const tick = async () => {
+      try {
+        await provisionOne(async () => {
+          const pending = (await dynamicProjects()).map(p => p.record).filter(record =>
+            record.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase));
+          // Round-robin lets new orders progress while a build is waiting for readiness.
+          if (pending.length) await reconcileManaged(pending[cursor++ % pending.length]);
+        });
+      } catch { console.error('Managed SaaS: provisioning will retry.'); }
+      finally { setTimeout(tick,5000).unref(); }
+    };
+    let cursor = 0;
+    void tick();
+  }
   const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
     cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
   if(branchCleanup && config.enabled){
@@ -1543,6 +1703,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return stage?stagingPilot(parent,stage):null;
   }});
   handler.upgrade=shells.upgrade;
+  handler.reserveManaged = reserveManaged;
+  handler.statusManaged = statusManaged;
+  handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,config.owner,p.record.data)));};

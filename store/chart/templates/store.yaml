@@ -33,6 +33,9 @@ spec:
             - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
             - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
             - {name: STORE_ACCEPT_REQUESTS, value: {{ $values.acceptRequests | toString | quote }}}
+{{- with $values.managedTestEmail }}
+            - {name: STORE_MANAGED_TEST_EMAIL, value: {{ . | quote }}}
+{{- end }}
 {{- if and (eq $component "web") $values.reportingSecret }}
             - name: STORE_REPORT_TOKEN
               valueFrom:
@@ -41,10 +44,13 @@ spec:
                   key: token
 {{- end }}
             {{- include "odootec-store.databaseEnv" $ | nindent 12 }}
-{{- if or (not $values.cnpgCluster) $values.hmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
+{{- if or (not $values.cnpgCluster) $values.hmlabSecret $values.managedHmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
           envFrom:
             {{- include "odootec-store.databaseEnvFrom" $ | nindent 12 }}
 {{- with $values.hmlabSecret }}
+            - secretRef: {name: {{ . | quote }}}
+{{- end }}
+{{- with $values.managedHmlabSecret }}
             - secretRef: {name: {{ . | quote }}}
 {{- end }}
 {{- if and (eq $component "worker") $values.smtpSecret }}

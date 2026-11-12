@@ -2,6 +2,7 @@ import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
+import { managedPassword } from './managed-saas.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
 
 const projectLabel = 'hmlab.io/project';
@@ -96,6 +97,10 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     }
   });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
+    ...(!sourceProject && pilot.record?.data.saasOrderId && {
+      'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
+      'saas-password':managedPassword(key,pilot.record.data.saasOrderId)
+    }),
     'signing-key': projectKey(key, pilot),
     'odoo-password': createHmac('sha256', key).update('project-password:' + pilot.stateName).digest('hex')
   } });
