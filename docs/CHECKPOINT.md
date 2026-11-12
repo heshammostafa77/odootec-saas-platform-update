@@ -1,5 +1,33 @@
 # Current checkpoint
 
+## Overnight verification for the replacement Talabat tenant
+
+On 2026-11-12 at about 21:26 UTC, Kubernetes API readiness and all three
+nodes passed with no node pressure. All 14 CloudNativePG clusters reported
+healthy. The platform and Store databases each had two Ready instances.
+Replacement Talabat PRD had one Ready Odoo pod and one Ready PostgreSQL
+instance, both with zero restarts. Its Odoo and WebSocket routes were accepted.
+The earlier rehearsal Staging was retired. The portal, Store and Talabat PRD
+returned HTTP 200 over verified HTTPS. No pods were Pending or Unknown.
+The latest recorded container restart was the Store PostgreSQL replica at
+18:16:15 UTC. Worker root and image filesystems had 166.9 and 159.9 GiB free.
+Ten 10 GiB PVs were Available across storage classes and one was Released.
+The Kubernetes Metrics API was unavailable for `kubectl top`.
+
+The active Talabat PRD CronJob runs at 01:00 UTC. At the check it had never
+run and RustFS had no archive under the active tenant prefix. Its first
+scheduled run is due 2026-11-13 at 01:00 UTC (03:00 Cairo). Verify the job
+is owned by the CronJob and completed, then compare the RustFS ZIP object
+size with the matching metadata. The separate manual rehearsal ZIP still
+exists in RustFS and its 5,700,611-byte size matches the metadata.
+
+Source `ee64b31` passed 129 repository JavaScript tests and 41 Python tests.
+The two optional PostgreSQL tests passed separately in a disposable database.
+The React portal type check, build and all 71 tests passed, including branch,
+backup and collaborator coverage. The Store build and all three tests passed
+using disposable PostgreSQL, mocked provisioning and captured email. No live
+subscription, mail, route or workload was changed in this verification.
+
 ## SaaS subscription list recovery
 
 On 2026-11-12, the Store report returned both Talabat orders successfully.
