@@ -8,14 +8,24 @@ const chartDefinitions = [
   ['http', 'HTTP requests by response class', 1, 'req/s']
 ];
 const colors = ['#08746f', '#5c49b5', '#b36b19', '#ae3945', '#45607d'];
-const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
+const number = new Intl.NumberFormat(undefined,{maximumSignificantDigits:3});
 const time = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+const plotMargin = 12;
+const sampleGap = 540;
+
+function axisMaximum(peak) {
+  if (!peak) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(peak));
+  return magnitude * [1, 2, 2.5, 5, 10].find(step => magnitude * step >= peak);
+}
 
 function MetricChart({title, divisor, unit, series, start, end}) {
   const canvas = useRef(null);
   const lines = (series || []).filter(line=>line.points.length);
   const peak = Math.max(...lines.flatMap(line=>line.points.map(([,value])=>value)),0);
-  const ceiling = peak || divisor;
+  const ceiling = axisMaximum(peak / divisor) * divisor;
+  const firstSample = Math.min(...lines.map(line=>line.points[0][0]));
+  const missingStart = firstSample - start > sampleGap;
   const format = value => number.format(value/divisor)+' '+unit;
   useEffect(()=>{
     if (!canvas.current) return;
@@ -27,9 +37,27 @@ function MetricChart({title, divisor, unit, series, start, end}) {
       node.height = height*scale;
       const context = node.getContext('2d');
       context.scale(scale,scale);
-      const margin = 12;
+      const xAt = timestamp => 3 + (width-6)*(timestamp-start)/(end-start);
+      if (missingStart) {
+        const gapWidth = xAt(firstSample);
+        const plotHeight = height-2*plotMargin;
+        context.fillStyle = '#efede6';
+        context.fillRect(0,plotMargin,gapWidth,plotHeight);
+        context.strokeStyle = '#dedbd0';
+        context.save();
+        context.beginPath();
+        context.rect(0,plotMargin,gapWidth,plotHeight);
+        context.clip();
+        context.beginPath();
+        for (let x = -plotHeight; x < gapWidth; x += 9) {
+          context.moveTo(x, height-plotMargin);
+          context.lineTo(x+plotHeight, plotMargin);
+        }
+        context.stroke();
+        context.restore();
+      }
       for (const fraction of [0, 0.5, 1]) {
-        const y = margin + fraction*(height-2*margin);
+        const y = plotMargin + fraction*(height-2*plotMargin);
         context.strokeStyle = '#dfded7';
         context.beginPath();
         context.moveTo(0,y);
@@ -42,9 +70,9 @@ function MetricChart({title, divisor, unit, series, start, end}) {
         context.beginPath();
         let previous = -Infinity;
         for (const [timestamp,value] of points) {
-          const x = 3 + (width-6)*(timestamp-start)/(end-start);
-          const y = height-margin - (height-2*margin)*value/ceiling;
-          if (timestamp-previous > 540) {
+          const x = xAt(timestamp);
+          const y = height-plotMargin - (height-2*plotMargin)*value/ceiling;
+          if (timestamp-previous > sampleGap) {
             context.moveTo(x,y);
             context.fillRect(x-1,y-1,3,3);
           } else context.lineTo(x,y);
@@ -57,16 +85,21 @@ function MetricChart({title, divisor, unit, series, start, end}) {
     observer.observe(node);
     draw();
     return ()=>observer.disconnect();
-  },[series,start,end,ceiling]);
+  },[series,start,end,ceiling,firstSample,missingStart]);
   return <section className="panel monitoring-chart">
     <h3>{title}</h3>
     {lines.length ? <>
-      <div className="chart-scale"><span>{format(ceiling)}</span><span>{format(0)}</span></div>
-      <canvas ref={canvas} role="img" aria-label={title+' over the last 24 hours'}/>
-      <div className="chart-scale"><span>Yesterday {time.format(start*1000)}</span><span>Today {time.format(end*1000)}</span></div>
-      <ul className="chart-legend">{lines.map(({name,points},index)=><li key={name}>
+      <div className="chart-plot" style={{'--plot-margin':plotMargin+'px'}}>
+        <div className="chart-y-axis">
+          {[ceiling,ceiling/2,0].map(value=><span key={value}>{format(value)}</span>)}
+        </div>
+        <canvas ref={canvas} role="img" aria-label={title+' over the last 24 hours'}/>
+        <div className="chart-time-axis"><span>{time.format(start*1000)} yesterday</span><span>{time.format(end*1000)} today</span></div>
+      </div>
+      {missingStart && <p className="muted chart-gap-note">Shaded period has no samples.</p>}
+      <ul className="chart-legend" aria-label="Latest readings"><li className="chart-legend-label">Latest</li>{lines.map(({name,points},index)=><li key={name}>
         <span className="chart-dot" style={{backgroundColor:colors[index]}} aria-hidden="true"/>
-        {name} · {format(points.at(-1)[1])}
+        {name} <strong>{format(points.at(-1)[1])}</strong>
       </li>)}</ul>
     </> : <p className="muted">No samples for the last 24 hours.</p>}
   </section>;

@@ -14,6 +14,11 @@ coverage at verification. The Store integration tests verified that customer
 metrics are filtered and that another account cannot read the subscription.
 Rollback points are Store revision 12 and platform backend revision 139.
 
+Store revision 14 aligns the vertical scale labels with the gridlines, labels
+the latest readings and shades the period before the first sample. Chrome
+rendered all five cards at desktop and phone widths using sample metrics.
+Store revision 13 is the rollback point for the chart layout update.
+
 ## Overnight verification for the replacement Talabat tenant
 
 On 2026-11-12 at about 21:26 UTC, Kubernetes API readiness and all three

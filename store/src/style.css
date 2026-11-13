@@ -185,9 +185,15 @@ tr.selected { background: #e4f0ea; }
 .workspace-tabs button[aria-pressed="true"] { border-bottom-color: #087571; font-weight: 700; color: #087571; }
 .monitoring-range { margin: 8px 0 0; }
 .monitoring-chart { min-width: 0; }
-.monitoring-chart canvas { display: block; width: 100%; height: 116px; }
-.chart-scale { display: flex; justify-content: space-between; gap: 8px; font-size: .75rem; color: var(--text-muted); }
+.chart-plot { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 0 8px; margin-top: 6px; }
+.monitoring-chart canvas { display: block; width: 100%; height: 132px; }
+.chart-y-axis { display: grid; grid-template-rows: repeat(2, 1fr) 0; padding-block: var(--plot-margin); text-align: right; }
+.chart-y-axis span { transform: translateY(-50%); height: max-content; white-space: nowrap; }
+.chart-y-axis, .chart-time-axis { font-size: .75rem; line-height: 1.2; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chart-time-axis { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.workspace-content .panel .chart-gap-note { margin-top: 6px; font-size: .75rem; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding: 0; margin: 10px 0 0; font-size: .8rem; }
+.chart-legend-label { color: var(--text-muted); }
 .chart-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
 .metric[data-health="Unavailable"], .metric[data-health="Suspended"] { color: #922a32; }
 .workspace-steps { list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 15px 0 0; padding: 0; }

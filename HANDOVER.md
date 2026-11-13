@@ -21,7 +21,7 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **13**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **14**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
