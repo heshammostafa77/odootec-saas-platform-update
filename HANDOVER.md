@@ -14,6 +14,8 @@ preserve historical milestones and their original follow-ups.
 existing Production database. The former hostname was retired. Platform
 backend **142** supports customer-selected addresses. The Store signup UI
 and its availability button are tested in source and await the Store rollout.
+Existing customers can enter a company name for a new subscription while
+keeping their account name and earlier subscriptions.
 See the [address checkpoint](docs/CHECKPOINT.md#saas-login-addresses-and-talabat-cutover).
 
 **Managed SaaS provisioning:** Store approval creates and links a standard

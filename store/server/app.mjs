@@ -10,7 +10,7 @@ import { customerMetrics } from './monitoring.mjs';
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain';
+const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain, company_name';
 const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
   && !/^(?:saas-|xn--)/.test(value)
   && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
@@ -190,6 +190,10 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.post('/api/subscriptions', openForRequests, account, signedIn, limitAuth, async (req, res) => {
     const { solution, term, seats } = req.body || {};
+    const requestedCompany = managed ? req.body?.companyName : undefined;
+    const companyName = typeof requestedCompany === 'string' ? requestedCompany.trim() : null;
+    if (requestedCompany !== undefined && (!companyName || companyName.length < 2 || companyName.length > 100))
+      return error(res,422,'Enter a company name of 2–100 characters.');
     const subdomain = managed ? req.body?.odooSubdomain ?? req.account.odoo_subdomain ?? null : null;
     if (subdomain !== null && !validSubdomain(subdomain))
       return error(res,422,'Choose an Odoo address with 3–30 lowercase letters, digits, or hyphens.');
@@ -203,8 +207,8 @@ export function storeApp({ db, provider, env = process.env }) {
     }
     const subscription = await transaction(db, async client => {
       const { rows:[row] } = await client.query(
-        'INSERT INTO subscriptions(account_id,solution,term,seats,odoo_subdomain) VALUES ($1,$2,$3,$4,$5) RETURNING '+projection,
-        [req.account.id,solution,term,seats,subdomain]);
+        'INSERT INTO subscriptions(account_id,solution,term,seats,odoo_subdomain,company_name) VALUES ($1,$2,$3,$4,$5,$6) RETURNING '+projection,
+        [req.account.id,solution,term,seats,subdomain,companyName]);
       await enqueue(client,'received','received:'+row.id,{ subscriptionId:row.id });
       return row;
     });
@@ -265,7 +269,7 @@ export function storeApp({ db, provider, env = process.env }) {
     if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
     if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
     if (typeof search !== 'string' || search.length > 120) return error(res, 422, 'Invalid search.');
-    const projectReport = `SELECT s.id, a.company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
+    const projectReport = `SELECT s.id, coalesce(s.company_name,a.company) AS company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
        WHERE s.status IN ('provisioning','ready','failed')`;
     const report = row => ({...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null});
@@ -280,7 +284,7 @@ export function storeApp({ db, provider, env = process.env }) {
     const pageSize = 50;
     const {rows} = await db.query(
       `${projectReport}
-       AND ($3 = '' OR strpos(lower(a.company), lower($3)) > 0 OR
+       AND ($3 = '' OR strpos(lower(coalesce(s.company_name,a.company)), lower($3)) > 0 OR
          strpos(lower(CASE s.solution
            WHEN 'construction' THEN 'Odoo Construction'
            WHEN 'property' THEN 'Odoo Property Management'
@@ -295,7 +299,7 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
-      `SELECT s.*,a.company,a.email,
+      `SELECT s.*,coalesce(s.company_name,a.company) AS company,a.email,
          p.completed_at AS provisioning_finished_at,
          p.error IS NOT NULL AS provisioning_error,
          CASE WHEN n.completed_at IS NOT NULL AND n.error IS NULL THEN n.completed_at END AS access_email_sent_at,

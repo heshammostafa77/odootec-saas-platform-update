@@ -18,7 +18,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
   const maxAttempts = managed ? 60 : 16;
   try {
     const { rows:[request] } = job.kind === 'reset' ? {rows:[job.payload]} : await db.query(
-      'SELECT s.*,a.email,a.company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
+      'SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
       [job.payload.subscriptionId]);
     if (!request) throw new Error('Subscription record unavailable.');
     if (job.kind === 'provision') {

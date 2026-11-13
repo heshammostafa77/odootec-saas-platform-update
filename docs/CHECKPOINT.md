@@ -26,7 +26,9 @@ Store signup and subscription requests can choose a separate Latin address
 while preserving Arabic company names. The availability check reads Store
 reservations, HMLAB project and route records, and DNS. Approval checks again
 and reserves the address in PostgreSQL. Store integration tests against
-disposable PostgreSQL and the frontend build passed.
+disposable PostgreSQL and the frontend build passed. The subscription form
+accepts a separate company name so an existing account can request another
+tenant without renaming its other subscriptions.
 
 Store **14** is still live. The final amd64 Store image was built locally as
 `registry.dev.odootec.com/odootec-store:branded-address-20261113`, based on the
@@ -34,8 +36,11 @@ cached installed Store image. Registry publication requires the existing
 publisher's Docker login. After publishing, record the new digest in
 `store/values-hmlab.yaml`, run the additive Store schema migration, and roll
 out the web and worker with their existing Helm values and Secret references.
-Verify live signup, address availability and approval with a disposable
-customer. Preserve the pilot approval policy. Store **14** and backend **141**
+Verify the address button and create the authorized Construction subscription
+for the existing Store account using company name `عقارى` and subdomain
+`aqary`. The new-account signup path passed automated tests with an Arabic
+company name. The existing account and its orders are already present.
+Preserve the pilot approval policy. Store **14** and backend **141**
 are the previous releases. Coordinate rollback of signup across both releases.
 
 ## Repository-root Odoo addons

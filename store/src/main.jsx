@@ -135,12 +135,13 @@ function RequestForm({account,domain}) {
   const [solution,setSolution]=useState(Object.hasOwn(products,initial)?initial:'construction');
   const [term,setTerm]=useState(12);
   const [seats,setSeats]=useState('20');
+  const [companyName,setCompanyName]=useState(account.company || '');
   const [address,setAddress]=useState(account.odoo_subdomain || suggestAddress(account.company || ''));
   const [state,setState]=useState({busy:false,error:''});
   async function submit(event) {
     event.preventDefault(); setState({busy:true,error:''});
     try {
-      const {subscription}=await api('/subscriptions',{method:'POST',body:JSON.stringify({solution,term,seats:Number(seats),...(domain&&{odooSubdomain:address})})});
+      const {subscription}=await api('/subscriptions',{method:'POST',body:JSON.stringify({solution,term,seats:Number(seats),...(domain&&{odooSubdomain:address,companyName})})});
       location.assign('/account?subscription='+subscription.id);
     } catch(error) { setState({busy:false,error:error.message}); }
   }
@@ -149,7 +150,8 @@ function RequestForm({account,domain}) {
       <label>Odoo solution<select value={solution} onChange={e=>setSolution(e.target.value)}>{Object.entries(products).map(([id,p])=><option value={id} key={id}>{p.name}</option>)}</select></label>
       <label>Subscription term<select value={term} onChange={e=>setTerm(Number(e.target.value))}>{moneylessTerms.map(m=><option value={m} key={m}>{m} {m===1?'month':'months'}</option>)}</select></label>
       <label>Number of users<input type="number" min="1" max="1000" step="1" required value={seats} onChange={e=>setSeats(e.target.value)}/></label>
-      {domain && <OdooAddress domain={domain} value={address} onChange={setAddress}/>}
+      {domain && <><label>Company name<input dir="auto" value={companyName} onChange={e=>setCompanyName(e.target.value)} minLength="2" maxLength="100" required/></label>
+        <OdooAddress domain={domain} value={address} onChange={setAddress}/></>}
       <p className="muted">Your request will be reviewed before your instance is provisioned.</p><ErrorNotice message={state.error}/>
       <button className="button primary" disabled={state.busy}>{state.busy?'Submitting…':'Submit request'}</button>
     </form>

@@ -70,9 +70,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal(owner.status,201);
   assert.equal(owner.body.account.company,company);
   assert.equal(admin.status,200);
-  const order = await post('/subscriptions',{solution:'construction',term:12,seats:20},owner.cookie);
+  const tenantCompany = 'عقارى';
+  const order = await post('/subscriptions',{solution:'construction',term:12,seats:20,companyName:tenantCompany},owner.cookie);
   assert.equal(order.status,201);
   assert.equal(order.body.subscription.odoo_subdomain,odooSubdomain);
+  assert.equal(order.body.subscription.company_name,tenantCompany);
   const {id} = order.body.subscription;
   assert.equal(projects.size,0);
   const approve = '/admin/requests/'+id+'/decision';
@@ -84,7 +86,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal(await workOnce(work),true);
   assert.deepEqual(requests,[id]);
   const template = await provider.resolveTemplate('construction');
-  await provider.provision({id,template,company,odooSubdomain,customerEmail:'managed@example.test',seats:20,term:12},true);
+  await provider.provision({id,template,company:tenantCompany,odooSubdomain,customerEmail:'managed@example.test',seats:20,term:12},true);
   await assert.rejects(provider.provision({id,template,company:'Different',customerEmail:'managed@example.test',seats:20,term:12},true),{status:409});
   assert.equal(projects.size,1);
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
