@@ -2,7 +2,7 @@
 
 Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/construction-disk-pilot` and start with
+truth. Pull `codex/digitalocean-cost-tab` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
@@ -11,8 +11,9 @@ preserve historical milestones and their original follow-ups.
 
 **Project and build resource usage.** Infrastructure Monitoring → Resource
 usage shows CPU, memory, disk and database figures, filtered totals, historical
-graphs, and an adjustable DigitalOcean cost and per-instance price estimate.
-Compare HMLAB workers with DigitalOcean plans in the same view. Nodes shows
+graphs, and monthly volume estimates. The adjacent **DigitalOcean Cost** tab
+contains the adjustable per-instance cost calculator and HMLAB worker comparison.
+Nodes shows
 remaining placement headroom before creating a project. Actual local PVC and
 build scratch measurements currently cover the Construction Kit disk pilot.
 See the [sizing and disk pilot checkpoint](docs/CHECKPOINT.md#digitalocean-sizing-and-construction-kit-disk-pilot).

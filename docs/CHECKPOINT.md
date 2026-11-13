@@ -5,11 +5,14 @@ note and that action preserve deployment and verification history.
 
 ## DigitalOcean sizing and Construction Kit disk pilot
 
-Backend **165** and portal UI **55** are live. Infrastructure Monitoring →
+Backend **165** and portal UI **56** are live. Infrastructure Monitoring →
 Resource usage shows color-coded totals, Worker, Branch and Build status
 filters, separate environment and build sorting, historical resource graphs
 and monthly DigitalOcean volume costs. The volume estimate uses provisioned
-project and backup PVC GiB. The monthly scenario starts with two Basic
+project and backup PVC GiB. The adjacent **DigitalOcean Cost** tab contains the
+calculator and worker comparison. Chrome verified the tab order, calculator
+updates and direct link reload. Portal UI **55** is the rollback point for this
+tab change. The monthly scenario starts with two Basic
 8-vCPU/16-GiB workers, ten paying instances, 20 GiB of volumes per instance,
 one load balancer, Spaces and HA control plane. At a 60% target margin
 and zero additional costs, it displays $269.00 total infrastructure,
@@ -2641,9 +2644,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/construction-disk-pilot` and verify backend **165**, portal
-UI **55**, and Store **33**. Review the DigitalOcean scenario in Resource
-usage and compare request headroom and measured build peaks before sizing
+Pull `codex/digitalocean-cost-tab` and verify backend **165**, portal
+UI **56**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
 the migration. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
