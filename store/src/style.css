@@ -183,7 +183,13 @@ tr.selected { background: #e4f0ea; }
 .workspace-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .workspace-tabs button { padding: 9px 12px; background: transparent; color: var(--navy); border: 0; border-bottom: 2px solid transparent; cursor: pointer; font-size: .9rem; }
 .workspace-tabs button[aria-pressed="true"] { border-bottom-color: #087571; font-weight: 700; color: #087571; }
-.health-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.monitoring-range { margin: 8px 0 0; }
+.monitoring-chart { min-width: 0; }
+.monitoring-chart canvas { display: block; width: 100%; height: 116px; }
+.chart-scale { display: flex; justify-content: space-between; gap: 8px; font-size: .75rem; color: var(--text-muted); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding: 0; margin: 10px 0 0; font-size: .8rem; }
+.chart-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
+.metric[data-health="Unavailable"], .metric[data-health="Suspended"] { color: #922a32; }
 .workspace-steps { list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 15px 0 0; padding: 0; }
 .workspace-steps li { border-top: 3px solid #a4adb5; display: grid; align-content: start; gap: 3px; padding-top: 8px; font-size: .88rem; }
 .workspace-steps li[data-state="done"] { border-color: #087571; }
@@ -202,7 +208,6 @@ tr.selected { background: #e4f0ea; }
   .workspace-brand { padding: 0 8px 10px; }
   .workspace-sidebar nav { flex-direction: row; flex-wrap: wrap; }
   .workspace-bar { min-height: 44px; }
-  .health-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 440px) {
   .workspace-steps { grid-template-columns: minmax(0, 1fr); }

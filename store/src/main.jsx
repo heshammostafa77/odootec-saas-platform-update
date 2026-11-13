@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import { Monitoring } from './monitoring.jsx';
 
 const products = {
   construction:{ name:'Odoo Construction', summary:'Manage construction projects in one hosted Odoo workspace.', workflow:'Project planning and cost tracking' },
@@ -168,11 +169,7 @@ function InstanceDetails({id}) {
     <ErrorNotice message={error}/>
     {pending && <p role="status" className="panel muted">Loading instance details…</p>}
     {data && <>
-      {['Overview','Monitoring'].includes(section) && <div className="instance-metrics health-metrics">
-        <section className="panel"><h3>Monitoring</h3><p className="metric">{details?.monitoring?.status || 'Unavailable'}</p></section>
-        <section className="panel"><h3>Availability</h3><p className="metric">{Number.isFinite(details?.monitoring?.availability) ? details.monitoring.availability+'%' : 'Unavailable'}</p></section>
-        <section className="panel"><h3>CPU and memory</h3><p className="muted">Resource metrics are unavailable.</p></section>
-      </div>}
+      {['Overview','Monitoring'].includes(section) && <Monitoring monitoring={details?.monitoring} expanded={section==='Monitoring'}/>}
       {['Overview','Backups'].includes(section) && <section className="panel">
         <div className="dashboard-toolbar"><h3>Latest backup</h3>{section==='Overview' && <button className="row-link" onClick={()=>setSection('Backups')}>View backups</button>}</div>
         <p className={details?.backup?.completedAt?'metric':'muted'}>{details?.backup?.completedAt ? date(details.backup.completedAt) : 'No successful backup reported.'}</p>

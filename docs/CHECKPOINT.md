@@ -1,5 +1,19 @@
 # Current checkpoint
 
+## Customer instance monitoring
+
+On 2026-11-13 the customer Monitoring tab went live at Store revision 13 and
+platform backend revision 140. It uses the selected managed subscription’s
+Production environment. Availability uses available Odoo replicas sampled
+every five minutes. Below 95% coverage the tab shows observed availability
+and the sampled share of the 24-hour window.
+
+The authenticated Store-to-HMLAB request returned all five Talabat charts.
+Talabat was operational with 100% observed readiness and approximately 29%
+coverage at verification. The Store integration tests verified that customer
+metrics are filtered and that another account cannot read the subscription.
+Rollback points are Store revision 12 and platform backend revision 139.
+
 ## Overnight verification for the replacement Talabat tenant
 
 On 2026-11-12 at about 21:26 UTC, Kubernetes API readiness and all three

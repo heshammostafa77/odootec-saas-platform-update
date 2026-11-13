@@ -32,7 +32,11 @@ test('customer request, admin approval and provisioned instance are isolated by 
       provisioning.push(request);
       res.end(JSON.stringify({id:'harbor-demo',status:'provisioning'}));
     } else if (req.url==='/v1/instances/harbor-demo/details') {
-      res.end(JSON.stringify({monitoring:{status:'Operational'},logs:[{level:'INFO',message:'Odoo ready',internal:'hidden'}],internal:'hidden'}));
+      res.end(JSON.stringify({monitoring:{status:'Operational',readiness:{coverage:.5,observedPercent:98},
+        metrics:{start:100,end:86500,panels:[
+          {title:'CPU usage',series:[{name:'Odoo',points:[[100,.2],[101,null],[86501,1]]},{name:'internal-pod',points:[[100,1]]}]},
+          {title:'Private metrics',series:[{name:'Odoo',points:[[100,1]]}]}
+        ]}},logs:[{level:'INFO',message:'Odoo ready',internal:'hidden'}],internal:'hidden'}));
     } else if (req.url==='/v1/instances/harbor-demo/access') {
       res.end(JSON.stringify({login:'one@example.test',password:'a'.repeat(43)}));
     } else {
@@ -145,7 +149,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
     'company','id','instance_url','ready_at','reviewed_at','seats','solution','status','term'
   ]);
   assert.deepEqual((await call('/subscriptions/'+id+'/details',{cookie:owner.cookie})).body.details,{
-    monitoring:{status:'Operational',availability:null},backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
+    monitoring:{status:'Operational',availability:null,readiness:{coverage:.5,observedPercent:98},
+      metrics:{start:100,end:86500,charts:{cpu:[{name:'Odoo',points:[[100,.2]]}]}}},
+    backup:{completedAt:null},logs:[{level:'INFO',message:'Odoo ready'}]
   });
   assert.equal((await call('/subscriptions/'+id+'/details',{cookie:other.cookie})).status,404);
   assert.equal((await call('/subscriptions',{cookie:other.cookie})).body.subscriptions.length,0);

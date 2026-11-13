@@ -5,6 +5,7 @@ import { enqueue, transaction } from './db.mjs';
 import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
 import { validTenantAccess } from './tenant-access.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
+import { customerMetrics } from './monitoring.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -188,11 +189,16 @@ export function storeApp({ db, provider, env = process.env }) {
     try {
       const data = await provider.details(row.instance_id);
       const availability = data?.monitoring?.availability;
+      const readiness = data?.monitoring?.readiness;
       const completedAt = data?.backup?.completedAt;
       res.json({ details: {
         monitoring: {
           status: typeof data?.monitoring?.status === 'string' ? data.monitoring.status.slice(0, 80) : null,
-          availability: Number.isFinite(availability) && availability >= 0 && availability <= 100 ? availability : null
+          availability: Number.isFinite(availability) && availability >= 0 && availability <= 100 ? availability : null,
+          readiness: Number.isFinite(readiness?.coverage) && readiness.coverage > 0 && readiness.coverage <= 1 &&
+            Number.isFinite(readiness.observedPercent) && readiness.observedPercent >= 0 && readiness.observedPercent <= 100
+            ? {coverage:readiness.coverage, observedPercent:readiness.observedPercent} : null,
+          metrics: customerMetrics(data?.monitoring?.metrics)
         },
         backup: { completedAt: typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? new Date(completedAt).toISOString() : null },
         logs: Array.isArray(data?.logs) ? data.logs.slice(0, 20).filter(entry =>

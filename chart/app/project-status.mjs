@@ -5,6 +5,25 @@ export function availabilityWindow(average,count,days,step=300){
   const coverage=Number.isFinite(count)?Math.min(1,count/expected):0;
   return {percent:Number.isFinite(average)&&coverage>=0.95?Math.max(0,Math.min(100,average*100)):null,coverage};
 }
+export async function deploymentAvailability(prometheusUrl,namespace,deployment,fetcher=fetch){
+  if(!prometheusUrl)return null;
+  const selector='{namespace='+JSON.stringify(namespace)+',deployment='+JSON.stringify(deployment)+'}';
+  const signal='(max(kube_deployment_status_replicas_available'+selector+') > bool 0)[1d:5m]';
+  async function sample(operation){
+    const url=new URL('/api/v1/query',prometheusUrl);
+    url.searchParams.set('query',operation+'('+signal+')');
+    const response=await fetcher(url,{signal:AbortSignal.timeout(6500)});
+    const data=await response.json();
+    return response.ok&&data.status==='success'?Number(data.data.result[0]?.value?.[1]):NaN;
+  }
+  try{
+    const [average,count]=await Promise.all(['avg_over_time','count_over_time'].map(sample));
+    return {
+      ...availabilityWindow(average,count,1),
+      observedPercent: count > 0 && Number.isFinite(average) && average >= 0 && average <= 1 ? average*100 : null
+    };
+  }catch{return null;}
+}
 export function projectStatus({config,kubernetes,projects,backups}){
   const cache=new Map();
   const ns=config.provisioning?.namespace||'',portalNs=process.env.NAMESPACE||'hmlab-platform',portalName=process.env.PORTAL_DEPLOYMENT||'platform-setup';

@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 
-export async function projectMonitor({prometheusUrl, environment, hours, namespace, fetcher = fetch}) {
+export async function projectMonitor({prometheusUrl, environment, hours, namespace, panelTitles, fetcher = fetch}) {
   const end = Math.floor(Date.now() / 1000);
   const duration = hours * 3600;
   const step = Math.max(30, Math.ceil(duration / 240));
@@ -11,7 +11,7 @@ export async function projectMonitor({prometheusUrl, environment, hours, namespa
       .replaceAll('${environment:regex}-odoo-', '${environment:regex}-')
       .replaceAll('-(odoo-.+|db-[0-9]+)', '-.+')
     : value;
-  const panels = await Promise.all(definitions.map(async panel => {
+  const panels = await Promise.all(definitions.filter(panel => !panelTitles || panelTitles.includes(panel.title)).map(async panel => {
     if (namespace && ['Mail', 'Odoo log statistics'].includes(panel.title)) return null;
     if (panel.type === 'row') return { title: panel.title, type: 'row' };
     const targets = namespace ? panel.targets.filter(target => target.expr.includes('hmlab-projects')) : panel.targets;

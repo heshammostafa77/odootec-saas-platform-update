@@ -4,7 +4,7 @@ import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-env
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
-import { projectStatus } from './project-status.mjs';
+import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
@@ -674,8 +674,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const body = managedResult(id,record.data.saasPhase,record.data.host);
     if (details && body.status === 'ready') {
       const pilot = dynamicPilot(record);
-      body.monitoring = {status:(await describePilot(pilot)).ready ? 'Operational' : 'Unavailable'};
-      const entries = await backups.list(pilot.project,record.data.branch).catch(() => null);
+      const [health,availability,metrics,entries] = await Promise.all([
+        describePilot(pilot),
+        deploymentAvailability(config.prometheusUrl,pilot.workloadNamespace,pilot.workloadDeployment),
+        config.prometheusUrl && projectMonitor({prometheusUrl:config.prometheusUrl,environment:pilot.project,hours:24,
+          panelTitles:['CPU usage','Memory working set','Odoo database size','Filestore','Request rate by response class']}).catch(() => null),
+        backups.list(pilot.project,record.data.branch).catch(() => null)
+      ]);
+      body.monitoring = {status:expired(record.data) ? 'Suspended' : health.ready ? 'Operational' : 'Unavailable',
+        availability:availability?.percent ?? null, readiness:availability, metrics};
       body.backup = {completedAt:entries?.backups.find(item => item.status === 'completed')?.createdAt || null};
     }
     return {status:200,body};
