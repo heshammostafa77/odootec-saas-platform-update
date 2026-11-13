@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Property and Fund Kit upgrades
+
+Backend **158** and Store **26** enable individual and scheduled bulk upgrades
+for each linked SaaS Kit. Rollouts and release pins are package-scoped.
+Construction retains the existing rollout record and existing tenants without
+a package marker remain eligible through the legacy Construction path.
+New managed orders record their package and Kit repository identity.
+The package picker has a 24 px gap below it.
+
+Disposable controller fixtures passed for all three packages, including
+individual approval, schedule, restart, rollback pause and cross-package
+rejection. Chrome verified the spacing and isolated rollout views. Property
+and Fund are unlinked in production. Live Store reads confirmed Construction
+release comparisons and rejected cross-package approvals. Their first live database upgrades
+still need disposable rehearsals with the actual linked repositories.
+Rollback points are backend **157** and Store **24**.
+
 ## Store Admin package filter
 
 Store **24** adds a SaaS package filter to Updates. The Store filters by
@@ -2437,8 +2454,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-update-package-filter` and verify
-backend **157**, portal UI **46**, and Store **24**. The
+For SaaS administration, pull `codex/store-all-kit-upgrades` and verify
+backend **158**, portal UI **46**, and Store **26**. Once Property and Fund
+Kit repositories are linked and pinned, rehearse upgrades on their
+disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
 administrator-approved selection. The
 [backup addon release](#disposable-construction-backup-addon) has passed

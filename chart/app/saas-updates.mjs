@@ -4,6 +4,7 @@ import {githubRepository} from './saas-packages.mjs';
 
 const sha = /^[a-f0-9]{40}$/;
 const terminal = new Set(['succeeded','failed','rolled_back','recovery_required','superseded','blocked']);
+const packageOf = record => record?.data.saasPackage || 'construction';
 const invalid = message => Object.assign(new Error(message),{status:409});
 
 // Resolve only the bootstrap format generated for Construction. All other
@@ -69,7 +70,7 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
     if (!sha.test(tree)) throw Error('Invalid merged tree.');
     if (tree===await git('rev-parse',previous+'^{tree}')) return null;
     const commit=await git('-c','user.name=HMLAB SaaS','-c','user.email=saas@odootec.com',
-      'commit-tree',tree,'-p',previous,'-m','Promote Construction Kit '+release.revision);
+      'commit-tree',tree,'-p',previous,'-m','Promote '+(data.saasPackage && data.saasPackage!=='construction' ? 'SaaS Kit ' : 'Construction Kit ')+release.revision);
     if (expectedCommit) {
       if (expectedCommit!==commit) throw invalid('The prepared commit changed.');
       await git('push',target,commit+':refs/heads/PRD');
@@ -130,21 +131,25 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     return result;
   }
 
-  async function request(id,input,rolloutId) {
+  async function request(id,input,rolloutId,solution,approvedPin) {
     const record=await readRecord(id);
-    const release=await readRelease(record);
-    if (!record || record.data.saasOrderId!==id || record.data.saasPhase!=='ready')
+    if (!record || record.data.saasOrderId!==id || record.data.saasPhase!=='ready' || (solution && packageOf(record)!==solution))
       return [404,{error:'Managed subscription unavailable.'}];
+    const release=await readRelease(record);
+    if (approvedPin && (!release || release.repository!==approvedPin.repository ||
+        release.odooRelease!==approvedPin.odooRelease || release.image!==approvedPin.image))
+      return [409,{error:'The pinned Kit source or runtime changed.'}];
     const result=await inspect(record,release,true);
     if (!input) return [200,{...result,release:release?.revision || null}];
-    if (!rolloutId && ['running','paused'].includes((await readRollout?.())?.state.phase))
+    if (!rolloutId && ['running','paused'].includes((await readRollout?.(packageOf(record)))?.state.phase))
       return [409,{error:'Finish or cancel the current rollout before starting an individual update.'}];
     if (!result.ready || input.confirmation!==record.data.host || input.release!==release?.revision ||
         input.serving!==result.serving) return [409,{error:result.reason || 'Review the current release and type the exact Odoo hostname.'}];
     if ((await projects()).some(p=>p.record.data.saasUpdate && (!terminal.has(history(p.record).phase) || history(p.record).phase==='recovery_required')))
-      return [409,{error:'Wait for the current Construction update to finish.'}];
+      return [409,{error:'Wait for the current SaaS Kit update to finish.'}];
     const update={phase:'preparing',release:release.revision,previous:result.serving,
-      source:release.repository,requestedAt:now().toISOString(),...(rolloutId && {rolloutId})};
+      source:release.repository,odooRelease:release.odooRelease,image:release.image,
+      requestedAt:now().toISOString(),...(rolloutId && {rolloutId})};
     await save(record,{saasUpdate:JSON.stringify(update)});
     return [202,{update}];
   }
@@ -157,6 +162,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       try {
         const live=await readLive(record);
         if (!release || release.revision!==update.release || release.repository!==update.source ||
+            (update.image && (release.image!==update.image || release.odooRelease!==update.odooRelease)) ||
             (await head(record)).sha!==update.previous || await busy(record,live))
           throw invalid('The pin, Production head or runtime changed before promotion.');
         const commit=await prepare(record,release,update);
@@ -177,7 +183,8 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       if (current.sha!==update.commit) {
         const release=await readRelease(record);
         if (current.sha!==update.previous || !release || release.revision!==update.release ||
-            release.repository!==update.source || await busy(record,await readLive(record))) {
+            release.repository!==update.source || (update.image && (release.image!==update.image || release.odooRelease!==update.odooRelease)) ||
+            await busy(record,await readLive(record))) {
           await save(record,{saasUpdate:JSON.stringify({...update,phase:'blocked',message:'The pin, Production head or runtime changed before promotion.'})});
           return;
         }
@@ -199,14 +206,14 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       await save(record,{saasUpdate:JSON.stringify(progress),...(progress.phase==='succeeded'&&{saasKitRevision:progress.release})});
   }
 
-  async function rollout(input) {
-    const saved=await readRollout();
+  async function rollout(input,solution) {
+    const saved=await readRollout(solution);
     const current=saved?.state;
-    if (!input) return [200,{rollout:current || null}];
+    if (!input) return [200,{solution,linked:Boolean(await readRelease(null,solution)),rollout:current || null}];
     if (input.action==='cancel') {
       if (!current || input.id!==current.id || !['scheduled','paused'].includes(current.phase))
         return [409,{error:'Only the current scheduled or paused rollout can be cancelled.'}];
-      await saveRollout(saved,{...current,phase:'cancelled'});
+      await saveRollout(saved,{...current,phase:'cancelled'},solution);
       return [200,{accepted:true}];
     }
     if (current && ['scheduled','running','paused'].includes(current.phase))
@@ -218,28 +225,29 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     const targets=await Promise.all(input.targets.map(async target=>{
       const record=await readRecord(target.id);
       const data=record?.data;
-      if (data?.saasOrderId!==target.id || data.saasPhase!=='ready' || data.saasKitCanary ||
+      if (data?.saasOrderId!==target.id || packageOf(record)!==solution || data.saasPhase!=='ready' || data.saasKitCanary ||
           data.host!==target.host || data.saasKitRevision===input.release) return null;
       const serving=(await readLive(record))?.spec.template.metadata.annotations?.['hmlab.io/git-revision'];
       if (serving!==target.serving) return null;
       return {id:target.id,host:target.host,serving,phase:'pending'};
     }));
-    if (targets.includes(null) || (await readRelease(null))?.revision!==input.release)
+    const pin=await readRelease(null,solution);
+    if (targets.includes(null) || pin?.revision!==input.release)
       return [409,{error:'A selected customer or the pinned release changed. Refresh and review the selection.'}];
-    await saveRollout(saved,{id:randomUUID(),phase:scheduled?'scheduled':'running',release:input.release,startAt:start,targets});
+    await saveRollout(saved,{id:randomUUID(),phase:scheduled?'scheduled':'running',release:input.release,source:pin.repository,odooRelease:pin.odooRelease,image:pin.image,startAt:start,targets},solution);
     return [202,{accepted:true}];
   }
 
-  async function advanceRollout() {
-    const saved=await readRollout();
+  async function advanceRollout(solution='construction') {
+    const saved=await readRollout(solution);
     const state=saved?.state;
     if (!state || !['scheduled','running'].includes(state.phase) || Date.parse(state.startAt)>now().getTime()) return;
     const target=state.targets.find(item=>item.phase!=='succeeded');
-    if (!target) return saveRollout(saved,{...state,phase:'succeeded'});
+    if (!target) return saveRollout(saved,{...state,phase:'succeeded'},solution);
     const record=await readRecord(target.id);
     const update=record && history(record);
     async function mark(phase,fields={}) {
-      await saveRollout(saved,{...state,phase,targets:state.targets.map(item=>item===target?{...item,...fields}:item)});
+      await saveRollout(saved,{...state,phase,targets:state.targets.map(item=>item===target?{...item,...fields}:item)},solution);
     }
     if (update?.rolloutId===state.id) {
       const progress=await stateOf(record,update);
@@ -250,7 +258,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       if (phase!==state.phase || Object.keys(fields).some(key=>target[key]!==fields[key])) await mark(phase,fields);
       return;
     }
-    if (target.phase!=='pending' || !record || record.data.saasOrderId!==target.id || record.data.saasKitCanary)
+    if (target.phase!=='pending' || !record || record.data.saasOrderId!==target.id || packageOf(record)!==solution || record.data.saasKitCanary)
       return mark('paused',{phase:'blocked',message:'The selected subscription or its update record changed.'});
     if ((await projects()).some(p=>{
       const active=history(p.record);
@@ -259,10 +267,14 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     // Persist the transition before the request. A restart can identify an
     // accepted request using its rollout ID even if this tick never returns.
     if (state.phase==='scheduled') return mark('running');
-    const [status,body]=await request(target.id,{confirmation:target.host,release:state.release,serving:target.serving},state.id);
+    const pin=await readRelease(null,solution);
+    if (pin?.revision!==state.release || (state.source &&
+        (pin.repository!==state.source || pin.odooRelease!==state.odooRelease || pin.image!==state.image)))
+      return mark('paused',{phase:'blocked',message:'The pinned Kit release or runtime changed.'});
+    const [status,body]=await request(target.id,{confirmation:target.host,release:state.release,serving:target.serving},state.id,solution,pin);
     if (status!==202) await mark('paused',{phase:'blocked',message:body.error});
   }
 
-  return {inspect,history,reconcile,request:(id,input)=>input?serialize(()=>request(id,input)):request(id),
-    rollout:input=>input?serialize(()=>rollout(input)):rollout(),advanceRollout};
+  return {inspect,history,reconcile,request:(id,input,solution)=>input?serialize(()=>request(id,input,null,solution)):request(id,null,null,solution),
+    rollout:(input,solution='construction')=>input?serialize(()=>rollout(input,solution)):rollout(null,solution),advanceRollout};
 }

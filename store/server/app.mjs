@@ -396,18 +396,22 @@ export function storeApp({ db, provider, env = process.env }) {
       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
       WHERE s.solution=$1 AND s.status='ready' AND s.instance_id='managed-'||s.id::text
       ORDER BY lower(coalesce(s.company_name,a.company)),s.id LIMIT 11 OFFSET $2`,[solution,(page-1)*10]);
-    const upgradesSupported=solution==='construction';
+    let upgradesSupported=false, linkUnavailable=false;
+    try { upgradesSupported=(await provider.rollout(null,solution)).linked===true; }
+    catch { linkUnavailable=true; }
     const subscriptions=await Promise.all(rows.slice(0,10).map(async({instance_id,...row})=>{
       if (!upgradesSupported) return row;
-      try { return {...row,...await provider.updates(instance_id)}; }
+      try { return {...row,...await provider.updates(instance_id,null,solution)}; }
       catch { return {...row,reason:'Release status temporarily unavailable.'}; }
     }));
-    res.json({solution,upgradesSupported,subscriptions,hasMore:rows.length>10});
+    res.json({solution,upgradesSupported,linkUnavailable,subscriptions,hasMore:rows.length>10});
   });
   app.all('/api/admin/updates/rollout',account,admin,async(req,res)=>{
     if (!['GET','POST'].includes(req.method)) return error(res,405,'Method not allowed.');
+    const solution=req.query.solution ?? 'construction';
+    if (!solutions.has(solution)) return error(res,422,'Choose a valid SaaS package.');
     const input=req.method==='POST'?req.body:null;
-    if (!provider?.managed || !provider.rollout) return error(res,503,'Construction rollouts are unavailable.');
+    if (!provider?.managed || !provider.rollout) return error(res,503,'SaaS Kit rollouts are unavailable.');
     if (req.method==='POST' && (!input || !['start','cancel'].includes(input.action)))
       return error(res,422,'Choose a rollout action.');
     if (input?.action==='start') {
@@ -416,13 +420,13 @@ export function storeApp({ db, provider, env = process.env }) {
           new Set(input.targets.map(t=>t.id)).size!==input.targets.length)
         return error(res,422,'Select between 1 and 50 different customers.');
       const {rows}=await db.query(`SELECT id,instance_url FROM subscriptions
-        WHERE id=ANY($1::uuid[]) AND status='ready' AND solution='construction' AND instance_id='managed-'||id::text`,
-      [input.targets.map(t=>t.id)]);
+        WHERE id=ANY($1::uuid[]) AND status='ready' AND solution=$2 AND instance_id='managed-'||id::text`,
+      [input.targets.map(t=>t.id),solution]);
       const urls=new Map(rows.map(row=>[row.id,safeInstanceUrl(row.instance_url)]));
       if (input.targets.some(t=>!urls.get(t.id) || new URL(urls.get(t.id)).hostname!==t.host))
         return error(res,409,'A selected customer changed. Refresh and review the selection.');
     }
-    try { res.status(input?.action==='start'?202:200).json(await provider.rollout(input)); }
+    try { res.status(input?.action==='start'?202:200).json(await provider.rollout(input,solution)); }
     catch (failure) {
       if ([409,422].includes(failure.status)) return error(res,failure.status,failure.detail || 'Review the rollout and try again.');
       error(res,502,'HMLAB could not load or save the rollout.');
@@ -433,12 +437,12 @@ export function storeApp({ db, provider, env = process.env }) {
     const {release,serving,confirmation}=req.body || {};
     if (!uuid.test(id) || !/^[a-f0-9]{40}$/.test(release) || !/^[a-f0-9]{40}$/.test(serving) ||
         typeof confirmation!=='string') return error(res,422,'Review the release and confirm the Odoo hostname.');
-    const {rows:[row]}=await db.query("SELECT instance_id,instance_url FROM subscriptions WHERE id=$1 AND status='ready' AND solution='construction'",[id]);
-    if (row?.instance_id!=='managed-'+id || !safeInstanceUrl(row.instance_url) || !provider?.updates)
-      return error(res,404,'Managed Construction subscription unavailable.');
+    const {rows:[row]}=await db.query("SELECT solution,instance_id,instance_url FROM subscriptions WHERE id=$1 AND status='ready'",[id]);
+    if (row?.instance_id!=='managed-'+id || !solutions.has(row.solution) || !safeInstanceUrl(row.instance_url) || !provider?.updates)
+      return error(res,404,'Managed SaaS subscription unavailable.');
     if (new URL(row.instance_url).hostname!==confirmation) return error(res,422,'Type the exact Odoo hostname.');
     try {
-      await provider.updates(row.instance_id,{release,serving,confirmation});
+      await provider.updates(row.instance_id,{release,serving,confirmation},row.solution);
       res.status(202).json({accepted:true});
     } catch (failure) {
       if (failure.status===409) return error(res,409,failure.detail || 'The subscription or release changed. Refresh and retry.');

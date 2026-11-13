@@ -133,6 +133,7 @@ tr.selected { background: #e4f0ea; }
 .instance-metrics .metric { margin-top: 6px; font-size: 1.15rem; overflow-wrap: anywhere; }
 .dashboard-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dashboard-toolbar select { width: auto; max-width: 100%; }
+.updates-package-filter { margin-bottom: 24px; }
 .dashboard-toolbar input { min-width: 0; }
 .dashboard-logs .dashboard-toolbar { margin-bottom: 12px; }
 .log-entries { max-height: 21rem; overflow: auto; }

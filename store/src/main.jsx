@@ -503,8 +503,9 @@ function Updates({account}) {
   const {data:response,error,reload}=useData(query,8000);
   const data=response?.solution===solution ? response : null;
   const upgradesSupported=data?.upgradesSupported;
-  const rolloutQuery=useData(solution==='construction'?'/admin/updates/rollout':null,8000);
-  const rollout=solution==='construction' ? rolloutQuery.data?.rollout : null;
+  const rolloutPath='/admin/updates/rollout?'+new URLSearchParams({solution});
+  const rolloutQuery=useData(rolloutPath,8000);
+  const rollout=rolloutQuery.data?.solution===solution ? rolloutQuery.data.rollout : null;
   const [targets,setTargets]=useState([]);
   const [reviewRollout,setReviewRollout]=useState(false);
   const [timing,setTiming]=useState('now');
@@ -546,7 +547,7 @@ function Updates({account}) {
       if (action==='start' && date && !(date.getTime()>Date.now())) throw Error('Choose a future start time.');
       const input=action==='cancel'?{action,id:rollout.id}:{action,release,startAt:date?.toISOString() ?? null,
         targets:targets.map(({id,host,serving})=>({id,host,serving}))};
-      await api('/admin/updates/rollout',{method:'POST',body:JSON.stringify(input)});
+      await api(rolloutPath,{method:'POST',body:JSON.stringify(input)});
       if (action==='start') {
         setTargets([]);
         setReviewRollout(false);
@@ -573,13 +574,13 @@ function Updates({account}) {
   }
   return <Workspace account={account} navigation={<AdminNavigation updates/>}>
     <WorkspaceHeading section="Administration" title="SaaS Kit updates"/>
-    <div className="dashboard-toolbar">
+    <div className="dashboard-toolbar updates-package-filter">
       <label>SaaS package <select value={solution} onChange={changeSolution} disabled={busy}>
         {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
       </select></label>
     </div>
     <ErrorNotice message={error || failure}/>
-    <ErrorNotice message={solution==='construction' ? rolloutQuery.error : ''}/>
+    <ErrorNotice message={rolloutQuery.error}/>
     {notice && <p role="status">{notice}</p>}
     {rollout && <section className="panel dashboard-stack" aria-label="Latest rollout">
       <h2>Rollout {rollout.release.slice(0,8)}</h2>
@@ -596,7 +597,7 @@ function Updates({account}) {
         <button type="button" className="button outline" disabled={busy} onClick={event=>changeRollout(event,'cancel')}>Cancel rollout</button>
       </div>}
     </section>}
-    {targets.length>0 && !rolloutActive && <section className="panel dashboard-stack" aria-label="Rollout selection">
+    {upgradesSupported && targets.length>0 && !rolloutActive && <section className="panel dashboard-stack" aria-label="Rollout selection">
       <p>{targets.length} selected · Release {release.slice(0,8)}</p>
       <div className="actions">
         <button type="button" className="button primary" disabled={busy} onClick={()=>{setSelected(null);setReviewRollout(true);}}>Review rollout</button>
@@ -611,13 +612,14 @@ function Updates({account}) {
           <input type="datetime-local" required value={startAt} onChange={event=>setStartAt(event.target.value)}/>
         </label>}
         <p>Customers upgrade in the order shown. HMLAB pauses the rollout if any update fails.</p>
-        <div className="actions"><button className="button primary" disabled={busy || !rolloutQuery.data}>
+        <div className="actions"><button className="button primary" disabled={busy || rolloutQuery.data?.solution!==solution}>
           {timing==='scheduled'?'Approve and schedule':'Approve and start'}
         </button></div>
       </form>}
     </section>}
     {!data && !error && <p role="status">Loading subscriptions…</p>}
-    {data && !upgradesSupported && <p>Kit upgrades are not enabled for {products[solution].name} yet.</p>}
+    {data && !upgradesSupported && <p>{data.linkUnavailable ? 'Kit link status is temporarily unavailable.' :
+      'Link and pin a Kit in SaaS Packages to enable upgrades for '+products[solution].name+'.'}</p>}
     {data && (rows.length ? <div className="panel table-wrap"><table aria-label={products[solution].name+' subscriptions'}>
       <thead><tr>{upgradesSupported && <th scope="col">Select</th>}<th scope="col">Customer</th>
         {upgradesSupported && <><th scope="col">Serving commit</th><th scope="col">Installed Kit release</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></>}</tr></thead>

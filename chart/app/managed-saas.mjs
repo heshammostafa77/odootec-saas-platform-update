@@ -63,7 +63,9 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
     }
     try {
       if (url.pathname === base + '/rollout') {
-        if (!rollout) send(404,{error:'Construction rollouts are unavailable.'});
+        const solution=url.searchParams.get('solution') ?? 'construction';
+        if (!['construction','property','fund'].includes(solution)) send(422,{error:'Choose a valid SaaS package.'});
+        else if (!rollout) send(404,{error:'SaaS Kit rollouts are unavailable.'});
         else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
         else {
           const input=req.method==='POST'?await smallJson(req,16384):null;
@@ -77,7 +79,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
               new Set(input.targets.map(t=>t.id)).size!==input.targets.length)) {
             send(422,{error:'Choose customers, a release, and a valid start time.'});
           } else {
-            const [status,body]=await rollout(input);
+            const [status,body]=await rollout(input,solution);
             send(status,body);
           }
         }
@@ -111,7 +113,9 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       } else {
         const match = instancePath.exec(url.pathname);
         if (match?.[3] === '/updates') {
-          if (!updates) send(404,{error:'Subscription updates are unavailable.'});
+          const solution=url.searchParams.get('solution');
+          if (solution!==null && !['construction','property','fund'].includes(solution)) send(422,{error:'Choose a valid SaaS package.'});
+          else if (!updates) send(404,{error:'Subscription updates are unavailable.'});
           else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
           else {
             const input=req.method==='POST' ? await smallJson(req) : null;
@@ -119,7 +123,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
                 !/^[a-f0-9]{40}$/.test(input.release) || !/^[a-f0-9]{40}$/.test(input.serving)))
               send(422,{error:'Select the pinned release and confirm the Odoo hostname.'});
             else {
-              const result=await updates(match[2],input);
+              const result=await updates(match[2],input,solution);
               send(result.status,result.body);
             }
           }

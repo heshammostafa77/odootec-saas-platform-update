@@ -9,10 +9,11 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
-**Construction rollouts.** Store Admin → Updates supports one approval for
+**SaaS Kit rollouts.** Store Admin → Updates supports one approval for
 selected customers, with **Upgrade now** and **Schedule upgrade**. The
-backend runs customers in order and pauses on the first unsuccessful
-update. See the [rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md#store-admin-updates)
+selected package needs a linked and pinned Kit. HMLAB runs customers in
+order and pauses the package rollout on the first unsuccessful update.
+See the [rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md#store-admin-updates)
 and [checkpoint](docs/CHECKPOINT.md#scheduled-construction-rollouts).
 
 **SaaS Packages commit picker.** The HMLAB package screen loads GitHub
@@ -22,7 +23,7 @@ was left for the administrator to change. See the
 [commit picker checkpoint](docs/CHECKPOINT.md#saas-packages-commit-picker).
 
 **Store Admin Updates.** Choose a SaaS package to filter its managed
-subscriptions. Construction supports individual and bulk upgrades.
+subscriptions and review its individual or bulk upgrades.
 Open Updates to compare each managed subscription's
 installed Construction Kit release against the shared pin. The serving
 commit identifies the deployed tenant repository revision. Backend **152** suppresses

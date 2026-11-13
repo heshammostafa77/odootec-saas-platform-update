@@ -40,8 +40,10 @@ pin does not upgrade any existing database.
 
 ## Store Admin Updates
 
-Use **Store Admin → Updates** to review managed Construction tenants against
-the approved Construction pin in HMLAB **Settings → SaaS Packages**. The
+Use **Store Admin → Updates** and choose a SaaS package to review managed
+tenants against its approved pin in HMLAB **Settings → SaaS Packages**.
+Construction, Property Management and Fund Management use the same upgrade
+workflow once their Kit is linked and pinned. The
 tab shows the serving tenant commit, recorded installed Kit release, pinned
 source commit and latest promotion status. The installed release shows
 **Unknown** when HMLAB has no recorded Kit revision or no serving commit.

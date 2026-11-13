@@ -27,7 +27,7 @@ const token = () => randomBytes(32).toString('base64url');
 
 import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
 
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readConstructionRelease, canViewSaas = async () => false }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -640,6 +640,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       metadata:{name:'project-' + name,labels:{'hmlab.io/project-record':'true'}},
       data:{ name, host:(order.odooSubdomain || name) + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
         odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.company.trim(),
+        saasPackage:release.package, ...(release.bootstrapModule && {saasKitRepositoryId:release.repositoryId}),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         saasSeed:JSON.stringify(release), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
     });
@@ -1332,14 +1333,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     };
     void tick();
   }
-  const rolloutPath=projectMaps+'/construction-kit-rollout';
+  const rolloutName=solution=>solution+'-kit-rollout';
   const updates=saasUpdates({
     projects:dynamicProjects,readRecord:managedRecord,pilotFor:dynamicPilot,
-    readRelease:async record=>{
-      const pin=await readConstructionRelease?.();
+    readRelease:async (record,solution=record?.data.saasPackage || 'construction')=>{
+      const pin=await readKitRelease?.(solution);
+      if (record?.data.saasKitRepositoryId && record.data.saasKitRepositoryId!==pin?.repositoryId) return null;
       const canary=record?.data.saasKitCanary;
       const release=pin && (canary ? {...pin,revision:canary} : pin);
-      return /^[a-f0-9]{40}$/.test(release?.revision || '') && release?.repository?.toLowerCase()===config.owner.toLowerCase()+'/construction-saas-kit' ? release : null;
+      return /^[a-f0-9]{40}$/.test(release?.revision || '') && release?.repository?.split('/')[0].toLowerCase()===config.owner.toLowerCase() ? release : null;
     },
     readLive:async record=>{
       const live=await kubernetes(workload(dynamicPilot(record)));
@@ -1384,35 +1386,36 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       access:await installationToken(),requestedAt:update.requestedAt,expectedCommit:update.commit}),
     buildList:record=>builds.list(record.data.name,'PRD'),
     enqueue:async(pilot,update)=>(await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:update.commit,
-      head_commit:{message:'Promote Construction Kit '+update.release}})).build,
+      head_commit:{message:'Promote SaaS Kit '+update.release}})).build,
     save:saveManaged,serialize:provisionOne,
-    readRollout:async()=>{
-      const response=await kubernetes(rolloutPath);
+    readRollout:async solution=>{
+      const response=await kubernetes(projectMaps+'/'+rolloutName(solution));
       if (response.status===404) return null;
       if (response.status!==200) throw Error('Could not read the Construction rollout.');
       return {version:response.data.metadata.resourceVersion,state:JSON.parse(response.data.data.state)};
     },
-    saveRollout:async(saved,state)=>{
+    saveRollout:async(saved,state,solution)=>{
+      const name=rolloutName(solution);
       const data={state:JSON.stringify(state)};
       const response=saved
-        ? await kubernetes(rolloutPath,{metadata:{resourceVersion:saved.version},data},'PATCH')
-        : await kubernetes(projectMaps,{apiVersion:'v1',kind:'ConfigMap',metadata:{name:'construction-kit-rollout'},data});
+        ? await kubernetes(projectMaps+'/'+name,{metadata:{resourceVersion:saved.version},data},'PATCH')
+        : await kubernetes(projectMaps,{apiVersion:'v1',kind:'ConfigMap',metadata:{name},data});
       if (response.status===409) throw Object.assign(Error('The rollout changed. Refresh and try again.'),{status:409});
       if (response.status!==(saved?200:201)) throw Error('Could not save the Construction rollout.');
     }
   });
-  if (managedSaasEnabled && builds && readConstructionRelease) {
+  if (managedSaasEnabled && builds && readKitRelease) {
     const tick=async()=>{
       try {
         await provisionOne(async()=>{
           for (const pilot of await dynamicProjects()) {
             if (!pilot.record.data.saasUpdate) continue;
             try { await updates.reconcile(pilot.record); }
-            catch { console.error('Construction Kit update will retry:',pilot.project); }
+            catch { console.error('SaaS Kit update will retry:',pilot.project); }
           }
-          await updates.advanceRollout();
+          for (const solution of ['construction','property','fund']) await updates.advanceRollout(solution);
         });
-      } catch { console.error('Construction Kit update inventory is unavailable.'); }
+      } catch { console.error('SaaS Kit update inventory is unavailable.'); }
       finally { setTimeout(tick,5000).unref(); }
     };
     void tick();
@@ -1997,11 +2000,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.managedLifecycle = managedLifecycle;
   handler.managedRetirement = retirement.action;
   handler.managedOperations = managedOperations;
-  handler.managedUpdates = async(id,input)=>{
-    const [status,body]=await updates.request(id,input);
+  handler.managedUpdates = async(id,input,solution)=>{
+    const [status,body]=await updates.request(id,input,solution);
     return {status,body};
   };
-  handler.managedRollout = managedSaasEnabled && builds && readConstructionRelease ? updates.rollout : null;
+  handler.managedRollout = managedSaasEnabled && builds && readKitRelease ? updates.rollout : null;
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

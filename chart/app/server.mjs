@@ -101,7 +101,7 @@ if (projectSubscriptions) {
 const managedSaasEnabled = Boolean(process.env.MANAGED_SAAS_TOKEN && postgresCatalog);
 const projects = githubRoutes({
   managedSaasEnabled,
-  readConstructionRelease: postgresCatalog && (async()=> (await postgresCatalog.saasPackages.resolveRepository('construction'))?.source),
+  readKitRelease: postgresCatalog && (async solution=> (await postgresCatalog.saasPackages.resolveRepository(solution))?.source),
   config: githubConfig,
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
