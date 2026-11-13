@@ -66,8 +66,8 @@ concurrent production deployments from the two laptops.
 
 ## Finish before switching laptops
 
-After editing the legacy portal at `chart/app/projects.html`, regenerate
-its Helm asset before staging both files:
+After editing a static portal asset with a tracked gzip copy under `chart/app/`,
+regenerate its Helm asset before staging both files. For example:
 
 ```sh
 gzip -n -9 -c chart/app/projects.html > chart/app/projects.html.gz

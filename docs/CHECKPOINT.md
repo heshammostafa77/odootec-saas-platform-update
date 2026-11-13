@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Historical resource usage
+
+Backend **162** and portal UI **51** add CPU, memory, database size, PVC
+requests and build disk throughput charts to Infrastructure Monitoring →
+Resource usage. Choose all workloads, a project, a SaaS subscription, or
+a retained build and a time range from one hour to seven days. A build
+selection covers all retained jobs of the selected build. Scratch disk
+occupancy is unavailable. Wider ranges use sampled peaks for build activity.
+Historical attribution uses the current project catalog and retained build jobs.
+
+Chrome verified chart rendering and filter changes with fixture data. Live
+Prometheus queries returned samples for all workloads, Construction Kit,
+عقارى and a retained Construction Kit build. Rollback points are backend
+**161** and UI **50**. To fit the Helm release record, fallback HTML, its
+JavaScript and the existing Grafana panel JSON are packaged as byte-equivalent
+gzip assets. The terminal dependency lock remains in Git for asset maintenance.
+
 ## Project and build resource usage
 
 Backend **161** and portal UI **50** add Infrastructure Monitoring →
@@ -2571,8 +2588,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/project-resource-usage` and verify backend **161**, portal
-UI **50**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/resource-usage-history` and verify backend **162**, portal
+UI **51**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

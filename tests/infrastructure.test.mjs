@@ -31,3 +31,31 @@ test('environment totals exclude build compute and show missing measurements', (
   assert.equal(job.peakMemory, 750);
   assert.equal(job.scratchLimit, 4096);
 });
+
+test('historical scopes resolve names and retained build IDs from inventory', async () => {
+  const {historyScope, infrastructureHistory} = await import('../chart/app/infrastructure-history.mjs');
+  const build = 'build-' + 'a'.repeat(32);
+  const inventory = {
+    environments:[{name:'kit', project:'kit'}, {name:'kit-stage', project:'kit'}, {name:'tenant', subscription:'subscription-one'}],
+    jobs:[{name:build+'-check',project:'kit'}, {name:build+'-backup',project:'kit'}],
+  };
+  const scope = query => historyScope(new URLSearchParams(query), inventory);
+  assert.deepEqual(scope('scope=project&id=kit&hours=168'), {hours:168,environments:['kit','kit-stage'],builds:[build]});
+  assert.deepEqual(scope('scope=subscription&id=subscription-one').environments, ['tenant']);
+  assert.deepEqual(scope('scope=build&id='+build), {hours:24,environments:[],builds:[build]});
+  assert.equal(scope('scope=project&id=other'), null);
+  assert.equal(scope('hours=10'), null);
+  const queries = [];
+  const result = await infrastructureHistory({
+    scope:scope('scope=build&id='+build),namespace:'projects',prometheusUrl:'http://prometheus.example',
+    fetcher:async (url, options)=>{
+      assert.equal(url.pathname, '/api/v1/query_range');
+      queries.push(options.body.get('query'));
+      return Response.json({status:'success',data:{resultType:'matrix',result:[]}});
+    }
+  });
+  assert.equal(queries.length,4);
+  assert.ok(queries.every(query=>query.includes(build) && !query.includes('cnpg_')));
+  assert.ok(queries.some(query=>query.includes('container_fs_writes_bytes_total')));
+  assert.ok(result.panels.every(panel=>!panel.error));
+});

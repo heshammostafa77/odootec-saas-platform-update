@@ -2,7 +2,7 @@
 
 Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/project-resource-usage` and start with
+truth. Pull `codex/resource-usage-history` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
@@ -11,7 +11,8 @@ preserve historical milestones and their original follow-ups.
 
 **Project and build resource usage.** Infrastructure Monitoring → Resource
 usage shows live compute, Kubernetes requests, database size, PVC requests
-and recent build peaks. Rows use project and SaaS company names with workspace
+and recent build peaks. Historical graphs filter by project, SaaS subscription,
+or retained build for ranges from one hour to seven days. Rows use project and SaaS company names with workspace
 links. See the [resource usage checkpoint](docs/CHECKPOINT.md#project-and-build-resource-usage).
 
 **Development build checks.** Verified README-only pushes on Development

@@ -44,11 +44,14 @@ for raw in names.split(b'\0'):
     blob = git('show', ':' + name)
     if len(blob) > 5 * 1024 * 1024:
         errors.append((name, 'file exceeds the source repository size limit'))
-    if name == 'chart/app/projects.html.gz' or (path.suffix == '.gz' and path.parent == pathlib.PurePosixPath('chart/terminal')):
+    portal_assets = {'projects.html', 'infrastructure.html', 'infrastructure-ui.js', 'index.html',
+                     'login.html', 'subscriptions.html', 'project-monitor.json'}
+    portal_asset = path.parent == pathlib.PurePosixPath('chart/app') and path.stem in portal_assets
+    if path.suffix == '.gz' and (portal_asset or path.parent == pathlib.PurePosixPath('chart/terminal')):
         import gzip
         blob = gzip.decompress(blob)
-        if name == 'chart/app/projects.html.gz' and blob != git('show', ':chart/app/projects.html'):
-            errors.append((name, 'regenerate with gzip -n -9 -c chart/app/projects.html > chart/app/projects.html.gz'))
+        if portal_asset and blob != git('show', ':' + str(path.with_suffix(''))):
+            errors.append((name, 'regenerate with gzip -n -9 -c ' + str(path.with_suffix('')) + ' > ' + name))
     elif b'\0' in blob:
         # Only the four reviewed storefront illustrations, without metadata chunks.
         simple_webp = (blob[:4] == b'RIFF' and blob[8:16] == b'WEBPVP8 '

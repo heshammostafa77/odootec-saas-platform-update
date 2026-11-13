@@ -5,6 +5,7 @@ import { subscriptions } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
 import { githubRoutes } from './github.mjs';
 import { infrastructureMonitor } from './infrastructure.mjs';
+import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
 import { request } from 'node:https';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -13,7 +14,7 @@ import { gunzipSync } from 'node:zlib';
 
 const asset = name => readFileSync(new URL(name, import.meta.url));
 const defaults = JSON.parse(asset('defaults.json'));
-const index = asset('index.html');
+const index = gunzipSync(asset('index.html.gz'));
 const password = process.env.SETUP_PASSWORD;
 if (!password) throw new Error('SETUP_PASSWORD is required');
 const expected = Buffer.from('admin:' + password);
@@ -178,7 +179,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
       return res.end();
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(asset('login.html'));
+    return res.end(gunzipSync(asset('login.html.gz')));
   }
   if(url.pathname.startsWith('/terminal-assets/')){
     const name=url.pathname.slice('/terminal-assets/'.length),types={'xterm.js':'text/javascript','addon-fit.js':'text/javascript','xterm.css':'text/css'};
@@ -201,15 +202,22 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
   if (url.pathname === '/infrastructure' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(asset('infrastructure.html'));
+    return res.end(gunzipSync(asset('infrastructure.html.gz')));
   }
   if (url.pathname === '/infrastructure.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-    return res.end(asset('infrastructure-ui.js'));
+    return res.end(gunzipSync(asset('infrastructure-ui.js.gz')));
   }
   if (url.pathname === '/api/infrastructure') {
     if (req.method !== 'GET') return send(405, { error: 'Read-only monitoring endpoint.' });
-    try { return send(200, await infrastructure()); }
+    try {
+      const snapshot = await infrastructure();
+      if (url.searchParams.get('view') !== 'history') return send(200, snapshot);
+      const scope = historyScope(url.searchParams, snapshot.projectResources);
+      if (!scope) return send(400, {error: 'Choose an available resource and time range.'});
+      return send(200, await infrastructureHistory({prometheusUrl: githubConfig.prometheusUrl,
+        namespace: githubConfig.provisioning?.namespace || 'hmlab-projects', scope}));
+    }
     catch (error) {
       console.error(error.message);
       return send(503, { error: 'Infrastructure monitoring is temporarily unavailable.' });
@@ -221,7 +229,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
   if (req.url === '/subscriptions' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(asset('subscriptions.html'));
+    return res.end(gunzipSync(asset('subscriptions.html.gz')));
   }
   const subscriptionUrl = new URL(req.url, 'http://localhost');
   if (subscriptionUrl.pathname === '/api/subscriptions' && projectSubscriptions) {

@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
 
 const adminPanels = [
   ['Database transactions','tx/s',[
@@ -43,7 +44,7 @@ export async function projectMonitor({prometheusUrl, environment, hours, namespa
   const end = Math.floor(Date.now() / 1000);
   const duration = hours * 3600;
   const step = Math.max(30, Math.ceil(duration / 240));
-  const definitions = JSON.parse(readFileSync(new URL('./project-monitor.json', import.meta.url)));
+  const definitions = JSON.parse(gunzipSync(readFileSync(new URL('./project-monitor.json.gz', import.meta.url))));
   if (adminUsage) definitions.push(...adminPanels);
   const expression = value => namespace
     ? value.replaceAll('hmlab-projects', namespace)

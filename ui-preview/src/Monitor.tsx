@@ -3,7 +3,8 @@ import {useRemote} from './useRemote';
 import {chartDomain,chartPath,isolatedPoints,metricValue,parseMonitor,ranges,type Metric} from './monitor-data';
 const colors=['#8bd178','#78b3ff','#f0c46b','#ff999b','#d2a1ff','#78dfd2'];
 const time=(value:number)=>new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-function Chart({metric,start,end}:{metric:Metric;start:number;end:number}){
+export function Chart({metric,start,end,light=false}:{metric:Metric;start:number;end:number;light?:boolean}){
+  const palette=light?['#007b80','#4446a1','#9b5507','#a23d6c','#655197','#226838']:colors;
   const svg=useRef<SVGSVGElement>(null);
   const [width,setWidth]=useState(620);
 
@@ -35,12 +36,12 @@ function Chart({metric,start,end}:{metric:Metric;start:number;end:number}){
         const value=maximum-(maximum-minimum)*i/4;
         const [,y]=project(start,value);
         return <g key={i}>
-          <line x1={left} x2={right} y1={y} y2={y} stroke="#3a424c"/>
+          <line x1={left} x2={right} y1={y} y2={y} stroke={light?"#dce0e4":"#3a424c"}/>
           <text x={left-9} y={y+4} textAnchor="end" fill="currentColor">{metricValue(value,metric.unit)}</text>
         </g>;
       })}
       {metric.series.map((series,i)=>{
-        const color=colors[i%colors.length];
+        const color=palette[i%palette.length];
         return <g key={i}>
           <path d={chartPath(series.points,start,end,project)} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/>
           {isolatedPoints(series.points,start,end).map(([t,v])=>{
@@ -53,7 +54,7 @@ function Chart({metric,start,end}:{metric:Metric;start:number;end:number}){
         textAnchor={t===start?'start':t===end?'end':'middle'} fill="currentColor">{time(t)}</text>)}
     </svg>
     <div className="monitor-legend">{metric.series.map((series,i)=>
-      <span key={i} style={{color:colors[i%colors.length]}}>● {series.name} · {metricValue(series.points.at(-1)?.[1],metric.unit)}</span>
+      <span key={i} style={{color:palette[i%palette.length]}}>● {series.name} · {metricValue(series.points.at(-1)?.[1],metric.unit)}</span>
     )}</div>
   </>;
 }

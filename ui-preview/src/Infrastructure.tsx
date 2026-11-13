@@ -2,7 +2,8 @@ import {createContext,useContext,useEffect,useState,type ReactNode} from 'react'
 import {previewHref} from './branch-history';
 import {projectsPath} from './ui-location';
 import {useRemote} from './useRemote';
-import {metricValue} from './monitor-data';
+import {metricValue,parseMonitor,ranges} from './monitor-data';
+import {Chart} from './Monitor';
 import {conditions,concerns,count,date,filterRows,infrastructureSelection,infrastructureViews,metric,parseInfrastructure,rows,text,type Row,type Snapshot} from './infrastructure-data';
 type Column=[string,(row:Row)=>ReactNode];
 const name:Column=['Name',r=>text(r.name)],ns:Column=['Namespace',r=>text(r.namespace)];
@@ -13,7 +14,61 @@ const health=(value:unknown,good='Ready',bad='Not ready')=><Badge tone={value===
 const condition=(row:Row,type:string)=>{const c=rows(row.conditions).find(c=>c.type===type);return c?<Badge tone={c.status==='True'?'good':'warn'}>{text(c.type)} {text(c.status)}</Badge>:<Badge>Not reported</Badge>;};
 const InfrastructureContext=createContext<{snapshot:Snapshot;namespace:string;query:string}|null>(null);
 function Table({title,items,columns,note='',global=false}:{title:string;items:Row[];columns:Column[];note?:string;global?:boolean}){const {namespace,query}=useContext(InfrastructureContext)!;const data=filterRows(items,namespace,query,global),[page,setPage]=useState(1);useEffect(()=>setPage(1),[title,namespace,query]);const pages=Math.max(1,Math.ceil(data.length/200)),current=Math.min(page,pages);return <section className="infra-section"><h2>{title}</h2>{note&&<p className="infra-note">{note}</p>}{data.length?<div className="infra-table-wrap"><table><thead><tr>{columns.map(([label])=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{data.slice((current-1)*200,current*200).map((row,i)=><tr key={text(row.namespace)+'/'+text(row.name)+'/'+i}>{columns.map(([label,value])=><td key={label}>{value(row)}</td>)}</tr>)}</tbody></table><div className="infra-pagination"><span>{data.length} matching resources · Page {current} of {pages}</span>{pages>1&&<><button disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button><button disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></>}</div></div>:<p className="infra-note">No matching resources. Review collection warnings if this is unexpected.</p>}</section>;}
-function ProjectResources({demo}:{demo:boolean}){
+const buildId=(value:unknown)=>typeof value==='string'?/^(build-[a-f0-9]{32})-(?:check|backup|upgrade|restore)$/.exec(value)?.[1]:undefined;
+function ResourceHistory({demo,paused,usage}:{demo:boolean;paused:boolean;usage:NonNullable<Snapshot['projectResources']>}){
+ const [hours,setHours]=useState(24),[scope,setScope]=useState('all');
+ const projectOptions=new Map<string,string>(),subscriptionOptions=new Map<string,string>(),buildOptions=new Map<string,string>();
+ for(const row of [...usage.environments,...usage.jobs]){
+  const name=text(row.displayName||row.project||row.environment||row.name);
+  if(typeof row.subscription==='string'){
+   if(!subscriptionOptions.has(row.subscription))subscriptionOptions.set(row.subscription,name+(row.host?' · '+text(row.host):''));
+  }else{
+   const id=text(row.project||row.environment||row.name);
+   projectOptions.set(id,name);
+  }
+ }
+ for(const row of usage.jobs){
+  const id=buildId(row.name);
+  if(id&&!buildOptions.has(id)){
+   const name=text(row.displayName||row.project||row.environment);
+   const revision=typeof row.commit==='string'?row.commit.slice(0,8):id.slice(6,14);
+   buildOptions.set(id,name+(row.buildBranch?' · '+text(row.buildBranch):'')+' · '+revision+' · '+date(row.createdAt));
+  }
+ }
+ const options = [
+  {type:'project',label:'Projects',items:projectOptions},
+  {type:'subscription',label:'SaaS subscriptions',items:subscriptionOptions},
+  {type:'build',label:'Builds',items:buildOptions}
+ ];
+ const [kind,...idParts]=scope.split(':');
+ const id=idParts.join(':');
+ const history=useRemote('/api/infrastructure?'+new URLSearchParams({view:'history',hours:String(hours),scope:kind,id}),
+  parseMonitor,paused?0:30000,demo,'',!demo,15000);
+ return <section className="infra-section" aria-labelledby="resource-history-title">
+  <h2 id="resource-history-title">Historical resource usage</h2>
+  <div className="infra-controls infra-history-controls">
+   <label>Resource<select value={scope} onChange={event=>setScope(event.target.value)}>
+    <option value="all">All projects and builds</option>
+    {options.map(({type,label,items})=>
+     <optgroup key={type} label={label}>{[...items].map(([key,name])=><option key={key} value={type+':'+key}>{name}</option>)}</optgroup>)}
+   </select></label>
+   <label>Time range<select value={hours} onChange={event=>setHours(Number(event.target.value))}>
+    {ranges.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+   </select></label>
+  </div>
+  {demo&&<p className="infra-note">Historical charts use Prometheus data from HMLAB.</p>}
+  {!demo&&!history.data&&history.loading&&<p role="status">Loading historical usage…</p>}
+  {history.error&&<p role="alert" className="infra-warning">{history.error} <button className="link" onClick={()=>void history.refresh()}>Retry</button></p>}
+  {history.data&&<div className="infra-history-grid">{history.data.sections.flatMap(section=>section.metrics).map(metric=><article className="infra-history-chart" key={metric.title}>
+   <h3>{metric.title}</h3><p className="infra-note">{metric.description}</p>
+   {metric.error&&<p className="infra-note" role="status">Some metric queries are unavailable.</p>}
+   {metric.series.some(series=>series.points.some(([,value])=>value!==null))?
+    <Chart metric={metric} start={history.data!.start} end={history.data!.end} light/>:
+    metric.title!=='Storage size and requests'||kind!=='build'?<p className="infra-note">No samples in this time range.</p>:null}
+  </article>)}</div>}
+ </section>;
+}
+function ProjectResources({demo,paused}:{demo:boolean;paused:boolean}){
  const {snapshot}=useContext(InfrastructureContext)!;
  const [sort,setSort]=useState('memory');
  const usage=snapshot.projectResources;
@@ -32,6 +87,7 @@ function ProjectResources({demo}:{demo:boolean}){
  const requests=[value('CPU requested','cpuRequest','cores'),value('Memory requested','memoryRequest','bytes')];
  const ordered=[...usage.environments].sort((a,b)=>(count(b[sort])??-1)-(count(a[sort])??-1)||text(a.displayName||a.name).localeCompare(text(b.displayName||b.name)));
  return <>
+  <ResourceHistory demo={demo} paused={paused} usage={usage}/>
   <label className="infra-resource-sort">Sort environments by <select value={sort} onChange={event=>setSort(event.target.value)}>
    <option value="memory">Memory used</option><option value="cpu">CPU used</option><option value="databaseBytes">Database size</option><option value="storageRequest">Project PVC requests</option><option value="buildStorageRequest">Build backup PVC requests</option>
   </select></label>
@@ -50,7 +106,7 @@ export function Infrastructure({demo}:{demo:boolean}){
  let content:ReactNode;
  if(s)switch(selection.view){
  case 'Overview':content=<><Databases main/><Table title="Resources needing attention" items={concerns(s)} columns={[ns,name,field('Reason','reason')]} note="Historical warnings and retained backup failures may refer to recovered problems. Node conditions remain available in Nodes regardless of namespace."/><section className="infra-section"><h2>Monitoring collection</h2><p className="infra-note">{s.metrics.scrapeTargets.length?'Unreachable Prometheus scrape targets:':'No failing Prometheus targets returned. Review collection warnings for unavailable metrics.'}</p>{s.metrics.scrapeTargets.map((m,i)=><p key={i}>{text((m.labels as Row)?.job)} — {text(m.value)} down</p>)}</section></>;break;
- case 'Resource usage':content=<ProjectResources demo={demo}/>;break;
+ case 'Resource usage':content=<ProjectResources demo={demo} paused={paused}/>;break;
  case 'Nodes':content=<Table title="Nodes" items={s.nodes} global note="Cluster-scoped. Workload CPU is a five-minute rate; workload memory excludes host services and kernel memory." columns={[name,['Ready',r=>health(r.ready)],['Scheduling',r=>r.unschedulable?'Cordoned':'Enabled'],['Roles',r=>strings(r.roles)],field('Kubelet','version'),['Allocatable CPU',r=>text((r.allocatable as Row)?.cpu)],['Allocatable memory',r=>text((r.allocatable as Row)?.memory)],['Workload CPU',r=>metricValue(metric(s.metrics.cpu,{node:text(r.name)}),'cores')],['Workload memory',r=>metricValue(metric(s.metrics.memory,{node:text(r.name)}),'bytes')],['Conditions',conditions]]}/>;break;
  case 'Namespaces':content=<Table title="Namespaces" items={s.namespaces.map(n=>{const pods=s.pods.filter(p=>p.namespace===n.name);return {...n,namespace:n.name,pods:pods.length,running:pods.filter(p=>p.ready).length,issues:pods.filter(p=>!p.ready&&p.phase!=='Succeeded'&&!p.deleting).length};})} columns={[name,field('Phase','phase'),field('Pods','pods'),field('Ready pods','running'),field('Pods needing attention','issues')]}/>;break;
  case 'Pods':content=<Table title="Pods" items={s.pods} note="Completed Jobs are shown alongside running workloads. Readiness is reported by Kubernetes." columns={[ns,name,['State',r=>r.deleting?<Badge tone="warn">Terminating</Badge>:health(r.phase==='Succeeded'||r.ready===true,text(r.phase),text(r.phase))],['Ready containers',r=>rows(r.containers).filter(c=>c.state!=='terminated'&&c.ready).length],['Restarts',r=>rows(r.containers).reduce((n,c)=>n+(count(c.restarts)||0),0)],field('Node','node'),['Created',r=>date(r.createdAt)],['Container details',r=><details><summary>Show containers</summary><pre>{rows(r.containers).map(c=>[c.name,c.state,c.reason||(c.ready?'Ready':'Not ready'),'restarts '+text(c.restarts),c.lastExit?'previous exit '+text(c.lastExit):''].filter(Boolean).join(' · ')).join('\n')}{'\n\nRequests and limits\n'+JSON.stringify(r.resources,null,2)}</pre></details>]]}/>;break;
