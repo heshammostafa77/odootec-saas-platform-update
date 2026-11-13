@@ -5,6 +5,12 @@ note and that action preserve deployment and verification history.
 
 ## Store Admin Odoo log scrolling
 
+Store **33** adds a refresh interval picker to Odoo logs with 5 seconds,
+30 seconds and 1 minute. One minute remains the default. Changing the
+interval while paused keeps the logs frozen until Resume. Chrome verified
+interval selection, immediate resume and preserved scrollback. Store **32**
+is the rollback point.
+
 Store **32** replaces manual refresh with one-minute polling while the Odoo
 logs tab is open. Pause freezes the loaded lines and stops polling. Resume
 fetches immediately and follows the newest entries when the viewer is near
@@ -2502,8 +2508,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-log-auto-refresh` and verify
-backend **159**, portal UI **46**, and Store **32**. Once Property and Fund
+For SaaS administration, pull `codex/store-log-refresh-interval` and verify
+backend **159**, portal UI **46**, and Store **33**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next

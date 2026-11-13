@@ -14,8 +14,9 @@ the company names from its subscriptions. Open the account email to review
 the company, package, request date and status for each subscription. The
 selected row is highlighted, and its detail card separates overview,
 operations and deletion.
-The Odoo logs pane opens at the newest entry and refreshes every minute
-while open. Pause freezes the loaded entries, and Resume fetches immediately
+The Odoo logs pane opens at the newest entry and offers refresh intervals of
+5 seconds, 30 seconds and 1 minute, with 1 minute as the default.
+Pause freezes the loaded entries, and Resume fetches immediately
 while preserving scrollback if the administrator is reading earlier lines.
 Long log lines scroll horizontally inside the pane. Store pages use narrower
 side gutters, and the signed-in workspace fills the area beside the sidebar.

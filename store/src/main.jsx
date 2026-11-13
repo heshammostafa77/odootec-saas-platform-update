@@ -452,11 +452,19 @@ function SubscriptionBackups({id}) {
 
 function SubscriptionLogView({id}) {
   const [paused,setPaused]=useState(false);
-  const {data,error}=useData(paused ? null : '/admin/subscriptions/'+id+'/logs',60000);
+  const [interval,setInterval]=useState(60000);
+  const {data,error}=useData(paused ? null : '/admin/subscriptions/'+id+'/logs',interval);
   return <div className="dashboard-stack">
     <div className="dashboard-toolbar">
-      <button type="button" className="button outline" onClick={()=>setPaused(value=>!value)}>{paused?'Resume':'Pause'}</button>
-      <span className="muted" role="status">{paused?'Auto-refresh paused':'Refreshes every minute'}</span>
+      <div className="dashboard-toolbar">
+        <label className="workspace-picker">Refresh interval <select value={interval} onChange={event=>setInterval(Number(event.target.value))}>
+          <option value="5000">5 seconds</option>
+          <option value="30000">30 seconds</option>
+          <option value="60000">1 minute</option>
+        </select></label>
+        <button type="button" className="button outline" onClick={()=>setPaused(value=>!value)}>{paused?'Resume':'Pause'}</button>
+      </div>
+      <span className="muted" role="status">{paused?'Auto-refresh paused':'Auto-refresh on'}</span>
     </div>
     <ErrorNotice message={error}/>
     {!data && !error && !paused && <p role="status">Loading logs…</p>}
