@@ -1,5 +1,5 @@
 import {saasRetirement} from './saas-retirement.mjs';
-import {projectMonitor} from './project-monitor.mjs';
+import {adminUsagePanelTitles,projectMonitor} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
@@ -805,6 +805,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (section==='backups') {
       if (!backups) return {status:503,body:{error:'Backup storage is unavailable.'}};
       return {status:200,body:await backups.subscriptionList(pilot,retirement)};
+    }
+    if (section==='usage') {
+      if (retirement?.phase==='retired') return {status:200,body:{metrics:null,state:'retired'}};
+      if (!config.prometheusUrl) return {status:503,body:{error:'Usage monitoring is unavailable.'}};
+      const metrics=await projectMonitor({prometheusUrl:config.prometheusUrl,environment:pilot.project,hours:24,
+        adminUsage:true,panelTitles:adminUsagePanelTitles});
+      if (!metrics.panels.length || metrics.panels.every(panel=>panel.error))
+        return {status:503,body:{error:'Usage monitoring is temporarily unavailable.'}};
+      return {status:200,body:{metrics,state:subscriptionPaused(record.data)?'stopped':'active'}};
     }
     if (retirement?.phase==='retired') return {status:200,body:{pod:null,logs:'',state:'retired'}};
     if (record.data.deleting || subscriptionPaused(record.data))

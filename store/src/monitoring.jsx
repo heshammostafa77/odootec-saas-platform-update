@@ -7,6 +7,28 @@ const chartDefinitions = [
   ['filestore', 'Filestore size', 1048576, 'MiB'],
   ['http', 'HTTP requests by response class', 1, 'req/s']
 ];
+const usageGroups = [
+  ['Compute and storage',[
+    ...chartDefinitions.slice(0,4),
+    ['volume','PostgreSQL volume usage and capacity',1048576,'MiB'],
+    ['iops','Pod disk operations',1,'ops/s'],
+    ['diskRate','Pod disk throughput',1024,'KiB/s']
+  ]],
+  ['Database activity',[
+    ['transactions','Transactions',1,'tx/s'],
+    ['rowWrites','Rows inserted, updated and deleted',1,'rows/s'],
+    ['blockReads','Cache hits and disk block reads',1,'blocks/s'],
+    ['tempWrites','Temporary data writes',1024,'KiB/s'],
+    ['dbErrors','Deadlocks and recovery conflicts',1,'events / 15 min']
+  ]],
+  ['Requests and errors',[
+    chartDefinitions[4],
+    ['activeRequests','Active upstream requests',1,'requests'],
+    ['upstreamLatency','Mean upstream response time',1,'ms'],
+    ['odooLatency','Odoo application latency (p95)',1,'s'],
+    ['logEvents','Odoo log events',1,'events / 15 min']
+  ]]
+];
 const colors = ['#08746f', '#5c49b5', '#b36b19', '#ae3945', '#45607d'];
 const number = new Intl.NumberFormat(undefined,{maximumSignificantDigits:3});
 const time = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
@@ -105,6 +127,19 @@ function MetricChart({title, divisor, unit, series, start, end}) {
   </section>;
 }
 
+export function MetricCharts({metrics, usageOnly=false}) {
+  const groups=usageOnly ? usageGroups : [[null,chartDefinitions]];
+  const render=([key,title,divisor,unit])=><MetricChart key={key} title={title}
+    divisor={divisor} unit={unit} series={metrics?.charts[key]} start={metrics?.start} end={metrics?.end}/>;
+  return <>
+    <h3 className="monitoring-range">Last 24 hours</h3>
+    {groups.map(([group,definitions])=><React.Fragment key={group || 'monitoring'}>
+      {group && <h3>{group}</h3>}
+      <div className="instance-metrics">{definitions.map(render)}</div>
+    </React.Fragment>)}
+  </>;
+}
+
 export function Monitoring({monitoring, expanded}) {
   const {metrics, availability, readiness, status} = monitoring || {};
   return <>
@@ -119,12 +154,6 @@ export function Monitoring({monitoring, expanded}) {
         {expanded && <p className="muted">Based on Odoo replica readiness, sampled every 5 minutes.</p>}
       </section>
     </div>
-    {expanded && <>
-      <h3 className="monitoring-range">Last 24 hours</h3>
-      <div className="instance-metrics">
-        {chartDefinitions.map(([key,title,divisor,unit])=><MetricChart key={key}
-          title={title} divisor={divisor} unit={unit} series={metrics?.charts[key]} start={metrics?.start} end={metrics?.end}/>)}
-      </div>
-    </>}
+    {expanded && <MetricCharts metrics={metrics}/>}
   </>;
 }

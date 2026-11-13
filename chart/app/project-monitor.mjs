@@ -1,10 +1,50 @@
 import {readFileSync} from 'node:fs';
 
-export async function projectMonitor({prometheusUrl, environment, hours, namespace, panelTitles, fetcher = fetch}) {
+const adminPanels = [
+  ['Database transactions','tx/s',[
+    ['Committed','sum(rate(cnpg_pg_stat_database_xact_commit{DB}[$__rate_interval]))'],
+    ['Rolled back','sum(rate(cnpg_pg_stat_database_xact_rollback{DB}[$__rate_interval]))']
+  ]],
+  ['Database row writes','rows/s',[
+    ['Inserted','sum(rate(cnpg_pg_stat_database_tup_inserted{DB}[$__rate_interval]))'],
+    ['Updated','sum(rate(cnpg_pg_stat_database_tup_updated{DB}[$__rate_interval]))'],
+    ['Deleted','sum(rate(cnpg_pg_stat_database_tup_deleted{DB}[$__rate_interval]))']
+  ]],
+  ['Database block reads','blocks/s',[
+    ['Cache hits','sum(rate(cnpg_pg_stat_database_blks_hit{DB}[$__rate_interval]))'],
+    ['Disk reads','sum(rate(cnpg_pg_stat_database_blks_read{DB}[$__rate_interval]))']
+  ]],
+  ['Database temporary writes','B/s',[
+    ['Temporary data','sum(rate(cnpg_pg_stat_database_temp_bytes{DB}[$__rate_interval]))']
+  ]],
+  ['Database deadlocks and conflicts','events / 15 min',[
+    ['Deadlocks','sum(increase(cnpg_pg_stat_database_deadlocks{DB}[15m]))'],
+    ['Conflicts','sum(increase(cnpg_pg_stat_database_conflicts{DB}[15m]))']
+  ]],
+  ['Odoo application latency (p95)','s',[
+    ['p95','histogram_quantile(0.95, sum by (le) (rate(hmlab_odoo_request_duration_seconds_bucket{ENV}[$__rate_interval])))']
+  ]],
+  ['Odoo log events','events / 15 min',[
+    ['Errors','sum(increase(hmlab_odoo_errors_total{ENV}[15m]))'],
+    ['Warnings','sum(increase(hmlab_odoo_warnings_total{ENV}[15m]))'],
+    ['Memory limit','sum(increase(hmlab_odoo_odoo_memory_limit_total{ENV}[15m]))'],
+    ['Serialization failures','sum(increase(hmlab_odoo_serialization_failures_total{ENV}[15m]))']
+  ]]
+].map(([title,unit,targets])=>({title,type:'timeseries',fieldConfig:{defaults:{unit}},targets:targets.map(([legendFormat,expr])=>({
+  legendFormat,expr:expr.replace('{DB}','{namespace="hmlab-projects",cnpg_cluster="${environment}-db",datname="odoo"}')
+    .replace('{ENV}','{environment="${environment}"}')
+}))}));
+
+export const adminUsagePanelTitles = ['CPU usage','Memory working set','Odoo database size','Filestore',
+  'PostgreSQL volume usage','Pod disk operations','Pod disk throughput','Request rate by response class',
+  'Active upstream requests','Average upstream response time',...adminPanels.map(panel=>panel.title)];
+
+export async function projectMonitor({prometheusUrl, environment, hours, namespace, panelTitles, adminUsage = false, fetcher = fetch}) {
   const end = Math.floor(Date.now() / 1000);
   const duration = hours * 3600;
   const step = Math.max(30, Math.ceil(duration / 240));
   const definitions = JSON.parse(readFileSync(new URL('./project-monitor.json', import.meta.url)));
+  if (adminUsage) definitions.push(...adminPanels);
   const expression = value => namespace
     ? value.replaceAll('hmlab-projects', namespace)
       .replaceAll('${environment:regex}-odoo/', '${environment:regex}/')

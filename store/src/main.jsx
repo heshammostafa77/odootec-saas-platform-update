@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
-import { Monitoring } from './monitoring.jsx';
+import { MetricCharts, Monitoring } from './monitoring.jsx';
 
 const products = {
   construction:{ name:'Odoo Construction', summary:'Manage construction projects in one hosted Odoo workspace.', workflow:'Project planning and cost tracking' },
@@ -399,6 +399,7 @@ function SubscriptionOperations({id}) {
   const [section,setSection]=useState(null);
   return <div className="dashboard-stack">
     <div className="workspace-tabs" aria-label="Subscription operations">
+      <button type="button" aria-pressed={section==='usage'} onClick={()=>setSection('usage')}>Usage</button>
       <button type="button" aria-pressed={section==='backups'} onClick={()=>setSection('backups')}>Backups</button>
       <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
     </div>
@@ -409,9 +410,14 @@ function SubscriptionOperations({id}) {
 function SubscriptionOperationView({id,section}) {
   const {data,error,reload}=useData('/admin/subscriptions/'+id+'/'+section);
   return <div className="dashboard-stack">
-      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh {section==='backups'?'backups':'logs'}</button></div>
+      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh {section}</button></div>
       <ErrorNotice message={error}/>
       {!data && !error && <p role="status">Loading…</p>}
+      {section==='usage' && data && (data.state==='retired' ?
+        <p role="status">Usage graphs are unavailable after retirement.</p> : <>
+          {data.state==='stopped' && <p role="status">Odoo is stopped. Graphs show available samples from the last 24 hours.</p>}
+          <MetricCharts metrics={data.metrics} usageOnly/>
+        </>)}
       {section==='backups' && data && (data.backups.length ? <div className="table-wrap">
         <table aria-label="Subscription backups">
           <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th></tr></thead>
@@ -423,12 +429,26 @@ function SubscriptionOperationView({id,section}) {
           </tr>)}</tbody>
         </table>
       </div> : <p>No backups found.</p>)}
-      {section==='logs' && data && (data.logs ? <>
-        <p className="muted">{data.pod} · Up to 500 recent lines</p>
-        <pre className="subscription-log" tabIndex={0} aria-label="Recent Odoo logs">{data.logs}</pre>
-      </> : <p role="status">{data.state==='retired'?'Odoo logs are unavailable after retirement.':
-        data.state==='stopped'?'Odoo is stopped.':'No recent Odoo logs are available.'}</p>)}
+      {section==='logs' && data && <SubscriptionLogs data={data}/>}
   </div>;
+}
+
+function SubscriptionLogs({data}) {
+  const [level,setLevel]=useState('all');
+  if (!data.logs) return <p role="status">{data.state==='retired'?'Odoo logs are unavailable after retirement.':
+    data.state==='stopped'?'Odoo is stopped.':'No recent Odoo logs are available.'}</p>;
+  // Keep traceback continuation lines with their original Odoo log entry.
+  const entries=data.logs.split(/\n(?=\d{4}-\d{2}-\d{2}[ T])/);
+  const visible=entries.filter(entry=>level==='all' ||
+    /^\d{4}-\d{2}-\d{2}[ T][^\n]*?\s+(?:WARNING|ERROR|CRITICAL)\s/.test(entry));
+  return <>
+    <label>Log level <select value={level} onChange={event=>setLevel(event.target.value)}>
+      <option value="all">All levels</option><option value="problems">Errors and warnings</option>
+    </select></label>
+    <p className="muted">{data.pod} · Up to 500 recent lines</p>
+    {visible.length ? <pre className="subscription-log" tabIndex={0} aria-label="Recent Odoo logs">{visible.join('\n')}</pre>
+      : <p role="status">No errors or warnings in the returned lines.</p>}
+  </>;
 }
 
 function AdminSubscription({order}) {

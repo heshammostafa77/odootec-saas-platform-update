@@ -70,6 +70,7 @@ export function hmlab(env) {
     }),
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
+    usage: id => instance(id,'/usage'),
     access: id => instance(id, '/access', {method:'POST'})
   };
 }

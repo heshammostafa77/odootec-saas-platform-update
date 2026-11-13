@@ -6,13 +6,28 @@ const panels = new Map([
   ['Request rate by response class', ['http', /^[1-5]xx$/]]
 ]);
 
-export function customerMetrics(metrics) {
+const usagePanels=new Map([...panels,
+  ['PostgreSQL volume usage',['volume',/^(Used|Capacity)$/]],
+  ['Pod disk operations',['iops',/^(Read|Write)$/]],
+  ['Pod disk throughput',['diskRate',/^(Read|Write)$/]],
+  ['Active upstream requests',['activeRequests',/^Active$/]],
+  ['Average upstream response time',['upstreamLatency',/^Mean$/]],
+  ['Database transactions',['transactions',/^(Committed|Rolled back)$/]],
+  ['Database row writes',['rowWrites',/^(Inserted|Updated|Deleted)$/]],
+  ['Database block reads',['blockReads',/^(Cache hits|Disk reads)$/]],
+  ['Database temporary writes',['tempWrites',/^Temporary data$/]],
+  ['Database deadlocks and conflicts',['dbErrors',/^(Deadlocks|Conflicts)$/]],
+  ['Odoo application latency (p95)',['odooLatency',/^p95$/]],
+  ['Odoo log events',['logEvents',/^(Errors|Warnings|Memory limit|Serialization failures)$/]]
+]);
+
+export function customerMetrics(metrics,{adminUsage=false}={}) {
   const {start,end} = metrics || {};
   if (!Number.isFinite(start) || !Number.isFinite(end) || end-start !== 86400 ||
       !Array.isArray(metrics.panels)) return null;
   const charts = {};
   for (const panel of metrics.panels) {
-    const definition = panels.get(panel?.title);
+    const definition = (adminUsage?usagePanels:panels).get(panel?.title);
     if (!definition || !Array.isArray(panel.series)) continue;
     const [key, allowedNames] = definition;
     charts[key] = panel.series.filter(series => allowedNames.test(series?.name) && Array.isArray(series.points))

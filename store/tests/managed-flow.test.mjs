@@ -35,6 +35,18 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
     },
     operations:async (id,section) => {
       const retired=projects.get(id)?.retirement?.phase==='retired';
+      if (section==='usage') {
+        const series=(name,value)=>({name,points:[[100,value],[99,1000]]});
+        return {status:200,body:retired ? {metrics:null,state:'retired'} : {state:'active',metrics:{start:100,end:86500,panels:[
+          {title:'CPU usage',series:[series('Odoo',.05),series('Other tenant',300)]},
+          {title:'Memory working set',series:[series('PostgreSQL',1048576)]},
+          {title:'Odoo database size',series:[series('Database',2097152)]},
+          {title:'Filestore',series:[series('PostgreSQL attachments',4096)]},
+          {title:'Request rate by response class',series:[series('2xx',1)]},
+          {title:'Database transactions',series:[series('Committed',2)]},
+          {title:'Odoo log events',series:[series('Warnings',3)]}
+        ]}}};
+      }
       return {status:200,body:section==='backups' ? {backups:[{type:retired?'final':'manual'}]} :
         retired ? {pod:null,logs:'',state:'retired'} : {pod:'test-odoo',logs:'sample log'}};
     },
@@ -146,8 +158,14 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
   const backupList='/admin/subscriptions/'+id+'/backups';
   const logs='/admin/subscriptions/'+id+'/logs';
+  const usage='/admin/subscriptions/'+id+'/usage';
   assert.equal((await get(backupList,owner.cookie)).status,403);
   assert.equal((await get(logs,owner.cookie)).status,403);
+  assert.equal((await get(usage,owner.cookie)).status,403);
+  const usageResponse=await get(usage,admin.cookie);
+  assert.equal(usageResponse.status,200);
+  assert.deepEqual(Object.keys(usageResponse.body.metrics.charts),['cpu','memory','database','filestore','http','transactions','logEvents']);
+  assert.deepEqual(usageResponse.body.metrics.charts.cpu,[{name:'Odoo',points:[[100,.05]]}]);
   assert.equal((await get(logs,admin.cookie)).body.logs,'sample log');
   assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'manual');
   const retirement='/admin/subscriptions/'+id+'/retirement';
@@ -163,6 +181,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'retired');
   assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'final');
   assert.equal((await get(logs,admin.cookie)).body.state,'retired');
+  assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired'});
 
 
 });

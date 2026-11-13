@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
@@ -91,7 +91,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
         }
       } else {
         const match = instancePath.exec(url.pathname);
-        if (['/backups','/logs'].includes(match?.[3])) {
+        if (['/backups','/logs','/usage'].includes(match?.[3])) {
           if (!operations) send(404,{error:'Subscription information unavailable.'});
           else if (req.method!=='GET') send(405,{error:'Method not allowed.'});
           else {

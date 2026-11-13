@@ -365,16 +365,25 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!['suspend','resume'].includes(action)) return error(res,422,'Choose Suspend or Resume.');
     await adminLifecycle(req,res,action);
   });
-  for (const section of ['backups','logs']) {
+  for (const section of ['backups','logs','usage']) {
     app.get('/api/admin/subscriptions/:id/'+section,account,admin,async(req,res)=>{
       if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
       const {rows:[row]}=await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
       if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.[section])
         return error(res,404,'This subscription has no managed HMLAB deployment.');
-      try { res.json(await provider[section](row.instance_id)); }
+      try {
+        const data=await provider[section](row.instance_id);
+        if (section!=='usage') return res.json(data);
+        const {metrics,state}=data;
+        if (state==='retired') return res.json({metrics:null,state});
+        const usage=customerMetrics(metrics,{adminUsage:true});
+        if (!usage) return error(res,502,'Usage monitoring is temporarily unavailable.');
+        res.json({metrics:usage,state:state==='stopped'?'stopped':'active'});
+      }
       catch (failure) {
-        if (failure.status===409) return error(res,409,'Odoo logs are temporarily unavailable. Try refreshing.');
-        error(res,502,section==='backups'?'Backup history is temporarily unavailable.':'Odoo logs are temporarily unavailable.');
+        if (section==='logs' && failure.status===409) return error(res,409,'Odoo logs are temporarily unavailable. Try refreshing.');
+        const labels={backups:'Backup history',logs:'Odoo logs',usage:'Usage monitoring'};
+        error(res,502,labels[section]+' is temporarily unavailable.');
       }
     });
   }
