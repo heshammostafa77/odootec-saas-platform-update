@@ -7,6 +7,8 @@ truth. Pull `codex/odootec-store` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
+
 **Managed SaaS provisioning:** Store approval creates and links a standard
 HMLAB project for an approved Construction release. The template and legacy
 tenants remain separate. See
@@ -95,6 +97,35 @@ contains Odoo 18/19 and Odoo 20 variants. New projects use digest-pinned images 
 bundled platform modules. See the
 [platform modules checkpoint](docs/CHECKPOINT.md#platform-odoo-modules)
 for the release and deployment state.
+
+## Where to put new Odoo modules
+
+Put each custom addon under `addons/<module_name>/` at the root of the
+target Odoo source repository. For example, the manifest for `my_module`
+goes at `addons/my_module/__manifest__.py`.
+
+- **Regular HMLAB project.** Use the GitHub repository linked to that
+  project. Push the addon to its Staging branch and verify the build and
+  module before promoting the code to Production.
+- **Existing managed SaaS subscription.** Open the tenant workspace under
+  **SaaS Subscriptions** and use its own linked GitHub repository. Test on
+  that tenant's Staging branch before promoting the code to its Production
+  branch. Each tenant has its own repository and database.
+- **Future SaaS subscriptions.** Use the package source repository. For
+  Construction, this is `heshammostafa77/construction-saas-kit` on `main`.
+  Add the module's technical name to `depends` in
+  `addons/initial_database/__manifest__.py` if every new tenant should have it
+  installed. After pushing, save the mapping again under **Projects →
+  Settings → SaaS Packages** to pin the new commit for future approvals.
+
+On existing Staging and Production databases, a successful build refreshes
+the Apps catalog. Install a new addon from Apps unless an Odoo dependency or
+auto-install rule installs it. For an already installed addon, increase its
+manifest version to trigger the build's upgrade step. Promote code only
+from Staging to Production.
+
+See the [project build rules](README.md#push-builds-and-automatic-production-rollout)
+and [package release runbook](docs/MANAGED-SAAS-PROVISIONING.md#publish-a-repository-release).
 
 ## HMLAB Odoo domain
 
