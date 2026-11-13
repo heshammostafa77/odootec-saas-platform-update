@@ -157,13 +157,22 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
 export async function withManagedGit(access, operation, date) {
   const path = await mkdtemp(join(tmpdir(), 'hmlab-saas-'));
   try {
-    const git = async (...args) => (await exec('git', args, {
-      cwd: path, timeout: 45000, maxBuffer: 1024 * 1024,
-      env: { PATH: process.env.PATH, HOME: path, ...(date && {GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}), GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
-        GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
-        GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + access).toString('base64'),
-        GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' }
-    })).stdout.trim();
+    const run = async (input, args) => {
+      const command = exec('git', args, {
+        cwd: path, timeout: 45000, maxBuffer: 1024 * 1024,
+        env: { PATH: process.env.PATH, HOME: path, ...(date && {GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}), GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+          GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
+          GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + access).toString('base64'),
+          GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' }
+      });
+      if (input !== undefined) {
+        command.child.stdin.on('error', () => {});
+        command.child.stdin.end(input);
+      }
+      return (await command).stdout.trim();
+    };
+    const git = (...args) => run(undefined, args);
+    git.withInput = (input, ...args) => run(input, args);
     await git('init', '--bare', '--quiet');
     return await operation(git);
   } finally { await rm(path, { recursive:true, force:true }); }

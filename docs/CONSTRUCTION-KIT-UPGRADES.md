@@ -53,7 +53,10 @@ Choose **Review update**, confirm the exact Odoo hostname and start one
 tenant at a time. Store will refuse a stale serving revision, a changed
 pin, an active build or import, and a tenant awaiting recovery. Git merges
 use the last applied Kit release or a verified seed tree. Conflicting
-tenant changes require review in GitHub. The promotion runs the same
+tenant changes require review in GitHub, except for a single Construction
+bootstrap manifest conflict with additive dependencies, matching manifest
+fields and a newer version on the same Odoo series. In that case HMLAB
+preserves both dependency lists and uses the newer Kit version. The promotion runs the same
 HMLAB isolated checks, maintenance, snapshot and automatic rollback as
 ordinary PRD builds.
 

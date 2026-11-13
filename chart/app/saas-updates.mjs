@@ -5,6 +5,42 @@ const sha = /^[a-f0-9]{40}$/;
 const terminal = new Set(['succeeded','failed','rolled_back','recovery_required','superseded','blocked']);
 const invalid = message => Object.assign(new Error(message),{status:409});
 
+// Resolve only the bootstrap format generated for Construction. All other
+// manifest edits and Git conflicts still require review.
+const versionLine = /^    'version': '([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})',\n/m;
+const depsLine = /^    'depends': \[('[a-zA-Z_][a-zA-Z0-9_]*'(?:, *'[a-zA-Z_][a-zA-Z0-9_]*')*)\],\n/m;
+
+function bootstrapManifest(text) {
+  const version = text.match(versionLine);
+  const deps = text.match(depsLine);
+  if (!version || !deps) return null;
+  const common = text.replace(versionLine, '').replace(depsLine, '');
+  if (/['"](?:version|depends)['"]\s*:/.test(common)) return null;
+  return { version: version[1].split('.').map(Number), deps: deps[1].match(/[a-zA-Z_][a-zA-Z0-9_]*/g), common };
+}
+
+async function mergeBootstrap(git, output) {
+  const [index, messages] = (output || '').trim().split('\n\n');
+  const [tree, ...entries] = index.split('\n');
+  if (!sha.test(tree) || entries.length !== 3) return null;
+  const stages = entries.map(entry => /^100644 ([a-f0-9]{40}) ([123])\t((?:addons\/)?initial_database\/__manifest__\.py)$/.exec(entry));
+  if (stages.some((stage, index) => !stage || Number(stage[2]) !== index + 1 || stage[3] !== stages[0][3])) return null;
+  const path = stages[0][3];
+  if (messages !== 'Auto-merging '+path+'\nCONFLICT (content): Merge conflict in '+path) return null;
+  const texts = await Promise.all(stages.map(stage => git('cat-file','blob',stage[1])));
+  const [base, tenant, kit] = texts.map(bootstrapManifest);
+  if (!base || !tenant || !kit || base.common !== tenant.common || base.common !== kit.common ||
+      !base.deps.every(dep => tenant.deps.includes(dep) && kit.deps.includes(dep))) return null;
+  const order = kit.version.map((part, index) => part - tenant.version[index]);
+  if (order[0] || order[1] || !(order.find(Boolean) > 0)) return null;
+  const deps = [...new Set([...kit.deps, ...tenant.deps])].map(dep => "'" + dep + "'").join(', ');
+  const blob = await git.withInput(texts[2].replace(depsLine, "    'depends': [" + deps + "],\n") + '\n',
+    'hash-object','-w','--stdin');
+  await git('read-tree',tree);
+  await git('update-index','--cacheinfo','100644,'+blob+','+path);
+  return git('write-tree');
+}
+
 export async function prepareKitPromotion({release,data,previous,access,requestedAt,expectedCommit}, gitSession=withManagedGit) {
   if (![release.revision,data.saasRevision,previous].every(value=>sha.test(value || '')) ||
       ![release.repository,data.fullName].every(value=>githubRepository.test(value || '')))
@@ -25,8 +61,9 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
     let tree;
     try { tree=await git('merge-tree','--write-tree','--merge-base='+base,previous,release.revision); }
     catch (error) {
-      if (error.code===1) throw invalid('Kit changes conflict with this tenant. Resolve them in GitHub.');
-      throw error;
+      if (error.code!==1) throw error;
+      tree=await mergeBootstrap(git,error.stdout);
+      if (!tree) throw invalid('Kit changes conflict with this tenant. Resolve them in GitHub.');
     }
     if (!sha.test(tree)) throw Error('Invalid merged tree.');
     if (tree===await git('rev-parse',previous+'^{tree}')) return null;
