@@ -40,7 +40,8 @@ nav a:hover, footer a:hover { text-decoration: underline; }
 .button.primary:hover { background: #11564e; }
 .button.secondary { color: var(--teal); background: transparent; border-color: #66978e; }
 .button.secondary:hover { background: #e2eee8; }
-.button.outline { color: white; background: transparent; border-color: #aebdc9; }
+.button.outline { color: var(--navy); background: transparent; border-color: #aebdc9; }
+.header .button.outline { color: white; }
 .hero { background: var(--navy); color: #fffdf7; }
 .hero-inner { display: grid; grid-template-columns: .9fr 1.1fr; align-items: center; gap: 34px; padding-block: 42px 49px; min-height: 455px; }
 .hero h1 { max-width: 700px; }
