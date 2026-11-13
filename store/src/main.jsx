@@ -404,7 +404,27 @@ function SubscriptionOperations({id}) {
       <button type="button" aria-pressed={section==='backups'} onClick={()=>setSection('backups')}>Backups</button>
       <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
     </div>
-    {section && <SubscriptionOperationView key={section} id={id} section={section}/>}
+    {section==='usage' ? <SubscriptionUsage id={id}/> : section && <SubscriptionOperationView key={section} id={id} section={section}/>}
+  </div>;
+}
+
+const usageRanges=[[1,'Last hour'],[6,'Last 6 hours'],[12,'Last 12 hours'],[24,'Last 24 hours'],
+  [48,'Last 2 days'],[168,'Last 7 days']];
+
+function SubscriptionUsage({id}) {
+  const [hours,setHours]=useState(24);
+  const {data,error}=useData('/admin/subscriptions/'+id+'/usage?hours='+hours,60000);
+  const current=data?.hours===hours ? data : null;
+  return <div className="dashboard-stack">
+    <label className="workspace-picker">Time range <select value={hours} onChange={event=>setHours(Number(event.target.value))}>
+      {usageRanges.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select></label>
+    <ErrorNotice message={error}/>
+    {!current && !error && <p role="status">Loading usage…</p>}
+    {current && (current.state==='retired' ? <p role="status">Usage graphs are unavailable after retirement.</p> : <>
+      {current.state==='stopped' && <p role="status">Odoo is stopped. Graphs show available samples for the selected range.</p>}
+      <MetricCharts metrics={current.metrics} usageOnly/>
+    </>)}
   </div>;
 }
 
@@ -414,11 +434,6 @@ function SubscriptionOperationView({id,section}) {
       <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh {section}</button></div>
       <ErrorNotice message={error}/>
       {!data && !error && <p role="status">Loading…</p>}
-      {section==='usage' && data && (data.state==='retired' ?
-        <p role="status">Usage graphs are unavailable after retirement.</p> : <>
-          {data.state==='stopped' && <p role="status">Odoo is stopped. Graphs show available samples from the last 24 hours.</p>}
-          <MetricCharts metrics={data.metrics} usageOnly/>
-        </>)}
       {section==='backups' && data && (data.backups.length ? <div className="table-wrap">
         <table aria-label="Subscription backups">
           <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th></tr></thead>

@@ -379,13 +379,16 @@ export function storeApp({ db, provider, env = process.env }) {
       if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.[section])
         return error(res,404,'This subscription has no managed HMLAB deployment.');
       try {
-        const data=await provider[section](row.instance_id);
+        const hours=req.query.hours ?? '24';
+        if (section==='usage' && !['1','6','12','24','48','168'].includes(hours))
+          return error(res,422,'Choose a supported usage time range.');
+        const data=await provider[section](row.instance_id,hours);
         if (section!=='usage') return res.json(data);
         const {metrics,state}=data;
-        if (state==='retired') return res.json({metrics:null,state});
-        const usage=customerMetrics(metrics,{adminUsage:true});
+        if (state==='retired') return res.json({metrics:null,state,hours:Number(hours)});
+        const usage=customerMetrics(metrics,{adminUsage:true,hours:Number(hours)});
         if (!usage) return error(res,502,'Usage monitoring is temporarily unavailable.');
-        res.json({metrics:usage,state:state==='stopped'?'stopped':'active'});
+        res.json({metrics:usage,state:state==='stopped'?'stopped':'active',hours:Number(hours)});
       }
       catch (failure) {
         if (section==='logs' && failure.status===409) return error(res,409,'Odoo logs are temporarily unavailable. Try refreshing.');

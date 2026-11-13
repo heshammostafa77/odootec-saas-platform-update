@@ -133,7 +133,9 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
           if (!operations) send(404,{error:'Subscription information unavailable.'});
           else if (req.method!=='GET') send(405,{error:'Method not allowed.'});
           else {
-            const result=await operations(match[2],match[3].slice(1));
+            const section=match[3].slice(1);
+            const hours=section==='usage'?url.searchParams.get('hours') ?? '24':undefined;
+            const result=await operations(match[2],section,hours);
             send(result.status,result.body);
           }
           return true;

@@ -57,6 +57,8 @@ See the [rollout checkpoint](docs/CHECKPOINT.md#project-desk-rollout)
 for the build, rollback snapshot and database verification.
 
 **SaaS subscription usage.** Store Admin → Customers → subscription → Usage
+offers time ranges from one hour to seven days and refreshes every minute
+while the Usage tab is open. It
 shows 17 charts covering compute, storage, database activity, request performance
 and Odoo log events. The Odoo logs view can filter errors and warnings.
 See the [usage checkpoint](docs/CHECKPOINT.md#saas-subscription-usage-and-performance).

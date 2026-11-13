@@ -824,7 +824,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return {status:200,body:{pod:pod.metadata.name,logs:result.data.replace(/\bS\/[A-Za-z0-9_-]+/g,'S/[redacted]')}};
   }
 
-  async function managedOperations(id,section) {
+  async function managedOperations(id,section,hours='24') {
     const record=await managedRecord(id);
     if (record?.data.saasOrderId!==id || record.data.saasPhase!=='ready')
       return {status:404,body:{error:'Managed subscription unavailable.'}};
@@ -835,9 +835,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return {status:200,body:await backups.subscriptionList(pilot,retirement)};
     }
     if (section==='usage') {
+      if (!['1','6','12','24','48','168'].includes(hours))
+        return {status:422,body:{error:'Choose a supported usage time range.'}};
       if (retirement?.phase==='retired') return {status:200,body:{metrics:null,state:'retired'}};
       if (!config.prometheusUrl) return {status:503,body:{error:'Usage monitoring is unavailable.'}};
-      const metrics=await projectMonitor({prometheusUrl:config.prometheusUrl,environment:pilot.project,hours:24,
+      const metrics=await projectMonitor({prometheusUrl:config.prometheusUrl,environment:pilot.project,hours:Number(hours),
         adminUsage:true,panelTitles:adminUsagePanelTitles});
       if (!metrics.panels.length || metrics.panels.every(panel=>panel.error))
         return {status:503,body:{error:'Usage monitoring is temporarily unavailable.'}};

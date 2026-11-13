@@ -21,9 +21,9 @@ const usagePanels=new Map([...panels,
   ['Odoo log events',['logEvents',/^(Errors|Warnings|Memory limit|Serialization failures)$/]]
 ]);
 
-export function customerMetrics(metrics,{adminUsage=false}={}) {
+export function customerMetrics(metrics,{adminUsage=false,hours=24}={}) {
   const {start,end} = metrics || {};
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end-start !== 86400 ||
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end-start !== (adminUsage?hours:24)*3600 ||
       !Array.isArray(metrics.panels)) return null;
   const charts = {};
   for (const panel of metrics.panels) {

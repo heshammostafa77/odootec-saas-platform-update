@@ -70,7 +70,7 @@ export function hmlab(env) {
     }),
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
-    usage: id => instance(id,'/usage'),
+    usage: (id,hours) => instance(id,'/usage?'+new URLSearchParams({hours})),
     rollout: (input,solution='construction') => managed(managedPath+'/rollout?'+new URLSearchParams({solution}),input ? {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     } : undefined),

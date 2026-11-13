@@ -33,7 +33,7 @@ const colors = ['#08746f', '#5c49b5', '#b36b19', '#ae3945', '#45607d'];
 const number = new Intl.NumberFormat(undefined,{maximumSignificantDigits:3});
 const time = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const plotMargin = 12;
-const sampleGap = 540;
+const dateTime = new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 
 function axisMaximum(peak) {
   if (!peak) return 1;
@@ -43,6 +43,9 @@ function axisMaximum(peak) {
 
 function MetricChart({title, divisor, unit, series, start, end}) {
   const canvas = useRef(null);
+  const duration=end-start;
+  const sampleGap=1.5*Math.max(30,Math.ceil(duration/240));
+  const axisTime=duration>=86400 || new Date(start*1000).toDateString()!==new Date(end*1000).toDateString()?dateTime:time;
   const lines = (series || []).filter(line=>line.points.length);
   const peak = Math.max(...lines.flatMap(line=>line.points.map(([,value])=>value)),0);
   const ceiling = axisMaximum(peak / divisor) * divisor;
@@ -107,7 +110,7 @@ function MetricChart({title, divisor, unit, series, start, end}) {
     observer.observe(node);
     draw();
     return ()=>observer.disconnect();
-  },[series,start,end,ceiling,firstSample,missingStart]);
+  },[series,start,end,ceiling,firstSample,missingStart,sampleGap]);
   return <section className="panel monitoring-chart">
     <h3>{title}</h3>
     {lines.length ? <>
@@ -115,15 +118,15 @@ function MetricChart({title, divisor, unit, series, start, end}) {
         <div className="chart-y-axis">
           {[ceiling,ceiling/2,0].map(value=><span key={value}>{format(value)}</span>)}
         </div>
-        <canvas ref={canvas} role="img" aria-label={title+' over the last 24 hours'}/>
-        <div className="chart-time-axis"><span>{time.format(start*1000)} yesterday</span><span>{time.format(end*1000)} today</span></div>
+        <canvas ref={canvas} role="img" aria-label={title+' over the selected time range'}/>
+        <div className="chart-time-axis"><span>{axisTime.format(start*1000)}</span><span>{axisTime.format(end*1000)}</span></div>
       </div>
       {missingStart && <p className="muted chart-gap-note">Shaded period has no samples.</p>}
       <ul className="chart-legend" aria-label="Latest readings"><li className="chart-legend-label">Latest</li>{lines.map(({name,points},index)=><li key={name}>
         <span className="chart-dot" style={{backgroundColor:colors[index]}} aria-hidden="true"/>
         {name} <strong>{format(points.at(-1)[1])}</strong>
       </li>)}</ul>
-    </> : <p className="muted">No samples for the last 24 hours.</p>}
+    </> : <p className="muted">No samples for this time range.</p>}
   </section>;
 }
 
@@ -132,7 +135,7 @@ export function MetricCharts({metrics, usageOnly=false}) {
   const render=([key,title,divisor,unit])=><MetricChart key={key} title={title}
     divisor={divisor} unit={unit} series={metrics?.charts[key]} start={metrics?.start} end={metrics?.end}/>;
   return <>
-    <h3 className="monitoring-range">Last 24 hours</h3>
+    {!usageOnly && <h3 className="monitoring-range">Last 24 hours</h3>}
     {groups.map(([group,definitions])=><React.Fragment key={group || 'monitoring'}>
       {group && <h3>{group}</h3>}
       <div className="instance-metrics">{definitions.map(render)}</div>

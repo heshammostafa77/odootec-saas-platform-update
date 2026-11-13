@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Admin Usage time ranges
+
+Backend **159** and Store **29** offer 1, 6, 12 and 24 hours, 2 days and
+7 days in the subscription Usage tab. Selecting a range fetches that time
+window from Prometheus, with automatic refresh every minute while open.
+The default remains 24 hours. The chart uses the selected time window for
+axis labels and scales the missing-sample threshold to the query step.
+Chrome verified automatic reload on range selection. The live disposable
+tenant returned metrics for 1 hour, 24 hours and 7 days. Rollback points are
+backend **158** and Store **28**.
+
 ## Store Admin customer companies
 
 Store **27** shows one row per customer account, with the account email as
@@ -2471,8 +2482,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-customer-detail-layout` and verify
-backend **158**, portal UI **46**, and Store **28**. Once Property and Fund
+For SaaS administration, pull `codex/store-usage-time-ranges` and verify
+backend **159**, portal UI **46**, and Store **29**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
