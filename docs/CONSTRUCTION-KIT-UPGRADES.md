@@ -19,7 +19,10 @@ pin does not upgrade any existing database.
    update. An addon placed in the repo is normally available for installation.
    For a required new addon, declare it as a dependency of an installed
    addon whose version is bumped, or plan a separate installation step.
-   Use idempotent migration scripts for changes to existing records.
+   Use the addon's directory name in `depends` and match the target Odoo
+   series in manifest versions. Check the compressed archive and individual
+   addon files against the HMLAB build limits. Use idempotent migration
+   scripts for changes to existing records.
 4. Rehearse on a disposable subscription using representative data. For a
    tenant-specific check, use neutralized Staging or HMLAB's isolated PRD build
    check. Verify Odoo login and the affected workflow, module versions, data

@@ -3,6 +3,33 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Project Desk rollout
+
+The administrator pinned Construction Kit `c7a0ab8` and attempted Talabat
+through Store Admin. Preparation stopped at a conflict in the relocated
+`initial_database/__manifest__.py`. The incoming manifest also used the
+Project Desk display name as a dependency and a 21.0 version on Odoo 20.
+Four catalog animations were replaced with still frames to bring the
+compressed archive below 8 MiB, and the stray `.DS_Store` was removed.
+The upstream correction is `f75870f` on Kit branch
+`codex/project-desk-odoo20`. Its bootstrap is `20.0.1.2.0` and the
+dependency is `sdlc_project_task_dashboard`. The tenant promotions preserve
+their installed `construction_release_probe` and its dependency.
+
+- Disposable PRD `0bdb6df` passed HMLAB build
+  `build-0eeeb2e39182e695d04d4cdb21e0302c` with a retained rollback snapshot.
+- Talabat PRD `5f7cb2e` passed HMLAB build
+  `build-23716d0b8ffb16bee8a8555afe6635ba` with rollback snapshot
+  `build-23716d0b8ffb16bee8a8555afe6635ba-production.dump`.
+  Project Desk `20.0.6.0.0` and bootstrap `20.0.1.2.0` are installed,
+  two Project Desk menu records exist, and Odoo login returned HTTP 200.
+  The PostgreSQL identity, contact and user IDs, and original 70 attachment
+  fingerprints match the baseline. Five attachment rows were added.
+- عقارى matched its pre-upgrade baseline. The Kit main branch and shared
+  package pin were left for the administrator. The Store attempt was
+  blocked before promotion, so use the HMLAB PRD build above to verify
+  this deployment.
+
 ## SaaS Packages commit picker
 
 Backend **153** and portal UI **46** add an owner-only GitHub commit list
@@ -2310,9 +2337,14 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-package-commit-picker` and verify
-backend **153**, portal UI **46**, and Store **21**. Use Store Admin → Updates and the
-[rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
+For SaaS administration, pull `codex/talabat-project-desk` and verify
+backend **153**, portal UI **46**, and Store **21**. Review the
+[Project Desk rollout](#project-desk-rollout) and the Kit correction branch.
+The administrator wants to review and pin the corrected Kit release and
+perform the next eligible upgrade in Store Admin. Talabat and the disposable
+tenant already serve the corrected code through PRD builds. Recheck the
+serving revision and update eligibility before submitting another upgrade.
+Use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md). The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final
 backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).

@@ -28,6 +28,11 @@ simulated addon release passed upgrade and snapshot rollback on the disposable
 tenant, then the successful probe was promoted to عقارى and Talabat.
 See the [upgrade checkpoint](docs/CHECKPOINT.md#construction-kit-upgrade-and-rollback-drill).
 
+**Project Desk release.** See the
+[Talabat rollout checkpoint](docs/CHECKPOINT.md#project-desk-rollout)
+for the corrected Odoo 20 manifest, disposable rehearsal, and shared
+Construction package follow-up.
+
 **SaaS subscription usage.** Store Admin → Customers → subscription → Usage
 shows 17 charts covering compute, storage, database activity, request performance
 and Odoo log events. The Odoo logs view can filter errors and warnings.
