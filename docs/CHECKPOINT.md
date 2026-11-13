@@ -23,6 +23,31 @@ the suspended and expired routes, and restoration of both Odoo routes and the
 previous replica count. A Helm render against the installed values changed
 only the reviewed portal code and the new suspended-page resources.
 
+HMLAB backend **143** and Store **16** deployed on November 13, 2026.
+Backend values matched revision **142**, and only Store web and worker
+images changed in the rendered workload diff from revision **15**. The Store
+digest is pinned in `store/values-hmlab.yaml`. Before a coordinated rollback
+to Store **15** and backend **142**, resume any manually suspended tenants and
+verify that their login and WebSocket routes no longer target
+`subscription-suspended`.
+
+Live verification used only the disposable Construction order
+`3a94d270-96af-452d-8315-69f74bcb9371` at
+`lifecycle-smoke-3a94d270.dev.odootec.com`. The synthetic Store account and order
+were linked without queuing email. The Store admin Customers list and detail
+APIs found the customer and subscription. The customer could read its status
+and received 403 on an admin action. HMLAB rejected generic project deletion
+with 409. Suspend returned 403 with the suspended page at both `/web/login`
+and `/websocket`, then the Odoo workload reached zero replicas. Resume restored
+HTTP 200. The CNPG cluster UID and primary, backup claim UID, Odoo deployment
+UID and revision `f2ad5ab`, and PostgreSQL's fingerprint of 82 installed modules
+matched their baselines. Talabat and عقارى received only read-only checks,
+returned HTTPS 200, and matched their deployment and database baselines.
+
+The disposable tenant and synthetic Store record remain available for signed-in
+browser acceptance. The live verification exercised the Store APIs and public
+Odoo routes. Repository checks and Store PostgreSQL integration tests passed.
+
 ## SaaS login addresses and Talabat cutover
 
 Talabat's canonical Odoo address is `https://talabt.dev.odootec.com/web/login`.
@@ -1999,7 +2024,15 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Resume the public SFTP upload and resume test on one selected Staging branch.
+For SaaS administration, pull `codex/saas-admin-lifecycle`, verify backend
+revision **143** and Store revision **16**, then open Store Admin → Customers
+and search for `Disposable lifecycle verification` for signed-in browser
+acceptance. Use this disposable subscription for lifecycle checks. Design
+permanent retirement with a verified final backup, retention and explicit
+purge before adding a deletion action. Generic project deletion is already
+blocked for SaaS subscriptions.
+
+For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
 then follow the [SFTP runbook](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint).
 The later November 11 check already confirmed hostname resolution and the

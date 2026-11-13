@@ -12,7 +12,8 @@ preserve historical milestones and their original follow-ups.
 **SaaS customer administration.** Store Admin → Customers lists customer accounts
 and opens individual subscription details. Suspend and Resume control Odoo access
 on the same managed project. Generic project deletion is blocked for managed
-subscriptions and their linked workspaces. See the
+subscriptions and their linked workspaces. Backend **143** and Store **16**
+are live from `codex/saas-admin-lifecycle`. See the
 [lifecycle checkpoint](docs/CHECKPOINT.md#saas-customer-administration)
 for the branch, rollout and disposable-tenant verification.
 
