@@ -3,6 +3,38 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS subscription usage and performance
+
+Live on November 13, 2026. Store **19** adds the administrator-only Usage
+view for each managed HMLAB subscription. The 17 charts cover the last 24
+hours and show CPU, memory, database and attachment sizes, volume used and
+capacity, pod disk operations and throughput, PostgreSQL transactions and
+rollbacks, row writes, cache hits and disk block reads, temporary writes,
+deadlocks and recovery conflicts, HTTP responses and active requests,
+upstream response time, Odoo application latency (p95), and Odoo log events.
+Event charts show rolling 15-minute counts. Missing data appears as no
+samples. Stopped tenants can display recent history. Retired subscriptions
+show an explicit unavailable state. The Odoo logs tab filters errors and
+warnings while keeping traceback continuation lines.
+
+Live Store API verification used restored disposable Construction order
+`b7f4a310-fd82-4e1d-a9ab-1aa94cf9c273`. All 17 charts had at least one live
+series. The log filter matched seven warning or error entries at verification.
+The synthetic customer received HTTP 403, and the retired disposable
+subscription returned the retired state. Headless Chrome rendered all 17
+charts and verified the log filter with sample data. The frontend build,
+repository checks and disposable PostgreSQL integration suite passed.
+
+Backend **146** added tenant-scoped metrics. The live test found a missing
+schema permission on the disposable database's attachment metrics view.
+The exact exporter role was granted schema usage on that database only,
+and the chart began reporting its 281,816 bytes of attachments. Backend
+**147** preserves that grant during future HMLAB imports. No customer
+database permission changes were made. Talabat and عقارى matched their
+read-only database, deployment and backup claim baselines and returned
+HTTP 200. Rollback points for the feature are backend **145** and Store
+**18**. Keep the disposable exporter grant if retaining the restore drill.
+
 ## SaaS subscription backups and Odoo logs
 
 Live on November 13, 2026, at backend **145** and Store **18** from
@@ -2117,11 +2149,11 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-admin-backups-logs` and verify
-backend **145** and Store **18**. For signed-in browser acceptance, search
-for the disposable customer in Store Admin and open the restored and
-retired Construction subscriptions. The restored one has recent Odoo logs
-and a pre-import backup. The retired one has the verified final backup.
+For SaaS administration, pull `codex/saas-admin-usage` and verify
+backend **147** and Store **19**. The restored disposable Construction
+subscription is available for signed-in inspection of Usage, Backups and
+Odoo logs. The retired disposable subscription shows its verified final
+backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).
 
 For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,

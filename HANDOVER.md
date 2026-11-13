@@ -9,6 +9,11 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**SaaS subscription usage.** Store Admin → Customers → subscription → Usage
+shows 17 charts covering compute, storage, database activity, request performance
+and Odoo log events. The Odoo logs view can filter errors and warnings.
+See the [usage checkpoint](docs/CHECKPOINT.md#saas-subscription-usage-and-performance).
+
 **SaaS subscription backups and logs.** Store Admin → Customers → subscription
 shows backup history and recent Odoo logs for managed HMLAB subscriptions.
 Retired subscriptions show the retained final backup and its verification
