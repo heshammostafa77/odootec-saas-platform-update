@@ -2,7 +2,7 @@ import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 
-export async function deleteEnvironment(kubernetes, settings, token, pilot) {
+export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
   const recycling = localVolumeRecycler(kubernetes, settings, pilot);
   const cleanupAction = pilot.parentStateName ? 'Delete Staging' : 'Delete Project';
   const { project: name, workloadNamespace: namespace, host } = pilot;
@@ -37,6 +37,8 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot) {
     throw new Error('Still waiting for ' + description + '. Retry ' + cleanupAction + ' to continue.');
   };
   const cluster = await owned(clusterPath);
+  if (cluster && expectedDatabaseUid && cluster.metadata.uid !== expectedDatabaseUid)
+    throw new Error('The database identity no longer matches the verified final backup.');
   const projectClaims = async () => {
     const lists = await Promise.all([checked(claimsPath + selector), checked(claimsPath + '?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))]);
     return [...new Map(lists.flatMap(list => list.items).map(item => [item.metadata.uid, item])).values()];

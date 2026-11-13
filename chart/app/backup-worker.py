@@ -75,6 +75,8 @@ def main():
                   'createdAt': created, 'type': os.environ.get('BACKUP_TYPE', 'automatic'),
                   'comment': os.environ.get('BACKUP_COMMENT', ''), 'attachmentCount': attachment_count,
                   'attachmentBytes': attachment_bytes, 'storage': 'postgresql', 'format': 'odoo-sql-zip'}
+        if record['type'] == 'final':
+            record['databaseUid'] = os.environ['BACKUP_DATABASE_UID']
         print('Exporting transaction-consistent database snapshot',flush=True)
         subprocess.run(['pg_dump', '--no-owner', '--no-acl', '--snapshot='+snapshot, '--file=/work/dump.sql'], check=True)
     connection.rollback(); connection.close()
@@ -84,6 +86,10 @@ def main():
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as output:
         output.write(root/'dump.sql', 'dump.sql')
         output.writestr('manifest.json', json.dumps(manifest, indent=2))
+    if record['type'] == 'final':
+        with zipfile.ZipFile(archive) as saved:
+            if set(saved.namelist()) != {'dump.sql', 'manifest.json'} or saved.testzip() is not None:
+                raise ValueError('Final backup ZIP integrity check failed')
     digest = hashlib.sha256()
     with archive.open('rb') as stream:
         for block in iter(lambda: stream.read(1024*1024), b''): digest.update(block)

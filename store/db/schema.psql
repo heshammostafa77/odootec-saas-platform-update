@@ -55,6 +55,16 @@ CREATE TABLE IF NOT EXISTS jobs (
   completed_at timestamptz,
   error text
 );
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement'));
+  END IF;
+END;
+$$;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS odoo_subdomain text;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS odoo_subdomain text;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS company_name text;

@@ -1,3 +1,4 @@
+import {saasRetirement} from './saas-retirement.mjs';
 import {projectMonitor} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
@@ -732,8 +733,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   async function managedLifecycle(id, action) {
     const read = async () => {
       const record = await managedRecord(id);
-      if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting)
+      if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready')
         return [404, {error:'Managed subscription unavailable.'}];
+      if (record.data.saasRetirement) {
+        if (action) return [409,{error:'Subscription retirement is in progress.'}];
+        return [200,{suspended:true,expired:expired(record.data),ready:false}];
+      }
+      if (record.data.deleting) return [404,{error:'Managed subscription unavailable.'}];
       const pilot = dynamicPilot(record);
       const [live, database] = await Promise.all([
         kubernetes(workload(pilot)),
@@ -855,7 +861,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   async function deployPush(event, send) {
     let pilot = pilots.find(candidate => event.repository?.full_name?.toLowerCase() ===
       (config.owner + '/' + candidate.project).toLowerCase()) ||
-      (await dynamicProjects()).find(candidate => candidate.record.data.provisioned && !candidate.record.data.deleting &&
+      (await dynamicProjects()).find(candidate => candidate.record.data.provisioned && !candidate.record.data.deleting && !candidate.record.data.saasRetirement &&
         candidate.record.data.repositoryId === String(event.repository?.id));
     if (!pilot) return send(200, { message: 'Push ignored.' });
     if (pilot.dynamic) {
@@ -1229,6 +1235,31 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let cursor = 0;
     void tick();
   }
+  const retirement=saasRetirement({
+    kubernetes,catalogRequest,projectMaps,managedRecord,pilotFor:dynamicPilot,backups,provisionOne,
+    hasWork:async pilot=>{
+      if (await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project)) return true;
+      const live=await kubernetes(workload(pilot));
+      if (![200,404].includes(live.status)) throw Error('Could not verify Odoo workload state.');
+      return Boolean(live.data?.metadata?.annotations?.[buildLock]);
+    },
+    cleanup:(pilot,uid)=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot,uid)
+  });
+  if(managedSaasEnabled && backups && projectMaps) {
+    const tick=async()=>{
+      try {
+        await provisionOne(async()=>{
+          const pending=(await dynamicProjects()).map(p=>p.record).filter(r=>r.data.saasRetirement);
+          for (const record of pending) {
+            try { await retirement.reconcile(record); }
+            catch (error) { console.error('SaaS retirement:',record.data.name,error.message); }
+          }
+        });
+      } catch(error) { console.error('SaaS retirement controller:',error.message); }
+      finally { setTimeout(tick,5000).unref(); }
+    };
+    void tick();
+  }
   const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
     cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
   if(branchCleanup && config.enabled){
@@ -1335,6 +1366,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!session || !role && !projectAdministrator) send(403, { error: 'Sign in as the project owner to view builds.' });
         else if (req.method === 'POST' && url.searchParams.has('retry') && builds) {
           if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
+          else if (accessPilot?.record.data.saasRetirement) send(409,{error:'Subscription retirement is in progress.'});
           else send(202, await builds.retry(url.searchParams.get('retry')));
         } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
         else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
@@ -1381,7 +1413,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(html);
       } else if (path === '/api/projects' && req.method === 'GET') {
-        const catalog = session ? [...pilots, ...await dynamicProjects()] : [];
+        const catalog = session ? [...pilots, ...(await dynamicProjects()).filter(p=>!p.record.data.retiredHost)] : [];
         const visible=[];
         for(const pilot of catalog){const state=await project(pilot),r=projectRole(session,config.owner,state?.data);if(!r)continue;
           const item=await describePilot(pilot,true);item.role=r;
@@ -1811,7 +1843,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const shells=projectShell({config,kubernetes,isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
-    if(!parent)return null;
+    if(!parent || parent.record.data.saasRetirement)return null;
     if(branch===parent.record.data.branch)return parent;
     const stage=stagingEnvironments(parent.record.data).find(s=>s.configured&&s.branch===branch);
     return stage?stagingPilot(parent,stage):null;
@@ -1825,6 +1857,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
   handler.managedLifecycle = managedLifecycle;
+  handler.managedRetirement = retirement.action;
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

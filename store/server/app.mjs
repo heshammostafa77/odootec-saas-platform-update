@@ -365,6 +365,36 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!['suspend','resume'].includes(action)) return error(res,422,'Choose Suspend or Resume.');
     await adminLifecycle(req,res,action);
   });
+  async function adminRetirement(req,res,input) {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.retirement) {
+      if (input) return error(res,409,'Retirement requires a provisioned HMLAB subscription.');
+      return res.json({retirement:null,hostname:null});
+    }
+    try {
+      const hostname = safeInstanceUrl(row.instance_url) ? new URL(row.instance_url).hostname : null;
+      if (input && (!hostname || input.confirmation!==hostname)) return error(res,422,'Type the exact Odoo hostname to confirm.');
+      // Persist a polling job before submitting destructive intent to HMLAB.
+      if (input?.action==='delete') {
+        await db.query(`INSERT INTO jobs(kind,dedupe_key,payload,available_at) VALUES('retirement',$1,$2,now()+interval '15 seconds')
+          ON CONFLICT(dedupe_key) DO UPDATE SET available_at=excluded.available_at,completed_at=NULL,attempts=0
+          WHERE jobs.completed_at IS NOT NULL`,['retirement:'+req.params.id,{subscriptionId:req.params.id}]);
+      }
+      const result=await provider.retirement(row.instance_id,input);
+      res.status(input ? 202 : 200).json({...result,hostname});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
+      error(res,502,'HMLAB could not complete the retirement request.');
+    }
+  }
+  app.get('/api/admin/subscriptions/:id/retirement',account,admin,(req,res)=>adminRetirement(req,res));
+  app.post('/api/admin/subscriptions/:id/retirement',account,admin,async(req,res)=>{
+    const {action,confirmation}=req.body || {};
+    if (!['prepare','delete'].includes(action) || typeof confirmation!=='string')
+      return error(res,422,'Choose an action and type the exact Odoo hostname.');
+    await adminRetirement(req,res,{action,confirmation});
+  });
   app.delete('/api/admin/requests/:id', account, admin, async (req, res) => {
     const { id } = req.params;
     if (!uuid.test(id)) return error(res,404,'Subscription unavailable.');

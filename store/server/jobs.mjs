@@ -6,7 +6,7 @@ import { tenantAccessToken } from './tenant-access.mjs';
 
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
-  const kinds = [...(provider ? ['provision'] : []), ...(deliver ? ['received','ready','reset'] : [])];
+  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset'] : [])];
   if (!kinds.length) return false;
   const { rows:[job] } = await db.query(
     `UPDATE jobs SET lease_token=$1,lease_until=now()+interval '90 seconds',attempts=attempts+1
@@ -21,7 +21,19 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       'SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
       [job.payload.subscriptionId]);
     if (!request) throw new Error('Subscription record unavailable.');
-    if (job.kind === 'provision') {
+    if (job.kind === 'retirement') {
+      if (request.instance_id!=='managed-'+request.id) throw Error('Invalid retirement identity.');
+      const {retirement}=await provider.retirement(request.instance_id);
+      const finished=retirement?.phase==='retired' || (retirement?.phase!=='deleting' && job.attempts>=3);
+      await transaction(db,async client=>{
+        const {rowCount}=await client.query(`UPDATE jobs SET
+          completed_at=CASE WHEN $3 THEN now() ELSE NULL END,available_at=now()+interval '30 seconds',
+          lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2`,
+          [job.id,lease,finished]);
+        if (rowCount && retirement?.phase==='retired') await client.query(
+          "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status='ready'",[request.id,request.instance_id]);
+      });
+    } else if (job.kind === 'provision') {
       const instance = request.instance_id ? await provider.status(request.instance_id) : await provider.provision({
         id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term,
         ...(managed && request.odoo_subdomain && {odooSubdomain:request.odoo_subdomain})
@@ -52,12 +64,12 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       const currentReset = job.kind !== 'reset' || (await db.query(
         "SELECT 1 FROM password_resets WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(6)])).rowCount;
       const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
-      if (currentReset) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
+      if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }
   } catch {
     await transaction(db, async client => {
-      const terminal = job.attempts >= maxAttempts;
+      const terminal = job.kind!=='retirement' && job.attempts >= maxAttempts;
       const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
         available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
         payload=CASE WHEN $4 AND kind='reset' THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'

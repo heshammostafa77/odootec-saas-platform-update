@@ -54,12 +54,49 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
   }
   async function create(project,branch,comment='') {
     const p=await pilotFor(project,branch);
+    if(p.record.data.saasRetirement)fail('Subscription retirement is in progress.');
     if(comment.length>200)fail('Use a backup comment of at most 200 characters.',422);
     if(await hasBuild(project)||(await jobRows(project)).some(j=>j.status==='running'))fail('Wait for the current build or backup to finish.');
     const name='backup-'+project.slice(0,24)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
     const object=await template(p,'manual',comment);
     await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...object.metadata,name},spec:object.spec},'POST');
     return {id:name,status:'running'};
+  }
+  async function finalJob(pilot,id,databaseUid) {
+    const path=batch+'/jobs/'+id;
+    let result=await k(path);
+    if(result.status===404){
+      const object=await template(pilot,'final','Final backup before subscription retirement');
+      object.spec.template.spec.containers[0].env.push({name:'BACKUP_DATABASE_UID',value:databaseUid});
+      await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...object.metadata,name:id},spec:object.spec},'POST',[201,409]);
+      return 'running';
+    }
+    if(result.status!==200 || result.data.metadata.labels?.['hmlab.io/project']!==pilot.project ||
+       !result.data.spec.template.spec.containers[0].env.some(e=>e.name==='BACKUP_DATABASE_UID' && e.value===databaseUid))
+      throw Error('Final backup job ownership could not be confirmed.');
+    if(result.data.status?.succeeded) return 'completed';
+    return result.data.status?.conditions?.some(c=>c.type==='Failed' && c.status==='True') ? 'failed' : 'running';
+  }
+  async function verifyFinal(pilot,id,databaseUid) {
+    if(!/^final-[a-z0-9-]+-[a-f0-9]{12}$/.test(id)) throw Error('Invalid final backup ID.');
+    const prefix=settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+id;
+    const entry=await s3.json(prefix+'.json');
+    if(entry.id!==id || entry.project!==pilot.project || entry.branch!==pilot.record.data.branch ||
+       entry.database!=='odoo' || entry.databaseUid!==databaseUid || entry.type!=='final' ||
+       entry.format!=='odoo-sql-zip' || entry.key!==prefix+'.zip' ||
+       !Number.isSafeInteger(entry.size) || entry.size<=0 || !/^[a-f0-9]{64}$/.test(entry.sha256))
+      throw Error('Final backup metadata did not match the subscription database.');
+    const remote=await s3.get(entry.key);
+    if(remote.statusCode!==200){remote.destroy();throw Error('Final backup archive is unavailable.');}
+    const digest=createHash('sha256');
+    let size=0;
+    for await(const block of remote){
+      size+=block.length;
+      if(size>entry.size) throw Error('Final backup archive size changed.');
+      digest.update(block);
+    }
+    if(size!==entry.size || digest.digest('hex')!==entry.sha256) throw Error('Final backup checksum did not match.');
+    return {id,createdAt:entry.createdAt,size,sha256:entry.sha256};
   }
   async function download(project,branch,id,res) {
     await pilotFor(project,branch);
@@ -93,5 +130,5 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       }
     } finally {running=false;}
   }
-  return {list,create,download,reconcile,template};
+  return {list,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

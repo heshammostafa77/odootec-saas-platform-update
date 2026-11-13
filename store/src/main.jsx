@@ -341,12 +341,63 @@ function AdminNavigation({customers=false}) {
     <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a></>;
 }
 
+function Retirement({order,onChange}) {
+  const path='/admin/subscriptions/'+order.id+'/retirement';
+  const {data,error,reload}=useData(path,5000);
+  const [confirmation,setConfirmation]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [failure,setFailure]=useState('');
+  const state=data?.retirement;
+  const phase=state?.phase;
+  useEffect(()=>{onChange(phase || null);},[phase,onChange]);
+  const canPrepare=!phase || phase==='backup_failed';
+  const canDelete=phase==='verified';
+  const messages={
+    quiescing:'Stopping Odoo before taking the final backup.',
+    backing_up:'Creating and verifying the final backup.',
+    backup_failed:'The final backup could not be verified. The database is intact. You can retry the backup.',
+    verified:'The final backup is verified. Confirm again to permanently delete the subscription database.',
+    deleting:'Deleting the subscription. The verified backup is retained.',
+    retired:'Subscription deleted. The final backup is retained in private storage.'
+  };
+  async function submit(event) {
+    event.preventDefault();
+    const action=canDelete?'delete':'prepare';
+    setBusy(true);
+    setFailure('');
+    try {
+      await api(path,{method:'POST',body:JSON.stringify({action,confirmation})});
+      setConfirmation('');
+      reload();
+    } catch (e) { setFailure(e.message); }
+    finally { setBusy(false); }
+  }
+  if (!data?.hostname && !error) return null;
+  return <div className="dashboard-stack">
+    <h3>Delete subscription</h3>
+    <ErrorNotice message={failure || error}/>
+    {messages[phase] && <p role="status">{messages[phase]}</p>}
+    {state?.backup && <Facts items={[
+      ['Final backup ID',state.backup.id],['Verified',date(state.verifiedAt)],['SHA-256',state.backup.sha256]
+    ]}/>}
+    {(canPrepare || canDelete) && data?.hostname && <form onSubmit={submit}>
+      <p>{canPrepare?'Preparing the final backup suspends Odoo access.':'This permanently removes the Odoo database and runtime.'}</p>
+      <label>Type {data.hostname}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
+        autoComplete="off" spellCheck={false}/></label>
+      <button className="button danger" disabled={busy || Boolean(error) || confirmation!==data.hostname}>
+        {canDelete?'Permanently delete subscription':phase==='backup_failed'?'Retry final backup':'Prepare final backup'}
+      </button>
+    </form>}
+  </div>;
+}
+
 function AdminSubscription({order}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
   const [state,setState]=useState({busy:false,error:'',notice:''});
+  const [retirement,setRetirement]=useState(null);
   const lifecycle=data?.lifecycle;
-  const status=lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
+  const status=retirement==='retired'?'retired':retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
   async function change(action) {
@@ -366,13 +417,14 @@ function AdminSubscription({order}) {
       ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
         ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
     ]}/>
-    <ErrorNotice message={state.error || error}/>
+    <ErrorNotice message={state.error || (!retirement && error)}/>
     {state.notice && <p role="status">{state.notice}</p>}
-    {lifecycle && <div className="actions">
+    {!retirement && lifecycle && <div className="actions">
       <button className={'button '+(lifecycle.suspended?'primary':'danger')} disabled={state.busy || Boolean(error)}
         onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
       {lifecycle.ready && <OdooLink url={order.instance_url}/>}
     </div>}
+    <Retirement order={order} onChange={setRetirement}/>
   </section>;
 }
 

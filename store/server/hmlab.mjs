@@ -65,6 +65,9 @@ export function hmlab(env) {
     lifecycle: (id, action) => instance(id, '/lifecycle', action && {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action})
     }),
+    retirement: (id,input) => instance(id,'/retirement',input && {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
+    }),
     access: id => instance(id, '/access', {method:'POST'})
   };
 }
