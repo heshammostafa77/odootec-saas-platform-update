@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Admin Odoo log scrolling
+
+Store **30** opens each subscription's Odoo log pane at the latest entry.
+Refresh follows the end while the viewer is near the bottom and keeps the
+scroll position when reading earlier lines. Changing the severity filter
+opens at the end of the filtered results. Chrome verified all four cases.
+Backend **159** remains deployed. Store **29** is the rollback point.
+
 ## Store Admin Usage time ranges
 
 Backend **159** and Store **29** offer 1, 6, 12 and 24 hours, 2 days and
@@ -2482,8 +2490,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-usage-time-ranges` and verify
-backend **159**, portal UI **46**, and Store **29**. Once Property and Fund
+For SaaS administration, pull `codex/store-odoo-log-tail` and verify
+backend **159**, portal UI **46**, and Store **30**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next

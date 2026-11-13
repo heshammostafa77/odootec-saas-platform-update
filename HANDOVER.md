@@ -14,6 +14,8 @@ the company names from its subscriptions. Open the account email to review
 the company, package, request date and status for each subscription. The
 selected row is highlighted, and its detail card separates overview,
 operations and deletion.
+The Odoo logs pane opens at the newest entry and preserves scrollback when
+the administrator refreshes while reading earlier entries.
 
 **SaaS Kit rollouts.** Store Admin → Updates supports one approval for
 selected customers, with **Upgrade now** and **Schedule upgrade**. The

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
@@ -451,18 +451,29 @@ function SubscriptionOperationView({id,section}) {
 
 function SubscriptionLogs({data}) {
   const [level,setLevel]=useState('all');
+  const output=useRef(null);
+  const follow=useRef(true);
+  // Keep traceback continuation lines with their original Odoo log entry.
+  const entries=data.logs ? data.logs.split(/\n(?=\d{4}-\d{2}-\d{2}[ T])/) : [];
+  const visible=entries.filter(entry=>level==='all' ||
+    /^\d{4}-\d{2}-\d{2}[ T][^\n]*?\s+(?:WARNING|ERROR|CRITICAL)\s/.test(entry)).join('\n');
+  useLayoutEffect(()=>{
+    const node=output.current;
+    if (!node) follow.current=true;
+    else if (follow.current) node.scrollTop=node.scrollHeight;
+  },[visible,level]);
   if (!data.logs) return <p role="status">{data.state==='retired'?'Odoo logs are unavailable after retirement.':
     data.state==='stopped'?'Odoo is stopped.':'No recent Odoo logs are available.'}</p>;
-  // Keep traceback continuation lines with their original Odoo log entry.
-  const entries=data.logs.split(/\n(?=\d{4}-\d{2}-\d{2}[ T])/);
-  const visible=entries.filter(entry=>level==='all' ||
-    /^\d{4}-\d{2}-\d{2}[ T][^\n]*?\s+(?:WARNING|ERROR|CRITICAL)\s/.test(entry));
   return <>
-    <label>Log level <select value={level} onChange={event=>setLevel(event.target.value)}>
+    <label>Log level <select value={level} onChange={event=>{follow.current=true;setLevel(event.target.value);}}>
       <option value="all">All levels</option><option value="problems">Errors and warnings</option>
     </select></label>
     <p className="muted">{data.pod} · Up to 500 recent lines</p>
-    {visible.length ? <pre className="subscription-log" tabIndex={0} aria-label="Recent Odoo logs">{visible.join('\n')}</pre>
+    {visible ? <pre ref={output} className="subscription-log" tabIndex={0} aria-label="Recent Odoo logs"
+      onScroll={event=>{
+        const node=event.currentTarget;
+        follow.current=node.scrollHeight-node.clientHeight-node.scrollTop<30;
+      }}>{visible}</pre>
       : <p role="status">No errors or warnings in the returned lines.</p>}
   </>;
 }
