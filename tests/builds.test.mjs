@@ -200,3 +200,68 @@ test('dependency log uses only an owned check pod and returns fixed messages ins
  assert.match((await pipeline.dependencyLog('sample','STG','sample-stg')).logs,/INFO requirements\.txt is empty/);
  assert.equal(calls.length,1);
 });
+
+test('only a verified README edit on Development skips the Odoo job', async () => {
+  const before = 'b'.repeat(40);
+  const file = {filename:'README.md',status:'modified',patch:'@@ -1 +1 @@'};
+  const compare = {status:'ahead',merge_base_commit:{sha:before},files:[file]};
+  for (const example of [
+    {name:'README edit', skip:true},
+    {name:'Production', development:false},
+    {name:'new or forced branch', before:''},
+    {name:'source changed too', compare:{...compare,files:[file,{filename:'addon/__manifest__.py'}]}},
+    {name:'rename to README', compare:{...compare,files:[{...file,status:'renamed',previous_filename:'addon.py'}]}},
+    {name:'binary README', compare:{...compare,files:[{...file,patch:undefined}]}},
+    {name:'unverified comparison', compare:null},
+    {name:'diverged branch', compare:{...compare,status:'diverged'}},
+  ]) {
+    const f = fixture('queued', {state:{branch:'main',fullName:'owner/sample',before,development:true,...example}});
+    const reads = [];
+    const pipeline = buildPipeline({
+      config:{provisioning:{namespace:'test'}},
+      resolveEnvironment:async()=>({record:{data:{}}}),
+      installationToken:async()=>'synthetic',
+      apiRequest:async path=>{
+        if (!path.includes('/compare/')) return {commit:{sha}};
+        assert.equal(path, '/repos/owner/sample/compare/'+before+'...'+sha+'?per_page=1');
+        if (example.compare===null) throw Error('GitHub unavailable');
+        return example.compare??compare;
+      },
+      kubernetes:async (path,body)=>{
+        if (!body) {
+          reads.push(path);
+          throw Error('Continue with normal checks');
+        }
+        f.writes.push({path,body});
+        return {status:200,data:body};
+      },
+    });
+    if (example.skip) {
+      await pipeline.step(f.record);
+      assert.equal(reads.length, 0, example.name);
+      assert.equal(JSON.parse(f.writes[0].body.data.state).phase, 'skipped');
+    } else {
+      await assert.rejects(pipeline.step(f.record), /Continue with normal checks/, example.name);
+      assert.equal(f.writes.length, 0, example.name);
+    }
+  }
+});
+
+test('manual checks on a skipped Development commit queue a full build of the same SHA', async () => {
+  const f = fixture('skipped', {state:{development:true,branch:'main',before:'c'.repeat(40)}});
+  f.record.metadata.labels = {'hmlab.io/build-record':'true'};
+  const pipeline = buildPipeline({
+    config:{provisioning:{namespace:'test'}},
+    kubernetes:async (path,body)=>{
+      if (!body) return {status:200,data:f.record};
+      f.writes.push(body);
+      return {status:201,data:body};
+    },
+  });
+  const result = await pipeline.retry(f.state.id);
+  const queued = JSON.parse(f.writes[0].data.state);
+  assert.equal(queued.id, result.build);
+  assert.equal(queued.sha, f.state.sha);
+  assert.equal(queued.phase, 'queued');
+  assert.equal(queued.before, undefined);
+});

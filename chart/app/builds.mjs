@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
-const terminal = new Set(['succeeded', 'failed', 'superseded', 'rolled_back', 'recovery_required']);
+const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
+const readmeSkipMessage = 'README-only push; Odoo checks skipped';
 const clone = object => JSON.parse(JSON.stringify(object));
 const hash = value => createHash('sha256').update(value).digest('hex');
 const snapshotGuard=readFileSync(new URL('./snapshot-guard.py',import.meta.url),'utf8');
@@ -87,6 +88,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
       branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
       phase: 'queued', message: pilot.stagingPending ? 'Waiting for Staging provisioning; retry the fork if provisioning was interrupted' : 'Push queued for isolated checks', createdAt: now, updatedAt: now, development,
+      ...(development && event.forced === false && event.created === false && /^[a-f0-9]{40}$/.test(event.before || '') && !/^0+$/.test(event.before) && { before: event.before }),
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
@@ -97,6 +99,18 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }, data: { state: JSON.stringify(state) } });
     if (![201, 409].includes(result.status)) throw Error('Could not persist the push. GitHub may retry delivery.');
     return { message: 'Build queued.', build: id, commit: sha };
+  }
+  async function readmeOnly(state, access) {
+    if (!state.development || !/^[a-f0-9]{40}$/.test(state.before || '')) return false;
+    try {
+      const comparison = await apiRequest('/repos/' + state.fullName + '/compare/' + state.before + '...' + state.sha + '?per_page=1', access);
+      return comparison.status === 'ahead' && comparison.merge_base_commit?.sha === state.before &&
+        Array.isArray(comparison.files) && comparison.files.length === 1 &&
+        comparison.files[0].filename === 'README.md' && comparison.files[0].status === 'modified' &&
+        !comparison.files[0].previous_filename && typeof comparison.files[0].patch === 'string';
+    } catch {
+      return false;
+    }
   }
   async function packageSource(state) {
     const access = await installationToken();
@@ -316,6 +330,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const access = await installationToken();
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
+      if (await readmeOnly(state, access)) return save(record, state, 'skipped', readmeSkipMessage);
       const deployment = await checked(deployments + '/' + state.environment + '-odoo');
       if (deployment.metadata.annotations?.[buildLock] && deployment.metadata.annotations[buildLock] !== state.id) {
         return save(record, state, 'failed', 'A previous rollout needs recovery before another deployment can start');
@@ -526,6 +541,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const record = await checked(maps + '/' + id);
     if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
     const state = JSON.parse(record.data.state);
+    if (state.phase === 'skipped') return { phase: state.phase, logs: readmeSkipMessage, diagnostics: [] };
     const phases = ['check', 'backup', 'upgrade', 'restore'];
     const last = Math.max(0, phases.indexOf(state.jobType || 'check'));
     const sections = [], diagnostics = [];
@@ -551,10 +567,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const previous = await checked(maps + '/' + id);
     if (previous.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
     const old = JSON.parse(previous.data.state);
-    if (old.phase !== 'failed') throw Error('Only failed checks can be retried; wait for an active rollout or recovery');
+    if (old.phase !== 'failed' && !(old.development && old.phase === 'skipped')) throw Error('Checks can only be run again for failed or skipped builds');
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
-      createdAt: now, updatedAt: now, enteredAt: now, message: 'Retry queued for the same immutable commit' };
+      createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
+    delete state.before;
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }

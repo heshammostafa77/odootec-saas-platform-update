@@ -2,12 +2,18 @@
 
 Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/odootec-store` and start with
+truth. Pull `codex/development-build-fast-path` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
+
+**Development build checks.** Verified README-only pushes on Development
+branches show **Checks skipped** without creating an Odoo test database.
+**Run checks** runs the complete check for the current commit before promotion.
+The Construction Kit dashboard PDF test limits the renderer to 20 seconds.
+See the [development build checkpoint](docs/CHECKPOINT.md#development-build-checks).
 
 **New project deployment progress.** Portal UI **47** tracks the initial
 Production build after Deploy and opens the workspace when Production is

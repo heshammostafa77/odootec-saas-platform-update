@@ -7,7 +7,7 @@ export function filterBuilds(builds:Build[],project:string,environment:'all'|Bui
 export function buildElapsed(build:Build,now=Date.now()){const start=Date.parse(build.createdAt),end=terminalPhases.has(build.phase)?Date.parse(build.updatedAt):now;if(!Number.isFinite(start)||!Number.isFinite(end))return '—';const seconds=Math.max(0,Math.floor((end-start)/1000));return Math.floor(seconds/60)+'m '+seconds%60+'s';}
 export class RetryUncertain extends Error{}
 export async function retryChecks(build:Build,fetcher:Fetcher=fetch):Promise<string>{
- if(build.phase!=='failed'||!/^build-[a-f0-9]{32}$/.test(build.id))throw Error('Only failed checks can be retried; wait for an active rollout or recovery.');
+ if((build.phase!=='failed'&&!(build.development&&build.phase==='skipped'))||!/^build-[a-f0-9]{32}$/.test(build.id))throw Error('Only failed checks can be retried; wait for an active rollout or recovery.');
  let response:Response,data:unknown;
  try{response=await fetcher('/api/project-builds?'+new URLSearchParams({retry:build.id}),{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json'}});data=await response.json();}catch{throw new RetryUncertain('Retry could not be confirmed. Check the newest builds before retrying.');}
  if(!response.ok)throw Error(data&&typeof data==='object'&&'error' in data&&typeof data.error==='string'?data.error:'Could not retry checks.');

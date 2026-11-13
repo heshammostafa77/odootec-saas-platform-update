@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Development build checks
+
+Backend **160** and portal UI **49** skip the Odoo check job for ordinary
+Development pushes when GitHub confirms that the only changed file is an
+edit to the root README.md. Other changes and comparisons that cannot be
+verified use the full check. The **Run checks** action on skipped builds
+runs the full check for the same commit. Promotion through HMLAB still
+requires passing checks for the exact source commit.
+
+Construction Kit commit `324bca4` updates only the dashboard addon tests.
+The PDF export test renders the actual report with HTTP assets removed from
+its test inputs and fails if the renderer takes longer than 20 seconds. A
+separate test verifies timeout handling with a deliberately slow subprocess.
+The original README build `bad8f1b` hit the 15-minute Kubernetes deadline.
+The full Development build for `324bca4` passed 242 tests in 2m 32s,
+including real PDF export and the simulated timeout. The README-only
+follow-up `b5dcc22` was marked skipped in 4.4s with no check job or runner
+bundle. The Construction Kit PRD deployment, Talabat and عقارى retained
+their previous revisions and deployment generations. The shared Kit pin
+was left in place. Helm rollback points are backend **159** and portal UI
+**47**, the last UI revision before this change.
+
 ## Project deployment progress
 
 Portal UI **47** replaces the temporary unavailable screen after Create
@@ -2533,8 +2555,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/project-deployment-progress` and verify backend **159**, portal
-UI **47**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/development-build-fast-path` and verify backend **160**, portal
+UI **49**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

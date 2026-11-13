@@ -283,9 +283,10 @@ function branchIndicator(project, item, kind, listing) {
   if (latest && ['failed','rolled_back','recovery_required'].includes(latest.phase))
     return result('failed',({failed:'Latest build failed',rolled_back:'Latest build rolled back',recovery_required:'Recovery required'})[latest.phase] +
       (!development && environment.ready ? '; previous deployment is ready' : ''));
-  if (environment.building || environment.provisioning || latest && !['succeeded','failed','rolled_back','recovery_required','superseded'].includes(latest.phase))
+  if (environment.building || environment.provisioning || latest && !['succeeded','failed','rolled_back','recovery_required','superseded','skipped'].includes(latest.phase))
     return result('pending',latest ? 'Build '+latest.phase.replaceAll('_',' ') : environment.provisioning ? 'Creating instance' : 'Deploying');
   if (!development && environment.ready) return result('ready','Ready');
+  if (development && latest?.phase === 'skipped') return result('idle','README-only push; checks skipped');
   if (development && latest?.phase === 'succeeded') return result('ready','Checks passed; no persistent deployment');
   if (development) return result('idle',listing.buildsError ? 'Build status unavailable' : !listing.buildsAt ? 'Loading build status' : 'No retained build for the current commit');
   if (environment.revision) return result('failed','Deployment unavailable');
@@ -308,14 +309,14 @@ function refreshBranchBuilds(project, listing) {
 }
 function historyBuildStatus(build) {
   const failed = ['failed', 'rolled_back', 'recovery_required'].includes(build.phase);
-  const active = !['succeeded','failed','rolled_back','recovery_required','superseded'].includes(build.phase);
+  const active = !['succeeded','failed','rolled_back','recovery_required','superseded','skipped'].includes(build.phase);
   const labels = {
     queued:'Build queued…',checking:'Running checks…',checked:'Preparing deployment…',
     quiescing:'Preparing upgrade…',backing_up:'Taking backup…',upgrading:'Updating modules…',
     deploying:'Starting instance…',rollback_stopping:'Preparing recovery…',
     restoring:'Restoring database…',recovering:'Restarting previous revision…',
     failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',
-    succeeded:'Checks passed',superseded:'Superseded'
+    succeeded:'Checks passed',superseded:'Superseded',skipped:'Checks skipped'
   };
   const label = build.phase === 'queued' && /Waiting.*database readiness/i.test(build.message || '')
     ? 'Creating instance…' : labels[build.phase] || build.phase.replaceAll('_',' ');
@@ -471,14 +472,14 @@ function renderBuilds(project) {
       if (!entries.length) section.append(create('p','No matching builds yet.','build-empty'));
       for (const build of entries) {
         const failed=['failed','rolled_back','recovery_required'].includes(build.phase);
-        const row=create('article','', 'project-build-row '+(failed?'build-failed':build.phase==='succeeded'?'build-passed':'build-pending'));
+        const row=create('article','', 'project-build-row '+(failed?'build-failed':build.phase==='succeeded'?'build-passed':build.phase==='skipped'?'build-idle':'build-pending'));
         const branch=create('div','', 'build-branch');
         branch.append(create('strong',build.branch), link('GitHub ↗',project.repository+'/tree/'+encodeURIComponent(build.branch)));
         const card=create('div','', 'build-card');
         const head=create('div','', 'build-card-head');
         head.append(create('strong',(build.commitMessage||build.message||'GitHub push').split('\n')[0]));
         const meta=create('div','', 'build-timing');
-        const terminal=['succeeded','failed','rolled_back','superseded','recovery_required'].includes(build.phase);
+        const terminal=['succeeded','failed','rolled_back','superseded','recovery_required','skipped'].includes(build.phase);
         const seconds=Math.max(0,Math.floor(((terminal?Date.parse(build.updatedAt):Date.now())-Date.parse(build.createdAt))/1000));
         meta.append(create('span',new Date(build.createdAt).toLocaleString()),create('span','Elapsed: '+Math.floor(seconds/60)+'m '+seconds%60+'s'));
         head.append(meta);card.append(head);
@@ -491,7 +492,7 @@ function renderBuilds(project) {
         const actions=create('div','', 'build-actions');
         const errors=create('button','Errors / warnings'); errors.onclick=()=>void showBuildLogs(build,true);actions.append(errors);
         const logs=create('button','Build logs');logs.onclick=()=>void showBuildLogs(build,false);actions.append(logs);
-        if(build.phase==='failed') {const retry=create('button','Retry checks');retry.onclick=retryBuild(build,retry);actions.append(retry);}
+        if(build.phase==='failed'||build.development&&build.phase==='skipped') {const retry=create('button',build.phase==='skipped'?'Run checks':'Retry checks');retry.onclick=retryBuild(build,retry);actions.append(retry);}
         const instance=type==='production'?project:(project.staging||[]).find(s=>s.name===build.environment);
         if(type!=='development'&&instance?.ready&&instance.revision===build.sha){
           const connect=link('Connect ↗','/github/connect?'+new URLSearchParams({project:project.name,...(type==='staging'?{environment:build.branch}:{})}));
