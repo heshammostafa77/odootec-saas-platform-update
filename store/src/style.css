@@ -135,6 +135,21 @@ tr.selected { background: #e4f0ea; }
 .dashboard-toolbar select { width: auto; max-width: 100%; }
 .updates-package-filter { margin-bottom: 24px; }
 .customer-companies { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.customer-detail { gap: 24px; }
+.customer-detail > .row-link { justify-self: start; }
+.workspace-heading h1 { overflow-wrap: anywhere; }
+.workspace-content .subscription-detail { padding: clamp(16px, 3vw, 28px); }
+.subscription-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: 24px; }
+.subscription-overview, .subscription-operations { border-top: 1px solid var(--border); padding-top: 18px; }
+.subscription-overview { display: grid; gap: 18px; }
+.subscription-overview .dashboard-facts { margin: 0; padding: 0; border: 0; row-gap: 18px; }
+.subscription-overview .dashboard-facts dd { overflow-wrap: anywhere; }
+.subscription-overview .actions { margin: 0; }
+.subscription-retirement { display: grid; gap: 12px; padding: 16px; border: 1px solid #e9d2cf; border-radius: 8px; background: #fbf3f1; }
+.subscription-retirement h3 { color: #8d2830; font-size: 1.05rem; }
+.subscription-retirement-form { display: grid; gap: 12px; }
+.subscription-retirement-form label { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.subscription-retirement-form .button { justify-self: start; }
 .dashboard-toolbar input { min-width: 0; }
 .dashboard-logs .dashboard-toolbar { margin-bottom: 12px; }
 .log-entries { max-height: 21rem; overflow: auto; }

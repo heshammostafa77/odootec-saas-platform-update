@@ -11,7 +11,9 @@ preserve historical milestones and their original follow-ups.
 
 **Store Admin Customers.** The list uses one row per account email and shows
 the company names from its subscriptions. Open the account email to review
-the company, package, request date and status for each subscription.
+the company, package, request date and status for each subscription. The
+selected row is highlighted, and its detail card separates overview,
+operations and deletion.
 
 **SaaS Kit rollouts.** Store Admin → Updates supports one approval for
 selected customers, with **Upgrade now** and **Schedule upgrade**. The

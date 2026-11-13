@@ -14,6 +14,12 @@ admin API confirmed the account in the reported screenshot has three
 subscriptions across two company names and can be found by searching for
 عقارى. Store **26** is the rollback point.
 
+Store **28** improves the account detail layout. The selected subscription
+row is highlighted, and its card names the company and separates the
+overview, operations and deletion sections. The deletion form retains its
+hostname confirmation. Chrome verified dividers, spacing and horizontal
+fit at desktop and 390 px widths. Store **27** is the layout rollback point.
+
 ## Property and Fund Kit upgrades
 
 Backend **158** and Store **26** enable individual and scheduled bulk upgrades
@@ -2465,8 +2471,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-customer-companies` and verify
-backend **158**, portal UI **46**, and Store **27**. Once Property and Fund
+For SaaS administration, pull `codex/store-customer-detail-layout` and verify
+backend **158**, portal UI **46**, and Store **28**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next

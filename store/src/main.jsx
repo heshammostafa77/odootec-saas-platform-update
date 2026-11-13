@@ -374,14 +374,14 @@ function Retirement({order,onChange}) {
     finally { setBusy(false); }
   }
   if (!data?.hostname && !error) return null;
-  return <div className="dashboard-stack">
+  return <section className="subscription-retirement" aria-label="Delete subscription">
     <h3>Delete subscription</h3>
     <ErrorNotice message={failure || error}/>
     {messages[phase] && <p role="status">{messages[phase]}</p>}
     {state?.backup && <Facts items={[
       ['Final backup ID',state.backup.id],['Verified',date(state.verifiedAt)],['SHA-256',state.backup.sha256]
     ]}/>}
-    {(canPrepare || canDelete) && data?.hostname && <form onSubmit={submit}>
+    {(canPrepare || canDelete) && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
       <p>{canPrepare?'Preparing the final backup suspends Odoo access.':'This permanently removes the Odoo database and runtime.'}</p>
       <label>Type {data.hostname}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
         autoComplete="off" spellCheck={false}/></label>
@@ -389,7 +389,7 @@ function Retirement({order,onChange}) {
         {canDelete?'Permanently delete subscription':phase==='backup_failed'?'Retry final backup':'Prepare final backup'}
       </button>
     </form>}
-  </div>;
+  </section>;
 }
 
 const backupTypes={automatic:'Scheduled',manual:'Manual',rollback:'Rollback',final:'Final'};
@@ -452,7 +452,7 @@ function SubscriptionLogs({data}) {
   </>;
 }
 
-function AdminSubscription({order}) {
+function AdminSubscription({order,company}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
   const [state,setState]=useState({busy:false,error:'',notice:''});
@@ -470,22 +470,26 @@ function AdminSubscription({order}) {
       reload();
     } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
   }
-  return <section className="panel request-detail">
-    <div className="request-detail-header"><h2 dir="auto">{order.company_name || products[order.solution]?.name || order.solution}</h2><Status value={status}/></div>
-    <Facts items={[
-      ['Solution',products[order.solution]?.name || order.solution],['Term',termLabel(order.term)],['Users',order.seats],
-      ['Requested',date(order.requested_at)],['Odoo address',hostname(order.instance_url) || '—'],
-      ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
-        ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
-    ]}/>
-    <ErrorNotice message={state.error || (!retirement && error)}/>
-    {state.notice && <p role="status">{state.notice}</p>}
-    {!retirement && lifecycle && <div className="actions">
-      <button className={'button '+(lifecycle.suspended?'primary':'danger')} disabled={state.busy || Boolean(error)}
-        onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
-      {lifecycle.ready && <OdooLink url={order.instance_url}/>}
-    </div>}
-    {['ready','retired'].includes(order.status) && <SubscriptionOperations key={order.id} id={order.id}/>}
+  return <section className="panel subscription-detail">
+    <div className="request-detail-header"><h2 dir="auto">{company}</h2><Status value={status}/></div>
+    <div className="subscription-overview">
+      <Facts items={[
+        ['Solution',products[order.solution]?.name || order.solution],['Term',termLabel(order.term)],['Users',order.seats],
+        ['Requested',date(order.requested_at)],['Odoo address',hostname(order.instance_url) || '—'],
+        ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
+          ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
+      ]}/>
+      <ErrorNotice message={state.error || (!retirement && error)}/>
+      {state.notice && <p role="status">{state.notice}</p>}
+      {!retirement && lifecycle && <div className="actions">
+        {lifecycle.ready && <OdooLink url={order.instance_url}/>}
+        <button className={'button '+(lifecycle.suspended?'primary':'danger')} disabled={state.busy || Boolean(error)}
+          onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
+      </div>}
+    </div>
+    {['ready','retired'].includes(order.status) && <section className="subscription-operations" aria-label="Subscription operations">
+      <SubscriptionOperations key={order.id} id={order.id}/>
+    </section>}
     <Retirement order={order} onChange={setRetirement}/>
   </section>;
 }
@@ -682,14 +686,14 @@ function Customers({account}) {
       {(page>1 || data?.hasMore) && <div className="actions"><button disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
         <span>Page {page}</span><button disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
     </>}
-    {data?.customer && <div className="dashboard-stack">
+    {data?.customer && <div className="dashboard-stack customer-detail">
       <a className="row-link" href="/admin/customers">← Customers</a>
       {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Company</th><th scope="col">Package</th><th scope="col">Requested</th><th scope="col">Status</th></tr></thead>
-        <tbody>{data.subscriptions.map(item=><tr key={item.id}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
+        <tbody>{data.subscriptions.map(item=><tr key={item.id} className={selected===item.id?'selected':undefined}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
           onClick={()=>setSelected(item.id)}>{item.company_name?.trim() || data.customer.company}</button></td>
           <td>{products[item.solution]?.name || item.solution}</td><td>{date(item.requested_at)}</td><td><Status value={item.status}/></td></tr>)}</tbody></table></div>
         : <p>No subscriptions yet.</p>}
-      {order && <AdminSubscription key={order.id} order={order}/>}
+      {order && <AdminSubscription key={order.id} order={order} company={order.company_name?.trim() || data.customer.company}/>}
     </div>}
   </Workspace>;
 }
