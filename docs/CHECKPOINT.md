@@ -3,6 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Admin package filter
+
+Store **24** adds a SaaS package filter to Updates. The Store filters by
+package before pagination and clears upgrade selections on package change.
+Construction retains its release comparisons and rollout controls. Property
+Management and Fund Management list their managed subscriptions and show
+that Kit upgrades are unavailable for those packages. Chrome verified
+switching, scoped rows and cleared selections. The live admin API returned
+three Construction rows and empty Property and Fund lists, rejected unknown
+packages and denied customer access. Backend **157** remains deployed.
+Store **23** is the rollback point.
+
 ## Installed Kit release column
 
 Store **23** and backend **157** show each tenant's recorded installed Kit
@@ -2425,8 +2437,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-installed-kit-release` and verify
-backend **157**, portal UI **46**, and Store **23**. The
+For SaaS administration, pull `codex/store-update-package-filter` and verify
+backend **157**, portal UI **46**, and Store **24**. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
 administrator-approved selection. The
 [backup addon release](#disposable-construction-backup-addon) has passed

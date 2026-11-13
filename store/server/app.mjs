@@ -389,16 +389,20 @@ export function storeApp({ db, provider, env = process.env }) {
   }
   app.get('/api/admin/updates',account,admin,async(req,res)=>{
     const page=Number(req.query.page || 1);
+    const solution=req.query.solution ?? 'construction';
     if (!Number.isSafeInteger(page) || page<1 || page>10000) return error(res,422,'Choose a valid page.');
+    if (!solutions.has(solution)) return error(res,422,'Choose a valid SaaS package.');
     const {rows}=await db.query(`SELECT s.id,s.instance_id,s.instance_url,coalesce(s.company_name,a.company) AS company
       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
-      WHERE s.solution='construction' AND s.status='ready' AND s.instance_id='managed-'||s.id::text
-      ORDER BY lower(coalesce(s.company_name,a.company)),s.id LIMIT 11 OFFSET $1`,[(page-1)*10]);
+      WHERE s.solution=$1 AND s.status='ready' AND s.instance_id='managed-'||s.id::text
+      ORDER BY lower(coalesce(s.company_name,a.company)),s.id LIMIT 11 OFFSET $2`,[solution,(page-1)*10]);
+    const upgradesSupported=solution==='construction';
     const subscriptions=await Promise.all(rows.slice(0,10).map(async({instance_id,...row})=>{
+      if (!upgradesSupported) return row;
       try { return {...row,...await provider.updates(instance_id)}; }
       catch { return {...row,reason:'Release status temporarily unavailable.'}; }
     }));
-    res.json({subscriptions,hasMore:rows.length>10});
+    res.json({solution,upgradesSupported,subscriptions,hasMore:rows.length>10});
   });
   app.all('/api/admin/updates/rollout',account,admin,async(req,res)=>{
     if (!['GET','POST'].includes(req.method)) return error(res,405,'Method not allowed.');

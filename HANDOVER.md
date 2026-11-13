@@ -21,7 +21,9 @@ the exact commit and click Pin and save to publish it. The current pin
 was left for the administrator to change. See the
 [commit picker checkpoint](docs/CHECKPOINT.md#saas-packages-commit-picker).
 
-**Store Admin Updates.** Open Updates to compare each managed subscription's
+**Store Admin Updates.** Choose a SaaS package to filter its managed
+subscriptions. Construction supports individual and bulk upgrades.
+Open Updates to compare each managed subscription's
 installed Construction Kit release against the shared pin. The serving
 commit identifies the deployed tenant repository revision. Backend **152** suppresses
 older pins. A newer pin showed Review update and upgraded the disposable

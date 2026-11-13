@@ -497,10 +497,14 @@ const updateLabels={preparing:'Preparing',promoting:'Promoting',queued:'Queued',
   superseded:'Superseded',failed:'Failed',blocked:'Blocked'};
 
 function Updates({account}) {
+  const [solution,setSolution]=useState('construction');
   const [page,setPage]=useState(1);
-  const {data,error,reload}=useData('/admin/updates?page='+page,8000);
-  const rolloutQuery=useData('/admin/updates/rollout',8000);
-  const rollout=rolloutQuery.data?.rollout;
+  const query='/admin/updates?'+new URLSearchParams({solution,page});
+  const {data:response,error,reload}=useData(query,8000);
+  const data=response?.solution===solution ? response : null;
+  const upgradesSupported=data?.upgradesSupported;
+  const rolloutQuery=useData(solution==='construction'?'/admin/updates/rollout':null,8000);
+  const rollout=solution==='construction' ? rolloutQuery.data?.rollout : null;
   const [targets,setTargets]=useState([]);
   const [reviewRollout,setReviewRollout]=useState(false);
   const [timing,setTiming]=useState('now');
@@ -515,6 +519,18 @@ function Updates({account}) {
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const rolloutActive=['scheduled','running','paused'].includes(rollout?.phase);
   const release=targets[0]?.release;
+  function changeSolution(event) {
+    setSolution(event.target.value);
+    setPage(1);
+    setSelected(null);
+    setConfirmation('');
+    setTargets([]);
+    setReviewRollout(false);
+    setTiming('now');
+    setStartAt('');
+    setFailure('');
+    setNotice('');
+  }
   function toggleTarget(row) {
     setReviewRollout(false);
     setTargets(items=>items.some(item=>item.id===row.id) ? items.filter(item=>item.id!==row.id) :
@@ -556,9 +572,14 @@ function Updates({account}) {
     finally { setBusy(false); }
   }
   return <Workspace account={account} navigation={<AdminNavigation updates/>}>
-    <WorkspaceHeading section="Administration" title="Construction Kit updates"/>
+    <WorkspaceHeading section="Administration" title="SaaS Kit updates"/>
+    <div className="dashboard-toolbar">
+      <label>SaaS package <select value={solution} onChange={changeSolution} disabled={busy}>
+        {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
+      </select></label>
+    </div>
     <ErrorNotice message={error || failure}/>
-    <ErrorNotice message={rolloutQuery.error}/>
+    <ErrorNotice message={solution==='construction' ? rolloutQuery.error : ''}/>
     {notice && <p role="status">{notice}</p>}
     {rollout && <section className="panel dashboard-stack" aria-label="Latest rollout">
       <h2>Rollout {rollout.release.slice(0,8)}</h2>
@@ -595,16 +616,18 @@ function Updates({account}) {
         </button></div>
       </form>}
     </section>}
-    {!data && !error && <p role="status">Checking pinned release…</p>}
-    {data && (rows.length ? <div className="panel table-wrap"><table aria-label="Construction subscription updates">
-      <thead><tr><th scope="col">Select</th><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Installed Kit release</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+    {!data && !error && <p role="status">Loading subscriptions…</p>}
+    {data && !upgradesSupported && <p>Kit upgrades are not enabled for {products[solution].name} yet.</p>}
+    {data && (rows.length ? <div className="panel table-wrap"><table aria-label={products[solution].name+' subscriptions'}>
+      <thead><tr>{upgradesSupported && <th scope="col">Select</th>}<th scope="col">Customer</th>
+        {upgradesSupported && <><th scope="col">Serving commit</th><th scope="col">Installed Kit release</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></>}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>
-        <td><input type="checkbox" aria-label={'Select '+row.company} checked={targets.some(target=>target.id===row.id)}
+        {upgradesSupported && <td><input type="checkbox" aria-label={'Select '+row.company} checked={targets.some(target=>target.id===row.id)}
           disabled={busy || rolloutActive || (!targets.some(target=>target.id===row.id) &&
             (!row.ready || targets.length>=50 || Boolean(release && release!==row.release)))}
-          onChange={()=>toggleTarget(row)}/></td>
+          onChange={()=>toggleTarget(row)}/></td>}
         <td><strong dir="auto">{row.company}</strong><div>{hostname(row.instance_url)}</div></td>
-        <td>{row.serving?.slice(0,8) || '—'}</td>
+        {upgradesSupported && <><td>{row.serving?.slice(0,8) || '—'}</td>
         <td title={row.installedRelease || undefined}>{row.installedRelease?.slice(0,8) || 'Unknown'}</td>
         <td title={row.release || undefined}>{row.release?.slice(0,8) || '—'}</td>
         <td>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}
@@ -615,8 +638,8 @@ function Updates({account}) {
           </details>}</td>
         <td>{row.ready && <button className="button outline" disabled={busy || ['running','paused'].includes(rollout?.phase)} onClick={()=>{
           setConfirmation('');setFailure('');setSelected(row.id);
-        }}>Review update</button>}</td>
-      </tr>)}</tbody></table></div> : <p>No managed Construction subscriptions.</p>)}
+        }}>Review update</button>}</td></>}
+      </tr>)}</tbody></table></div> : <p>No managed subscriptions for {products[solution].name}.</p>)}
     {(page>1 || data?.hasMore) && <div className="actions">
       <button disabled={page===1 || busy} onClick={()=>{setSelected(null);setPage(page-1);}}>Previous</button>
       <span>Page {page}</span><button disabled={!data?.hasMore || busy} onClick={()=>{setSelected(null);setPage(page+1);}}>Next</button>
