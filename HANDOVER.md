@@ -14,7 +14,8 @@ release against each managed subscription, confirm one hostname, and follow
 isolated checks, snapshot, upgrade and automatic rollback. The disposable
 PRD branch and running Odoo are aligned at webhook test commit `b60cc1c`,
 which has the same tree as corrective commit `6085f46`. Store **21** fixes
-the Review update button contrast. See the
+the Review update button contrast. Backend **152** suppresses the update
+action when the pinned Kit release is older than the recorded applied release. See the
 [Updates checkpoint](docs/CHECKPOINT.md#store-admin-construction-kit-updates).
 
 **Construction Kit upgrades.** Use the

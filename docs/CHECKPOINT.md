@@ -47,6 +47,22 @@ and both returned HTTP 200. Rollback
 points for the feature are backend **149** and Store **19**. Finish any
 in-flight promotion before rolling the control plane back.
 
+### Older Construction Kit pins
+
+Backend **152** checks Git ancestry when the tenant has a recorded applied
+Kit revision. Only an ahead pin can be offered. Older pins show an explicit
+status, and the promotion API rejects them. Divergent or unverified history
+requires review. The previous seed-tree comparison remains in place for
+tenants without a recorded Kit revision.
+
+The disposable tenant reproduced the false offer with pin `aa6e299` and
+applied release `4781a9d`. The live Store returned the older-pin status with
+the update action disabled, and a direct promotion request returned HTTP 409.
+Chrome verified the message and absence of the Review update button using
+sample responses. The disposable, Talabat and عقارى retained their serving
+revisions and data checks. All three logins returned HTTP 200. Store remains
+**21**. The backend rollback point is **151**.
+
 ### GitHub delivery and button contrast verification
 
 GitHub's delivery history confirmed the original corrective push reached
@@ -2257,8 +2273,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/disposable-webhook-and-update-label`
-and verify backend **151** and Store **21**. Use Store Admin → Updates and the
+For SaaS administration, pull `codex/construction-update-ancestry`
+and verify backend **152** and Store **21**. Use Store Admin → Updates and the
 [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final

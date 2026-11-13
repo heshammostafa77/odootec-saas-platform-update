@@ -40,7 +40,10 @@ pin does not upgrade any existing database.
 Use **Store Admin → Updates** to review managed Construction tenants against
 the approved Construction pin in HMLAB **Settings → SaaS Packages**. The
 tab shows the serving tenant commit, pinned source commit and latest
-promotion status. It uses the existing package pin, so publishing a pin
+promotion status. When the tenant has a recorded applied Kit revision,
+Updates only offers a pin that is ahead in Git. Older pins are labelled
+and divergent or unverified history requires GitHub review. It uses the
+existing package pin, so publishing a pin
 also affects future signups. Publishing a pin does not enqueue a rollout.
 
 Choose **Review update**, confirm the exact Odoo hostname and start one
