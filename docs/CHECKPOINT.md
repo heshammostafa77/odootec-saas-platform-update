@@ -40,10 +40,14 @@ point. Review root-addon builds and new package pins before any rollback.
   were mounted, and HTTPS login returned 200. The Fund mapping was returned
   to unlinked. The Construction mapping was left in place.
 
-The disposable regular PRD project and the managed smoke tenant remain
-available for review. The smoke tenant was created through the managed
-provider API and has no live Store order. Use the normal project deletion
-workflow for these test resources when they are no longer needed.
+On 2026-11-13, the two disposable projects, `hmlab-root-addon-check` and
+`saas-f325cdbeef7a47d9849566253`, were removed using HMLAB project cleanup.
+Both catalog entries, Odoo deployments, PostgreSQL clusters, claims, jobs,
+routes, and Connect Secrets were verified absent. Their private GitHub
+repositories were retained. The managed smoke tenant had no live Store order.
+Talabat kept the same Odoo deployment and PostgreSQL cluster identities,
+remained Ready at `7218320`, and returned HTTPS 200. The Construction package
+pin remained `aa6e299` and the Fund mapping remained unlinked.
 
 ## Customer instance monitoring
 

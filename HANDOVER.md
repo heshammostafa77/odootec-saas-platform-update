@@ -106,6 +106,8 @@ such as `my_module/__manifest__.py`. Existing
 use different layouts. Keep each module in one location. Odoo 20 Staging,
 Talabat Development, and fresh SaaS provisioning passed live checks. See
 the [rollout checkpoint](docs/CHECKPOINT.md#repository-root-odoo-addons).
+Both disposable smoke projects were removed on 2026-11-13. Talabat
+Production stayed Ready at `7218320` and its HTTPS login returned 200.
 
 - **Regular HMLAB project.** Use the GitHub repository linked to that
   project. Push the addon to its Staging branch and verify the build and
