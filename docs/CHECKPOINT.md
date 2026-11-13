@@ -3,6 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Worker memory resize
+
+Proxmox VMs **202** (`k8s-w01`) and **203** (`k8s-w02`) were resized from
+16 GiB to 20 GiB one at a time. Both graceful shutdowns took longer than
+the Proxmox timeout. Each VM was confirmed stopped before its memory was
+changed and it was started. Kubernetes reports both workers Ready with
+19.43 GiB allocatable each. Project databases, Odoo deployments, the portal
+database and Store recovered. The read-only Production placement check
+passed on both workers with fresh monitoring data. Unreserved memory at
+verification was 11.70 GiB on `k8s-w01` and 10.42 GiB on `k8s-w02`.
+The Construction Kit test project was left for the administrator to create.
+
 ## Store Admin Odoo log scrolling
 
 Store **33** adds a refresh interval picker to Odoo logs with 5 seconds,
@@ -2508,7 +2520,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-log-refresh-interval` and verify
+For SaaS administration, pull `codex/hmlab-worker-memory-resize` and verify
 backend **159**, portal UI **46**, and Store **33**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

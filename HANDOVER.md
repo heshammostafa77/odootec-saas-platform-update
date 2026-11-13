@@ -9,6 +9,11 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Worker capacity.** Both Proxmox workers now have 20 GiB of RAM. A
+read-only replay passed Production admission on both workers. The
+Construction Kit test project is ready for the administrator to retry.
+See the [capacity checkpoint](docs/CHECKPOINT.md#worker-memory-resize).
+
 **Store Admin Customers.** The list uses one row per account email and shows
 the company names from its subscriptions. Open the account email to review
 the company, package, request date and status for each subscription. The
