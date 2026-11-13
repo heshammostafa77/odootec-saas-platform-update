@@ -100,12 +100,12 @@ for the release and deployment state.
 
 ## Where to put new Odoo modules
 
-The updated build code supports addon directories at the repository root,
+Live portal backend revision **141** supports addon directories at the repository root,
 such as `my_module/__manifest__.py`. Existing
 `addons/my_module/__manifest__.py` layouts also work. Different modules may
-use different layouts. Keep each module in one location. Root addon support
-requires the portal backend rollout. See the
-[rollout checkpoint](docs/CHECKPOINT.md#repository-root-odoo-addons).
+use different layouts. Keep each module in one location. Odoo 20 Staging,
+Talabat Development, and fresh SaaS provisioning passed live checks. See
+the [rollout checkpoint](docs/CHECKPOINT.md#repository-root-odoo-addons).
 
 - **Regular HMLAB project.** Use the GitHub repository linked to that
   project. Push the addon to its Staging branch and verify the build and

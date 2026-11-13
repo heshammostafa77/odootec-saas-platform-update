@@ -12,12 +12,38 @@ module spread across both locations fails validation. Regular HMLAB projects
 and managed SaaS tenants use this runner. Package mapping accepts the bootstrap
 manifest at either location and still pins the selected GitHub commit.
 
-The portal backend rollout is pending. Before relying on root-level addons in
-the lab, verify the current Helm revision and confirm there are no active
-builds. Roll out the updated backend using the existing deployment procedure.
-Verify a root addon in disposable Staging and a root `initial_database` in a
-disposable SaaS package and tenant. Existing package pins and project repositories
-can retain their current layout.
+Live on 2026-11-13 at 12:48 Cairo time, `platform-setup` revision **141**
+from source `ee66b1c`. Helm lint and the rendered manifest comparison passed.
+The app ConfigMap changed only `github.mjs` and `build-runner.py`, and the
+Deployment's app checksum triggered the rollout. Installed Helm values
+matched revision **140**, including the GitHub App installation. The running
+pod's two files matched the committed source. Revision **140** is the rollback
+point. Review root-addon builds and new package pins before any rollback.
+
+- Regular project `hmlab-root-addon-check` (Odoo 20 Community): commit
+  `1afae6d` installed both root addons in an isolated Development build.
+  `STG-root-addons` deployed the same commit successfully. Both manifests
+  were present in the running Odoo pod and HTTPS login returned 200. Normal
+  branch cleanup removed the disposable Staging environment after the test.
+- Existing Talabat managed tenant: Development commit `758f908` installed
+  `hmlab_root_probe` from the root alongside the existing nested
+  `base_account_budget` and `initial_database`. The isolated build passed.
+  The temporary branch was removed. Talabat PRD stayed at `7218320`, Ready
+  with HTTPS 200. The signed-in workspace opened from **SaaS Subscriptions →
+  Open workspace**. The signed-in regular test workspace also opened.
+- Fresh SaaS: the unused Fund mapping accepted source commit `1afae6d`
+  with root `initial_database`. The managed provider reserved a synthetic
+  order without sending email. After the disposable Staging cleanup freed
+  worker capacity, tenant `saas-f325cdbeef7a47d9849566253` built seeded
+  commit `38c04f2` and reached Ready. PostgreSQL reported both
+  `initial_database` and `hmlab_root_probe` as installed, both manifests
+  were mounted, and HTTPS login returned 200. The Fund mapping was returned
+  to unlinked. The Construction mapping was left in place.
+
+The disposable regular PRD project and the managed smoke tenant remain
+available for review. The smoke tenant was created through the managed
+provider API and has no live Store order. Use the normal project deletion
+workflow for these test resources when they are no longer needed.
 
 ## Customer instance monitoring
 
