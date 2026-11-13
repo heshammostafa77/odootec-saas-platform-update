@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS Packages commit picker
+
+Backend **153** and portal UI **46** add an owner-only GitHub commit list
+and commit selector in SaaS Packages. The existing branch remains the
+source of commit history. The picker shows the short SHA and commit
+subject, and expands the selected message and date. Refresh and pagination
+are available. Pin and save resolves the selected SHA and verifies the
+bootstrap manifest at that revision. The branch remains saved for later
+browsing. The existing mapping revision prevents stale writes.
+
+The live Construction `main` list returned six commits, including
+`c7a0ab8` (Adjust the intial database version) and `7a8ea77` (Add new project
+module). The shared pin stayed at `aa6e299` before and after deployment.
+Chrome used the captured live history and a local mock save endpoint to
+verify exact selection and save. No live save or tenant promotion was
+performed. Previous releases are backend **152** and portal UI **45**.
+
 ## Store Admin Construction Kit updates
 
 Store **20** and backend **151** provide the administrator-only Updates tab.
@@ -2293,8 +2310,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/construction-newer-pin-verification`
-and verify backend **152** and Store **21**. Use Store Admin → Updates and the
+For SaaS administration, pull `codex/saas-package-commit-picker` and verify
+backend **153**, portal UI **46**, and Store **21**. Use Store Admin → Updates and the
 [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final

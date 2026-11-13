@@ -9,6 +9,12 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**SaaS Packages commit picker.** The HMLAB package screen loads GitHub
+commit history for the entered branch and shows commit messages. Choose
+the exact commit and click Pin and save to publish it. The current pin
+was left for the administrator to change. See the
+[commit picker checkpoint](docs/CHECKPOINT.md#saas-packages-commit-picker).
+
 **Store Admin Updates.** Open Updates to compare the pinned Construction Kit
 release against each managed subscription. Backend **152** suppresses
 older pins. A newer pin showed Review update and upgraded the disposable
