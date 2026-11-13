@@ -9,14 +9,12 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
-**Store Admin Updates.** Open Updates to review the pinned Construction Kit
-release against each managed subscription, confirm one hostname, and follow
-isolated checks, snapshot, upgrade and automatic rollback. The disposable
-PRD branch and running Odoo are aligned at webhook test commit `b60cc1c`,
-which has the same tree as corrective commit `6085f46`. Store **21** fixes
-the Review update button contrast. Backend **152** suppresses the update
-action when the pinned Kit release is older than the recorded applied release. See the
-[Updates checkpoint](docs/CHECKPOINT.md#store-admin-construction-kit-updates).
+**Store Admin Updates.** Open Updates to compare the pinned Construction Kit
+release against each managed subscription. Backend **152** suppresses
+older pins. A newer pin showed Review update and upgraded the disposable
+tenant successfully to commit `46398ea` with a retained rollback snapshot.
+The test pin was cleared, and the shared pin stayed at `aa6e299`. See the
+[newer-pin checkpoint](docs/CHECKPOINT.md#newer-construction-kit-pin-verification).
 
 **Construction Kit upgrades.** Use the
 [existing-tenant rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md). The

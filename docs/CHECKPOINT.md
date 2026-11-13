@@ -63,6 +63,26 @@ sample responses. The disposable, Talabat and عقارى retained their serving
 revisions and data checks. All three logins returned HTTP 200. Store remains
 **21**. The backend rollback point is **151**.
 
+### Newer Construction Kit pin verification
+
+On November 13, 2026, test release `b40d7da` on Kit branch
+`codex/store-newer-pin-check` advanced the disposable tenant's previously
+applied release `4781a9d`. The temporary pin was scoped to that tenant.
+The live Store marked the update available, and Chrome rendered Review
+update and its hostname confirmation using the captured live response.
+The live Store accepted the upgrade and HMLAB build
+`build-bcdf24a6565dc241d3ddec0be23ff941` succeeded at tenant commit
+`46398ea` with its rollback snapshot retained.
+
+The disposable tenant serves probe version `20.0.1.0.2` with the expected
+migration marker. Login returned HTTP 200. Five contacts, four users,
+58 attachments, and the attachment fingerprint matched the baseline.
+The temporary pin was cleared after verification. The shared pin remained
+`aa6e299` and the live Store again showed it was older than the installed
+release. Talabat and عقارى matched their serving revisions, database
+identities and data fingerprints, and both returned HTTP 200.
+Backend **152** and Store **21** were used for the drill.
+
 ### GitHub delivery and button contrast verification
 
 GitHub's delivery history confirmed the original corrective push reached
@@ -2273,7 +2293,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/construction-update-ancestry`
+For SaaS administration, pull `codex/construction-newer-pin-verification`
 and verify backend **152** and Store **21**. Use Store Admin → Updates and the
 [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
