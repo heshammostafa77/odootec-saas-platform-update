@@ -53,7 +53,7 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
     <label>Hosting location<select aria-label="Hosting location" value="hmlab" onChange={()=>{}}><option value="hmlab">HMLAB · Kubernetes</option></select></label>
     <p className="status project-target" aria-live="polite">{target}</p>
    </fieldset>
-   <div className="deploy-feedback" aria-live="polite">{busy&&<p className="status">Provisioning the project… You will open its workspace once provisioning is confirmed.</p>}{error&&<p className="status error" role="alert">{error} <a href="/projects" target="_blank" rel="noopener noreferrer">Check Projects ↗</a></p>}</div>
+   <div className="deploy-feedback" aria-live="polite">{busy&&<p className="status">Provisioning the project… Its workspace will open automatically when the deployment is ready.</p>}{error&&<p className="status error" role="alert">{error} <a href="/projects" target="_blank" rel="noopener noreferrer">Check Projects ↗</a></p>}</div>
    <footer><button type="button" className="cancel" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={busy||loading||!valid}>{busy?'Provisioning…':'Deploy'}</button></footer>
   </form>
  </dialog>;

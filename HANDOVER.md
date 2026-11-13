@@ -9,9 +9,14 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**New project deployment progress.** Portal UI **47** tracks the initial
+Production build after Deploy and opens the workspace when Production is
+ready. Failed deployments show diagnostics and link to Builds. See the
+[deployment progress checkpoint](docs/CHECKPOINT.md#project-deployment-progress).
+
 **Worker capacity.** Both Proxmox workers now have 20 GiB of RAM. A
 read-only replay passed Production admission on both workers. The
-Construction Kit test project is ready for the administrator to retry.
+Construction Kit test project was created after the resize.
 See the [capacity checkpoint](docs/CHECKPOINT.md#worker-memory-resize).
 
 **Store Admin Customers.** The list uses one row per account email and shows

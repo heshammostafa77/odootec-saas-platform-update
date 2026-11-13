@@ -358,3 +358,10 @@ main.sftp-admin-container {
 .saas-workspace .branch-toolbar { overflow-wrap: anywhere; gap: 12px; }
 .saas-workspace .commit-info p { margin: 8px 0 0; }
 .saas-workspace-details { max-width: 680px; min-height: auto; }
+
+.project-deployment{max-width:680px;margin:40px auto;padding:24px;background:var(--paper);border:1px solid var(--line);border-radius:5px;overflow-wrap:anywhere}
+.project-deployment-status{display:flex;align-items:center;gap:12px;margin:18px 0 10px}
+.project-deployment-status .history-loading-spinner{flex:none}
+.project-deployment-message{white-space:pre-wrap}
+.project-deployment-actions{display:flex;gap:18px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+@media(max-width:728px){.project-deployment{margin:24px 16px;padding:18px}}
