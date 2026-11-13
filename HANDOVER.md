@@ -28,8 +28,13 @@ simulated addon release passed upgrade and snapshot rollback on the disposable
 tenant, then the successful probe was promoted to عقارى and Talabat.
 See the [upgrade checkpoint](docs/CHECKPOINT.md#construction-kit-upgrade-and-rollback-drill).
 
-**Project Desk release.** Construction Kit `main` is the only branch and
-SaaS Packages pins `f75870f8` from it. Aqary
+**Construction backup addon.** SaaS Packages pins Kit `main` at
+`3ba3d109`. The disposable tenant upgraded successfully through Store
+Admin and runs `mdx_backup_lite` `20.0.1.0.0`. The original attachment
+fingerprints matched, Odoo responded, and HMLAB retained a rollback
+snapshot. See the [verification checkpoint](docs/CHECKPOINT.md#disposable-construction-backup-addon).
+
+**Project Desk release.** Aqary
 successfully upgraded through Store Admin on backend **154**, joining
 Talabat and the disposable tenant on the corrected Odoo 20 release.
 See the [rollout checkpoint](docs/CHECKPOINT.md#project-desk-rollout)

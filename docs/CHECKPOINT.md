@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Disposable Construction backup addon
+
+The administrator pinned Kit `main` at `3ba3d109` and started the
+disposable Construction restore drill upgrade from Store Admin. Store Admin
+reported **Succeeded**. The tenant serves PRD `d5aaa9b2`. HMLAB build
+`build-4d3d82e88707d6cc6367db46fa6ad857` recorded the retained rollback
+snapshot `build-4d3d82e88707d6cc6367db46fa6ad857-production.dump`.
+
+Read-only database verification confirmed `mdx_backup_lite` `20.0.1.0.0`
+and `initial_database` `20.0.1.3.0` installed, alongside Project Desk and
+the existing probe. Five contacts, four users, the probe marker and the
+fingerprint of all 58 original database-backed attachments matched the
+recorded baseline. The current attachment count is 64. Odoo login returned
+HTTP 200. The addon installation was verified. Its backup and restore
+functions were outside this check.
+
 ## Project Desk rollout
 
 The administrator pinned Construction Kit `c7a0ab8` and attempted Talabat
@@ -2368,8 +2384,12 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/construction-kit-branch-cleanup` and verify
+For SaaS administration, pull `codex/disposable-backup-module-handover` and verify
 backend **154**, portal UI **46**, and Store **21**. The
+[backup addon release](#disposable-construction-backup-addon) has passed
+the disposable upgrade. For any separately approved tenant promotion, use
+the pinned `3ba3d109` release and the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md).
+The
 [Project Desk rollout](#project-desk-rollout) is complete for Aqary, Talabat
 and the disposable tenant. For the next reviewed Kit release, select it from `main` in
 SaaS Packages and use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
