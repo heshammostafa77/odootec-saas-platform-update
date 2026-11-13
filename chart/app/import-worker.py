@@ -130,7 +130,9 @@ if 'fetchmail.server' in env and 'active' in env['fetchmail.server']._fields:env
 env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
 env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
 env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
-if env.cr.fetchone():env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+if env.cr.fetchone():
+    env.cr.execute("GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter")
+    env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
 if os.environ.get('IMPORT_STAGING')=='true':
     from odoo.modules.neutralize import neutralize_database
     neutralize_database(env.cr)
@@ -197,7 +199,9 @@ set_parameter('hmlab.connect_initialized','1')
 env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
 env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
 env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
-if env.cr.fetchone():env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+if env.cr.fetchone():
+    env.cr.execute("GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter")
+    env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
 env.cr.commit()
 """)
         print('IMPORT_CONNECT_READY',flush=True)
