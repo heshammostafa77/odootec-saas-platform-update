@@ -219,10 +219,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         'test -s /backups/' + state.id + '-production.dump; pg_restore --list /backups/' + state.id + '-production.dump | sed \'/ SCHEMA - public /d\' > /backups/' + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
         'pg_restore --exit-on-error --no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo /backups/' + state.id + '-production.dump; ' +
         "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
-        "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') " +
-        "AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL THEN " +
-        "GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
-        "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter; END IF; END $$;\nHMLAB_RESTORE_ACL";
+        "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
+        "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;' " +
+        "WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') " +
+        "AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL\n" +
+        "\\gexec\nHMLAB_RESTORE_ACL";
       spec.containers = [pg(state, command, true)];
     }
     await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
