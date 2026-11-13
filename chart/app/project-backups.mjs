@@ -52,6 +52,34 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running')};
   }
+  async function subscriptionList(pilot,retirement) {
+    const {project,record}=pilot;
+    const retired=retirement?.phase==='retired';
+    const receipt=retirement?.backup;
+    const [entries,jobs]=await Promise.all([s3.list(project),retired ? [] : jobRows(project)]);
+    const matching=entries.filter(entry=>entry.project===project && entry.branch===record.data.branch);
+    if (receipt && !matching.some(entry=>entry.id===receipt.id)) {
+      const prefix=settings.prefix.replace(/\/$/,'')+'/'+project+'/'+receipt.id;
+      const entry=await s3.json(prefix+'.json').catch(()=>null);
+      if (entry?.id===receipt.id && entry.project===project && entry.branch===record.data.branch &&
+          entry.type==='final' && entry.key===prefix+'.zip') matching.push(entry);
+    }
+    const ids=new Set(matching.map(entry=>entry.id));
+    const rows=[
+      ...matching.map(entry=>({...entry,status:'completed'})),
+      ...jobs.filter(job=>!ids.has(job.id) && job.status!=='completed')
+    ];
+    if(receipt && !ids.has(receipt.id)) rows.push({...receipt,type:'final',status:'unavailable'});
+    return {backups:rows.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).map(entry=>{
+      const verified=receipt?.id===entry.id && entry.type==='final' && receipt.sha256===entry.sha256 && receipt.size===entry.size;
+      return {
+        id:entry.id,createdAt:entry.createdAt,type:entry.type,
+        status:receipt?.id===entry.id && !verified ? 'unavailable' : entry.status,
+        size:Number.isSafeInteger(entry.size) ? entry.size : null,
+        ...(verified && {sha256:receipt.sha256,verifiedAt:retirement.verifiedAt})
+      };
+    })};
+  }
   async function create(project,branch,comment='') {
     const p=await pilotFor(project,branch);
     if(p.record.data.saasRetirement)fail('Subscription retirement is in progress.');
@@ -130,5 +158,5 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       }
     } finally {running=false;}
   }
-  return {list,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
+  return {list,subscriptionList,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

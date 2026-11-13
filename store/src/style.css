@@ -226,3 +226,6 @@ tr.selected { background: #e4f0ea; }
 
 .workspace-content :is(.dashboard-stack,.instance-details) { grid-template-columns: minmax(0,1fr); }
 .workspace-picker select { min-width: 0; }
+
+.backup-id { overflow-wrap: anywhere; font-size: .85rem; }
+.subscription-log { margin: 0; padding: 14px; max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #111e32; color: #f6f9fc; border-radius: 6px; }

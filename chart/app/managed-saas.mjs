@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -91,6 +91,15 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
         }
       } else {
         const match = instancePath.exec(url.pathname);
+        if (['/backups','/logs'].includes(match?.[3])) {
+          if (!operations) send(404,{error:'Subscription information unavailable.'});
+          else if (req.method!=='GET') send(405,{error:'Method not allowed.'});
+          else {
+            const result=await operations(match[2],match[3].slice(1));
+            send(result.status,result.body);
+          }
+          return true;
+        }
         if (match?.[3] === '/retirement') {
           if (!retirement) send(404,{error:'Managed retirement unavailable.'});
           else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});

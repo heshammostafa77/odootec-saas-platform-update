@@ -33,6 +33,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
       if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),address:order.odooSubdomain,fingerprint:managedOrderFingerprint(order)});
       return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
     },
+    operations:async (id,section) => {
+      const retired=projects.get(id)?.retirement?.phase==='retired';
+      return {status:200,body:section==='backups' ? {backups:[{type:retired?'final':'manual'}]} :
+        retired ? {pod:null,logs:'',state:'retired'} : {pod:'test-odoo',logs:'sample log'}};
+    },
     retirement:async (id,action) => {
       const project=projects.get(id);
       if (action==='delete' && project.retirement?.phase!=='verified')
@@ -139,6 +144,12 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal(delivered.length,2);
   assert.ok(delivered.every(([email])=>email==='managed@example.test'));
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
+  const backupList='/admin/subscriptions/'+id+'/backups';
+  const logs='/admin/subscriptions/'+id+'/logs';
+  assert.equal((await get(backupList,owner.cookie)).status,403);
+  assert.equal((await get(logs,owner.cookie)).status,403);
+  assert.equal((await get(logs,admin.cookie)).body.logs,'sample log');
+  assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'manual');
   const retirement='/admin/subscriptions/'+id+'/retirement';
   const hostname=odooSubdomain+'.example.test';
   assert.equal((await post(retirement,{action:'prepare',confirmation:hostname},owner.cookie)).status,403);
@@ -150,5 +161,8 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='retirement'");
   assert.equal(await workOnce(work),true);
   assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'retired');
+  assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'final');
+  assert.equal((await get(logs,admin.cookie)).body.state,'retired');
+
 
 });

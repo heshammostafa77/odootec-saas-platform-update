@@ -13,7 +13,7 @@ function fixture(){
   return {status:200,data:{items:[]}};
  };
  const entries=[{id:'backup-owned',project:'sample',key:'portal/sample/backup-owned.zip',size:3,sha256:'abc',createdAt:'2026-11-07T10:00:00Z',type:'manual'}];
- let gets=0;const store={list:async()=>entries,get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
+ let gets=0;const store={list:async()=>entries,json:async()=>null,get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
  return {writes,entries,get gets(){return gets;},service:projectBackups({kubernetes:k,config,projects:async()=>[pilot],hasBuild:async()=>false,store})};
 }
 test('staging and development cannot create or download production backups',async()=>{
@@ -49,4 +49,19 @@ test('S3 signing binds path and query and refuses plaintext endpoints',()=>{
  assert.equal(a.url.pathname,'/backups/portal/sample/a.zip');assert.match(a.headers.Authorization,/SignedHeaders=host;x-amz-content-sha256;x-amz-date/);
  assert.notEqual(a.headers.Authorization,signedS3(settings,'portal/other/a.zip',{},new Date('2026-11-07T00:00:00Z')).headers.Authorization);
  assert.throws(()=>signedS3({...settings,endpoint:'http://s3.example.com'}),/HTTPS/);
+});
+
+
+test('retired subscription lists verified final backup without querying runtime jobs',async()=>{
+ const f=fixture();
+ const backup={id:'final-sample-123456789abc',createdAt:'2026-11-09T10:00:00Z',size:3,sha256:'a'.repeat(64)};
+ f.entries.push({...backup,type:'final',branch:'PRD',project:'sample',key:'portal/sample/'+backup.id+'.zip'},
+   {...backup,id:'foreign',type:'final',branch:'PRD',project:'other'});
+ const receipt={phase:'retired',backup,verifiedAt:'2026-11-09T10:01:00Z'};
+ const result=await f.service.subscriptionList(pilot,receipt);
+ assert.deepEqual(result.backups,[{...backup,type:'final',status:'completed',verifiedAt:receipt.verifiedAt}]);
+ assert.equal(f.gets,0);
+ f.entries.pop();
+ f.entries.pop();
+ assert.equal((await f.service.subscriptionList(pilot,receipt)).backups[0].status,'unavailable');
 });

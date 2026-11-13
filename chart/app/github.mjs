@@ -776,6 +776,42 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return {status, body};
   }
 
+  async function odooLogs(pilot, managed = false) {
+    const pods = '/api/v1/namespaces/' + pilot.workloadNamespace + '/pods';
+    const listing = await kubernetes(pods + '?' + new URLSearchParams({
+      labelSelector: 'hmlab.io/project=' + pilot.project
+    }));
+    if (listing.status !== 200) throw new Error('Could not list Odoo pods.');
+    const pod = listing.data.items.filter(item => !item.metadata.deletionTimestamp &&
+      (!managed || (item.metadata.labels?.['hmlab.io/project']===pilot.project &&
+        item.metadata.ownerReferences?.some(owner=>owner.controller && owner.kind==='ReplicaSet' &&
+          owner.name.startsWith(pilot.workloadDeployment+'-')))) &&
+      item.spec.containers.some(container=>container.name==='odoo'))
+      .sort((a,b)=>b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
+    if (!pod) return {status:200,body:{logs:'',pod:null}};
+    const result=await kubernetes(pods+'/'+encodeURIComponent(pod.metadata.name)+'/log?'+
+      new URLSearchParams({container:'odoo',tailLines:'500',limitBytes:'262144'}),undefined,'GET',{plainText:true});
+    if (result.status!==200) return {status:result.status===400 || result.status===404 ? 409 : 502,
+      body:{error:'Odoo logs are temporarily unavailable. The pod may be starting.'}};
+    return {status:200,body:{pod:pod.metadata.name,logs:result.data.replace(/\bS\/[A-Za-z0-9_-]+/g,'S/[redacted]')}};
+  }
+
+  async function managedOperations(id,section) {
+    const record=await managedRecord(id);
+    if (record?.data.saasOrderId!==id || record.data.saasPhase!=='ready')
+      return {status:404,body:{error:'Managed subscription unavailable.'}};
+    const pilot=dynamicPilot(record);
+    const retirement=JSON.parse(record.data.saasRetirement || 'null');
+    if (section==='backups') {
+      if (!backups) return {status:503,body:{error:'Backup storage is unavailable.'}};
+      return {status:200,body:await backups.subscriptionList(pilot,retirement)};
+    }
+    if (retirement?.phase==='retired') return {status:200,body:{pod:null,logs:'',state:'retired'}};
+    if (record.data.deleting || subscriptionPaused(record.data))
+      return {status:200,body:{pod:null,logs:'',state:'stopped'}};
+    return odooLogs(pilot,true);
+  }
+
   function managedExpiry(months) {
     const date = new Date();
     const day = date.getUTCDate();
@@ -1680,28 +1716,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             { logs: '', pod: null, message: 'Database imports are unavailable for this branch.' });
           return true;
         }
-        const pods = '/api/v1/namespaces/' + pilot.workloadNamespace + '/pods';
-        const listing = await kubernetes(pods + '?' + new URLSearchParams({
-          labelSelector: 'hmlab.io/project=' + pilot.project
-        }));
-        if (listing.status !== 200) throw new Error('Could not list Odoo pods.');
-        const pod = listing.data.items.filter(item => !item.metadata.deletionTimestamp &&
-          item.spec.containers.some(container => container.name === 'odoo'))
-          .sort((a, b) => b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
-        if (!pod) {
-          send(200, { logs: '', pod: null });
-          return true;
-        }
-        const logs = await kubernetes(pods + '/' + encodeURIComponent(pod.metadata.name) + '/log?' +
-          new URLSearchParams({ container: 'odoo', tailLines: '500', limitBytes: '262144' }),
-          undefined, 'GET', { plainText: true });
-        if (logs.status !== 200) {
-          send(logs.status === 400 || logs.status === 404 ? 409 : 502, {
-            error: 'Odoo logs are temporarily unavailable. The pod may be starting.'
-          });
-          return true;
-        }
-        send(200, { pod: pod.metadata.name, logs: logs.data.replace(/\bS\/[A-Za-z0-9_-]+/g, 'S/[redacted]') });
+        const result=await odooLogs(pilot);
+        send(result.status,result.body);
       } else if (path === '/api/project-commits' && req.method === 'GET') {
         if (!session) {
           send(401, { error: 'Sign in with GitHub to view commit history.' });
@@ -1858,6 +1874,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.statusManaged = statusManaged;
   handler.managedLifecycle = managedLifecycle;
   handler.managedRetirement = retirement.action;
+  handler.managedOperations = managedOperations;
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

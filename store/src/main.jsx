@@ -391,6 +391,46 @@ function Retirement({order,onChange}) {
   </div>;
 }
 
+const backupTypes={automatic:'Scheduled',manual:'Manual',rollback:'Rollback',final:'Final'};
+const backupStatuses={completed:'Completed',running:'Running',failed:'Failed',unavailable:'Unavailable'};
+const backupSize=new Intl.NumberFormat(undefined,{style:'unit',unit:'megabyte',maximumFractionDigits:2});
+
+function SubscriptionOperations({id}) {
+  const [section,setSection]=useState(null);
+  return <div className="dashboard-stack">
+    <div className="workspace-tabs" aria-label="Subscription operations">
+      <button type="button" aria-pressed={section==='backups'} onClick={()=>setSection('backups')}>Backups</button>
+      <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
+    </div>
+    {section && <SubscriptionOperationView key={section} id={id} section={section}/>}
+  </div>;
+}
+
+function SubscriptionOperationView({id,section}) {
+  const {data,error,reload}=useData('/admin/subscriptions/'+id+'/'+section);
+  return <div className="dashboard-stack">
+      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh {section==='backups'?'backups':'logs'}</button></div>
+      <ErrorNotice message={error}/>
+      {!data && !error && <p role="status">Loading…</p>}
+      {section==='backups' && data && (data.backups.length ? <div className="table-wrap">
+        <table aria-label="Subscription backups">
+          <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th></tr></thead>
+          <tbody>{data.backups.map(backup=><tr key={backup.id}>
+            <td><strong>{backupTypes[backup.type] || 'Backup'}</strong><div className="backup-id">{backup.id}</div>
+              {backup.verifiedAt && <details><summary>Verification</summary><div>{date(backup.verifiedAt)}</div><code className="backup-id">{backup.sha256}</code></details>}</td>
+            <td>{date(backup.createdAt)}</td><td>{backupStatuses[backup.status] || 'Unknown'}</td>
+            <td>{backup.size==null?'—':backup.size<1000000?backup.size.toLocaleString()+' bytes':backupSize.format(backup.size/1000000)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : <p>No backups found.</p>)}
+      {section==='logs' && data && (data.logs ? <>
+        <p className="muted">{data.pod} · Up to 500 recent lines</p>
+        <pre className="subscription-log" tabIndex={0} aria-label="Recent Odoo logs">{data.logs}</pre>
+      </> : <p role="status">{data.state==='retired'?'Odoo logs are unavailable after retirement.':
+        data.state==='stopped'?'Odoo is stopped.':'No recent Odoo logs are available.'}</p>)}
+  </div>;
+}
+
 function AdminSubscription({order}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
@@ -424,6 +464,7 @@ function AdminSubscription({order}) {
         onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
       {lifecycle.ready && <OdooLink url={order.instance_url}/>}
     </div>}
+    {['ready','retired'].includes(order.status) && <SubscriptionOperations key={order.id} id={order.id}/>}
     <Retirement order={order} onChange={setRetirement}/>
   </section>;
 }
