@@ -12,10 +12,14 @@ preserve historical milestones and their original follow-ups.
 **Talabat and SaaS login addresses.** Talabat now uses
 [talabt.dev.odootec.com](https://talabt.dev.odootec.com/web/login) on its
 existing Production database. The former hostname was retired. Platform
-backend **142** supports customer-selected addresses. The Store signup UI
-and its availability button are tested in source and await the Store rollout.
+backend **142** and Store **15** support customer-selected addresses.
+The live signup page accepted an Arabic company name and the availability
+button returned the expected results for free and reserved addresses.
 Existing customers can enter a company name for a new subscription while
 keeping their account name and earlier subscriptions.
+The Construction subscription **عقارى** is Ready at
+[aqary.dev.odootec.com](https://aqary.dev.odootec.com/web/login) with its own
+Odoo 20 Enterprise database.
 See the [address checkpoint](docs/CHECKPOINT.md#saas-login-addresses-and-talabat-cutover).
 
 **Managed SaaS provisioning:** Store approval creates and links a standard

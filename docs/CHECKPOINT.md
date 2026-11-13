@@ -34,21 +34,24 @@ with simulated provider responses. It preserved `عقارى` in the company
 field and showed both the unavailable and available button results. The
 live HMLAB provider independently confirmed `aqary` was available.
 
-Store **14** is still live. The final amd64 Store image was built locally as
-`registry.dev.odootec.com/odootec-store:branded-address-20261113`, based on the
-cached installed Store image. Registry publication requires the existing
-publisher's Docker login. After publishing, record the new digest in
-`store/values-hmlab.yaml`, run the additive Store schema migration, and roll
-out the web and worker with their existing Helm values and Secret references.
-Verify the address button and create the authorized Construction subscription
-for the existing Store account using company name `عقارى` and subdomain
-`aqary`. The new-account signup path passed automated tests with an Arabic
-company name. The existing account and its orders are already present.
-If the deployment session cannot see the publisher login, push the prepared
-tag from the same terminal where the registry login succeeded. Use the
-registry digest returned by that push for the rollout.
-Preserve the pilot approval policy. Store **14** and backend **141**
-are the previous releases. Coordinate rollback of signup across both releases.
+Store **15** went live on November 13 at 13:38 Cairo time. The amd64 image
+digest is pinned in `store/values-hmlab.yaml`. It was published using the
+existing HMLAB registry publisher Secret. Helm lint and the rendered diff
+passed, the additive schema job ran, and the web and worker rolled out
+with the existing settings and Secret references. Store **14** is the
+previous release. Coordinate any signup rollback with backend **141**.
+
+The live signup form preserved `عقارى` in the company field. The address
+button accepted a free test label and rejected `aqary` after the authorized
+Construction order reserved it. Store approval queued order
+`ff65dbe7-d739-43a3-a8c0-9ae46e6a8867` for the existing customer account,
+with one user and a one-month pilot term. The account name and Talabat
+order were preserved.
+The Store marked **عقارى** Ready at `https://aqary.dev.odootec.com/web/login`
+and recorded the access email as sent. The separate CNPG cluster
+`saas-ff65dbe7d73943a3a8c09ae46-db` is healthy. The isolated checks, backup
+and install jobs passed, PostgreSQL lists `initial_database` and
+`base_account_budget` as installed, and the public login returned HTTPS 200.
 
 ## Repository-root Odoo addons
 
@@ -1976,11 +1979,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Finish the [Store signup address rollout](#saas-login-addresses-and-talabat-cutover)
-once the existing registry publisher login is available. Talabat's
-hostname cutover is complete.
-
-Then resume the public SFTP upload and resume test on one selected Staging branch.
+Resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
 then follow the [SFTP runbook](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint).
 The later November 11 check already confirmed hostname resolution and the
