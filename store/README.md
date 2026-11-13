@@ -42,9 +42,8 @@ only on the selected request. Include a temporary provisioning failure in the
 managed test and verify the retry creates one project and one ready email.
 
 Before an authorized rollout, record the installed Helm revision, both running
-image digests, and the Store preview, signup, and provider settings. As of the
-2026-11-12 read-only check, the Store release was revision 10. Recheck it at
-release time. Pin the candidate image by digest and preserve the installed
+image digests, and the Store preview, signup, and provider settings. Pin the
+candidate image by digest and preserve the installed
 Secret references. The dashboard redesign uses the existing schema and APIs.
 
 After rollout, check the web and worker deployments, public HTTPS and the

@@ -93,8 +93,13 @@ were skipped and local Helm was unavailable. The React portal type check,
 build and all 71 tests passed. The Store’s three integration tests use separate
 disposable local PostgreSQL databases and mock provisioning and email.
 
-The dashboard changes have been verified locally. The live Store is at Helm revision 11.
-Live deployment and a signed-in check with Talabat's actual data are pending.
+On 2026-11-13, the dashboard redesign went live at Store Helm revision 12.
+Both web and worker deployments were Ready. The homepage, customer and admin
+routes served the new React assets over HTTPS, and the protected APIs rejected
+anonymous requests. All three Store integration tests passed before rollout.
+The live signed-in check with Talabat and the Store administrator is pending.
+Revision 11 is the rollback point. The upgrade reused the installed values and
+kept schema initialization disabled.
 See the [Store release and rollback checklist](../store/README.md#dashboard-release-and-rollback-checklist).
 
 ## HMLAB read-only health check

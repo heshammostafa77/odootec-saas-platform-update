@@ -21,7 +21,7 @@ for projects whose Odoo image includes all platform modules. See the
 
 **OdooTec SaaS Store:** the separate React and Node.js pilot is live in public
 preview at `https://store.dev.odootec.com` (Helm release `odootec-store`,
-revision **11**). It uses a dedicated two-instance PostgreSQL cluster. Signup
+revision **12**). It uses a dedicated two-instance PostgreSQL cluster. Signup
 and manual request intake are open with the developer pilot banner. The store
 administrator account exists. A disposable Construction Kit order passed
 approval, provisioning, HTTPS login, and an addon query using the registered
@@ -34,7 +34,7 @@ See the [pilot checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot). The sto
 worker uses Google Workspace SMTP relay with `saas@odootec.com`. The store
 administrator confirmed that the reset message reached the inbox.
 See the [store runbook](store/README.md) on `codex/odootec-store`.
-The customer and administrator dashboard redesign is verified locally. See the
+The customer and administrator dashboard redesign is live. See the
 [dashboard checkpoint](docs/CHECKPOINT.md#store-dashboard-design) for test scope
 and the [release and rollback checklist](store/README.md#dashboard-release-and-rollback-checklist).
 
