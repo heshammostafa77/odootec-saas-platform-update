@@ -100,9 +100,12 @@ for the release and deployment state.
 
 ## Where to put new Odoo modules
 
-Put each custom addon under `addons/<module_name>/` at the root of the
-target Odoo source repository. For example, the manifest for `my_module`
-goes at `addons/my_module/__manifest__.py`.
+The updated build code supports addon directories at the repository root,
+such as `my_module/__manifest__.py`. Existing
+`addons/my_module/__manifest__.py` layouts also work. Different modules may
+use different layouts. Keep each module in one location. Root addon support
+requires the portal backend rollout. See the
+[rollout checkpoint](docs/CHECKPOINT.md#repository-root-odoo-addons).
 
 - **Regular HMLAB project.** Use the GitHub repository linked to that
   project. Push the addon to its Staging branch and verify the build and
@@ -113,10 +116,11 @@ goes at `addons/my_module/__manifest__.py`.
   branch. Each tenant has its own repository and database.
 - **Future SaaS subscriptions.** Use the package source repository. For
   Construction, this is `heshammostafa77/construction-saas-kit` on `main`.
-  Add the module's technical name to `depends` in
-  `addons/initial_database/__manifest__.py` if every new tenant should have it
-  installed. After pushing, save the mapping again under **Projects →
-  Settings → SaaS Packages** to pin the new commit for future approvals.
+  Add the module's technical name to `depends` in the bootstrap manifest
+  (`initial_database/__manifest__.py` or `addons/initial_database/__manifest__.py`)
+  if every new tenant should have it installed. After pushing, save the mapping
+  again under **Projects → Settings → SaaS Packages** to pin the new commit
+  for future approvals.
 
 On existing Staging and Production databases, a successful build refreshes
 the Apps catalog. Install a new addon from Apps unless an Odoo dependency or

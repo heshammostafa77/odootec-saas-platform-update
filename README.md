@@ -178,9 +178,12 @@ Existing databases must use PostgreSQL attachments; checks reject file-backed
 attachment references so a logical snapshot cannot silently omit their bytes.
 Migrate those attachments using their original files before deploying.
 
-Repository addons belong in `addons/<module>/`, including their Python, XML, CSV,
-static assets and tests. The exact commit archive is saved as immutable source
-chunks with a checksum; extraction rejects traversal and links. Source is packaged
+Repository addons can live directly at `<module>/__manifest__.py` or at
+`addons/<module>/__manifest__.py`. Keep each addon's Python, XML, CSV, static
+assets and tests together in its module directory. A repository can mix layouts
+for different modules. Keep each module in one location. The exact commit archive
+is saved as immutable source chunks with a checksum; extraction rejects traversal
+and links. Source is packaged
 against the selected pinned Odoo base image, rather than building an arbitrary
 repository Dockerfile. Repository code runs without a Kubernetes service-account
 token or registry credentials. Check jobs cannot reach external services and use

@@ -15,9 +15,10 @@ Saving verifies the repository through the existing GitHub App and pins the
 commit and the Odoo image. To publish new code, save the mapping again. Existing
 tenant projects retain their own repositories and databases.
 
-Put the installable `initial_database` addon under `addons/`. Its manifest
-declares the modules every new customer should receive. Provisioning starts
-with an empty PostgreSQL database, skips demo data, and verifies the bootstrap
+Put the installable bootstrap addon at `initial_database/__manifest__.py` or
+`addons/initial_database/__manifest__.py`. Use one location. List the modules
+every new customer should receive in the bootstrap manifest's `depends`.
+Provisioning starts with an empty PostgreSQL database, skips demo data, and verifies the bootstrap
 addon is installed before the first deployment is marked Ready. Enterprise
 activation remains separate from the Store subscription.
 

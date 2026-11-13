@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Repository-root Odoo addons
+
+The shared build runner now discovers top-level addon directories by their
+`__manifest__.py` and accepts the existing `addons/<module>/` layout. Both
+layouts use the same extraction and validation rules and runtime mount. A
+module spread across both locations fails validation. Regular HMLAB projects
+and managed SaaS tenants use this runner. Package mapping accepts the bootstrap
+manifest at either location and still pins the selected GitHub commit.
+
+The portal backend rollout is pending. Before relying on root-level addons in
+the lab, verify the current Helm revision and confirm there are no active
+builds. Roll out the updated backend using the existing deployment procedure.
+Verify a root addon in disposable Staging and a root `initial_database` in a
+disposable SaaS package and tenant. Existing package pins and project repositories
+can retain their current layout.
+
 ## Customer instance monitoring
 
 On 2026-11-13 the customer Monitoring tab went live at Store revision 13 and

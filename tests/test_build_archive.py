@@ -52,6 +52,28 @@ class ArchiveChecks(unittest.TestCase):
 
     def test_valid_addon(self):
         self.assertEqual(self.check_archive({'addons/demo/__manifest__.py': "{'name':'Demo'}", 'addons/demo/__init__.py': ''}), ['demo'])
+    def test_root_and_nested_addons_share_the_build_directory(self):
+        files = {
+            'initial_database/__init__.py': '',
+            'initial_database/__manifest__.py': "{'name':'Bootstrap', 'depends':['demo']}",
+            'addons/demo/__manifest__.py': "{'name':'Demo'}",
+            'scripts/unrelated.py': 'def bad(',
+            'examples/nested/__manifest__.py': "{'name':'Ignored'}",
+        }
+        self.assertEqual(self.check_archive(files), ['demo', 'initial_database'])
+
+    def test_addon_sources_cannot_be_split_or_duplicated_across_layouts(self):
+        with self.assertRaisesRegex(ValueError, 'repository root and under addons/'):
+            self.check_archive({'demo/__manifest__.py': '{}', 'addons/demo/__init__.py': ''})
+
+    def test_root_addons_receive_the_same_validation_as_nested_addons(self):
+        with self.assertRaises(SyntaxError):
+            self.check_archive({'demo/__init__.py': 'def bad(', 'demo/__manifest__.py': '{}'})
+        with self.assertRaisesRegex(ValueError, 'links'):
+            self.check_archive({'demo/__manifest__.py': '{}'}, link=True)
+        with self.assertRaisesRegex(ValueError, 'reserved'):
+            self.check_archive({'hmlab_shared_state/__manifest__.py': '{}'})
+
     def test_readme_only_repo_needs_no_customer_addon(self):
         self.assertEqual(self.check_archive({'README.md': '# Customer project'}), [])
         self.assertEqual(runner.module_plan({}, {}), {'install': [], 'upgrade': [], 'available': []})

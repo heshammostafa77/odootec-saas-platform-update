@@ -553,11 +553,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
       const commit = await apiRequest(path + '/commits/' + encodeURIComponent(ref), access);
       if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('GitHub did not return a commit.');
-      const manifest = await apiRequest(path + '/contents/addons/initial_database/__manifest__.py?ref=' + commit.sha, access);
-      if (manifest.type !== 'file') throw Object.assign(Error('The selected revision must include addons/initial_database/__manifest__.py.'), { status: 422 });
+      const manifests = await Promise.all(['initial_database', 'addons/initial_database'].map(async directory => {
+        try {
+          return await apiRequest(path + '/contents/' + directory + '/__manifest__.py?ref=' + commit.sha, access);
+        } catch (error) {
+          if (error.status === 404) return null;
+          throw error;
+        }
+      }));
+      const manifestCount = manifests.filter(manifest => manifest?.type === 'file').length;
+      if (manifestCount !== 1)
+        throw Object.assign(Error('The selected revision must include initial_database/__manifest__.py in exactly one location: the repository root or under addons/.'), { status: 422 });
       return { repository: repo.full_name, repositoryId: String(repo.id), ref, revision: commit.sha, odooRelease, image: runtime.image };
     } catch (error) {
-      if (error.status === 404) throw Object.assign(Error('Check the GitHub App access, the selected revision, and addons/initial_database/__manifest__.py.'), { status: 422 });
+      if (error.status === 404) throw Object.assign(Error('Check the GitHub App access and the selected repository revision.'), { status: 422 });
       if (error.status === 422) throw error;
       throw Object.assign(Error('Could not verify the package source with GitHub.'), { status: 503 });
     }

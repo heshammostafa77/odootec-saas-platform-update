@@ -26,7 +26,10 @@ def extract():
     destination.mkdir(parents=True, exist_ok=True)
     total = count = 0
     requirements_seen = False
+    entries = []
+    root_modules = set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
+        # Discover root addons before copying files, regardless of archive order.
         for member in source:
             total += member.size
             count += 1
@@ -38,20 +41,34 @@ def extract():
             relative = path.parts[1:]
             if not relative:
                 continue
+            entries.append((member, relative))
+            if (len(relative) == 2 and relative[0] != 'addons'
+                    and relative[1] == '__manifest__.py' and not member.isdir()):
+                root_modules.add(relative[0])
+
+        for member, relative in entries:
             if relative == ('requirements.txt',) and member.isfile():
                 requirements_seen = True
                 if source.extractfile(member).read().strip():
                     print('HMLAB_REQUIREMENTS:blocked', flush=True)
                     raise ValueError('Python requirements need an administrator-built base image; automatic pip installation is not enabled')
-            if relative[0] != 'addons':
-                continue
             if member.isdir():
+                continue
+            if relative[0] == 'addons':
+                addon_path = relative[1:]
+                if len(addon_path) < 2:
+                    raise ValueError('Place each addon in <module>/ or addons/<module>/')
+                if addon_path[0] in root_modules:
+                    raise ValueError('Addon appears at the repository root and under addons/: ' + addon_path[0])
+            elif relative[0] in root_modules:
+                addon_path = relative
+            else:
                 continue
             if not member.isfile() or member.size > 8 * 1024 * 1024:
                 raise ValueError('Addon links, submodules and files over 8 MiB are unsupported')
-            if len(relative) < 3 or relative[1] == 'hmlab_shared_state':
-                raise ValueError('Place each addon in addons/<module>; hmlab_shared_state is reserved')
-            target = destination.joinpath(*relative[1:])
+            if addon_path[0] == 'hmlab_shared_state':
+                raise ValueError('hmlab_shared_state is reserved')
+            target = destination.joinpath(*addon_path)
             target.parent.mkdir(parents=True, exist_ok=True)
             content = source.extractfile(member).read()
             if target.suffix == '.py':
@@ -127,7 +144,7 @@ def module_plan(versions, installed, previous=(), development=False, policy='all
     if development:
         install = sorted(set(versions) if policy == 'all' else set(selected) & set(versions) if policy == 'selected' else set())
         if policy == 'selected' and set(selected) - set(versions):
-            raise ValueError('Selected Development modules are missing from addons/')
+            raise ValueError('Selected Development modules are missing from the repository')
     upgrades = []
     for name in sorted(set(versions) & set(installed)):
         current = installed[name]
@@ -211,7 +228,7 @@ def _execute(check):
                        json.loads(os.environ.get('DEVELOPMENT_MODULES', '[]')), canonical_version)
     if bootstrap:
         if bootstrap not in versions:
-            raise ValueError('An installable addons/initial_database module is required')
+            raise ValueError('An installable initial_database addon is required at the repository root or under addons/')
         plan['install'].append(bootstrap)
         plan['available'] = [name for name in plan['available'] if name != bootstrap]
     print('BUILD_MODULE_PLAN:' + json.dumps(plan, sort_keys=True), flush=True)

@@ -1,10 +1,48 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { saasPackageCatalog, saasPackageRoutes } from '../chart/app/saas-packages.mjs';
 import { managedSaasRoutes } from '../chart/app/managed-saas.mjs';
+import { githubRoutes } from '../chart/app/github.mjs';
+
+test('SaaS package mappings accept one bootstrap manifest at the pinned commit in either layout', async t => {
+  const repository = 'owner/construction-saas-kit';
+  const revision = 'a'.repeat(40);
+  const image = 'registry.example.test/odoo@sha256:' + 'b'.repeat(64);
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const handler = githubRoutes({
+    config: { owner: 'owner', installationId: '1', origin: 'https://portal.example.test', provisioning: { odooImage: image } },
+    credentials: { appId: '1', privateKey },
+    kubernetes: async () => assert.fail('Repository verification must not write to Kubernetes')
+  });
+  const root = 'initial_database/__manifest__.py';
+  const nested = 'addons/' + root;
+  let files;
+  t.mock.method(globalThis, 'fetch', async url => {
+    const { pathname, searchParams } = new URL(url);
+    const success = data => Response.json(data);
+    if (pathname === '/app/installations/1') return success({ account: { login: 'owner' } });
+    if (pathname === '/app/installations/1/access_tokens') return success({ token: 'synthetic' });
+    const repo = '/repos/' + repository;
+    if (pathname === repo)
+      return success({ private: true, owner: { login: 'owner' }, full_name: repository, name: 'construction-saas-kit', id: 123 });
+    if (pathname === repo + '/commits/main') return success({ sha: revision });
+    assert.ok(pathname.startsWith(repo + '/contents/'));
+    assert.equal(searchParams.get('ref'), revision);
+    const file = pathname.slice((repo + '/contents/').length);
+    assert.ok([root, nested].includes(file));
+    return files.includes(file) ? success({ type: 'file' }) : Response.json({}, { status: 404 });
+  });
+  const resolve = () => handler.resolveSaasRepository({ repository, ref: 'main', odooRelease: '20-community' });
+  for (files of [[root], [nested]]) {
+    assert.deepEqual(await resolve(), { repository, repositoryId: '123', ref: 'main', revision, odooRelease: '20-community', image });
+  }
+  for (files of [[], [root, nested]]) {
+    await assert.rejects(resolve, { status: 422, message: /exactly one location/ });
+  }
+});
 
 test('repository approvals pass a pinned bootstrap release to provisioning without a template project', async () => {
   const id = randomUUID(), base = '/api/internal/managed-saas';
