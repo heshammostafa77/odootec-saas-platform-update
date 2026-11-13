@@ -17,7 +17,12 @@ capacity by worker plan and storage by linked Production project. Enter a target
 count to price a worker pool sized for one unavailable worker. Nodes shows
 remaining placement headroom before creating a project. Actual local PVC and
 build scratch measurements currently cover the Construction Kit disk pilot.
-See the [sizing and disk pilot checkpoint](docs/CHECKPOINT.md#digitalocean-sizing-and-construction-kit-disk-pilot).
+Portal UI **58** is the verified rollout. Open **DigitalOcean Cost**, choose
+a preset of 10, 20, 30, 50 or 60 under **Target SaaS instances**, or enter a
+custom count. With **Size for one worker unavailable** enabled, the calculator
+shows the required worker count and monthly cost for each plan. See the
+[rollout checkpoint](docs/CHECKPOINT.md#target-saas-sizing-with-worker-failover)
+for assumptions and verification.
 
 **Development build checks.** Verified README-only pushes on Development
 branches show **Checks skipped** without creating an Odoo test database.

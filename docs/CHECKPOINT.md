@@ -5,7 +5,10 @@ note and that action preserve deployment and verification history.
 
 ## Target SaaS sizing with worker failover
 
-Portal UI **58** adds presets of 10, 20, 30, 50 and 60 plus a custom target.
+Portal UI **58** is deployed with backend **165**. The portal serves the
+bundle built for feature commit `53c4b54` on `codex/saas-target-sizing`.
+Open Infrastructure Monitoring → DigitalOcean Cost and use **Target SaaS
+instances** to choose 10, 20, 30, 50 or 60 or enter a custom target.
 Automatic sizing rounds the target up to whole workers using the existing
 per-worker capacity model, then adds one worker. The cost covers all workers,
 tenant volumes and configured shared services. The plan table compares each
@@ -13,8 +16,10 @@ worker size for the same target. Manual mode allows a fixed worker count
 and shows when it falls short after losing one worker.
 
 At four instances per 8-vCPU/16-GiB Basic worker, a target of 20 requires
-six workers and estimates $673 per month with 20 GiB per instance and the
-default shared services. This assumes tenant volumes can reattach and
+six workers and estimates $673 per month. The estimate includes $576 for
+workers, $40 for 400 GiB of tenant volumes and $57 for the HA control plane,
+load balancer and base Spaces subscription. The five remaining workers
+have modeled capacity for 20 instances. This assumes tenant volumes can reattach and
 workloads can restart on the surviving workers. Chrome verified all presets,
 custom targets, plans with zero capacity and manual mode. Portal UI **57**
 is the rollback point.
@@ -2681,9 +2686,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/saas-target-sizing` and verify backend **165**, portal
-UI **58**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
-the migration. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/saas-target-sizing` and verify backend **165** and portal UI **58**.
+Resume with the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover).
+Compare request headroom and measured build peaks for the intended migration
+scenario. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
