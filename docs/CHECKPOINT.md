@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS subscription backups and Odoo logs
+
+Live on November 13, 2026, at backend **145** and Store **18** from
+`codex/saas-admin-backups-logs`. Store Admin → Customers → subscription
+provides read-only backup history and up to 500 recent lines from the
+subscription’s Production Odoo pod. The log reader redacts session markers.
+Retired subscriptions retain access to backup history, including the final
+backup ID, size, verification time and checksum. The log view reports that
+the retired runtime is gone. The Store shows backup metadata and keeps
+archives in private storage.
+
+Live API verification used only the two disposable Construction orders.
+The restored tenant was linked to the synthetic Store customer without
+sending email. Its backup list included the pre-import safety backup, and
+the log API returned 114 lines from its Odoo pod. The retired subscription
+listed its verified final backup and returned a retired log status. The
+synthetic customer session received 403 on both views for both orders.
+The frontend build, repository checks and disposable Store PostgreSQL
+integration tests passed. Talabat and عقارى retained their database,
+deployment and backup-claim identities, and both login URLs returned 200.
+
+Rollback points are backend **144** and Store **17**. The Helm diff changed
+only the portal app and its checksum, plus the Store image. Installed
+configuration and Secret references were preserved.
+
 ## SaaS subscription retirement
 
 Live on November 13, 2026, at backend **144** and Store **17** from
@@ -2092,10 +2117,11 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-final-backup-restore-drill` and verify
-backend **144** and Store **17**. The original disposable Construction order
-is retired. Its final backup was restored into a new disposable tenant that
-remains available for inspection. See the [restore drill](#construction-final-backup-restore-drill).
+For SaaS administration, pull `codex/saas-admin-backups-logs` and verify
+backend **145** and Store **18**. For signed-in browser acceptance, search
+for the disposable customer in Store Admin and open the restored and
+retired Construction subscriptions. The restored one has recent Odoo logs
+and a pre-import backup. The retired one has the verified final backup.
 
 For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,

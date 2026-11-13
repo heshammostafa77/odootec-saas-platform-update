@@ -9,6 +9,12 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**SaaS subscription backups and logs.** Store Admin → Customers → subscription
+shows backup history and recent Odoo logs for managed HMLAB subscriptions.
+Retired subscriptions show the retained final backup and its verification
+details. Backend **145** and Store **18** are live. See the
+[verification checkpoint](docs/CHECKPOINT.md#saas-subscription-backups-and-odoo-logs).
+
 **SaaS subscription deletion.** Store Admin → Customers → subscription →
 Delete subscription uses separate hostname confirmations to prepare a final
 backup and then delete the tenant. HMLAB **144** and Store **17** are live.
