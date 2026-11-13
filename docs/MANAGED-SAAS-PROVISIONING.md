@@ -13,7 +13,8 @@ branch or commit to pin, and the Odoo release. For Construction, use
 `heshammostafa77/construction-saas-kit`, `main`, and **20.0 Enterprise**.
 Saving verifies the repository through the existing GitHub App and pins the
 commit and the Odoo image. To publish new code, save the mapping again. Existing
-tenant projects retain their own repositories and databases.
+tenant projects retain their own repositories and databases. For updates to
+existing subscriptions, use the [Construction Kit rollout runbook](CONSTRUCTION-KIT-UPGRADES.md).
 
 Put the installable bootstrap addon at `initial_database/__manifest__.py` or
 `addons/initial_database/__manifest__.py`. Use one location. List the modules

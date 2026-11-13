@@ -9,6 +9,12 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Construction Kit upgrades.** Use the
+[existing-tenant rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md). The
+simulated addon release passed upgrade and snapshot rollback on the disposable
+tenant, then the successful probe was promoted to عقارى and Talabat.
+See the [upgrade checkpoint](docs/CHECKPOINT.md#construction-kit-upgrade-and-rollback-drill).
+
 **SaaS subscription usage.** Store Admin → Customers → subscription → Usage
 shows 17 charts covering compute, storage, database activity, request performance
 and Odoo log events. The Odoo logs view can filter errors and warnings.

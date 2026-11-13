@@ -3,6 +3,51 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Construction Kit upgrade and rollback drill
+
+The [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) defines how to promote
+reviewed Kit changes to existing customer repositories while preserving
+their databases. On November 13, 2026, Kit `main` at `aa6e299` matched
+the deployed source trees of the disposable tenant, Talabat and عقارى.
+The approved package pin was left in place. A simulated release on Kit
+branch `codex/construction-update-simulation` at `57e9b29` added the
+`construction_release_probe` addon and bumped the installed
+`initial_database` manifest to `20.0.1.1.0`, declaring the new addon as a
+dependency. The probe writes one configuration marker.
+
+- Disposable Construction: commit `6bc927d` passed build
+  `build-8eae5787ab4ed3fb36e38e2916b9f34c`. The probe installed, the
+  bootstrap module upgraded, and Odoo returned HTTP 200. Commit `53bf557`
+  deliberately failed a migration only on the disposable database after
+  committing a marker. Build `build-df2a20706b1638e4cad0882e3d599ff5`
+  restored the snapshot and previous code, removed the failed migration's
+  marker, and reopened Odoo. All five contacts, four users and 58 attachment
+  fingerprints matched the pre-failure checks.
+- عقارى: commit `49f6056` passed build
+  `build-02a9582824eb61f552c186a9d89fb7ae`.
+- Talabat: commit `fc56048` passed build
+  `build-6afe3f182eab84c64554503c76f7625c`.
+
+The live promotions ran sequentially with user approval and included only
+the successful probe. Both tenants retained their PostgreSQL identities
+and contact, user and attachment fingerprints. The probe and bumped
+bootstrap versions were installed, rollback snapshots were retained, and
+both logins returned HTTP 200.
+
+The first disposable rollback exposed that the no-ACL snapshot did not
+restore the CNPG exporter grants for the attachment metrics view. The
+grants were repaired on the disposable database. Backend **148** introduced
+a rollback grant command that Kubernetes altered in the disposable retest,
+leaving the instance in maintenance after the snapshot restore. Backend
+**149** uses psql's conditional execution without dollar quoting. The
+disposable restore was retried under its existing build lock and reached
+`rolled_back` in build `build-3ad5e67e47fbab33d5328bff20f5041f`. The
+exporter read 281,816 attachment bytes without a manual grant after the
+retry. The corrective commit `8f882ab` removed the failure script and
+deployed the same source tree as the successful probe. The disposable
+tenant returned HTTP 200 and its data fingerprints matched. Store remains
+**19**.
+
 ## SaaS subscription usage and performance
 
 Live on November 13, 2026. Store **19** adds the administrator-only Usage
@@ -2149,8 +2194,9 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-admin-usage` and verify
-backend **147** and Store **19**. The restored disposable Construction
+For SaaS administration, pull `codex/construction-kit-upgrade-drill` and verify
+backend **149** and Store **19**. Use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
+for the next approved Construction Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final
 backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).
