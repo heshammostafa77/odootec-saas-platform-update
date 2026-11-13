@@ -44,7 +44,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
   buildList,enqueue,busy,save,serialize}) {
   const history = record => JSON.parse(record.data.saasUpdate || 'null');
   const stateOf = async(record,update)=>{
-    if (!update || !update.commit || terminal.has(update.phase)) return update;
+    if (!update || !update.commit || (terminal.has(update.phase) && update.phase!=='recovery_required')) return update;
     const builds=await buildList(record);
     const build=builds.find(item=>item.sha===update.commit);
     return build ? {...update,phase:build.phase,build:build.id,backup:build.backup,message:build.message} : update;
@@ -56,7 +56,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     const serving=live?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] || null;
     const update=await stateOf(record,history(record));
     const result={id:data.saasOrderId,host:data.host,serving,update,
-      available:Boolean(release && serving && release.revision!==data.saasKitRevision && update?.release!==release.revision),
+      available:Boolean(release && serving && release.revision!==data.saasKitRevision && (update?.release!==release.revision || update.phase==='blocked')),
       ready:false};
     if (!release || !serving || data.odooRelease!==release.odooRelease ||
         live.spec.template.spec.containers.find(c=>c.name==='odoo')?.image!==release.image) {
@@ -101,7 +101,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
 
   async function reconcile(record) {
     let update=history(record);
-    if (!update || terminal.has(update.phase)) return;
+    if (!update || (terminal.has(update.phase) && update.phase!=='recovery_required')) return;
     if (update.phase==='preparing') {
       const release=await readRelease(record);
       try {
@@ -117,8 +117,8 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
         update={...update,commit,phase:'promoting'};
         await save(record,{saasUpdate:JSON.stringify(update)});
       } catch (error) {
-        await save(record,{saasUpdate:JSON.stringify({...update,phase:'blocked',
-          message:error.status===409?error.message:'Could not prepare the Kit update. Check GitHub access and release history.'})});
+        if (error.status!==409) throw error;
+        await save(record,{saasUpdate:JSON.stringify({...update,phase:'blocked',message:error.message})});
       }
       return;
     }
@@ -145,7 +145,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       return;
     }
     const progress=await stateOf(record,update);
-    if (terminal.has(progress.phase))
+    if (progress.phase!==update.phase && terminal.has(progress.phase))
       await save(record,{saasUpdate:JSON.stringify(progress),...(progress.phase==='succeeded'&&{saasKitRevision:progress.release})});
   }
 
