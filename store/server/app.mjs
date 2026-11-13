@@ -387,6 +387,36 @@ export function storeApp({ db, provider, env = process.env }) {
       }
     });
   }
+  app.get('/api/admin/updates',account,admin,async(req,res)=>{
+    const page=Number(req.query.page || 1);
+    if (!Number.isSafeInteger(page) || page<1 || page>10000) return error(res,422,'Choose a valid page.');
+    const {rows}=await db.query(`SELECT s.id,s.instance_id,s.instance_url,coalesce(s.company_name,a.company) AS company
+      FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+      WHERE s.solution='construction' AND s.status='ready' AND s.instance_id='managed-'||s.id::text
+      ORDER BY lower(coalesce(s.company_name,a.company)),s.id LIMIT 11 OFFSET $1`,[(page-1)*10]);
+    const subscriptions=await Promise.all(rows.slice(0,10).map(async({instance_id,...row})=>{
+      try { return {...row,...await provider.updates(instance_id)}; }
+      catch { return {...row,reason:'Release status temporarily unavailable.'}; }
+    }));
+    res.json({subscriptions,hasMore:rows.length>10});
+  });
+  app.post('/api/admin/subscriptions/:id/updates',account,admin,async(req,res)=>{
+    const {id}=req.params;
+    const {release,serving,confirmation}=req.body || {};
+    if (!uuid.test(id) || !/^[a-f0-9]{40}$/.test(release) || !/^[a-f0-9]{40}$/.test(serving) ||
+        typeof confirmation!=='string') return error(res,422,'Review the release and confirm the Odoo hostname.');
+    const {rows:[row]}=await db.query("SELECT instance_id,instance_url FROM subscriptions WHERE id=$1 AND status='ready' AND solution='construction'",[id]);
+    if (row?.instance_id!=='managed-'+id || !safeInstanceUrl(row.instance_url) || !provider?.updates)
+      return error(res,404,'Managed Construction subscription unavailable.');
+    if (new URL(row.instance_url).hostname!==confirmation) return error(res,422,'Type the exact Odoo hostname.');
+    try {
+      await provider.updates(row.instance_id,{release,serving,confirmation});
+      res.status(202).json({accepted:true});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,failure.detail || 'The subscription or release changed. Refresh and retry.');
+      error(res,502,'HMLAB could not queue the subscription update.');
+    }
+  });
   async function adminRetirement(req,res,input) {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
     const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[req.params.id]);

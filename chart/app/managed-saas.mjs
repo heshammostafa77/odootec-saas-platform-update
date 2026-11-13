@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage|/updates)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -91,6 +91,21 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
         }
       } else {
         const match = instancePath.exec(url.pathname);
+        if (match?.[3] === '/updates') {
+          if (!updates) send(404,{error:'Subscription updates are unavailable.'});
+          else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
+          else {
+            const input=req.method==='POST' ? await smallJson(req) : null;
+            if (req.method==='POST' && (!input || typeof input.confirmation!=='string' ||
+                !/^[a-f0-9]{40}$/.test(input.release) || !/^[a-f0-9]{40}$/.test(input.serving)))
+              send(422,{error:'Select the pinned release and confirm the Odoo hostname.'});
+            else {
+              const result=await updates(match[2],input);
+              send(result.status,result.body);
+            }
+          }
+          return true;
+        }
         if (['/backups','/logs','/usage'].includes(match?.[3])) {
           if (!operations) send(404,{error:'Subscription information unavailable.'});
           else if (req.method!=='GET') send(405,{error:'Method not allowed.'});
@@ -138,36 +153,44 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
   };
 }
 
-// Transfer only the approved tree. Do not check out or execute repository files.
-export async function seedManagedRepository({ source, revision, target, initialHead, access }) {
+// Git objects are handled in a bare temporary repository. Addon files are never checked out.
+export async function withManagedGit(access, operation, date) {
   const path = await mkdtemp(join(tmpdir(), 'hmlab-saas-'));
   try {
     const git = async (...args) => (await exec('git', args, {
       cwd: path, timeout: 45000, maxBuffer: 1024 * 1024,
-      env: { PATH: process.env.PATH, HOME: path, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+      env: { PATH: process.env.PATH, HOME: path, ...(date && {GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}), GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
         GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
         GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + access).toString('base64'),
         GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' }
     })).stdout.trim();
     await git('init', '--bare', '--quiet');
-    await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + source + '.git', revision);
-    const tree = await git('rev-parse', 'FETCH_HEAD^{tree}');
-    await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + target + '.git', initialHead);
-    const targetUrl = 'https://github.com/' + target + '.git';
-    const heads = new Map((await git('ls-remote', '--heads', targetUrl, 'refs/heads/main', 'refs/heads/PRD'))
-      .split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
-    const existing = heads.get('refs/heads/PRD');
-    if (existing && existing === heads.get('refs/heads/main')) {
-      if (existing !== initialHead) await git('fetch', '--no-tags', '--depth=1', targetUrl, existing);
-      if (await git('rev-parse', 'FETCH_HEAD^{tree}') === tree) return existing;
-    }
-    if (heads.has('refs/heads/PRD') || (heads.has('refs/heads/main') && heads.get('refs/heads/main') !== initialHead))
-      throw Error('The managed repository was modified.');
-    const commit = await git('-c', 'user.name=HMLAB SaaS', '-c', 'user.email=saas@odootec.com',
-      'commit-tree', tree, '-p', initialHead, '-m', 'Seed the approved SaaS release');
-    await git('push', '--atomic', targetUrl, commit + ':refs/heads/main', commit + ':refs/heads/PRD');
-    return commit;
+    return await operation(git);
+  } finally { await rm(path, { recursive:true, force:true }); }
+}
+
+export async function seedManagedRepository({ source, revision, target, initialHead, access }) {
+  try {
+    return await withManagedGit(access,async git=>{
+      await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + source + '.git', revision);
+      const tree = await git('rev-parse', 'FETCH_HEAD^{tree}');
+      await git('fetch', '--no-tags', '--depth=1', 'https://github.com/' + target + '.git', initialHead);
+      const targetUrl = 'https://github.com/' + target + '.git';
+      const heads = new Map((await git('ls-remote', '--heads', targetUrl, 'refs/heads/main', 'refs/heads/PRD'))
+        .split('\n').filter(Boolean).map(line => line.split('\t').reverse()));
+      const existing = heads.get('refs/heads/PRD');
+      if (existing && existing === heads.get('refs/heads/main')) {
+        if (existing !== initialHead) await git('fetch', '--no-tags', '--depth=1', targetUrl, existing);
+        if (await git('rev-parse', 'FETCH_HEAD^{tree}') === tree) return existing;
+      }
+      if (heads.has('refs/heads/PRD') || (heads.has('refs/heads/main') && heads.get('refs/heads/main') !== initialHead))
+        throw Error('The managed repository was modified.');
+      const commit = await git('-c', 'user.name=HMLAB SaaS', '-c', 'user.email=saas@odootec.com',
+        'commit-tree', tree, '-p', initialHead, '-m', 'Seed the approved SaaS release');
+      await git('push', '--atomic', targetUrl, commit + ':refs/heads/main', commit + ':refs/heads/PRD');
+      return commit;
+    });
   } catch {
     throw Error('Could not seed the private managed repository.');
-  } finally { await rm(path, { recursive: true, force: true }); }
+  }
 }

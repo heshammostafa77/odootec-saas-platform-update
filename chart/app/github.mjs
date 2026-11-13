@@ -1,3 +1,4 @@
+import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {adminUsagePanelTitles,projectMonitor} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
@@ -26,7 +27,7 @@ const token = () => randomBytes(32).toString('base64url');
 
 import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
 
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, canViewSaas = async () => false }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readConstructionRelease, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -694,7 +695,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const revision = await seedManagedRepository({source:release.repository,revision:release.revision,
         target:repo.full_name,initialHead:head.object.sha,access});
       record = await saveManaged(record,{repository:repo.html_url,repositoryId:String(repo.id),fullName:repo.full_name,
-        saasRevision:revision,saasPhase:'provisioning'});
+        saasRevision:revision,saasPhase:'provisioning',...(release.bootstrapModule && {saasKitRevision:release.revision})});
     }
     const pilot = dynamicPilot(record);
     await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
@@ -1305,6 +1306,64 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     };
     void tick();
   }
+  const updates=saasUpdates({
+    projects:dynamicProjects,readRecord:managedRecord,pilotFor:dynamicPilot,
+    readRelease:async record=>{
+      const pin=await readConstructionRelease?.();
+      const canary=record?.data.saasKitCanary;
+      const release=pin && (canary ? {...pin,revision:canary} : pin);
+      return /^[a-f0-9]{40}$/.test(release?.revision || '') && release?.repository?.toLowerCase()===config.owner.toLowerCase()+'/construction-saas-kit' ? release : null;
+    },
+    readLive:async record=>{
+      const live=await kubernetes(workload(dynamicPilot(record)));
+      return live.status===200 ? live.data : null;
+    },
+    head:async record=>{
+      if (record.data.fullName!==config.owner+'/'+record.data.name || record.data.branch!=='PRD')
+        throw Object.assign(Error('This tenant repository is not eligible.'),{status:409});
+      const commit=(await apiRequest('/repos/'+record.data.fullName+'/branches/PRD',await installationToken())).commit;
+      return {sha:commit.sha,tree:commit.commit.tree.sha};
+    },
+    tree:async(release,record,currentTree)=>{
+      const access=await installationToken();
+      const [kit,seed]=await Promise.all([
+        apiRequest('/repos/'+release.repository+'/git/commits/'+release.revision,access),
+        apiRequest('/repos/'+record.data.fullName+'/git/commits/'+record.data.saasRevision,access)
+      ]);
+      return kit.tree.sha===currentTree || (!record.data.saasKitRevision && kit.tree.sha===seed.tree.sha);
+    },
+    busy:async(record,live)=>{
+      const data=record.data;
+      const replicas=live?.spec.replicas;
+      return !replicas || data.deleting || data.saasRetirement || subscriptionPaused(data) ||
+        live.status?.availableReplicas!==replicas || live.status?.observedGeneration!==live.metadata.generation ||
+        live.metadata.annotations?.[buildLock] || !backups || await builds.hasActive(data.name) ||
+        await imports?.hasActive(data.name) || await backups.running(data.name);
+    },
+    prepare:async(record,release,update)=>prepareKitPromotion({release,data:record.data,previous:update.previous,
+      access:await installationToken(),requestedAt:update.requestedAt}),
+    promote:async(record,release,update)=>prepareKitPromotion({release,data:record.data,previous:update.previous,
+      access:await installationToken(),requestedAt:update.requestedAt,expectedCommit:update.commit}),
+    buildList:record=>builds.list(record.data.name,'PRD'),
+    enqueue:async(pilot,update)=>(await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:update.commit,
+      head_commit:{message:'Promote Construction Kit '+update.release}})).build,
+    save:saveManaged,serialize:provisionOne
+  });
+  if (managedSaasEnabled && builds && readConstructionRelease) {
+    const tick=async()=>{
+      try {
+        await provisionOne(async()=>{
+          for (const pilot of await dynamicProjects()) {
+            if (!pilot.record.data.saasUpdate) continue;
+            try { await updates.reconcile(pilot.record); }
+            catch { console.error('Construction Kit update will retry:',pilot.project); }
+          }
+        });
+      } catch { console.error('Construction Kit update inventory is unavailable.'); }
+      finally { setTimeout(tick,5000).unref(); }
+    };
+    void tick();
+  }
   const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
     cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
   if(branchCleanup && config.enabled){
@@ -1884,6 +1943,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.managedLifecycle = managedLifecycle;
   handler.managedRetirement = retirement.action;
   handler.managedOperations = managedOperations;
+  handler.managedUpdates = async(id,input)=>{
+    const [status,body]=await updates.request(id,input);
+    return {status,body};
+  };
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

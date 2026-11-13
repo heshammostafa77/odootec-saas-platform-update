@@ -71,6 +71,9 @@ export function hmlab(env) {
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
     usage: id => instance(id,'/usage'),
+    updates: (id,input) => instance(id,'/updates',input && {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
+    }),
     access: id => instance(id, '/access', {method:'POST'})
   };
 }

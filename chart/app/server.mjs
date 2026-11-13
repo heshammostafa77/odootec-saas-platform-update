@@ -100,6 +100,7 @@ if (projectSubscriptions) {
 const managedSaasEnabled = Boolean(process.env.MANAGED_SAAS_TOKEN && postgresCatalog);
 const projects = githubRoutes({
   managedSaasEnabled,
+  readConstructionRelease: postgresCatalog && (async()=> (await postgresCatalog.saasPackages.resolveRepository('construction'))?.source),
   config: githubConfig,
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
@@ -150,7 +151,7 @@ const managedSaas = managedSaasRoutes({
   mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
-  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations
+  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations, updates: projects.managedUpdates
 });
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

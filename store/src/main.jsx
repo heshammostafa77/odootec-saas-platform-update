@@ -336,9 +336,10 @@ function ProvisioningActivity({request}) {
     ]}/>
   </section>;
 }
-function AdminNavigation({customers=false}) {
-  return <><a href="/admin" aria-current={customers?undefined:'page'}>Subscription requests</a>
-    <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a></>;
+function AdminNavigation({customers=false,updates=false}) {
+  return <><a href="/admin" aria-current={customers||updates?undefined:'page'}>Subscription requests</a>
+    <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a>
+    <a href="/admin/updates" aria-current={updates?'page':undefined}>Updates</a></>;
 }
 
 function Retirement({order,onChange}) {
@@ -489,6 +490,71 @@ function AdminSubscription({order}) {
   </section>;
 }
 
+const updateLabels={preparing:'Preparing',promoting:'Promoting',queued:'Queued',checking:'Isolated checks',
+  checked:'Checks passed',quiescing:'Stopping Odoo',backing_up:'Taking rollback snapshot',upgrading:'Upgrading database',
+  deploying:'Checking Odoo readiness',rollback_stopping:'Stopping failed deployment',restoring:'Restoring snapshot',
+  recovering:'Checking restored Odoo',succeeded:'Succeeded',rolled_back:'Rolled back',recovery_required:'Recovery required',
+  superseded:'Superseded',failed:'Failed',blocked:'Blocked'};
+
+function Updates({account}) {
+  const [page,setPage]=useState(1);
+  const {data,error,reload}=useData('/admin/updates?page='+page,8000);
+  const [selected,setSelected]=useState(null);
+  const [confirmation,setConfirmation]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [failure,setFailure]=useState('');
+  const [notice,setNotice]=useState('');
+  const rows=data?.subscriptions || [];
+  const current=rows.find(row=>row.id===selected);
+  async function promote(event) {
+    event.preventDefault();
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      await api('/admin/subscriptions/'+current.id+'/updates',{method:'POST',
+        body:JSON.stringify({release:current.release,serving:current.serving,confirmation})});
+      setSelected(null);
+      setNotice('Update queued for '+current.company+'.');
+      reload();
+    } catch (err) { setFailure(err.message); }
+    finally { setBusy(false); }
+  }
+  return <Workspace account={account} navigation={<AdminNavigation updates/>}>
+    <WorkspaceHeading section="Administration" title="Construction Kit updates"/>
+    <ErrorNotice message={error || failure}/>
+    {notice && <p role="status">{notice}</p>}
+    {!data && !error && <p role="status">Checking pinned release…</p>}
+    {data && (rows.length ? <div className="panel table-wrap"><table aria-label="Construction subscription updates">
+      <thead><tr><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <tbody>{rows.map(row=><tr key={row.id}>
+        <td><strong dir="auto">{row.company}</strong><div>{hostname(row.instance_url)}</div></td>
+        <td>{row.serving?.slice(0,8) || '—'}</td><td>{row.release?.slice(0,8) || '—'}</td>
+        <td>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}
+          {row.update && <details><summary>{updateLabels[row.update.phase] || row.update.phase}</summary>
+            {row.update.message && <p>{row.update.message}</p>}
+            {row.update.build && <p className="backup-id">Build {row.update.build}</p>}
+            {row.update.backup && <p>Rollback snapshot retained</p>}
+          </details>}</td>
+        <td>{row.ready && <button className="button outline" disabled={busy} onClick={()=>{
+          setConfirmation('');setFailure('');setSelected(row.id);
+        }}>Review update</button>}</td>
+      </tr>)}</tbody></table></div> : <p>No managed Construction subscriptions.</p>)}
+    {(page>1 || data?.hasMore) && <div className="actions">
+      <button disabled={page===1 || busy} onClick={()=>{setSelected(null);setPage(page-1);}}>Previous</button>
+      <span>Page {page}</span><button disabled={!data?.hasMore || busy} onClick={()=>{setSelected(null);setPage(page+1);}}>Next</button>
+    </div>}
+    {current?.ready && <form className="panel dashboard-stack" onSubmit={promote}>
+      <h2>Upgrade {current.company}</h2>
+      <p>HMLAB runs isolated checks, stops Odoo for the backup and upgrade, and restores the previous database and code if the upgrade fails.</p>
+      <label>Type {current.host}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
+        autoComplete="off" spellCheck={false}/></label>
+      <div className="actions"><button className="button primary" disabled={busy || confirmation!==current.host}>Upgrade subscription</button>
+        <button type="button" className="button outline" disabled={busy} onClick={()=>setSelected(null)}>Cancel</button></div>
+    </form>}
+  </Workspace>;
+}
+
 function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
   const [search,setSearch]=useState('');
@@ -616,7 +682,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin','/admin/customers'].includes(path);
+  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates'].includes(path);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
@@ -624,6 +690,7 @@ function App() {
   else if (path==='/request') content=<RequestForm account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
