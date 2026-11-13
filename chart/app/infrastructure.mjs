@@ -1,4 +1,4 @@
-import { podRequest, quantity } from './staging-capacity.mjs';
+import { choosePlacement, placementBudget, podRequest, quantity } from './staging-capacity.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
 
 const identity = object => ({ name: object.metadata.name, namespace: object.metadata.namespace || '' });
@@ -16,6 +16,9 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
   const index = (series, label) => new Map(series.map(sample => [sample.labels[label], sample.value]));
   const cpu = index(metrics.podCpu, 'pod'), memory = index(metrics.podMemory, 'pod');
   const peakCpu = index(metrics.buildCpu, 'pod'), peakMemory = index(metrics.buildMemory, 'pod');
+  const volumeDisk = index(metrics.volumeDisk || [], 'claim');
+  const scratchDisk = index(metrics.scratchDisk || [], 'build_job');
+  const scratchPeak = index(metrics.scratchPeak || [], 'build_job');
   const databases = index(metrics.databaseSize, 'cnpg_cluster');
   const active = pod => !['Succeeded', 'Failed'].includes(pod.phase);
   const sum = values => values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null;
@@ -52,14 +55,19 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
     environments: [...environments].map(([name, group]) => ({
       name, namespace, ...compute(group.pods),
       databaseBytes: databases.get(name + '-db') ?? null,
+      volumeDisk: volumeDisk.get(name+'-db-1') ?? null,
+      backupDisk: volumeDisk.get(name+'-build-backups') ?? null,
       storageRequest: sum(group.claims.filter(c => !c.buildStorage).map(c => c.requestBytes)),
       buildStorageRequest: sum(group.claims.filter(c => c.buildStorage).map(c => c.requestBytes))
     })),
     jobs: [...jobs].map(([name, group]) => ({
       name, namespace, environment: group[0].environment, ...compute(group),
+      nodes: [...new Set(group.map(p => p.node).filter(Boolean))].sort().join(', '),
       phase: group.some(active) ? 'Active' : group.some(p => p.phase === 'Failed') ? 'Failed' : 'Succeeded',
       createdAt: group.map(p => p.createdAt).sort().at(-1),
       peakCpu: peak(group, peakCpu), peakMemory: peak(group, peakMemory),
+      scratchDisk: group.some(active) ? scratchDisk.get(name) ?? null : null,
+      scratchPeak: scratchPeak.get(name) ?? null,
       scratchLimit: peak(group, new Map(group.map(p => [p.name, p.scratchLimit])))
     })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   };
@@ -72,6 +80,8 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
   async function collect() {
     const errors = [];
     const projectNamespace = config.provisioning?.namespace || 'hmlab-projects';
+    const policy = config.provisioning?.stagingCapacity || {};
+    const freshHost = query => '('+query+' and (time() - timestamp('+query+') < 120)) * on(instance) group_left(nodename) node_uname_info';
     const scope = 'namespace=' + JSON.stringify(projectNamespace) + ',container!="",container!="POD",image!=""';
     const buildScope = scope + ',pod=~"build-.*"';
     async function list(key, path, map, filters = {}) {
@@ -136,18 +146,11 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         return new Map();
       }
     }
-    const [nodes, namespaces, pods, pvs, pvcs, deployments, statefulsets, daemonsets,
+    const [rawNodes, namespaces, pods, rawPvs, rawPvcs, deployments, statefulsets, daemonsets,
       databases, backups, schedules, stores, services, gateways, routes, certificates, events,
-      cpu, memory, volumes, scrapeTargets, podCpu, podMemory, buildCpu, buildMemory, databaseSize,
-      names, buildRecords, version, apiReady] = await Promise.all([
-      list('nodes', '/api/v1/nodes', object => ({
-        ...identity(object), conditions: conditions(object), ready: truth(object, 'Ready'),
-        unschedulable: Boolean(object.spec.unschedulable),
-        capacity: object.status.capacity, allocatable: object.status.allocatable,
-        version: object.status.nodeInfo?.kubeletVersion, os: object.status.nodeInfo?.osImage,
-        roles: Object.keys(object.metadata.labels || {}).filter(key => key.startsWith('node-role.kubernetes.io/'))
-          .map(key => key.split('/')[1])
-      })),
+      cpu, memory, volumes, scrapeTargets, podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, scratchDisk, scratchPeak,
+      names, buildRecords, version, apiReady, diskAvailable, memoryAvailable] = await Promise.all([
+      list('nodes', '/api/v1/nodes', object => object),
       list('namespaces', '/api/v1/namespaces', object => ({ ...identity(object), phase: object.status.phase })),
       list('pods', '/api/v1/pods', object => ({
         ...identity(object), node: object.spec.nodeName || '', phase: object.status.phase,
@@ -168,21 +171,8 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         })),
         resources: (object.spec.containers || []).map(item => ({ name: item.name, ...item.resources }))
       })),
-      list('persistent volumes', '/api/v1/persistentvolumes', object => ({
-        ...identity(object), phase: object.status.phase, capacity: object.spec.capacity?.storage,
-        storageClass: object.spec.storageClassName || '', reclaim: object.spec.persistentVolumeReclaimPolicy,
-        claim: object.spec.claimRef && object.spec.claimRef.namespace + '/' + object.spec.claimRef.name,
-        driver: object.spec.csi?.driver || (object.spec.local ? 'Local' : object.spec.hostPath ? 'HostPath' : 'Other'),
-        nodes: object.spec.nodeAffinity?.required?.nodeSelectorTerms?.flatMap(term =>
-          term.matchExpressions?.filter(item => item.key === 'kubernetes.io/hostname').flatMap(item => item.values || []) || []) || []
-      })),
-      list('persistent volume claims', '/api/v1/persistentvolumeclaims', object => ({
-        ...identity(object), phase: object.status.phase, requested: object.spec.resources?.requests?.storage,
-        capacity: object.status.capacity?.storage, volume: object.spec.volumeName || '',
-        environment: environment(object), buildStorage: object.metadata.name.endsWith('-build-backups'),
-        requestBytes: measure(() => quantity(object.spec.resources?.requests?.storage)),
-        storageClass: object.spec.storageClassName || '', accessModes: object.spec.accessModes || []
-      })),
+      list('persistent volumes', '/api/v1/persistentvolumes', object => object),
+      list('persistent volume claims', '/api/v1/persistentvolumeclaims', object => object),
       ...['deployments', 'statefulsets', 'daemonsets'].map(resource =>
         list(resource, '/apis/apps/v1/' + resource, object => ({
           ...identity(object), kind: { deployments: 'Deployment', statefulsets: 'StatefulSet', daemonsets: 'DaemonSet' }[resource],
@@ -256,6 +246,9 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       metric('build CPU peaks', 'max_over_time((sum by (pod) (rate(container_cpu_usage_seconds_total{' + buildScope + '}[1m])))[24h:30s])'),
       metric('build memory peaks', 'max_over_time((sum by (pod) (container_memory_working_set_bytes{' + buildScope + '}))[24h:30s])'),
       metric('project database size', 'max by (cnpg_cluster) (cnpg_pg_database_size_bytes{namespace=' + JSON.stringify(projectNamespace) + ',datname="odoo"})'),
+      metric('local volume disk usage', 'max by (claim) (hmlab_project_local_disk_bytes)'),
+      metric('build scratch disk usage', 'sum by (build_job) (hmlab_build_scratch_disk_bytes)'),
+      metric('build scratch disk peaks', 'max_over_time((sum by (build_job) (hmlab_build_scratch_disk_bytes))[24h:30s])'),
       projectNames(),
       list('build identities', '/api/v1/namespaces/' + projectNamespace + '/configmaps', object => {
         const state = measure(() => JSON.parse(object.data.state));
@@ -263,8 +256,59 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       }, {labelSelector: 'hmlab.io/build-record=true'}),
       kubernetes('/version').then(result => result.status === 200 ? result.data.gitVersion : null).catch(() => null),
       kubernetes('/readyz', undefined, 'GET', { plainText: true })
-        .then(result => result.status === 200 && result.data.trim() === 'ok').catch(() => null)
+        .then(result => result.status === 200 && result.data.trim() === 'ok').catch(() => null),
+      metric('worker available disk',freshHost('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
+      metric('worker available memory',freshHost('node_memory_MemAvailable_bytes'))
     ]);
+    const nodes = rawNodes.map(object => ({
+        ...identity(object), conditions: conditions(object), ready: truth(object, 'Ready'),
+        unschedulable: Boolean(object.spec.unschedulable),
+        capacity: object.status.capacity, allocatable: object.status.allocatable,
+        version: object.status.nodeInfo?.kubeletVersion, os: object.status.nodeInfo?.osImage,
+        roles: Object.keys(object.metadata.labels || {}).filter(key => key.startsWith('node-role.kubernetes.io/'))
+          .map(key => key.split('/')[1])
+    }));
+    const pvs = rawPvs.map(object => ({
+        ...identity(object), phase: object.status.phase, capacity: object.spec.capacity?.storage,
+        storageClass: object.spec.storageClassName || '', reclaim: object.spec.persistentVolumeReclaimPolicy,
+        claim: object.spec.claimRef && object.spec.claimRef.namespace + '/' + object.spec.claimRef.name,
+        driver: object.spec.csi?.driver || (object.spec.local ? 'Local' : object.spec.hostPath ? 'HostPath' : 'Other'),
+        nodes: object.spec.nodeAffinity?.required?.nodeSelectorTerms?.flatMap(term =>
+          term.matchExpressions?.filter(item => item.key === 'kubernetes.io/hostname').flatMap(item => item.values || []) || []) || []
+    }));
+    const pvcs = rawPvcs.map(object => ({
+        ...identity(object), phase: object.status.phase, requested: object.spec.resources?.requests?.storage,
+        capacity: object.status.capacity?.storage, volume: object.spec.volumeName || '',
+        environment: environment(object), buildStorage: object.metadata.name.endsWith('-build-backups'),
+        requestBytes: measure(() => quantity(object.spec.resources?.requests?.storage)),
+        storageClass: object.spec.storageClassName || '', accessModes: object.spec.accessModes || []
+    }));
+    const settings = config.provisioning;
+    const budget = settings?.projectCapacity?.enabled && measure(() => placementBudget(settings,true));
+    const asVector = samples => samples.filter(sample=>Number.isFinite(sample.value)).map(({labels,value})=>({metric:labels,value:[0,value]}));
+    const capacity = budget ? {
+      budget,
+      workers: rawNodes.filter(node => !Object.hasOwn(node.metadata.labels || {}, 'node-role.kubernetes.io/control-plane')).map(node=>{
+        const name = node.metadata.name;
+        const assigned = pods.filter(pod => pod.node===name && !['Succeeded','Failed'].includes(pod.phase));
+        const available = samples => samples.find(sample=>sample.labels.nodename===name)?.value ?? null;
+        const unreserved = (key,request) => measure(()=>{
+          if (!node.status.allocatable[key] || errors.some(error=>error.source==='pods') ||
+              assigned.some(pod=>!Number.isFinite(pod[request]))) return null;
+          return quantity(node.status.allocatable[key])-assigned.reduce((sum,pod)=>sum+pod[request],0);
+        });
+        const row={name, cpu:unreserved('cpu','cpuRequest'), memory:unreserved('memory','memoryRequest'),
+          availableMemory:available(memoryAvailable), disk:available(diskAvailable)};
+        try {
+          if (settings.databaseInstances!==1 || errors.some(error=>['pods','nodes','persistent volumes','persistent volume claims'].includes(error.source))) throw Error('Placement inventory unavailable');
+          choosePlacement({nodes:[node],pods:[],volumes:rawPvs,claims:rawPvcs.filter(claim=>claim.metadata.namespace===projectNamespace),
+            disk:asVector(diskAvailable),memory:asVector(memoryAvailable),sourceBytes:0,settings,production:true});
+          if(row.cpu===null || row.memory===null) throw Error('Pod requests unavailable');
+          const gaps = [row.cpu<budget.cpu?'CPU headroom':'',row.memory<budget.memory?'Memory headroom':''].filter(Boolean);
+          return {...row,result:gaps.length?gaps.join(' and ')+' below minimum':'Fits placement budget',fits:!gaps.length};
+        } catch(error) { return {...row,result:error.message,fits:false}; }
+      })
+    } : null;
     const primaryPods = pods.filter(pod => pod.phase === 'Running' && pod.ready && !pod.deleting);
     for (const database of databases) {
       database.main = database.namespace === platformNamespace && database.name === platformDatabase;
@@ -281,10 +325,10 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       database.recoveryPoint ||= window?.firstRecovery || null;
       database.lastBackup ||= window?.lastBackup || null;
     }
-    const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize});
+    const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, scratchDisk, scratchPeak});
     const builds = new Map(buildRecords);
     return {
-      checkedAt: new Date().toISOString(), errors, version, apiReady,
+      checkedAt: new Date().toISOString(), errors, version, apiReady, capacity,
       nodes, namespaces, pods, pvs, pvcs, workloads: [...deployments, ...statefulsets, ...daemonsets],
       databases, backups, schedules, stores, services, gateways, routes, certificates,
       projectResources: {

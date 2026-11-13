@@ -3,6 +3,44 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## DigitalOcean sizing and Construction Kit disk pilot
+
+Backend **165** and portal UI **55** are live. Infrastructure Monitoring →
+Resource usage shows color-coded totals, Worker, Branch and Build status
+filters, separate environment and build sorting, historical resource graphs
+and monthly DigitalOcean volume costs. The volume estimate uses provisioned
+project and backup PVC GiB. The monthly scenario starts with two Basic
+8-vCPU/16-GiB workers, ten paying instances, 20 GiB of volumes per instance,
+one load balancer, Spaces and HA control plane. At a 60% target margin
+and zero additional costs, it displays $269.00 total infrastructure,
+$26.90 infrastructure per instance and $67.25 modeled price per instance.
+The worker comparison uses live HMLAB allocatable CPU and RAM against the
+listed DigitalOcean vCPU counts and published pod-allocatable RAM.
+Rates were checked November 13, 2026 and are editable via source updates.
+Region availability, actual performance and tenant density require migration
+validation. Official rates: [workers](https://www.digitalocean.com/pricing/droplets),
+[Kubernetes](https://www.digitalocean.com/pricing/kubernetes),
+[volumes](https://docs.digitalocean.com/products/volumes/details/pricing/)
+and [Spaces](https://docs.digitalocean.com/products/spaces/details/pricing/).
+
+The Nodes tab reports remaining requested CPU and memory, host-available
+memory, disk and Production placement eligibility per worker. The HMLAB
+admission budget and local volume checks apply to this cluster.
+
+The unprivileged Construction Kit collector is installed in
+`hmlab-monitoring` with read-only access to two verified Production PV paths.
+It reports allocated filesystem bytes and sampled scratch usage for
+Construction Kit build pods. Verified 161.10 MiB database volume,
+2.68 MiB backup volume and a sampled 234.48 MiB build scratch peak on
+`build-6117cefee3b9645143f02ace59f76d99`. Other environments can show
+unavailable disk measurements. The verified build used the isolated
+`codex/construction-disk-pilot` branch of the Kit repository.
+Collector source and deployment are in
+`infra/hmlab/monitoring/construction-disk.{mjs,yaml}`. The deployment expects
+a same-name ConfigMap with the script and the public kubelet serving CA
+chain as `kubelet-ca.pem`. Reverify PVC placement before reapplying it.
+The previous reporting baseline was backend **162** and portal UI **52**.
+
 ## Resource filter and totals
 
 Portal UI **52** puts the Resource filter beside Sort. It scopes the history
@@ -12,11 +50,11 @@ measurements. Build peak columns show the highest observed job value, and
 scratch limits are summed for active jobs. Chrome verified the filters,
 totals and time range. UI **51** is the rollback point.
 
-Actual local PVC usage and build scratch occupancy are still pending.
+At UI 52, actual local PVC usage and build scratch occupancy were pending.
 Kubelet reports shared backing-filesystem usage for local claims, so those
 values cannot be attributed to individual projects. Automatic review denied
 deployment of a root collector with host directory access. No disk collector
-was installed.
+was installed at that revision.
 
 ## Historical resource usage
 
@@ -2603,8 +2641,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/actual-disk-usage` and verify backend **162**, portal
-UI **52**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/construction-disk-pilot` and verify backend **165**, portal
+UI **55**, and Store **33**. Review the DigitalOcean scenario in Resource
+usage and compare request headroom and measured build peaks before sizing
+the migration. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

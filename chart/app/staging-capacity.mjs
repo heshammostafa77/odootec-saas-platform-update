@@ -36,20 +36,23 @@ export async function operatorReady(k,settings={}) {
   if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
     throw Error('Database service is unavailable. The administrator must restore the PostgreSQL operator before creating or building Staging.');
 }
-export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false}) {
+export function placementBudget(settings, production) {
   const policy={...settings.stagingCapacity,...(production ? settings.projectCapacity : {})};
+  const profile=production ? productionResources : stagingResources;
   const db=quantity(settings.storageSize),backup=quantity(settings.buildBackupSize||'10Gi');
   const scratch=quantity(settings.buildTestDatabaseSize||'4Gi');
+  return {db,backup,scratch,disk:quantity(policy.diskReserve||'20Gi')+db*settings.databaseInstances+backup+scratch,
+    memory:quantity(policy.environmentMemory||'6Gi')+quantity(policy.memoryReserve||'2Gi'),
+    cpu:Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
+      Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0))+.5};
+}
+export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false}) {
+  const budget=placementBudget(settings,production);
+  const {db,backup,scratch}=budget;
   // Include WAL/index/import overhead and multiple rollback snapshots.
   const copy=sourceBytes*2;
   if(copy>db*.8||copy>backup*.8||copy>scratch*.8)
     throw Error('Production data is too large for the configured Staging database, rollback storage, or build workspace. Increase their sizes before creating Staging.');
-  const diskReserve=quantity(policy.diskReserve||'20Gi');
-  const memReserve=quantity(policy.memoryReserve||'2Gi');
-  const memBudget=quantity(policy.environmentMemory||'6Gi');
-  const profile=production ? productionResources : stagingResources;
-  const cpuBudget=Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
-    Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0));
   const names=new Set(claims.map(c=>c.spec.volumeName).filter(Boolean));
   let slots=false,telemetry=false,diskEnough=false;
   for(const node of nodes) {
@@ -67,19 +70,19 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
     const d=disk.find(x=>x.metric.nodename===name),m=memory.find(x=>x.metric.nodename===name);
     if(!d||!m) continue;
     telemetry=true;
-    if(Number(d.value[1])<diskReserve+db*settings.databaseInstances+backup+scratch) continue;
+    if(Number(d.value[1])<budget.disk) continue;
     diskEnough=true;
     const running=pods.filter(p=>p.spec.nodeName===name&&!['Succeeded','Failed'].includes(p.status?.phase));
     const reserved=running.reduce((s,p)=>s+podRequest(p,'memory'),0);
     const cpu=running.reduce((s,p)=>s+podRequest(p,'cpu'),0);
-    if(quantity(node.status.allocatable.memory)-reserved<memBudget+memReserve||Number(m.value[1])<memBudget+memReserve||
-       quantity(node.status.allocatable.cpu)-cpu<cpuBudget+.5) continue;
+    if(quantity(node.status.allocatable.memory)-reserved<budget.memory||Number(m.value[1])<budget.memory||
+       quantity(node.status.allocatable.cpu)-cpu<budget.cpu) continue;
     return {node:name,backupVolume:backupVolume.metadata.name};
   }
   if(!slots) throw Error('No eligible local volumes are available for another Staging database and rollback snapshot. Ask the administrator to add storage or replenish cleared local volume slots.');
   if(!telemetry) throw Error('Capacity monitoring is unavailable or stale. Staging creation is paused until current disk and memory measurements are available.');
   if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
-  throw Error('Worker memory or CPU capacity is insufficient for another Staging environment while preserving Production headroom.');
+  throw Error('Worker memory or CPU capacity is insufficient for another '+(production?'Production':'Staging')+' environment while preserving Production headroom.');
 }
 export function stagingAdmission(k,config,metricFetch=fetch) {
   const settings=config.provisioning,policy=settings.stagingCapacity||{};

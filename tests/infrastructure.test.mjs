@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectResourceUsage } from '../chart/app/infrastructure.mjs';
+import { infrastructureMonitor, projectResourceUsage } from '../chart/app/infrastructure.mjs';
 
 test('environment totals exclude build compute and show missing measurements', () => {
   const pod = {namespace:'projects',environment:'kit',phase:'Running',node:'worker',cpuRequest:0.25,memoryRequest:512,createdAt:'2026-11-13T00:00:00Z'};
@@ -54,8 +54,20 @@ test('historical scopes resolve names and retained build IDs from inventory', as
       return Response.json({status:'success',data:{resultType:'matrix',result:[]}});
     }
   });
-  assert.equal(queries.length,4);
+  assert.equal(queries.length,5);
   assert.ok(queries.every(query=>query.includes(build) && !query.includes('cnpg_')));
   assert.ok(queries.some(query=>query.includes('container_fs_writes_bytes_total')));
   assert.ok(result.panels.every(panel=>!panel.error));
+});
+
+
+test('inventory collection preserves build pod attribution', async()=>{
+  const name='build-'+'a'.repeat(32)+'-check';
+  const pod={metadata:{name:name+'-pod',namespace:'hmlab-projects',creationTimestamp:'2026-11-13T00:00:00Z',
+    labels:{'hmlab.io/project':'kit','hmlab.io/build':'true'},ownerReferences:[{kind:'Job',name}]},
+    spec:{nodeName:'worker',containers:[],volumes:[{emptyDir:{sizeLimit:'1Gi'}}]},status:{phase:'Succeeded'}};
+  const snapshot=await infrastructureMonitor(async path=>({status:200,data:{items:path.startsWith('/api/v1/pods?')?[pod]:[]}}),{},'platform','db')();
+  assert.equal(snapshot.projectResources.jobs[0].name,name);
+  assert.equal(snapshot.projectResources.jobs[0].scratchLimit,2**30);
+  assert.ok(!snapshot.errors.some(error=>error.source==='pods'));
 });

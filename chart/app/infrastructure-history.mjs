@@ -47,14 +47,23 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
     ['Project PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-db-[0-9]+(?:-.+)?') + '}))'],
     ['Build backup PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-build-backups') + '}))']
   ] : [];
+  const disk = scope.environments.includes('construction-saas-kit') ? [
+    ['Construction Kit Production database volume', 'hmlab_project_local_disk_bytes{claim="construction-saas-kit-db-1"}'],
+    ['Construction Kit Production build backup volume', 'hmlab_project_local_disk_bytes{claim="construction-saas-kit-build-backups"}']
+  ] : [];
+  if (builds) {
+    const jobs = selector('build_job', '(?:' + scope.builds.join('|') + ')-(?:check|backup|upgrade|restore)');
+    disk.push(['Build scratch', buildPeak('sum(hmlab_build_scratch_disk_bytes{' + jobs + '})', builds)]);
+  }
   const definitions = [
     ['CPU usage', 'cores', 'Project CPU is a rolling average. Build CPU shows sampled peaks when the graph uses wider intervals.',
       compute.map(([name, match]) => [name, buildPeak(rate('container_cpu_usage_seconds_total', match, match === builds ? 60 : 300), match)])],
     ['Memory working set', 'bytes', 'Build memory shows sampled peaks when the graph uses wider intervals.',
       compute.map(([name, match]) => [name, buildPeak('sum(container_memory_working_set_bytes{' + match + containers + '})', match)])],
     ['Storage size and requests', 'bytes', storage.length
-      ? 'Database size is measured usage. PVC requests are configured capacity. Build scratch disk usage is unavailable.'
-      : 'Build scratch disk usage is unavailable. See the build table for its configured limit.', storage],
+      ? 'Database size is measured usage. PVC requests are configured capacity.'
+      : 'See Actual disk usage for monitored build scratch.', storage],
+    ['Actual disk usage', 'bytes', 'Pilot coverage includes Construction Kit Production volumes and sampled disk-backed scratch for its builds.', disk],
     ['Build disk throughput', 'Bps', 'Read and write throughput for build containers. Values show sampled peaks when the graph uses wider intervals.',
       builds ? ['Read', 'Write'].map((name, i) => [name, buildPeak(rate('container_fs_' + (i ? 'writes' : 'reads') + '_bytes_total', builds, 60), builds)]) : []]
   ];
