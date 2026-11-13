@@ -542,18 +542,44 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return result.data;
   }
 
-  async function resolveSaasRepository({ repository, ref, odooRelease }) {
+  async function readSaasRepository(repository, access) {
+    const repo = await apiRequest('/repos/' + repository, access);
+    if (!repo.private || repo.archived || repo.disabled || repo.owner?.login.toLowerCase() !== config.owner.toLowerCase() ||
+        repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.name.startsWith('saas-'))
+      throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
+    return repo;
+  }
+
+  async function listSaasRepositoryCommits({ repository, ref, page }) {
+    try {
+      const access = await installationToken();
+      const repo = await readSaasRepository(repository, access);
+      const query = new URLSearchParams({sha:ref, page:String(page), per_page:'25'});
+      const commits = await apiRequest('/repos/' + repo.full_name + '/commits?' + query, access);
+      return {
+        commits: commits.filter(item => /^[a-f0-9]{40}$/.test(item.sha)).map(item => ({
+          sha:item.sha, message:String(item.commit?.message || '').slice(0,4000),
+          date:item.commit?.committer?.date || null
+        })),
+        hasMore: commits.length === 25
+      };
+    } catch (error) {
+      if ([404,409,422].includes(error.status))
+        throw Object.assign(Error('Check the repository, branch or commit and the GitHub App access.'), { status: 422 });
+      throw Object.assign(Error('Could not load commits from GitHub.'), { status: 503 });
+    }
+  }
+
+  async function resolveSaasRepository({ repository, ref, odooRelease, commitSha }) {
     const runtime = releaseCatalog(config.provisioning).find(item => item.id === odooRelease);
     if (!runtime || !/@sha256:[a-f0-9]{64}$/.test(runtime.image))
       throw Object.assign(Error('Choose an Odoo runtime with a pinned image.'), { status: 422 });
     try {
       const access = await installationToken();
-      const path = '/repos/' + repository;
-      const repo = await apiRequest(path, access);
-      if (!repo.private || repo.archived || repo.disabled || repo.owner?.login.toLowerCase() !== config.owner.toLowerCase() ||
-          repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.name.startsWith('saas-'))
-        throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
-      const commit = await apiRequest(path + '/commits/' + encodeURIComponent(ref), access);
+      const repo = await readSaasRepository(repository, access);
+      const path = '/repos/' + repo.full_name;
+      const commit = await apiRequest(path + '/commits/' + encodeURIComponent(commitSha || ref), access);
+      if (commitSha && commit.sha !== commitSha) throw Object.assign(Error('GitHub did not return the selected commit.'), { status: 422 });
       if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('GitHub did not return a commit.');
       const manifests = await Promise.all(['initial_database', 'addons/initial_database'].map(async directory => {
         try {
@@ -1947,6 +1973,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.reserveManaged = reserveManaged;
   handler.saasAddressAvailable = saasAddressAvailable;
   handler.resolveSaasRepository = resolveSaasRepository;
+  handler.listSaasRepositoryCommits = listSaasRepositoryCommits;
   handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
     .map(({ id, version, edition }) => ({ id, version, edition }));

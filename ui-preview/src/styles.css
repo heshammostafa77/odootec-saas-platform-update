@@ -329,6 +329,13 @@ main.sftp-admin-container {
 .saas-project-picker :is(input,select) {width:100%;padding:.55rem .65rem;border:1px solid var(--line);border-radius:4px;background:white;color:inherit;font:inherit}
 .saas-repository-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.75rem;margin-top:.65rem}
 .saas-repository-fields :is(input,select) {display:block;margin-top:.35rem}
+.saas-commit-picker {margin-top:.75rem;min-width:0}
+.saas-commit-picker select {display:block;margin-top:.35rem;width:100%}
+.saas-commit-actions {display:flex;flex-wrap:wrap;gap:.75rem;margin:.45rem 0}
+.saas-commit-actions button {margin-top:0}
+.saas-commit-message {white-space:pre-wrap;overflow-wrap:anywhere}
+.saas-commit-message small {display:block;margin-top:.3rem}
+
 .saas-project-picker p {margin:.5rem 0 0;overflow-wrap:anywhere}
 .saas-reload {margin-top:.75rem}
 @media(max-width:700px) {

@@ -128,6 +128,7 @@ const packages = saasPackageRoutes({
   catalog: postgresCatalog?.saasPackages,
   isOwner: projects.isOwner,
   resolveSource: projects.resolveSaasRepository,
+  listCommits: projects.listSaasRepositoryCommits,
   odooReleases: projects.saasOdooReleases,
   origin: githubConfig.origin,
   token: process.env.SAAS_PACKAGE_READER_TOKEN

@@ -28,14 +28,23 @@ test('SaaS package mappings accept one bootstrap manifest at the pinned commit i
     const repo = '/repos/' + repository;
     if (pathname === repo)
       return success({ private: true, owner: { login: 'owner' }, full_name: repository, name: 'construction-saas-kit', id: 123 });
-    if (pathname === repo + '/commits/main') return success({ sha: revision });
+    if (pathname === repo + '/commits/main') return success({ sha: 'c'.repeat(40) });
+    if (pathname === repo + '/commits/' + revision) return success({ sha: revision });
+    if (pathname === repo + '/commits') {
+      assert.equal(searchParams.get('sha'), 'main');
+      assert.equal(searchParams.get('page'), '2');
+      return success([{sha:revision,commit:{message:'Package changes\nDetails',committer:{date:'2026-11-13T10:00:00Z'}}}]);
+    }
     assert.ok(pathname.startsWith(repo + '/contents/'));
     assert.equal(searchParams.get('ref'), revision);
     const file = pathname.slice((repo + '/contents/').length);
     assert.ok([root, nested].includes(file));
     return files.includes(file) ? success({ type: 'file' }) : Response.json({}, { status: 404 });
   });
-  const resolve = () => handler.resolveSaasRepository({ repository, ref: 'main', odooRelease: '20-community' });
+  const resolve = () => handler.resolveSaasRepository({ repository, ref: 'main', odooRelease: '20-community', commitSha:revision });
+  assert.deepEqual(await handler.listSaasRepositoryCommits({repository,ref:'main',page:2}),{
+    commits:[{sha:revision,message:'Package changes\nDetails',date:'2026-11-13T10:00:00Z'}],hasMore:false
+  });
   for (files of [[root], [nested]]) {
     assert.deepEqual(await resolve(), { repository, repositoryId: '123', ref: 'main', revision, odooRelease: '20-community', image });
   }
@@ -84,7 +93,8 @@ test('SaaS mappings require platform ownership and the resolver uses its own rea
     resolve: async () => 'project:example',
     save: async () => assert.fail('Unauthorized mutation')
   };
-  const handle = saasPackageRoutes({ catalog, isOwner: req => req.owner, origin, token: 'test-reader', odooReleases: () => [] });
+  const handle = saasPackageRoutes({ catalog, isOwner: req => req.owner, origin, token: 'test-reader', odooReleases: () => [],
+    listCommits: async args => ({args,commits:[],hasMore:false}) });
   async function request(path, { method = 'GET', owner = false, headers = {} } = {}) {
     let result;
     await handle({ method, owner, headers }, new URL(path, origin), (status, body) => { result = { status, body }; });
@@ -94,6 +104,12 @@ test('SaaS mappings require platform ownership and the resolver uses its own rea
   const source = '/api/saas-packages/source?package=construction';
   const reader = { authorization: 'Bearer test-reader' };
   assert.equal((await request(admin, { headers: reader })).status, 403);
+  const commits=admin+'/commits?repository=owner%2Fkit&ref=main&page=2';
+  assert.equal((await request(commits, {headers:reader})).status,403);
+  assert.equal((await request(commits, {owner:true,method:'PATCH'})).status,405);
+  assert.equal((await request(admin+'/commits?repository=owner%2Fkit&ref=main&page=-1',{owner:true})).status,422);
+  assert.deepEqual((await request(commits,{owner:true})).body.args,{repository:'owner/kit',ref:'main',page:2});
+
   assert.equal((await request(admin, { owner: true })).status, 200);
   assert.equal((await request(admin, { owner: true, method: 'PATCH' })).status, 403);
   assert.equal((await request(source, { owner: true })).status, 403);

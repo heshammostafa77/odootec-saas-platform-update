@@ -13,6 +13,8 @@ const repositoryTable = 'portal_catalog.saas_package_repositories';
 const records = 'portal_catalog.records';
 export const githubRepository = /^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9_.-]{1,100}$/i;
 export const bootstrapModule = 'initial_database';
+const validRef = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._/-]{0,119}$/i.test(value);
+const validSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 
 export function saasPackageCatalog(query) {
   return {
@@ -96,9 +98,10 @@ export function saasPackageCatalog(query) {
 
 const hash = value => createHash('sha256').update(value).digest();
 
-export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSource, odooReleases }) {
+export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSource, listCommits, odooReleases }) {
   return async (req, url, send) => {
-    const admin = url.pathname === '/api/admin/saas-packages';
+    const commits = url.pathname === '/api/admin/saas-packages/commits';
+    const admin = commits || url.pathname === '/api/admin/saas-packages';
     if (!admin && url.pathname !== '/api/saas-packages/source') return false;
     if (admin ? !isOwner(req) : !token ||
         !timingSafeEqual(hash(req.headers.authorization ?? ''), hash('Bearer ' + token))) {
@@ -111,7 +114,17 @@ export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSour
     }
     const id = url.searchParams.get('package');
     try {
-      if (!admin && req.method === 'GET') {
+      if (commits) {
+        if (req.method !== 'GET') send(405,{error:'Method not allowed.'});
+        else {
+          const repository=url.searchParams.get('repository'), ref=url.searchParams.get('ref');
+          const page=Number(url.searchParams.get('page') ?? 1);
+          if (!repository || !githubRepository.test(repository) || !validRef(ref) ||
+              !Number.isSafeInteger(page) || page<1 || page>1000) {
+            send(422,{error:'Enter a GitHub repository and branch or commit.'});
+          } else send(200,await listCommits({repository,ref,page}));
+        }
+      } else if (!admin && req.method === 'GET') {
         const template = packages.has(id) ? await catalog.resolve(id) : null;
         send(template ? 200 : 404, template ? { template } : { error: 'No source project is linked to this package.' });
       } else if (admin && req.method === 'GET') {
@@ -122,8 +135,8 @@ export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSour
         } else {
           const { source, revision } = await smallJson(req);
           if (!packages.has(id) || (source !== null && (!source || typeof source.repository !== 'string' ||
-              !githubRepository.test(source.repository) || typeof source.ref !== 'string' ||
-              !/^[a-z0-9][a-z0-9._/-]{0,119}$/i.test(source.ref) ||
+              !githubRepository.test(source.repository) || !validRef(source.ref) ||
+              (source.commitSha !== undefined && !validSha(source.commitSha)) ||
               !odooReleases().some(release => release.id === source.odooRelease))) ||
               (revision !== null && (typeof revision !== 'string' || !uuid.test(revision)))) {
             send(422, { error: 'Enter a GitHub repository, branch or commit, and a supported Odoo version.' });
