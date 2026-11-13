@@ -29,6 +29,10 @@ and reserves the address in PostgreSQL. Store integration tests against
 disposable PostgreSQL and the frontend build passed. The subscription form
 accepts a separate company name so an existing account can request another
 tenant without renaming its other subscriptions.
+The built signup page was also exercised in Chrome against a local Store
+with simulated provider responses. It preserved `عقارى` in the company
+field and showed both the unavailable and available button results. The
+live HMLAB provider independently confirmed `aqary` was available.
 
 Store **14** is still live. The final amd64 Store image was built locally as
 `registry.dev.odootec.com/odootec-store:branded-address-20261113`, based on the
@@ -40,6 +44,9 @@ Verify the address button and create the authorized Construction subscription
 for the existing Store account using company name `عقارى` and subdomain
 `aqary`. The new-account signup path passed automated tests with an Arabic
 company name. The existing account and its orders are already present.
+If the deployment session cannot see the publisher login, push the prepared
+tag from the same terminal where the registry login succeeded. Use the
+registry digest returned by that push for the rollout.
 Preserve the pilot approval policy. Store **14** and backend **141**
 are the previous releases. Coordinate rollback of signup across both releases.
 
