@@ -16,3 +16,19 @@ export function concerns(s:Snapshot):Row[]{return [...s.nodes.filter(n=>n.ready=
 export const infrastructureViews=['Overview','Resource usage','Nodes','Namespaces','Pods','Workloads','PostgreSQL','Backups','Storage','Networking','Events'] as const;
 export function infrastructureSelection(search:string){const q=new URLSearchParams(search);return {view:infrastructureViews.find(v=>v.toLowerCase()===q.get('view'))||'Overview',namespace:q.get('namespace')||'',query:q.get('search')||''};}
 export function infrastructureHref(demo=false){return isLiveUi()?'/infrastructure'+(demo?'?demo=1':''):'/ui-preview/?'+new URLSearchParams({...(demo?{demo:'1'}:{}),screen:'infrastructure'});}
+
+export function splitResourceScope(scope:string):[string,string]{
+ const [kind,...id]=scope.split(':');
+ return [kind,id.join(':')];
+}
+export function resourceMatches(row:Row,scope:string){
+ const [kind,id]=splitResourceScope(scope);
+ if(kind==='all')return true;
+ if(kind==='project')return !row.subscription&&(row.project||row.environment||row.name)===id;
+ if(kind==='subscription')return row.subscription===id;
+ return kind==='build'&&typeof row.name==='string'&&['check','backup','upgrade','restore'].some(phase=>row.name===id+'-'+phase);
+}
+export function resourceTotal(data:Row[],key:string,aggregate:'sum'|'max'){
+ const values=data.flatMap(row=>{const value=count(row[key]);return value===null?[]:[value];});
+ return {value:values.length?(aggregate==='max'?Math.max(...values):values.reduce((a,b)=>a+b,0)):null,missing:data.length-values.length};
+}

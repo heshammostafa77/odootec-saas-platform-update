@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Resource filter and totals
+
+Portal UI **52** puts the Resource filter beside Sort. It scopes the history
+charts and both tables to the selected project, subscription or retained
+build. Footers aggregate all matching rows across pages and identify partial
+measurements. Build peak columns show the highest observed job value, and
+scratch limits are summed for active jobs. Chrome verified the filters,
+totals and time range. UI **51** is the rollback point.
+
+Actual local PVC usage and build scratch occupancy are still pending.
+Kubelet reports shared backing-filesystem usage for local claims, so those
+values cannot be attributed to individual projects. Automatic review denied
+deployment of a root collector with host directory access. No disk collector
+was installed.
+
 ## Historical resource usage
 
 Backend **162** and portal UI **51** add CPU, memory, database size, PVC
@@ -2588,8 +2603,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/resource-usage-history` and verify backend **162**, portal
-UI **51**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/actual-disk-usage` and verify backend **162**, portal
+UI **52**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

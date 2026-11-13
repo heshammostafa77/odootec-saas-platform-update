@@ -366,8 +366,6 @@ main.sftp-admin-container {
 .project-deployment-actions{display:flex;gap:18px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
 @media(max-width:728px){.project-deployment{margin:24px 16px;padding:18px}}
 
-.infra-resource-sort{display:flex;align-items:center;gap:10px;margin:18px 0;flex-wrap:wrap}
-.infra-resource-sort select{padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:inherit}
 .infra-resource-detail{display:block;font-size:12px;margin-top:4px}
 
 .infra-history-controls{margin:10px 0 16px}
@@ -377,3 +375,7 @@ main.sftp-admin-container {
 .infra-history-chart{min-width:0;padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:5px}
 .infra-history-chart h3{margin:0 0 6px;font-size:16px}
 .infra-history-chart svg{display:block;width:100%;font-size:12px}
+
+.infra-resource-toolbar label{min-width:0}
+.infra-resource-toolbar select{max-width:min(540px,65vw)}
+.infra-table-wrap tfoot th,.infra-table-wrap tfoot td{background:#eef1f4;font-weight:650;border-top:2px solid var(--line)}

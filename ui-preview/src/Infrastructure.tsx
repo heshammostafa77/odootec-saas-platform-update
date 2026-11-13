@@ -4,8 +4,8 @@ import {projectsPath} from './ui-location';
 import {useRemote} from './useRemote';
 import {metricValue,parseMonitor,ranges} from './monitor-data';
 import {Chart} from './Monitor';
-import {conditions,concerns,count,date,filterRows,infrastructureSelection,infrastructureViews,metric,parseInfrastructure,rows,text,type Row,type Snapshot} from './infrastructure-data';
-type Column=[string,(row:Row)=>ReactNode];
+import {conditions,concerns,count,date,filterRows,infrastructureSelection,infrastructureViews,metric,parseInfrastructure,resourceMatches,resourceTotal,rows,splitResourceScope,text,type Row,type Snapshot} from './infrastructure-data';
+type Column=[string,(row:Row)=>ReactNode,((rows:Row[])=>ReactNode)?];
 const name:Column=['Name',r=>text(r.name)],ns:Column=['Namespace',r=>text(r.namespace)];
 const strings=(v:unknown)=>Array.isArray(v)?v.map(text).join(', ')||'Not reported':'Not reported';
 const field=(label:string,key:string):Column=>[label,r=>text(r[key])];
@@ -13,10 +13,9 @@ function Badge({children,tone='unknown'}:{children:ReactNode;tone?:string}){retu
 const health=(value:unknown,good='Ready',bad='Not ready')=><Badge tone={value===true?'good':value===false?'bad':'unknown'}>{value===true?good:value===false?bad:'Not reported'}</Badge>;
 const condition=(row:Row,type:string)=>{const c=rows(row.conditions).find(c=>c.type===type);return c?<Badge tone={c.status==='True'?'good':'warn'}>{text(c.type)} {text(c.status)}</Badge>:<Badge>Not reported</Badge>;};
 const InfrastructureContext=createContext<{snapshot:Snapshot;namespace:string;query:string}|null>(null);
-function Table({title,items,columns,note='',global=false}:{title:string;items:Row[];columns:Column[];note?:string;global?:boolean}){const {namespace,query}=useContext(InfrastructureContext)!;const data=filterRows(items,namespace,query,global),[page,setPage]=useState(1);useEffect(()=>setPage(1),[title,namespace,query]);const pages=Math.max(1,Math.ceil(data.length/200)),current=Math.min(page,pages);return <section className="infra-section"><h2>{title}</h2>{note&&<p className="infra-note">{note}</p>}{data.length?<div className="infra-table-wrap"><table><thead><tr>{columns.map(([label])=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{data.slice((current-1)*200,current*200).map((row,i)=><tr key={text(row.namespace)+'/'+text(row.name)+'/'+i}>{columns.map(([label,value])=><td key={label}>{value(row)}</td>)}</tr>)}</tbody></table><div className="infra-pagination"><span>{data.length} matching resources · Page {current} of {pages}</span>{pages>1&&<><button disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button><button disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></>}</div></div>:<p className="infra-note">No matching resources. Review collection warnings if this is unexpected.</p>}</section>;}
+function Table({title,items,columns,note='',global=false,totals=false,resourceScope=''}:{title:string;items:Row[];columns:Column[];note?:string;global?:boolean;totals?:boolean;resourceScope?:string}){const {namespace,query}=useContext(InfrastructureContext)!;const data=filterRows(items,namespace,query,global),[page,setPage]=useState(1);useEffect(()=>setPage(1),[title,namespace,query,resourceScope]);const pages=Math.max(1,Math.ceil(data.length/200)),current=Math.min(page,pages);return <section className="infra-section"><h2>{title}</h2>{note&&<p className="infra-note">{note}</p>}{data.length?<div className="infra-table-wrap"><table><thead><tr>{columns.map(([label])=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{data.slice((current-1)*200,current*200).map((row,i)=><tr key={text(row.namespace)+'/'+text(row.name)+'/'+i}>{columns.map(([label,value])=><td key={label}>{value(row)}</td>)}</tr>)}</tbody>{totals&&<tfoot><tr><th scope="row">Total · {data.length} rows</th>{columns.slice(1).map(([label,,total])=><td key={label}>{total?.(data)??'—'}</td>)}</tr></tfoot>}</table><div className="infra-pagination"><span>{data.length} matching resources · Page {current} of {pages}</span>{pages>1&&<><button disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button><button disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></>}</div></div>:<p className="infra-note">No matching resources. Review collection warnings if this is unexpected.</p>}</section>;}
 const buildId=(value:unknown)=>typeof value==='string'?/^(build-[a-f0-9]{32})-(?:check|backup|upgrade|restore)$/.exec(value)?.[1]:undefined;
-function ResourceHistory({demo,paused,usage}:{demo:boolean;paused:boolean;usage:NonNullable<Snapshot['projectResources']>}){
- const [hours,setHours]=useState(24),[scope,setScope]=useState('all');
+function ResourceFilter({usage,scope,onChange}:{usage:NonNullable<Snapshot['projectResources']>;scope:string;onChange:(scope:string)=>void}){
  const projectOptions=new Map<string,string>(),subscriptionOptions=new Map<string,string>(),buildOptions=new Map<string,string>();
  for(const row of [...usage.environments,...usage.jobs]){
   const name=text(row.displayName||row.project||row.environment||row.name);
@@ -40,18 +39,21 @@ function ResourceHistory({demo,paused,usage}:{demo:boolean;paused:boolean;usage:
   {type:'subscription',label:'SaaS subscriptions',items:subscriptionOptions},
   {type:'build',label:'Builds',items:buildOptions}
  ];
- const [kind,...idParts]=scope.split(':');
- const id=idParts.join(':');
+ return <label>Resource<select value={scope} onChange={event=>onChange(event.target.value)}>
+  <option value="all">All projects and builds</option>
+  {options.map(({type,label,items})=><optgroup key={type} label={label}>
+   {[...items].map(([key,name])=><option key={key} value={type+':'+key}>{name}</option>)}
+  </optgroup>)}
+ </select></label>;
+}
+function ResourceHistory({demo,paused,scope}:{demo:boolean;paused:boolean;scope:string}){
+ const [hours,setHours]=useState(24);
+ const [kind,id]=splitResourceScope(scope);
  const history=useRemote('/api/infrastructure?'+new URLSearchParams({view:'history',hours:String(hours),scope:kind,id}),
   parseMonitor,paused?0:30000,demo,'',!demo,15000);
  return <section className="infra-section" aria-labelledby="resource-history-title">
   <h2 id="resource-history-title">Historical resource usage</h2>
   <div className="infra-controls infra-history-controls">
-   <label>Resource<select value={scope} onChange={event=>setScope(event.target.value)}>
-    <option value="all">All projects and builds</option>
-    {options.map(({type,label,items})=>
-     <optgroup key={type} label={label}>{[...items].map(([key,name])=><option key={key} value={type+':'+key}>{name}</option>)}</optgroup>)}
-   </select></label>
    <label>Time range<select value={hours} onChange={event=>setHours(Number(event.target.value))}>
     {ranges.map(([value,label])=><option key={value} value={value}>{label}</option>)}
    </select></label>
@@ -70,10 +72,16 @@ function ResourceHistory({demo,paused,usage}:{demo:boolean;paused:boolean;usage:
 }
 function ProjectResources({demo,paused}:{demo:boolean;paused:boolean}){
  const {snapshot}=useContext(InfrastructureContext)!;
- const [sort,setSort]=useState('memory');
+ const [sort,setSort]=useState('memory'),[scope,setScope]=useState('all');
  const usage=snapshot.projectResources;
  if(!usage)return <p className="infra-note">Project resource data is unavailable.</p>;
- const value=(label:string,key:string,unit:string):Column=>[label,row=>metricValue(count(row[key]),unit)];
+ const total=(data:Row[],key:string,unit:string,aggregate:'sum'|'max')=>{
+  const {value,missing}=resourceTotal(data,key,aggregate);
+  return value===null?'—':<>{metricValue(value,unit)}{missing>0&&<small className="infra-resource-detail">{missing} missing</small>}</>;
+ };
+ const value=(label:string,key:string,unit:string,aggregate:'sum'|'max'='sum'):Column=>[
+  label,row=>metricValue(count(row[key]),unit),data=>total(data,key,unit,aggregate)
+ ];
  const project:Column=['Project / subscription',row=>{
   const title=text(row.displayName||row.environment||row.name);
   const branch=row.environment?row.buildBranch:row.branch;
@@ -85,14 +93,14 @@ function ProjectResources({demo,paused}:{demo:boolean;paused:boolean}){
  }];
  const cpu=value('CPU used','cpu','cores'),memory=value('Memory used','memory','bytes');
  const requests=[value('CPU requested','cpuRequest','cores'),value('Memory requested','memoryRequest','bytes')];
- const ordered=[...usage.environments].sort((a,b)=>(count(b[sort])??-1)-(count(a[sort])??-1)||text(a.displayName||a.name).localeCompare(text(b.displayName||b.name)));
+ const ordered=usage.environments.filter(row=>resourceMatches(row,scope)).sort((a,b)=>(count(b[sort])??-1)-(count(a[sort])??-1)||text(a.displayName||a.name).localeCompare(text(b.displayName||b.name)));
  return <>
-  <ResourceHistory demo={demo} paused={paused} usage={usage}/>
-  <label className="infra-resource-sort">Sort environments by <select value={sort} onChange={event=>setSort(event.target.value)}>
+  <ResourceHistory demo={demo} paused={paused} scope={scope}/>
+  <div className="infra-controls infra-resource-toolbar"><label>Sort environments by <select value={sort} onChange={event=>setSort(event.target.value)}>
    <option value="memory">Memory used</option><option value="cpu">CPU used</option><option value="databaseBytes">Database size</option><option value="storageRequest">Project PVC requests</option><option value="buildStorageRequest">Build backup PVC requests</option>
-  </select></label>
-  <Table title="Project environments" items={ordered} note="Live CPU is a five-minute average. Memory is the working set. PVC requests show configured capacity. Database size includes PostgreSQL-backed attachments." columns={[project,field('Branch','branch'),field('Nodes','nodes'),cpu,memory,...requests,value('Database size','databaseBytes','bytes'),value('Project PVC requested','storageRequest','bytes'),value('Build backup PVC requested','buildStorageRequest','bytes')]}/>
-  <Table title="Build jobs" items={usage.jobs} note="Latest retained jobs first. Completed jobs release compute resources. Peaks are the highest per-pod sample in the past 24 hours. Scratch shows the configured temporary volume limits." columns={[project,name,field('Branch','buildBranch'),['Commit',row=>typeof row.commit==='string'?row.commit.slice(0,8):'—'],field('Status','phase'),['Created',row=>date(row.createdAt)],cpu,memory,...requests,value('Peak CPU','peakCpu','cores'),value('Peak memory','peakMemory','bytes'),value('Scratch limit','scratchLimit','bytes')]}/>
+  </select></label><ResourceFilter usage={usage} scope={scope} onChange={setScope}/></div>
+  {splitResourceScope(scope)[0]!=='build'&&<Table totals resourceScope={scope} title="Project environments" items={ordered} note="Live CPU is a five-minute average. Memory is the working set. PVC requests show configured capacity. Database size includes PostgreSQL-backed attachments." columns={[project,field('Branch','branch'),field('Nodes','nodes'),cpu,memory,...requests,value('Database size','databaseBytes','bytes'),value('Project PVC requested','storageRequest','bytes'),value('Build backup PVC requested','buildStorageRequest','bytes')]}/>}
+  <Table totals resourceScope={scope} title="Build jobs" items={usage.jobs.filter(row=>resourceMatches(row,scope))} note="Latest retained jobs first. Completed jobs release compute resources. Peaks are the highest per-pod sample in the past 24 hours. The footer shows the highest peak across matching jobs. Scratch limits are summed for active jobs." columns={[project,name,field('Branch','buildBranch'),['Commit',row=>typeof row.commit==='string'?row.commit.slice(0,8):'—'],field('Status','phase'),['Created',row=>date(row.createdAt)],cpu,memory,...requests,value('Peak CPU','peakCpu','cores','max'),value('Peak memory','peakMemory','bytes','max'),['Scratch limit',row=>metricValue(count(row.scratchLimit),'bytes'),data=>{const active=data.filter(row=>row.phase==='Active');return active.length?total(active,'scratchLimit','bytes','sum'):metricValue(0,'bytes');}]]}/>
  </>;
 }
 function Databases({main=false}:{main?:boolean}){const {snapshot:s,namespace,query}=useContext(InfrastructureContext)!;const data=main?s.databases.filter(d=>d.main):filterRows(s.databases,namespace,query);return <section className="infra-section"><h2>{main?'Main platform PostgreSQL':'PostgreSQL clusters'}</h2><p className="infra-note">HA reflects ready instances and placement across nodes. A completed backup is distinct from a verified restore.</p><div className="infra-db-grid">{data.map(d=><article className="infra-db" key={text(d.namespace)+'/'+text(d.name)}><h3>{text(d.name)}{d.main?' · Main platform':''}</h3>{health(d.healthy)} <Badge tone={d.ha==='Ready across nodes'?'good':'warn'}>{text(d.ha)}</Badge><dl>{[['Namespace',text(d.namespace)],['Primary',text(d.primary)||'Not elected'],['Instances ready',text(d.ready)+' / '+text(d.desired)],['Instance nodes',strings(d.instanceNodes)],['Volume per instance',text(d.storage)],['StorageClass',text(d.storageClass)],['Last completed backup',date(d.lastBackup)],['Backup object store',text(d.objectStore)],['Archiving',text(rows(d.conditions).find(c=>c.type==='ContinuousArchiving')?.status)],['Synchronous policy',d.synchronous?JSON.stringify(d.synchronous):'Not explicitly configured'],['Earliest recovery point',date(d.recoveryPoint)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><details><summary>Conditions</summary><p>{conditions(d)}</p></details></article>)}{!data.length&&<p className="infra-note">No matching PostgreSQL clusters.</p>}</div></section>;}
