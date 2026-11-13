@@ -16,6 +16,8 @@ selected row is highlighted, and its detail card separates overview,
 operations and deletion.
 The Odoo logs pane opens at the newest entry and preserves scrollback when
 the administrator refreshes while reading earlier entries.
+Long log lines scroll horizontally inside the pane. Store pages use narrower
+side gutters, and the signed-in workspace fills the area beside the sidebar.
 
 **SaaS Kit rollouts.** Store Admin → Updates supports one approval for
 selected customers, with **Upgrade now** and **Schedule upgrade**. The

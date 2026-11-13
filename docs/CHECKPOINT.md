@@ -5,6 +5,12 @@ note and that action preserve deployment and verification history.
 
 ## Store Admin Odoo log scrolling
 
+Store **31** narrows the side gutters on Store pages and removes the signed-in
+workspace width cap. Odoo logs preserve each source line and scroll
+horizontally inside the pane. Chrome verified the layout at 1600 and 390 px
+and confirmed that long logs do not overflow the page. Store **30** is the
+rollback point for this layout change.
+
 Store **30** opens each subscription's Odoo log pane at the latest entry.
 Refresh follows the end while the viewer is near the bottom and keeps the
 scroll position when reading earlier lines. Changing the severity filter
@@ -2490,8 +2496,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-odoo-log-tail` and verify
-backend **159**, portal UI **46**, and Store **30**. Once Property and Fund
+For SaaS administration, pull `codex/store-wider-pages` and verify
+backend **159**, portal UI **46**, and Store **31**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
