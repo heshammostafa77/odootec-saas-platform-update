@@ -47,3 +47,47 @@ test('a divergent merge stops before any remote push',async()=>{
  assert.ok(calls.some(([operation])=>operation==='merge-tree'));
  assert.ok(calls.every(([operation])=>operation!=='push'));
 });
+
+test('Updates offers a recorded tenant only a verified newer Kit pin',async()=>{
+  const record={data:{name:'one',host,saasOrderId:'one',saasPhase:'ready',odooRelease:release.odooRelease,saasKitRevision:seed}};
+  const live={spec:{template:{metadata:{annotations:{'hmlab.io/git-revision':previous}},spec:{containers:[{name:'odoo',image:release.image}]}}}};
+  let comparison='behind', pin=release, headReads=0, saves=0;
+  const updates=saasUpdates({
+    projects:async()=>[],readRecord:async()=>record,readRelease:async()=>pin,readLive:async()=>live,
+    compare:async(candidate,applied)=>{
+      assert.equal(candidate.revision,revision);
+      assert.equal(applied,seed);
+      return comparison;
+    },
+    head:async()=>{headReads++;return {sha:previous,tree:commit};},
+    tree:async()=>false,busy:async()=>false,save:async()=>{saves++;},serialize:operation=>operation()
+  });
+  const input={confirmation:host,release:revision,serving:previous};
+  const [status,older]=await updates.request('one');
+  assert.equal(status,200);
+  assert.equal(older.available,false);
+  assert.equal(older.ready,false);
+  assert.match(older.reason,/older than the installed release/);
+  assert.deepEqual(await updates.request('one',input),[409,{error:older.reason}]);
+  assert.equal(headReads,0);
+  assert.equal(saves,0);
+
+  for (const relation of ['diverged',null]) {
+    comparison=relation;
+    const [,unverified]=await updates.request('one');
+    assert.equal(unverified.available,false);
+    assert.equal(unverified.ready,false);
+    assert.match(unverified.reason,/ancestry could not be verified/);
+  }
+  comparison='ahead';
+  const [,newer]=await updates.request('one');
+  assert.equal(newer.available,true);
+  assert.equal(newer.ready,true);
+  assert.equal(headReads,1);
+
+  pin={...release,revision:seed};
+  const [,current]=await updates.request('one');
+  assert.equal(current.available,false);
+  assert.equal(current.ready,false);
+  assert.equal(headReads,1);
+});

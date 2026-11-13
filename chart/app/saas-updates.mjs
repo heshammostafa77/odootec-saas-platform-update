@@ -40,7 +40,7 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
   },requestedAt);
 }
 
-export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,head,tree,prepare,promote,
+export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,head,tree,compare,prepare,promote,
   buildList,enqueue,busy,save,serialize}) {
   const history = record => JSON.parse(record.data.saasUpdate || 'null');
   const stateOf = async(record,update)=>{
@@ -68,6 +68,15 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     } else if (update && !terminal.has(update.phase)) {
       result.reason='An update is running.';
     } else if (detail && result.available) {
+      if (data.saasKitRevision) {
+        const relation=await compare(release,data.saasKitRevision);
+        if (relation!=='ahead') {
+          result.available=false;
+          result.reason=relation==='behind' ? 'Pinned Kit release is older than the installed release.' :
+            'Kit release ancestry could not be verified. Review the release in GitHub.';
+          return result;
+        }
+      }
       const current=await head(record);
       if (current.sha!==serving) result.reason='Production Git head differs from the serving revision. Review it before updating.';
       else if (await busy(record,live)) result.reason='Wait for Odoo readiness and active operations to finish.';

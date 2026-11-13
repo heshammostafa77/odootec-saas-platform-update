@@ -1324,6 +1324,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const commit=(await apiRequest('/repos/'+record.data.fullName+'/branches/PRD',await installationToken())).commit;
       return {sha:commit.sha,tree:commit.commit.tree.sha};
     },
+    compare:async(release,applied)=>{
+      if (!/^[a-f0-9]{40}$/.test(applied)) return null;
+      const access=await installationToken();
+      try {
+        const comparison=await apiRequest('/repos/'+release.repository+'/compare/'+applied+'...'+release.revision,access);
+        return comparison.status;
+      } catch (error) {
+        if (error.status===404) return null;
+        throw error;
+      }
+    },
     tree:async(release,record,currentTree)=>{
       const access=await installationToken();
       const [kit,seed]=await Promise.all([
