@@ -28,7 +28,8 @@ simulated addon release passed upgrade and snapshot rollback on the disposable
 tenant, then the successful probe was promoted to عقارى and Talabat.
 See the [upgrade checkpoint](docs/CHECKPOINT.md#construction-kit-upgrade-and-rollback-drill).
 
-**Project Desk release.** Construction Kit `f75870f8` is pinned. Aqary
+**Project Desk release.** Construction Kit `main` is the only branch and
+SaaS Packages pins `f75870f8` from it. Aqary
 successfully upgraded through Store Admin on backend **154**, joining
 Talabat and the disposable tenant on the corrected Odoo 20 release.
 See the [rollout checkpoint](docs/CHECKPOINT.md#project-desk-rollout)

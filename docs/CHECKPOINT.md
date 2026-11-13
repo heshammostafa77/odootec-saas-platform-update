@@ -55,6 +55,12 @@ HTTP 200. PostgreSQL identity, contact and user IDs, the probe marker, and
 all 69 original database-backed attachment fingerprints match the baseline.
 The current attachment count is 74.
 
+The Kit branch cleanup fast-forwarded `main` to the existing pin
+`f75870f8` and changed the saved SaaS Packages branch to `main`, preserving
+the exact release and Odoo version. The seven old branches were removed.
+Five unmerged test tips are retained under `archive/*` tags. Future releases
+can be selected from `main`. No tenant upgrade was started by the cleanup.
+
 ## SaaS Packages commit picker
 
 Backend **153** and portal UI **46** add an owner-only GitHub commit list
@@ -2362,10 +2368,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/aqary-project-desk-handover` and verify
+For SaaS administration, pull `codex/construction-kit-branch-cleanup` and verify
 backend **154**, portal UI **46**, and Store **21**. The
 [Project Desk rollout](#project-desk-rollout) is complete for Aqary, Talabat
-and the disposable tenant. For the next reviewed Kit release, pin it in
+and the disposable tenant. For the next reviewed Kit release, select it from `main` in
 SaaS Packages and use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
 to upgrade one tenant at a time from Store Admin. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
