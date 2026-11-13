@@ -30,6 +30,14 @@ their installed `construction_release_probe` and its dependency.
   blocked before promotion, so use the HMLAB PRD build above to verify
   this deployment.
 
+After the administrator reported a stale upgrade offer, the live PRD commits,
+successful builds and Kit tree were verified. The catalog now records Kit
+revision `f75870f` and the successful build for Talabat and the disposable
+tenant. The live Store Admin API reports the shared `c7a0ab8` pin is older
+and suppresses Review update for both. To choose the corrected pin directly,
+enter `codex/project-desk-odoo20` in SaaS Packages → Branch or commit and
+select `f75870f`. The shared pin and عقارى were untouched by reconciliation.
+
 ## SaaS Packages commit picker
 
 Backend **153** and portal UI **46** add an owner-only GitHub commit list
