@@ -12,7 +12,9 @@ preserve historical milestones and their original follow-ups.
 **Store Admin Updates.** Open Updates to review the pinned Construction Kit
 release against each managed subscription, confirm one hostname, and follow
 isolated checks, snapshot, upgrade and automatic rollback. The disposable
-PRD branch and running Odoo are aligned at corrective commit `6085f46`. See the
+PRD branch and running Odoo are aligned at webhook test commit `b60cc1c`,
+which has the same tree as corrective commit `6085f46`. Store **21** fixes
+the Review update button contrast. See the
 [Updates checkpoint](docs/CHECKPOINT.md#store-admin-construction-kit-updates).
 
 **Construction Kit upgrades.** Use the

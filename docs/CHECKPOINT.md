@@ -34,9 +34,10 @@ marker and contact, user and attachment checks matched the successful
 canary. The login returned HTTP 200. The temporary pin was cleared. The
 disposable PRD branch was reconciled on November 13 with corrective commit
 `6085f46`, reverting failed candidate `1187da6` without rewriting history.
-Its Git tree exactly matches restored release `0b54e61`. The GitHub push
-did not automatically queue a build, so the exact remote head was submitted
-through the existing HMLAB handler. Build
+Its Git tree exactly matches restored release `0b54e61`. GitHub delivery
+`3853826240154755072` received HTTP 202 with the expected build ID. The
+initial Kubernetes check missed the record, and submitting the same head
+again reused the same build ID. Build
 `build-3ba6977beae6350da51a10ce23e3c855` succeeded and retained its rollback
 snapshot. The disposable tenant now serves `6085f46` and returns HTTP 200.
 The probe version and marker, 5 contacts, 4 users, and 58 attachments
@@ -45,6 +46,25 @@ pre-correction serving revisions, database identities and data fingerprints
 and both returned HTTP 200. Rollback
 points for the feature are backend **149** and Store **19**. Finish any
 in-flight promotion before rolling the control plane back.
+
+### GitHub delivery and button contrast verification
+
+GitHub's delivery history confirmed the original corrective push reached
+HMLAB at 15:45:44 Cairo time and received HTTP 202. The App already pointed
+to the active HTTPS webhook endpoint. A fresh empty commit `b60cc1c` on the
+disposable PRD branch kept the restored source tree. GitHub delivery
+`3853826688481787904` at 15:51:25 Cairo time automatically queued
+`build-e85b3e328f776b416f796b6a8bc4f4ea`. HMLAB completed it, retained the
+rollback snapshot, and served that exact SHA. Login returned HTTP 200 and
+the module, marker, contacts, users and attachment checks matched.
+Talabat and عقارى received read-only checks and matched their serving,
+database and data baselines. The webhook configuration and backend
+revision **151** were preserved.
+
+Store **21** changes outline buttons on light backgrounds to navy text
+and keeps the dark header's white labels. Chrome verified Review update
+contrast and interaction with sample responses. The live Store served
+the corrected CSS. Store **20** is the rollback point for this UI fix.
 
 ## Construction Kit upgrade and rollback drill
 
@@ -2237,8 +2257,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/disposable-prd-correction` and verify
-backend **151** and Store **20**. Use Store Admin → Updates and the
+For SaaS administration, pull `codex/disposable-webhook-and-update-label`
+and verify backend **151** and Store **21**. Use Store Admin → Updates and the
 [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final

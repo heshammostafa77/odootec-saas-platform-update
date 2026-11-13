@@ -58,7 +58,10 @@ snapshot and previous serving revision. Confirm the restore job succeeded,
 the build reached `rolled_back`, the previous code is serving, and data
 checks match. The failed Git commit can remain at PRD while the previous
 revision serves. Follow with a reviewed corrective commit before promoting
-again.
+again. If a push appears to be missing, look up the exact SHA in the
+GitHub App's recent deliveries. An HTTP 202 response with a build ID
+identifies the HMLAB build to monitor. Recheck that ID before resubmitting
+the push.
 
 If an upgrade has already reopened traffic, stop writes and capture a
 current backup before deciding how to recover. Prefer a forward correction
