@@ -666,23 +666,28 @@ function Customers({account}) {
     '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}));
   const order=data?.subscriptions?.find(item=>item.id===selected);
   return <Workspace account={account} navigation={<AdminNavigation customers/>}>
-    <WorkspaceHeading section="Administration" title={data?.customer?.company || 'Customers'}/>
+    <WorkspaceHeading section="Administration" title={data?.customer?.email || 'Customers'}/>
     <ErrorNotice message={error}/>
     {!data && !error && <p role="status">Loading customers…</p>}
     {!id && <>
       <div className="dashboard-toolbar"><input type="search" aria-label="Search customers" placeholder="Search by company or email"
         value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></div>
-      {data?.customers?.length ? <div className="panel table-wrap"><table aria-label="Customers"><thead><tr><th scope="col">Company</th><th scope="col">Email</th><th scope="col">Subscriptions</th></tr></thead>
-        <tbody>{data.customers.map(customer=><tr key={customer.id}><td><a dir="auto" href={'/admin/customers?customer='+customer.id}>{customer.company}</a></td><td>{customer.email}</td><td>{customer.subscriptions}</td></tr>)}</tbody></table></div>
+      {data?.customers?.length ? <div className="panel table-wrap"><table aria-label="Customers"><thead><tr><th scope="col">Account email</th><th scope="col">Companies</th><th scope="col">Subscriptions</th></tr></thead>
+        <tbody>{data.customers.map(customer=><tr key={customer.id}>
+          <td><a dir="ltr" href={'/admin/customers?customer='+customer.id}>{customer.email}</a></td>
+          <td>{customer.companies?.length ? <ul className="customer-companies">{customer.companies.map(company=><li key={company}><bdi>{company}</bdi></li>)}</ul> : '—'}</td>
+          <td>{customer.subscriptions}</td>
+        </tr>)}</tbody></table></div>
         : data && <p>No customers found.</p>}
       {(page>1 || data?.hasMore) && <div className="actions"><button disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
         <span>Page {page}</span><button disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
     </>}
     {data?.customer && <div className="dashboard-stack">
-      <a className="row-link" href="/admin/customers">← Customers</a><p>{data.customer.email}</p>
-      {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Subscription</th><th scope="col">Request status</th></tr></thead>
+      <a className="row-link" href="/admin/customers">← Customers</a>
+      {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Company</th><th scope="col">Package</th><th scope="col">Requested</th><th scope="col">Status</th></tr></thead>
         <tbody>{data.subscriptions.map(item=><tr key={item.id}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
-          onClick={()=>setSelected(item.id)}>{item.company_name || products[item.solution]?.name || item.solution} · {date(item.requested_at)}</button></td><td><Status value={item.status}/></td></tr>)}</tbody></table></div>
+          onClick={()=>setSelected(item.id)}>{item.company_name?.trim() || data.customer.company}</button></td>
+          <td>{products[item.solution]?.name || item.solution}</td><td>{date(item.requested_at)}</td><td><Status value={item.status}/></td></tr>)}</tbody></table></div>
         : <p>No subscriptions yet.</p>}
       {order && <AdminSubscription key={order.id} order={order}/>}
     </div>}

@@ -330,8 +330,15 @@ export function storeApp({ db, provider, env = process.env }) {
     const page = Number(req.query.page ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
     const {rows} = await db.query(`
-      SELECT a.id,a.company,a.email,(SELECT count(*)::int FROM subscriptions s WHERE s.account_id=a.id) AS subscriptions
-      FROM accounts a WHERE a.role='customer' AND ($1='' OR strpos(lower(a.company),lower($1))>0 OR
+      SELECT a.id,a.company,a.email,linked.subscriptions,linked.companies
+      FROM accounts a
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS subscriptions,
+          array_agg(DISTINCT coalesce(nullif(btrim(s.company_name),''),a.company)
+            ORDER BY coalesce(nullif(btrim(s.company_name),''),a.company)) AS companies
+        FROM subscriptions s WHERE s.account_id=a.id
+      ) linked
+      WHERE a.role='customer' AND ($1='' OR strpos(lower(a.company),lower($1))>0 OR
         strpos(lower(a.email),lower($1))>0 OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=a.id
         AND strpos(lower(s.company_name),lower($1))>0))
       ORDER BY lower(a.company),a.id LIMIT 51 OFFSET $2`, [search,(page-1)*50]);

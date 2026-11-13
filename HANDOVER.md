@@ -9,6 +9,10 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Store Admin Customers.** The list uses one row per account email and shows
+the company names from its subscriptions. Open the account email to review
+the company, package, request date and status for each subscription.
+
 **SaaS Kit rollouts.** Store Admin → Updates supports one approval for
 selected customers, with **Upgrade now** and **Schedule upgrade**. The
 selected package needs a linked and pinned Kit. HMLAB runs customers in

@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Admin customer companies
+
+Store **27** shows one row per customer account, with the account email as
+the link, distinct subscription company names and the subscription count.
+Older subscriptions without a company name use the account company.
+The account detail separates company, package, request date and status.
+Chrome verified the layout with Arabic and Latin company names. The live
+admin API confirmed the account in the reported screenshot has three
+subscriptions across two company names and can be found by searching for
+عقارى. Store **26** is the rollback point.
+
 ## Property and Fund Kit upgrades
 
 Backend **158** and Store **26** enable individual and scheduled bulk upgrades
@@ -2454,8 +2465,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-all-kit-upgrades` and verify
-backend **158**, portal UI **46**, and Store **26**. Once Property and Fund
+For SaaS administration, pull `codex/store-customer-companies` and verify
+backend **158**, portal UI **46**, and Store **27**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
