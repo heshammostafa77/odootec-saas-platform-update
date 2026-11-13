@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS login addresses and Talabat cutover
+
+Talabat's canonical Odoo address is `https://talabt.dev.odootec.com/web/login`.
+The managed project identifier, repository, PRD revision `7218320`, CNPG
+cluster UID, and database primary were preserved. The scheduled November 13
+RustFS backup ZIP returned HTTP 200 and its size matched its metadata.
+The cutover updated the Odoo base URL, Connect hostname, Odoo and WebSocket
+routes, project catalog and the exact Ready Store order. Signed-in Chrome
+verified the SaaS Subscriptions link and Connect into Odoo. The new login
+returned 200 after removal of the old DNS record and routes. A request using
+the old address returned 404 while DNS was still cached.
+
+Backend `platform-setup` **142** deployed with the same installed values.
+Helm lint, manifest comparison, rollout and mounted source hashes passed.
+The additive `scripts/saas-project-hosts.psql` index is live in `platform-db`.
+The provider's availability endpoint was checked with a used name, a
+reserved name, invalid Unicode, and an available name. Its live status
+response returns Talabat's new URL.
+
+Store signup and subscription requests can choose a separate Latin address
+while preserving Arabic company names. The availability check reads Store
+reservations, HMLAB project and route records, and DNS. Approval checks again
+and reserves the address in PostgreSQL. Store integration tests against
+disposable PostgreSQL and the frontend build passed.
+
+Store **14** is still live. The final amd64 Store image was built locally as
+`registry.dev.odootec.com/odootec-store:branded-address-20261113`, based on the
+cached installed Store image. Registry publication requires the existing
+publisher's Docker login. After publishing, record the new digest in
+`store/values-hmlab.yaml`, run the additive Store schema migration, and roll
+out the web and worker with their existing Helm values and Secret references.
+Verify live signup, address availability and approval with a disposable
+customer. Preserve the pilot approval policy. Store **14** and backend **141**
+are the previous releases. Coordinate rollback of signup across both releases.
+
 ## Repository-root Odoo addons
 
 The shared build runner now discovers top-level addon directories by their
@@ -1929,7 +1964,11 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Resume the public SFTP upload and resume test on one selected Staging branch.
+Finish the [Store signup address rollout](#saas-login-addresses-and-talabat-cutover)
+once the existing registry publisher login is available. Talabat's
+hostname cutover is complete.
+
+Then resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
 then follow the [SFTP runbook](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint).
 The later November 11 check already confirmed hostname resolution and the

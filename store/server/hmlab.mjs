@@ -29,6 +29,11 @@ export function hmlab(env) {
   }
   return {
     managed: Boolean(managed),
+    async addressAvailable(label) {
+      if (!managed) return false;
+      const result = await managed(managedPath + '/address?' + new URLSearchParams({name:label}));
+      return result.available === true;
+    },
     async resolveTemplate(solution) {
       const source = managed || readPackage;
       if (!source) return null;

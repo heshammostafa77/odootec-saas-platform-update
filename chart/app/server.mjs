@@ -144,6 +144,7 @@ const saasSubscriptions = saasSubscriptionRoutes({
 });
 
 const managedSaas = managedSaasRoutes({
+  addressAvailable: projects.saasAddressAvailable,
   token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
   releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
   mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),

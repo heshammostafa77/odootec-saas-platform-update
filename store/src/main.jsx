@@ -63,9 +63,40 @@ function Solution({id}) {
   return <><section className="hero"><div className="hero-inner shell"><div><p className="context">OdooTec SaaS Platform</p><h1>{p.name}</h1><p>{p.summary}</p><a className="button primary" href={'/request?solution='+id}>Request subscription →</a></div><img className="hero-image solution-image" src={'/images/'+id+'.webp'} alt={'Illustrative '+p.workflow.toLowerCase()+' workspace'}/></div></section>
     <section className="shell solutions"><h2>What’s included</h2><ul className="includes"><li>Hosted Odoo instance</li><li>Instance monitoring</li><li>Backup status</li></ul></section><Footer/></>;
 }
-function Auth({mode}) {
+function OdooAddress({domain,value,onChange}) {
+  const [check,setCheck]=useState(null);
+  async function checkAddress() {
+    const name=value;
+    setCheck({name,busy:true});
+    try {
+      const {available}=await api('/odoo-address?'+new URLSearchParams({name}));
+      setCheck({name,message:available?'Available now. The address is reserved at approval.':'Unavailable. Try a different address.'});
+    } catch(error) { setCheck({name,message:error.message}); }
+  }
+  const result=check?.name===value?check:null;
+  return <div className="odoo-address">
+    <label htmlFor="odoo-subdomain">Odoo login address</label>
+    <div className="odoo-address-row">
+      <input id="odoo-subdomain" name="odooSubdomain" dir="ltr" value={value} onChange={e=>onChange(e.target.value.toLowerCase())}
+        pattern="[a-z0-9][a-z0-9\x2d]{1,28}[a-z0-9]" minLength="3" maxLength="30"
+        autoCapitalize="none" spellCheck={false} placeholder="your-company" required/>
+      <button type="button" className="button secondary" onClick={checkAddress}
+        disabled={Boolean(result?.busy)||!(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/).test(value)}>Check availability</button>
+    </div>
+    <small dir="ltr">https://{value || 'your-company'}.{domain}</small>
+    <small>Use 3–30 lowercase letters, digits, or hyphens. You can enter your company name in Arabic and choose a Latin spelling here.</small>
+    <small role="status">{result?.busy?'Checking…':result?.message}</small>
+  </div>;
+}
+function suggestAddress(company) {
+  return company.normalize('NFKD').replace(/\p{Mark}/gu,'').toLowerCase()
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,30).replace(/-+$/,'');
+}
+function Auth({mode,domain}) {
   const [state,setState] = useState({busy:false,error:'',done:false});
   const signIn = mode==='sign-in', create=mode==='create-account', forgot=mode==='forgot-password';
+  const [address,setAddress]=useState('');
+  const [edited,setEdited]=useState(false);
   const title=signIn?'Welcome back':create?'Create your account':forgot?'Reset your password':'Choose a new password';
   async function submit(event) {
     event.preventDefault();
@@ -88,7 +119,9 @@ function Auth({mode}) {
   return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>{title}</h1>
     {signIn && <p>Sign in to OdooTec Store.</p>}
     {state.done ? <p role="status">If an account uses this email, a reset link will arrive shortly.</p> : <form className="form" onSubmit={submit}>
-      {create && <label>Company name<input name="company" autoComplete="organization" minLength="2" maxLength="100" required/></label>}
+      {create && <label>Company name<input name="company" dir="auto" autoComplete="organization" minLength="2" maxLength="100" required
+        onChange={e=>{if (!edited) setAddress(suggestAddress(e.target.value));}}/></label>}
+      {create && domain && <OdooAddress domain={domain} value={address} onChange={value=>{setEdited(true);setAddress(value);}}/>}
       {(signIn||create||forgot) && <label>Email address<input name="email" type="email" maxLength="254" autoComplete="email" required/></label>}
       {!forgot && <label>Password<input name="password" type="password" autoComplete={signIn?'current-password':'new-password'} minLength={signIn?undefined:12} maxLength="128" required/></label>}
       {signIn && <a href="/forgot-password">Forgot password?</a>}
@@ -97,16 +130,17 @@ function Auth({mode}) {
     <a className="auth-alt" href={signIn?'/create-account'+(location.pathname==='/request'?'?next='+encodeURIComponent(location.pathname+location.search):location.search):'/sign-in'}>{signIn?'Create account':'Back to sign in'}</a>
   </section></div>;
 }
-function RequestForm() {
+function RequestForm({account,domain}) {
   const initial=new URLSearchParams(location.search).get('solution');
   const [solution,setSolution]=useState(Object.hasOwn(products,initial)?initial:'construction');
   const [term,setTerm]=useState(12);
   const [seats,setSeats]=useState('20');
+  const [address,setAddress]=useState(account.odoo_subdomain || suggestAddress(account.company || ''));
   const [state,setState]=useState({busy:false,error:''});
   async function submit(event) {
     event.preventDefault(); setState({busy:true,error:''});
     try {
-      const {subscription}=await api('/subscriptions',{method:'POST',body:JSON.stringify({solution,term,seats:Number(seats)})});
+      const {subscription}=await api('/subscriptions',{method:'POST',body:JSON.stringify({solution,term,seats:Number(seats),...(domain&&{odooSubdomain:address})})});
       location.assign('/account?subscription='+subscription.id);
     } catch(error) { setState({busy:false,error:error.message}); }
   }
@@ -115,6 +149,7 @@ function RequestForm() {
       <label>Odoo solution<select value={solution} onChange={e=>setSolution(e.target.value)}>{Object.entries(products).map(([id,p])=><option value={id} key={id}>{p.name}</option>)}</select></label>
       <label>Subscription term<select value={term} onChange={e=>setTerm(Number(e.target.value))}>{moneylessTerms.map(m=><option value={m} key={m}>{m} {m===1?'month':'months'}</option>)}</select></label>
       <label>Number of users<input type="number" min="1" max="1000" step="1" required value={seats} onChange={e=>setSeats(e.target.value)}/></label>
+      {domain && <OdooAddress domain={domain} value={address} onChange={setAddress}/>}
       <p className="muted">Your request will be reviewed before your instance is provisioned.</p><ErrorNotice message={state.error}/>
       <button className="button primary" disabled={state.busy}>{state.busy?'Submitting…':'Submit request'}</button>
     </form>
@@ -291,7 +326,7 @@ function ProvisioningActivity({request}) {
     ]}/>
   </section>;
 }
-function Admin({account}) {
+function Admin({account,domain}) {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
   const [search,setSearch]=useState('');
@@ -359,7 +394,8 @@ function Admin({account}) {
         {current && <section className="panel request-detail" aria-label="Selected request">
           <div className="request-detail-header"><h2>{current.company}</h2><Status value={current.status}/></div><p className="muted">{current.email}</p>
           <Facts items={[
-            ['Solution',products[current.solution]?.name || current.solution],['Term',termLabel(current.term)],['Users',current.seats],['Requested',date(current.requested_at)]
+            ['Solution',products[current.solution]?.name || current.solution],['Term',termLabel(current.term)],['Users',current.seats],['Requested',date(current.requested_at)],
+            ...(domain && current.odoo_subdomain ? [['Requested Odoo address',current.odoo_subdomain+'.'+domain]] : [])
           ]}/>
           {state.id===current.id && <ErrorNotice message={state.error}/>}
           <ProvisioningActivity key={current.id} request={current}/>
@@ -390,10 +426,10 @@ function App() {
   if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
-  else if (path==='/request') content=<RequestForm/>;
+  else if (path==='/request') content=<RequestForm account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
-  else if (path==='/admin') content=account.role==='admin'?<Admin account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
-  else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode}/>;
+  else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;

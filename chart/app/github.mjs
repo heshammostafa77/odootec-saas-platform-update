@@ -14,7 +14,7 @@ import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
 import { expired, extendMonth, pausedAnnotation, stagingEnvironments } from './subscriptions.mjs';
-import { deleteProjectDns, ensureProjectDns } from './project-dns.mjs';
+import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
 import { projectKey, provisionProject } from './project-workload.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
@@ -23,7 +23,7 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository } from './managed-saas.mjs';
+import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
 
 export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, canViewSaas = async () => false }) {
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
@@ -572,7 +572,28 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
   }
 
+  async function saasAddressAvailable(label) {
+    if (!validSaasSubdomain(label) || reservedNames.has(label) || stagingResourceName.test(label) ||
+        ['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(label)) return false;
+    const host = label + '.' + config.provisioning.baseDomain;
+    const projects = await dynamicProjects();
+    if (projects.some(p => p.project === label || p.host === host ||
+        stagingEnvironments(p.record.data).some(stage => stage.host === host))) return false;
+    const routes = await kubernetes('/apis/gateway.networking.k8s.io/v1/namespaces/' + config.provisioning.namespace + '/httproutes');
+    if (routes.status !== 200) throw Error('Could not verify hostname availability.');
+    return !routes.data.items.some(route => route.spec.hostnames?.includes(host)) &&
+      await projectDnsAvailable(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, host);
+  }
+
   async function reserveManaged(order, release) {
+    const [status, body] = await provisionOne(async () => {
+      const result = await reserveManagedProject(order, release);
+      return [result.status, result.body];
+    });
+    return { status, body };
+  }
+
+  async function reserveManagedProject(order, release) {
     if (!managedSaasEnabled || !configured || !projectMaps || !builds || !credentials.projectKey || !backups)
       return {status:503,body:{error:'Managed project provisioning is disabled.'}};
     const fingerprint = managedOrderFingerprint(order);
@@ -583,17 +604,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (existing) return reply(existing);
     if (!release || !releaseCatalog(config.provisioning).some(item => item.id === release.odooRelease && item.image === release.image))
       return {status:422,body:{error:'The approved SaaS template is unavailable.'}};
+    if (order.odooSubdomain && !await saasAddressAvailable(order.odooSubdomain))
+      return {status:409,body:{error:'This Odoo address is already in use.'}};
     const odoo = selectedRelease(config.provisioning,release.odooRelease);
     const name = managedProjectSlug(order.id);
     const result = await catalogRequest(projectMaps, {
       metadata:{name:'project-' + name,labels:{'hmlab.io/project-record':'true'}},
-      data:{ name, host:name + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
+      data:{ name, host:(order.odooSubdomain || name) + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
         odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.company.trim(),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         saasSeed:JSON.stringify(release), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
-    return reply(result.status === 201 ? result.data : await managedRecord(order.id));
+    const saved = result.status === 201 ? result.data : await managedRecord(order.id);
+    return !saved && order.odooSubdomain ? {status:409,body:{error:'This Odoo address is already in use.'}} : reply(saved);
   }
 
   async function saveManaged(record, data) {
@@ -1750,6 +1774,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }});
   handler.upgrade=shells.upgrade;
   handler.reserveManaged = reserveManaged;
+  handler.saasAddressAvailable = saasAddressAvailable;
   handler.resolveSaasRepository = resolveSaasRepository;
   handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))

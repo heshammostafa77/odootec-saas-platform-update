@@ -23,7 +23,8 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
     if (!request) throw new Error('Subscription record unavailable.');
     if (job.kind === 'provision') {
       const instance = request.instance_id ? await provider.status(request.instance_id) : await provider.provision({
-        id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term
+        id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term,
+        ...(managed && request.odoo_subdomain && {odooSubdomain:request.odoo_subdomain})
       }, managed);
       if (typeof instance.id !== 'string' || !/^[\w.-]{1,120}$/.test(instance.id) ||
           (managed && instance.id !== 'managed-' + request.id) ||

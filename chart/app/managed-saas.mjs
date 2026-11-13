@@ -27,8 +27,12 @@ export function managedRelease(releases, template) {
   return release;
 }
 
+export const validSaasSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
+  && !/^(?:saas-|xn--)/.test(value);
+
 export const managedOrderFingerprint = order => digest(JSON.stringify([
-  order.template, order.company, order.customerEmail, order.term, order.seats
+  order.template, order.company, order.customerEmail, order.term, order.seats,
+  ...(order.odooSubdomain ? [order.odooSubdomain] : [])
 ])).toString('hex');
 
 function releaseReference(template, release) {
@@ -40,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -58,7 +62,10 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       return true;
     }
     try {
-      if (url.pathname === base + '/source' && req.method === 'GET') {
+      if (url.pathname === base + '/address' && req.method === 'GET') {
+        const label = url.searchParams.get('name');
+        send(200, { available: validSaasSubdomain(label) && Boolean(await addressAvailable?.(label)) });
+      } else if (url.pathname === base + '/source' && req.method === 'GET') {
         const name = url.searchParams.get('package');
         const repository = await repositoryRelease(name);
         const template = repository === undefined ? await mappedTemplate(name) : 'package:' + name;
@@ -70,7 +77,8 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
         if (!order || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
             typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
             typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
-            ![1, 3, 6, 12, 24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000) {
+            ![1, 3, 6, 12, 24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000 ||
+            (order.odooSubdomain !== undefined && !validSaasSubdomain(order.odooSubdomain))) {
           send(422, { error: 'Invalid managed SaaS order.' });
         } else {
           const template = typeof order.template === 'string' ? order.template.split('@')[0] : '';

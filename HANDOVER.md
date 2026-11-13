@@ -9,6 +9,13 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Talabat and SaaS login addresses.** Talabat now uses
+[talabt.dev.odootec.com](https://talabt.dev.odootec.com/web/login) on its
+existing Production database. The former hostname was retired. Platform
+backend **142** supports customer-selected addresses. The Store signup UI
+and its availability button are tested in source and await the Store rollout.
+See the [address checkpoint](docs/CHECKPOINT.md#saas-login-addresses-and-talabat-cutover).
+
 **Managed SaaS provisioning:** Store approval creates and links a standard
 HMLAB project for an approved Construction release. The template and legacy
 tenants remain separate. See

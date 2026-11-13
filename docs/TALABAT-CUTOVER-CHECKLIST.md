@@ -5,14 +5,11 @@ Talabat workspace, see the [repository cutover](CHECKPOINT.md#construction-kit-r
 and [subscription recovery](CHECKPOINT.md#saas-subscription-list-recovery).
 The original pilot has since been retired.
 
-The active Store order links directly to the managed PRD at
-`saas-786e8cecf4254b169051a3f96.dev.odootec.com`. The current hostname and
-routes passed live checks. The original pilot cannot serve as a rollback
-target. For a future branded hostname, the operator must choose the name and
-DNS/TLS configuration, agree on a maintenance window and retain the current
-working hostname, routes and Store binding as the rollback target. Verify
-the active tenant's backup and an isolated restore before scheduling the
-change. See the [overnight verification](CHECKPOINT.md#overnight-verification-for-the-replacement-talabat-tenant).
+The active Store order links directly to managed PRD at
+`talabt.dev.odootec.com`. The November 13 hostname change kept the same
+database and retired the former `saas-786e8cecf4254b169051a3f96.dev.odootec.com`
+address. See the [live cutover evidence](CHECKPOINT.md#saas-login-addresses-and-talabat-cutover).
+The procedures below describe the earlier database migration rehearsal.
 
 The [migration checkpoint](CHECKPOINT.md#talabat-managed-project-migration-rehearsal)
 records the verified rehearsal. The original pilot still serves the customer

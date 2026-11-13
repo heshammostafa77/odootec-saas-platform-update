@@ -10,7 +10,10 @@ import { customerMetrics } from './monitoring.mjs';
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at';
+const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain';
+const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
+  && !/^(?:saas-|xn--)/.test(value)
+  && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
 const error = (res, status, message) => res.status(status).json({ error: message });
 
 export function storeApp({ db, provider, env = process.env }) {
@@ -66,7 +69,7 @@ export function storeApp({ db, provider, env = process.env }) {
     const key = sessionToken(req);
     if (key) {
       const { rows } = await db.query(
-        'SELECT a.id,a.email,a.company,a.role FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
+        'SELECT a.id,a.email,a.company,a.role,a.odoo_subdomain FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
       req.account = rows[0];
     }
     next();
@@ -93,21 +96,40 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('SELECT 1 FROM subscriptions LIMIT 1');
     res.json({ ok:true });
   });
-  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview, acceptingRequests }));
+  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview, acceptingRequests,
+    ...(managed && {odooDomain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'}) }));
   function openForRequests(_req, res, next) {
     if (!acceptingRequests) return error(res,503,'Subscription requests are currently closed.');
     next();
   }
+  async function addressAvailable(label) {
+    const reserved = await db.query(
+      "SELECT 1 FROM subscriptions WHERE odoo_subdomain=$1 AND status IN ('provisioning','ready','failed') LIMIT 1", [label]);
+    return !reserved.rowCount && await provider.addressAvailable(label);
+  }
+  app.get('/api/odoo-address', openForRequests, limitAuth, async (req,res) => {
+    if (!managed || !validSubdomain(req.query.name)) return res.json({available:false});
+    try { res.json({available:await addressAvailable(req.query.name)}); }
+    catch { error(res,503,'Could not check this address. Try again shortly.'); }
+  });
   app.post('/api/accounts', openForRequests, limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const company = typeof req.body?.company === 'string' ? req.body.company.trim() : '';
     const password = req.body?.password;
+    const subdomain = managed ? req.body?.odooSubdomain ?? null : null;
+    if (subdomain !== null && !validSubdomain(subdomain))
+      return error(res,422,'Choose an Odoo address with 3–30 lowercase letters, digits, or hyphens.');
+    if (subdomain !== null) {
+      try {
+        if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is unavailable. Choose another.');
+      } catch { return error(res,503,'Could not check this address. Try again shortly.'); }
+    }
     if (!validEmail(email) || company.length < 2 || company.length > 100 || !validPassword(password)) {
       return error(res, 422, 'Enter a company, a valid email, and a password of 12–128 characters.');
     }
     const { rows } = await db.query(
-      "INSERT INTO accounts(email,company,password_hash) VALUES ($1,$2,$3) ON CONFLICT(email) DO NOTHING RETURNING id",
-      [email,company,await hashPassword(password)]);
+      "INSERT INTO accounts(email,company,password_hash,odoo_subdomain) VALUES ($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id",
+      [email,company,await hashPassword(password),subdomain]);
     if (!rows.length) return error(res, 409, 'An account already uses this email.');
     await signIn(req, res, rows[0].id);
     res.status(201).json({ account:{ id:rows[0].id,email,company,role:'customer' } });
@@ -168,13 +190,21 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.post('/api/subscriptions', openForRequests, account, signedIn, limitAuth, async (req, res) => {
     const { solution, term, seats } = req.body || {};
+    const subdomain = managed ? req.body?.odooSubdomain ?? req.account.odoo_subdomain ?? null : null;
+    if (subdomain !== null && !validSubdomain(subdomain))
+      return error(res,422,'Choose an Odoo address with 3–30 lowercase letters, digits, or hyphens.');
+    if (subdomain !== null) {
+      try {
+        if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is unavailable. Choose another.');
+      } catch { return error(res,503,'Could not check this address. Try again shortly.'); }
+    }
     if (!solutions.has(solution) || !terms.has(term) || !Number.isInteger(seats) || seats < 1 || seats > 1000) {
       return error(res, 422, 'Choose a solution, a supported term, and 1–1000 users.');
     }
     const subscription = await transaction(db, async client => {
       const { rows:[row] } = await client.query(
-        'INSERT INTO subscriptions(account_id,solution,term,seats) VALUES ($1,$2,$3,$4) RETURNING '+projection,
-        [req.account.id,solution,term,seats]);
+        'INSERT INTO subscriptions(account_id,solution,term,seats,odoo_subdomain) VALUES ($1,$2,$3,$4,$5) RETURNING '+projection,
+        [req.account.id,solution,term,seats,subdomain]);
       await enqueue(client,'received','received:'+row.id,{ subscriptionId:row.id });
       return row;
     });
@@ -304,12 +334,16 @@ export function storeApp({ db, provider, env = process.env }) {
     const { decision } = req.body || {};
     if (!uuid.test(req.params.id) || !['approve','decline'].includes(decision)) return error(res,422,'Choose an approval decision.');
     const approved = decision === 'approve';
-    const { rows:[current] } = await db.query('SELECT s.solution,s.status,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',[req.params.id]);
+    const { rows:[current] } = await db.query('SELECT s.solution,s.status,s.odoo_subdomain,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',[req.params.id]);
     if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
     let template = null;
     if (approved) {
       if (!canApprove(current)) return error(res,403,'Only the selected pilot customer can be provisioned.');
-      try { template = await provider?.resolveTemplate(current.solution); }
+      try {
+        if (current.odoo_subdomain && !await addressAvailable(current.odoo_subdomain))
+          return error(res,409,'This Odoo address is no longer available.');
+        template = await provider?.resolveTemplate(current.solution);
+      }
       catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
       if (!template) return error(res,503,managed ? 'This package has no approved HMLAB release.' :
         'Link a source project to this package in HMLAB before approving.');
@@ -326,7 +360,11 @@ export function storeApp({ db, provider, env = process.env }) {
         [req.params.id,approved?'provisioning':'declined',template,req.account.id]);
       if (row && approved) await enqueue(client,'provision','provision:'+row.id,{ subscriptionId:row.id, ...(managed && {managed:true}) });
       return row;
+    }).catch(failure => {
+      if (failure.code === '23505' && failure.constraint === 'store_approved_odoo_subdomain') return 'address-taken';
+      throw failure;
     });
+    if (result === 'address-taken') return error(res,409,'This Odoo address is already reserved by another approved subscription.');
     if (!result) return error(res,409,'This request has already been reviewed.');
     res.json({ subscription:result });
   });

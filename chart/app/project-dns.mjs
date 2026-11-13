@@ -1,3 +1,15 @@
+export async function projectDnsAvailable(settings, token, hostname) {
+  if (!settings) return true;
+  if (!token) throw new Error('The Cloudflare DNS token is unavailable.');
+  const endpoint = 'https://api.cloudflare.com/client/v4/zones/' + settings.zoneId + '/dns_records';
+  const response = await fetch(endpoint + '?' + new URLSearchParams({'name.exact':hostname}), {
+    headers:{Authorization:'Bearer ' + token}, signal:AbortSignal.timeout(8000)
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error('Could not check hostname DNS.');
+  return !data.result.some(record => record.name === hostname);
+}
+
 export async function ensureProjectDns(settings, token, hostname) {
   if (!settings) return;
   if (!token) throw new Error('The Cloudflare DNS token is unavailable.');

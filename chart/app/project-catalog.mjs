@@ -47,7 +47,7 @@ export function postgresCatalog(query, namespace) {
       }
       const { rows } = await query(
         'INSERT INTO ' + table + ' (name, uid, data) VALUES ($1, $2, $3) ' +
-        'ON CONFLICT (name) DO NOTHING RETURNING ' + columns, [name, randomUUID(), data]);
+        'ON CONFLICT DO NOTHING RETURNING ' + columns, [name, randomUUID(), data]);
       return rows.length ? { status: 201, data: resource(rows[0]) } : { status: 409, data: null };
     }
 
@@ -62,7 +62,10 @@ export function postgresCatalog(query, namespace) {
       const { rows } = await query(
         'UPDATE ' + table + ' SET data = jsonb_strip_nulls(data || $3::jsonb), ' +
         'revision = nextval(\'portal_catalog.record_revision\') WHERE name = $1 AND revision = $2 RETURNING ' + columns,
-        [name, revision, body.data]);
+        [name, revision, body.data]).catch(error => {
+          if (error.constraint === 'portal_project_hostname') return { rows: [] };
+          throw error;
+        });
       return rows.length ? { status: 200, data: resource(rows[0]) } : { status: 409, data: null };
     }
 
@@ -91,7 +94,11 @@ export function openPostgresCatalog(namespace) {
   pool.on('error', () => console.error('An idle PostgreSQL catalog connection failed.'));
   const query = async (sql, values) => {
     try { return await pool.query(sql, values); }
-    catch { throw new Error('PostgreSQL catalog query failed.'); }
+    catch (error) {
+      const failure = new Error('PostgreSQL catalog query failed.');
+      if (error.constraint === 'portal_project_hostname') failure.constraint = error.constraint;
+      throw failure;
+    }
   };
   return {
     request: postgresCatalog(query, namespace),

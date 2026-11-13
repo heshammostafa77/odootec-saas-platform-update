@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS jobs (
   completed_at timestamptz,
   error text
 );
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS odoo_subdomain text;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS odoo_subdomain text;
+CREATE UNIQUE INDEX IF NOT EXISTS store_approved_odoo_subdomain
+  ON subscriptions (odoo_subdomain)
+  WHERE odoo_subdomain IS NOT NULL AND status IN ('provisioning','ready','failed');
 CREATE INDEX IF NOT EXISTS store_jobs_available ON jobs (available_at) WHERE completed_at IS NULL;
 CREATE INDEX IF NOT EXISTS store_subscriptions_owner ON subscriptions (account_id, requested_at DESC);
 COMMIT;

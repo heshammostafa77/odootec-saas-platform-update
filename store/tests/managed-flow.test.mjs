@@ -24,18 +24,19 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   let statusAttempts = 0;
   const route = managedSaasRoutes({
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
+    addressAvailable: async name => name !== 'taken-name',
     reserve:async (order,approved) => {
       requests.push(order.id);
       const existing = projects.get(order.id);
       if (existing && existing.fingerprint !== managedOrderFingerprint(order)) return {status:409,body:{}};
       if (!existing && !approved) return {status:422,body:{}};
-      if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),fingerprint:managedOrderFingerprint(order)});
+      if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),address:order.odooSubdomain,fingerprint:managedOrderFingerprint(order)});
       return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
     },
     status:async id => {
       statusAttempts += 1;
       if (statusAttempts === 1) return {status:503,body:{}};
-      return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).name+'.example.test/web/login'}};
+      return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).address+'.example.test/web/login'}};
     }
   });
   const api = createServer(async (req,res)=>{
@@ -59,23 +60,31 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   };
   const password = 'local-test-password-only';
   await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES('admin@example.test','Test Store',$1,'admin')",[await hashPassword(password)]);
-  const owner = await post('/accounts',{email:'managed@example.test',company:'Managed test',password});
+  const company = 'طلبات للتجارة';
+  const odooSubdomain = 'talabat-test';
+  const availability = async name => (await fetch(origin+'/api/odoo-address?'+new URLSearchParams({name}))).json();
+  assert.deepEqual(await availability('taken-name'),{available:false});
+  assert.deepEqual(await availability(odooSubdomain),{available:true});
+  const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain});
   const admin = await post('/session',{email:'admin@example.test',password});
   assert.equal(owner.status,201);
+  assert.equal(owner.body.account.company,company);
   assert.equal(admin.status,200);
   const order = await post('/subscriptions',{solution:'construction',term:12,seats:20},owner.cookie);
   assert.equal(order.status,201);
+  assert.equal(order.body.subscription.odoo_subdomain,odooSubdomain);
   const {id} = order.body.subscription;
   assert.equal(projects.size,0);
   const approve = '/admin/requests/'+id+'/decision';
   assert.equal((await post(approve,{decision:'approve'},owner.cookie)).status,403);
   assert.equal((await post(approve,{decision:'approve'},admin.cookie)).body.subscription.status,'provisioning');
   assert.equal((await post(approve,{decision:'approve'},admin.cookie)).status,409);
+  assert.deepEqual(await availability(odooSubdomain),{available:false});
   const work = {db,provider,origin,tenantAccessKey:env.STORE_TENANT_ACCESS_KEY};
   assert.equal(await workOnce(work),true);
   assert.deepEqual(requests,[id]);
   const template = await provider.resolveTemplate('construction');
-  await provider.provision({id,template,company:'Managed test',customerEmail:'managed@example.test',seats:20,term:12},true);
+  await provider.provision({id,template,company,odooSubdomain,customerEmail:'managed@example.test',seats:20,term:12},true);
   await assert.rejects(provider.provision({id,template,company:'Different',customerEmail:'managed@example.test',seats:20,term:12},true),{status:409});
   assert.equal(projects.size,1);
   await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
@@ -87,7 +96,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal(statusAttempts,2);
   assert.equal(projects.size,1);
   const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[id]);
-  assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+projects.get(id).name+'.example.test/web/login'});
+  assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+odooSubdomain+'.example.test/web/login'});
   assert.equal((await fetch(apiUrl+'/api/internal/managed-saas/managed-'+id)).status,403);
   assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
   assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);

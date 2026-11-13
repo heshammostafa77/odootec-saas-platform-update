@@ -68,6 +68,10 @@ footer .shell { padding-block: 25px; display: flex; justify-content: space-betwe
 .panel { border: 1px solid var(--border); border-radius: 9px; background: #fffdf8; padding: 25px; }
 .form { display: grid; gap: 17px; }
 .form label { display: grid; gap: 6px; font-weight: 700; }
+.odoo-address { display: grid; gap: 6px; }
+.odoo-address-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.odoo-address-row input { flex: 1; min-width: 9rem; }
+.odoo-address small { overflow-wrap: anywhere; }
 input, select { width: 100%; padding: .78rem; min-height: 45px; background: #fff; border: 1px solid #a9b3b4; border-radius: 5px; color: var(--navy); }
 .summary dl { margin-block: 13px; }
 .summary dl > div { display: grid; gap: 4px; padding: 13px 0; border-bottom: 1px solid var(--border); }
