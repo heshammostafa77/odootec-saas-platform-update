@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Project and build resource usage
+
+Backend **161** and portal UI **50** add Infrastructure Monitoring →
+Resource usage. Environment rows combine active Kubernetes pods, including
+CloudNativePG replicas, and show five-minute CPU usage, memory working set,
+scheduler requests, logical Odoo database size, and project and build backup
+PVC requests. Build job rows show current compute, 24-hour per-pod sampled
+peaks, and temporary volume limits. Scratch disk usage itself is unavailable.
+The project catalog supplies display names, branch names, hosts and SaaS
+subscription links. Build records supply the build branch and commit.
+
+The live collector returned 12 environments, 131 retained jobs and 35 jobs
+with sampled memory peaks. Verified Construction Kit Production and
+Development attribution, plus the named Talabat and عقارى records. Rollback
+points are backend **160** and portal UI **49**.
+
 ## Development build checks
 
 Backend **160** and portal UI **49** skip the Odoo check job for ordinary
@@ -2555,8 +2571,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/development-build-fast-path` and verify backend **160**, portal
-UI **49**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
+Pull `codex/project-resource-usage` and verify backend **161**, portal
+UI **50**, and Store **33**. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The

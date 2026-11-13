@@ -2,12 +2,17 @@
 
 Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/development-build-fast-path` and start with
+truth. Pull `codex/project-resource-usage` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
+
+**Project and build resource usage.** Infrastructure Monitoring → Resource
+usage shows live compute, Kubernetes requests, database size, PVC requests
+and recent build peaks. Rows use project and SaaS company names with workspace
+links. See the [resource usage checkpoint](docs/CHECKPOINT.md#project-and-build-resource-usage).
 
 **Development build checks.** Verified README-only pushes on Development
 branches show **Checks skipped** without creating an Odoo test database.

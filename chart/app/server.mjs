@@ -89,7 +89,7 @@ const postgresCatalog = process.env.PORTAL_CATALOG_HOST
   ? openPostgresCatalog(githubConfig.provisioning?.namespace) : null;
 const catalogRequest = postgresCatalog?.request ?? kubernetes;
 const projectSubscriptions = subscriptions(githubConfig, kubernetes, catalogRequest);
-const infrastructure = infrastructureMonitor(kubernetes, githubConfig, process.env.NAMESPACE, defaults.clusterName);
+const infrastructure = infrastructureMonitor(kubernetes, githubConfig, process.env.NAMESPACE, defaults.clusterName, catalogRequest);
 if (projectSubscriptions) {
   async function reconcileSubscriptions() {
     try { await projectSubscriptions.refresh(); }

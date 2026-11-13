@@ -365,3 +365,7 @@ main.sftp-admin-container {
 .project-deployment-message{white-space:pre-wrap}
 .project-deployment-actions{display:flex;gap:18px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
 @media(max-width:728px){.project-deployment{margin:24px 16px;padding:18px}}
+
+.infra-resource-sort{display:flex;align-items:center;gap:10px;margin:18px 0;flex-wrap:wrap}
+.infra-resource-sort select{padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:inherit}
+.infra-resource-detail{display:block;font-size:12px;margin-top:4px}

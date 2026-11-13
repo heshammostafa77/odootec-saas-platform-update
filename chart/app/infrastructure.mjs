@@ -1,21 +1,85 @@
+import { podRequest, quantity } from './staging-capacity.mjs';
+import { stagingEnvironments } from './subscriptions.mjs';
+
 const identity = object => ({ name: object.metadata.name, namespace: object.metadata.namespace || '' });
 const conditions = object => (object.status?.conditions || []).map(item => ({
   type: item.type, status: item.status, reason: item.reason || '', changedAt: item.lastTransitionTime || null
 }));
 const truth = (object, type) => object.status?.conditions?.find(item => item.type === type)?.status === 'True';
+const labels = object => object.metadata.labels || {};
+const environment = object => labels(object)['hmlab.io/project'] ||
+  labels(object)['cnpg.io/cluster']?.replace(/-db$/, '') || '';
+const measure = read => { try { return read(); } catch { return null; } };
 
-export function infrastructureMonitor(kubernetes, config, platformNamespace, platformDatabase) {
+export function projectResourceUsage(namespace, pods, claims, metrics) {
+  const environments = new Map(), jobs = new Map();
+  const index = (series, label) => new Map(series.map(sample => [sample.labels[label], sample.value]));
+  const cpu = index(metrics.podCpu, 'pod'), memory = index(metrics.podMemory, 'pod');
+  const peakCpu = index(metrics.buildCpu, 'pod'), peakMemory = index(metrics.buildMemory, 'pod');
+  const databases = index(metrics.databaseSize, 'cnpg_cluster');
+  const active = pod => !['Succeeded', 'Failed'].includes(pod.phase);
+  const sum = values => values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null;
+  const live = (group, series) => sum(group.filter(p => p.node).map(p => series.get(p.name)));
+  const peak = (group, series) => {
+    const values = group.map(p => series.get(p.name)).filter(Number.isFinite);
+    return values.length ? Math.max(...values) : null;
+  };
+  function groupFor(name) {
+    if (!environments.has(name)) environments.set(name, { pods: [], claims: [] });
+    return environments.get(name);
+  }
+  for (const pod of pods) {
+    if (pod.namespace !== namespace || !pod.environment) continue;
+    if (pod.buildJob) {
+      if (!jobs.has(pod.buildJob)) jobs.set(pod.buildJob, []);
+      jobs.get(pod.buildJob).push(pod);
+    } else if (active(pod)) groupFor(pod.environment).pods.push(pod);
+  }
+  for (const claim of claims) {
+    if (claim.namespace === namespace && claim.environment) groupFor(claim.environment).claims.push(claim);
+  }
+  function compute(group) {
+    const running = group.filter(active);
+    return {
+      cpu: live(running, cpu), memory: live(running, memory),
+      cpuRequest: sum(running.map(p => p.cpuRequest)),
+      memoryRequest: sum(running.map(p => p.memoryRequest)),
+      activePods: running.length,
+      nodes: [...new Set(running.map(p => p.node).filter(Boolean))].sort().join(', ')
+    };
+  }
+  return {
+    environments: [...environments].map(([name, group]) => ({
+      name, namespace, ...compute(group.pods),
+      databaseBytes: databases.get(name + '-db') ?? null,
+      storageRequest: sum(group.claims.filter(c => !c.buildStorage).map(c => c.requestBytes)),
+      buildStorageRequest: sum(group.claims.filter(c => c.buildStorage).map(c => c.requestBytes))
+    })),
+    jobs: [...jobs].map(([name, group]) => ({
+      name, namespace, environment: group[0].environment, ...compute(group),
+      phase: group.some(active) ? 'Active' : group.some(p => p.phase === 'Failed') ? 'Failed' : 'Succeeded',
+      createdAt: group.map(p => p.createdAt).sort().at(-1),
+      peakCpu: peak(group, peakCpu), peakMemory: peak(group, peakMemory),
+      scratchLimit: peak(group, new Map(group.map(p => [p.name, p.scratchLimit])))
+    })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  };
+}
+
+export function infrastructureMonitor(kubernetes, config, platformNamespace, platformDatabase, catalogRequest = kubernetes) {
   let cached;
   let pending;
 
   async function collect() {
     const errors = [];
-    async function list(key, path, map) {
+    const projectNamespace = config.provisioning?.namespace || 'hmlab-projects';
+    const scope = 'namespace=' + JSON.stringify(projectNamespace) + ',container!="",container!="POD",image!=""';
+    const buildScope = scope + ',pod=~"build-.*"';
+    async function list(key, path, map, filters = {}) {
       try {
         const items = [];
         let cursor = '';
         do {
-          const query = new URLSearchParams({ limit: '500', ...(cursor && { continue: cursor }) });
+          const query = new URLSearchParams({ ...filters, limit: '500', ...(cursor && { continue: cursor }) });
           const response = await kubernetes(path + '?' + query);
           if (response.status !== 200) throw new Error('Kubernetes returned HTTP ' + response.status);
           items.push(...response.data.items.map(map));
@@ -50,9 +114,32 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         return [];
       }
     }
+    async function projectNames() {
+      try {
+        const response = await catalogRequest('/api/v1/namespaces/' + projectNamespace +
+          '/configmaps?labelSelector=hmlab.io%2Fproject-record%3Dtrue');
+        if (response.status !== 200) throw Error('Project catalog returned HTTP ' + response.status);
+        const names = new Map();
+        for (const {data} of response.data.items) {
+          const project = {
+            project: data.name, displayName: data.displayName || data.host?.split('.')[0] || data.name,
+            host: data.host, subscription: data.saasOrderId || data.saasWorkspaceOrderId, branch: data.branch
+          };
+          names.set(data.name, project);
+          for (const stage of measure(() => stagingEnvironments(data)) || []) {
+            names.set(stage.name, {...project, branch: stage.branch, host: stage.host});
+          }
+        }
+        return names;
+      } catch (error) {
+        errors.push({source: 'project names', message: error.message});
+        return new Map();
+      }
+    }
     const [nodes, namespaces, pods, pvs, pvcs, deployments, statefulsets, daemonsets,
       databases, backups, schedules, stores, services, gateways, routes, certificates, events,
-      cpu, memory, volumes, scrapeTargets, version, apiReady] = await Promise.all([
+      cpu, memory, volumes, scrapeTargets, podCpu, podMemory, buildCpu, buildMemory, databaseSize,
+      names, buildRecords, version, apiReady] = await Promise.all([
       list('nodes', '/api/v1/nodes', object => ({
         ...identity(object), conditions: conditions(object), ready: truth(object, 'Ready'),
         unschedulable: Boolean(object.spec.unschedulable),
@@ -66,6 +153,13 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         ...identity(object), node: object.spec.nodeName || '', phase: object.status.phase,
         deleting: Boolean(object.metadata.deletionTimestamp), ready: truth(object, 'Ready'),
         createdAt: object.metadata.creationTimestamp, cluster: object.metadata.labels?.['cnpg.io/cluster'] || null,
+        environment: environment(object),
+        buildJob: labels(object)['hmlab.io/build'] === 'true' ?
+          object.metadata.ownerReferences?.find(owner => owner.kind === 'Job')?.name : undefined,
+        cpuRequest: measure(() => podRequest(object, 'cpu')),
+        memoryRequest: measure(() => podRequest(object, 'memory')),
+        scratchLimit: measure(() => (object.spec.volumes || []).reduce((total, volume) =>
+          total + quantity(volume.emptyDir?.sizeLimit), 0)),
         containers: [...(object.status.initContainerStatuses || []), ...(object.status.containerStatuses || [])].map(item => ({
           name: item.name, ready: item.ready, restarts: item.restartCount,
           state: Object.keys(item.state || {})[0] || 'unknown',
@@ -85,6 +179,8 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       list('persistent volume claims', '/api/v1/persistentvolumeclaims', object => ({
         ...identity(object), phase: object.status.phase, requested: object.spec.resources?.requests?.storage,
         capacity: object.status.capacity?.storage, volume: object.spec.volumeName || '',
+        environment: environment(object), buildStorage: object.metadata.name.endsWith('-build-backups'),
+        requestBytes: measure(() => quantity(object.spec.resources?.requests?.storage)),
         storageClass: object.spec.storageClassName || '', accessModes: object.spec.accessModes || []
       })),
       ...['deployments', 'statefulsets', 'daemonsets'].map(resource =>
@@ -155,6 +251,16 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       metric('workload memory', 'sum by (node) (container_memory_working_set_bytes{container!="",image!=""})'),
       metric('volume usage', 'max by (namespace,persistentvolumeclaim) (kubelet_volume_stats_used_bytes)'),
       metric('Prometheus scrape targets', 'count by (job) (up == 0)'),
+      metric('project pod CPU', 'sum by (pod) (rate(container_cpu_usage_seconds_total{' + scope + '}[5m]))'),
+      metric('project pod memory', 'sum by (pod) (container_memory_working_set_bytes{' + scope + '})'),
+      metric('build CPU peaks', 'max_over_time((sum by (pod) (rate(container_cpu_usage_seconds_total{' + buildScope + '}[1m])))[24h:30s])'),
+      metric('build memory peaks', 'max_over_time((sum by (pod) (container_memory_working_set_bytes{' + buildScope + '}))[24h:30s])'),
+      metric('project database size', 'max by (cnpg_cluster) (cnpg_pg_database_size_bytes{namespace=' + JSON.stringify(projectNamespace) + ',datname="odoo"})'),
+      projectNames(),
+      list('build identities', '/api/v1/namespaces/' + projectNamespace + '/configmaps', object => {
+        const state = measure(() => JSON.parse(object.data.state));
+        return [object.metadata.name, {buildBranch: state?.branch, commit: state?.sha}];
+      }, {labelSelector: 'hmlab.io/build-record=true'}),
       kubernetes('/version').then(result => result.status === 200 ? result.data.gitVersion : null).catch(() => null),
       kubernetes('/readyz', undefined, 'GET', { plainText: true })
         .then(result => result.status === 200 && result.data.trim() === 'ok').catch(() => null)
@@ -175,10 +281,16 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       database.recoveryPoint ||= window?.firstRecovery || null;
       database.lastBackup ||= window?.lastBackup || null;
     }
+    const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize});
+    const builds = new Map(buildRecords);
     return {
       checkedAt: new Date().toISOString(), errors, version, apiReady,
       nodes, namespaces, pods, pvs, pvcs, workloads: [...deployments, ...statefulsets, ...daemonsets],
       databases, backups, schedules, stores, services, gateways, routes, certificates,
+      projectResources: {
+        environments: usage.environments.map(row => ({...row, ...names.get(row.name)})),
+        jobs: usage.jobs.map(row => ({...row, ...names.get(row.environment), ...builds.get(row.name.replace(/-(check|backup|upgrade|restore)$/, ''))}))
+      },
       events: events.filter(event => event.type === 'Warning').sort((a, b) =>
         b.timestamp.localeCompare(a.timestamp)).slice(0, 200),
       metrics: { cpu, memory, volumes, scrapeTargets }
