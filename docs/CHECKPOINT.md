@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Installed Kit release column
+
+Store **23** and backend **157** show each tenant's recorded installed Kit
+revision alongside the pinned Kit release and serving tenant commit.
+Chrome verified the column order and displayed hashes. The live Store API
+returned installed `3ba3d109` for the disposable restore drill and
+`f75870f8` for Talabat and Aqary, with `3ba3d109` pinned for all three.
+Backend **156** updated the ConfigMap without changing its pod checksum.
+Backend **157** hashes the base64-encoded app files so the compressed portal
+asset and backend code both contribute to the checksum. The replacement pod
+served the new API field. Feature rollback points are backend **155** and
+Store **22**.
+
 ## Scheduled Construction rollouts
 
 Backend **155** and Store **22** add a single approval for up to 50 selected
@@ -2412,8 +2425,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-bulk-rollout` and verify
-backend **155**, portal UI **46**, and Store **22**. The
+For SaaS administration, pull `codex/store-installed-kit-release` and verify
+backend **157**, portal UI **46**, and Store **23**. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
 administrator-approved selection. The
 [backup addon release](#disposable-construction-backup-addon) has passed

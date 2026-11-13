@@ -67,6 +67,7 @@ test('Updates offers a recorded tenant only a verified newer Kit pin',async()=>{
   assert.equal(status,200);
   assert.equal(older.available,false);
   assert.equal(older.ready,false);
+  assert.equal(older.installedRelease,seed);
   assert.match(older.reason,/older than the installed release/);
   assert.deepEqual(await updates.request('one',input),[409,{error:older.reason}]);
   assert.equal(headReads,0);
@@ -89,6 +90,7 @@ test('Updates offers a recorded tenant only a verified newer Kit pin',async()=>{
   const [,current]=await updates.request('one');
   assert.equal(current.available,false);
   assert.equal(current.ready,false);
+  assert.equal(current.installedRelease,seed);
   assert.equal(headReads,1);
 });
 

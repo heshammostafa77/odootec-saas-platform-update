@@ -94,6 +94,7 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     const serving=live?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] || null;
     const update=await stateOf(record,history(record));
     const result={id:data.saasOrderId,host:data.host,serving,update,
+      installedRelease:serving && sha.test(data.saasKitRevision || '') ? data.saasKitRevision : null,
       available:Boolean(release && serving && release.revision!==data.saasKitRevision && (update?.release!==release.revision || update.phase==='blocked')),
       ready:false};
     if (!release || !serving || data.odooRelease!==release.odooRelease ||

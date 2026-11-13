@@ -597,14 +597,16 @@ function Updates({account}) {
     </section>}
     {!data && !error && <p role="status">Checking pinned release…</p>}
     {data && (rows.length ? <div className="panel table-wrap"><table aria-label="Construction subscription updates">
-      <thead><tr><th scope="col">Select</th><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <thead><tr><th scope="col">Select</th><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Installed Kit release</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>
         <td><input type="checkbox" aria-label={'Select '+row.company} checked={targets.some(target=>target.id===row.id)}
           disabled={busy || rolloutActive || (!targets.some(target=>target.id===row.id) &&
             (!row.ready || targets.length>=50 || Boolean(release && release!==row.release)))}
           onChange={()=>toggleTarget(row)}/></td>
         <td><strong dir="auto">{row.company}</strong><div>{hostname(row.instance_url)}</div></td>
-        <td>{row.serving?.slice(0,8) || '—'}</td><td>{row.release?.slice(0,8) || '—'}</td>
+        <td>{row.serving?.slice(0,8) || '—'}</td>
+        <td title={row.installedRelease || undefined}>{row.installedRelease?.slice(0,8) || 'Unknown'}</td>
+        <td title={row.release || undefined}>{row.release?.slice(0,8) || '—'}</td>
         <td>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}
           {row.update && <details><summary>{updateLabels[row.update.phase] || row.update.phase}</summary>
             {row.update.message && <p>{row.update.message}</p>}

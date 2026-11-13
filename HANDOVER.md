@@ -21,8 +21,9 @@ the exact commit and click Pin and save to publish it. The current pin
 was left for the administrator to change. See the
 [commit picker checkpoint](docs/CHECKPOINT.md#saas-packages-commit-picker).
 
-**Store Admin Updates.** Open Updates to compare the pinned Construction Kit
-release against each managed subscription. Backend **152** suppresses
+**Store Admin Updates.** Open Updates to compare each managed subscription's
+installed Construction Kit release against the shared pin. The serving
+commit identifies the deployed tenant repository revision. Backend **152** suppresses
 older pins. A newer pin showed Review update and upgraded the disposable
 tenant successfully to commit `46398ea` with a retained rollback snapshot.
 The test pin was cleared, and the shared pin stayed at `aa6e299`. See the

@@ -190,7 +190,7 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ $name }}
       annotations:
-        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsConfig) $host (.Values | toJson) | sha256sum | quote }}
+        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsSecrets) $host (.Values | toJson) | sha256sum | quote }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:
