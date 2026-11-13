@@ -41,7 +41,10 @@ test('expired subscription prevents a production rollout',async()=>{
 test('failed live upgrade restores the database before old code is restarted',async()=>{
   const f=fixture('upgrading');await f.pipeline.step(f.record);
   const restore=f.writes.find(w=>w.path.endsWith('/jobs'));
-  assert.match(restore.body.spec.template.spec.containers[0].command[2],/DROP SCHEMA public CASCADE/);
+  const command=restore.body.spec.template.spec.containers[0].command[2];
+  assert.match(command,/DROP SCHEMA public CASCADE/);
+  assert.match(command,/pg_restore[\s\S]+GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter/);
+  assert.match(command,/GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter/);
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'restoring');
   assert.ok(!f.writes.some(w=>w.path.includes('/deployments/')));
 });
