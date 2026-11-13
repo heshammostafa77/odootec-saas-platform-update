@@ -5,6 +5,12 @@ note and that action preserve deployment and verification history.
 
 ## Store Admin Odoo log scrolling
 
+Store **32** replaces manual refresh with one-minute polling while the Odoo
+logs tab is open. Pause freezes the loaded lines and stops polling. Resume
+fetches immediately and follows the newest entries when the viewer is near
+the bottom. Chrome verified polling, pause, immediate resume, scrollback and
+cleanup on tab switch. Store **31** is the rollback point.
+
 Store **31** narrows the side gutters on Store pages and removes the signed-in
 workspace width cap. Odoo logs preserve each source line and scroll
 horizontally inside the pane. Chrome verified the layout at 1600 and 390 px
@@ -2496,8 +2502,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-wider-pages` and verify
-backend **159**, portal UI **46**, and Store **31**. Once Property and Fund
+For SaaS administration, pull `codex/store-log-auto-refresh` and verify
+backend **159**, portal UI **46**, and Store **32**. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next

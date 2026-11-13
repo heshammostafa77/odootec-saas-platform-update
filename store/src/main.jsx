@@ -404,7 +404,9 @@ function SubscriptionOperations({id}) {
       <button type="button" aria-pressed={section==='backups'} onClick={()=>setSection('backups')}>Backups</button>
       <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
     </div>
-    {section==='usage' ? <SubscriptionUsage id={id}/> : section && <SubscriptionOperationView key={section} id={id} section={section}/>}
+    {section==='usage' && <SubscriptionUsage id={id}/>}
+    {section==='backups' && <SubscriptionBackups id={id}/>}
+    {section==='logs' && <SubscriptionLogView id={id}/>}
   </div>;
 }
 
@@ -428,13 +430,13 @@ function SubscriptionUsage({id}) {
   </div>;
 }
 
-function SubscriptionOperationView({id,section}) {
-  const {data,error,reload}=useData('/admin/subscriptions/'+id+'/'+section);
+function SubscriptionBackups({id}) {
+  const {data,error,reload}=useData('/admin/subscriptions/'+id+'/backups');
   return <div className="dashboard-stack">
-      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh {section}</button></div>
+      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh backups</button></div>
       <ErrorNotice message={error}/>
       {!data && !error && <p role="status">Loading…</p>}
-      {section==='backups' && data && (data.backups.length ? <div className="table-wrap">
+      {data && (data.backups.length ? <div className="table-wrap">
         <table aria-label="Subscription backups">
           <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th></tr></thead>
           <tbody>{data.backups.map(backup=><tr key={backup.id}>
@@ -445,7 +447,20 @@ function SubscriptionOperationView({id,section}) {
           </tr>)}</tbody>
         </table>
       </div> : <p>No backups found.</p>)}
-      {section==='logs' && data && <SubscriptionLogs data={data}/>}
+  </div>;
+}
+
+function SubscriptionLogView({id}) {
+  const [paused,setPaused]=useState(false);
+  const {data,error}=useData(paused ? null : '/admin/subscriptions/'+id+'/logs',60000);
+  return <div className="dashboard-stack">
+    <div className="dashboard-toolbar">
+      <button type="button" className="button outline" onClick={()=>setPaused(value=>!value)}>{paused?'Resume':'Pause'}</button>
+      <span className="muted" role="status">{paused?'Auto-refresh paused':'Refreshes every minute'}</span>
+    </div>
+    <ErrorNotice message={error}/>
+    {!data && !error && !paused && <p role="status">Loading logs…</p>}
+    {data && <SubscriptionLogs data={data}/>}
   </div>;
 }
 
