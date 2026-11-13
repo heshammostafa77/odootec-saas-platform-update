@@ -32,10 +32,17 @@ tenant. Build `build-6a722d9b4def6c6b9e68354cf4f10772` took a snapshot,
 restored it and reported Rolled back in Store. The serving commit, previous
 marker and contact, user and attachment checks matched the successful
 canary. The login returned HTTP 200. The temporary pin was cleared. The
-disposable PRD Git head retains the failed candidate while Odoo serves
-`0b54e61`; reconcile the Git head with a reviewed corrective commit before
-another disposable rollout. Talabat and عقارى matched their pre-test
-serving revisions, database identities and data fingerprints. Rollback
+disposable PRD branch was reconciled on November 13 with corrective commit
+`6085f46`, reverting failed candidate `1187da6` without rewriting history.
+Its Git tree exactly matches restored release `0b54e61`. The GitHub push
+did not automatically queue a build, so the exact remote head was submitted
+through the existing HMLAB handler. Build
+`build-3ba6977beae6350da51a10ce23e3c855` succeeded and retained its rollback
+snapshot. The disposable tenant now serves `6085f46` and returns HTTP 200.
+The probe version and marker, 5 contacts, 4 users, and 58 attachments
+matched the pre-correction checks. Talabat and عقارى matched their
+pre-correction serving revisions, database identities and data fingerprints
+and both returned HTTP 200. Rollback
 points for the feature are backend **149** and Store **19**. Finish any
 in-flight promotion before rolling the control plane back.
 
@@ -2230,7 +2237,7 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/store-construction-updates` and verify
+For SaaS administration, pull `codex/disposable-prd-correction` and verify
 backend **151** and Store **20**. Use Store Admin → Updates and the
 [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
