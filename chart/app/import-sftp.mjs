@@ -51,11 +51,11 @@ export function importGateway(settings) {
   };
 }
 
-export async function smallJson(req) {
+export async function smallJson(req, limit=4096) {
   if(req.headers['content-type']?.split(';')[0]!=='application/json')
     throw Object.assign(Error('Send a JSON upload request.'),{status:415});
   let text='';
-  for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>4096)throw Object.assign(Error('Upload request is too large.'),{status:413});}
+  for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Object.assign(Error('Upload request is too large.'),{status:413});}
   try {
     const data=JSON.parse(text);
     if(!data || typeof data!=='object' || Array.isArray(data))throw Error();

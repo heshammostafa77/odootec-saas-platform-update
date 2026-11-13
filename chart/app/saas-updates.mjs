@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {withManagedGit} from './managed-saas.mjs';
 import {githubRepository} from './saas-packages.mjs';
 
@@ -78,7 +79,7 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
 }
 
 export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,head,tree,compare,prepare,promote,
-  buildList,enqueue,busy,save,serialize}) {
+  buildList,enqueue,busy,save,serialize,readRollout,saveRollout,now=()=>new Date()}) {
   const history = record => JSON.parse(record.data.saasUpdate || 'null');
   const stateOf = async(record,update)=>{
     if (!update || !update.commit || (terminal.has(update.phase) && update.phase!=='recovery_required')) return update;
@@ -128,19 +129,21 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     return result;
   }
 
-  async function request(id,input) {
+  async function request(id,input,rolloutId) {
     const record=await readRecord(id);
     const release=await readRelease(record);
     if (!record || record.data.saasOrderId!==id || record.data.saasPhase!=='ready')
       return [404,{error:'Managed subscription unavailable.'}];
     const result=await inspect(record,release,true);
     if (!input) return [200,{...result,release:release?.revision || null}];
+    if (!rolloutId && ['running','paused'].includes((await readRollout?.())?.state.phase))
+      return [409,{error:'Finish or cancel the current rollout before starting an individual update.'}];
     if (!result.ready || input.confirmation!==record.data.host || input.release!==release?.revision ||
         input.serving!==result.serving) return [409,{error:result.reason || 'Review the current release and type the exact Odoo hostname.'}];
     if ((await projects()).some(p=>p.record.data.saasUpdate && (!terminal.has(history(p.record).phase) || history(p.record).phase==='recovery_required')))
       return [409,{error:'Wait for the current Construction update to finish.'}];
     const update={phase:'preparing',release:release.revision,previous:result.serving,
-      source:release.repository,requestedAt:new Date().toISOString()};
+      source:release.repository,requestedAt:now().toISOString(),...(rolloutId && {rolloutId})};
     await save(record,{saasUpdate:JSON.stringify(update)});
     return [202,{update}];
   }
@@ -195,5 +198,70 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
       await save(record,{saasUpdate:JSON.stringify(progress),...(progress.phase==='succeeded'&&{saasKitRevision:progress.release})});
   }
 
-  return {inspect,history,reconcile,request:(id,input)=>input?serialize(()=>request(id,input)):request(id)};
+  async function rollout(input) {
+    const saved=await readRollout();
+    const current=saved?.state;
+    if (!input) return [200,{rollout:current || null}];
+    if (input.action==='cancel') {
+      if (!current || input.id!==current.id || !['scheduled','paused'].includes(current.phase))
+        return [409,{error:'Only the current scheduled or paused rollout can be cancelled.'}];
+      await saveRollout(saved,{...current,phase:'cancelled'});
+      return [200,{accepted:true}];
+    }
+    if (current && ['scheduled','running','paused'].includes(current.phase))
+      return [409,{error:'Finish or cancel the current rollout first.'}];
+    const start=input.startAt===null ? now().toISOString() : input.startAt;
+    const scheduled=input.startAt!==null;
+    if (scheduled && !(Date.parse(start)>now().getTime()))
+      return [422,{error:'Choose a future start time.'}];
+    const targets=await Promise.all(input.targets.map(async target=>{
+      const record=await readRecord(target.id);
+      const data=record?.data;
+      if (data?.saasOrderId!==target.id || data.saasPhase!=='ready' || data.saasKitCanary ||
+          data.host!==target.host || data.saasKitRevision===input.release) return null;
+      const serving=(await readLive(record))?.spec.template.metadata.annotations?.['hmlab.io/git-revision'];
+      if (serving!==target.serving) return null;
+      return {id:target.id,host:target.host,serving,phase:'pending'};
+    }));
+    if (targets.includes(null) || (await readRelease(null))?.revision!==input.release)
+      return [409,{error:'A selected customer or the pinned release changed. Refresh and review the selection.'}];
+    await saveRollout(saved,{id:randomUUID(),phase:scheduled?'scheduled':'running',release:input.release,startAt:start,targets});
+    return [202,{accepted:true}];
+  }
+
+  async function advanceRollout() {
+    const saved=await readRollout();
+    const state=saved?.state;
+    if (!state || !['scheduled','running'].includes(state.phase) || Date.parse(state.startAt)>now().getTime()) return;
+    const target=state.targets.find(item=>item.phase!=='succeeded');
+    if (!target) return saveRollout(saved,{...state,phase:'succeeded'});
+    const record=await readRecord(target.id);
+    const update=record && history(record);
+    async function mark(phase,fields={}) {
+      await saveRollout(saved,{...state,phase,targets:state.targets.map(item=>item===target?{...item,...fields}:item)});
+    }
+    if (update?.rolloutId===state.id) {
+      const progress=await stateOf(record,update);
+      // Wait until the subscription controller persists success and the Kit baseline.
+      if (progress.phase==='succeeded' && update.phase!=='succeeded') return;
+      const phase=terminal.has(progress.phase) && progress.phase!=='succeeded'?'paused':'running';
+      const fields={phase:progress.phase,build:progress.build,backup:progress.backup,message:progress.message};
+      if (phase!==state.phase || Object.keys(fields).some(key=>target[key]!==fields[key])) await mark(phase,fields);
+      return;
+    }
+    if (target.phase!=='pending' || !record || record.data.saasOrderId!==target.id || record.data.saasKitCanary)
+      return mark('paused',{phase:'blocked',message:'The selected subscription or its update record changed.'});
+    if ((await projects()).some(p=>{
+      const active=history(p.record);
+      return active && (!terminal.has(active.phase) || active.phase==='recovery_required');
+    })) return;
+    // Persist the transition before the request. A restart can identify an
+    // accepted request using its rollout ID even if this tick never returns.
+    if (state.phase==='scheduled') return mark('running');
+    const [status,body]=await request(target.id,{confirmation:target.host,release:state.release,serving:target.serving},state.id);
+    if (status!==202) await mark('paused',{phase:'blocked',message:body.error});
+  }
+
+  return {inspect,history,reconcile,request:(id,input)=>input?serialize(()=>request(id,input)):request(id),
+    rollout:input=>input?serialize(()=>rollout(input)):rollout(),advanceRollout};
 }

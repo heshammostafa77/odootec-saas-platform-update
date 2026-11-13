@@ -91,3 +91,69 @@ test('Updates offers a recorded tenant only a verified newer Kit pin',async()=>{
   assert.equal(current.ready,false);
   assert.equal(headReads,1);
 });
+
+test('a scheduled rollout survives a restart, runs disposable tenants in order and pauses on failure',async()=>{
+  const ids=['disposable-one','disposable-two','disposable-three'];
+  const records=ids.map(id=>({data:{name:id,host:id+'.example.test',saasOrderId:id,saasPhase:'ready',odooRelease:release.odooRelease}}));
+  const builds=new Map();
+  const started=[];
+  let saved=null,pin=release,time=new Date('2026-11-13T22:59:00Z');
+  const options={
+    projects:async()=>records.map(record=>({record})),readRecord:async id=>records.find(r=>r.data.name===id),
+    readRelease:async()=>pin,readLive:async()=>({spec:{template:{metadata:{annotations:{'hmlab.io/git-revision':previous}},
+      spec:{containers:[{name:'odoo',image:release.image}]}}}}),
+    head:async()=>({sha:previous,tree:seed}),tree:async()=>false,busy:async()=>false,
+    pilotFor:r=>r,prepare:async()=>commit,promote:async()=>{},buildList:async r=>builds.get(r.data.name) || [],
+    enqueue:async r=>{started.push(r.data.name);return 'build-'+r.data.name;},
+    save:async(r,data)=>Object.assign(r.data,data),serialize:op=>op(),now:()=>time,
+    readRollout:async()=>saved && structuredClone(saved),saveRollout:async(old,state)=>{
+      assert.equal(old?.version,saved?.version);
+      saved={version:(old?.version || 0)+1,state:structuredClone(state)};
+    }
+  };
+  const input={action:'start',release:revision,startAt:'2026-11-13T23:00:00.000Z',
+    targets:records.map(r=>({id:r.data.name,host:r.data.host,serving:previous}))};
+  let controller=saasUpdates(options);
+  assert.equal((await controller.rollout(input))[0],202);
+  assert.equal((await controller.rollout(input))[0],409);
+  await controller.advanceRollout();
+  assert.equal(saved.state.phase,'scheduled');
+  assert.ok(records.every(record=>!record.data.saasUpdate));
+  time=new Date(input.startAt);
+  await controller.advanceRollout();
+  assert.equal(saved.state.phase,'running');
+  await controller.advanceRollout();
+  controller=saasUpdates(options);
+  const individual={release:revision,serving:previous,confirmation:records[2].data.host};
+  assert.equal((await controller.request(ids[2],individual))[0],409);
+  await controller.advanceRollout();
+  await controller.reconcile(records[0]);
+  await controller.reconcile(records[0]);
+  await controller.advanceRollout();
+  assert.deepEqual(started,[ids[0]]);
+  builds.set(ids[0],[{sha:commit,id:'build-'+ids[0],phase:'succeeded',backup:true}]);
+  await controller.advanceRollout();
+  assert.equal(saved.state.targets[1].phase,'pending');
+  await controller.reconcile(records[0]);
+  await controller.advanceRollout();
+  await controller.advanceRollout();
+  await controller.reconcile(records[1]);
+  await controller.reconcile(records[1]);
+  builds.set(ids[1],[{sha:commit,id:'build-'+ids[1],phase:'rolled_back',backup:true}]);
+  await controller.reconcile(records[1]);
+  await controller.advanceRollout();
+  await controller.advanceRollout();
+  assert.deepEqual(started,ids.slice(0,2));
+  assert.equal(saved.state.phase,'paused');
+  assert.deepEqual(saved.state.targets.map(t=>t.phase),['succeeded','rolled_back','pending']);
+  assert.equal(records[2].data.saasUpdate,undefined);
+  assert.equal((await controller.rollout({action:'cancel',id:saved.state.id}))[0],200);
+  assert.equal(saved.state.phase,'cancelled');
+
+  assert.equal((await controller.rollout({...input,startAt:null,targets:[input.targets[2]]}))[0],202);
+  pin={...release,revision:seed};
+  await controller.advanceRollout();
+  assert.equal(saved.state.phase,'paused');
+  assert.equal(saved.state.targets[0].phase,'blocked');
+  assert.equal(records[2].data.saasUpdate,undefined);
+});

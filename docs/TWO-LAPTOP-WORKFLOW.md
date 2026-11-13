@@ -66,6 +66,13 @@ concurrent production deployments from the two laptops.
 
 ## Finish before switching laptops
 
+After editing the legacy portal at `chart/app/projects.html`, regenerate
+its Helm asset before staging both files:
+
+```sh
+gzip -n -9 -c chart/app/projects.html > chart/app/projects.html.gz
+```
+
 ```sh
 scripts/check.sh
 git diff

@@ -3,3 +3,5 @@
 ._*
 app/__pycache__/
 *.pyc
+# The portal serves the byte-equivalent compressed copy.
+app/projects.html

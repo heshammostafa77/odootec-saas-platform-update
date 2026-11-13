@@ -9,6 +9,7 @@ import { request } from 'node:https';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 
 const asset = name => readFileSync(new URL(name, import.meta.url));
 const defaults = JSON.parse(asset('defaults.json'));
@@ -121,7 +122,7 @@ const projects = githubRoutes({
   },
   kubernetes,
   catalogRequest,
-  html: asset('projects.html')
+  html: gunzipSync(asset('projects.html.gz'))
 });
 
 const packages = saasPackageRoutes({
@@ -152,7 +153,8 @@ const managedSaas = managedSaasRoutes({
   mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
-  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations, updates: projects.managedUpdates
+  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations,
+  updates: projects.managedUpdates, rollout: projects.managedRollout
 });
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

@@ -400,6 +400,30 @@ export function storeApp({ db, provider, env = process.env }) {
     }));
     res.json({subscriptions,hasMore:rows.length>10});
   });
+  app.all('/api/admin/updates/rollout',account,admin,async(req,res)=>{
+    if (!['GET','POST'].includes(req.method)) return error(res,405,'Method not allowed.');
+    const input=req.method==='POST'?req.body:null;
+    if (!provider?.managed || !provider.rollout) return error(res,503,'Construction rollouts are unavailable.');
+    if (req.method==='POST' && (!input || !['start','cancel'].includes(input.action)))
+      return error(res,422,'Choose a rollout action.');
+    if (input?.action==='start') {
+      if (!Array.isArray(input.targets) || !input.targets.length || input.targets.length>50 ||
+          input.targets.some(t=>typeof t?.id!=='string' || !uuid.test(t.id)) ||
+          new Set(input.targets.map(t=>t.id)).size!==input.targets.length)
+        return error(res,422,'Select between 1 and 50 different customers.');
+      const {rows}=await db.query(`SELECT id,instance_url FROM subscriptions
+        WHERE id=ANY($1::uuid[]) AND status='ready' AND solution='construction' AND instance_id='managed-'||id::text`,
+      [input.targets.map(t=>t.id)]);
+      const urls=new Map(rows.map(row=>[row.id,safeInstanceUrl(row.instance_url)]));
+      if (input.targets.some(t=>!urls.get(t.id) || new URL(urls.get(t.id)).hostname!==t.host))
+        return error(res,409,'A selected customer changed. Refresh and review the selection.');
+    }
+    try { res.status(input?.action==='start'?202:200).json(await provider.rollout(input)); }
+    catch (failure) {
+      if ([409,422].includes(failure.status)) return error(res,failure.status,failure.detail || 'Review the rollout and try again.');
+      error(res,502,'HMLAB could not load or save the rollout.');
+    }
+  });
   app.post('/api/admin/subscriptions/:id/updates',account,admin,async(req,res)=>{
     const {id}=req.params;
     const {release,serving,confirmation}=req.body || {};

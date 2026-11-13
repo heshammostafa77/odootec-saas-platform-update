@@ -1332,6 +1332,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     };
     void tick();
   }
+  const rolloutPath=projectMaps+'/construction-kit-rollout';
   const updates=saasUpdates({
     projects:dynamicProjects,readRecord:managedRecord,pilotFor:dynamicPilot,
     readRelease:async record=>{
@@ -1384,7 +1385,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     buildList:record=>builds.list(record.data.name,'PRD'),
     enqueue:async(pilot,update)=>(await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:update.commit,
       head_commit:{message:'Promote Construction Kit '+update.release}})).build,
-    save:saveManaged,serialize:provisionOne
+    save:saveManaged,serialize:provisionOne,
+    readRollout:async()=>{
+      const response=await kubernetes(rolloutPath);
+      if (response.status===404) return null;
+      if (response.status!==200) throw Error('Could not read the Construction rollout.');
+      return {version:response.data.metadata.resourceVersion,state:JSON.parse(response.data.data.state)};
+    },
+    saveRollout:async(saved,state)=>{
+      const data={state:JSON.stringify(state)};
+      const response=saved
+        ? await kubernetes(rolloutPath,{metadata:{resourceVersion:saved.version},data},'PATCH')
+        : await kubernetes(projectMaps,{apiVersion:'v1',kind:'ConfigMap',metadata:{name:'construction-kit-rollout'},data});
+      if (response.status===409) throw Object.assign(Error('The rollout changed. Refresh and try again.'),{status:409});
+      if (response.status!==(saved?200:201)) throw Error('Could not save the Construction rollout.');
+    }
   });
   if (managedSaasEnabled && builds && readConstructionRelease) {
     const tick=async()=>{
@@ -1395,6 +1410,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             try { await updates.reconcile(pilot.record); }
             catch { console.error('Construction Kit update will retry:',pilot.project); }
           }
+          await updates.advanceRollout();
         });
       } catch { console.error('Construction Kit update inventory is unavailable.'); }
       finally { setTimeout(tick,5000).unref(); }
@@ -1985,6 +2001,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const [status,body]=await updates.request(id,input);
     return {status,body};
   };
+  handler.managedRollout = managedSaasEnabled && builds && readConstructionRelease ? updates.rollout : null;
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

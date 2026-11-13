@@ -9,6 +9,12 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Construction rollouts.** Store Admin → Updates supports one approval for
+selected customers, with **Upgrade now** and **Schedule upgrade**. The
+backend runs customers in order and pauses on the first unsuccessful
+update. See the [rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md#store-admin-updates)
+and [checkpoint](docs/CHECKPOINT.md#scheduled-construction-rollouts).
+
 **SaaS Packages commit picker.** The HMLAB package screen loads GitHub
 commit history for the entered branch and shows commit messages. Choose
 the exact commit and click Pin and save to publish it. The current pin

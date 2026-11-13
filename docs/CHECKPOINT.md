@@ -3,6 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Scheduled Construction rollouts
+
+Backend **155** and Store **22** add a single approval for up to 50 selected
+Construction tenants in Store Admin → Updates. The current rollout is stored
+in the project namespace ConfigMap `construction-kit-rollout`. A start date
+and time entered in the browser's displayed time zone is stored as UTC.
+HMLAB waits until the selected time, checks the approved release and tenant
+revision, and runs one existing update pipeline at a time. An unsuccessful
+tenant pauses the rollout. Cancel a paused rollout after reviewing the
+failed build, then select the remaining eligible tenants in a new rollout.
+
+Chrome verified selecting two disposable fixtures and approving a 1 AM
+Cairo schedule. Controller tests verified restart recovery, sequential
+execution, rollback pausing before the third tenant and a changed pin
+blocking promotion. The live schedule ran against the separate disposable
+smoke tenant `e8856d72` at 6:40 PM Cairo time and finished **Succeeded** at
+PRD `e59359f`. Build `build-c18fcc4848de2e86c70fbab82ede8593` retained its
+production rollback dump and Odoo login returned HTTP 200. This older
+smoke database has no installed bootstrap module, so the live build
+published the code without activating the new addons. Installation of
+`mdx_backup_lite` had already passed on the restored disposable tenant.
+The live Store API rejected customer access and invalid approval input.
+Talabat, Aqary and the restored disposable tenant kept their serving commits.
+
+To fit Helm's release record limit, backend **155** stores the legacy
+projects HTML as byte-equivalent gzip. Terminal assets remain in place.
+Rollback points for this feature are backend **154** and Store **21**.
+
 ## Disposable Construction backup addon
 
 The administrator pinned Kit `main` at `3ba3d109` and started the
@@ -2384,8 +2412,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/disposable-backup-module-handover` and verify
-backend **154**, portal UI **46**, and Store **21**. The
+For SaaS administration, pull `codex/saas-bulk-rollout` and verify
+backend **155**, portal UI **46**, and Store **22**. The
+[scheduled rollout](#scheduled-construction-rollouts) is available for the next
+administrator-approved selection. The
 [backup addon release](#disposable-construction-backup-addon) has passed
 the disposable upgrade. For any separately approved tenant promotion, use
 the pinned `3ba3d109` release and the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md).

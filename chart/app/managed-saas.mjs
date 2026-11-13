@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -62,7 +62,26 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       return true;
     }
     try {
-      if (url.pathname === base + '/address' && req.method === 'GET') {
+      if (url.pathname === base + '/rollout') {
+        if (!rollout) send(404,{error:'Construction rollouts are unavailable.'});
+        else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
+        else {
+          const input=req.method==='POST'?await smallJson(req,16384):null;
+          if (input && (input.action==='cancel' ? !orderId.test(input.id || '') :
+              input.action!=='start' || !/^[a-f0-9]{40}$/.test(input.release || '') ||
+              (input.startAt!==null && (typeof input.startAt!=='string' ||
+                !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.startAt))) ||
+              !Array.isArray(input.targets) || !input.targets.length || input.targets.length>50 ||
+              input.targets.some(t=>!t || !orderId.test(t.id || '') || typeof t.host!=='string' ||
+                t.host.length>253 || !/^[a-f0-9]{40}$/.test(t.serving || '')) ||
+              new Set(input.targets.map(t=>t.id)).size!==input.targets.length)) {
+            send(422,{error:'Choose customers, a release, and a valid start time.'});
+          } else {
+            const [status,body]=await rollout(input);
+            send(status,body);
+          }
+        }
+      } else if (url.pathname === base + '/address' && req.method === 'GET') {
         const label = url.searchParams.get('name');
         send(200, { available: validSaasSubdomain(label) && Boolean(await addressAvailable?.(label)) });
       } else if (url.pathname === base + '/source' && req.method === 'GET') {

@@ -499,6 +499,12 @@ const updateLabels={preparing:'Preparing',promoting:'Promoting',queued:'Queued',
 function Updates({account}) {
   const [page,setPage]=useState(1);
   const {data,error,reload}=useData('/admin/updates?page='+page,8000);
+  const rolloutQuery=useData('/admin/updates/rollout',8000);
+  const rollout=rolloutQuery.data?.rollout;
+  const [targets,setTargets]=useState([]);
+  const [reviewRollout,setReviewRollout]=useState(false);
+  const [timing,setTiming]=useState('now');
+  const [startAt,setStartAt]=useState('');
   const [selected,setSelected]=useState(null);
   const [confirmation,setConfirmation]=useState('');
   const [busy,setBusy]=useState(false);
@@ -506,6 +512,35 @@ function Updates({account}) {
   const [notice,setNotice]=useState('');
   const rows=data?.subscriptions || [];
   const current=rows.find(row=>row.id===selected);
+  const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const rolloutActive=['scheduled','running','paused'].includes(rollout?.phase);
+  const release=targets[0]?.release;
+  function toggleTarget(row) {
+    setReviewRollout(false);
+    setTargets(items=>items.some(item=>item.id===row.id) ? items.filter(item=>item.id!==row.id) :
+      [...items,{id:row.id,company:row.company,host:row.host,serving:row.serving,release:row.release}]);
+  }
+  async function changeRollout(event,action) {
+    event.preventDefault();
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      const date=timing==='scheduled'?new Date(startAt):null;
+      if (action==='start' && date && !(date.getTime()>Date.now())) throw Error('Choose a future start time.');
+      const input=action==='cancel'?{action,id:rollout.id}:{action,release,startAt:date?.toISOString() ?? null,
+        targets:targets.map(({id,host,serving})=>({id,host,serving}))};
+      await api('/admin/updates/rollout',{method:'POST',body:JSON.stringify(input)});
+      if (action==='start') {
+        setTargets([]);
+        setReviewRollout(false);
+      }
+      setNotice(action==='cancel'?'Rollout cancelled.':timing==='scheduled'?'Rollout scheduled.':'Rollout approved.');
+      rolloutQuery.reload();
+      reload();
+    } catch (err) { setFailure(err.message); }
+    finally { setBusy(false); }
+  }
   async function promote(event) {
     event.preventDefault();
     setBusy(true);
@@ -523,11 +558,51 @@ function Updates({account}) {
   return <Workspace account={account} navigation={<AdminNavigation updates/>}>
     <WorkspaceHeading section="Administration" title="Construction Kit updates"/>
     <ErrorNotice message={error || failure}/>
+    <ErrorNotice message={rolloutQuery.error}/>
     {notice && <p role="status">{notice}</p>}
+    {rollout && <section className="panel dashboard-stack" aria-label="Latest rollout">
+      <h2>Rollout {rollout.release.slice(0,8)}</h2>
+      <p>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}
+        {' · '}{new Date(rollout.startAt).toLocaleString()} ({timeZone})</p>
+      {rollout.phase==='paused' && <p>Remaining customers are on hold. Review the failed update before cancelling and approving a new rollout for the remaining customers.</p>}
+      <ol>{rollout.targets.map(target=><li key={target.id}>
+        <strong>{target.host}</strong>{' · '}{updateLabels[target.phase] || 'Pending'}
+        {target.message && <div>{target.message}</div>}
+        {target.build && <div className="backup-id">Build {target.build}</div>}
+        {target.backup && <div>Rollback snapshot retained</div>}
+      </li>)}</ol>
+      {['scheduled','paused'].includes(rollout.phase) && <div className="actions">
+        <button type="button" className="button outline" disabled={busy} onClick={event=>changeRollout(event,'cancel')}>Cancel rollout</button>
+      </div>}
+    </section>}
+    {targets.length>0 && !rolloutActive && <section className="panel dashboard-stack" aria-label="Rollout selection">
+      <p>{targets.length} selected · Release {release.slice(0,8)}</p>
+      <div className="actions">
+        <button type="button" className="button primary" disabled={busy} onClick={()=>{setSelected(null);setReviewRollout(true);}}>Review rollout</button>
+        <button type="button" className="button outline" disabled={busy} onClick={()=>{setTargets([]);setReviewRollout(false);}}>Clear selection</button>
+      </div>
+      {reviewRollout && <form className="dashboard-stack" onSubmit={event=>changeRollout(event,'start')}>
+        <ol>{targets.map(target=><li key={target.id}><strong dir="auto">{target.company}</strong> · {target.host}</li>)}</ol>
+        <label>Start <select value={timing} onChange={event=>setTiming(event.target.value)}>
+          <option value="now">Upgrade now</option><option value="scheduled">Schedule upgrade</option>
+        </select></label>
+        {timing==='scheduled' && <label>Start date and time ({timeZone})
+          <input type="datetime-local" required value={startAt} onChange={event=>setStartAt(event.target.value)}/>
+        </label>}
+        <p>Customers upgrade in the order shown. HMLAB pauses the rollout if any update fails.</p>
+        <div className="actions"><button className="button primary" disabled={busy || !rolloutQuery.data}>
+          {timing==='scheduled'?'Approve and schedule':'Approve and start'}
+        </button></div>
+      </form>}
+    </section>}
     {!data && !error && <p role="status">Checking pinned release…</p>}
     {data && (rows.length ? <div className="panel table-wrap"><table aria-label="Construction subscription updates">
-      <thead><tr><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <thead><tr><th scope="col">Select</th><th scope="col">Customer</th><th scope="col">Serving commit</th><th scope="col">Pinned Kit release</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}>
+        <td><input type="checkbox" aria-label={'Select '+row.company} checked={targets.some(target=>target.id===row.id)}
+          disabled={busy || rolloutActive || (!targets.some(target=>target.id===row.id) &&
+            (!row.ready || targets.length>=50 || Boolean(release && release!==row.release)))}
+          onChange={()=>toggleTarget(row)}/></td>
         <td><strong dir="auto">{row.company}</strong><div>{hostname(row.instance_url)}</div></td>
         <td>{row.serving?.slice(0,8) || '—'}</td><td>{row.release?.slice(0,8) || '—'}</td>
         <td>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}
@@ -536,7 +611,7 @@ function Updates({account}) {
             {row.update.build && <p className="backup-id">Build {row.update.build}</p>}
             {row.update.backup && <p>Rollback snapshot retained</p>}
           </details>}</td>
-        <td>{row.ready && <button className="button outline" disabled={busy} onClick={()=>{
+        <td>{row.ready && <button className="button outline" disabled={busy || ['running','paused'].includes(rollout?.phase)} onClick={()=>{
           setConfirmation('');setFailure('');setSelected(row.id);
         }}>Review update</button>}</td>
       </tr>)}</tbody></table></div> : <p>No managed Construction subscriptions.</p>)}
@@ -549,7 +624,7 @@ function Updates({account}) {
       <p>HMLAB runs isolated checks, stops Odoo for the backup and upgrade, and restores the previous database and code if the upgrade fails.</p>
       <label>Type {current.host}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
         autoComplete="off" spellCheck={false}/></label>
-      <div className="actions"><button className="button primary" disabled={busy || confirmation!==current.host}>Upgrade subscription</button>
+      <div className="actions"><button className="button primary" disabled={busy || ['running','paused'].includes(rollout?.phase) || confirmation!==current.host}>Upgrade subscription</button>
         <button type="button" className="button outline" disabled={busy} onClick={()=>setSelected(null)}>Cancel</button></div>
     </form>}
   </Workspace>;

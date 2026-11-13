@@ -87,8 +87,6 @@ data:
 {{ .Files.Get "app/project-access.mjs" | indent 4 }}
   github.mjs: |
 {{ .Files.Get "app/github.mjs" | indent 4 }}
-  projects.html: |
-{{ .Files.Get "app/projects.html" | indent 4 }}
   github.json: |
     {{- $github := deepCopy .Values.github }}
     {{- with $github.provisioning }}
@@ -97,6 +95,8 @@ data:
     {{ merge (dict "origin" (printf "https://%s" $host) "stateName" (printf "%s-project" $name)) $github | toJson }}
   defaults.json: |
     {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
+binaryData:
+  projects.html.gz: {{ .Files.Get "app/projects.html.gz" | b64enc | quote }}
 ---
 apiVersion: v1
 kind: ServiceAccount

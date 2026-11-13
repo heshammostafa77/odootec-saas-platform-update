@@ -60,6 +60,17 @@ preserves both dependency lists and uses the newer Kit version. The promotion ru
 HMLAB isolated checks, maintenance, snapshot and automatic rollback as
 ordinary PRD builds.
 
+To approve a rollout, select eligible customers in Store Admin → Updates,
+choose **Review rollout**, and confirm the release and customer order.
+Choose **Upgrade now** or **Schedule upgrade**. The date and time use the
+browser time zone shown in the form. HMLAB records the corresponding UTC
+time and starts at or after that time, including if the browser is closed.
+One customer runs at a time. A blocked, failed, rolled-back, superseded or
+recovery-required update pauses the rollout. Review that customer's build
+and backup, then cancel the paused rollout and approve a new selection for
+the remaining customers. Cancelling a scheduled rollout prevents it from
+starting. The most recent rollout is shown in Updates.
+
 ## Rollback
 
 If the live upgrade or readiness fails, let HMLAB restore its pre-upgrade
