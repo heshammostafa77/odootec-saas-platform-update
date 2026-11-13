@@ -1,8 +1,11 @@
 # HMLAB Odoo platform handover
 
-Prepared 2026-11-07 for continued work from either laptop. The private repository
+Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Start with `docs/TWO-LAPTOP-WORKFLOW.md` and `docs/CHECKPOINT.md`.
+truth. Pull `codex/odootec-store` and start with
+[the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
+[active next action](docs/CHECKPOINT.md#next-action). The sections below also
+preserve historical milestones and their original follow-ups.
 
 **Managed SaaS provisioning:** Store approval creates and links a standard
 HMLAB project for an approved Construction release. The template and legacy
@@ -40,6 +43,9 @@ and the [release and rollback checklist](store/README.md#dashboard-release-and-r
 The customer Monitoring tab shows 24-hour readiness coverage and charts for CPU,
 memory, database size, PostgreSQL-backed filestore size and HTTP responses.
 See the [monitoring checkpoint](docs/CHECKPOINT.md#customer-instance-monitoring).
+On 2026-11-13, the control plane reported Store revision **14**, platform backend
+revision **140**, and portal UI revision **45**. Store chart changes are in
+`725e127` on the shared branch, with Store revision **13** as the rollback point.
 
 **SaaS Subscriptions:** the separate menu reads approved customer instances
 from the Store, including Talabat. Search by customer or solution. Open a card for the Production workspace,
@@ -60,6 +66,9 @@ The [Talabat cutover checklist](docs/TALABAT-CUTOVER-CHECKLIST.md) covers the
 maintenance window and rollback. The checkpoint records the latest
 [read-only health check](docs/CHECKPOINT.md#hmlab-read-only-health-check) and
 [backup and restore evidence](docs/CHECKPOINT.md#talabat-backup-and-restore-evidence).
+The replacement Talabat PRD's first scheduled backup job succeeded on November 13.
+[RustFS artifact verification](docs/CHECKPOINT.md#overnight-verification-for-the-replacement-talabat-tenant)
+remains pending.
 
 **SaaS package mappings:** live in **Projects → Settings → SaaS Packages**
 at portal backend revision **139** and React UI revision **45**. The platform
@@ -157,11 +166,11 @@ The portal did not enter the replacement workflow for this upload. PRD
 Odoo and PostgreSQL were Ready on the handover check, and the live login
 returned HTTP 200.
 
-Next action: obtain the matching Odoo 20 addon revisions, deploy them to
+Separate follow-up: obtain the matching Odoo 20 addon revisions, deploy them to
 Staging and validate the second backup there before promoting the addon
 code to PRD. The exact module names are in the
 [SFTP import runbook](docs/SFTP-BACKUP-UPLOAD.md#production-import-results). The public
-Staging upload resume test also remains pending.
+Staging upload resume test remains the [active next action](docs/CHECKPOINT.md#next-action).
 
 ## Completed large backup SFTP VPN pilot
 

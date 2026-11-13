@@ -1,5 +1,8 @@
 # Current checkpoint
 
+Start with the [active next action](#next-action). The sections between this
+note and that action preserve deployment and verification history.
+
 ## Customer instance monitoring
 
 On 2026-11-13 the customer Monitoring tab went live at Store revision 13 and
@@ -18,6 +21,9 @@ Store revision 14 aligns the vertical scale labels with the gridlines, labels
 the latest readings and shades the period before the first sample. Chrome
 rendered all five cards at desktop and phone widths using sample metrics.
 Store revision 13 is the rollback point for the chart layout update.
+On 2026-11-13, a read-only control-plane check confirmed Store revision 14
+deployed, with platform backend 140 and portal UI 45. The Store chart source
+`725e127` was confirmed on GitHub's `codex/odootec-store` branch.
 
 ## Overnight verification for the replacement Talabat tenant
 
@@ -33,12 +39,13 @@ The latest recorded container restart was the Store PostgreSQL replica at
 Ten 10 GiB PVs were Available across storage classes and one was Released.
 The Kubernetes Metrics API was unavailable for `kubectl top`.
 
-The active Talabat PRD CronJob runs at 01:00 UTC. At the check it had never
-run and RustFS had no archive under the active tenant prefix. Its first
-scheduled run is due 2026-11-13 at 01:00 UTC (03:00 Cairo). Verify the job
-is owned by the CronJob and completed, then compare the RustFS ZIP object
-size with the matching metadata. The separate manual rehearsal ZIP still
-exists in RustFS and its 5,700,611-byte size matches the metadata.
+The active Talabat PRD CronJob runs at 01:00 UTC. On 2026-11-13, the
+01:00 UTC run (03:00 Cairo) created Job
+`saas-786e8cecf4254b169051a3f96-daily-29908860` in `hmlab-projects`.
+The Job's owner is the active CronJob, its scheduled timestamp matches, and
+Kubernetes reports one success. Compare the RustFS ZIP object size with
+its matching metadata to finish verifying the scheduled artifact. The
+separate manual rehearsal ZIP's 5,700,611-byte size matched its metadata.
 
 Source `ee64b31` passed 129 repository JavaScript tests and 41 Python tests.
 The two optional PostgreSQL tests passed separately in a disposable database.
@@ -1876,10 +1883,22 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Resume the [SFTP WAN troubleshooting checkpoint](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint)
-from the home laptop. Recheck the FortiGate WAN IP, test TCP 2222 from
-`odootecsrv1`, then confirm DNS-only resolution and verify the upload workflow
-on one selected Staging branch.
+Resume the public SFTP upload and resume test on one selected Staging branch.
+Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
+then follow the [SFTP runbook](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint).
+The later November 11 check already confirmed hostname resolution and the
+expected Ed25519 host key from `odootecsrv1`. Recheck the hostname and pinned
+key from that uploader before the test. Use the earlier WAN troubleshooting
+steps if the connection fails.
+
+Confirm the intended Staging branch and its SSH access policy, then verify an
+interrupted synthetic ZIP upload resumes, passes SHA-256, and reaches isolated
+validation. Stop at isolated validation. Record the branch, resume offset,
+validation outcome, and any temporary settings restored after the test.
+
+Separate follow-ups are the
+[Talabat scheduled backup artifact check](#overnight-verification-for-the-replacement-talabat-tenant)
+and the [missing Odoo 20 addons for the second PRD import](SFTP-BACKUP-UPLOAD.md#production-import-results).
 
 For the user's installer work, all Task 3 offline subtasks are complete. Review the
 independent source candidate/runbook referenced above and choose a new offline
