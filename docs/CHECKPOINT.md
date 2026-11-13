@@ -3,9 +3,30 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS worker capacity and storage
+
+Portal UI **57** adds SaaS capacity by worker plan to Infrastructure Monitoring →
+DigitalOcean Cost. It includes running Production projects linked to SaaS
+Subscriptions, including disposable and smoke-test tenants. The live snapshot
+contained four linked projects with 40 GiB of project volumes and 40 GiB of
+build-backup volumes. The cost of these volumes is estimated at $8 per month.
+Object-store retention and worker scratch are separate.
+
+The model uses the highest tenant resource requests or live usage plus 25%,
+whichever is larger. It reserves 20% of worker CPU and pod RAM, two of the
+15 attachment slots, and room for one build and one concurrent backup per
+worker by default. The build reservation uses 2 CPU cores, 2.5 GiB RAM and
+6.125 GiB scratch as floors and increases these when retained build
+observations are higher. The backup adds 1 CPU core, 512 MiB RAM and 4 GiB
+scratch. Compare per-worker estimates, required provisioned storage, the
+selected pool total and capacity with one worker unavailable. Validate load,
+disk throughput, backup retention and co-located workloads before migration.
+Chrome verified the model, backup overlap and Production filtering with fixture
+data. The previous UI revision **56** is the rollback point.
+
 ## DigitalOcean sizing and Construction Kit disk pilot
 
-Backend **165** and portal UI **56** are live. Infrastructure Monitoring →
+Backend **165** and portal UI **56** introduced the dedicated cost tab. Infrastructure Monitoring →
 Resource usage shows color-coded totals, Worker, Branch and Build status
 filters, separate environment and build sorting, historical resource graphs
 and monthly DigitalOcean volume costs. The volume estimate uses provisioned
@@ -2644,8 +2665,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/digitalocean-cost-tab` and verify backend **165**, portal
-UI **56**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
+Pull `codex/saas-worker-capacity` and verify backend **165**, portal
+UI **57**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
 the migration. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their

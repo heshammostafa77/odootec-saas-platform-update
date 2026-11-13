@@ -1,5 +1,7 @@
 import {useState} from 'react';
-import type {Row} from './infrastructure-data';
+import {text,type Row,type Snapshot} from './infrastructure-data';
+import {metricValue} from './monitor-data';
+import {saasCapacityInputs,workerCapacity} from './saas-capacity';
 
 const workerPlans = [
  {name:'Basic Regular', cpu:4, memory:8, cost:48, allocatable:6},
@@ -26,13 +28,23 @@ const allocatableMemory = (value:unknown) => {
  return Number(match[1])/(divisors[match[2]] ?? 1024**3);
 };
 
-export function DigitalOceanEstimate({nodes:inventory,workerNames}:{nodes:Row[];workerNames:string[]}){
- const workers=inventory.filter(node=>workerNames.includes(String(node.name)));
+export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
+ const workerNames=snapshot.capacity?.workers.map(row=>text(row.name)) ?? [];
+ const workers=snapshot.nodes.filter(node=>workerNames.includes(String(node.name)));
+ const sizing=saasCapacityInputs(snapshot);
+ const [overlap,setOverlap]=useState(true);
  const [plan,setPlan]=useState(1),[nodes,setNodes]=useState('2'),[tenants,setTenants]=useState('10');
  const [storage,setStorage]=useState('20'),[extras,setExtras]=useState('0'),[direct,setDirect]=useState('0');
  const [margin,setMargin]=useState('60'),[ha,setHa]=useState(true);
  const worker=workerPlans[plan];
  const tenantCount=Number(tenants);
+ const capacity=sizing?.complete?workerCapacity(worker,sizing,overlap):null;
+ const poolSize=capacity&&Number.isSafeInteger(Number(nodes))&&Number(nodes)>0?capacity.slots*Number(nodes):null;
+ const plannedStorage=sizing?.complete?Math.max(...sizing.capacity.map(item=>(item.project??0)+(item.backup??0))):null;
+ const sumStorage=(key:'project'|'backup')=>{
+  const values=sizing?.capacity.map(item=>item[key]);
+  return values?.every(value=>value!==null)?values.reduce<number>((sum,value)=>sum+(value??0),0):null;
+ };
  const shared=Number(nodes)*worker.cost+(ha?40:0)+12+5+Number(extras);
  const monthly=shared+Number(storage)*storageRate*tenantCount;
  const perTenant=tenantCount>0?monthly/tenantCount:NaN;
@@ -67,6 +79,36 @@ export function DigitalOceanEstimate({nodes:inventory,workerNames}:{nodes:Row[];
   </details>
   {!valid&&<p role="status" className="infra-warning">Enter at least one worker and paying instance, nonnegative costs and a margin from 0% to 99%.</p>}
   <p className="infra-note">Each selected worker provides about {worker.allocatable} GiB allocatable to pods. Paying instances are a pricing assumption. Validate placement and build peaks before sizing the cluster.</p>
+  <div className="infra-worker-map">
+   <h3>SaaS capacity by worker plan</h3>
+   <p className="infra-note">Based on running Production projects linked to SaaS Subscriptions, including test subscriptions with running workloads.</p>
+   {sizing?.complete && capacity ? <>
+    <div className="infra-figure-grid">
+     <Figure label="Linked Production projects" value={String(sizing.capacity.length)} detail="Running projects in the sizing baseline" tone="blue"/>
+     <Figure label="Selected worker pool" value={poolSize===null?'—':String(poolSize)} detail={poolSize===null?'Enter the worker count above':`Estimated instances · ${poolSize-capacity.slots} with one worker unavailable`} tone="teal"/>
+     <Figure label="Linked project storage" value={metricValue((sumStorage('project')??0)+(sumStorage('backup')??0),'bytes')} detail={metricValue(sumStorage('project'),'bytes')+' project volumes · '+metricValue(sumStorage('backup'),'bytes')+' build backup volumes'} tone="purple"/>
+    </div>
+    {poolSize!==null&&tenantCount>poolSize&&<p className="infra-warning" role="status">The paying-instance assumption exceeds the selected worker pool’s estimated capacity.</p>}
+    <label className="infra-estimate-check infra-capacity-option"><input type="checkbox" checked={overlap} onChange={event=>setOverlap(event.target.checked)}/> Allow one build and one backup to overlap on each worker</label>
+    <p className="infra-note">Per instance, the model budgets {metricValue(sizing.cpu,'cores')}, {metricValue(sizing.memory,'bytes')} and up to {sizing.volumes} attached volumes. It uses the highest request or current usage plus 25%, whichever is larger. Each worker sets aside 20% of CPU and RAM, two volume slots and {metricValue(capacity.reserve.cpu,'cores')} plus {metricValue(capacity.reserve.memory,'bytes')} for job activity.</p>
+    <div className="infra-table-wrap"><table><thead><tr>
+     <th scope="col">Worker plan</th><th scope="col">Monthly cost</th><th scope="col">Estimated instances per worker</th><th scope="col">Limiting resource</th><th scope="col">Persistent storage at estimated capacity</th>
+    </tr></thead><tbody>{workerPlans.map(item=>{
+     const estimate=workerCapacity(item,sizing,overlap);
+     return <tr key={planLabel(item)}><th scope="row">{planLabel(item)}</th><td>{usd.format(item.cost)}</td><td><strong>{estimate.slots}</strong></td><td>{estimate.limiting}</td><td>{metricValue(estimate.slots*(plannedStorage??0),'bytes')}</td></tr>;
+    })}</tbody></table></div>
+    <p className="infra-note">Keep {metricValue(capacity.reserve.scratch,'bytes')} of worker disk free for temporary job files, in addition to container images and node services. Persistent storage in the table uses the largest current project and build backup volume total per tenant. Capacity assumes the modeled jobs and workload size. Validate peak traffic, failover, disk performance and other workloads sharing the pool. <a href="https://docs.digitalocean.com/products/volumes/details/limits/">DigitalOcean volume limits</a></p>
+   </>:<p className="infra-note">Capacity estimates need live SaaS project requests and volume inventory.</p>}
+   {!!sizing?.capacity.length&&<details className="infra-estimate-inputs">
+    <summary>Storage and usage by linked project</summary>
+    <p className="infra-note">Project and build backup volumes use provisioned storage. Scheduled backups in object storage and temporary worker scratch are separate. Size the object store using backup frequency and retention.</p>
+    <div className="infra-table-wrap"><table><thead><tr>
+     <th scope="col">SaaS project</th><th scope="col">CPU used</th><th scope="col">Memory used</th><th scope="col">Project volumes</th><th scope="col">Build backup volumes</th><th scope="col">Monthly volume cost</th>
+    </tr></thead><tbody>{sizing.capacity.map(({row,measuredCpu,measuredMemory,project,backup})=><tr key={text(row.name)}>
+     <th scope="row"><bdi>{text(row.displayName||row.name)}</bdi></th><td>{metricValue(measuredCpu,'cores')}</td><td>{metricValue(measuredMemory,'bytes')}</td><td>{metricValue(project,'bytes')}</td><td>{metricValue(backup,'bytes')}</td><td>{project===null||backup===null?'—':monthlyVolumeCost(project+backup)}</td>
+    </tr>)}</tbody><tfoot><tr><th scope="row" colSpan={3}>Total provisioned</th><td>{metricValue(sumStorage('project'),'bytes')}</td><td>{metricValue(sumStorage('backup'),'bytes')}</td><td>{sumStorage('project')===null||sumStorage('backup')===null?'—':monthlyVolumeCost((sumStorage('project')??0)+(sumStorage('backup')??0))}</td></tr></tfoot></table></div>
+   </details>}
+  </div>
   {!!workers.length&&<div className="infra-worker-map">
    <h3>HMLAB worker comparison</h3>
    <p className="infra-note">Closest by relative CPU and allocatable RAM difference. The capacity match meets both figures by vCPU count and pod RAM. CPU performance and region availability vary.</p>
