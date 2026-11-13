@@ -3,6 +3,42 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Admin Construction Kit updates
+
+Store **20** and backend **151** provide the administrator-only Updates tab.
+It lists managed Ready Construction subscriptions, their serving Git
+revision, the approved Kit pin and the latest update outcome. An administrator
+must confirm the exact Odoo hostname. HMLAB processes one Store update at a
+time and blocks a new one while a previous update still needs recovery.
+It checks the PRD head, runtime, package pin and active work, then merges the
+Kit delta into the tenant branch. The standard PRD pipeline runs isolated
+checks, takes the snapshot, upgrades the database and automatically restores
+the previous code and database if an upgrade or readiness check fails.
+
+The shared pin for new subscriptions stayed at `aa6e299`. The rehearsal used
+a catalog override scoped to the disposable tenant only. The first canary
+`698b2d9` conflicted with the prior manual probe, so no PRD push occurred.
+After verifying the disposable tree exactly matched the previous probe release,
+its Kit baseline was recorded. Canary `4781a9d` was then promoted through the
+live Store API, and build `build-45c7b0ac268a39b3e6ac23e7260979e7` succeeded
+at tenant commit `0b54e61` with a retained rollback snapshot. The probe
+upgraded to `20.0.1.0.1`, wrote the expected marker and kept the data
+fingerprints. Login returned HTTP 200. A temporary Git preparation error
+during the test led to retry handling in backend **151**. Chrome with
+sample responses verified the review form, hostname gate and progress display.
+
+Canary `686b06f` deliberately failed after a database write on the disposable
+tenant. Build `build-6a722d9b4def6c6b9e68354cf4f10772` took a snapshot,
+restored it and reported Rolled back in Store. The serving commit, previous
+marker and contact, user and attachment checks matched the successful
+canary. The login returned HTTP 200. The temporary pin was cleared. The
+disposable PRD Git head retains the failed candidate while Odoo serves
+`0b54e61`; reconcile the Git head with a reviewed corrective commit before
+another disposable rollout. Talabat and عقارى matched their pre-test
+serving revisions, database identities and data fingerprints. Rollback
+points for the feature are backend **149** and Store **19**. Finish any
+in-flight promotion before rolling the control plane back.
+
 ## Construction Kit upgrade and rollback drill
 
 The [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) defines how to promote
@@ -2194,9 +2230,9 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/construction-kit-upgrade-drill` and verify
-backend **149** and Store **19**. Use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
-for the next approved Construction Kit release. The restored disposable Construction
+For SaaS administration, pull `codex/store-construction-updates` and verify
+backend **151** and Store **20**. Use Store Admin → Updates and the
+[rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) for the next approved Kit release. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final
 backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).

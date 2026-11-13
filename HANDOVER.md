@@ -9,6 +9,11 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**Store Admin Updates.** Open Updates to review the pinned Construction Kit
+release against each managed subscription, confirm one hostname, and follow
+isolated checks, snapshot, upgrade and automatic rollback. See the
+[Updates checkpoint](docs/CHECKPOINT.md#store-admin-construction-kit-updates).
+
 **Construction Kit upgrades.** Use the
 [existing-tenant rollout runbook](docs/CONSTRUCTION-KIT-UPGRADES.md). The
 simulated addon release passed upgrade and snapshot rollback on the disposable

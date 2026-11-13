@@ -35,6 +35,22 @@ pin does not upgrade any existing database.
    activity before advancing to the next tenant. Record each outcome.
    Promote code only. Keep each customer's own Production database.
 
+## Store Admin Updates
+
+Use **Store Admin → Updates** to review managed Construction tenants against
+the approved Construction pin in HMLAB **Settings → SaaS Packages**. The
+tab shows the serving tenant commit, pinned source commit and latest
+promotion status. It uses the existing package pin, so publishing a pin
+also affects future signups. Publishing a pin does not enqueue a rollout.
+
+Choose **Review update**, confirm the exact Odoo hostname and start one
+tenant at a time. Store will refuse a stale serving revision, a changed
+pin, an active build or import, and a tenant awaiting recovery. Git merges
+use the last applied Kit release or a verified seed tree. Conflicting
+tenant changes require review in GitHub. The promotion runs the same
+HMLAB isolated checks, maintenance, snapshot and automatic rollback as
+ordinary PRD builds.
+
 ## Rollback
 
 If the live upgrade or readiness fails, let HMLAB restore its pre-upgrade
