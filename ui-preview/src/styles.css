@@ -401,3 +401,6 @@ main.sftp-admin-container {
 .infra-worker-map{margin-top:20px}
 .infra-worker-map h3{margin:0}
 .infra-capacity-option{margin:16px 0 8px}
+.infra-target-presets{margin-top:-6px;gap:6px}
+.infra-target-presets button{min-width:3rem}
+.infra-target-presets button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}

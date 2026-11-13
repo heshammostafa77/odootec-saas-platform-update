@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Target SaaS sizing with worker failover
+
+Portal UI **58** adds presets of 10, 20, 30, 50 and 60 plus a custom target.
+Automatic sizing rounds the target up to whole workers using the existing
+per-worker capacity model, then adds one worker. The cost covers all workers,
+tenant volumes and configured shared services. The plan table compares each
+worker size for the same target. Manual mode allows a fixed worker count
+and shows when it falls short after losing one worker.
+
+At four instances per 8-vCPU/16-GiB Basic worker, a target of 20 requires
+six workers and estimates $673 per month with 20 GiB per instance and the
+default shared services. This assumes tenant volumes can reattach and
+workloads can restart on the surviving workers. Chrome verified all presets,
+custom targets, plans with zero capacity and manual mode. Portal UI **57**
+is the rollback point.
+
 ## SaaS worker capacity and storage
 
 Portal UI **57** adds SaaS capacity by worker plan to Infrastructure Monitoring →
@@ -2665,8 +2681,8 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-Pull `codex/saas-worker-capacity` and verify backend **165**, portal
-UI **57**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
+Pull `codex/saas-target-sizing` and verify backend **165**, portal
+UI **58**, and Store **33**. Review the scenario in the DigitalOcean Cost tab and compare request headroom and measured build peaks before sizing
 the migration. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
 Kit repositories are linked and pinned, rehearse upgrades on their

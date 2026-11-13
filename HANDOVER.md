@@ -2,7 +2,7 @@
 
 Updated 2026-11-13 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/saas-worker-capacity` and start with
+truth. Pull `codex/saas-target-sizing` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
@@ -13,7 +13,8 @@ preserve historical milestones and their original follow-ups.
 usage shows CPU, memory, disk and database figures, filtered totals, historical
 graphs, and monthly volume estimates. The adjacent **DigitalOcean Cost** tab
 contains the adjustable cost calculator, HMLAB worker comparison, estimated SaaS
-capacity by worker plan and storage by linked Production project. Nodes shows
+capacity by worker plan and storage by linked Production project. Enter a target
+count to price a worker pool sized for one unavailable worker. Nodes shows
 remaining placement headroom before creating a project. Actual local PVC and
 build scratch measurements currently cover the Construction Kit disk pilot.
 See the [sizing and disk pilot checkpoint](docs/CHECKPOINT.md#digitalocean-sizing-and-construction-kit-disk-pilot).

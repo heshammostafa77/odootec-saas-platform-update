@@ -12,6 +12,7 @@ const workerPlans = [
 ];
 const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const storageRate = 0.10;
+const instancePresets = [10, 20, 30, 50, 60];
 export const monthlyVolumeCost = (bytes:number) => usd.format(bytes / 1024 ** 3 * storageRate);
 
 export function Figure({label,value,detail,tone}:{label:string;value:string;detail:string;tone:string}){
@@ -32,43 +33,64 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
  const workerNames=snapshot.capacity?.workers.map(row=>text(row.name)) ?? [];
  const workers=snapshot.nodes.filter(node=>workerNames.includes(String(node.name)));
  const sizing=saasCapacityInputs(snapshot);
- const [overlap,setOverlap]=useState(true);
+ const [overlap,setOverlap]=useState(true),[sizeForOutage,setSizeForOutage]=useState(true);
  const [plan,setPlan]=useState(1),[nodes,setNodes]=useState('2'),[tenants,setTenants]=useState('10');
  const [storage,setStorage]=useState('20'),[extras,setExtras]=useState('0'),[direct,setDirect]=useState('0');
  const [margin,setMargin]=useState('60'),[ha,setHa]=useState(true);
  const worker=workerPlans[plan];
  const tenantCount=Number(tenants);
  const capacity=sizing?.complete?workerCapacity(worker,sizing,overlap):null;
- const poolSize=capacity&&Number.isSafeInteger(Number(nodes))&&Number(nodes)>0?capacity.slots*Number(nodes):null;
+ const targetValid=Number.isSafeInteger(tenantCount)&&tenantCount>0;
+ const requiredWorkers=(slots:number)=>{
+  if(!targetValid||slots<=0)return null;
+  const workers=Math.ceil(tenantCount/slots)+1;
+  return Number.isSafeInteger(workers)?workers:null;
+ };
+ const workerCount=sizeForOutage?requiredWorkers(capacity?.slots??0):Number(nodes);
+ const workerCountValid=workerCount!==null&&Number.isSafeInteger(workerCount)&&workerCount>0;
+ const poolSize=capacity&&workerCountValid?capacity.slots*workerCount:null;
+ const afterOutage=capacity&&workerCountValid?capacity.slots*(workerCount-1):null;
  const plannedStorage=sizing?.complete?Math.max(...sizing.capacity.map(item=>(item.project??0)+(item.backup??0))):null;
  const sumStorage=(key:'project'|'backup')=>{
   const values=sizing?.capacity.map(item=>item[key]);
   return values?.every(value=>value!==null)?values.reduce<number>((sum,value)=>sum+(value??0),0):null;
  };
- const shared=Number(nodes)*worker.cost+(ha?40:0)+12+5+Number(extras);
- const monthly=shared+Number(storage)*storageRate*tenantCount;
- const perTenant=tenantCount>0?monthly/tenantCount:NaN;
+ const shared=(ha?40:0)+12+5+Number(extras);
+ const volumeCost=Number(storage)*storageRate*tenantCount;
+ const costForWorkers=(count:number,rate:number)=>count*rate+shared+volumeCost;
+ const monthly=workerCount===null?NaN:costForWorkers(workerCount,worker.cost);
+ const perTenant=monthly/tenantCount;
  const price=(perTenant+Number(direct))/(1-Number(margin)/100);
- const valid=[nodes,tenants,storage,extras,direct,margin].every(value=>value!==''&&Number.isFinite(Number(value))) &&
-  Number.isInteger(Number(nodes)) && Number(nodes)>=1 && Number.isInteger(tenantCount) && tenantCount>=1 &&
-  [storage,extras,direct,margin].every(value=>Number(value)>=0) && Number(margin)<=99;
- const amount=(value:number)=>valid?usd.format(value):'—';
+ const infrastructureInputsValid=targetValid&&[storage,extras].every(value=>value!==''&&Number.isFinite(Number(value))&&Number(value)>=0);
+ const priceInputsValid=[direct,margin].every(value=>value!==''&&Number.isFinite(Number(value))&&Number(value)>=0)&&Number(margin)<=99;
+ const amount=(value:number)=>infrastructureInputsValid&&Number.isFinite(value)?usd.format(value):'—';
  return <section className="infra-section infra-estimate" aria-labelledby="do-estimate-title">
   <h2 id="do-estimate-title">DigitalOcean cost estimate</h2>
   <p className="infra-note">USD per month. Adjust the scenario to compare migration costs and set a SaaS price.</p>
+  <div className="infra-controls infra-estimate-fields">
+   <label>Target SaaS instances<input type="number" min="1" step="1" value={tenants} onChange={event=>setTenants(event.target.value)}/></label>
+   <label>Worker plan<select value={plan} onChange={event=>setPlan(Number(event.target.value))}>
+    {workerPlans.map((item,index)=><option key={planLabel(item)} value={index}>{planLabel(item)} · {usd.format(item.cost)}/mo</option>)}
+   </select></label>
+  </div>
+  <div className="infra-controls infra-target-presets" role="group" aria-label="Instance count presets">
+   {instancePresets.map(value=><button key={value} type="button" aria-pressed={tenantCount===value}
+    onClick={()=>setTenants(String(value))}>{value}</button>)}
+  </div>
+  <label className="infra-estimate-check infra-capacity-option"><input type="checkbox" checked={sizeForOutage}
+   onChange={event=>setSizeForOutage(event.target.checked)}/> Size for one worker unavailable</label>
+  {!sizeForOutage&&<div className="infra-controls"><label>Workers<input type="number" min="1" step="1" value={nodes} onChange={event=>setNodes(event.target.value)}/></label></div>}
   <div className="infra-figure-grid">
-   <Figure label="Cluster infrastructure" value={amount(monthly)} detail="Workers, networking, backups and volumes" tone="blue"/>
-   <Figure label="Infrastructure per instance" value={amount(perTenant)} detail="Shared costs spread across paying instances" tone="teal"/>
-   <Figure label="Price per instance" value={amount(price)} detail={`At ${margin || '0'}% gross margin, including direct costs entered below`} tone="purple"/>
+   <Figure label={sizeForOutage?'Workers required':'Selected workers'} value={workerCountValid?String(workerCount):'—'}
+    detail={afterOutage===null?'Capacity data required':`${afterOutage} instances fit with one worker unavailable`} tone="teal"/>
+   <Figure label="Cluster infrastructure" value={workerCountValid?amount(monthly):'—'}
+    detail={workerCountValid&&infrastructureInputsValid?`${usd.format(workerCount*worker.cost)} workers · ${usd.format(volumeCost)} volumes · ${usd.format(shared)} shared services`:'Workers, volumes and shared services'} tone="blue"/>
+   <Figure label="Infrastructure per instance" value={workerCountValid?amount(perTenant):'—'} detail="Shared costs spread across paying instances" tone="teal"/>
+   <Figure label="Price per instance" value={workerCountValid&&priceInputsValid?amount(price):'—'} detail={`At ${margin || '0'}% gross margin, including direct costs entered below`} tone="purple"/>
   </div>
   <details className="infra-estimate-inputs">
    <summary>Adjust pricing assumptions</summary>
    <div className="infra-estimate-fields infra-controls">
-    <label>Worker plan<select value={plan} onChange={event=>setPlan(Number(event.target.value))}>
-     {workerPlans.map((item,index)=><option key={planLabel(item)} value={index}>{planLabel(item)} · {usd.format(item.cost)}/mo</option>)}
-    </select></label>
-    <label>Workers<input type="number" min="1" step="1" value={nodes} onChange={event=>setNodes(event.target.value)}/></label>
-    <label>Paying instances<input type="number" min="1" step="1" value={tenants} onChange={event=>setTenants(event.target.value)}/></label>
     <label>Volume GiB per instance<input type="number" min="0" step="any" value={storage} onChange={event=>setStorage(event.target.value)}/></label>
     <label>Other shared costs ($/mo)<input type="number" min="0" step="any" value={extras} onChange={event=>setExtras(event.target.value)}/></label>
     <label>Direct costs per instance ($/mo)<input type="number" min="0" step="any" value={direct} onChange={event=>setDirect(event.target.value)}/></label>
@@ -77,8 +99,11 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
    <label className="infra-estimate-check"><input type="checkbox" checked={ha} onChange={event=>setHa(event.target.checked)}/> High-availability control plane ($40/month)</label>
    <p className="infra-note">Includes one $12 load balancer, $5 for Spaces and $0.10 per provisioned GiB. Enter licensing, support and additional services in the cost fields as applicable. Taxes and usage overages vary.</p>
   </details>
-  {!valid&&<p role="status" className="infra-warning">Enter at least one worker and paying instance, nonnegative costs and a margin from 0% to 99%.</p>}
-  <p className="infra-note">Each selected worker provides about {worker.allocatable} GiB allocatable to pods. Paying instances are a pricing assumption. Validate placement and build peaks before sizing the cluster.</p>
+  {(!infrastructureInputsValid||!priceInputsValid||(!sizeForOutage&&!workerCountValid))&&
+   <p role="status" className="infra-warning">Use positive whole numbers for the instance and worker counts, nonnegative costs and a gross margin from 0% to 99%.</p>}
+  {sizeForOutage&&capacity?.slots===0&&<p role="status" className="infra-warning">This plan has no instance capacity with the current job reserves. Select a larger worker plan.</p>}
+  {sizeForOutage&&!capacity&&<p role="status" className="infra-note">Worker sizing will be available when the linked SaaS project inventory is complete.</p>}
+  <p className="infra-note">Each selected worker provides about {worker.allocatable} GiB allocatable to pods. Failover estimates assume the remaining workers can reattach tenant volumes and restart workloads.</p>
   <div className="infra-worker-map">
    <h3>SaaS capacity by worker plan</h3>
    <p className="infra-note">Based on running Production projects linked to SaaS Subscriptions, including test subscriptions with running workloads.</p>
@@ -88,14 +113,17 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
      <Figure label="Selected worker pool" value={poolSize===null?'—':String(poolSize)} detail={poolSize===null?'Enter the worker count above':`Estimated instances · ${poolSize-capacity.slots} with one worker unavailable`} tone="teal"/>
      <Figure label="Linked project storage" value={metricValue((sumStorage('project')??0)+(sumStorage('backup')??0),'bytes')} detail={metricValue(sumStorage('project'),'bytes')+' project volumes · '+metricValue(sumStorage('backup'),'bytes')+' build backup volumes'} tone="purple"/>
     </div>
-    {poolSize!==null&&tenantCount>poolSize&&<p className="infra-warning" role="status">The paying-instance assumption exceeds the selected worker pool’s estimated capacity.</p>}
+    {poolSize!==null&&tenantCount>poolSize&&<p className="infra-warning" role="status">The target exceeds the selected worker pool’s estimated capacity.</p>}
+    {!sizeForOutage&&afterOutage!==null&&poolSize!==null&&targetValid&&tenantCount<=poolSize&&tenantCount>afterOutage&&
+     <p className="infra-warning" role="status">The selected pool falls short of the target when one worker is unavailable.</p>}
     <label className="infra-estimate-check infra-capacity-option"><input type="checkbox" checked={overlap} onChange={event=>setOverlap(event.target.checked)}/> Allow one build and one backup to overlap on each worker</label>
     <p className="infra-note">Per instance, the model budgets {metricValue(sizing.cpu,'cores')}, {metricValue(sizing.memory,'bytes')} and up to {sizing.volumes} attached volumes. It uses the highest request or current usage plus 25%, whichever is larger. Each worker sets aside 20% of CPU and RAM, two volume slots and {metricValue(capacity.reserve.cpu,'cores')} plus {metricValue(capacity.reserve.memory,'bytes')} for job activity.</p>
     <div className="infra-table-wrap"><table><thead><tr>
-     <th scope="col">Worker plan</th><th scope="col">Monthly cost</th><th scope="col">Estimated instances per worker</th><th scope="col">Limiting resource</th><th scope="col">Persistent storage at estimated capacity</th>
+     <th scope="col">Worker plan</th><th scope="col">Monthly cost</th><th scope="col">Estimated instances per worker</th><th scope="col">Limiting resource</th><th scope="col">Persistent storage per full worker</th><th scope="col">Workers for target with one unavailable</th><th scope="col">Target monthly cost</th>
     </tr></thead><tbody>{workerPlans.map(item=>{
      const estimate=workerCapacity(item,sizing,overlap);
-     return <tr key={planLabel(item)}><th scope="row">{planLabel(item)}</th><td>{usd.format(item.cost)}</td><td><strong>{estimate.slots}</strong></td><td>{estimate.limiting}</td><td>{metricValue(estimate.slots*(plannedStorage??0),'bytes')}</td></tr>;
+     const required=requiredWorkers(estimate.slots);
+     return <tr key={planLabel(item)}><th scope="row">{planLabel(item)}</th><td>{usd.format(item.cost)}</td><td><strong>{estimate.slots}</strong></td><td>{estimate.limiting}</td><td>{metricValue(estimate.slots*(plannedStorage??0),'bytes')}</td><td>{required??'—'}</td><td>{required===null?'—':amount(costForWorkers(required,item.cost))}</td></tr>;
     })}</tbody></table></div>
     <p className="infra-note">Keep {metricValue(capacity.reserve.scratch,'bytes')} of worker disk free for temporary job files, in addition to container images and node services. Persistent storage in the table uses the largest current project and build backup volume total per tenant. Capacity assumes the modeled jobs and workload size. Validate peak traffic, failover, disk performance and other workloads sharing the pool. <a href="https://docs.digitalocean.com/products/volumes/details/limits/">DigitalOcean volume limits</a></p>
    </>:<p className="infra-note">Capacity estimates need live SaaS project requests and volume inventory.</p>}
