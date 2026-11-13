@@ -13,7 +13,8 @@ preserve historical milestones and their original follow-ups.
 Delete subscription uses separate hostname confirmations to prepare a final
 backup and then delete the tenant. HMLAB **144** and Store **17** are live.
 The disposable Construction tenant was retired and its final RustFS archive
-was verified after cleanup. See the
+was verified after cleanup and successfully restored into a separate disposable
+Construction tenant. See the
 [retirement checkpoint](docs/CHECKPOINT.md#saas-subscription-retirement).
 
 **SaaS customer administration.** Store Admin → Customers lists customer accounts

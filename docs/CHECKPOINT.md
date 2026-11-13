@@ -23,8 +23,8 @@ Store keeps the retired subscription and displays backup evidence. The
 portal keeps an order-bound retirement record. Cleanup removes the runtime,
 database, claims, routes and DNS. Private GitHub repositories are retained.
 The release does not provide a final-backup purge or a Store download button.
-The verification covered archive integrity and storage readback. A database
-restore exercise is separate.
+The initial deletion test verified archive integrity and storage readback.
+The later [restore drill](#construction-final-backup-restore-drill) also passed.
 
 The live test used only disposable Construction order
 `3a94d270-96af-452d-8315-69f74bcb9371`. The Store API rejected a customer
@@ -43,6 +43,33 @@ The prior releases were backend **143** and Store **16**. Before any rollback,
 check for pending retirement records and finish or explicitly resolve them.
 Retain the additive Store job constraint and final backup objects. A Helm
 rollback cannot restore a deleted tenant database.
+
+## Construction final backup restore drill
+
+On November 13, 2026, the retained final backup from the deleted Construction
+subscription was restored into a fresh managed Construction tenant
+`saas-b7f4a310fd824e1da9ab1aa94` at
+`https://construction-restore-b7f4.dev.odootec.com/web/login`. It was
+provisioned directly through HMLAB with a synthetic identity, no Store order,
+and no email. The original RustFS ZIP stayed private and matched the recorded
+size and SHA-256 before import.
+
+The normal HMLAB ZIP import first restored the archive into isolated
+PostgreSQL and validated Odoo 20 Enterprise addon compatibility. Import
+`import-saas-b7f4a310fd824e1-mwey9p7s-c78659` then completed on the disposable
+tenant after taking its own safety backup. PostgreSQL matched the archive's
+82 installed modules, 5 contacts, 4 users, 1 company, and 58 database-backed
+attachments (281,816 bytes). Contact ID, company and attachment fingerprints
+matched, and the original synthetic account was present. The restore set the
+new Odoo base URL, cleared imported sessions and disabled outbound mail
+servers. HMLAB Connect created a fresh authenticated session, Odoo returned
+HTTP 200, and the restored company was visible through Odoo.
+
+The restored tenant remains available for inspection. Talabat and عقارى
+received read-only checks. Both login URLs returned HTTP 200 and their
+database, Odoo deployment and backup claim identities matched the pre-drill
+baselines. No Helm rollout was required. Backend **144** and Store **17**
+were used.
 
 ## SaaS customer administration
 
@@ -2065,10 +2092,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-subscription-retirement` and verify
-backend **144** and Store **17**. The disposable Construction order has been
-retired. Its Store Admin detail and final backup evidence are available for
-signed-in review. Use a new disposable tenant for another destructive test.
+For SaaS administration, pull `codex/saas-final-backup-restore-drill` and verify
+backend **144** and Store **17**. The original disposable Construction order
+is retired. Its final backup was restored into a new disposable tenant that
+remains available for inspection. See the [restore drill](#construction-final-backup-restore-drill).
 
 For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
