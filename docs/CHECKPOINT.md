@@ -42,8 +42,18 @@ The administrator subsequently pinned `f75870f`. Backend **154** resolves
 the single additive Construction bootstrap conflict automatically. A
 read-only run on the live backend prepared the pinned release against
 Aqary's serving commit `49f60566`, preserving its probe and including Project
-Desk. The administrator will start the upgrade from Store Admin. No Aqary
-commit was pushed during verification. Backend **153** is the rollback point.
+Desk. Backend **153** is the rollback point for this change.
+
+The administrator confirmed Aqary in Store Admin on November 13 at 5:38 PM
+Cairo time. Store Admin reported **Succeeded** for Kit `f75870f8`, and
+Aqary serves PRD `be07db36`. HMLAB build
+`build-250bdbb50ec218d13209f3905309c8ec` retained rollback snapshot
+`build-250bdbb50ec218d13209f3905309c8ec-production.dump`.
+Project Desk `20.0.6.0.0`, bootstrap `20.0.1.2.0`, and the existing probe
+are installed. Both Project Desk menu records exist and the login returned
+HTTP 200. PostgreSQL identity, contact and user IDs, the probe marker, and
+all 69 original database-backed attachment fingerprints match the baseline.
+The current attachment count is 74.
 
 ## SaaS Packages commit picker
 
@@ -2352,14 +2362,12 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/talabat-project-desk` and verify
-backend **153**, portal UI **46**, and Store **21**. Review the
-[Project Desk rollout](#project-desk-rollout) and the Kit correction branch.
-The administrator wants to review and pin the corrected Kit release and
-perform the next eligible upgrade in Store Admin. Talabat and the disposable
-tenant already serve the corrected code through PRD builds. Recheck the
-serving revision and update eligibility before submitting another upgrade.
-Use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md). The restored disposable Construction
+For SaaS administration, pull `codex/aqary-project-desk-handover` and verify
+backend **154**, portal UI **46**, and Store **21**. The
+[Project Desk rollout](#project-desk-rollout) is complete for Aqary, Talabat
+and the disposable tenant. For the next reviewed Kit release, pin it in
+SaaS Packages and use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
+to upgrade one tenant at a time from Store Admin. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final
 backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).
