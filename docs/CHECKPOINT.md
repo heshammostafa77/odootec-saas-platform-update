@@ -3,6 +3,47 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS subscription retirement
+
+Live on November 13, 2026, at backend **144** and Store **17** from
+`codex/saas-subscription-retirement`. The Store digest is pinned in
+`store/values-hmlab.yaml`. Store Admin → Customers → subscription → Delete
+subscription requires two separate confirmations of the exact Odoo hostname.
+Preparation suspends access and waits for Odoo pods to stop before creating
+a transaction-consistent SQL ZIP, including PostgreSQL-backed attachments
+and sessions. Final ZIPs pass member and CRC checks in the worker. HMLAB
+reads the entire stored object and checks its SHA-256, byte count, project,
+branch and original CNPG cluster UID. It rechecks the object and the original
+database identity before cleanup. An unverified backup leaves the database
+intact and the tenant suspended so an administrator can retry. The workflow
+currently requires removing any Staging environments first.
+
+Final backups are excluded from the application's automatic pruning. The
+Store keeps the retired subscription and displays backup evidence. The
+portal keeps an order-bound retirement record. Cleanup removes the runtime,
+database, claims, routes and DNS. Private GitHub repositories are retained.
+The release does not provide a final-backup purge or a Store download button.
+The verification covered archive integrity and storage readback. A database
+restore exercise is separate.
+
+The live test used only disposable Construction order
+`3a94d270-96af-452d-8315-69f74bcb9371`. The Store API rejected a customer
+action, incorrect hostname and deletion before verification. The disposable
+Odoo login returned 403 while the original CNPG cluster was still present.
+The verified backup was
+`final-saas-3a94d27096af452d831569f74-07550dfb5b38` (1,760,762 bytes).
+After explicit deletion, Store and HMLAB both reported Retired. The exact
+cluster, claims, Odoo deployment, backup claim, HTTPRoutes and DNS record were
+absent. A full read of the private final archive still matched the original
+SHA-256. Talabat and عقارى matched their read-only deployment, database and
+backup-claim baselines, and both login URLs returned 200. No lifecycle action
+was applied to either customer tenant.
+
+The prior releases were backend **143** and Store **16**. Before any rollback,
+check for pending retirement records and finish or explicitly resolve them.
+Retain the additive Store job constraint and final backup objects. A Helm
+rollback cannot restore a deleted tenant database.
+
 ## SaaS customer administration
 
 Source branch `codex/saas-admin-lifecycle`, based on `codex/odootec-store`
@@ -2024,13 +2065,10 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
-For SaaS administration, pull `codex/saas-admin-lifecycle`, verify backend
-revision **143** and Store revision **16**, then open Store Admin → Customers
-and search for `Disposable lifecycle verification` for signed-in browser
-acceptance. Use this disposable subscription for lifecycle checks. Design
-permanent retirement with a verified final backup, retention and explicit
-purge before adding a deletion action. Generic project deletion is already
-blocked for SaaS subscriptions.
+For SaaS administration, pull `codex/saas-subscription-retirement` and verify
+backend **144** and Store **17**. The disposable Construction order has been
+retired. Its Store Admin detail and final backup evidence are available for
+signed-in review. Use a new disposable tenant for another destructive test.
 
 For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
 Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,

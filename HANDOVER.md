@@ -9,6 +9,13 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**SaaS subscription deletion.** Store Admin → Customers → subscription →
+Delete subscription uses separate hostname confirmations to prepare a final
+backup and then delete the tenant. HMLAB **144** and Store **17** are live.
+The disposable Construction tenant was retired and its final RustFS archive
+was verified after cleanup. See the
+[retirement checkpoint](docs/CHECKPOINT.md#saas-subscription-retirement).
+
 **SaaS customer administration.** Store Admin → Customers lists customer accounts
 and opens individual subscription details. Suspend and Resume control Odoo access
 on the same managed project. Generic project deletion is blocked for managed
