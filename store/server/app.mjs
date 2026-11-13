@@ -188,6 +188,18 @@ export function storeApp({ db, provider, env = process.env }) {
     const { rows } = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
     res.json({ subscriptions:rows });
   });
+  app.get('/api/subscriptions/:id/lifecycle', account, signedIn, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1 AND account_id=$2',
+      [req.params.id,req.account.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || row.instance_id !== 'managed-'+req.params.id || !provider?.lifecycle)
+      return res.json({subscriptionId:req.params.id,lifecycle:null});
+    try {
+      const {suspended,expired,ready} = await provider.lifecycle(row.instance_id);
+      res.json({subscriptionId:req.params.id,lifecycle:{suspended,expired,ready}});
+    } catch { error(res,502,'Subscription status is temporarily unavailable.'); }
+  });
   app.post('/api/subscriptions', openForRequests, account, signedIn, limitAuth, async (req, res) => {
     const { solution, term, seats } = req.body || {};
     const requestedCompany = managed ? req.body?.companyName : undefined;
@@ -312,6 +324,46 @@ export function storeApp({ db, provider, env = process.env }) {
     const occupied = pilotEmail && (await db.query(
       "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;
     res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && !occupied && canApprove(row)})) });
+  });
+  app.get('/api/admin/customers', account, admin, async (req,res) => {
+    const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
+    const page = Number(req.query.page ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
+    const {rows} = await db.query(`
+      SELECT a.id,a.company,a.email,(SELECT count(*)::int FROM subscriptions s WHERE s.account_id=a.id) AS subscriptions
+      FROM accounts a WHERE a.role='customer' AND ($1='' OR strpos(lower(a.company),lower($1))>0 OR
+        strpos(lower(a.email),lower($1))>0 OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=a.id
+        AND strpos(lower(s.company_name),lower($1))>0))
+      ORDER BY lower(a.company),a.id LIMIT 51 OFFSET $2`, [search,(page-1)*50]);
+    res.json({customers:rows.slice(0,50),hasMore:rows.length>50});
+  });
+  app.get('/api/admin/customers/:id', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const {rows:[customer]} = await db.query("SELECT id,company,email FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    if (!customer) return error(res,404,'Customer unavailable.');
+    const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC,id',[customer.id]);
+    res.json({customer,subscriptions:rows});
+  });
+  async function adminLifecycle(req,res,action) {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || row.instance_id !== 'managed-'+req.params.id || !provider?.lifecycle) {
+      if (action) return error(res,409,'Lifecycle actions require a provisioned HMLAB subscription.');
+      return res.json({lifecycle:null});
+    }
+    try {
+      res.status(action ? 202 : 200).json({lifecycle:await provider.lifecycle(row.instance_id,action)});
+    } catch (failure) {
+      if (failure.status === 409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
+      error(res,502,'HMLAB could not complete the subscription request.');
+    }
+  }
+  app.get('/api/admin/subscriptions/:id/lifecycle', account, admin, (req,res) => adminLifecycle(req,res));
+  app.post('/api/admin/subscriptions/:id/lifecycle', account, admin, async (req,res) => {
+    const {action} = req.body || {};
+    if (!['suspend','resume'].includes(action)) return error(res,422,'Choose Suspend or Resume.');
+    await adminLifecycle(req,res,action);
   });
   app.delete('/api/admin/requests/:id', account, admin, async (req, res) => {
     const { id } = req.params;

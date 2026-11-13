@@ -33,6 +33,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
       if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),address:order.odooSubdomain,fingerprint:managedOrderFingerprint(order)});
       return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
     },
+    lifecycle:async (id,action) => {
+      const project = projects.get(id);
+      if (action) project.suspended = action === 'suspend';
+      return {status:action ? 202 : 200,body:{suspended:Boolean(project.suspended),expired:false,ready:!project.suspended}};
+    },
     status:async id => {
       statusAttempts += 1;
       if (statusAttempts === 1) return {status:503,body:{}};
@@ -100,6 +105,28 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[id]);
   assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+odooSubdomain+'.example.test/web/login'});
   assert.equal((await fetch(apiUrl+'/api/internal/managed-saas/managed-'+id)).status,403);
+  const get = async (path,cookie) => {
+    const response = await fetch(origin+'/api'+path,{headers:{Cookie:cookie}});
+    return {status:response.status,body:await response.json()};
+  };
+  const customers = '/admin/customers';
+  assert.equal((await get(customers,owner.cookie)).status,403);
+  const listed = await get(customers+'?q=managed%40example.test',admin.cookie);
+  assert.equal(listed.status,200);
+  assert.equal(listed.body.customers.length,1);
+  const customer = await get(customers+'/'+listed.body.customers[0].id,admin.cookie);
+  assert.equal(customer.body.subscriptions[0].id,id);
+  const customerPath = '/subscriptions/'+id+'/lifecycle';
+  const adminPath = '/admin'+customerPath;
+  assert.equal((await post(adminPath,{action:'suspend'},owner.cookie)).status,403);
+  assert.equal((await post(adminPath,{action:'pause'},admin.cookie)).status,422);
+  assert.equal((await post(adminPath,{action:'suspend'},admin.cookie)).status,202);
+  assert.deepEqual((await get(customerPath,owner.cookie)).body.lifecycle,{suspended:true,expired:false,ready:false});
+  const other = await post('/accounts',{email:'separate@example.test',company:'Separate',password});
+  assert.equal((await get(customerPath,other.cookie)).status,404);
+  assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
+  assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
+
   assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
   assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
   assert.equal(delivered.length,2);

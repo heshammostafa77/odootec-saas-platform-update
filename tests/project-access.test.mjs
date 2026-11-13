@@ -131,3 +131,16 @@ test('Production SFTP administration rejects anonymous users and project collabo
   }
   assert.equal((await f.call(path,{login:'owner',id:1})).status,404);
 });
+
+test('project owners cannot delete a managed subscription or its linked workspace',async()=>{
+ for(const key of ['saasOrderId','saasWorkspaceOrderId']){
+  const f=fixture(),owner={login:'owner',id:1};
+  f.parent.data[key]='2f1db241-4a04-4689-93a1-d17b94ac2360';
+  const list=await f.call('/api/projects',owner);
+  assert.equal(list.body.projects.find(project=>project.name==='sample')?.canDelete ?? false,false);
+  const response=await f.call('/api/projects?project=sample',owner,'DELETE',undefined,{'x-hmlab-confirm-project':'sample'});
+  assert.equal(response.status,409);
+  assert.match(response.body.error,/protected from project deletion/);
+  assert.deepEqual(f.writes,[]);
+ }
+});

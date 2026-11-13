@@ -13,11 +13,12 @@ export async function environmentRoutes(k,namespace,environment){
 }
 export async function setEnvironmentBackend(k,namespace,environment,target){
  const routes=await environmentRoutes(k,namespace,environment),normal=environment+'-odoo';let changed=false;
- if(![normal,'build-maintenance','subscription-expired'].includes(target))throw Error('Unknown serving backend');
+ const backends=[normal,'build-maintenance','subscription-expired','subscription-suspended'];
+ if(!backends.includes(target))throw Error('Unknown serving backend');
  for(const r of routes){
   const direct=proxyMode(r)==='envoy-only',ws=r.metadata.name.endsWith('-ws');
   const rules=r.spec.rules.map(rule=>({...rule,...(rule.backendRefs&&{backendRefs:rule.backendRefs.map(ref=>{
-   if(![normal,'build-maintenance','subscription-expired'].includes(ref.name))throw Error('Custom backend requires administrator review');
+   if(!backends.includes(ref.name))throw Error('Custom backend requires administrator review');
    return {...ref,name:target,...(direct&&{port:target===normal&&ws?Number(r.metadata.annotations['hmlab.io/websocket-port']):80})};
   })})}));
   if(JSON.stringify(rules)===JSON.stringify(r.spec.rules))continue;

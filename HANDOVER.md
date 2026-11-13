@@ -9,6 +9,13 @@ preserve historical milestones and their original follow-ups.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
+**SaaS customer administration.** Store Admin → Customers lists customer accounts
+and opens individual subscription details. Suspend and Resume control Odoo access
+on the same managed project. Generic project deletion is blocked for managed
+subscriptions and their linked workspaces. See the
+[lifecycle checkpoint](docs/CHECKPOINT.md#saas-customer-administration)
+for the branch, rollout and disposable-tenant verification.
+
 **Talabat and SaaS login addresses.** Talabat now uses
 [talabt.dev.odootec.com](https://talabt.dev.odootec.com/web/login) on its
 existing Production database. The former hostname was retired. Platform

@@ -3,7 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {buildLock} from './builds.mjs';
 import {projectSftpImports} from './project-sftp-imports.mjs';
-import {expired,pausedAnnotation} from './subscriptions.mjs';
+import {subscriptionPaused,pausedAnnotation} from './subscriptions.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
@@ -44,7 +44,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       logEvents: [...logEvents, ...(phase === s.phase ? [] : [{phase, at:updatedAt}])].slice(-24) };
     await checked(maps+'/'+s.id,{metadata:{resourceVersion:record.metadata.resourceVersion},data:{state:JSON.stringify(s)}},'PATCH');
   };
-  async function environment(project,branch){const p=await resolve(project,branch);if(!p||p.record.data.deleting||!p.record.data.provisioned||expired(p.record.data))fail('Choose an active Production or Staging environment.');return p;}
+  async function environment(project,branch){const p=await resolve(project,branch);if(!p||p.record.data.deleting||!p.record.data.provisioned||subscriptionPaused(p.record.data))fail('Choose an active Production or Staging environment.');return p;}
   async function hasActive(project){return(await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===project&&!terminal.has(s.phase)&&s.phase!=='ready';});}
   const reserving=new Set();
   async function reserve(project,branch,fields){

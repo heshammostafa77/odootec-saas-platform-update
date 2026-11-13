@@ -13,7 +13,7 @@ import { buildPipeline, buildLock } from './builds.mjs';
 import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
-import { expired, extendMonth, pausedAnnotation, stagingEnvironments } from './subscriptions.mjs';
+import { expired, extendMonth, pausedAnnotation, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
 import { projectKey, provisionProject } from './project-workload.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
@@ -217,7 +217,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function forkStaging(pilot, source, branch) {
     const { data, metadata } = pilot.record;
-    if (!data.provisioned || data.deleting || expired(data) || source !== data.branch ||
+    if (!data.provisioned || data.deleting || subscriptionPaused(data) || source !== data.branch ||
         !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,47}$/.test(branch || '') || branch === source) {
       return [400, { error: 'Choose Production as the source and enter a different branch name with up to 48 letters, numbers, or hyphens.' }];
     }
@@ -714,7 +714,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           panelTitles:['CPU usage','Memory working set','Odoo database size','Filestore','Request rate by response class']}).catch(() => null),
         backups.list(pilot.project,record.data.branch).catch(() => null)
       ]);
-      body.monitoring = {status:expired(record.data) ? 'Suspended' : health.ready ? 'Operational' : 'Unavailable',
+      body.monitoring = {status:subscriptionPaused(record.data) ? 'Suspended' : health.ready ? 'Operational' : 'Unavailable',
         availability:availability?.percent ?? null, readiness:availability, metrics};
       body.backup = {completedAt:entries?.backups.find(item => item.status === 'completed')?.createdAt || null};
     }
@@ -724,9 +724,50 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   async function accessManaged(id) {
     const record = await managedRecord(id);
     if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting ||
-        expired(record.data) || !(await describePilot(dynamicPilot(record))).ready)
+        subscriptionPaused(record.data) || !(await describePilot(dynamicPilot(record))).ready)
       return {status:404,body:{error:'Managed project access unavailable.'}};
     return {status:200,body:{login:record.data.saasEmail,password:managedPassword(credentials.projectKey,id)}};
+  }
+
+  async function managedLifecycle(id, action) {
+    const read = async () => {
+      const record = await managedRecord(id);
+      if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting)
+        return [404, {error:'Managed subscription unavailable.'}];
+      const pilot = dynamicPilot(record);
+      const [live, database] = await Promise.all([
+        kubernetes(workload(pilot)),
+        kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db')
+      ]);
+      if (live.status !== 200 || database.status !== 200) return [409, {error:'The subscription workload or database is unavailable.'}];
+      const data = record.data;
+      if (action) {
+        const suspended = action === 'suspend';
+        if ((data.saasSuspended === 'true') !== suspended) {
+          if (await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project) || live.data.metadata.annotations?.[buildLock])
+            return [409, {error:'Wait for active builds or database operations to finish.'}];
+          const saved = await catalogRequest(projectMaps + '/' + record.metadata.name, {
+            metadata:{resourceVersion:record.metadata.resourceVersion}, data:{saasSuspended:suspended ? 'true' : null}
+          }, 'PATCH');
+          if (saved.status !== 200) return [409, {error:'The subscription changed. Refresh and retry.'}];
+        }
+        return [202, {suspended}];
+      }
+      const routes = await environmentRoutes(kubernetes,pilot.workloadNamespace,pilot.project);
+      const pointsTo = name => routes.every(route => route.spec.rules.every(rule =>
+        (rule.backendRefs || []).every(ref => ref.name === name)));
+      return [200, {
+        suspended:data.saasSuspended === 'true', expired:expired(data), expiresAt:data.expiresAt || null,
+        paused:pointsTo('subscription-suspended') && !live.data.spec.replicas && !live.data.status?.replicas,
+        ready:Boolean(!subscriptionPaused(data) && pointsTo(pilot.workloadDeployment) && live.data.spec.replicas && live.data.status?.availableReplicas === live.data.spec.replicas &&
+          live.data.status?.updatedReplicas === live.data.spec.replicas && live.data.status?.observedGeneration === live.data.metadata.generation),
+        databaseReady:Boolean(database.data.status?.readyInstances),
+        revision:live.data.spec.template.metadata.annotations?.['hmlab.io/git-revision'] || null,
+        project:pilot.project
+      }];
+    };
+    const [status, body] = action ? await provisionOne(read) : await read();
+    return {status, body};
   }
 
   function managedExpiry(months) {
@@ -744,6 +785,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const record = (await dynamicProjects()).find(pilot => pilot.project === name)?.record;
     if (!record) return [404, { error: 'This project cannot be deleted from the portal.' }];
+    if (record.data.saasOrderId || record.data.saasWorkspaceOrderId) {
+      return [409, {error:'SaaS subscriptions are protected from project deletion. Manage the subscription in Store Admin.'}];
+    }
     if (builds && await builds.hasActive(name)) return [409, { error: 'Wait for active builds and rollouts to finish before deleting the project.' }];
     const path = projectMaps + '/' + record.metadata.name;
     const environments = [dynamicPilot(record), ...stagingEnvironments(record.data).map(stage => stagingPilot(dynamicPilot(record), stage))];
@@ -879,7 +923,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const latest = await catalogRequest(projectMaps + '/' + (pilot.parentStateName || pilot.stateName));
         if (latest.status !== 200) throw new Error('Could not confirm the project subscription.');
         if (latest.data.data.deleting) return send(200, { message: 'Project deletion in progress.' });
-        suspended = expired(latest.data.data);
+        suspended = subscriptionPaused(latest.data.data);
       }
       const result = await kubernetes(deployment, {
         metadata: { resourceVersion: live.data.metadata.resourceVersion,
@@ -1039,7 +1083,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return {
       canShell: Boolean(canMonitor && config.provisioning?.shellEnabled && pilot.dynamic && state?.data.provisioned),
       canMonitor: Boolean(canMonitor && config.prometheusUrl && pilot.dynamic && state?.data.provisioned),
-      canDelete: Boolean(pilot.dynamic && !pilot.parentStateName),
+      canDelete: Boolean(pilot.dynamic && !pilot.parentStateName && !state?.data.saasOrderId && !state?.data.saasWorkspaceOrderId),
       sftpAccessSettings: Boolean(pilot.dynamic && !pilot.parentStateName &&
         config.provisioning?.backups?.sftp?.enabled && config.provisioning.backups.sftp.projectAccess),
       httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
@@ -1050,7 +1094,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
       branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
-      canForkStaging: Boolean(!pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !expired(state.data)),
+      canForkStaging: Boolean(!pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !subscriptionPaused(state.data)),
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
@@ -1063,7 +1107,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       expired: expired(state?.data),
       provisioning: Boolean(pilot.dynamic && !state.data.provisioned),
       connect: Boolean(pilot.host && connectKey(pilot)),
-      ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !expired(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
+      ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !subscriptionPaused(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
         deployment.status.observedGeneration === deployment.metadata.generation)
     };
   }
@@ -1392,7 +1436,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
         if (!['0', '2', '3', '4'].includes(workers)) {
           send(422, { error: 'Choose threaded mode or 2 to 4 HTTP workers.' });
-        } else if (!pilot?.record.data.provisioned || pilot.record.data.deleting || expired(pilot.record.data)) {
+        } else if (!pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
           send(409, { error: 'Worker settings require an active production deployment.' });
         } else {
           const path = workload(pilot);
@@ -1444,7 +1488,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const operation = async () => {
           try {
             const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'),
-              stages:stagingEnvironments(pilot.record.data),expired,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
+              stages:stagingEnvironments(pilot.record.data),expired:subscriptionPaused,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
               ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],baseSha:url.searchParams.get('baseSha'),headSha:url.searchParams.get('headSha')}})});
             if (result.merged) {
               let queued = false;
@@ -1780,6 +1824,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
+  handler.managedLifecycle = managedLifecycle;
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));

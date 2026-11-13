@@ -9,7 +9,10 @@ function client(env, base, token) {
       ...options, redirect:'error', signal: AbortSignal.timeout(10000),
       headers: { Authorization: 'Bearer ' + token, ...options.headers }
     });
-    if (!response.ok) throw Object.assign(new Error('HMLAB request failed (' + response.status + ').'), { status: response.status });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw Object.assign(new Error('HMLAB request failed (' + response.status + ').'), { status: response.status, detail:body?.error });
+      }
     return response.json();
   }
   return call;
@@ -59,6 +62,9 @@ export function hmlab(env) {
     },
     status: id => instance(id),
     details: id => instance(id, '/details'),
+    lifecycle: (id, action) => instance(id, '/lifecycle', action && {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action})
+    }),
     access: id => instance(id, '/access', {method:'POST'})
   };
 }

@@ -160,3 +160,60 @@ test('managed workspace link is restricted to the administrator and the live ten
   await resolveRuntime(id,'PRD');
   assert.equal(pilotLookups,1);
 });
+
+test('a disposable subscription stops Odoo traffic and restores the same deployment only when ready', async () => {
+  const {envoyResources} = await import('../chart/app/project-envoy.mjs');
+  const {subscriptions,pausedAnnotation} = await import('../chart/app/subscriptions.mjs');
+  const name = 'disposable-tenant';
+  const namespace = 'test-tenants';
+  const record = {metadata:{name:'project-'+name},data:{name,provisioned:'true',saasPhase:'ready'}};
+  const deployment = {
+    metadata:{generation:1,resourceVersion:'1',annotations:{}},
+    spec:{replicas:2,template:{metadata:{annotations:{'hmlab.io/git-revision':'disposable-sha'}}}},
+    status:{availableReplicas:2,updatedReplicas:2,observedGeneration:1}
+  };
+  const routes = envoyResources({}, {project:name,workloadNamespace:namespace,host:name+'.example.test'},true)
+    .filter(resource=>resource.kind==='HTTPRoute');
+  const backend = route => route.spec.rules.flatMap(rule=>rule.backendRefs || [])[0];
+  const writes = [];
+  const kube = async (path, body, method) => {
+    if (path.endsWith(record.metadata.name)) return {status:200,data:record};
+    if (path.includes('/configmaps?')) return {status:200,data:{items:[record]}};
+    const object = path.includes('/deployments/') ? deployment : routes.find(route=>path.endsWith('/'+route.metadata.name));
+    assert.ok(object,path);
+    if (method === 'PATCH') {
+      writes.push(path);
+      Object.assign(object.spec,body.spec);
+      if (object === deployment) {
+        Object.assign(deployment.metadata.annotations,body.metadata.annotations);
+        deployment.metadata.generation++;
+      }
+    }
+    return {status:200,data:object};
+  };
+  const controller = subscriptions({provisioning:{namespace}},kube);
+  record.data.saasSuspended = 'true';
+  await controller.refresh();
+  assert.ok(routes.every(route=>backend(route).name==='subscription-suspended' && backend(route).port===80));
+  assert.equal(deployment.spec.replicas,2);
+  await controller.refresh();
+  assert.equal(deployment.spec.replicas,0);
+  assert.equal(deployment.metadata.annotations[pausedAnnotation],'true');
+
+  delete record.data.saasSuspended;
+  record.data.expiresAt = '2000-01-01T00:00:00Z';
+  await controller.refresh();
+  assert.ok(routes.every(route=>backend(route).name==='subscription-expired'));
+  assert.equal(deployment.spec.replicas,0);
+
+  delete record.data.expiresAt;
+  await controller.refresh();
+  assert.equal(deployment.spec.replicas,2);
+  await controller.refresh();
+  assert.ok(routes.every(route=>backend(route).name==='subscription-expired'));
+  deployment.status.observedGeneration = deployment.metadata.generation;
+  await controller.refresh();
+  assert.deepEqual(routes.map(backend),[{name:name+'-odoo',port:80},{name:name+'-odoo',port:8072}]);
+  assert.equal(deployment.spec.template.metadata.annotations['hmlab.io/git-revision'],'disposable-sha');
+  assert.ok(writes.every(path=>path.includes('/deployments/') || path.includes('/httproutes/')));
+});

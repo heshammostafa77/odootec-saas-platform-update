@@ -8,7 +8,7 @@ const products = {
   property:{ name:'Odoo Property Management', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
   fund:{ name:'Odoo Fund Management', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
-const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired' };
+const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', suspended:'Suspended', expired:'Expired' };
 const moneylessTerms = [1,3,6,12,24];
 const hostname = value => {
   try { return new URL(value).hostname; }
@@ -235,7 +235,12 @@ function Account({account}) {
   const [screen,setScreen]=useState('My subscription');
   const rows=data?.subscriptions || [];
   const selected=rows.find(row=>row.id===id) || rows[0];
-  const ready=selected?.status==='ready';
+  const lifecyclePath=selected?.status==='ready'?'/subscriptions/'+selected.id+'/lifecycle':null;
+  const lifecycle=useData(lifecyclePath,10000);
+  const hasLifecycle=lifecycle.data?.subscriptionId===selected?.id && !lifecycle.error;
+  const currentLifecycle=hasLifecycle?lifecycle.data.lifecycle:null;
+  const status=currentLifecycle?.suspended?'suspended':currentLifecycle?.expired?'expired':selected?.status;
+  const ready=status==='ready' && hasLifecycle && (!currentLifecycle || currentLifecycle.ready);
   const url=ready && selected.instance_url;
   const title=products[selected?.solution]?.name || selected?.solution;
   const progressMessage={
@@ -243,7 +248,10 @@ function Account({account}) {
     provisioning:'Your Odoo instance is being prepared.',
     declined:'Your subscription request was declined.',
     retired:'This Odoo instance has been retired.',
-    failed:'Your Odoo instance could not be provisioned.'
+    failed:'Your Odoo instance could not be provisioned.',
+    suspended:'Odoo access is suspended. Contact your administrator to restore access.',
+    expired:'Your subscription has expired. Contact your administrator to renew access.',
+    ready:lifecycle.error || (currentLifecycle && !ready ? 'Odoo is starting or temporarily unavailable.' : null)
   };
   const launch=screen==='Instance health' && <OdooLink url={url}/>;
   return <Workspace account={account} navigation={<>
@@ -258,11 +266,11 @@ function Account({account}) {
     {selected && <div className="dashboard-stack">
       <label className="workspace-picker">{screen==='My subscription'?'Subscription':'Instance'}
         <select value={selected.id} onChange={event=>setId(event.target.value)}>
-          {rows.map(row=><option key={row.id} value={row.id}>{products[row.solution]?.name || row.solution} · {date(row.requested_at)}</option>)}
+          {rows.map(row=><option key={row.id} value={row.id}>{row.company_name || products[row.solution]?.name || row.solution} · {date(row.requested_at)}</option>)}
         </select>
       </label>
       {screen==='My subscription' ? <>
-        <section className="panel"><div className="instance"><div><h2>{title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={selected.status}/></div>
+        <section className="panel"><div className="instance"><div><h2>{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
             ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
             ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : [])
@@ -276,10 +284,10 @@ function Account({account}) {
             ['Approved',selected.reviewed_at && date(selected.reviewed_at),['provisioning','ready','failed'].includes(selected.status)?'done':'pending'],
             [selected.status==='failed'?'Provisioning failed':'Ready',selected.ready_at && date(selected.ready_at),ready?'done':selected.status==='failed'?'failed':'pending']
           ]}/>
-          {progressMessage[selected.status] && <p className="note" role="status">{progressMessage[selected.status]}</p>}
+          {progressMessage[status] && <p className="note" role="status">{progressMessage[status]}</p>}
         </section>
       </> : ready ? <><div><Status value={selected.status}/> {url && <span className="muted">{hostname(url)}</span>}</div><InstanceDetails key={selected.id} id={selected.id}/></> :
-        <p className="panel muted" role="status">{progressMessage[selected.status] || 'Instance details become available when Odoo is ready.'}</p>}
+        <p className="panel muted" role="status">{progressMessage[status] || 'Instance details become available when Odoo is ready.'}</p>}
     </div>}
   </Workspace>;
 }
@@ -328,6 +336,78 @@ function ProvisioningActivity({request}) {
     ]}/>
   </section>;
 }
+function AdminNavigation({customers=false}) {
+  return <><a href="/admin" aria-current={customers?undefined:'page'}>Subscription requests</a>
+    <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a></>;
+}
+
+function AdminSubscription({order}) {
+  const path='/admin/subscriptions/'+order.id+'/lifecycle';
+  const {data,error,reload}=useData(path,5000);
+  const [state,setState]=useState({busy:false,error:'',notice:''});
+  const lifecycle=data?.lifecycle;
+  const status=lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
+  const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
+    lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
+  async function change(action) {
+    if (action==='suspend' && !confirm('Suspend Odoo access for this subscription? The database and backups will be kept.')) return;
+    setState({busy:true,error:'',notice:''});
+    try {
+      await api(path,{method:'POST',body:JSON.stringify({action})});
+      setState({busy:false,error:'',notice:action==='suspend'?'Suspension requested.':'Resume requested.'});
+      reload();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
+  return <section className="panel request-detail">
+    <div className="request-detail-header"><h2 dir="auto">{order.company_name || products[order.solution]?.name || order.solution}</h2><Status value={status}/></div>
+    <Facts items={[
+      ['Solution',products[order.solution]?.name || order.solution],['Term',termLabel(order.term)],['Users',order.seats],
+      ['Requested',date(order.requested_at)],['Odoo address',hostname(order.instance_url) || '—'],
+      ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
+        ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
+    ]}/>
+    <ErrorNotice message={state.error || error}/>
+    {state.notice && <p role="status">{state.notice}</p>}
+    {lifecycle && <div className="actions">
+      <button className={'button '+(lifecycle.suspended?'primary':'danger')} disabled={state.busy || Boolean(error)}
+        onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
+      {lifecycle.ready && <OdooLink url={order.instance_url}/>}
+    </div>}
+  </section>;
+}
+
+function Customers({account}) {
+  const id=new URLSearchParams(location.search).get('customer');
+  const [search,setSearch]=useState('');
+  const [page,setPage]=useState(1);
+  const [selected,setSelected]=useState(null);
+  const {data,error}=useData(id?'/admin/customers/'+encodeURIComponent(id):
+    '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}));
+  const order=data?.subscriptions?.find(item=>item.id===selected);
+  return <Workspace account={account} navigation={<AdminNavigation customers/>}>
+    <WorkspaceHeading section="Administration" title={data?.customer?.company || 'Customers'}/>
+    <ErrorNotice message={error}/>
+    {!data && !error && <p role="status">Loading customers…</p>}
+    {!id && <>
+      <div className="dashboard-toolbar"><input type="search" aria-label="Search customers" placeholder="Search by company or email"
+        value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></div>
+      {data?.customers?.length ? <div className="panel table-wrap"><table aria-label="Customers"><thead><tr><th scope="col">Company</th><th scope="col">Email</th><th scope="col">Subscriptions</th></tr></thead>
+        <tbody>{data.customers.map(customer=><tr key={customer.id}><td><a dir="auto" href={'/admin/customers?customer='+customer.id}>{customer.company}</a></td><td>{customer.email}</td><td>{customer.subscriptions}</td></tr>)}</tbody></table></div>
+        : data && <p>No customers found.</p>}
+      {(page>1 || data?.hasMore) && <div className="actions"><button disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
+        <span>Page {page}</span><button disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
+    </>}
+    {data?.customer && <div className="dashboard-stack">
+      <a className="row-link" href="/admin/customers">← Customers</a><p>{data.customer.email}</p>
+      {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Subscription</th><th scope="col">Request status</th></tr></thead>
+        <tbody>{data.subscriptions.map(item=><tr key={item.id}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
+          onClick={()=>setSelected(item.id)}>{item.company_name || products[item.solution]?.name || item.solution} · {date(item.requested_at)}</button></td><td><Status value={item.status}/></td></tr>)}</tbody></table></div>
+        : <p>No subscriptions yet.</p>}
+      {order && <AdminSubscription key={order.id} order={order}/>}
+    </div>}
+  </Workspace>;
+}
+
 function Admin({account,domain}) {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
@@ -363,7 +443,7 @@ function Admin({account,domain}) {
     } catch(error) { setState({busy:false,error:error.message,id}); }
   }
 
-  return <Workspace account={account} navigation={<button aria-current="page" disabled={state.busy} onClick={()=>setSelected(null)}>Subscription requests</button>}>
+  return <Workspace account={account} navigation={<AdminNavigation/>}>
     <ErrorNotice message={error}/>
     {!selected ? <>
       <WorkspaceHeading section="Subscriptions" title="Subscription requests" description="Review and approve subscription requests for OdooTec Cloud."/>
@@ -423,7 +503,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin'].includes(path);
+  const protectedRoute=['/request','/account','/admin','/admin/customers'].includes(path);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
@@ -431,11 +511,12 @@ function App() {
   else if (path==='/request') content=<RequestForm account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  const workspace=account && (path==='/account' || (path==='/admin' && account.role==='admin'));
+  const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin'));
   return <>{!workspace && <Header account={account} acceptingRequests={acceptingRequests}/>} {preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
 }
 

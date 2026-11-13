@@ -197,10 +197,13 @@ data:
     }
 ---
 {{- end }}
+{{- $nginxImage := .nginxImage }}
+{{- range $state := list "expired" "suspended" }}
+{{- $name := printf "subscription-%s" $state }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: subscription-expired
+  name: {{ $name }}
   namespace: {{ $namespace }}
 data:
   default.conf: |
@@ -218,27 +221,27 @@ data:
         default_type "text/html; charset=utf-8";
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options "nosniff" always;
-        return 410 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Subscription expired</title><body style="margin:0;background:#f3f6fa;color:#16243a;font:16px system-ui,sans-serif"><main style="max-width:38rem;margin:12vh auto;padding:2rem"><h1>Subscription expired</h1><p>The subscription for <strong>$project_name</strong> has expired.</p><p>Please contact your system administrator to renew access.</p></main></body></html>';
+        return {{ ternary 403 410 (eq $state "suspended") }} '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Subscription {{ $state }}</title><body style="margin:0;background:#f3f6fa;color:#16243a;font:16px system-ui,sans-serif"><main style="max-width:38rem;margin:12vh auto;padding:2rem"><h1>Subscription {{ $state }}</h1><p>The subscription for <strong>$project_name</strong> {{ if eq $state "suspended" }}is suspended{{ else }}has expired{{ end }}.</p><p>{{ if eq $state "suspended" }}Sign in to the customer portal to view your subscription or contact your administrator.{{ else }}Please contact your system administrator to renew access.{{ end }}</p></main></body></html>';
       }
     }
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: subscription-expired
+  name: {{ $name }}
   namespace: {{ $namespace }}
 spec:
   replicas: 1
   selector:
-    matchLabels: {app: subscription-expired}
+    matchLabels: {app: {{ $name }}}
   template:
     metadata:
-      labels: {app: subscription-expired}
+      labels: {app: {{ $name }}}
     spec:
       automountServiceAccountToken: false
       containers:
         - name: nginx
-          image: {{ .nginxImage | quote }}
+          image: {{ $nginxImage | quote }}
           ports:
             - {name: http, containerPort: 8080}
           readinessProbe:
@@ -247,17 +250,19 @@ spec:
             - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
       volumes:
         - name: config
-          configMap: {name: subscription-expired}
+          configMap: {name: {{ $name }}}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: subscription-expired
+  name: {{ $name }}
   namespace: {{ $namespace }}
 spec:
-  selector: {app: subscription-expired}
+  selector: {app: {{ $name }}}
   ports:
     - {port: 80, targetPort: http}
+---
+{{- end }}
 {{- end }}
 {{- with .Values.github.provisioning }}
 ---

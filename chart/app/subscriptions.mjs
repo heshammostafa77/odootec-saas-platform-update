@@ -19,7 +19,9 @@ export const newSubscription = () => ({
 });
 
 export const expired = data => Boolean(data?.expiresAt && Date.parse(data.expiresAt) <= Date.now());
+export const subscriptionPaused = data => data?.saasSuspended === 'true' || expired(data);
 export const pausedAnnotation = 'hmlab.io/subscription-paused';
+const resumeReplicasAnnotation = 'hmlab.io/subscription-resume-replicas';
 
 export function stagingEnvironments(data) {
   const custom = JSON.parse(data.stagingEnvironments || '[]');
@@ -35,8 +37,8 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
   const deployments = '/apis/apps/v1/namespaces/' + namespace + '/deployments';
   const routes = '/apis/gateway.networking.k8s.io/v1/namespaces/' + namespace + '/httproutes';
 
-  async function routeTo(name, suspended) {
-    return setEnvironmentBackend(kubernetes,namespace,name.slice(0,-5),suspended?'subscription-expired':name);
+  async function routeTo(name, backend) {
+    return setEnvironmentBackend(kubernetes,namespace,name.slice(0,-5),backend);
   }
 
   const registry = maps + '/subscription-activation-codes';
@@ -105,20 +107,25 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     if (current.data.data.deleting) return;
     const workload = live.data;
     if (workload.metadata.annotations?.['hmlab.io/build-lock']) return;
-    const paused = workload.metadata.annotations?.[pausedAnnotation] === 'true';
-    const shouldPause = expired(current.data.data);
-    if (shouldPause && !await routeTo(name, true)) return;
+    const annotations = workload.metadata.annotations || {};
+    const paused = annotations[pausedAnnotation] === 'true';
+    const data = current.data.data;
+    const shouldPause = subscriptionPaused(data);
+    if (shouldPause && !await routeTo(name, data.saasSuspended === 'true' ? 'subscription-suspended' : 'subscription-expired')) return;
     if (!shouldPause && !paused) {
-      if (workload.status?.availableReplicas || !workload.spec.template.metadata.annotations?.['hmlab.io/git-revision']) {
-        await routeTo(name, false);
+      if ((workload.spec.replicas > 0 && workload.status?.availableReplicas === workload.spec.replicas &&
+          workload.status?.updatedReplicas === workload.spec.replicas && workload.status?.observedGeneration === workload.metadata.generation) ||
+          !workload.spec.template.metadata.annotations?.['hmlab.io/git-revision']) {
+        await routeTo(name, name);
       }
       return;
     }
     if (paused === shouldPause || (shouldPause && !workload.spec.replicas)) return;
     const result = await kubernetes(path, {
       metadata: { resourceVersion: workload.metadata.resourceVersion,
-        annotations: { [pausedAnnotation]: shouldPause ? 'true' : null } },
-      spec: { replicas: shouldPause ? 0 : 1 }
+      annotations: { [pausedAnnotation]: shouldPause ? 'true' : null,
+        [resumeReplicasAnnotation]: shouldPause ? String(workload.spec.replicas) : null } },
+      spec: { replicas: shouldPause ? 0 : Number(annotations[resumeReplicasAnnotation] || 1) }
     }, 'PATCH');
     if (![200, 409].includes(result.status)) throw new Error('Could not update the subscription workload.');
   }

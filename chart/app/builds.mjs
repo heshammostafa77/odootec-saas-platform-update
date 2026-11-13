@@ -2,7 +2,7 @@ import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-en
 import { operatorReady, quantity } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { expired, pausedAnnotation } from './subscriptions.mjs';
+import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'rolled_back', 'recovery_required']);
@@ -296,9 +296,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       throw Error('Project disappeared during rollout; manual recovery required');
     }
     if(environment.branchDeleted&&['queued','checking','checked'].includes(state.phase))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
-    const inactive = expired(environment.record.data);
+    const inactive = subscriptionPaused(environment.record.data);
     if (state.phase === 'queued') {
-      if (inactive) return save(record, state, 'failed', 'Subscription expired; build not started');
+      if (inactive) return save(record, state, 'failed', 'Subscription access is paused; build not started');
       if (state.development && environment.reservedStaging) {
         return save(record, state, 'superseded', 'Branch is reserved for Staging; duplicate Development checks skipped');
       }
@@ -387,7 +387,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
     }
     if (state.phase === 'checked') {
-      if (inactive) return save(record, state, 'failed', 'Subscription expired before rollout');
+      if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
       // Persist intent before any production mutation; restart/retry resumes this phase.

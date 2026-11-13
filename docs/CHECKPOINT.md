@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS customer administration
+
+Source branch `codex/saas-admin-lifecycle`, based on `codex/odootec-store`
+at `e0e50a5`. Store Admin → Customers searches customer accounts by email or
+company (including subscription company names) and shows each subscription’s
+request and runtime details. Only a Store administrator can request Suspend
+or Resume. The customer can still sign in to the Store and see the subscription
+status. During suspension the tenant login and WebSocket routes return HTTP
+403 and Odoo is stopped. PostgreSQL, the tenant hostname, and backup resources
+are preserved. Resume restores the replica count and reopens the routes after
+Odoo is ready. A subscription past its expiry remains closed until renewed.
+Generic HMLAB project deletion returns HTTP 409 for SaaS-linked projects.
+Permanent retirement is a separate pending workflow.
+
+The Store frontend built and the Store integration suite passed against fresh
+disposable PostgreSQL databases. Portal tests exercised the deletion guard,
+the suspended and expired routes, and restoration of both Odoo routes and the
+previous replica count. A Helm render against the installed values changed
+only the reviewed portal code and the new suspended-page resources.
+
 ## SaaS login addresses and Talabat cutover
 
 Talabat's canonical Odoo address is `https://talabt.dev.odootec.com/web/login`.
