@@ -4014,7 +4014,38 @@ download, checksum, ZIP and manifest checks. Removed the temporary copies.
 The first post-cutover automatic jobs still need their own completion
 and archive checks after the scheduled time.
 
+## SaaS memory limit rollout
+
+November 14, 2026. On backend 173, saved **1 GiB (1024 MiB)** each for Odoo
+and PostgreSQL under **Store Admin → Subscription requests → New subscription
+defaults**. Re-read the saved settings from the backend. The limits apply when
+a new managed SaaS subscription is reserved. Scheduling requests are 512 MiB
+for Odoo and 1 GiB for PostgreSQL. CPU limits stay at 2 cores per service.
+The new subscription volume requests remain 2 GiB each and retention remains
+10 days.
+
+Applied the same limits through the managed subscription sizing endpoint,
+starting with disposable tenant C and checking each tenant before moving
+to the next. All seven running instances, including Talabat and Aqary, had
+ready Odoo and PostgreSQL containers at 1 GiB each, zero observed restarts
+in the replacement containers and an HTTP 200 Odoo login response. At
+14:57 Cairo time the Store Admin resource feed reported 2 GiB combined
+for all seven. Existing storage and retention values were preserved.
+
+Before the change, the highest sampled 24-hour working-set peaks across the
+seven running instances were 387 MiB for Odoo and 205 MiB for PostgreSQL.
+Talabat peaked at 158/172 MiB and Aqary at 338/173 MiB (Odoo/PostgreSQL).
+Use **Store Admin → Customers → subscription → Usage** to review each
+service against its own 1 GiB limit. Recheck after the first overnight
+backups and after a week of normal activity. Check Kubernetes container
+restarts and OOM kills and the Odoo memory-limit log metric. Use **Resources
+and backup retention** on the affected subscription to restore the
+previous 2048 MiB limit for either service if needed.
+
 ## Next action
+
+Review the [SaaS memory limits](#saas-memory-limit-rollout) after the
+overnight backups and after a week of normal activity.
 
 For storage follow-up, see the
 [Talabat and Aqary migration](#talabat-and-aqary-2-gib-storage-migration).

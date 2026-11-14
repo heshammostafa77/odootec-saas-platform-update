@@ -33,6 +33,11 @@ and عقارى. Their original 10 GiB volumes are reserved for recovery. The
 records the most recent automatic backups and the first post-cutover run
 due November 15 at 3:00 a.m. Cairo time.
 
+**SaaS memory limits.** Store Admin's live defaults set 1 GiB each
+for Odoo and PostgreSQL on new reservations. See the
+[memory rollout checkpoint](docs/CHECKPOINT.md#saas-memory-limit-rollout)
+for the running instances, baseline and monitoring follow-up.
+
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)
