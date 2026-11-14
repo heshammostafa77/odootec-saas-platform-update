@@ -4204,6 +4204,21 @@ unreserved and host-available RAM, and 28 GiB of free disk, including build
 scratch and disk reserve. Each worker had one eligible local PV pair, which
 set the limit for this snapshot.
 
+### Production storage pool expansion
+
+November 14, 2026. Added 18 unbound 2 GiB local volumes per worker,
+bringing the available pool to 20 volumes on `k8s-w01` and 20 on `k8s-w02`.
+The storage class is `hmlab-production-capped-local`. Pool PV names run
+from `hmlab-production-<worker>-pool-01` through `pool-20`. Each points to
+`/var/lib/hmlab-volumes/production-capped/pool-NN/data` on its worker.
+Each backing device measured 2,147,483,648 bytes and its ext4 systemd
+mount was active and enabled at boot. The 36 new backing files are fully
+allocated. Worker disks had 124.59 GiB and 119.50 GiB available after
+the expansion. All 40 PVs were Available with no claim reference,
+providing 20 storage pairs across the two workers. Existing tenant
+volumes were outside the change. Talabat and Aqary login pages both
+returned HTTP 200. Provisioning uses the existing placement checks.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the

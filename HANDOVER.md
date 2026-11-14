@@ -66,9 +66,10 @@ default SaaS Production environments 1 core and 1 GiB RAM for Odoo,
 rollback volumes. Staging uses a 1-core PostgreSQL limit. The five
 running regular environments were verified against these profiles. Fresh
 provisioning through the Portal and Store also confirmed both sizing paths.
-Both disposable environments were removed. The four recycled volumes and
-live worker headroom supported two additional default SaaS instances, one
-per worker, at the post-cleanup check.
+Both disposable environments were removed. The Production pool was then
+expanded to 20 available 2 GiB volumes per worker, enough storage for 10
+database-and-rollback pairs on each worker. CPU and RAM placement checks
+still apply when creating an environment.
 See the [sizing checkpoint](docs/CHECKPOINT.md#regular-and-saas-production-sizing).
 
 **Pre-launch security review.** Use the
