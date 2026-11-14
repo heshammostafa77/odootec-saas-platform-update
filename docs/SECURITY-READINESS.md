@@ -21,9 +21,9 @@ and عقارى outside the test scope.
    `isolation-58a6ec1e-c` are still Ready. Store ownership, Odoo sign-in,
    synthetic contact isolation and distinct local backup claims passed.
    Request C replaced A after the original provisioning timeout.
-2. On B and C, verify object-store backup ownership and download scope, and
-   restore a backup to an isolated disposable database. Then test the
-   same-account multi-company case and verify workload network isolation.
+2. The [B and C RustFS drill](CHECKPOINT.md#disposable-b-and-c-object-store-backup-drill)
+   passed project scope, archive integrity and isolated SQL restore. Next,
+   test the same-account multi-company case and verify workload network isolation.
 3. Continue the off-LAN exposure and remaining checks in the table. Record
    outcomes and synthetic identifiers. Keep test credentials and session
    material out of the handover.

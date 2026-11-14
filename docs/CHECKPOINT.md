@@ -85,10 +85,35 @@ Each Odoo account authenticated on its own instance and got AccessDenied
 on its peer. Each tenant created a different synthetic contact and returned
 only its own marker when queried for both. Live Kubernetes inspection showed
 four distinct bound claims across the two projects, with a database and
-build-backup claim for each. Both build backup jobs succeeded. Object-store
-backup download and restore validation, same-account multi-company checks,
-and workload network isolation checks remain pending. The two Ready tenants
-and their synthetic contacts were retained for follow-up.
+build-backup claim for each. Both build backup jobs succeeded. The two Ready
+tenants and their synthetic contacts were retained for follow-up.
+
+### Disposable B and C object-store backup drill
+
+On November 14, backend 165 created separate manual RustFS backups for
+`isolation-58a6ec1e-b` and `isolation-58a6ec1e-c`. The deployed backup
+service listed the backups under their respective project prefixes and
+returned 404 when either project requested its peer's backup ID. Anonymous
+downloads of either valid ID through the public portal returned 403. Both
+successful downloads through the deployed backup service matched the RustFS
+metadata byte counts and SHA-256 digests.
+
+| Tenant | RustFS backup ID | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| B | `backup-saas-3ca1702eec1049d880a-mwftjv3x-abc879` | 2,045,011 | `c343affb93d7a885513f68cf8a5b5c369d2592aec03c282da5a0f63787e90adb` |
+| C | `backup-saas-1d76ed31cc8e4879a5a-mwftk3gh-e02cfc` | 2,044,756 | `41266cf6bfce01f7bb852fc576f7c6cd943c06cd10c51e353d74186a9d89b403` |
+
+Each ZIP passed archive integrity checks and restored into its own temporary
+PostgreSQL 18.6 database in a network-disabled local container. Each restore
+contained its own synthetic contact and login and neither marker from the
+peer. All 101 installed module versions matched each archive manifest.
+Each restore contained 64 database-backed attachments totaling 305,407
+bytes, with an attachment fingerprint matching its source database.
+The restore container and local archive copies were removed. Both source
+Odoo login pages returned HTTPS 200. Talabat and عقارى were outside the
+drill. Portal import and Odoo startup using these two restored copies were
+outside this SQL restore drill. The earlier separate Construction restore
+tested that workflow through Odoo login.
 
 ## Verified external image backup
 

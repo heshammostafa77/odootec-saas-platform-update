@@ -11,8 +11,9 @@ preserve historical milestones and their original follow-ups.
 [security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)
 to resume. Store and Odoo isolation passed for two running disposable tenants.
-The checkpoint records the worker capacity changes, verified storage
-separation, and the WAN, backup-restore and launch checks still pending.
+Both RustFS backups passed download scope, checksum and isolated PostgreSQL
+restore checks. The checkpoint records the remaining infrastructure and
+launch checks.
 
 **HMLAB recovery image backup.** The external drive `New Volume` holds the
 verified backup at `/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13`.
