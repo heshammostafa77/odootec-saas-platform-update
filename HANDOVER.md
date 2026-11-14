@@ -27,7 +27,11 @@ The [WAN and backup follow-up](docs/CHECKPOINT.md#scheduled-backup-and-wan-follo
 records the disposable scheduled-template backup and the FortiGate SFTP
 source restriction gap. The approved uploader reached SFTP and received the
 expected host key. The independent MiFi 4G connection timed out on TCP 2222.
-The first automatic backup run under enforcement is pending.
+The [WAN management and Kubernetes audit review](docs/CHECKPOINT.md#wan-management-and-kubernetes-api-audit)
+found HTTPS management enabled on the public WAN interface, empty custom
+IPv4 and IPv6 local-in policy tables, and Kubernetes API auditing disabled.
+External reachability of the management listener is pending, as is the
+first automatic backup run under enforcement.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

@@ -11,10 +11,12 @@ with HTTP/HTTPS, a separate SFTP load-balancer Service on TCP 2222 and a lab
 test load balancer. Platform and Store PostgreSQL, Grafana, and Prometheus
 used ClusterIP services with no matching public Gateway routes in the
 inventory. Node addresses were private. Proxmox, the Kubernetes API and RustFS
-still need a WAN firewall/NAT review and an off-LAN reachability check.
+still need an off-LAN reachability check. The
+[WAN follow-up](#scheduled-backup-and-wan-follow-up) records the firewall
+and NAT review.
 SFTP has a single-source allowlist and an ingress/egress NetworkPolicy.
-The [WAN follow-up](#scheduled-backup-and-wan-follow-up) records the
-approved-source and independent hotspot checks.
+That follow-up also records the approved-source and independent SFTP hotspot
+checks.
 
 Public DNS resolved the portal, Store, registry and Construction provisioner
 names to the web edge, with a separate SFTP address. From the test laptop,
@@ -448,17 +450,41 @@ reachability and host-key exchange. SFTP authentication and transfers were
 outside their scope. A matching FortiGate source restriction remains open
 as a defense-in-depth item.
 The reviewed forwarding rules showed no direct entries for Proxmox,
-Kubernetes API, PostgreSQL, RustFS or monitoring. WAN local-in access,
+Kubernetes API, PostgreSQL, RustFS or monitoring. See the
+[WAN management and audit review](#wan-management-and-kubernetes-api-audit).
 IPv6 and off-LAN reachability for the other services remain unverified.
 
-The Kubernetes API server pod had no explicit `--audit-*` options.
-Confirm the audit backend and retention before closing the audit item.
 Regular containers in the sampled project, platform, Store and transfer
 pods had no privileged flag, host networking or hostPath volumes.
 Monitoring node exporters used host networking and host mounts. The
 Construction disk collector also had host mounts. Review their mount
 scope and permissions as part of the infrastructure exception review.
 FortiGate settings, customer workloads and backup schedules were left in place.
+
+### WAN management and Kubernetes API audit
+
+November 14, 2026. The FortiGate interface view and a read-only CLI check
+confirmed that the public `wan` interface permits HTTPS management and
+ICMP echo. The HTTPS administration port is TCP 443. The backup SD-WAN
+member `We4G (lan3)` also permits HTTPS management and has a private
+interface address. Both custom local-in policy tables (IPv4 and IPv6)
+were empty, and the administrator configuration showed no explicit trusted
+hosts. This is a configuration exposure finding. External reachability
+of the management listener and IPv6 WAN exposure still need independent
+confirmation. The public web VIP on a separate IPv4 address forwards
+HTTPS to the Kubernetes gateway.
+
+The single running Kubernetes API server on `k8s-cp01` had no audit flags
+in its pod spec, static manifest, or live process arguments. There was no
+audit mount in the pod. Neither native audit backend (file or webhook)
+was configured, so Kubernetes API audit event retention is inapplicable
+in the current setup. See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
+
+For the remediation review, confirm the intended management path and verify
+external HTTPS reachability before changing WAN access. For Kubernetes,
+prepare a metadata-level audit policy, restricted access to the audit sink,
+and explicit rotation and retention. Rehearse audit event capture and
+rotation before changing the live API server.
 
 ## Verified external image backup
 

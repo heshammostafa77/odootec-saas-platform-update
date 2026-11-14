@@ -40,8 +40,10 @@ and عقارى outside the test scope.
    which records the approved SFTP host-key exchange and the MiFi 4G
    timeout on TCP 2222. Continue the
    [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),
-   off-LAN exposure checks for other services and remaining checks in the table. Record
-   outcomes and synthetic identifiers. Keep test credentials and session
+   off-LAN exposure checks for other services and remaining checks in the table.
+   The [WAN management and API audit review](CHECKPOINT.md#wan-management-and-kubernetes-api-audit)
+   records the FortiGate configuration finding and the absence of Kubernetes
+   API auditing. Record outcomes and synthetic identifiers. Keep test credentials and session
    material out of the handover.
 
 ## Operator involvement
