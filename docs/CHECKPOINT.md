@@ -4104,6 +4104,24 @@ manifest checks passed. A new live fork was not created in this rollout.
 Backend 173 is the prior Helm revision. Helm rollback does not revert
 the live CPU patches or the storage cutovers.
 
+## Portal running environments resource summary
+
+November 14, 2026. Backend **175** and Portal UI **60** add a
+read-only table at **Infrastructure Monitoring → Running environments**.
+The platform owner can search and sort, filter by project type and
+Production or Staging, and pause the 30-second refresh. Each running
+environment has one row that links to the branch's historical Monitor.
+A SaaS subscription and its linked Production project use the same row.
+
+The live sampler returned all eight numeric metrics for 12 environments
+across seven SaaS Production instances, two regular Production instances
+and three regular Staging instances. Verified disk used and capacity on
+a disposable SaaS instance and on both Construction Kit environments.
+Disk measures bound PostgreSQL volumes. Browser fixture checks covered both
+project types, the Staging filter, numeric sorting, Monitor links and pause.
+Helm preflight limited rollout changes to the backend application and Portal
+static assets. The prior release revisions are backend 174 and Portal UI 59.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the

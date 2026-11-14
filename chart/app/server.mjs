@@ -4,7 +4,7 @@ import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { subscriptions } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
 import { registerHooks } from 'node:module';
-import { infrastructureMonitor } from './infrastructure.mjs';
+import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
 import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
 import { request } from 'node:https';
 import { createServer as httpServer } from 'node:http';
@@ -104,6 +104,7 @@ const postgresCatalog = process.env.PORTAL_CATALOG_HOST
 const catalogRequest = postgresCatalog?.request ?? kubernetes;
 const projectSubscriptions = subscriptions(githubConfig, kubernetes, catalogRequest);
 const infrastructure = infrastructureMonitor(kubernetes, githubConfig, process.env.NAMESPACE, defaults.clusterName, catalogRequest);
+const runningResources = runningProjectResources(kubernetes, githubConfig, catalogRequest);
 if (projectSubscriptions) {
   async function reconcileSubscriptions() {
     try { await projectSubscriptions.refresh(); }
@@ -225,6 +226,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   if (url.pathname === '/api/infrastructure') {
     if (req.method !== 'GET') return send(405, { error: 'Read-only monitoring endpoint.' });
     try {
+      if (url.searchParams.get('view') === 'running') return send(200, await runningResources());
       const snapshot = await infrastructure();
       if (url.searchParams.get('view') !== 'history') return send(200, snapshot);
       const scope = historyScope(url.searchParams, snapshot.projectResources);

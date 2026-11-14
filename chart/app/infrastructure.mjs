@@ -1,5 +1,7 @@
 import { choosePlacement, placementBudget, podRequest, quantity } from './staging-capacity.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
+import { projectResourceSnapshot } from './project-monitor.mjs';
+import { localPostgresDiskUsage } from './pvc-disk-usage.mjs';
 
 const identity = object => ({ name: object.metadata.name, namespace: object.metadata.namespace || '' });
 const conditions = object => (object.status?.conditions || []).map(item => ({
@@ -10,6 +12,38 @@ const labels = object => object.metadata.labels || {};
 const environment = object => labels(object)['hmlab.io/project'] ||
   labels(object)['cnpg.io/cluster']?.replace(/-db$/, '') || '';
 const measure = read => { try { return read(); } catch { return null; } };
+
+export function runningProjectResources(kubernetes, config, catalogRequest, localDiskUsage=localPostgresDiskUsage()) {
+  const namespace = config.provisioning?.namespace || 'hmlab-projects';
+  let cached, pending;
+  async function collect() {
+    const response = await catalogRequest('/api/v1/namespaces/' + namespace +
+      '/configmaps?labelSelector=hmlab.io%2Fproject-record%3Dtrue');
+    if (response.status !== 200) throw Error('Project catalog is unavailable.');
+    const projects = response.data.items.flatMap(({data}) => {
+      if (!data.provisioned || !data.name || data.deleting) return [];
+      const project = {
+        name:data.name, project:data.name, namespace,
+        displayName:data.displayName || data.name,
+        type:data.saasOrderId || data.saasWorkspaceOrderId ? 'saas' : 'project'
+      };
+      const staging = (measure(() => stagingEnvironments(data)) || [])
+        .filter(stage=>stage.configured && !stage.deleting);
+      return [{...project, id:data.name, branch:data.branch, host:data.host, environment:'production'},
+        ...staging.map(stage=>({...project, name:stage.name, id:stage.name,
+          branch:stage.branch, host:stage.host, environment:'staging'}))];
+    });
+    const snapshot = await projectResourceSnapshot({projects, namespace, kubernetes,
+      prometheusUrl:config.prometheusUrl, localDiskUsage});
+    const names = new Map(projects.map(project=>[project.id,project]));
+    return {...snapshot, instances:snapshot.instances.map(row=>({...row,...names.get(row.id)}))};
+  }
+  return async () => {
+    if (cached && Date.now()-Date.parse(cached.checkedAt)<15000) return cached;
+    pending ??= collect().then(value=>cached=value).finally(()=>{pending=null;});
+    return pending;
+  };
+}
 
 export function projectResourceUsage(namespace, pods, claims, metrics) {
   const environments = new Map(), jobs = new Map();

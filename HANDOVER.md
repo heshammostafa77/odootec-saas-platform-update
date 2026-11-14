@@ -7,6 +7,13 @@ truth. Pull `codex/security-job-network` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Portal resource summary.** Open **Infrastructure Monitoring → Running
+environments** for a live resource table covering regular projects and
+SaaS subscriptions. Filter by project type and environment. Each row
+opens the branch's Monitor tab. See the
+[Portal resource summary checkpoint](docs/CHECKPOINT.md#portal-running-environments-resource-summary)
+for verification.
+
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
 in Store Admin. The disk column shows allocated space on each instance's
 PostgreSQL volume. Disposable

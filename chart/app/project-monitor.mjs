@@ -5,7 +5,7 @@ import {localPostgresDiskUsage} from './pvc-disk-usage.mjs';
 
 const measureLocalDisk = localPostgresDiskUsage();
 
-export async function saasResourceSnapshot({projects, namespace, kubernetes, prometheusUrl, fetcher=fetch, localDiskUsage=measureLocalDisk}) {
+export async function projectResourceSnapshot({projects, namespace, kubernetes, prometheusUrl, fetcher=fetch, localDiskUsage=measureLocalDisk}) {
   const checkedAt = new Date().toISOString();
   if (!projects.length) return {checkedAt, instances:[], partial:false};
   const core = '/api/v1/namespaces/' + namespace;
@@ -17,7 +17,7 @@ export async function saasResourceSnapshot({projects, namespace, kubernetes, pro
     do {
       const query = new URLSearchParams({limit:'500', ...(cursor && {continue:cursor})});
       const result = await kubernetes(core + '/' + resource + '?' + query);
-      if (result.status!==200) throw Error('SaaS resource inventory is unavailable.');
+      if (result.status!==200) throw Error('Project resource inventory is unavailable.');
       items.push(...result.data.items);
       cursor = result.data.metadata?.continue;
     } while (cursor);
@@ -80,6 +80,8 @@ export async function saasResourceSnapshot({projects, namespace, kubernetes, pro
   });
   return {checkedAt,instances,partial:metrics.some(result=>result.status==='rejected')};
 }
+
+export { projectResourceSnapshot as saasResourceSnapshot };
 
 const adminPanels = [
   ['Database transactions','tx/s',[

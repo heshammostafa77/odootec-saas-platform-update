@@ -404,3 +404,16 @@ main.sftp-admin-container {
 .infra-target-presets{margin-top:-6px;gap:6px}
 .infra-target-presets button{min-width:3rem}
 .infra-target-presets button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+
+.running-resources .infra-table-wrap{border:1px solid var(--line);border-radius:6px}
+.running-resources table{min-width:960px}
+.running-resources thead th{background:#e8efec;white-space:nowrap}
+.running-resources thead button{padding:0;border:0;background:transparent;color:inherit;font:inherit;white-space:nowrap}
+.running-resources thead th[aria-sort] button{color:#076861}
+.running-resources tbody th{font-weight:650;background:transparent}
+.running-resources tbody tr:nth-child(even){background:#f3f7f5}
+.running-resources tbody td,.running-resources thead th:not(:first-child){text-align:right}
+.running-resources tbody td{vertical-align:middle;white-space:nowrap;font-variant-numeric:tabular-nums}
+.running-resource-meter{display:inline-flex;align-items:center;gap:8px}
+.running-resource-meter meter{width:72px;accent-color:#087e73}
+.running-resources .infra-note{margin-top:14px}
