@@ -153,10 +153,39 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     };
   }
   const secretEnv = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
+  async function checkWorkerDisk(state, allowUnbound = false) {
+    if (!settings.checkLocalCapacity) return;
+    const claim = await checked(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
+    if (allowUnbound && claim.status?.phase !== 'Bound') return;
+    const volume = claim.status?.phase === 'Bound' && await checked('/api/v1/persistentvolumes/' + claim.spec.volumeName);
+    const terms = volume?.spec?.nodeAffinity?.required?.nodeSelectorTerms;
+    const [placement] = terms ?? [];
+    const [hostname] = placement?.matchExpressions ?? [];
+    if (!volume?.spec?.local || terms.length !== 1 || placement.matchFields?.length ||
+        placement.matchExpressions.length !== 1 || hostname.key !== 'kubernetes.io/hostname' ||
+        hostname.operator !== 'In' || hostname.values?.length !== 1)
+      throw Error('Could not verify the worker for the rollback volume.');
+    const policy = settings.stagingCapacity || {};
+    const filesystem = 'node_filesystem_avail_bytes{mountpoint=' + JSON.stringify(policy.diskMountpoint || '/') + '}';
+    const query = '(' + filesystem + ' and (time() - timestamp(' + filesystem + ') < 120)) * on(instance) group_left(nodename) node_uname_info{nodename=' + JSON.stringify(hostname.values[0]) + '}';
+    let samples;
+    try {
+      const url = new URL('/api/v1/query', config.prometheusUrl);
+      url.searchParams.set('query', query);
+      const response = await fetch(url,{signal:AbortSignal.timeout(6500)});
+      const body = await response.json();
+      if (response.ok && body.status === 'success' && body.data.resultType === 'vector')
+        samples = body.data.result.map(sample => Number(sample.value[1]));
+    } catch { /* Report unavailable telemetry below. */ }
+    if (!samples?.length || samples.some(sample => !Number.isFinite(sample) || sample < 0))
+      throw Error('Worker disk monitoring is unavailable or stale.');
+    if (Math.min(...samples) < quantity(policy.diskReserve || '20Gi'))
+      throw Error('Worker disk headroom is below the required reserve.');
+  }
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
     const guarded=production&&command.includes('pg_dump');
-    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+","+quantity(settings.checkLocalCapacity?(settings.stagingCapacity?.diskReserve||'20Gi'):'0')+")\n":'';
+    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+")\n":'';
     const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\n"+(locked?"c.cursor().execute('SELECT pg_advisory_lock(704821914241)')\n":'')+guard+"try: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
     return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
       securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
@@ -387,6 +416,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           const reserved = claims.items.filter(c => c.metadata.name.endsWith('-build-backups') && c.status.phase !== 'Bound').length;
           if (free <= reserved) throw Error('No free PostgreSQL rollout-backup volume is available. Add storage, then retry checks; production has not been changed.');
         } else if (ownClaim.status !== 200) throw Error('Could not verify rollout backup storage');
+        else if (ownClaim.data.spec?.resources?.requests?.storage)
+          state.backupVolumeSize = ownClaim.data.spec.resources.requests.storage;
+        if (ownClaim.status === 200) await checkWorkerDisk(state, true);
       }
       state.parts = await packageSource(state);
       await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
@@ -419,6 +451,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
+      try { await checkWorkerDisk(state); }
+      catch (error) { return save(record, state, 'failed', error.message); }
       // Persist intent before any production mutation; restart/retry resumes this phase.
       return save(record, state, 'quiescing', 'Maintenance: stopping Odoo before the database snapshot and upgrade');
     }

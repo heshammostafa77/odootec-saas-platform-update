@@ -3860,9 +3860,9 @@ devices back two exclusive Retain PVs in the `hmlab-c-2gi-rehearsal`
 StorageClass and namespace. Both claims bound at 2 GiB. The isolated pod
 measured 2,040,373,248 filesystem bytes on each mount after formatting.
 The backing files and mountpoints are under
-`/var/lib/hmlab-volumes/c-2gi-rehearsal`. The mounts are temporary and must
-be reverified after any worker restart before reusing the claims. This
-StorageClass is separate from the regular placement pool.
+`/var/lib/hmlab-volumes/c-2gi-rehearsal`. During the initial rehearsal the
+mounts were temporary. This StorageClass is separate from the regular
+placement pool.
 
 PostgreSQL 18.6 restored the archive to the capped database volume.
 The restore contained C's marker and login, all 101 installed module
@@ -3870,10 +3870,9 @@ versions, and 64 database-backed attachments totaling 305,407 bytes.
 The attachment fingerprint matched C's source. A fresh custom-format
 snapshot written to the capped rollback volume restored successfully to
 a second database and reproduced the same attachment fingerprint.
-The isolated pod was stopped after the rehearsal. The two claims remain
-reserved for follow-up. The source subscription still uses both original
-10 GiB claims, and the HTTPS login endpoints for C, Talabat and Aqary
-returned 200. No live tenant was cut over.
+The isolated pod was stopped after the rehearsal. At that point the source
+subscription still used both original 10 GiB claims, and the HTTPS login
+endpoints for C, Talabat and Aqary returned 200.
 
 Backend 172's build snapshot guard checks the worker disk reserve
 (20 GiB on HMLAB) with `statvfs('/backups')`. On a dedicated 2 GiB
@@ -3887,10 +3886,62 @@ and data checks. Keep its original storage available for rollback.
 For each live tenant, verify PostgreSQL data and WAL peaks and rollback
 snapshot headroom before scheduling a separate migration.
 
+### Tenant C cutover and build on capped storage
+
+Backend **173** separates worker headroom from free space on the rollback
+filesystem. It reads fresh Prometheus data for the worker selected by the
+bound local PV and checks the worker reserve before maintenance. The
+snapshot job independently checks available bytes on the mounted volume and
+the configured snapshot budget. It uses the existing claim's requested size.
+Backend **172** is the code rollback point.
+
+Two systemd mount units on `k8s-w01` enable the original 2 GiB ext4 loop
+filesystems at boot. The PVs point to a directory inside each mounted
+filesystem. Stop/start tests verified that each directory disappears with
+the mount and reappears only on its expected 2 GiB device.
+
+Suspended only tenant C. After Odoo stopped, verified the new RustFS backup
+`backup-saas-1d76ed31cc8e4879a5a-mwgcvlir-263eef` (2,044,772 bytes, SHA-256
+`85b8faf474269e0f06d8ae60f1b7c38a700777572965ee443201517cf6dd887b`).
+CloudNativePG rejected shrinking the old cluster in a server dry run. The
+replacement kept the same database service names and app credential. Three
+completed build pods still referenced the old rollback claim. Saved their
+logs before releasing those pods. Reassociated the exact orphaned
+CloudNativePG services and auxiliary resources with the replacement cluster.
+
+Both live C claims now bind at **2 GiB**, to `hmlab-c-2gi-postgres` and
+`hmlab-c-2gi-rollback`. Odoo started at the original URL and C's existing
+login saw its own synthetic contact. SQL confirmed the original 101 module
+versions and 64 attachments with the same fingerprint. The scheduled
+backup CronJob resumed. The old 10 GiB PVs
+`hmlab-isolation-20261114-w01-1` and `hmlab-isolation-20261114-w01-2`
+remain Released with Retain policy and original data. They are intentionally
+reserved for recovery.
+
+The normal PRD webhook build for `c34e10c` succeeded as
+`build-3de892fde0269caf042d65249590127c` and retained its production
+snapshot on the capped rollback mount.
+The disposable-only migration at `4eb37ce` committed a test marker
+and intentionally failed on C. Build
+`build-ed6a34bec5b7febf8c45a7540d015909` restored the pre-upgrade snapshot
+on the capped volume and reached `rolled_back`. Odoo sign-in and the data
+fingerprints matched after rollback, and the test marker was absent.
+A corrective commit `be3913c` removed the failure probe and restored the
+successful source tree. Build `build-ee1470da5302ca0c34caa4f5ff165a7d`
+succeeded with the corrected revision serving. Rechecked Odoo login,
+data fingerprints, both 2 GiB claims and both live customer login URLs.
+Removed the temporary laptop backup copy. The verified RustFS backup and
+the original Retain volumes remain available.
+
+Talabat and عقارى were excluded from all changes. Both login checks
+returned HTTPS 200 and their original claims remained bound at 10 GiB.
+
 ## Next action
 
-For the remaining storage migration work, start with the
-[tenant C rehearsal and rollback blocker](#tenant-c-2-gib-restore-rehearsal).
+For storage migration, start with the
+[tenant C cutover](#tenant-c-cutover-and-build-on-capped-storage).
+Before scheduling Talabat or عقارى, check each tenant's peak PostgreSQL
+and WAL growth, plus rollback snapshot retention and disk headroom.
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
 on `codex/security-job-network`.

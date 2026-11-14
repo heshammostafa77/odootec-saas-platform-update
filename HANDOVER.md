@@ -8,8 +8,8 @@ truth. Pull `codex/security-job-network` and start with
 preserve historical milestones and their original follow-ups.
 
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
-in Store Admin. The disk column
-shows allocated space on each instance's PostgreSQL volume. Disposable
+in Store Admin. The disk column shows allocated space on each instance's
+PostgreSQL volume. Disposable
 tenant B passed the first live check.
 See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
 for verification and rollback.
@@ -18,13 +18,14 @@ for verification and rollback.
 **New subscription defaults** under **Subscription requests** and
 **Resources and backup retention** in subscription details. New reservations
 request 2 GiB for PostgreSQL and 2 GiB for rollback staging, with 10-day
-backup retention. Current claims still bind to 10 GiB local volumes.
+backup retention. The shared local pool still contains 10 GiB slots.
 Disposable isolation tenant B was retired with a verified final backup,
 releasing its two 10 GiB slots. See the
 [sizing and storage checkpoint](docs/CHECKPOINT.md#saas-resource-defaults-and-existing-volumes)
-for the live controls and the
-[2 GiB migration rehearsal](docs/CHECKPOINT.md#tenant-c-2-gib-restore-rehearsal)
-for the verified restore and the rollback check that blocks cutover.
+for the live controls. Backend 173 fixes the rollback-space checks.
+[Disposable tenant C](docs/CHECKPOINT.md#tenant-c-cutover-and-build-on-capped-storage)
+runs with both 2 GiB volumes. Its backup restore, Odoo sign-in and automatic
+build rollback passed. Talabat and عقارى still use their original storage.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the

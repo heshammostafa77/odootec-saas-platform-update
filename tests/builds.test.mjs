@@ -13,13 +13,14 @@ function fixture(phase, options = {}) {
   const record = { metadata: { name: state.id, resourceVersion: '1' }, data: { state: JSON.stringify(state) } };
   const k = async (path, body, method = body ? 'POST' : 'GET') => {
     if (body) { writes.push({path,body,method}); return {status:method==='POST'?201:200,data:body}; }
+    if (options.read) return options.read(path);
     if (path.includes('/deployments/')) return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:previous,status:{observedGeneration:1,availableReplicas:2,updatedReplicas:2}}};
     if (path.includes('/jobs/')) return {status:200,data:{status:{conditions:[{type:'Failed',status:'True'}]}}};
     if (path.includes('/pods?')) return {status:200,data:{items:[]}};
     throw Error('Unexpected read '+path);
   };
   const env = {record:{data:{name:'sample', ...(options.expired && {expiresAt:'2000-01-01'})}}};
-  const pipeline = buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',postgresImage:'postgres'}},
+  const pipeline = buildPipeline({kubernetes:k,config:{prometheusUrl:'http://prometheus.test',provisioning:{namespace:'test',postgresImage:'postgres',...options.settings}},
     resolveEnvironment:async()=>env,installationToken:async()=>'test-token',
     apiRequest:async()=>({commit:{sha:options.head || sha}})});
   return {pipeline,record,state,writes};
@@ -37,6 +38,36 @@ test('newer PRD head supersedes a checked build before maintenance',async()=>{
 test('expired subscription prevents a production rollout',async()=>{
   const f=fixture('checked',{expired:true});await f.pipeline.step(f.record);
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'failed');
+});
+test('a capped rollback volume uses its worker free-space sample before maintenance', async t => {
+  let available = 25 * 1024**3;
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(url.pathname,'/api/v1/query');
+    const query=url.searchParams.get('query');
+    assert.match(query,/mountpoint="\/"/);
+    assert.match(query,/nodename="test-worker"/);
+    assert.match(query,/< 120/);
+    return Response.json({status:'success',data:{resultType:'vector',result:available===null?[]:[{value:[0,String(available)]}]}});
+  });
+  for (const [sample,phase,message] of [
+    [available,'quiescing',/Maintenance/],
+    [5*1024**3,'failed',/headroom/],
+    [null,'failed',/stale/]
+  ]) {
+    available=sample;
+    const f=fixture('checked',{settings:{checkLocalCapacity:true},read:async path=>{
+      if (path.endsWith('/sample-build-backups')) return {status:200,data:{status:{phase:'Bound',capacity:{storage:'2Gi'}},spec:{volumeName:'capped'}}};
+      assert.equal(path,'/api/v1/persistentvolumes/capped');
+      return {status:200,data:{spec:{local:{path:'/volumes/capped'},nodeAffinity:{required:{nodeSelectorTerms:[
+        {matchExpressions:[{key:'kubernetes.io/hostname',operator:'In',values:['test-worker']}]}
+      ]}}}}};
+    }});
+    await f.pipeline.step(f.record);
+    const state=JSON.parse(f.writes.at(-1).body.data.state);
+    assert.equal(state.phase,phase);
+    assert.match(state.message,message);
+    assert.equal(f.writes.length,1);
+  }
 });
 test('failed live upgrade restores the database before old code is restarted',async()=>{
   const f=fixture('upgrading');await f.pipeline.step(f.record);
