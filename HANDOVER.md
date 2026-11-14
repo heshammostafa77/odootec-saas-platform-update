@@ -42,6 +42,13 @@ for Odoo and PostgreSQL on new reservations. See the
 [memory rollout checkpoint](docs/CHECKPOINT.md#saas-memory-limit-rollout)
 for the running instances, baseline and monitoring follow-up.
 
+**Odoo CPU and Staging storage.** Backend 174 sets a 1-core Odoo limit
+for managed projects and new SaaS reservations. All three existing Staging
+environments now use 2 GiB for PostgreSQL and 2 GiB for rollback backups.
+New forks use the same sizes. See the
+[rollout checkpoint](docs/CHECKPOINT.md#odoo-cpu-and-staging-storage-rollout)
+for the live verification and available slots.
+
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)

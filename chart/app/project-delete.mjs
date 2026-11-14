@@ -2,9 +2,12 @@ import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
+import { stagingStorage } from './staging-capacity.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
-  const recycling = localVolumeRecycler(kubernetes, settings, pilot);
+  const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
+  const storageClasses = [settings.storageClass, stagingClass].filter(Boolean);
+  const recycling = localVolumeRecycler(kubernetes, settings, pilot, storageClasses);
   const cleanupAction = pilot.parentStateName ? 'Delete Staging' : 'Delete Project';
   const { project: name, workloadNamespace: namespace, host } = pilot;
   const core = '/api/v1/namespaces/' + namespace;
@@ -53,7 +56,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   });
   const retained = volumes.filter(volume => volume.spec.persistentVolumeReclaimPolicy === 'Retain');
   if (retained.some(volume => !settings.checkLocalCapacity || !volume.spec.local ||
-      volume.spec.storageClassName !== settings.storageClass)) {
+      !storageClasses.includes(volume.spec.storageClassName))) {
     throw new Error('This project has retained storage that requires administrator cleanup.');
   }
 
@@ -154,7 +157,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
         await remove(core + '/pods/' + pod.metadata.name, pod);
       }
     }
-    await recycling.prepare(volume, job);
+      await recycling.prepare(volume, job);
   }
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');

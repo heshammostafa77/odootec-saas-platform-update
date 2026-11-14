@@ -1,5 +1,5 @@
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
-import { operatorReady, quantity } from './staging-capacity.mjs';
+import { operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
@@ -226,7 +226,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
         ...((seed || state.saasBootstrap) && mode === 'upgrade' ? ['LOGIN','COMPANY','PASSWORD'].map(key =>
           secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : [])],
-      resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2', memory: '2Gi' } },
+      resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '1', memory: '2Gi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
   async function job(state, type) {
@@ -408,12 +408,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         state.previousModules = JSON.parse(prior.data.state).modules || state.previousModules;
       }
       if (!state.development && settings.checkLocalCapacity) {
+        const storage = state.environment === state.project ? settings : stagingStorage(settings);
         const ownClaim = await k(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
         if (ownClaim.status === 404) {
+          if (state.environment !== state.project) throw Error('The Staging rollback claim is missing. Restore its local volume binding before retrying.');
           const [volumes, claims] = await Promise.all([checked('/api/v1/persistentvolumes'), checked(core + '/persistentvolumeclaims')]);
-          const bytes = value => { const m = /^(\d+)(Ki|Mi|Gi|Ti)?$/.exec(value); return m ? Number(m[1]) * 1024 ** ['', 'Ki', 'Mi', 'Gi', 'Ti'].indexOf(m[2] || '') : 0; };
-          const free = volumes.items.filter(v => v.spec.storageClassName === settings.storageClass && v.status.phase === 'Available' && !v.spec.claimRef && bytes(v.spec.capacity.storage) >= bytes(state.backupVolumeSize || settings.buildBackupSize || '10Gi')).length;
-          const reserved = claims.items.filter(c => c.metadata.name.endsWith('-build-backups') && c.status.phase !== 'Bound').length;
+          const free = volumes.items.filter(v => v.spec.storageClassName === storage.storageClass && v.status.phase === 'Available' && !v.spec.claimRef && quantity(v.spec.capacity.storage) >= quantity(state.backupVolumeSize || storage.buildBackupSize || '10Gi')).length;
+          const reserved = claims.items.filter(c => c.spec.storageClassName === storage.storageClass && c.metadata.name.endsWith('-build-backups') && c.status.phase !== 'Bound').length;
           if (free <= reserved) throw Error('No free PostgreSQL rollout-backup volume is available. Add storage, then retry checks; production has not been changed.');
         } else if (ownClaim.status !== 200) throw Error('Could not verify rollout backup storage');
         else if (ownClaim.data.spec?.resources?.requests?.storage)

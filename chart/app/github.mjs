@@ -5,7 +5,7 @@ import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './proje
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
-import { quantity, stagingAdmission } from './staging-capacity.mjs';
+import { quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
@@ -212,7 +212,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           /^\d+$/.test(volume.spec.claimRef.name.slice(cluster.metadata.name.length + 1)));
         return count + Math.max(0, cluster.spec.instances - claims.length);
       }, 0);
-    const pendingBackups = claims.data.items.filter(claim => claim.metadata.name.endsWith('-build-backups') && claim.status.phase !== 'Bound').length;
+    const pendingBackups = claims.data.items.filter(claim => claim.spec.storageClassName === settings.storageClass &&
+      claim.metadata.name.endsWith('-build-backups') && claim.status.phase !== 'Bound').length;
     return free - pending - pendingBackups >= settings.databaseInstances + (settings.buildsEnabled ? 1 : 0);
   }
 
@@ -243,7 +244,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       catch(error) { return [409,{error:error.message}]; }
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
-      if (!await storageAvailable(name)) return [409, noStorage];
+      if (!await storageAvailable(name, stagingStorage(config.provisioning))) return [409, noStorage];
       stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
       const saved = await catalogRequest(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
@@ -254,7 +255,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       pilot = dynamicPilot(saved.data);
     }
     if (stage.source !== source) return [409, { error: 'This staging branch is reserved for a different source.' }];
-    if (!await storageAvailable(stage.name)) return [409, noStorage];
+    if (!await storageAvailable(stage.name, stagingStorage(config.provisioning))) return [409, noStorage];
     // Persist the initial staging intent before GitHub can emit its branch-created push.
     // A retry/restart reuses the immutable environment/branch/SHA build identifier.
     if (!stage.configured && config.provisioning.buildsEnabled) {

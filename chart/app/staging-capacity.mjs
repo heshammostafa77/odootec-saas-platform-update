@@ -1,10 +1,18 @@
 // Admission is deliberately conservative: a local staging environment and its
 // build scratch must fit on one healthy storage node, leaving production headroom.
 export const stagingResources = {
-  odoo: {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'2',memory:'2Gi'}},
+  odoo: {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'1',memory:'2Gi'}},
   database: {requests:{cpu:'100m',memory:'256Mi'},limits:{cpu:'1',memory:'1Gi'}},
   gateway: {requests:{cpu:'25m',memory:'16Mi'},limits:{cpu:'250m',memory:'128Mi'}}
 };
+export function stagingStorage(settings) {
+  const {storageClass,storageSize,buildBackupSize}=settings.stagingCapacity || {};
+  return {
+    storageClass:storageClass ?? settings.storageClass,
+    storageSize:storageSize ?? settings.storageSize,
+    buildBackupSize:buildBackupSize ?? settings.buildBackupSize
+  };
+}
 export const productionResources = {
   ...stagingResources,
   database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'2Gi'}}
@@ -121,6 +129,6 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       metric(host('node_memory_MemAvailable_bytes')),
       production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
     if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
-    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings:{...settings,...overrides},production});
+    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings:{...settings,...(!production && stagingStorage(settings)),...overrides},production});
   };
 }

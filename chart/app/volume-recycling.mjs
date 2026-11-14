@@ -5,7 +5,7 @@ export const scrubCommand = 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- 
 
 // Only recycle the exact local directory whose successful scrub was durably
 // recorded. Never clear a claimRef or overwrite an existing volume to reuse it.
-export function localVolumeRecycler(k,settings,pilot) {
+export function localVolumeRecycler(k,settings,pilot,storageClasses=[settings.storageClass]) {
   const policy=settings.localVolumeRecycling;
   if(!policy?.enabled)return {prepare:async()=>{},restore:async()=>{}};
   const project=pilot.project,namespace=pilot.workloadNamespace;
@@ -24,7 +24,7 @@ export function localVolumeRecycler(k,settings,pilot) {
     const terms=s?.nodeAffinity?.required?.nodeSelectorTerms;
     const expression=terms?.[0]?.matchExpressions?.[0];
     if(!root||posix.resolve(root)!==root||!path||posix.resolve(path)!==path||!path.startsWith(root+'/')||
-       s.storageClassName!==settings.storageClass||s.persistentVolumeReclaimPolicy!=='Retain'||
+       !storageClasses.includes(s.storageClassName)||s.persistentVolumeReclaimPolicy!=='Retain'||
        s.csi||s.hostPath||s.mountOptions?.length||Object.keys(s.local||{}).some(k=>k!=='path')||(s.volumeMode||'Filesystem')!=='Filesystem'||
        !isDeepStrictEqual(s.accessModes,['ReadWriteOnce'])||!/^[1-9]\d*(?:Mi|Gi|Ti)$/.test(s.capacity?.storage)||
        terms?.length!==1||terms[0].matchExpressions?.length!==1||terms[0].matchFields?.length||

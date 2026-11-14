@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { stagingResources, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
+import { stagingResources, stagingStorage, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
 import { managedPassword } from './managed-saas.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
@@ -23,7 +23,8 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
-  const settings = sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing)} : config.provisioning;
+  const settings = sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
+    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing)} : config.provisioning;
   const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);

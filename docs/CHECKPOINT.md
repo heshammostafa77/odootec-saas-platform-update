@@ -4076,6 +4076,34 @@ restarts and OOM kills and the Odoo memory-limit log metric. Use **Resources
 and backup retention** on the affected subscription to restore the
 previous 2048 MiB limit for either service if needed.
 
+## Odoo CPU and Staging storage rollout
+
+November 14, 2026. Backend **174** applies the 1-core limit to new
+managed Odoo workloads and Odoo build jobs. Updated the live SaaS
+reservation default to 1000 millicores and verified all 12 managed
+Odoo deployments in `hmlab-projects` ready at one core. Checked their
+HTTPS login pages during rollout, including Talabat and Aqary. The
+runtime Odoo CPU request is 250 millicores.
+
+Migrated Construction Kit Staging and both Enterprise 20 verification
+staging environments. Each has a 2 GiB PostgreSQL claim and a 2 GiB
+rollback claim in `hmlab-staging-capped-local`. Verified each PostgreSQL
+archive and restored its own staging database. Data fingerprints
+matched and all three Odoo endpoints returned HTTP 200. Copied and
+checksum-verified eight retained rollback files. Original PVs are
+Released with Retain policy for recovery. Saved completed build pod
+logs locally before removing pods that held the old claims.
+
+New forks use the dedicated staging class and both 2 GiB sizes. Four
+2 GiB slots are Available, two per worker, so this pool has room for
+two additional forks subject to admission checks. Dedicated ext4
+mounts start through systemd and the PV directories disappear when
+unmounted. Temporary build database scratch is capped at 4 GiB.
+Repository checks, Helm lint and production/staging provisioning
+manifest checks passed. A new live fork was not created in this rollout.
+Backend 173 is the prior Helm revision. Helm rollback does not revert
+the live CPU patches or the storage cutovers.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the
