@@ -30,9 +30,12 @@ expected host key. The independent MiFi 4G connection timed out on TCP 2222.
 The [WAN management and Kubernetes audit review](docs/CHECKPOINT.md#wan-management-and-kubernetes-api-audit)
 found HTTPS management enabled on the public WAN interface, empty custom
 IPv4 and IPv6 local-in policy tables, and Kubernetes API auditing disabled.
-The independent MiFi 4G check confirmed that the FortiGate admin login is
-reachable over public IPv4. The first automatic backup run under
-enforcement is pending.
+The initial MiFi 4G check confirmed the FortiGate admin login was reachable
+over public IPv4. HTTPS administration was then removed from the public
+`wan` interface. LAN administration and sampled HMLAB HTTPS endpoints
+responded afterward. The post-change MiFi check confirmed that public IPv4
+admin HTTPS timed out while the sampled HMLAB endpoints responded. The
+first automatic backup run under enforcement is pending.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

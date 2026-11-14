@@ -484,8 +484,20 @@ audit mount in the pod. Neither native audit backend (file or webhook)
 was configured, so Kubernetes API audit event retention is inapplicable
 in the current setup. See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
-For the remediation review, confirm the intended management path before
-changing WAN access and repeat the independent HTTPS check afterward. For Kubernetes,
+Later on November 14, the signed-in FortiGate admin session was confirmed
+on the LAN address before removing HTTPS from the public `wan` interface's
+IPv4 Administrative Access settings. The saved WAN row showed PING only.
+The LAN Interfaces page loaded with the existing administrator session and
+the LAN row continued to list HTTPS. The portal and Store returned HTTP 200,
+the registry returned its expected 401, and both Talabat and Aqary login
+pages returned HTTP 200. These HTTPS checks were made from the LAN.
+The post-change MiFi 4G check verified independent public IPv4 egress with
+zero connected VPN profiles reported. TCP 443 on the public administrator
+address timed out. From the same connection, the portal, Store, Talabat
+and Aqary returned HTTP 200, and the registry returned its expected 401.
+The public WAN interface retains PING. IPv6 WAN reachability remains open.
+
+For Kubernetes,
 prepare a metadata-level audit policy, restricted access to the audit sink,
 and explicit rotation and retention. Rehearse audit event capture and
 rotation before changing the live API server.
