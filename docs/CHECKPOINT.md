@@ -4315,16 +4315,26 @@ admission rules. It has no multi-tenant load-test result.
 
 ## Next action
 
-Review the [SaaS memory limits](#saas-memory-limit-rollout) after the
-overnight backups and after a week of normal activity.
+The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
+with the backup verification, then continue with the follow-ups below.
 
-For storage follow-up, see the
-[Talabat and Aqary migration](#talabat-and-aqary-2-gib-storage-migration).
-After 3:00 a.m. Cairo time on November 15, verify both
-[first post-cutover daily backups](#first-scheduled-backups-after-the-2-gib-cutover)
-in Kubernetes and RustFS.
-Track volume growth and keep the original Retain PVs reserved until the
-recovery window is closed. The regular provisioning pool is separate.
+1. **First post-cutover daily backups.** After 3:00 a.m. Cairo time on
+   November 15, verify the Talabat and عقارى CronJobs completed against
+   their migrated PRD databases. Check the job result and timestamps, then
+   download each archive from its own RustFS project prefix and verify byte
+   length, SHA-256, ZIP integrity and the job, project, branch and database
+   in the manifest. Also record the first automatic run under the
+   [Calico enforcement policy](#scheduled-backup-and-wan-follow-up). See the
+   [backup evidence](#first-scheduled-backups-after-the-2-gib-cutover) for
+   the most recent completed verification.
+2. **Post-migration monitoring.** After the overnight backups and after
+   one week of normal activity, review the [SaaS memory limits](#saas-memory-limit-rollout),
+   PostgreSQL and WAL growth, rollback volume occupancy, and worker disk
+   latency during builds and backups. Keep the original Retain PVs reserved
+   and source VMs powered off during the recovery window. The worker sizing
+   supports an estimated 10 additional default instances on `k8s-w01` and
+   15 on `k8s-w02`. Validate sustained tenant load and overlapping builds
+   and backups before relying on that density for production planning.
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
 on `codex/security-job-network`.
@@ -4348,8 +4358,8 @@ For job network isolation, see [backend 167 enforcement](#namespace-wide-job-dat
 on `codex/security-job-network`. Continue the remaining pre-launch security
 checks in the security checklist.
 
-For sizing work, pull `codex/saas-target-sizing`. Portal UI **58** is deployed.
-Resume with the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover).
+For sizing work, use the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover)
+from `codex/saas-target-sizing` and check the installed Portal UI revision.
 Compare request headroom and measured build peaks for the intended migration
 scenario. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
 on the next normal project creation. Once Property and Fund
@@ -4357,14 +4367,14 @@ Kit repositories are linked and pinned, rehearse upgrades on their
 disposable tenants before selecting any customers. The
 [scheduled rollout](#scheduled-construction-rollouts) is available for the next
 administrator-approved selection. The
-[backup addon release](#disposable-construction-backup-addon) has passed
-the disposable upgrade. For any separately approved tenant promotion, use
-the pinned `3ba3d109` release and the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md).
-The
-[Project Desk rollout](#project-desk-rollout) is complete for Aqary, Talabat
-and the disposable tenant. For the next reviewed Kit release, select it from `main` in
-SaaS Packages and use the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
-to upgrade one tenant at a time from Store Admin. The restored disposable Construction
+[backup addon release](#disposable-construction-backup-addon) passed the
+disposable upgrade. Store Admin showed `a1b59550` as both Installed and
+Pinned for Talabat, عقارى and the disposable Construction tenant after the
+operator's PRD rollout on November 13. For the next Construction release,
+verify the live pin, merge the reviewed `main` changes into the Kit's
+`PRD`, confirm the HMLAB Production build, then select the reviewed `PRD`
+commit in SaaS Packages. Follow the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
+for individual or scheduled upgrades in Store Admin. The restored disposable Construction
 subscription is available for signed-in inspection of Usage, Backups and
 Odoo logs. The retired disposable subscription shows its verified final
 backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).
@@ -4382,9 +4392,8 @@ interrupted synthetic ZIP upload resumes, passes SHA-256, and reaches isolated
 validation. Stop at isolated validation. Record the branch, resume offset,
 validation outcome, and any temporary settings restored after the test.
 
-Separate follow-ups are the
-[Talabat scheduled backup artifact check](#overnight-verification-for-the-replacement-talabat-tenant)
-and the [missing Odoo 20 addons for the second PRD import](SFTP-BACKUP-UPLOAD.md#production-import-results).
+The separate PRD import still needs its
+[missing Odoo 20 addons](SFTP-BACKUP-UPLOAD.md#production-import-results).
 
 The following paragraph refers only to already completed HMLAB live work:
 

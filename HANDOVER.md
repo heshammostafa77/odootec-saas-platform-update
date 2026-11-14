@@ -11,13 +11,24 @@ preserve historical milestones and their original follow-ups.
 Kubernetes readiness and audit logging were verified after the restart.
 See the [resize checkpoint](docs/CHECKPOINT.md#control-plane-memory-resize).
 
-**Second Proxmox host.** `hmlab2` (`hmpve`) is at `10.0.0.70`. VM 203
+**Proxmox cutover complete.** `hmlab2` (`hmpve`) is at `10.0.0.70`. VM 203
 (`k8s-w02`) runs there on `hmlab-16tb` with 20 vCPUs and 48 GiB RAM.
 VM 202 (`k8s-w01`) has 16 vCPUs and 40 GiB RAM. The control plane and
 RustFS backup VM also run on `hmlab-16tb`. The original copies are stopped
 with autostart disabled. Live placement data supported 25 additional default
 SaaS instances across the two workers (10 on `k8s-w01` and 15 on `k8s-w02`).
 See the [migration checkpoint](docs/CHECKPOINT.md#second-proxmox-host-and-worker-migration).
+
+After the cutover, all Kubernetes nodes, project databases, and both Portal
+and Store database replicas were Ready. Portal, Store, Talabat, عقارى and
+RustFS responded successfully. Kubernetes audit logging continued recording
+events.
+
+**Next on HMLAB.** After 3:00 a.m. Cairo time on November 15, verify the
+first scheduled Talabat and عقارى backups since the 2 GiB migration in both
+Kubernetes and RustFS. Then review worker disk performance and SaaS resource
+usage. The [active checkpoint](docs/CHECKPOINT.md#next-action) has the
+verification steps and the remaining security and installer recovery work.
 
 **Portal resource summary.** Open **Infrastructure Monitoring → Running
 environments** for a live resource table covering regular projects and
