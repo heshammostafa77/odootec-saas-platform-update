@@ -62,7 +62,23 @@ def s3():
 
 
 def download(key,destination,expected_hash=None):
-    s3().download_file(os.environ['BACKUP_BUCKET'],key,str(destination))
+    client=s3()
+    if key==os.environ.get('IMPORT_SOURCE_KEY') and os.environ.get('IMPORT_SOURCE_SIZE'):
+        response=client.get_object(Bucket=os.environ['BACKUP_BUCKET'],Key=key)
+        expected_size=int(os.environ['IMPORT_SOURCE_SIZE'])
+        try:
+            if response['ContentLength']!=expected_size:raise ValueError('Import archive size mismatch')
+            size=0
+            with destination.open('wb') as output:
+                for block in response['Body'].iter_chunks(1024*1024):
+                    size+=len(block)
+                    if size>expected_size:raise ValueError('Import archive exceeds verified size')
+                    output.write(block)
+            if size!=expected_size:raise ValueError('Import archive size mismatch')
+        finally:
+            response['Body'].close()
+    else:
+        client.download_file(os.environ['BACKUP_BUCKET'],key,str(destination))
     if expected_hash:
         digest=hashlib.sha256()
         with destination.open('rb') as stream:
@@ -133,9 +149,11 @@ env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
 if env.cr.fetchone():
     env.cr.execute("GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter")
     env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
-if os.environ.get('IMPORT_STAGING')=='true':
+if os.environ.get('IMPORT_STAGING')=='true' or os.environ.get('IMPORT_MANAGED_RESTORE')=='true':
     from odoo.modules.neutralize import neutralize_database
     neutralize_database(env.cr)
+if os.environ.get('IMPORT_MANAGED_RESTORE')=='true' and 'active' in env['ir.mail_server']._fields:
+    env['ir.mail_server'].sudo().search([]).write({'active':False})
 set_parameter('hmlab.deployed_revision',os.environ['IMPORT_REVISION'])
 env.cr.commit()
 '''
@@ -192,7 +210,29 @@ set_parameter=getattr(p,'set_str',None) or p.set_param
 set_parameter('web.base.url','https://'+os.environ['IMPORT_HOST'])
 set_parameter('report.url','http://127.0.0.1:8069')
 # Versioned rollout retains the previous import behavior only for explicit v1 rollback.
-if getattr(env['res.users'], '_hmlab_connect_version', 1) < 2:
+if os.environ.get('SAAS_LOGIN'):
+    from uuid import uuid4
+    users=env['res.users'].sudo().with_context(active_test=False)
+    admin=env.ref('base.user_admin').sudo()
+    # A restored database may already use the account email on a different user.
+    for duplicate in users.search([('id','!=',admin.id),('login','=ilike',os.environ['SAAS_LOGIN'])]):
+        duplicate.write({'login':'restored-'+uuid4().hex+'@example.invalid','active':False})
+    service_users=[env.ref(xmlid,raise_if_not_found=False) for xmlid in
+                   ('base.user_root','base.public_user','base.default_user','base.template_portal_user')]
+    users.search([('id','not in',[admin.id]+[user.id for user in service_users if user])]).write({'active':False})
+    for model in ('res.users.apikeys','auth_totp.device','auth.passkey.key'):
+        if model in env:
+            env[model].sudo().search([]).unlink()
+    if 'totp_secret' in users._fields:
+        env.cr.execute('UPDATE res_users SET totp_secret=NULL,totp_last_counter=NULL WHERE totp_secret IS NOT NULL')
+    if 'auth.oauth.provider' in env:
+        env['auth.oauth.provider'].sudo().search([]).write({'enabled':False})
+    admin.write({'login':os.environ['SAAS_LOGIN'],'email':os.environ['SAAS_LOGIN'],
+                 'password':os.environ['SAAS_PASSWORD'],'active':True})
+    set_parameter('database.uuid',str(uuid4()))
+    set_parameter('database.secret',uuid4().hex+uuid4().hex)
+    set_parameter('web.base.url.freeze','True')
+elif getattr(env['res.users'], '_hmlab_connect_version', 1) < 2:
     env.ref('base.user_admin').sudo().write({'password':os.environ['HMLAB_CONNECT_PASSWORD'],'active':True})
 # v2 preserves the imported administrator password and active state.
 set_parameter('hmlab.connect_initialized','1')

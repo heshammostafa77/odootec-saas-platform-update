@@ -1755,6 +1755,54 @@ database, Odoo deployment and backup claim identities matched the pre-drill
 baselines. No Helm rollout was required. Backend **144** and Store **17**
 were used.
 
+## Store Admin restore to a new instance
+
+November 14, 2026. The `codex/store-backup-restore` candidate adds
+**Restore to new instance** under **Store Admin → Customers → subscription →
+Backups**. Eligible running backups have tenant-scoped archive metadata.
+A retired source requires the verified final backup receipt. The job checks
+the archive size and SHA-256, validates Odoo and its addons in isolation,
+and restores into a newly provisioned database using the backup's source
+revision. It applies current SaaS sizing defaults to the new instance.
+
+The running source continues serving while the second instance is prepared.
+A retired source stays retired. The target belongs to the source customer
+account and inherits its package, seats and term. In **Ready for admin
+review**, the administrator can review module, contact and attachment
+counts. Activation requires the exact new hostname and the agreed monthly
+USD charge. The new term starts when HMLAB verifies the activated login.
+The Store records the amount and displays it in the customer account.
+Payment is handled through the existing external billing process. The new
+instance uses hosting resources from provisioning onward.
+
+The import resets the base URL and database identity, neutralizes supported
+integrations, clears sessions and copied API keys, and disables copied human
+logins. The customer account receives separate Odoo administrator credentials
+through the existing Store access flow.
+
+Disposable verification passed in two layers. The Store integration suite
+used real PostgreSQL and a simulated HMLAB provider for running and retired
+sources. It covered same-account ownership, admin authorization, duplicate
+submission, rejected foreign backup IDs, withheld URLs before approval, and
+the recorded charge. A second rehearsal used the actual import worker,
+separate PostgreSQL 18 databases and Odoo 20 with a local object-store
+fixture. The synthetic contact and exact attachment bytes survived. Odoo
+accepted the new password and rejected the original password and copied
+operator. The source kept its API key and database identity. The new instance
+had a different identity, no copied API keys and no copied sessions.
+
+Pending live validation. Render the backend and Store charts against the
+installed HMLAB values and verify the Store migration hook before rollout.
+Then run one live disposable Construction restore from an automatic or
+manual RustFS backup and another from a disposable retired tenant's final
+backup. Confirm scoped source reads, the exact code revision, private
+maintenance routing before activation, Odoo login, matching synthetic data
+and attachments, and independent backups and lifecycle after activation.
+Check that the feature introduces no changes to the two customer workloads.
+Retire the disposable targets through the normal verified final backup flow
+when the drill is complete. Live Store, backend and RustFS were not exercised
+by this candidate's local rehearsal.
+
 ## SaaS customer administration
 
 Source branch `codex/saas-admin-lifecycle`, based on `codex/odootec-store`

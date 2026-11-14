@@ -32,7 +32,7 @@ export function backupStore(settings) {
   async function small(key,query={}) {
     const res=await get(key,query);let size=0;const chunks=[];
     for await(const chunk of res){size+=chunk.length;if(size>2*1024*1024){res.destroy();throw Error('Backup metadata exceeded the size limit');}chunks.push(chunk);}
-    if(res.statusCode!==200)throw Error('Backup storage returned HTTP '+res.statusCode);
+    if(res.statusCode!==200)throw Object.assign(Error('Backup storage returned HTTP '+res.statusCode),{status:res.statusCode});
     return Buffer.concat(chunks).toString();
   }
   const xml=value=>value.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');

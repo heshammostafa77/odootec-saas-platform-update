@@ -53,17 +53,20 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     reserving.add(project);
     try {
       const pilot=await environment(project,branch);
+      if(pilot.record.data.saasRestore && pilot.record.data.saasPhase!=='ready' && !fields.managedRestore)
+        fail('This environment is reserved for its managed restore.');
       if(await hasBuild(project)||await hasActive(project))fail('Wait for the current build or import to finish.');
       const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
       if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail('Wait until this environment is Ready.');
-      const id='import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
+      const id=fields.managedRestore ? 'import-restore-'+project.slice(5) :
+        'import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
       const prefix=storage.prefix+'-imports/'+pilot.project+'/'+id;
       let s={id,project,branch,environment:pilot.project,host:pilot.host,staging:Boolean(pilot.parentStateName),version:pilot.record.data.odooVersion||'20.0',
         revision:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',previous:clone(deployment.spec),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
         prefix,sourceKey:prefix+'/source.zip',deploymentUID:deployment.metadata.uid,...fields};
       if(fields.sftp&&!s.deploymentUID)fail('Deployment identity could not be verified.');
       const record={apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/import-record':'true','hmlab.io/project':pilot.project}},data:{state:JSON.stringify(s)}};
-      const created=await checked(maps,record,'POST');
+      const created=await checked(maps,record,'POST',fields.managedRestore?[201,409]:[201]);
       return {s,created};
     } finally {reserving.delete(project);}
   }
@@ -93,6 +96,24 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     }catch(error){await save(created,s,'failed',error.message);throw error;}
   }
   async function state(id){if(!/^import-[a-z0-9-]{1,55}$/.test(id||''))fail('Invalid import identifier.',400);return checked(maps+'/'+id);}
+  async function restoreManaged(project,branch,source) {
+    const id='import-restore-'+project.slice(5);
+    const result=await k(maps+'/'+id);
+    if(result.status===404){
+      const pilot=await environment(project,branch);
+      if(!pilot.record.data.saasRestore || pilot.project!==project) fail('Choose a new managed restore instance.');
+      await reserve(project,branch,{
+        managedRestore:true,phase:'queued',message:'Backup verification queued',
+        sourceKey:source.key,sourceSha256:source.sha256,size:source.size
+      });
+      return {phase:'queued'};
+    }
+    if(result.status!==200) throw Error('Could not check the managed restore import.');
+    const data=JSON.parse(result.data.data.state);
+    if(!data.managedRestore || data.project!==project || data.branch!==branch ||
+        data.sourceKey!==source.key || data.sourceSha256!==source.sha256) fail('The restore import identity changed.');
+    return {phase:data.phase,report:data.report};
+  }
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
@@ -133,8 +154,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
       ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
   function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
-    IMPORT_SOURCE_KEY:s.sourceKey,IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
-    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
+    IMPORT_SOURCE_KEY:s.sourceKey,...(s.managedRestore && {IMPORT_SOURCE_SIZE:String(s.size)}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
+    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
   function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:['python3','/import-runner/import.py',mode],env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
@@ -169,7 +190,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
       pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'restore',pgImage,type,[...database,...secrets(s)],[...mounts,...ca])];
       pod.containers=[worker(s,'connect',app.image,'connect',[
-        ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),odooEnv.find(e=>e.name==='IMPORT_ADDONS_PATH')],[...mounts,...codeMounts])];
+        ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),
+        ...(s.managedRestore&&type==='apply'?['LOGIN','PASSWORD'].map(key=>({
+          name:'SAAS_'+key,valueFrom:{secretKeyRef:{name:s.environment+'-connect',key:'saas-'+key.toLowerCase()}}
+        })):[]),odooEnv.find(e=>e.name==='IMPORT_ADDONS_PATH')],[...mounts,...codeMounts])];
     }
     const labels={'hmlab.io/import-job':'true'};
     if(type!=='validate'){
@@ -187,7 +211,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     const log=await k(core+'/pods/'+pod.metadata.name+'/log?container='+c.name+'&tailLines=10',undefined,'GET',{plainText:true});return String(log.data).slice(-2500);}
   async function deployment(s,replicas,unlock=false){const d=await checked(path(s));if(d.metadata.annotations?.[buildLock]&&d.metadata.annotations[buildLock]!==s.id)fail('Another operation owns this environment');
     await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas}},'PATCH');}
-  async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,maintenance?'build-maintenance':s.environment+'-odoo');}
+  async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,(maintenance || s.managedRestore)?'build-maintenance':s.environment+'-odoo');}
 
   async function healthy(s){const d=await checked(path(s));if(d.status?.observedGeneration!==d.metadata.generation||d.status?.availableReplicas!==s.previous.replicas||d.status?.updatedReplicas!==s.previous.replicas)return false;
     try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc'+directHealthPath(d),{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
@@ -200,7 +224,13 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.phase==='queued'){await job(s,'validate');return save(record,s,'validating','Restoring and validating the ZIP in an isolated database');}
     if(s.phase==='validating'){
       const result=await jobState(s.id+'-validate');if(result==='failed')return save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
-      s.report=await store.json(s.prefix+'/report.json');return save(record,s,'ready','Validation passed. Review the report and confirm the environment name before replacement.');
+      s.report=await store.json(s.prefix+'/report.json');
+      if(s.managedRestore){
+        await assertTarget(s,await environment(s.project,s.branch));
+        if(await hasBuild(s.project)||(await backups.list(s.project,s.branch)).running)return;
+        return save(record,s,'quiescing','Validation passed. Restoring into the new managed instance.');
+      }
+      return save(record,s,'ready','Validation passed. Review the report and confirm the environment name before replacement.');
     }
     if(s.phase==='quiescing'){
       const d=await checked(path(s));if((d.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision||await hasBuild(s.project))return save(record,s,'failed','Deployment changed before import. Upload and validate again.');
@@ -250,5 +280,5 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       }
       if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive,sftp};
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged};
 }

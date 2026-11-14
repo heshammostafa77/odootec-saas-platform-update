@@ -13,7 +13,7 @@ function fixture(){
   return {status:200,data:{items:[]}};
  };
  const entries=[{id:'backup-owned',project:'sample',key:'portal/sample/backup-owned.zip',size:3,sha256:'abc',createdAt:'2026-11-07T10:00:00Z',type:'manual'}];
- let gets=0;const store={list:async()=>entries,json:async()=>null,get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
+ let gets=0;const store={list:async()=>entries,json:async key=>entries.find(entry=>entry.key?.replace(/\.zip$/,'.json')===key) || null,get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
  return {writes,entries,get gets(){return gets;},service:projectBackups({kubernetes:k,config,projects:async()=>[pilot],hasBuild:async()=>false,store})};
 }
 test('staging and development cannot create or download production backups',async()=>{
@@ -69,4 +69,26 @@ test('retired subscription lists verified final backup without querying runtime 
  f.entries.pop();
  f.entries.pop();
  assert.equal((await f.service.subscriptionList(pilot,receipt)).backups[0].status,'unavailable');
+});
+
+test('managed restores require the original scoped archive and a matching final receipt',async()=>{
+ const f=fixture();
+ const entry={id:'backup-test',project:'sample',branch:'PRD',database:'odoo',
+  version:'20.0',format:'odoo-sql-zip',revision:'a'.repeat(40),sha256:'b'.repeat(64),
+  key:'portal/sample/backup-test.zip',size:1024,type:'automatic',createdAt:'2026-11-09T10:00:00Z'};
+ f.entries.push(entry);
+ assert.equal((await f.service.subscriptionList(pilot,null)).backups[0].restorable,true);
+ assert.deepEqual(await f.service.restoreSource(pilot,null,entry.id),
+  {id:entry.id,key:entry.key,sha256:entry.sha256,size:entry.size,revision:entry.revision});
+ await assert.rejects(f.service.restoreSource(pilot,null,'backup-other'),{status:422});
+ entry.project='other';
+ await assert.rejects(f.service.restoreSource(pilot,null,entry.id),{status:422});
+ entry.project='sample';
+ entry.type='final';
+ entry.databaseUid='test-db-uid';
+ const retirement={phase:'retired',databaseUid:entry.databaseUid,backup:entry,verifiedAt:'2026-11-09T11:00:00Z'};
+ await assert.rejects(f.service.restoreSource(pilot,null,entry.id),{status:422});
+ await assert.rejects(f.service.restoreSource(pilot,{...retirement,databaseUid:'other'},entry.id),{status:422});
+ assert.equal((await f.service.subscriptionList(pilot,retirement)).backups[0].restorable,true);
+ assert.equal((await f.service.restoreSource(pilot,retirement,entry.id)).key,entry.key);
 });

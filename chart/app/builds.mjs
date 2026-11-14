@@ -303,7 +303,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return (String(log.data || '').split('\n').filter(Boolean).slice(-6).join('\n') || failed.state.terminated.reason).slice(0, 2000);
   }
   async function route(state, maintenance, suspended = false) {
-    const target = suspended ? 'subscription-expired' : maintenance ? 'build-maintenance' : state.environment + '-odoo';
+    const target = suspended ? 'subscription-expired' : (maintenance || state.restoreBootstrap) ? 'build-maintenance' : state.environment + '-odoo';
     await setEnvironmentBackend(k,ns,state.environment,target);
   }
 
@@ -391,17 +391,22 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
       delete state.saasSeed;
       delete state.saasBootstrap;
+      delete state.restoreBootstrap;
       const sizing = state.environment === state.project && environment.record.data.saasSizing;
       const storage = state.environment !== state.project ? stagingStorage(settings) : sizing
         ? {...settings,...saasProvisioningOverrides(JSON.parse(sizing),settings)} : settings;
       if (!state.development && sizing) state.backupVolumeSize = storage.buildBackupSize;
       const data = environment.record.data;
+      if (data.saasRestore && data.saasPhase !== 'ready' &&
+          (!state.fresh || state.development || state.environment !== state.project || state.sha !== data.saasRevision))
+        return save(record,state,'failed','The restore must finish before running another build.');
       if (data.saasOrderId && state.fresh && !state.development && state.environment === state.project) {
         if (data.saasPhase !== 'provisioning' || state.sha !== data.saasRevision || !data.saasSeed)
           return save(record,state,'failed','The initial SaaS build must use its approved release.');
         const {seedSha256,seedSecrets,bootstrapModule,image} = JSON.parse(data.saasSeed);
         if (app.image !== image) return save(record,state,'failed','The initial Odoo image differs from the approved SaaS release.');
-        if (bootstrapModule === 'initial_database') state.saasBootstrap = bootstrapModule;
+        if (data.saasRestore) state.restoreBootstrap = true;
+        else if (bootstrapModule === 'initial_database') state.saasBootstrap = bootstrapModule;
         else if (seedSha256 && seedSecrets?.length) state.saasSeed = {seedSha256,seedSecrets};
         else return save(record,state,'failed','The approved SaaS release is missing its database initialization settings.');
       }

@@ -3,7 +3,7 @@ import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
-import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
+import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
@@ -221,6 +221,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function forkStaging(pilot, source, branch) {
     const { data, metadata } = pilot.record;
+    if (data.saasRestore && data.saasPhase!=='ready') return [409,{error:'Finish activating the restored instance before creating Staging.'}];
     if (!data.provisioned || data.deleting || subscriptionPaused(data) || source !== data.branch ||
         !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,47}$/.test(branch || '') || branch === source) {
       return [400, { error: 'Choose Production as the source and enter a different branch name with up to 48 letters, numbers, or hyphens.' }];
@@ -724,9 +725,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const result = await catalogRequest(projectMaps, {
       metadata:{name:'project-' + name,labels:{'hmlab.io/project-record':'true'}},
       data:{ name, host:(order.odooSubdomain || name) + '.' + config.provisioning.baseDomain, branch:'PRD', proxyMode:config.provisioning.proxy?.mode || 'nginx',
-        odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.company.trim(),
+        odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.restore ? order.company.trim()+' (restored)' : order.company.trim(),
         saasPackage:release.package, ...(release.bootstrapModule && {saasKitRepositoryId:release.repositoryId}),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
+        ...(order.restore && {saasRestore:JSON.stringify(order.restore)}),
         saasSeed:JSON.stringify(release), saasSizing:JSON.stringify((await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
@@ -756,8 +758,28 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:data.saasRevision,head_commit:{message:'Seed the approved SaaS release'}});
       } else if (['failed','rolled_back','recovery_required','superseded'].includes(build.phase)) {
         await saveManaged(record,{saasPhase:'failed'});
-      } else if (build.phase === 'succeeded' && (await describePilot(pilot)).ready) {
+      } else if (build.phase === 'succeeded' &&
+          (data.saasRestorePhase==='importing' || (await describePilot(pilot)).ready)) {
+        if (data.saasRestore) {
+          const source=JSON.parse(data.saasRestore);
+          if (!data.saasRestorePhase) {
+            await saveManaged(record,{saasRestorePhase:'importing'});
+            return;
+          }
+          if (data.saasRestorePhase==='importing') {
+            const {phase,report}=await imports.restoreManaged(pilot.project,data.branch,source);
+            if (phase==='completed') await saveManaged(record,{saasRestorePhase:'review',
+              saasRestoreReport:JSON.stringify({
+                moduleCount:report.moduleCount,partnerCount:report.partnerCount,attachmentCount:report.attachmentCount
+              })});
+            else if (['failed','rolled_back','recovery_required'].includes(phase))
+              await saveManaged(record,{saasRestorePhase:phase,saasPhase:'failed'});
+            return;
+          }
+          if (data.saasRestorePhase!=='activating') return;
+        }
         await ensureProjectDns(config.provisioning.cloudflareDns,credentials.cloudflareDnsToken,pilot.host);
+        if (data.saasRestore) await setEnvironmentBackend(kubernetes,pilot.workloadNamespace,pilot.project,pilot.workloadDeployment);
         const verified = await new Promise(resolve => {
           const probe = httpsRequest({hostname:config.provisioning.cloudflareDns?.address || pilot.host,
             servername:pilot.host,path:'/web/login',headers:{Host:pilot.host},signal:AbortSignal.timeout(5000)}, response => {
@@ -768,7 +790,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           probe.end();
         });
         if (!verified) return;
-        await saveManaged(record,{saasPhase:'ready',saasSeed:null,expiresAt:managedExpiry(Number(data.saasTerm))});
+        await saveManaged(record,{saasPhase:'ready',saasSeed:null,expiresAt:managedExpiry(Number(data.saasTerm)),
+          ...(data.saasRestore && {saasRestorePhase:'activated'})});
       }
       return;
     }
@@ -797,7 +820,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     if (!data.saasRevision) {
       access = await installationToken();
-      if (release.bootstrapModule) {
+      if (release.bootstrapModule || data.saasRestore) {
         const source = await apiRequest('/repos/' + release.repository, access);
         if (String(source.id) !== release.repositoryId || source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !source.private) {
           await saveManaged(record,{saasPhase:'failed'});
@@ -815,11 +838,63 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     await saveManaged(record,{provisioned:'true'});
   }
 
+  async function managedRestore(id,input) {
+    const operation=async()=>{
+      if (!managedSaasEnabled || !projectMaps || !backups || !imports)
+        return [503,{error:'Managed backup restore is unavailable.'}];
+      const record=await managedRecord(id);
+      if (record?.data.saasOrderId!==id) return [404,{error:'Managed subscription unavailable.'}];
+      const data=record.data;
+      if (!input || input.action==='activate') {
+        if (!data.saasRestore || data.deleting) return [404,{error:'Restore unavailable.'}];
+        if (input && !['review','activating','activated'].includes(data.saasRestorePhase))
+          return [409,{error:'Wait for the restored database to pass its checks.'}];
+        if (input && data.saasRestorePhase==='review') await saveManaged(record,{saasRestorePhase:'activating'});
+        return [200,{phase:input && data.saasRestorePhase==='review'?'activating':
+          data.saasRestorePhase || data.saasPhase,
+          report:JSON.parse(data.saasRestoreReport || 'null')}];
+      }
+      const target=await managedRecord(input.id);
+      if (target) {
+        const restore=JSON.parse(target.data.saasRestore || 'null');
+        if (target.data.saasOrderId!==input.id || restore?.sourceId!==id || restore.backupId!==input.backupId ||
+            target.data.host!==input.odooSubdomain+'.'+config.provisioning.baseDomain ||
+            target.data.saasEmail!==input.customerEmail)
+          return [422,{error:'The restore reservation differs from the original request.'}];
+        return [200,managedResult(input.id,target.data.saasPhase,target.data.host)];
+      }
+      if (input.id===id || data.saasPhase!=='ready' || data.saasEmail!==input.customerEmail)
+        return [422,{error:'The backup must belong to the same customer account.'}];
+      const retirement=JSON.parse(data.saasRetirement || 'null');
+      if (data.deleting && retirement?.phase!=='retired') return [422,{error:'Wait for subscription retirement to finish.'}];
+      const source=await backups.restoreSource(dynamicPilot(record),retirement,input.backupId);
+      const runtime=releaseCatalog(config.provisioning).find(item=>item.id===data.odooRelease &&
+        item.version===data.odooVersion && item.edition===data.odooEdition);
+      if (!runtime || data.fullName!==config.owner+'/'+managedProjectSlug(id) || !/^[1-9][0-9]*$/.test(data.repositoryId || ''))
+        return [422,{error:'The original Odoo runtime or private repository is unavailable.'}];
+      const access=await installationToken();
+      const repoPath='/repos/'+data.fullName;
+      const repo=await apiRequest(repoPath,access);
+      if (!eligible(repo) || String(repo.id)!==data.repositoryId)
+        return [422,{error:'The original private repository could not be verified.'}];
+      const commit=await apiRequest(repoPath+'/commits/'+source.revision,access);
+      if (commit.sha!==source.revision) return [422,{error:'The exact backup revision is unavailable.'}];
+      const result=await reserveManagedProject({
+        ...input,template:'restore:'+id,restore:{...source,sourceId:id,backupId:source.id}
+      },{package:data.saasPackage,repository:repo.full_name,repositoryId:String(repo.id),
+        revision:source.revision,odooRelease:runtime.id,image:runtime.image});
+      return [result.status,result.body];
+    };
+    const [status,body]=input ? await provisionOne(operation) : await operation();
+    return {status,body};
+  }
+
   async function statusManaged(id, details = false) {
     const record = await managedRecord(id);
     if (!record || record.data.saasOrderId !== id || record.data.deleting)
       return {status:404,body:{error:'Managed project unavailable.'}};
     const body = managedResult(id,record.data.saasPhase,record.data.host);
+    if (record.data.saasRestore) body.restorePhase=record.data.saasRestorePhase || record.data.saasPhase;
     if (details && body.status === 'ready') {
       const pilot = dynamicPilot(record);
       const [health,availability,metrics,entries] = await Promise.all([
@@ -1276,7 +1351,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
       branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
-      canForkStaging: Boolean(!pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !subscriptionPaused(state.data)),
+      canForkStaging: Boolean((!state?.data.saasRestore || state.data.saasPhase==='ready') && !pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !subscriptionPaused(state.data)),
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
@@ -2104,6 +2179,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.statusManaged = statusManaged;
   handler.managedLifecycle = managedLifecycle;
   handler.managedRetirement = retirement.action;
+  handler.managedRestore = managedRestore;
   handler.managedOperations = managedOperations;
   handler.managedResources = managedResources;
   handler.managedUpdates = async(id,input,solution)=>{

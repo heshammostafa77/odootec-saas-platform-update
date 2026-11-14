@@ -191,7 +191,7 @@ export function storeApp({ db, provider, env = process.env }) {
   });
 
   app.get('/api/subscriptions', account, signedIn, async (req, res) => {
-    const { rows } = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
+    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
     res.json({ subscriptions:rows });
   });
   app.get('/api/subscriptions/:id/lifecycle', account, signedIn, async (req,res) => {
@@ -442,6 +442,95 @@ export function storeApp({ db, provider, env = process.env }) {
       }
     });
   }
+  const restorePath='/api/admin/subscriptions/:id/restores';
+  app.get(restorePath,account,admin,async(req,res)=>{
+    if (!uuid.test(req.params.id) || !provider?.restore) return error(res,404,'Backup restore is unavailable.');
+    const {rows}=await db.query(
+      `SELECT id,status,instance_id,instance_url,odoo_subdomain,restore_backup_id,restore_monthly_usd_cents
+       FROM subscriptions WHERE restore_source_id=$1 ORDER BY requested_at DESC,id`,[req.params.id]);
+    const restores=await Promise.all(rows.map(async({instance_id,...row})=>{
+      const progress=instance_id && row.status==='provisioning' ?
+        await provider.restore(instance_id).catch(()=>null) : null;
+      return {...row,phase:progress?.phase || row.status,report:progress?.report || null};
+    }));
+    res.json({restores,domain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'});
+  });
+
+  app.post(restorePath,account,admin,async(req,res)=>{
+    const {backupId,subdomain}=req.body || {};
+    if (!uuid.test(req.params.id) || !provider?.restore) return error(res,404,'Backup restore is unavailable.');
+    if (typeof backupId!=='string' || !/^[a-z0-9-]{1,63}$/.test(backupId) || !validSubdomain(subdomain))
+      return error(res,422,'Choose a backup and enter a valid Odoo address.');
+    const {rows:[source]}=await db.query(
+      `SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s
+       JOIN accounts a ON a.id=s.account_id WHERE s.id=$1`,[req.params.id]);
+    if (!source || source.instance_id!=='managed-'+source.id || !['ready','retired'].includes(source.status))
+      return error(res,404,'This subscription has no managed backup source.');
+    if (!canApprove(source)) return error(res,403,'This customer is outside the provisioning pilot.');
+    async function existing() {
+      const {rows:[row]}=await db.query(
+        `SELECT id FROM subscriptions WHERE restore_source_id=$1 AND restore_backup_id=$2
+         AND odoo_subdomain=$3 AND status IN ('provisioning','ready','failed')`,[source.id,backupId,subdomain]);
+      return row;
+    }
+    const previous=await existing();
+    if (previous) return res.json({id:previous.id});
+    try {
+      const {backups}=await provider.backups(source.instance_id);
+      if (!backups.some(backup=>backup.id===backupId && backup.restorable===true))
+        return error(res,409,'This backup is unavailable for restore.');
+      if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is already in use.');
+    } catch { return error(res,503,'Could not verify the backup or Odoo address. Try again shortly.'); }
+    const restored=await transaction(db,async client=>{
+      const {rows:[row]}=await client.query(
+        `INSERT INTO subscriptions (account_id,solution,term,seats,status,reviewed_by,reviewed_at,
+           odoo_subdomain,company_name,restore_source_id,restore_backup_id)
+         SELECT account_id,solution,term,seats,'provisioning',$2,now(),$3,$4,id,$5 FROM subscriptions
+         WHERE id=$1 AND status IN ('ready','retired') AND instance_id=$6 RETURNING id`,
+        [source.id,req.account.id,subdomain,source.company.slice(0,89)+' (restored)',backupId,source.instance_id]);
+      if (row) await enqueue(client,'provision','provision:'+row.id,{
+        subscriptionId:row.id,managed:true,restore:true,company:source.company.slice(0,100)
+      });
+      return row;
+    }).catch(async failure=>{
+      if (failure.code==='23505' && failure.constraint==='store_approved_odoo_subdomain') return await existing();
+      throw failure;
+    });
+    if (!restored) return error(res,409,'The address or subscription changed. Refresh and try again.');
+    res.status(201).json({id:restored.id});
+  });
+
+  app.post(restorePath+'/:target/activate',account,admin,async(req,res)=>{
+    if (!uuid.test(req.params.id) || !uuid.test(req.params.target) || !provider?.restore)
+      return error(res,404,'Restore unavailable.');
+    const {monthlyUsdCents,confirmation}=req.body || {};
+    if (!Number.isInteger(monthlyUsdCents) || monthlyUsdCents<=0 || monthlyUsdCents>100000000)
+      return error(res,422,'Enter the agreed monthly USD charge.');
+    const {rows:[target]}=await db.query(
+      `SELECT s.id,s.status,s.instance_id,s.odoo_subdomain,a.email FROM subscriptions s
+       JOIN accounts a ON a.id=s.account_id WHERE s.id=$1 AND s.restore_source_id=$2`,
+      [req.params.target,req.params.id]);
+    if (!target || target.instance_id!=='managed-'+target.id || !['provisioning','ready'].includes(target.status))
+      return error(res,404,'Restore unavailable.');
+    if (!canApprove(target)) return error(res,403,'This customer is outside the provisioning pilot.');
+    if (confirmation!==target.odoo_subdomain+'.'+(env.STORE_ODOO_DOMAIN || 'dev.odootec.com'))
+      return error(res,422,'Type the exact new Odoo hostname to activate this instance.');
+    try {
+      const progress=await provider.restore(target.instance_id);
+      if (!['review','activating','activated'].includes(progress.phase))
+        return error(res,409,'Wait for the restored database to pass its checks.');
+      const {rowCount}=await db.query(
+        `UPDATE subscriptions SET restore_monthly_usd_cents=$2 WHERE id=$1
+         AND (restore_monthly_usd_cents IS NULL OR restore_monthly_usd_cents=$2)`,[target.id,monthlyUsdCents]);
+      if (!rowCount) return error(res,409,'This restore already has an agreed monthly charge.');
+      const activated=await provider.restore(target.instance_id,{action:'activate'});
+      res.json({phase:activated.phase});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,'Restore activation is temporarily blocked. Refresh and try again.');
+      error(res,502,'Could not confirm restore activation. Refresh and try again.');
+    }
+  });
+
   app.get('/api/admin/updates',account,admin,async(req,res)=>{
     const page=Number(req.query.page || 1);
     const solution=req.query.solution ?? 'construction';

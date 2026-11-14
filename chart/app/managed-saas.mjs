@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage|/updates|/sizing)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
@@ -32,7 +32,8 @@ export const validSaasSubdomain = value => typeof value === 'string' && /^[a-z0-
 
 export const managedOrderFingerprint = order => digest(JSON.stringify([
   order.template, order.company, order.customerEmail, order.term, order.seats,
-  ...(order.odooSubdomain ? [order.odooSubdomain] : [])
+  ...(order.odooSubdomain ? [order.odooSubdomain] : []),
+  ...(order.restore ? [order.restore.sourceId, order.restore.backupId] : [])
 ])).toString('hex');
 
 function releaseReference(template, release) {
@@ -44,7 +45,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout, resources, sizing, sizingDefaults }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -113,7 +114,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
         else send(200, { template: releaseReference(template, release) });
       } else if (url.pathname === base && req.method === 'POST') {
         const order = await smallJson(req);
-        if (!order || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
+        if (!order || order.restore !== undefined || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
             typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
             typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
             ![1, 3, 6, 12, 24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000 ||
@@ -154,6 +155,26 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
             const hours=section==='usage'?url.searchParams.get('hours') ?? '24':undefined;
             const result=await operations(match[2],section,hours);
             send(result.status,result.body);
+          }
+          return true;
+        }
+        if (match?.[3] === '/restore') {
+          if (!restore) send(404,{error:'Backup restore is unavailable.'});
+          else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
+          else {
+            const input=req.method==='POST' ? await smallJson(req) : null;
+            const action=input?.action;
+            const valid=action==='activate' || action==='start' && orderId.test(input.id || '') &&
+              /^[a-z0-9-]{1,63}$/.test(input.backupId || '') && validSaasSubdomain(input.odooSubdomain) &&
+              typeof input.customerEmail==='string' && input.customerEmail.length<=254 &&
+              /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail) &&
+              typeof input.company==='string' && input.company.trim() && input.company.length<=100 &&
+              [1,3,6,12,24].includes(input.term) && Number.isInteger(input.seats) && input.seats>=1 && input.seats<=1000;
+            if (req.method==='POST' && !valid) send(422,{error:'Choose a backup and enter a valid Odoo address.'});
+            else {
+              const result=await restore(match[2],input);
+              send(result.status,result.body);
+            }
           }
           return true;
         }

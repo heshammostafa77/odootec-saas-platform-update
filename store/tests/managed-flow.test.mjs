@@ -14,12 +14,12 @@ const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
 const release = {package:'construction',repository:'test-owner/approved-construction',revision:'a'.repeat(40),
   seedSha256:'b'.repeat(64),seedSecrets:['saas-seed-construction-part-000'],odooRelease:'20-enterprise',image:'registry.example.test/odoo@sha256:'+'c'.repeat(64)};
 
-test('Store signup and approval provision exactly one managed HMLAB project and link its HTTPS instance',
+test('Store provisions a managed subscription and restores active and retired backups under its account',
   {skip:!process.env.STORE_MANAGED_TEST_DATABASE_URL}, async t => {
   const db = connect({DATABASE_URL:process.env.STORE_MANAGED_TEST_DATABASE_URL});
   t.after(() => db.end());
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
-  const projects = new Map(), requests = [], delivered = [];
+  const projects = new Map(), restores = new Map(), requests = [], delivered = [];
   let resourceRows = [];
   const token = 'local-managed-test';
   let statusAttempts = 0;
@@ -49,7 +49,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
           {title:'Odoo log events',series:[series('Warnings',3)]}
         ]}}};
       }
-      return {status:200,body:section==='backups' ? {backups:[{type:retired?'final':'manual'}]} :
+      return {status:200,body:section==='backups' ? {backups:[{id:retired?'final-verified':'backup-verified',type:retired?'final':'manual',restorable:true}]} :
         retired ? {pod:null,logs:'',state:'retired'} : {pod:'test-odoo',logs:'sample log'}};
     },
     retirement:async (id,action) => {
@@ -59,12 +59,26 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
       if (action) project.retirement={phase:action==='prepare'?'verified':'retired'};
       return {status:action?202:200,body:{retirement:project.retirement || null}};
     },
+    restore:async (id,input) => {
+      if (input?.action==='start') {
+        assert.equal(input.customerEmail,'managed@example.test');
+        assert.equal(input.backupId,projects.get(id).retirement?.phase==='retired'?'final-verified':'backup-verified');
+        restores.set(input.id,{address:input.odooSubdomain,phase:'importing'});
+        return {status:202,body:{id:'managed-'+input.id,status:'provisioning'}};
+      }
+      const restored=restores.get(id);
+      if (input?.action==='activate') restored.phase='activated';
+      return {status:200,body:{phase:restored.phase,report:{moduleCount:34,partnerCount:2,attachmentCount:7}}};
+    },
     lifecycle:async (id,action) => {
       const project = projects.get(id);
       if (action) project.suspended = action === 'suspend';
       return {status:action ? 202 : 200,body:{suspended:Boolean(project.suspended),expired:false,ready:!project.suspended}};
     },
     status:async id => {
+      const restored=restores.get(id);
+      if (restored) return {status:200,body:{id:'managed-'+id,
+        ...(restored.phase==='activated' ? {status:'ready',url:'https://'+restored.address+'.example.test/web/login'} : {status:'provisioning'})}};
       statusAttempts += 1;
       if (statusAttempts === 1) return {status:503,body:{}};
       return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).address+'.example.test/web/login'}};
@@ -175,6 +189,43 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.deepEqual(usageResponse.body.metrics.charts.cpu,[{name:'Odoo',points:[[100,.05]]}]);
   assert.equal((await get(logs,admin.cookie)).body.logs,'sample log');
   assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'manual');
+  const restorePath=adminPath.replace('/lifecycle','/restores');
+  async function verifyRestore(backupId,subdomain,sourceStatus) {
+    const input={backupId,subdomain};
+    assert.equal((await post(restorePath,input,owner.cookie)).status,403);
+    assert.equal((await post(restorePath,{...input,backupId:'foreign-backup'},admin.cookie)).status,409);
+    const reserved=await post(restorePath,input,admin.cookie);
+    assert.equal(reserved.status,201);
+    const target=reserved.body.id;
+    assert.notEqual(target,id);
+    assert.equal((await post(restorePath,input,admin.cookie)).body.id,target);
+    assert.equal(await workOnce(work),true);
+    const getTarget=async cookie=>(await get('/subscriptions',cookie)).body.subscriptions.find(item=>item.id===target);
+    assert.equal(await getTarget(other.cookie),undefined);
+    const pending=await getTarget(owner.cookie);
+    assert.equal(pending.status,'provisioning');
+    assert.equal(pending.instance_url,null);
+    const activate=restorePath+'/'+target+'/activate';
+    const confirmation=subdomain+'.dev.odootec.com';
+    const quote={monthlyUsdCents:1900,confirmation};
+    assert.equal((await post(activate,quote,admin.cookie)).status,409);
+    restores.get(target).phase='review';
+    const listed=(await get(restorePath,admin.cookie)).body.restores.find(item=>item.id===target);
+    assert.equal(listed.phase,'review');
+    assert.equal(listed.report.attachmentCount,7);
+    assert.equal((await post(activate,{...quote,confirmation:'wrong.dev.odootec.com'},admin.cookie)).status,422);
+    assert.equal((await post(activate,{...quote,monthlyUsdCents:0},admin.cookie)).status,422);
+    assert.equal((await post(activate,quote,admin.cookie)).body.phase,'activated');
+    assert.equal((await post(activate,{...quote,monthlyUsdCents:2900},admin.cookie)).status,409);
+    await db.query("UPDATE jobs SET available_at=now() WHERE dedupe_key=$1",['provision:'+target]);
+    assert.equal(await workOnce(work),true);
+    const ready=await getTarget(owner.cookie);
+    assert.equal(ready.status,'ready');
+    assert.equal(ready.restore_monthly_usd_cents,1900);
+    assert.equal(ready.instance_url,'https://'+subdomain+'.example.test/web/login');
+    assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,sourceStatus);
+  }
+  await verifyRestore('backup-verified','disposable-active-restore','ready');
   const retirement='/admin/subscriptions/'+id+'/retirement';
   const hostname=odooSubdomain+'.example.test';
   assert.equal((await post(retirement,{action:'prepare',confirmation:hostname},owner.cookie)).status,403);
@@ -189,6 +240,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'final');
   assert.equal((await get(logs,admin.cookie)).body.state,'retired');
   assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired',hours:24});
+  await verifyRestore('final-verified','disposable-final-restore','retired');
 
 
 });

@@ -57,6 +57,30 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running')};
   }
+  function restorable(entry, pilot, retirement) {
+    if (!entry || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||
+        entry.branch!==pilot.record.data.branch || entry.database!=='odoo' ||
+        entry.format!=='odoo-sql-zip' || entry.version!==pilot.record.data.odooVersion ||
+        !/^[a-f0-9]{40}$/.test(entry.revision) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+        !Number.isSafeInteger(entry.size) || entry.size<=0 ||
+        entry.size>(settings.importMaxUploadBytes || 2147483648) ||
+        entry.key!==settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+entry.id+'.zip') return false;
+    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback'].includes(entry.type);
+    const receipt=retirement?.backup;
+    return retirement?.phase==='retired' && Boolean(retirement.verifiedAt) && Boolean(retirement.databaseUid) &&
+      entry.databaseUid===retirement.databaseUid && receipt?.id===entry.id &&
+      receipt.sha256===entry.sha256 && receipt.size===entry.size;
+  }
+  async function restoreSource(pilot, retirement, id) {
+    if (!/^[a-z0-9-]{1,63}$/.test(id)) fail('Choose a valid backup.',422);
+    const prefix=settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+id;
+    const entry=await s3.json(prefix+'.json').catch(error=>{
+      if (error.status===404) return null;
+      throw error;
+    });
+    if (entry?.id!==id || !restorable(entry,pilot,retirement)) fail('This backup is unavailable for restore.',422);
+    return {id, key:entry.key, sha256:entry.sha256, size:entry.size, revision:entry.revision};
+  }
   async function subscriptionList(pilot,retirement) {
     const {project,record}=pilot;
     const retired=retirement?.phase==='retired';
@@ -81,6 +105,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
         id:entry.id,createdAt:entry.createdAt,type:entry.type,
         status:receipt?.id===entry.id && !verified ? 'unavailable' : entry.status,
         size:Number.isSafeInteger(entry.size) ? entry.size : null,
+        ...(restorable(entry,pilot,retirement) && {restorable:true}),
         ...(verified && {sha256:receipt.sha256,verifiedAt:retirement.verifiedAt})
       };
     })};
@@ -146,7 +171,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
   async function reconcile() {
     if(running)return;running=true;
     try {
-      const catalog=(await projects()).filter(p=>!p.parentStateName&&p.record.data.provisioned&&!p.record.data.deleting);
+      const catalog=(await projects()).filter(p=>!p.parentStateName&&p.record.data.provisioned&&!p.record.data.deleting && (!p.record.data.saasRestore || p.record.data.saasPhase==='ready'));
       const current=await checked(batch+'/cronjobs?labelSelector=hmlab.io/backup-schedule=true');
       for(const pilot of catalog){
         const jobTemplate=await template(pilot,'automatic','Automatic daily backup');
@@ -163,5 +188,5 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       }
     } finally {running=false;}
   }
-  return {list,subscriptionList,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
+  return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

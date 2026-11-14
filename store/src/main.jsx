@@ -273,7 +273,8 @@ function Account({account}) {
         <section className="panel"><div className="instance"><div><h2>{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
             ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
-            ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : [])
+            ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : []),
+            ...(selected.restore_monthly_usd_cents ? [['Monthly charge',restoreCharge.format(selected.restore_monthly_usd_cents/100)]] : [])
           ]}/>
         </section>
         {ready && <section className="panel"><div className="instance"><div><h3>Your instance</h3><p className="muted">{url ? hostname(url) : 'Managed Odoo instance'}</p></div><OdooLink url={url}/></div></section>}
@@ -496,7 +497,7 @@ const backupTypes={automatic:'Scheduled',manual:'Manual',rollback:'Rollback',fin
 const backupStatuses={completed:'Completed',running:'Running',failed:'Failed',unavailable:'Unavailable'};
 const backupSize=new Intl.NumberFormat(undefined,{style:'unit',unit:'megabyte',maximumFractionDigits:2});
 
-function SubscriptionOperations({id}) {
+function SubscriptionOperations({id,status}) {
   const [section,setSection]=useState(null);
   return <div className="dashboard-stack">
     <div className="workspace-tabs" aria-label="Subscription operations">
@@ -505,7 +506,7 @@ function SubscriptionOperations({id}) {
       <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
     </div>
     {section==='usage' && <SubscriptionUsage id={id}/>}
-    {section==='backups' && <SubscriptionBackups id={id}/>}
+    {section==='backups' && <SubscriptionBackups id={id} status={status}/>}
     {section==='logs' && <SubscriptionLogView id={id}/>}
   </div>;
 }
@@ -530,23 +531,110 @@ function SubscriptionUsage({id}) {
   </div>;
 }
 
-function SubscriptionBackups({id}) {
+const restoreLabels={
+  provisioning:'Preparing a new instance',queued:'Queued',importing:'Verifying and restoring the backup',
+  review:'Ready for admin review',activating:'Opening customer access',ready:'Active',activated:'Active',
+  failed:'Restore failed',rolled_back:'Restore failed and was rolled back',recovery_required:'Administrator recovery required',
+  retired:'Retired'
+};
+const restoreCharge=new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'});
+
+function RestoreRequest({path,backup,domain,status,onClose,onStarted}) {
+  const [subdomain,setSubdomain]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function submit(event){
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(path,{method:'POST',body:JSON.stringify({backupId:backup.id,subdomain})});
+      onStarted();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  return <form className="panel form" onSubmit={submit}>
+    <h3>Restore to new instance</h3>
+    <p>{status==='retired' ? 'Restore the retired subscription into a new instance under the same customer account.' :
+      'Create a second instance under the same customer account. The current instance continues serving.'}</p>
+    <p>The new instance uses hosting resources during review. Record the agreed additional monthly charge before opening customer access.</p>
+    <div><strong>{backupTypes[backup.type] || 'Backup'}</strong> · {date(backup.createdAt)}</div>
+    <label>New Odoo subdomain<input required minLength={3} maxLength={30} pattern={'[a-z0-9][a-z0-9\\-]{1,28}[a-z0-9]'}
+      value={subdomain} onChange={event=>setSubdomain(event.target.value.trim().toLowerCase())}/></label>
+    {subdomain && <p className="muted">{subdomain}.{domain}</p>}
+    <ErrorNotice message={error}/>
+    <div className="actions"><button className="button primary" disabled={busy}>{busy?'Starting…':'Start restore'}</button>
+      <button type="button" className="button outline" disabled={busy} onClick={onClose}>Cancel</button></div>
+  </form>;
+}
+
+function RestoreActivation({path,restore,domain,onActivated}) {
+  const [amount,setAmount]=useState(restore.restore_monthly_usd_cents ? (restore.restore_monthly_usd_cents/100).toFixed(2) : '');
+  const [confirmation,setConfirmation]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const host=restore.odoo_subdomain+'.'+domain;
+  async function submit(event){
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(path+'/'+restore.id+'/activate',{method:'POST',body:JSON.stringify({
+        monthlyUsdCents:Math.round(Number(amount)*100),confirmation
+      })});
+      onActivated();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  return <form className="form" onSubmit={submit}>
+    <label>Agreed monthly charge (USD)<input required type="number" min="0.01" max="1000000" step="0.01"
+      readOnly={Boolean(restore.restore_monthly_usd_cents)} value={amount} onChange={event=>setAmount(event.target.value)}/></label>
+    <label>Type {host}<input required value={confirmation} onChange={event=>setConfirmation(event.target.value)}/></label>
+    <p className="muted">The Store records this amount for billing. Collect payment through your usual billing process.</p>
+    <ErrorNotice message={error}/>
+    <button className="button primary" disabled={busy || confirmation!==host}>{busy?'Activating…':'Activate restored instance'}</button>
+  </form>;
+}
+
+function SubscriptionBackups({id,status}) {
   const {data,error,reload}=useData('/admin/subscriptions/'+id+'/backups');
+  const restorePath='/admin/subscriptions/'+id+'/restores';
+  const [selected,setSelected]=useState(null);
+  const {data:restoreData,error:restoreError,reload:reloadRestores}=useData(restorePath,10000);
   return <div className="dashboard-stack">
       <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh backups</button></div>
       <ErrorNotice message={error}/>
       {!data && !error && <p role="status">Loading…</p>}
       {data && (data.backups.length ? <div className="table-wrap">
         <table aria-label="Subscription backups">
-          <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th></tr></thead>
+          <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th><th scope="col">Action</th></tr></thead>
           <tbody>{data.backups.map(backup=><tr key={backup.id}>
             <td><strong>{backupTypes[backup.type] || 'Backup'}</strong><div className="backup-id">{backup.id}</div>
               {backup.verifiedAt && <details><summary>Verification</summary><div>{date(backup.verifiedAt)}</div><code className="backup-id">{backup.sha256}</code></details>}</td>
             <td>{date(backup.createdAt)}</td><td>{backupStatuses[backup.status] || 'Unknown'}</td>
             <td>{backup.size==null?'—':backup.size<1000000?backup.size.toLocaleString()+' bytes':backupSize.format(backup.size/1000000)}</td>
+            <td>{backup.restorable && restoreData && <button type="button" className="button outline"
+              aria-pressed={selected?.id===backup.id} onClick={()=>setSelected(backup)}>Restore to new instance</button>}</td>
           </tr>)}</tbody>
         </table>
       </div> : <p>No backups found.</p>)}
+      {selected && restoreData && <RestoreRequest key={selected.id} path={restorePath} backup={selected}
+        status={status} domain={restoreData.domain} onClose={()=>setSelected(null)}
+        onStarted={()=>{setSelected(null);reloadRestores();}}/>}
+      {restoreError && data?.backups.some(backup=>backup.restorable) && <ErrorNotice message={restoreError}/>}
+      {restoreData?.restores.map(restore=><section className="panel dashboard-stack" key={restore.id}>
+        <h3>{restore.odoo_subdomain}.{restoreData.domain}</h3>
+        <p role="status">{restoreLabels[restore.phase] || restoreLabels[restore.status]}</p>
+        {restore.report && <Facts items={[
+          ['Installed modules',restore.report.moduleCount],['Contacts',restore.report.partnerCount],
+          ['Attachments',restore.report.attachmentCount]
+        ]}/>}
+        {restore.phase==='review' && <RestoreActivation path={restorePath} restore={restore}
+          domain={restoreData.domain} onActivated={reloadRestores}/>}
+        {restore.phase!=='review' && restore.restore_monthly_usd_cents &&
+          <p>{restoreCharge.format(restore.restore_monthly_usd_cents/100)} per month</p>}
+        {restore.status==='ready' && <OdooLink url={restore.instance_url}/>}
+      </section>)}
   </div>;
 }
 
@@ -686,7 +774,7 @@ function AdminSubscription({order,company}) {
       </div>}
     </div>
     {['ready','retired'].includes(order.status) && <section className="subscription-operations" aria-label="Subscription operations">
-      <SubscriptionOperations key={order.id} id={order.id}/>
+      <SubscriptionOperations key={order.id} id={order.id} status={order.status}/>
     </section>}
     {lifecycle && !retirement && order.status==='ready' && <ResourceSizing key={order.id} id={order.id}/>}
     <Retirement order={order} onChange={setRetirement}/>
@@ -866,7 +954,7 @@ function Customers({account}) {
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
   const {data,error}=useData(id?'/admin/customers/'+encodeURIComponent(id):
-    '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}));
+    '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}),id?10000:0);
   const order=data?.subscriptions?.find(item=>item.id===selected);
   return <Workspace account={account} navigation={<AdminNavigation customers/>}>
     <WorkspaceHeading section="Administration" title={data?.customer?.email || 'Customers'}/>

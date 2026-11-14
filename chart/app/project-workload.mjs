@@ -145,11 +145,17 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(core + '/services', 'v1', 'Service', service, { spec: {
     selector: labels, ports: [{ name:'http', port: 80, targetPort: 'web' }, ...(direct?[{name:'websocket',port:8072,targetPort:'websocket'}]:[])]
   } });
-  if(direct){for(const resource of envoyResources(settings,pilot)){const {metadata,...fields}=resource;await add(group(resource.apiVersion,resource.kind==='HTTPRoute'?'httproutes':resource.kind==='BackendTrafficPolicy'?'backendtrafficpolicies':'envoyextensionpolicies'),resource.apiVersion,resource.kind,metadata.name,{...fields,metadata});}}
+  if(direct){for(const resource of envoyResources(settings,pilot)){const {metadata,...fields}=resource;
+    if(resource.kind==='HTTPRoute' && pilot.record?.data.saasRestore){
+      for(const rule of fields.spec.rules) for(const ref of rule.backendRefs || []) {
+        ref.name='build-maintenance';ref.port=80;
+      }
+    }
+    await add(group(resource.apiVersion,resource.kind==='HTTPRoute'?'httproutes':resource.kind==='BackendTrafficPolicy'?'backendtrafficpolicies':'envoyextensionpolicies'),resource.apiVersion,resource.kind,metadata.name,{...fields,metadata});}}
   else await add(group('gateway.networking.k8s.io/v1', 'httproutes'), 'gateway.networking.k8s.io/v1', 'HTTPRoute', service, { spec: {
     hostnames: [pilot.host],
     parentRefs: [{ name: settings.gatewayName, namespace: settings.gatewayNamespace, sectionName: settings.httpsListener }],
-    rules: projectProxyRules(service)
+    rules: projectProxyRules(pilot.record?.data.saasRestore?'build-maintenance':service)
   } });
   await add(group('apps/v1', 'deployments'), 'apps/v1', 'Deployment', pilot.workloadDeployment, { spec: {
     replicas: 0, strategy: { type: 'Recreate' }, selector: { matchLabels: labels },

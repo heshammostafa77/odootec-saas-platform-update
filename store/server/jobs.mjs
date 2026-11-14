@@ -16,6 +16,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
   if (!job) return false;
   const managed = job.kind === 'provision' && job.payload.managed === true;
   const maxAttempts = managed ? 60 : 16;
+  let awaitingRestoreReservation = false;
   try {
     const { rows:[request] } = job.kind === 'reset' ? {rows:[job.payload]} : await db.query(
       'SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
@@ -34,7 +35,13 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
           "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status='ready'",[request.id,request.instance_id]);
       });
     } else if (job.kind === 'provision') {
-      const instance = request.instance_id ? await provider.status(request.instance_id) : await provider.provision({
+      const restoring=Boolean(request.restore_source_id);
+      awaitingRestoreReservation=restoring && !request.instance_id;
+      const instance = request.instance_id ? await provider.status(request.instance_id) : restoring ?
+        await provider.restore('managed-'+request.restore_source_id,{
+          action:'start',id:request.id,backupId:request.restore_backup_id,odooSubdomain:request.odoo_subdomain,
+          company:job.payload.company,customerEmail:request.email,seats:request.seats,term:request.term
+        }) : await provider.provision({
         id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term,
         ...(managed && request.odoo_subdomain && {odooSubdomain:request.odoo_subdomain})
       }, managed);
@@ -48,7 +55,9 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       await transaction(db, async client => {
         const { rows } = await client.query('SELECT id FROM jobs WHERE id=$1 AND lease_token=$2 FOR UPDATE',[job.id,lease]);
         if (!rows.length) return;
-        const pending = ['queued','provisioning'].includes(instance.status) && job.attempts < maxAttempts;
+        // A verified restore can wait indefinitely for the administrator's activation decision.
+        const pending = ['queued','provisioning'].includes(instance.status) &&
+          (job.attempts < maxAttempts || restoring);
         const status = pending ? 'provisioning' : instance.status === 'ready' ? 'ready' : 'failed';
         await client.query(
           `UPDATE subscriptions SET instance_id=$2,status=$3,instance_url=$4,
@@ -67,9 +76,10 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }
-  } catch {
+  } catch (failure) {
     await transaction(db, async client => {
-      const terminal = job.kind!=='retirement' && job.attempts >= maxAttempts;
+      const terminal = job.kind!=='retirement' && ((!job.payload.restore || awaitingRestoreReservation) && job.attempts >= maxAttempts ||
+        job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status));
       const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
         available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
         payload=CASE WHEN $4 AND kind='reset' THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'

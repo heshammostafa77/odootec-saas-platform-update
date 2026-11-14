@@ -53,8 +53,8 @@ test('validation has no database egress label while apply and rollback select th
 
 test('direct-mode imports and import recovery verify Odoo HTTP then restore both routes',async()=>{
  const {envoyResources}=await import('../chart/app/project-envoy.mjs');
- for(const phase of ['starting','recovering']){
-  const s={id:'import-direct-test',project:'test',environment:'test',branch:'PRD',phase,previous:{replicas:1},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+ for(const [phase,managedRestore] of [['starting',false],['recovering',false],['starting',true],['recovering',true]]){
+  const s={id:'import-direct-test',project:'test',environment:'test',branch:'PRD',phase,managedRestore,previous:{replicas:1},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   const writes=[],urls=[],routes=envoyResources({gatewayName:'edge',httpsListener:'https'},{project:'test',workloadNamespace:'projects',host:'test.example.com'},true).slice(0,2);
   for(const r of routes)for(const rule of r.spec.rules)for(const ref of rule.backendRefs||[]){ref.name='build-maintenance';ref.port=80;}
   const record={metadata:{name:s.id,resourceVersion:'1'},data:{state:JSON.stringify(s)}};
@@ -68,7 +68,7 @@ test('direct-mode imports and import recovery verify Odoo HTTP then restore both
   const saved=globalThis.fetch;globalThis.fetch=async url=>{urls.push(url);return{status:200};};
   try{const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>({project:'test',record:{data:{provisioned:'true'}}}),hasBuild:async()=>false,backups:{list:async()=>({running:false})}});await api.reconcile();}finally{globalThis.fetch=saved;}
   assert.deepEqual(urls,['http://test-odoo.projects.svc/web/login?db=odoo']);
-  assert.equal(writes.filter(w=>w.path.includes('/httproutes/')).length,2);
+  assert.equal(writes.filter(w=>w.path.includes('/httproutes/')).length,managedRestore?0:2);
   assert.equal(JSON.parse(writes.at(-1).body.data.state).phase,phase==='starting'?'completed':'rolled_back');
  }
 });

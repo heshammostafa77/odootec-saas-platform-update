@@ -68,6 +68,10 @@ $$;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS odoo_subdomain text;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS odoo_subdomain text;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS company_name text;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS restore_source_id uuid REFERENCES subscriptions(id);
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS restore_backup_id text;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS restore_monthly_usd_cents integer;
+CREATE INDEX IF NOT EXISTS store_subscription_restore_source ON subscriptions (restore_source_id) WHERE restore_source_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS store_approved_odoo_subdomain
   ON subscriptions (odoo_subdomain)
   WHERE odoo_subdomain IS NOT NULL AND status IN ('provisioning','ready','failed');
