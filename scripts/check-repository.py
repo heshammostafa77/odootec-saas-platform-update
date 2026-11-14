@@ -58,7 +58,11 @@ for raw in names.split(b'\0'):
         simple_webp = (blob[:4] == b'RIFF' and blob[8:16] == b'WEBPVP8 '
                        and int.from_bytes(blob[4:8], 'little') + 8 == len(blob)
                        and (int.from_bytes(blob[16:20], 'little') + 1) // 2 * 2 + 20 == len(blob))
-        if name not in store_artwork or not simple_webp:
+        # This reviewed guide uses sample accounts and is distributed with the handover.
+        admin_guide = (name == 'docs/saas-admin-operations-guide.pdf'
+                       and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob)
+                       and blob.rstrip().endswith(b'%%EOF'))
+        if not admin_guide and not (name in store_artwork and simple_webp):
             errors.append((name, 'unexpected binary file; review before publishing'))
             continue
     for label, pattern in patterns.items():

@@ -3,6 +3,13 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS Admin operations guide
+
+Open the [SaaS Admin Operations Guide](saas-admin-operations-guide.pdf)
+for Store Admin workflows with screenshots from sample accounts. Pages 9–12
+cover backup verification, restore from a running or retired subscription,
+activation of the restored instance, and retirement.
+
 ## Public exposure and SaaS isolation review
 
 2026-11-14, backend **165**, portal UI **58**, Store **33** and SFTP **4**.

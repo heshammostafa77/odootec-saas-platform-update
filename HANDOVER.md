@@ -2,10 +2,16 @@
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/security-job-network` and start with
+truth. Pull `codex/proxmox-monitoring` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
+
+**SaaS Admin operations.** The [SaaS Admin Operations Guide](docs/saas-admin-operations-guide.pdf)
+covers subscription requests, customer management, monitoring, Kit upgrades,
+backups, and retirement. It includes annotated screenshots and instructions for
+restoring both a running subscription's backup and a retired subscription's
+verified final backup into a new instance.
 
 **Proxmox monitoring.** Open [Infrastructure Monitoring → Proxmox](https://portal.dev.odootec.com/infrastructure?view=proxmox).
 Select a host and time range, then hover over Host load to compare CPU
