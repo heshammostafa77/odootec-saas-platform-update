@@ -4263,8 +4263,55 @@ All three Kubernetes nodes became Ready. Registry and Prometheus recovered.
 The two Store pods in image pull backoff were replaced after registry
 recovery. Both Store deployments became ready. Portal, Store, Talabat and
 Aqary returned HTTP 200, and project databases reached their desired
-ready instance counts. `k8s-cp01`, `k8s-w01`, and `hmlab-backup` still run
-on the original host. Plan their cutovers separately.
+ready instance counts after the first worker move.
+
+### Remaining Proxmox VM cutovers
+
+Moved VM 204 (`hmlab-backup`) first, then VM 201 (`k8s-cp01`). Each move
+used a cold VMA archive with SHA-256 verification after transfer and retained
+the guest MAC. VM 204 kept both disks and the `HMLAB-BACKUP` data disk serial.
+RustFS health at `10.0.0.54:9000` returned HTTP 200. VM 201 kept its 16 GiB
+RAM configuration and API address at `10.0.0.51`. API readiness, all three
+node identities, and a fresh audit event were verified after startup.
+The original VMs are stopped with autostart disabled. The migrated copies
+use `hmlab-16tb` and have autostart enabled.
+
+The cutover archives for these VMs are retained under
+`/var/lib/vz/dump/hmlab-final-cutover-20261114/` on `hmlab` and
+`/mnt/pve/hmlab-16tb/hmlab-cutover-archives/` on `hmlab2`.
+
+VM 202 (`k8s-w01`) powered off after the graceful shutdown command timed
+out. The cold archive checksum matched on `hmlab2`. Proxmox continued
+flushing writes to the 16 TB disk after reporting 100% archive read.
+The VM booted with the same MAC, IP `10.0.0.52` and Kubernetes node UID.
+Kubernetes reported 16 CPUs and 39.07 GiB allocatable RAM from the VM's
+40 GiB allocation. Containerd recovered after its first startup timed out.
+All 20 capped pool mounts on this worker passed the backing-file checks.
+The original VM is stopped with autostart disabled. The migrated copy
+has autostart enabled and retains the old archive on both hosts.
+
+All four running VMs now share the `hmlab2` host and its 16 TB drive.
+The stopped Ubuntu cloud template (9000) remains on `hmlab`. Keep only
+one copy of each VM running. The source copies and archives are cutover
+snapshots and lack subsequent writes on the new host.
+
+The gateway rescheduled to `k8s-w02` during the worker outage. After
+`k8s-w01` rejoined, both tenant databases became Ready on their original
+bound volumes and their Odoo login routes returned HTTP 200. All 12
+project database clusters and both Portal database instances were Ready.
+Portal and Store returned HTTP 200 through the LAN gateway, registry `/v2/`
+returned the expected HTTP 401, and RustFS health returned HTTP 200.
+Store PostgreSQL failed over to `k8s-w02` during the cutover. Its standby
+reconnected on `k8s-w01` and finished recovery after a standard checkpoint
+advanced WAL on the primary. Both Store database instances were then Ready.
+The disposable Odoo 20 restore deployment and database also became Ready.
+
+The placement check passed on both workers with fresh telemetry. The 20
+available PVs on `k8s-w01` supply 10 additional default SaaS instances and
+the 30 available PVs on `k8s-w02` supply 15. Each instance needs two 2 GiB
+volumes on the same worker, one for PostgreSQL and one for rollback. The
+capacity estimate uses current Kubernetes requests and the Production
+admission rules. It has no multi-tenant load-test result.
 
 ## Next action
 

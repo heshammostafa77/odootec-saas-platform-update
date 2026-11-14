@@ -13,8 +13,11 @@ See the [resize checkpoint](docs/CHECKPOINT.md#control-plane-memory-resize).
 
 **Second Proxmox host.** `hmlab2` (`hmpve`) is at `10.0.0.70`. VM 203
 (`k8s-w02`) runs there on `hmlab-16tb` with 20 vCPUs and 48 GiB RAM.
-Live placement data supported 15 additional default SaaS instances on that
-worker. See the [migration checkpoint](docs/CHECKPOINT.md#second-proxmox-host-and-worker-migration).
+VM 202 (`k8s-w01`) has 16 vCPUs and 40 GiB RAM. The control plane and
+RustFS backup VM also run on `hmlab-16tb`. The original copies are stopped
+with autostart disabled. Live placement data supported 25 additional default
+SaaS instances across the two workers (10 on `k8s-w01` and 15 on `k8s-w02`).
+See the [migration checkpoint](docs/CHECKPOINT.md#second-proxmox-host-and-worker-migration).
 
 **Portal resource summary.** Open **Infrastructure Monitoring → Running
 environments** for a live resource table covering regular projects and
