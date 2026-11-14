@@ -1845,6 +1845,25 @@ Odoo deployment UIDs, generations and revisions, PostgreSQL cluster
 UIDs and generations, and rollback claims matched the pre-rollout
 snapshot. The Portal and Store health checks returned HTTP 200.
 
+## Store Admin Customers directory
+
+Branch `codex/store-customers-view` opens **Customers** with **Ready**
+selected. The status filter applies to the instance links and count on
+each row. **All statuses** includes accounts without subscriptions. Search
+supports full name, email and company. Each linked instance has a status tag
+and opens the corresponding subscription on the customer detail page.
+
+The Store collects an optional full name at signup. Existing accounts
+display their email until an administrator uses **Edit full name** on the
+customer detail page. The Store schema adds the nullable
+`accounts.full_name` column without changing existing values.
+
+The Store integration suite passed against disposable PostgreSQL. A local
+Chrome check verified the Ready default, All statuses, the matching count,
+Arabic names, mobile layout and direct instance links. Run the Store schema
+migration hook with the application rollout and verify the page with a
+disposable customer account.
+
 ## SaaS customer administration
 
 Source branch `codex/saas-admin-lifecycle`, based on `codex/odootec-store`

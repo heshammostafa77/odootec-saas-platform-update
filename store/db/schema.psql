@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   password_hash text NOT NULL,
   role text NOT NULL DEFAULT 'customer' CHECK (role IN ('customer','admin'))
 );
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS full_name text;
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text PRIMARY KEY,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,

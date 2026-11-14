@@ -34,8 +34,8 @@ function useData(path, interval=0) {
     const refresh = async () => {
       if (running) return;
       running = true;
-      try { const data = await api(path); if (active) setState({data,error:''}); }
-      catch (error) { if (active) setState(previous => ({...previous,error:error.message})); }
+      try { const data = await api(path); if (active) setState({data,error:'',path}); }
+      catch (error) { if (active) setState(previous => ({data:previous.path===path ? previous.data : null,error:error.message,path})); }
       finally { running = false; }
     };
     void refresh();
@@ -119,6 +119,7 @@ function Auth({mode,domain}) {
   return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>{title}</h1>
     {signIn && <p>Sign in to OdooTec Store.</p>}
     {state.done ? <p role="status">If an account uses this email, a reset link will arrive shortly.</p> : <form className="form" onSubmit={submit}>
+      {create && <label><span>Full name <span className="muted">(optional)</span></span><input name="fullName" dir="auto" autoComplete="name" maxLength="100"/></label>}
       {create && <label>Company name<input name="company" dir="auto" autoComplete="organization" minLength="2" maxLength="100" required
         onChange={e=>{if (!edited) setAddress(suggestAddress(e.target.value));}}/></label>}
       {create && domain && <OdooAddress domain={domain} value={address} onChange={value=>{setEdited(true);setAddress(value);}}/>}
@@ -948,33 +949,83 @@ function Updates({account}) {
   </Workspace>;
 }
 
+function CustomerNameForm({customer,reload}) {
+  const [editing,setEditing]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function save(event) {
+    event.preventDefault();
+    const fullName=new FormData(event.currentTarget).get('fullName');
+    setBusy(true);
+    setError('');
+    try {
+      await api('/admin/customers/'+customer.id,{method:'PATCH',body:JSON.stringify({fullName})});
+      reload();
+      setEditing(false);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return editing ? <form className="customer-name-form" onSubmit={save}>
+    <label>Full name<input name="fullName" defaultValue={customer.full_name || ''} dir="auto" maxLength={100} autoComplete="off" /></label>
+    <div className="actions"><button className="button primary" disabled={busy}>Save name</button>
+      <button type="button" className="button outline" disabled={busy} onClick={()=>{setError('');setEditing(false);}}>Cancel</button></div>
+    <ErrorNotice message={error}/>
+  </form> : <button type="button" className="row-link" onClick={()=>setEditing(true)}>Edit full name</button>;
+}
+
 function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
   const [search,setSearch]=useState('');
+  const [status,setStatus]=useState('ready');
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
-  const {data,error}=useData(id?'/admin/customers/'+encodeURIComponent(id):
-    '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}),id?10000:0);
+  const path=id?'/admin/customers/'+encodeURIComponent(id):
+    '/admin/customers?'+new URLSearchParams({q:search,status,page:String(page)});
+  const result=useData(path,id?10000:0);
+  const {data,error}=result.path===path ? result : {};
   const order=data?.subscriptions?.find(item=>item.id===selected);
   return <Workspace account={account} navigation={<AdminNavigation customers/>}>
-    <WorkspaceHeading section="Administration" title={data?.customer?.email || 'Customers'}/>
+    <WorkspaceHeading section="Administration" title={data?.customer ? <bdi>{data.customer.full_name || data.customer.email}</bdi> : 'Customers'}/>
     <ErrorNotice message={error}/>
     {!data && !error && <p role="status">Loading customers…</p>}
     {!id && <>
-      <div className="dashboard-toolbar"><input type="search" aria-label="Search customers" placeholder="Search by company or email"
-        value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></div>
-      {data?.customers?.length ? <div className="panel table-wrap"><table aria-label="Customers"><thead><tr><th scope="col">Account email</th><th scope="col">Companies</th><th scope="col">Subscriptions</th></tr></thead>
+      <div className="customers-toolbar">
+        <label>Search<input type="search" placeholder="Search by name, email or company"
+          value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label>
+        <label>Subscription status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>
+          <option value="all">All statuses</option>
+          {['ready','review','provisioning','failed','declined','retired'].map(value=>
+            <option key={value} value={value}>{statusLabels[value]}</option>)}
+        </select></label>
+      </div>
+      {data?.customers?.length ? <div className="panel table-wrap customers-table"><table aria-label="Customers">
+        <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col">Shown</th></tr></thead>
         <tbody>{data.customers.map(customer=><tr key={customer.id}>
-          <td><a dir="ltr" href={'/admin/customers?customer='+customer.id}>{customer.email}</a></td>
-          <td>{customer.companies?.length ? <ul className="customer-companies">{customer.companies.map(company=><li key={company}><bdi>{company}</bdi></li>)}</ul> : '—'}</td>
-          <td>{customer.subscriptions}</td>
+          <th scope="row"><a className="row-link" href={'/admin/customers?customer='+customer.id}>
+            <bdi>{customer.full_name || customer.email}</bdi></a>
+            {customer.full_name && <small dir="ltr">{customer.email}</small>}</th>
+          <td>{customer.instances?.length ? <ul className="customer-companies">
+            {customer.instances.map(instance=><li key={instance.id}>
+              <a href={'/admin/customers?'+new URLSearchParams({customer:customer.id,subscription:instance.id})}>
+                <bdi>{instance.company}</bdi></a>
+              <Status value={instance.status}/>
+            </li>)}
+          </ul> : <span className="muted">No subscriptions</span>}</td>
+          <td className="customer-count">{customer.subscriptions}</td>
         </tr>)}</tbody></table></div>
-        : data && <p>No customers found.</p>}
+        : data && <p className="panel customers-empty">{status==='ready' ? 'No matching customers with Ready instances.' : 'No matching customers.'}</p>}
       {(page>1 || data?.hasMore) && <div className="actions"><button disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
         <span>Page {page}</span><button disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
     </>}
     {data?.customer && <div className="dashboard-stack customer-detail">
       <a className="row-link" href="/admin/customers">← Customers</a>
+      <div className="panel customer-account">
+        {data.customer.full_name && <span dir="ltr" className="muted">{data.customer.email}</span>}
+        <CustomerNameForm key={data.customer.id} customer={data.customer} reload={result.reload}/>
+      </div>
       {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Company</th><th scope="col">Package</th><th scope="col">Requested</th><th scope="col">Status</th></tr></thead>
         <tbody>{data.subscriptions.map(item=><tr key={item.id} className={selected===item.id?'selected':undefined}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
           onClick={()=>setSelected(item.id)}>{item.company_name?.trim() || data.customer.company}</button></td>

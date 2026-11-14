@@ -110,7 +110,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const availability = async name => (await fetch(origin+'/api/odoo-address?'+new URLSearchParams({name}))).json();
   assert.deepEqual(await availability('taken-name'),{available:false});
   assert.deepEqual(await availability(odooSubdomain),{available:true});
-  const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain});
+  const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain,fullName:'  أحمد منصور  '});
   const admin = await post('/session',{email:'admin@example.test',password});
   assert.equal(owner.status,201);
   assert.equal(owner.body.account.company,company);
@@ -161,6 +161,19 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal(listed.body.customers.length,1);
   const customer = await get(customers+'/'+listed.body.customers[0].id,admin.cookie);
   assert.equal(customer.body.subscriptions[0].id,id);
+  assert.equal(customer.body.customer.full_name,'أحمد منصور');
+  const rename = async (cookie, fullName) => fetch(origin+'/api'+customers+'/'+listed.body.customers[0].id,{
+    method:'PATCH',headers:{Cookie:cookie,'Content-Type':'application/json','X-Store-Request':'1'},
+    body:JSON.stringify({fullName})
+  });
+  assert.equal((await rename(owner.cookie,'Another name')).status,403);
+  assert.equal((await rename(admin.cookie,'x'.repeat(101))).status,422);
+  assert.equal((await rename(admin.cookie,'  أحمد حسن  ')).status,200);
+  const readyCustomer = await get(customers+'?'+new URLSearchParams({status:'ready',q:'أحمد حسن'}),admin.cookie);
+  assert.equal(readyCustomer.body.customers[0].full_name,'أحمد حسن');
+  assert.deepEqual(readyCustomer.body.customers[0].instances,[{id,company:tenantCompany,status:'ready'}]);
+  assert.deepEqual((await get(customers+'?status=retired',admin.cookie)).body.customers,[]);
+  assert.equal((await get(customers+'?status=unknown',admin.cookie)).status,422);
   const customerPath = '/subscriptions/'+id+'/lifecycle';
   const adminPath = '/admin'+customerPath;
   assert.equal((await post(adminPath,{action:'suspend'},owner.cookie)).status,403);
@@ -241,6 +254,14 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await get(logs,admin.cookie)).body.state,'retired');
   assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired',hours:24});
   await verifyRestore('final-verified','disposable-final-restore','retired');
+  const readyRows=(await get(customers+'?status=ready',admin.cookie)).body.customers;
+  assert.equal(readyRows.length,1);
+  assert.equal(readyRows[0].subscriptions,2);
+  assert.ok(readyRows[0].instances.every(instance=>instance.status==='ready' && instance.id!==id));
+  const retiredRows=(await get(customers+'?status=retired',admin.cookie)).body.customers;
+  assert.deepEqual(retiredRows[0].instances,[{id,company:tenantCompany,status:'retired'}]);
+  const allRows=(await get(customers+'?status=all',admin.cookie)).body.customers;
+  assert.ok(allRows.some(row=>row.email==='separate@example.test' && row.full_name===null && row.subscriptions===0));
 
 
 });

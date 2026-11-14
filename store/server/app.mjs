@@ -121,6 +121,8 @@ export function storeApp({ db, provider, env = process.env }) {
   app.post('/api/accounts', openForRequests, limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const company = typeof req.body?.company === 'string' ? req.body.company.trim() : '';
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+    if (fullName.length > 100) return error(res,422,'Enter a full name of up to 100 characters.');
     const password = req.body?.password;
     const subdomain = managed ? req.body?.odooSubdomain ?? null : null;
     if (subdomain !== null && !validSubdomain(subdomain))
@@ -134,8 +136,8 @@ export function storeApp({ db, provider, env = process.env }) {
       return error(res, 422, 'Enter a company, a valid email, and a password of 12–128 characters.');
     }
     const { rows } = await db.query(
-      "INSERT INTO accounts(email,company,password_hash,odoo_subdomain) VALUES ($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id",
-      [email,company,await hashPassword(password),subdomain]);
+      "INSERT INTO accounts(email,company,password_hash,odoo_subdomain,full_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id",
+      [email,company,await hashPassword(password),subdomain,fullName || null]);
     if (!rows.length) return error(res, 409, 'An account already uses this email.');
     await signIn(req, res, rows[0].id);
     res.status(201).json({ account:{ id:rows[0].id,email,company,role:'customer' } });
@@ -353,27 +355,45 @@ export function storeApp({ db, provider, env = process.env }) {
     const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
     const page = Number(req.query.page ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
+    const status = req.query.status ?? 'all';
+    if (!['all','ready','review','provisioning','failed','declined','retired'].includes(status))
+      return error(res,422,'Choose a valid subscription status.');
     const {rows} = await db.query(`
-      SELECT a.id,a.company,a.email,linked.subscriptions,linked.companies
+      SELECT a.id,a.company,a.email,a.full_name,linked.subscriptions,linked.companies,linked.instances
       FROM accounts a
       CROSS JOIN LATERAL (
         SELECT count(*)::int AS subscriptions,
-          array_agg(DISTINCT coalesce(nullif(btrim(s.company_name),''),a.company)
-            ORDER BY coalesce(nullif(btrim(s.company_name),''),a.company)) AS companies
-        FROM subscriptions s WHERE s.account_id=a.id
+          array_agg(DISTINCT company ORDER BY company) AS companies,
+          json_agg(json_build_object('id',id,'company',company,'status',status)
+            ORDER BY company,requested_at DESC,id) AS instances
+        FROM (
+          SELECT id,coalesce(nullif(btrim(company_name),''),a.company) AS company,status,requested_at
+          FROM subscriptions WHERE account_id=a.id AND ($3='all' OR status=$3)
+        ) shown
       ) linked
-      WHERE a.role='customer' AND ($1='' OR strpos(lower(a.company),lower($1))>0 OR
-        strpos(lower(a.email),lower($1))>0 OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=a.id
-        AND strpos(lower(s.company_name),lower($1))>0))
-      ORDER BY lower(a.company),a.id LIMIT 51 OFFSET $2`, [search,(page-1)*50]);
+      WHERE a.role='customer' AND ($3='all' OR linked.subscriptions>0)
+        AND ($1='' OR strpos(lower(a.full_name),lower($1))>0 OR strpos(lower(a.email),lower($1))>0
+          OR ($3='all' AND strpos(lower(a.company),lower($1))>0) OR EXISTS (
+            SELECT 1 FROM unnest(linked.companies) AS company WHERE strpos(lower(company),lower($1))>0))
+      ORDER BY lower(coalesce(a.full_name,a.company)),a.id LIMIT 51 OFFSET $2`, [search,(page-1)*50,status]);
     res.json({customers:rows.slice(0,50),hasMore:rows.length>50});
   });
   app.get('/api/admin/customers/:id', account, admin, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
-    const {rows:[customer]} = await db.query("SELECT id,company,email FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    const {rows:[customer]} = await db.query("SELECT id,company,email,full_name FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
     if (!customer) return error(res,404,'Customer unavailable.');
     const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC,id',[customer.id]);
     res.json({customer,subscriptions:rows});
+  });
+  app.patch('/api/admin/customers/:id', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : null;
+    if (fullName === null || fullName.length > 100) return error(res,422,'Enter a full name of up to 100 characters.');
+    const {rows:[customer]} = await db.query(
+      "UPDATE accounts SET full_name=$2 WHERE id=$1 AND role='customer' RETURNING full_name",
+      [req.params.id,fullName || null]);
+    if (!customer) return error(res,404,'Customer unavailable.');
+    res.json({customer});
   });
   for (const method of ['get','post']) {
     app[method]('/api/admin/sizing-defaults',account,admin,async(req,res)=>{
