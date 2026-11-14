@@ -794,6 +794,55 @@ pass. Verify the portal's existing CSP remains effective when HSTS is
 added. Repeat the public header checks from outside the LAN after any
 live rollout. This preflight made no live changes.
 
+### Isolated HSTS and Store CSP rehearsal
+
+November 14, 2026, on `codex/security-job-network`. The rehearsal used a
+loopback HTTPS edge with separate Portal and Store hostnames, the packaged
+Portal preview, a freshly built Store client, the Store API and disposable
+PostgreSQL. All accounts, subscription data and monitoring samples were
+synthetic. No live HMLAB services, tenants or settings were changed.
+
+- Both HTTPS hosts sent exactly one `Strict-Transport-Security: max-age=300`
+  header on the sampled successes and 401/403/404 responses. The separate
+  cleartext listener returned 301 for both hosts. After an HTTPS visit,
+  Chrome recorded an internal 307 with reason `HSTS` for each host.
+  The Portal Projects preview kept its enforced CSP and rendered the
+  signed-out GitHub entry point. The project-mutation and shell-path
+  authorization responses at the local edge were simulated.
+- Chrome completed Store signup with an Arabic company name and
+  **Check availability**, verified the Secure, HttpOnly, SameSite=Lax
+  session cookie, and signed in again as that customer. A Construction
+  request returned 201, appeared in Admin and was persisted in Review
+  under the expected company and Odoo address. The rehearsal marked only
+  that local record Ready and supplied synthetic monitoring data. Chrome
+  signed in as Admin, drew five charts, and reloaded them when the time
+  range changed from 24 hours to 1 hour.
+- The Store home, signup, sign-in, request, and Admin routes emitted zero
+  browser CSP violations and zero reports at the local collector. Google
+  Fonts CSS and font requests returned 200. A deliberate inline script on
+  a separate test page ran and generated a `script-src-elem` report, which
+  the local collector received.
+- The first signup run exposed a Store account-page crash before the
+  selected subscription and lifecycle data had loaded. The source now
+  checks that the lifecycle response exists before reading it. The
+  complete browser run passed with that fix.
+  The repository checks and Helm lint passed, as did the Store preview
+  test and its customer ownership integration test on local PostgreSQL.
+
+The tested Store header was `Content-Security-Policy-Report-Only` with
+the policy below. `/__csp-report` was a local collector used only in the
+rehearsal.
+
+```text
+default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report
+```
+
+Next, test the actual Gateway API route filters on an isolated Envoy
+Gateway. Cover the Portal's GitHub OAuth callback, project mutation
+responses and Shell WebSocket handshake, plus gateway-generated errors.
+Choose a report destination and retention policy before a live report-only
+trial. Public off-LAN checks follow an approved live rollout.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
@@ -3517,6 +3566,9 @@ Credentials, database exports and proprietary source stay outside Git.
 For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
+For the header work, continue from the
+[isolated rehearsal results](#isolated-hsts-and-store-csp-rehearsal) with
+the Envoy route and Portal authentication checks.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer

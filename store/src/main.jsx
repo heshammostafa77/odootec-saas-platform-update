@@ -237,7 +237,7 @@ function Account({account}) {
   const selected=rows.find(row=>row.id===id) || rows[0];
   const lifecyclePath=selected?.status==='ready'?'/subscriptions/'+selected.id+'/lifecycle':null;
   const lifecycle=useData(lifecyclePath,10000);
-  const hasLifecycle=lifecycle.data?.subscriptionId===selected?.id && !lifecycle.error;
+  const hasLifecycle=Boolean(lifecycle.data && lifecycle.data.subscriptionId===selected?.id && !lifecycle.error);
   const currentLifecycle=hasLifecycle?lifecycle.data.lifecycle:null;
   const status=currentLifecycle?.suspended?'suspended':currentLifecycle?.expired?'expired':selected?.status;
   const ready=status==='ready' && hasLifecycle && (!currentLifecycle || currentLifecycle.ready);
