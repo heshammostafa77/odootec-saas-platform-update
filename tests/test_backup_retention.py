@@ -16,4 +16,12 @@ class Retention(unittest.TestCase):
     def test_multiple_backups_same_day_do_not_consume_daily_slots(self):
         records=[{'id':str(i),'createdAt':'2026-11-07T%02d:00:00+00:00'%i} for i in range(20)]
         self.assertEqual(worker.retained_automatic(records),{'19'})
+    def test_saas_cutoff_counts_days_and_preserves_final_backups(self):
+        now = datetime(2026, 11, 14, tzinfo=timezone.utc)
+        records = [
+            {'id': f'{kind}-{days}', 'type': kind, 'createdAt': (now-timedelta(days=days)).isoformat()}
+            for kind in ('automatic', 'manual', 'rollback', 'final') for days in (9, 10, 11)
+        ]
+        self.assertEqual({r['id'] for r in worker.expired_backups(records, now, 10)},
+                         {'automatic-11', 'manual-11', 'rollback-11'})
 if __name__=='__main__':unittest.main()

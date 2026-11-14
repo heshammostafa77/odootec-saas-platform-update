@@ -3810,7 +3810,47 @@ The rollback point for the disk feature is backend **170**. The upgrade
 fit Helm's release size limit by storing the existing WebSocket bundle as
 ConfigMap text with identical mounted bytes.
 
+## SaaS resource defaults and existing volumes
+
+November 14, 2026. Backend **172** and Store **37** are live. Store uses
+`registry.dev.odootec.com/odootec-store@sha256:9f0c74068cff35e4892de54ef01313fbbfda149ed2ca3c596cd858dd15ac73cf`.
+Roll back Store to **36** before rolling back backend to **171**.
+The backend packages `github.mjs` as deterministic gzip to stay within the
+Helm release size limit. After editing that module, regenerate with
+`gzip -n -9 -c chart/app/github.mjs > chart/app/github.mjs.gz`.
+The repository check verifies the archive matches the source.
+
+Under **Store Admin → Subscription requests → New subscription defaults**,
+new reservations request **2 GiB PostgreSQL**, **2 GiB rollback backup
+staging**, and **10 days** for scheduled and manual backups and
+object-storage rollback backups. Final retirement backups are kept separately.
+The per-subscription **Resources and backup retention** section can change
+compute limits and retention. Saving compute limits may restart Odoo or
+PostgreSQL. Existing subscriptions inherit their legacy retention until
+explicitly changed. The **4 GiB RAM limit** is the sum of the two 2 GiB
+container limits. The standard scheduling request is **1.5 GiB and 0.75 vCPU**
+combined. Signed-in Store Admin and the live backend confirmed the defaults
+and verified the existing-size readout on disposable tenant C. No new live
+subscription was provisioned for this rollout.
+
+Retired the linked **Disposable isolation 58a6ec1e b** subscription
+(`3ca1702e-ec10-49d8-80ac-0c899713bc5b`). Backend and Store report Retired,
+with a SHA-256-verified final backup of 2,045,031 bytes. Both of its
+10 GiB PVCs were removed and both backing PVs returned to Available.
+
+The existing-volume change is pending. HMLAB uses static local PVs without
+volume expansion. At rollout there were no 2 GiB PVs. A 2 GiB request can
+still bind a 10 GiB slot. Kubernetes cannot shrink bound PVCs. To deliver
+actual 2 GiB capacity, establish appropriately sized and enforced storage,
+then rehearse a verified backup, restore and rollback on a disposable
+subscription. Inventory peak PostgreSQL usage including WAL and size
+rollback snapshots before planning a customer cutover. Talabat and عقارى
+were outside the retirement and sizing changes.
+
 ## Next action
+
+For the remaining storage migration work, start with the
+[SaaS sizing and storage checkpoint](#saas-resource-defaults-and-existing-volumes).
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
 on `codex/security-job-network`.

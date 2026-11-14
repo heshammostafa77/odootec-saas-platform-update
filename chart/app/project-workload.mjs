@@ -3,6 +3,7 @@ import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { createHmac } from 'node:crypto';
 import { managedPassword } from './managed-saas.mjs';
+import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
 
 const projectLabel = 'hmlab.io/project';
@@ -21,8 +22,9 @@ env.invalidate_all()
 export async function provisionProject(kubernetes, config, pilot, key, sourceProject, capacityPlan) {
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
-  const settings = config.provisioning;
-  const budgets = (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
+  const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
+  const settings = sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing)} : config.provisioning;
+  const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];

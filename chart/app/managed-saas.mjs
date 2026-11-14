@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage|/updates)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/backups|/logs|/usage|/updates|/sizing)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout, resources }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout, resources, sizing, sizingDefaults }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -62,7 +62,21 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       return true;
     }
     try {
-      if (url.pathname === base + '/resources') {
+      const match = instancePath.exec(url.pathname);
+      const sizingAction = url.pathname === base + '/sizing-defaults' ? sizingDefaults :
+        match?.[3] === '/sizing' && (input => sizing?.(match[2],input));
+      if (sizingAction) {
+        if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
+        else {
+          const input = req.method==='POST' ? await smallJson(req) : undefined;
+          if (req.method==='POST' && (typeof input?.version!=='string' || !input.values || typeof input.values!=='object'))
+            send(422,{error:'Reload settings before saving.'});
+          else {
+            const result = await sizingAction(input);
+            send(result?.status ?? 404,result?.body ?? {error:'Sizing unavailable.'});
+          }
+        }
+      } else if (url.pathname === base + '/resources') {
         if (req.method!=='GET') send(405,{error:'Method not allowed.'});
         else if (!resources) send(404,{error:'SaaS resource monitoring is unavailable.'});
         else send(200,await resources());
@@ -115,7 +129,6 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
           send(result.status, result.body);
         }
       } else {
-        const match = instancePath.exec(url.pathname);
         if (match?.[3] === '/updates') {
           const solution=url.searchParams.get('solution');
           if (solution!==null && !['construction','property','fund'].includes(solution)) send(422,{error:'Choose a valid SaaS package.'});

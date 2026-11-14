@@ -2,17 +2,27 @@
 
 Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
-truth. Pull `codex/saas-target-sizing` and start with
+truth. Pull `codex/security-job-network` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
-in Store Admin. It is live on backend 171 and Store 36. The disk column
+in Store Admin. The disk column
 shows allocated space on each instance's PostgreSQL volume. Disposable
 tenant B passed the first live check.
 See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
 for verification and rollback.
+
+**SaaS resources and backups.** Backend 172 and Store 37 add
+**New subscription defaults** under **Subscription requests** and
+**Resources and backup retention** in subscription details. New reservations
+request 2 GiB for PostgreSQL and 2 GiB for rollback staging, with 10-day
+backup retention. Current claims still bind to 10 GiB local volumes.
+Disposable isolation tenant B was retired with a verified final backup,
+releasing its two 10 GiB slots. See the
+[sizing and storage checkpoint](docs/CHECKPOINT.md#saas-resource-defaults-and-existing-volumes)
+before planning any move to smaller volumes.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the

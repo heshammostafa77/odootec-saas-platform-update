@@ -45,7 +45,7 @@ for raw in names.split(b'\0'):
     if len(blob) > 5 * 1024 * 1024:
         errors.append((name, 'file exceeds the source repository size limit'))
     portal_assets = {'projects.html', 'infrastructure.html', 'infrastructure-ui.js', 'index.html',
-                     'login.html', 'subscriptions.html', 'project-monitor.json'}
+                     'login.html', 'subscriptions.html', 'project-monitor.json', 'github.mjs'}
     portal_asset = path.parent == pathlib.PurePosixPath('chart/app') and path.stem in portal_assets
     if path.suffix == '.gz' and (portal_asset or path.parent == pathlib.PurePosixPath('chart/terminal')):
         import gzip

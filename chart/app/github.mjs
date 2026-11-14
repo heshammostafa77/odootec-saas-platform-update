@@ -1,10 +1,11 @@
+import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
-import { stagingAdmission } from './staging-capacity.mjs';
+import { quantity, stagingAdmission } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
@@ -183,8 +184,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     finally { provisioning = false; }
   }
 
-  async function storageAvailable(project) {
-    const settings = config.provisioning;
+  async function storageAvailable(project, overrides) {
+    const settings = {...config.provisioning,...overrides};
     if (!settings.checkLocalCapacity) return true;
     const clusterPath = '/apis/postgresql.cnpg.io/v1/namespaces/' + settings.namespace + '/clusters';
     const [clusters, volumes, claims] = await Promise.all([
@@ -613,6 +614,89 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       await projectDnsAvailable(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, host);
   }
 
+  async function managedSizingDefaults(input) {
+    const path = projectMaps + '/subscription-activation-codes';
+    const current = await catalogRequest(path);
+    if (current.status !== 200) throw Error('Could not read SaaS defaults.');
+    const version = current.data.metadata.resourceVersion;
+    if (!input) return {status:200,body:{values:{...saasSizingDefaults,...current.data.data.saasSizingDefaults},version}};
+    const values = validSaasSizing(input.values);
+    if (!values) return {status:422,body:{error:'Enter valid storage, compute and retention values.'}};
+    const saved = await catalogRequest(path,{metadata:{resourceVersion:input.version},data:{saasSizingDefaults:values}},'PATCH');
+    if (saved.status !== 200) return {status:409,body:{error:'Defaults changed. Reload and try again.'}};
+    return {status:200,body:{values,version:saved.data.metadata.resourceVersion}};
+  }
+
+  async function managedSizing(id, input) {
+    const [status,body] = await (input ? provisionOne(read) : read());
+    return {status,body};
+
+    async function read() {
+      const record = await managedRecord(id);
+      const unavailable = [404,{error:'Managed subscription unavailable.'}];
+      if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' ||
+          record.data.deleting || record.data.saasRetirement) return unavailable;
+      const pilot = dynamicPilot(record);
+      const ns = pilot.workloadNamespace;
+      const dbPath = '/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+pilot.project+'-db';
+      const backupPath = '/api/v1/namespaces/'+ns+'/persistentvolumeclaims/'+pilot.project+'-build-backups';
+      const [deployment,database,backup] = await Promise.all([workload(pilot),dbPath,backupPath].map(path=>kubernetes(path)));
+      if ([deployment,database,backup].some(item=>item.status!==200)) return unavailable;
+      const app = deployment.data.spec.template.spec.containers.find(container=>container.name==='odoo');
+      if (!app) return unavailable;
+      const sizing = record.data.saasSizing && JSON.parse(record.data.saasSizing);
+      const toGiB = value => quantity(value)/2**30;
+      const values = {
+        databaseGiB:toGiB(database.data.spec.storage.size),
+        backupGiB:toGiB(backup.data.spec.resources.requests.storage),
+        retentionDays:Number(record.data.saasRetentionDays ?? sizing?.retentionDays) || null,
+        odooCpuMillis:Math.round(quantity(app.resources?.limits?.cpu)*1000),
+        odooMemoryMiB:quantity(app.resources?.limits?.memory)/2**20,
+        postgresCpuMillis:Math.round(quantity(database.data.spec.resources?.limits?.cpu)*1000),
+        postgresMemoryMiB:quantity(database.data.spec.resources?.limits?.memory)/2**20
+      };
+      const revision = [record.metadata.resourceVersion,deployment.data.metadata.generation,database.data.metadata.generation].join('/');
+      if (!input) {
+        const claims = await kubernetes('/api/v1/namespaces/'+ns+'/persistentvolumeclaims?'+
+          new URLSearchParams({labelSelector:'cnpg.io/cluster='+pilot.project+'-db'}));
+        const postgresCapacityGiB = claims.status===200 ? claims.data.items
+          .filter(claim=>claim.status?.phase==='Bound').map(claim=>toGiB(claim.status.capacity.storage)) : [];
+        return [200,{values,version:revision,postgresCapacityGiB,
+          backupCapacityGiB:backup.data.status?.capacity?.storage ? toGiB(backup.data.status.capacity.storage) : null}];
+      }
+      if (input.version!==revision) return [409,{error:'Subscription settings changed. Reload and try again.'}];
+      if (expired(record.data) || deployment.data.metadata.annotations?.[buildLock] ||
+          await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project) || await backups?.running(pilot.project))
+        return [409,{error:'Wait for active operations to finish before changing subscription settings.'}];
+      const desired = validSaasSizing({...values,...input.values},{legacyRetention:values.retentionDays===null});
+      if (!desired) return [422,{error:'Enter valid compute limits and backup retention days.'}];
+      if (desired.databaseGiB!==values.databaseGiB || desired.backupGiB!==values.backupGiB)
+        return [422,{error:'Changing a bound volume requires a storage migration.'}];
+      const resources = saasWorkloadResources(desired);
+      const compute = [
+        {path:workload(pilot), value:deployment.data, body:{spec:{template:{spec:{containers:
+          deployment.data.spec.template.spec.containers.map(c=>c.name==='odoo'?{...c,resources:{...c.resources,limits:{...c.resources?.limits,...resources.odoo.limits}}}:c)
+        }}}}, keys:['odooCpuMillis','odooMemoryMiB']},
+        {path:dbPath, value:database.data, body:{spec:{resources:{...database.data.spec.resources,
+          limits:{...database.data.spec.resources?.limits,...resources.database.limits}}}}, keys:['postgresCpuMillis','postgresMemoryMiB']}
+      ].filter(target=>target.keys.some(key=>values[key]!==desired[key]));
+      const patch = async (target, dryRun=false) => kubernetes(target.path+(dryRun?'?dryRun=All':''),
+        {metadata:{resourceVersion:target.value.metadata.resourceVersion},...target.body},'PATCH');
+      for (const target of compute) {
+        if ((await patch(target,true)).status!==200) return [409,{error:'Kubernetes rejected the resource limits. Reload and review them.'}];
+      }
+      for (const target of compute) {
+        if ((await patch(target)).status!==200) return [409,{error:'A workload changed while saving. Reload to see which settings took effect.'}];
+      }
+      if (values.retentionDays!==desired.retentionDays) {
+        const saved = await catalogRequest(projectMaps+'/'+record.metadata.name,
+          {metadata:{resourceVersion:record.metadata.resourceVersion},data:{saasRetentionDays:String(desired.retentionDays)}},'PATCH');
+        if (saved.status!==200) return [409,{error:'Subscription changed while saving. Reload to see which settings took effect.'}];
+      }
+      return [200,{values:desired}];
+    }
+  }
+
   async function reserveManaged(order, release) {
     const [status, body] = await provisionOne(async () => {
       const result = await reserveManagedProject(order, release);
@@ -642,7 +726,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         odooRelease:odoo.id, odooVersion:odoo.version, odooEdition:odoo.edition, displayName:order.company.trim(),
         saasPackage:release.package, ...(release.bootstrapModule && {saasKitRepositoryId:release.repositoryId}),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
-        saasSeed:JSON.stringify(release), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
+        saasSeed:JSON.stringify(release), saasSizing:JSON.stringify((await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
     const saved = result.status === 201 ? result.data : await managedRecord(order.id);
@@ -687,8 +771,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
       return;
     }
-    const capacityPlan = data.capacityPlan ? JSON.parse(data.capacityPlan) : await admitStaging({project:data.name,production:true,projects:await dynamicProjects()});
-    if (!await storageAvailable(data.name)) return;
+    const overrides = data.saasSizing ? saasProvisioningOverrides(JSON.parse(data.saasSizing)) : undefined;
+    const capacityPlan = data.capacityPlan ? JSON.parse(data.capacityPlan) : await admitStaging({project:data.name,production:true,projects:await dynamicProjects(),overrides});
+    if (!await storageAvailable(data.name,overrides)) return;
     if (!data.capacityPlan && capacityPlan) record = await saveManaged(record,{capacityPlan:JSON.stringify(capacityPlan)});
     let access = await installationToken();
     const release = JSON.parse(data.saasSeed);
@@ -2007,6 +2092,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }});
   handler.upgrade=shells.upgrade;
   handler.reserveManaged = reserveManaged;
+  handler.managedSizing = managedSizing;
+  handler.managedSizingDefaults = managedSizingDefaults;
   handler.saasAddressAvailable = saasAddressAvailable;
   handler.resolveSaasRepository = resolveSaasRepository;
   handler.listSaasRepositoryCommits = listSaasRepositoryCommits;

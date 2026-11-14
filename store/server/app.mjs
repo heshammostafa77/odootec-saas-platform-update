@@ -375,6 +375,27 @@ export function storeApp({ db, provider, env = process.env }) {
     const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC,id',[customer.id]);
     res.json({customer,subscriptions:rows});
   });
+  for (const method of ['get','post']) {
+    app[method]('/api/admin/sizing-defaults',account,admin,async(req,res)=>{
+      if (!provider?.sizingDefaults) return error(res,404,'Managed SaaS provisioning is unavailable.');
+      await sendSizing(req,res,input=>provider.sizingDefaults(input));
+    });
+    app[method]('/api/admin/subscriptions/:id/sizing',account,admin,async(req,res)=>{
+      if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+      const {rows:[row]}=await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
+      if (!row || row.status!=='ready' || row.instance_id!=='managed-'+req.params.id || !provider?.sizing)
+        return error(res,404,'This subscription has no active managed HMLAB deployment.');
+      await sendSizing(req,res,input=>provider.sizing(row.instance_id,input));
+    });
+  }
+  async function sendSizing(req,res,operation) {
+    try { res.json(await operation(req.method==='POST'?req.body ?? {}:undefined)); }
+    catch (failure) {
+      if ([400,404,409,422].includes(failure.status))
+        return error(res,failure.status,failure.detail || 'Resource settings could not be saved.');
+      error(res,502,'Resource settings are temporarily unavailable.');
+    }
+  }
   async function adminLifecycle(req,res,action) {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
     const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);

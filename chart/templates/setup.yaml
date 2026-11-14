@@ -10,6 +10,8 @@ data:
 {{ .Files.Get "app/server.mjs" | indent 4 }}
   project-catalog.mjs: |
 {{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
+  saas-sizing.mjs: |
+{{ .Files.Get "app/saas-sizing.mjs" | indent 4 }}
   saas-packages.mjs: |
 {{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
   managed-saas.mjs: |
@@ -79,8 +81,6 @@ data:
 {{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
   project-access.mjs: |
 {{ .Files.Get "app/project-access.mjs" | indent 4 }}
-  github.mjs: |
-{{ .Files.Get "app/github.mjs" | indent 4 }}
   github.json: |
     {{- $github := deepCopy .Values.github }}
     {{- with $github.provisioning }}
@@ -90,6 +90,7 @@ data:
   defaults.json: |
     {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
 binaryData:
+  github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
   project-monitor.json.gz: {{ .Files.Get "app/project-monitor.json.gz" | b64enc | quote }}
   subscriptions.html.gz: {{ .Files.Get "app/subscriptions.html.gz" | b64enc | quote }}
   login.html.gz: {{ .Files.Get "app/login.html.gz" | b64enc | quote }}

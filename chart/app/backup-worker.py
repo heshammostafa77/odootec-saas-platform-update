@@ -37,12 +37,30 @@ def retained_automatic(records):
     return keep
 
 
+def expired_backups(records, now, days=None):
+    cutoff = now - timedelta(days=7 if days is None else days)
+    keep = retained_automatic([r for r in records if r.get('type') == 'automatic']) if days is None else set()
+    for record in records:
+        kind = record.get('type')
+        if kind not in ('automatic', 'manual', 'rollback'):
+            continue
+        if days is None and kind == 'automatic':
+            if record['id'] not in keep:
+                yield record
+        elif datetime.fromisoformat(record['createdAt'].replace('Z', '+00:00')) < cutoff:
+            yield record
+
+
 def main():
     import boto3
     from botocore.config import Config
     import psycopg2
     root = Path('/work'); root.mkdir(exist_ok=True)
     project, backup_id = os.environ['BACKUP_PROJECT'], os.environ['BACKUP_JOB_NAME']
+    retention = os.environ.get('BACKUP_RETENTION_DAYS')
+    days = int(retention) if retention is not None else None
+    if days is not None and not 1 <= days <= 365:
+        raise ValueError('Invalid backup retention period')
     prefix = os.environ['BACKUP_PREFIX'].strip('/') + '/' + project + '/'
     bucket = os.environ['BACKUP_BUCKET']
     s3 = boto3.client('s3', endpoint_url=os.environ['BACKUP_ENDPOINT'], region_name=os.environ.get('BACKUP_REGION', 'us-east-1'),
@@ -99,6 +117,8 @@ def main():
     s3.upload_file(str(archive), bucket, record['key'], ExtraArgs={'ContentType': 'application/zip'})
     s3.put_object(Bucket=bucket, Key=prefix+backup_id+'.json', Body=json.dumps(record).encode(), ContentType='application/json')
     print('BACKUP_COMPLETED:'+json.dumps(record), flush=True)
+    if record['type'] == 'final':
+        return
     # Retention is restricted to this application's per-project prefix, never the Barman archive.
     records = []
     for page in s3.get_paginator('list_objects_v2').paginate(Bucket=bucket, Prefix=prefix):
@@ -106,14 +126,12 @@ def main():
             if item['Key'].endswith('.json'):
                 try:
                     value = json.loads(s3.get_object(Bucket=bucket, Key=item['Key'])['Body'].read())
-                    if value.get('project') == project and value.get('key') == prefix+value['id']+'.zip': records.append(value)
+                    if (value.get('project') == project and
+                            item['Key'] == prefix+value['id']+'.json' and value.get('key') == prefix+value['id']+'.zip'):
+                        records.append(value)
                 except (ValueError, KeyError): continue
-    keep = retained_automatic([r for r in records if r['type'] == 'automatic'])
-    cutoff = datetime.now(timezone.utc)-timedelta(days=7)
-    for old in records:
-        expires = old['type'] in ('manual','rollback') and datetime.fromisoformat(old['createdAt'].replace('Z', '+00:00')) < cutoff
-        expires = expires or (old['type'] == 'automatic' and old['id'] not in keep)
-        if expires and old['id'] != backup_id:
+    for old in expired_backups(records, datetime.now(timezone.utc), days):
+        if old['id'] != backup_id:
             s3.delete_objects(Bucket=bucket, Delete={'Objects':[{'Key':old['key']},{'Key':prefix+old['id']+'.json'}]})
 
 

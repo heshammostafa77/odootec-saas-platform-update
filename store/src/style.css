@@ -273,3 +273,10 @@ tr.selected { background: #e4f0ea; }
 
 .backup-id { overflow-wrap: anywhere; font-size: .85rem; }
 .subscription-log { margin: 0; padding: 14px; max-height: 28rem; min-width: 0; overflow: auto; white-space: pre; background: #111e32; color: #f6f9fc; border-radius: 6px; }
+
+.resource-sizing { margin-block: 16px; padding: 16px; background: #fffdf9; border: 1px solid var(--border); border-radius: 8px; }
+.resource-sizing summary { cursor: pointer; font-weight: 700; }
+.resource-sizing > p { margin-top: 8px; }
+.resource-sizing .form { margin-top: 12px; }
+.sizing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.sizing-fields input[readonly] { background: #f6f4ee; }

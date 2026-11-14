@@ -123,3 +123,19 @@ test('Production CPU admission counts the larger PostgreSQL request and preserve
  assert.equal(choosePlacement(f).node,'worker');
  assert.throws(()=>choosePlacement({...f,production:true}),/CPU/);
 });
+
+test('new SaaS reservations use their own volume requests and compute limits',async()=>{
+ const objects=[];
+ const sizing={databaseGiB:2,backupGiB:2,retentionDays:10,odooCpuMillis:1250,odooMemoryMiB:1536,
+   postgresCpuMillis:1500,postgresMemoryMiB:2048};
+ await provisionProject(async(_,object)=>{objects.push(object);return{status:201};},
+   {owner:'admin',provisioning:{odooImage:'image',storageSize:'10Gi',buildBackupSize:'10Gi',databaseInstances:1,buildsEnabled:true}},
+   {project:'saas-test',workloadNamespace:'test',record:{data:{saasSizing:JSON.stringify(sizing)}}},'fixture');
+ const deploy=objects.find(o=>o.kind==='Deployment');
+ const db=objects.find(o=>o.kind==='Cluster');
+ assert.deepEqual(deploy.spec.template.spec.containers[0].resources,
+   {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'1250m',memory:'1536Mi'}});
+ assert.deepEqual(db.spec.resources,{requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'1500m',memory:'2048Mi'}});
+ assert.equal(db.spec.storage.size,'2Gi');
+ assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'2Gi');
+});

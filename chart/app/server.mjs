@@ -3,7 +3,7 @@ import { saasPackageRoutes } from './saas-packages.mjs';
 import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { subscriptions } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
-import { githubRoutes } from './github.mjs';
+import { registerHooks } from 'node:module';
 import { infrastructureMonitor } from './infrastructure.mjs';
 import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
 import { request } from 'node:https';
@@ -14,6 +14,19 @@ import { gunzipSync } from 'node:zlib';
 
 const asset = name => readFileSync(new URL(name, import.meta.url));
 const defaults = JSON.parse(asset('defaults.json'));
+const githubModule = new URL('./github.mjs', import.meta.url).href;
+const githubLoader = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === githubModule) return {url:githubModule, shortCircuit:true};
+    return next(specifier,context);
+  },
+  load(url, context, next) {
+    if (url === githubModule) return {format:'module',source:gunzipSync(asset('github.mjs.gz')).toString('utf8'),shortCircuit:true};
+    return next(url,context);
+  }
+});
+const {githubRoutes} = await import(githubModule);
+githubLoader.deregister();
 const index = gunzipSync(asset('index.html.gz'));
 const password = process.env.SETUP_PASSWORD;
 if (!password) throw new Error('SETUP_PASSWORD is required');
@@ -155,7 +168,8 @@ const managedSaas = managedSaasRoutes({
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
   lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations,
-  updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources
+  updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
+  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults
 });
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

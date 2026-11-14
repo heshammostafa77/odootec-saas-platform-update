@@ -5,6 +5,7 @@ app/__pycache__/
 *.pyc
 # The portal serves the byte-equivalent compressed copy.
 app/projects.html
+app/github.mjs
 app/infrastructure-ui.js
 app/infrastructure.html
 app/index.html

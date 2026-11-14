@@ -156,7 +156,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
     const guarded=production&&command.includes('pg_dump');
-    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(settings.buildBackupSize||'10Gi')+","+quantity(settings.checkLocalCapacity?(settings.stagingCapacity?.diskReserve||'20Gi'):'0')+")\n":'';
+    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+","+quantity(settings.checkLocalCapacity?(settings.stagingCapacity?.diskReserve||'20Gi'):'0')+")\n":'';
     const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\n"+(locked?"c.cursor().execute('SELECT pg_advisory_lock(704821914241)')\n":'')+guard+"try: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
     return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
       securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
@@ -361,6 +361,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
       delete state.saasSeed;
       delete state.saasBootstrap;
+      if (!state.development && state.environment === state.project && environment.record.data.saasSizing)
+        state.backupVolumeSize = JSON.parse(environment.record.data.saasSizing).backupGiB + 'Gi';
       const data = environment.record.data;
       if (data.saasOrderId && state.fresh && !state.development && state.environment === state.project) {
         if (data.saasPhase !== 'provisioning' || state.sha !== data.saasRevision || !data.saasSeed)
@@ -381,7 +383,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         if (ownClaim.status === 404) {
           const [volumes, claims] = await Promise.all([checked('/api/v1/persistentvolumes'), checked(core + '/persistentvolumeclaims')]);
           const bytes = value => { const m = /^(\d+)(Ki|Mi|Gi|Ti)?$/.exec(value); return m ? Number(m[1]) * 1024 ** ['', 'Ki', 'Mi', 'Gi', 'Ti'].indexOf(m[2] || '') : 0; };
-          const free = volumes.items.filter(v => v.spec.storageClassName === settings.storageClass && v.status.phase === 'Available' && !v.spec.claimRef && bytes(v.spec.capacity.storage) >= bytes(settings.buildBackupSize || '10Gi')).length;
+          const free = volumes.items.filter(v => v.spec.storageClassName === settings.storageClass && v.status.phase === 'Available' && !v.spec.claimRef && bytes(v.spec.capacity.storage) >= bytes(state.backupVolumeSize || settings.buildBackupSize || '10Gi')).length;
           const reserved = claims.items.filter(c => c.metadata.name.endsWith('-build-backups') && c.status.phase !== 'Bound').length;
           if (free <= reserved) throw Error('No free PostgreSQL rollout-backup volume is available. Add storage, then retry checks; production has not been changed.');
         } else if (ownClaim.status !== 200) throw Error('Could not verify rollout backup storage');
@@ -395,7 +397,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (!state.development) {
         await create(core + '/persistentvolumeclaims', 'PersistentVolumeClaim', state.environment + '-build-backups', state, {
           spec: { accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
-            resources: { requests: { storage: settings.buildBackupSize || '10Gi' } } }
+            resources: { requests: { storage: state.backupVolumeSize || settings.buildBackupSize || '10Gi' } } }
         });
       }
       await job(state, 'check');

@@ -407,7 +407,7 @@ function AdminResources({account}) {
           {resourceColumns.slice(1).map(([key,_label,get,format])=><td key={key}>{format(get(row))}</td>)}
         </tr>)}</tbody></table>
       </div>}
-      {data && <p className="muted resource-note">CPU and network are five-minute averages for Odoo and PostgreSQL pods. RAM percentage uses configured container limits. Disk covers bound PostgreSQL volumes. A dash means there is no complete measurement.</p>}
+      {data && <p className="muted resource-note">CPU and network are five-minute averages for Odoo and PostgreSQL pods. RAM limit adds the configured limits of Odoo and PostgreSQL. RAM percentage uses that total. Disk covers bound PostgreSQL volumes. A dash means there is no complete measurement.</p>}
     </div>
   </Workspace>;
 }
@@ -571,6 +571,55 @@ function SubscriptionLogs({data}) {
   </>;
 }
 
+const sizingFields = [
+  ['databaseGiB','PostgreSQL volume (GiB)',2,1024], ['backupGiB','Rollback backup volume (GiB)',2,1024],
+  ['odooCpuMillis','Odoo CPU limit (millicores)',250,16000], ['odooMemoryMiB','Odoo RAM limit (MiB)',512,65536],
+  ['postgresCpuMillis','PostgreSQL CPU limit (millicores)',500,16000], ['postgresMemoryMiB','PostgreSQL RAM limit (MiB)',1024,65536],
+  ['retentionDays','Backup retention (days)',1,365]
+];
+
+function ResourceSizing({id}) {
+  const path = id ? '/admin/subscriptions/'+id+'/sizing' : '/admin/sizing-defaults';
+  const [open,setOpen] = useState(false);
+  const {data,error,reload} = useData(open ? path : null);
+  const [edited,setEdited] = useState({});
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState('');
+  const [failure,setFailure] = useState('');
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true); setFailure(''); setNotice('');
+    try {
+      await api(path,{method:'POST',body:JSON.stringify({version:data.version,
+        values:{...data.values,...Object.fromEntries(Object.entries(edited).map(([key,value])=>[key,Number(value)]))}})});
+      setEdited({});
+      setNotice(id ? 'Settings saved. Compute changes can restart the affected workload.' : 'Defaults saved for new subscriptions.');
+      reload();
+    } catch (e) { setFailure(e.message); }
+    finally { setBusy(false); }
+  }
+  return <details className="resource-sizing" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{id ? 'Resources and backup retention' : 'New subscription defaults'}</summary>
+    <p className="muted">{id ? 'Volume sizes are the requested sizes. Changing bound volumes requires a storage migration. Saving compute limits can restart Odoo or PostgreSQL.' :
+      'These settings apply when a new HMLAB subscription is reserved. CPU and memory requests stay at 0.75 vCPU and 1.5 GiB for the standard instance.'}</p>
+    <p className="muted">Retention applies to scheduled and manual backups and object-storage rollback backups. Final retirement backups are retained separately.</p>
+    <ErrorNotice message={failure || error}/>
+    {notice && <p role="status">{notice}</p>}
+    {id && data && <p className="muted">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>}
+    {data && <form className="form" onSubmit={save}>
+      <div className="sizing-fields">{sizingFields.map(([key,label,min,max])=>{
+        const fixed = id && ['databaseGiB','backupGiB'].includes(key);
+        return <label key={key}>{label}<input type="number" min={min} max={max} step="1"
+          required={!fixed && (key!=='retentionDays' || data.values[key]!==null || key in edited)}
+          readOnly={Boolean(fixed)} placeholder={key==='retentionDays'?'Legacy policy':undefined}
+          value={edited[key] ?? data.values[key] ?? ''}
+          onChange={event=>setEdited({...edited,[key]:event.target.value})}/></label>;
+      })}</div>
+      <button className="button primary" disabled={busy || !Object.keys(edited).length}>Save {id?'settings':'defaults'}</button>
+    </form>}
+  </details>;
+}
+
 function AdminSubscription({order,company}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
@@ -609,6 +658,7 @@ function AdminSubscription({order,company}) {
     {['ready','retired'].includes(order.status) && <section className="subscription-operations" aria-label="Subscription operations">
       <SubscriptionOperations key={order.id} id={order.id}/>
     </section>}
+    {lifecycle && !retirement && order.status==='ready' && <ResourceSizing key={order.id} id={order.id}/>}
     <Retirement order={order} onChange={setRetirement}/>
   </section>;
 }
@@ -856,6 +906,7 @@ function Admin({account,domain}) {
     <ErrorNotice message={error}/>
     {!selected ? <>
       <WorkspaceHeading section="Subscriptions" title="Subscription requests" description="Review and approve subscription requests for OdooTec Cloud."/>
+      <ResourceSizing/>
       {!data&&!error&&<p className="panel" role="status">Loading requests…</p>}
       {data && <>
         <div className="request-counts" aria-label="Recent request counts">
