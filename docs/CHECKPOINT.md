@@ -3,6 +3,56 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Public exposure and SaaS isolation review
+
+2026-11-14, backend **165**, portal UI **58**, Store **33** and SFTP **4**.
+Read-only Kubernetes inventory showed Envoy on an internal load-balancer IP
+with HTTP/HTTPS, a separate SFTP load-balancer Service on TCP 2222 and a lab
+test load balancer. Platform and Store PostgreSQL, Grafana, and Prometheus
+used ClusterIP services with no matching public Gateway routes in the
+inventory. Node addresses were private. Proxmox, the Kubernetes API and RustFS
+still need a WAN firewall/NAT review and an off-LAN reachability check.
+SFTP has a single-source allowlist and an ingress/egress NetworkPolicy.
+Off-LAN SFTP policy enforcement remains unverified in this review.
+
+Public DNS resolved the portal, Store, registry and Construction provisioner
+names to the web edge, with a separate SFTP address. From the test laptop,
+TLS validated for all four HTTPS endpoints and the disposable restore
+tenant login. Portal, Store and registry redirected HTTP to HTTPS. Store
+health returned 200, anonymous admin and internal subscription reporting
+returned 403, and the registry returned a 401 authentication challenge. The
+Construction pilot provisioner remains publicly routed and returned 404 at
+its root. Confirm the pilot route is still required before public launch.
+The Store session endpoint sent frame, content-type, referrer, and cache
+headers. Review HSTS and CSP on the public application pages before launch.
+These observations cover the sampled routes and the cluster configuration.
+
+Created two synthetic Construction accounts and disposable requests
+`isolation-58a6ec1e-a` (`f0c747ac-eabc-4922-864a-02608fe24f18`) and
+`isolation-58a6ec1e-b` (`3ca1702e-ec10-49d8-80ac-0c899713bc5b`).
+While in Review, both authenticated accounts saw only their own subscription
+and could read its details and lifecycle. Peer details and lifecycle returned
+404 in both directions. Both accounts received 403 from admin backup, log,
+usage, retirement and lifecycle views for both IDs, plus Customers and
+Updates. Anonymous subscription listing returned 401. Signup cookies carried
+Secure and HttpOnly.
+
+Both requests were approved through Store Admin and remain Provisioning in
+Store and queued in HMLAB. The read-only Production admission replay requires
+1.50 unallocated CPU cores and 8 GiB memory per placement. The two eligible
+10 GiB local PVs were both on `k8s-w02`, which had 1.33 unallocated CPU cores
+and 9.67 GiB of unallocated requested memory. `k8s-w01` had 1.495 CPU cores
+and no eligible local PV pair. Production admission was left in place.
+Confirm capacity for two database/build-backup PV pairs and sufficient CPU
+before resuming. When both orders reach Ready, repeat the ownership checks,
+verify each Odoo account can sign in to its own disposable tenant and is denied
+on its peer, then verify tenant-local synthetic data and backup isolation.
+Talabat and عقارى were outside all test actions.
+
+The local Store ownership integration test passed with disposable PostgreSQL.
+The managed-flow suite failed its retired-usage response assertion because the
+response includes `hours: 24`. Review the stale expectation separately.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
@@ -2722,6 +2772,11 @@ before pushing. Windows uses Git Bash and its documented Python/OpenSSH setup.
 Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
+
+For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
+Verify Production placement capacity before expecting the two queued disposable
+subscriptions to become Ready. Complete the Odoo isolation tests and the
+off-LAN exposure review before public launch.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer

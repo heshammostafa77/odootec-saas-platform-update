@@ -7,6 +7,12 @@ truth. Pull `codex/saas-target-sizing` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Pre-launch security review.** Public endpoint checks and live Store account
+isolation checks passed for two disposable subscription requests. Both
+deployments are queued behind the Production capacity gate. See the
+[exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)
+for the CPU shortfall, WAN checks and remaining Odoo isolation tests.
+
 **HMLAB recovery image backup.** The external drive `New Volume` holds the
 verified backup at `/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13`.
 It contains 13 Linux amd64 images and the installer source candidate from
