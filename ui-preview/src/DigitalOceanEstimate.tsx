@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {text,type Row,type Snapshot} from './infrastructure-data';
 import {metricValue} from './monitor-data';
-import {saasCapacityInputs,workerCapacity} from './saas-capacity';
+import {gib,saasCapacityInputs,workerCapacity} from './saas-capacity';
 
 const workerPlans = [
  {name:'Basic Regular', cpu:4, memory:8, cost:48, allocatable:6},
@@ -35,7 +35,7 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
  const sizing=saasCapacityInputs(snapshot);
  const [overlap,setOverlap]=useState(true),[sizeForOutage,setSizeForOutage]=useState(true);
  const [plan,setPlan]=useState(1),[nodes,setNodes]=useState('2'),[tenants,setTenants]=useState('10');
- const [storage,setStorage]=useState('20'),[extras,setExtras]=useState('0'),[direct,setDirect]=useState('0');
+ const [storage,setStorage]=useState('4'),[extras,setExtras]=useState('0'),[direct,setDirect]=useState('0');
  const [margin,setMargin]=useState('60'),[ha,setHa]=useState(true);
  const worker=workerPlans[plan];
  const tenantCount=Number(tenants);
@@ -50,18 +50,19 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
  const workerCountValid=workerCount!==null&&Number.isSafeInteger(workerCount)&&workerCount>0;
  const poolSize=capacity&&workerCountValid?capacity.slots*workerCount:null;
  const afterOutage=capacity&&workerCountValid?capacity.slots*(workerCount-1):null;
- const plannedStorage=sizing?.complete?Math.max(...sizing.capacity.map(item=>(item.project??0)+(item.backup??0))):null;
+ const storageGiB=Number(storage);
+ const storageValid=storage!==''&&Number.isFinite(storageGiB)&&storageGiB>=0;
  const sumStorage=(key:'project'|'backup')=>{
   const values=sizing?.capacity.map(item=>item[key]);
   return values?.every(value=>value!==null)?values.reduce<number>((sum,value)=>sum+(value??0),0):null;
  };
  const shared=(ha?40:0)+12+5+Number(extras);
- const volumeCost=Number(storage)*storageRate*tenantCount;
+ const volumeCost=storageGiB*storageRate*tenantCount;
  const costForWorkers=(count:number,rate:number)=>count*rate+shared+volumeCost;
  const monthly=workerCount===null?NaN:costForWorkers(workerCount,worker.cost);
  const perTenant=monthly/tenantCount;
  const price=(perTenant+Number(direct))/(1-Number(margin)/100);
- const infrastructureInputsValid=targetValid&&[storage,extras].every(value=>value!==''&&Number.isFinite(Number(value))&&Number(value)>=0);
+ const infrastructureInputsValid=targetValid&&storageValid&&extras!==''&&Number.isFinite(Number(extras))&&Number(extras)>=0;
  const priceInputsValid=[direct,margin].every(value=>value!==''&&Number.isFinite(Number(value))&&Number(value)>=0)&&Number(margin)<=99;
  const amount=(value:number)=>infrastructureInputsValid&&Number.isFinite(value)?usd.format(value):'—';
  return <section className="infra-section infra-estimate" aria-labelledby="do-estimate-title">
@@ -123,9 +124,9 @@ export function DigitalOceanEstimate({snapshot}:{snapshot:Snapshot}){
     </tr></thead><tbody>{workerPlans.map(item=>{
      const estimate=workerCapacity(item,sizing,overlap);
      const required=requiredWorkers(estimate.slots);
-     return <tr key={planLabel(item)}><th scope="row">{planLabel(item)}</th><td>{usd.format(item.cost)}</td><td><strong>{estimate.slots}</strong></td><td>{estimate.limiting}</td><td>{metricValue(estimate.slots*(plannedStorage??0),'bytes')}</td><td>{required??'—'}</td><td>{required===null?'—':amount(costForWorkers(required,item.cost))}</td></tr>;
+     return <tr key={planLabel(item)}><th scope="row">{planLabel(item)}</th><td>{usd.format(item.cost)}</td><td><strong>{estimate.slots}</strong></td><td>{estimate.limiting}</td><td>{metricValue(storageValid?estimate.slots*storageGiB*gib:null,'bytes')}</td><td>{required??'—'}</td><td>{required===null?'—':amount(costForWorkers(required,item.cost))}</td></tr>;
     })}</tbody></table></div>
-    <p className="infra-note">Keep {metricValue(capacity.reserve.scratch,'bytes')} of worker disk free for temporary job files, in addition to container images and node services. Persistent storage in the table uses the largest current project and build backup volume total per tenant. Capacity assumes the modeled jobs and workload size. Validate peak traffic, failover, disk performance and other workloads sharing the pool. <a href="https://docs.digitalocean.com/products/volumes/details/limits/">DigitalOcean volume limits</a></p>
+    <p className="infra-note">Keep {metricValue(capacity.reserve.scratch,'bytes')} of worker disk free for temporary job files, in addition to container images and node services. Persistent storage per full worker uses the configured volume GiB per instance. Capacity assumes the modeled jobs and workload size. Validate peak traffic, failover, disk performance and other workloads sharing the pool. <a href="https://docs.digitalocean.com/products/volumes/details/limits/">DigitalOcean volume limits</a></p>
    </>:<p className="infra-note">Capacity estimates need live SaaS project requests and volume inventory.</p>}
    {!!sizing?.capacity.length&&<details className="infra-estimate-inputs">
     <summary>Storage and usage by linked project</summary>

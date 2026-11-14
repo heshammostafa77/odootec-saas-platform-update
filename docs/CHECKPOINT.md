@@ -1062,8 +1062,8 @@ access. No DigitalOcean deployment was performed.
 
 ## Target SaaS sizing with worker failover
 
-Portal UI **58** is deployed with backend **165**. The portal serves the
-bundle built for feature commit `53c4b54` on `codex/saas-target-sizing`.
+Portal UI **58** originally rolled out with backend **165** from feature
+commit `53c4b54` on `codex/saas-target-sizing`.
 Open Infrastructure Monitoring → DigitalOcean Cost and use **Target SaaS
 instances** to choose 10, 20, 30, 50 or 60 or enter a custom target.
 Automatic sizing rounds the target up to whole workers using the existing
@@ -1072,7 +1072,7 @@ tenant volumes and configured shared services. The plan table compares each
 worker size for the same target. Manual mode allows a fixed worker count
 and shows when it falls short after losing one worker.
 
-At four instances per 8-vCPU/16-GiB Basic worker, a target of 20 requires
+In that rollout, at four instances per 8-vCPU/16-GiB Basic worker, a target of 20 requires
 six workers and estimates $673 per month. The estimate includes $576 for
 workers, $40 for 400 GiB of tenant volumes and $57 for the HA control plane,
 load balancer and base Spaces subscription. The five remaining workers
@@ -1080,6 +1080,17 @@ have modeled capacity for 20 instances. This assumes tenant volumes can reattach
 workloads can restart on the surviving workers. Chrome verified all presets,
 custom targets, plans with zero capacity and manual mode. Portal UI **57**
 is the rollback point.
+
+
+The source update on `codex/digitalocean-storage-defaults` uses 4 GiB per new
+instance (2 GiB PostgreSQL and 2 GiB rollback storage) by default. **Volume
+GiB per instance** under **Adjust pricing assumptions** drives modeled volume
+cost and storage per full worker. The linked-project inventory still reports
+existing PVC capacities. With the Basic Regular 8-vCPU/16-GiB plan and one
+worker unavailable, Chrome verified that a target of 10 needs 4 workers, with
+16 GiB per full worker and $445/month modeled infrastructure cost. Changing
+storage to 6 GiB yielded 24 GiB per full worker and $447/month. The source
+change is pending a portal deployment.
 
 ## SaaS worker capacity and storage
 
