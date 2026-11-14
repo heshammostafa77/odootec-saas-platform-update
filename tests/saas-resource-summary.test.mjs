@@ -15,6 +15,11 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
     pod('build-1',{'hmlab.io/project':'saas-one'},'build'),
     pod('odoo-2',{'hmlab.io/project':'saas-two'},'odoo',false)
   ];
+  pods[0].spec.containers[0].resources.requests={cpu:'250m',memory:'512Mi'};
+  pods[0].spec.containers[0].resources.limits.cpu='1';
+  pods[0].spec.initContainers=[{resources:{requests:{cpu:'400m',memory:'512Mi'}}}];
+  pods[0].spec.overhead={memory:'16Mi'};
+  pods[1].spec.containers[0].resources.limits.cpu='2';
   let nextPage = false;
   let storageClassName = 'isolated-volume';
   const kubernetes = async path=>{
@@ -46,13 +51,16 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
   assert.equal(nextPage,true);
   assert.equal(result.partial,true);
   assert.deepEqual(result.instances,[{
-    id:'one',cpuCores:5,memoryBytes:5,memoryLimitBytes:null,databaseBytes:45,diskUsedBytes:75,diskCapacityBytes:10*2**30,
+    id:'one',cpuCores:5,cpuRequestCores:2.4,cpuLimitCores:3,memoryBytes:5,memoryRequestBytes:528*2**20,
+    memoryLimitBytes:null,databaseBytes:45,diskUsedBytes:75,diskCapacityBytes:10*2**30,
     receiveBytesPerSecond:5,transmitBytesPerSecond:null
   }]);
+  delete pods[1].spec.containers[0].resources.limits.cpu;
   storageClassName = 'hmlab-project-local';
   const local = (await saasResourceSnapshot(options)).instances[0];
   assert.equal(local.diskUsedBytes,null);
   assert.equal(local.diskCapacityBytes,10*2**30);
+  assert.equal(local.cpuLimitCores,null);
   const measured = await saasResourceSnapshot({...options,localDiskUsage:() => new Map([['claim-1',1234]])});
   assert.equal(measured.instances[0].diskUsedBytes,1234);
 });

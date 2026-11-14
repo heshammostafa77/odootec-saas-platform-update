@@ -22,9 +22,12 @@ const percentColumn = {
 };
 const metrics = [
   metricColumn('RAM used','memoryBytes','bytes'),
+  metricColumn('RAM requested','memoryRequestBytes','bytes'),
   metricColumn('RAM limit','memoryLimitBytes','bytes'),
   percentColumn,
-  metricColumn('CPU cores','cpuCores'),
+  metricColumn('CPU used (cores)','cpuCores'),
+  metricColumn('CPU requested (cores)','cpuRequestCores'),
+  metricColumn('CPU limit (cores)','cpuLimitCores'),
   metricColumn('Database','databaseBytes','bytes'),
   metricColumn('Disk used','diskUsedBytes','bytes'),
   metricColumn('Disk capacity','diskCapacityBytes','bytes'),
@@ -113,6 +116,6 @@ export function RunningResources({paused, demo, namespace, query}:{
         })}
       </tr></tfoot></table>
     </div>}
-    {remote.data&&<p className="infra-note">CPU and network show five-minute averages. RAM shows usage and limits across the Odoo and PostgreSQL pods. Disk covers their bound PostgreSQL volumes. A dash indicates an unavailable measurement.</p>}
+    {remote.data&&<p className="infra-note">CPU usage and network show five-minute averages. Requests show what Kubernetes reserves for the running Odoo and PostgreSQL pods, including init container requirements and pod overhead. Limits sum the regular containers' configured limits. Disk covers bound PostgreSQL volumes. A dash indicates an unavailable value or an incomplete set of limits.</p>}
   </section>;
 }

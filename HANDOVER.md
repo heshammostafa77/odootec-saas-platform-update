@@ -14,6 +14,9 @@ for the matching rows. Each row opens the branch's Monitor tab. See the
 [Portal resource summary checkpoint](docs/CHECKPOINT.md#portal-running-environments-resource-summary)
 for verification.
 
+Both resource tables show CPU and RAM usage beside Kubernetes requests
+and configured limits. Requests and limits are included in filtered totals.
+
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
 in Store Admin. The totals row follows package filters and customer search.
 The disk column shows allocated space on each instance's

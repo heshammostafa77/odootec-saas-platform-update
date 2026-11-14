@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {quantity} from './staging-capacity.mjs';
+import {podRequest,quantity} from './staging-capacity.mjs';
 import {localPostgresDiskUsage} from './pvc-disk-usage.mjs';
 
 const measureLocalDisk = localPostgresDiskUsage();
@@ -51,6 +51,9 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
   const configuredBytes = value => {
     try { return quantity(value) || null; } catch { return null; }
   };
+  const requested = (pod, resource) => {
+    try { return podRequest(pod,resource); } catch { return null; }
+  };
   const running = pods.filter(pod=>pod.status?.phase==='Running' && !pod.metadata.deletionTimestamp &&
     !pod.metadata.ownerReferences?.some(owner=>owner.kind==='Job'));
   const byLabel = (items,key) => Map.groupBy(items,item=>item.metadata.labels?.[key]);
@@ -68,9 +71,14 @@ export async function projectResourceSnapshot({projects, namespace, kubernetes, 
   const instances = runningInstances.map(({id,cluster,app,postgres,storage})=>{
     const group = [...new Set([...app, ...postgres])];
     const podSum = values => sum(group.map(pod=>values.get(pod.metadata.name)));
+    const limits = resource => sum(group.flatMap(pod=>pod.spec.containers.map(container=>
+      configuredBytes(container.resources?.limits?.[resource]))));
     return {
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
-      memoryLimitBytes:sum(group.flatMap(pod=>pod.spec.containers.map(container=>configuredBytes(container.resources?.limits?.memory)))),
+      cpuRequestCores:sum(group.map(pod=>requested(pod,'cpu'))),
+      cpuLimitCores:limits('cpu'),
+      memoryRequestBytes:sum(group.map(pod=>requested(pod,'memory'))),
+      memoryLimitBytes:limits('memory'),
       databaseBytes:database.get(cluster) ?? null,
       diskUsedBytes:sum(storage.map(claim =>
         (claim.spec?.storageClassName === 'hmlab-project-local' ? localDisk : disk).get(claim.metadata.name))),

@@ -346,6 +346,7 @@ function AdminNavigation({customers=false,updates=false,resources=false}) {
 const memoryPercent = row => Number.isFinite(row.memoryBytes) && Number.isFinite(row.memoryLimitBytes) && row.memoryLimitBytes>0
   ? 100*row.memoryBytes/row.memoryLimitBytes : null;
 const formatMemoryPercent = value => Number.isFinite(value) ? value.toFixed(1)+'%' : '—';
+const formatCores = value => Number.isFinite(value) ? value.toLocaleString(undefined,{maximumFractionDigits:3}) : '—';
 function resourceSize(value,rate=false) {
   if (!Number.isFinite(value)) return '—';
   const scale = value>=2**30 ? [2**30,'GiB'] : value>=2**20 ? [2**20,'MiB'] : value>=2**10 ? [2**10,'KiB'] : [1,'B'];
@@ -354,12 +355,15 @@ function resourceSize(value,rate=false) {
 const resourceColumns = [
   ['company','Instance',row=>row.company],
   ['memory','RAM used',row=>row.memoryBytes,resourceSize],
+  ['memory-request','RAM requested',row=>row.memoryRequestBytes,resourceSize],
   ['limit','RAM limit',row=>row.memoryLimitBytes,resourceSize],
   ['percent','RAM used %',memoryPercent,value=>Number.isFinite(value)?<div className="resource-meter">
     <meter aria-label="RAM used" min="0" max="100" low="65" high="85" optimum="0" value={Math.min(100,value)}/>
     <span>{formatMemoryPercent(value)}</span>
   </div>:'—'],
-  ['cpu','CPU cores',row=>row.cpuCores,value=>Number.isFinite(value)?value.toLocaleString(undefined,{maximumFractionDigits:3}):'—'],
+  ['cpu','CPU used (cores)',row=>row.cpuCores,formatCores],
+  ['cpu-request','CPU requested (cores)',row=>row.cpuRequestCores,formatCores],
+  ['cpu-limit','CPU limit (cores)',row=>row.cpuLimitCores,formatCores],
   ['database','Database',row=>row.databaseBytes,resourceSize],
   ['disk','Disk used',row=>row.diskUsedBytes,resourceSize],
   ['capacity','Disk capacity',row=>row.diskCapacityBytes,resourceSize],
@@ -433,7 +437,7 @@ function AdminResources({account}) {
           })}
         </tr></tfoot></table>
       </div>}
-      {data && <p className="muted resource-note">CPU and network are five-minute averages for Odoo and PostgreSQL pods. RAM limit adds the configured limits of Odoo and PostgreSQL. RAM percentage uses that total. Disk covers bound PostgreSQL volumes. A dash means there is no complete measurement.</p>}
+      {data && <p className="muted resource-note">CPU usage and network show five-minute averages. Requests show what Kubernetes reserves for the running Odoo and PostgreSQL pods, including init container requirements and pod overhead. Limits sum the regular containers' configured limits. Disk covers bound PostgreSQL volumes. A dash indicates an unavailable value or an incomplete set of limits.</p>}
     </div>
   </Workspace>;
 }

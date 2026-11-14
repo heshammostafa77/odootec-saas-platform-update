@@ -4136,6 +4136,18 @@ limit when all matching rows report both. The other metrics sum available
 samples and report missing rows when coverage is partial. Chrome verified
 all nine columns, combined filters, and missing measurements.
 
+Backend **176**, Portal UI **62**, and Store **39** add CPU requests,
+CPU limits, and RAM requests to both running resource tables and their
+filtered totals. Requests use effective Kubernetes pod requests for the
+running Odoo and PostgreSQL pods. Limits sum configured limits of regular
+containers when all provide them. The live sampler showed Construction Kit
+PRD and disposable SaaS at 0.75 CPU cores and 1.5 GiB RAM requested,
+with a 3-core combined limit. Construction Kit STG-1 showed 0.35 cores
+and 768 MiB requested, with a 2-core combined limit. Chrome verified
+the filter totals in both interfaces. Rollback points are Store **38**,
+Portal UI **61**, then backend **175**. Store **39** uses image digest
+`sha256:3f5f558e3c4d923fb70db7b525ba854fddb8ed91526a61656f08a16830205138`.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the
