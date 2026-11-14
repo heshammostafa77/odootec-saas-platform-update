@@ -769,6 +769,31 @@ Prometheus rules reported no evaluation errors. The Prometheus claim
 kept its original UID and bound volume `hmlab-prometheus-w02`, with
 retention of 14 days or 8 GB. The rollout scope was `hmlab-monitor`.
 
+### Portal and Store header preflight
+
+November 14, 2026. Anonymous HTTPS GET requests from the LAN returned 200
+for Portal Projects, Store home and Store Admin. Portal Projects sent
+enforced CSP. Neither sampled Store page sent CSP, and all three
+responses lacked HSTS. All three sent `X-Frame-Options: DENY`.
+
+The portal chart routes shell WebSocket, project mutations and general
+traffic through separate HTTPS rules. Verify a host-scoped HSTS response
+filter across these rules and on errors. The Store chart has one HTTPS
+rule. Test per-host HSTS on both without enabling subdomain inheritance
+or preload during the trial.
+
+Store uses same-origin module scripts, API requests, and images. Its
+stylesheet imports Google Fonts from `fonts.googleapis.com`, whose
+font files are served by `fonts.gstatic.com`. The charts use inline
+style properties. Start with report-only CSP in an isolated Store,
+using same-origin script and connection directives and allowing the
+observed font and style sources. Check the home page, sign-in, signup,
+subscription request, and an authenticated Admin monitoring chart for
+CSP violations. Promote to an enforced policy only after those flows
+pass. Verify the portal's existing CSP remains effective when HSTS is
+added. Repeat the public header checks from outside the LAN after any
+live rollout. This preflight made no live changes.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at

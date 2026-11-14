@@ -51,6 +51,9 @@ fresh metadata audit event.
 The [early audit baseline](docs/CHECKPOINT.md#api-audit-follow-up-and-kubeadm-persistence)
 records log growth before the first rotation. The first full-day review
 is due November 15 at 10:53:40 Cairo time.
+The [public header preflight](docs/CHECKPOINT.md#portal-and-store-header-preflight)
+records the Store's browser dependencies and the proposed HSTS and CSP
+checks for an isolated release.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing
