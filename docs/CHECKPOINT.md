@@ -531,6 +531,36 @@ event volume, and decide who can read off-host copies and how long to keep
 them. A live rollout needs a control-plane restart and a rollback plan.
 See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
+### Live Kubernetes audit preflight
+
+November 14, 2026. HMLAB has one control-plane node, `k8s-cp01`, running
+Kubernetes 1.37.2. The API and etcd were healthy, the API server image was
+cached, and the host-side restore path was accessible with sudo over SSH.
+The API server still had zero audit flags. The root filesystem had
+69 GiB available. No Jobs were active at the snapshot.
+
+Prometheus measured about 2.23 million API requests in the preceding day.
+The latest hour averaged 27.6 requests per second and the maximum five-minute
+rate over the day was 42.8. Lease updates accounted for about 1.04 million
+requests. At one 1–2 KiB record per request, that would be roughly
+2.1–4.3 GiB per day before compression. This is a planning estimate.
+Policy exclusions and request stages affect the actual volume.
+
+Before enabling the host log backend, agree on a maintenance window for
+the single API server restart and keep a root-only copy of the original
+manifest outside the kubelet's watched directory. Verify rollback over
+SSH, API readiness, audit file access and new event capture. Measure disk
+growth and API latency before setting a production retention target or
+choosing an off-host sink. The file count limit can expire local history
+before the age limit. This preflight made no live changes.
+
+For DigitalOcean Kubernetes, reuse the RBAC, tenant isolation, image,
+application-header and recovery checks. Rehearse the network rules against
+the managed Cilium and load balancer configuration. DOKS manages the API
+server, so this host-side audit rollout is specific to HMLAB. Confirm
+API audit event availability and retention separately from
+[DOKS Kubernetes Event forwarding](https://docs.digitalocean.com/products/kubernetes/how-to/forward-logs/).
+
 ### Release images, RBAC and public security headers
 
 November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,
