@@ -11,6 +11,11 @@ preserve historical milestones and their original follow-ups.
 Kubernetes readiness and audit logging were verified after the restart.
 See the [resize checkpoint](docs/CHECKPOINT.md#control-plane-memory-resize).
 
+**Second Proxmox host.** `hmlab2` (`hmpve`) is at `10.0.0.70`. VM 203
+(`k8s-w02`) runs there on `hmlab-16tb` with 20 vCPUs and 48 GiB RAM.
+Live placement data supported 15 additional default SaaS instances on that
+worker. See the [migration checkpoint](docs/CHECKPOINT.md#second-proxmox-host-and-worker-migration).
+
 **Portal resource summary.** Open **Infrastructure Monitoring → Running
 environments** for a live resource table covering regular projects and
 SaaS subscriptions. Filter by project type and environment to see totals
@@ -71,8 +76,8 @@ rollback volumes. Staging uses a 1-core PostgreSQL limit. The five
 running regular environments were verified against these profiles. Fresh
 provisioning through the Portal and Store also confirmed both sizing paths.
 Both disposable environments were removed. The Production pool was then
-expanded to 20 available 2 GiB volumes per worker, enough storage for 10
-database-and-rollback pairs on each worker. CPU and RAM placement checks
+expanded to 20 available 2 GiB volumes on `k8s-w01` and 30 on `k8s-w02`,
+enough storage for 10 and 15 database-and-rollback pairs respectively. CPU and RAM placement checks
 still apply when creating an environment.
 See the [sizing checkpoint](docs/CHECKPOINT.md#regular-and-saas-production-sizing).
 

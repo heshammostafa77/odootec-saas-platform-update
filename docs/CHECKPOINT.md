@@ -4234,6 +4234,38 @@ and Store deployments were ready. Portal, Store and both Talabat and Aqary
 login endpoints returned HTTP 200 during the restart checks. The worker
 VM allocations were outside the resize scope.
 
+## Second Proxmox host and worker migration
+
+November 14, 2026. `hmlab2` (`hmpve`) management moved to `10.0.0.70/24`
+on `vmbr0`, resolving a collision with the HMLAB gateway at `10.0.0.60`.
+The local SSH alias and the verified SSH host key work at the new address.
+The approved 16 TB Seagate drive uses GPT and ext4, mounted by UUID at
+`/mnt/pve/hmlab-16tb`. Proxmox registers it as an image store with the
+mountpoint guard enabled.
+
+Moved VM 203 (`k8s-w02`) using a stopped VMA backup with a verified SHA-256
+after transfer. Proxmox required the original `vzdump-qemu-203-*.vma.zst`
+filename. The restored 200 GiB disk and cloud-init disk are on `hmlab-16tb`.
+The guest retained IP `10.0.0.53`, its MAC address, and Kubernetes node UID.
+The destination VM has 20 vCPUs, 48 GiB RAM, and autostart enabled. The
+original VM and archive are retained on `hmlab`, with the VM powered off
+and autostart disabled. Keep only one copy running. The old disk reflects
+the cutover point and lacks writes made on the migrated VM after startup.
+
+Added `pool-21` through `pool-30` on `k8s-w02`. The ten additional 2 GiB
+backing files are fully allocated and mount at boot. At the final check,
+the worker had 30 eligible available PVs, 15.60 unreserved CPU cores,
+38.16 GiB unreserved RAM, and 99.72 GiB available guest disk. That supports
+15 more default SaaS instances under the placement rules. This is a sizing
+estimate. The move did not include provisioning or load testing 15 tenants.
+
+All three Kubernetes nodes became Ready. Registry and Prometheus recovered.
+The two Store pods in image pull backoff were replaced after registry
+recovery. Both Store deployments became ready. Portal, Store, Talabat and
+Aqary returned HTTP 200, and project databases reached their desired
+ready instance counts. `k8s-cp01`, `k8s-w01`, and `hmlab-backup` still run
+on the original host. Plan their cutovers separately.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the
