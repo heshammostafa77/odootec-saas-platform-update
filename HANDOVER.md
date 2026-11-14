@@ -204,6 +204,8 @@ for assumptions and verification. Portal UI **63** uses an editable 4 GiB
 per new SaaS instance for both cost and storage per full worker. The signed-in
 portal showed four workers, 16 GiB per full worker and $445/month for ten
 instances on the Basic Regular 8-vCPU/16-GiB plan with one worker unavailable.
+That plan was also the cheapest for the verified 20- and 30-instance scenarios,
+requiring six workers at $641/month and nine workers at $933/month, respectively.
 Portal UI **62** is the rollback point.
 
 **Development build checks.** Verified README-only pushes on Development

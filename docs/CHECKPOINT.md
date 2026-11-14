@@ -1100,6 +1100,20 @@ price at the default 60% gross margin. Editing the input to 6 GiB changed
 the figures to 24 GiB per full worker and $447/month. The linked inventory
 displayed 76 GiB throughout. The input was returned to 4 GiB.
 
+The signed-in live portal also verified the 20- and 30-instance presets with
+4 GiB per instance, one worker unavailable, and room for one build and one
+backup to overlap on each worker. Basic Regular (8 vCPU, 16 GiB RAM) was the
+lowest-cost plan with capacity for both targets.
+
+| SaaS target | Workers required | Capacity with one worker unavailable | Workers/month | Volumes/month | Shared services/month | Total/month |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 6 | 20 | $576 | $8 | $57 | $641 |
+| 30 | 9 | 32 | $864 | $12 | $57 | $933 |
+
+General Purpose (8 vCPU, 32 GiB RAM) required the same worker counts at
+$1,577/month and $2,337/month, respectively. The three 4-vCPU plans showed
+zero capacity with the build and backup reservations enabled.
+
 ## SaaS worker capacity and storage
 
 Portal UI **57** adds SaaS capacity by worker plan to Infrastructure Monitoring →
