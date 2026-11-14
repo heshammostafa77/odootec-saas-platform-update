@@ -4313,6 +4313,30 @@ volumes on the same worker, one for PostgreSQL and one for rollback. The
 capacity estimate uses current Kubernetes requests and the Production
 admission rules. It has no multi-tenant load-test result.
 
+### Post-cutover health check
+
+November 14, 2026, around 7:45 p.m. Cairo. All four VMs ran on
+`hmlab2`. The Kubernetes API was Ready and all three nodes reported no
+memory, disk or PID pressure. All 12 project databases were healthy, and
+both Portal and Store PostgreSQL clusters had two Ready instances each.
+Portal, Store, the Talabat and عقارى Odoo login routes and RustFS returned
+HTTP 200 through the LAN checks. The registry returned its expected 401.
+
+GitHub triggered checks-only build `build-738a6d70fa7df2a98f433720244191bf`
+on the disposable Construction Kit branch `codex/post-migration-health-1114`
+at existing commit `b5dcc220`. The job ran on `k8s-w01` and passed all
+242 Odoo tests in about four minutes. Both workers stayed Ready, with no
+reported pressure. On `k8s-w01`, Prometheus sampled a peak one-minute disk
+busy rate of 88.94%, CPU I/O wait of 6.41%, and mean I/O latency of 18.64 ms
+during the build. Repeat those measurements during overlapping builds and
+backups to assess sustained capacity.
+
+Downloaded the November 14 scheduled archive for each tenant from its own
+RustFS prefix on the migrated backup VM. Both matched their recorded byte
+lengths and SHA-256 checksums and passed ZIP and manifest validation.
+Both CronJobs were enabled. The November 15 scheduled archives still need
+their [first post-cutover verification](#first-scheduled-backups-after-the-2-gib-cutover).
+
 ## Next action
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start

@@ -24,6 +24,12 @@ and Store database replicas were Ready. Portal, Store, Talabat, عقارى and
 RustFS responded successfully. Kubernetes audit logging continued recording
 events.
 
+The [post-cutover health check](docs/CHECKPOINT.md#post-cutover-health-check)
+confirmed the four VMs, Kubernetes and application health again. The
+isolated Construction Kit build passed 242 Odoo tests. Both November 14
+scheduled archives were readable and passed integrity checks on the migrated
+RustFS VM. The November 15 automatic run remains the next verification.
+
 **Next on HMLAB.** After 3:00 a.m. Cairo time on November 15, verify the
 first scheduled Talabat and عقارى backups since the 2 GiB migration in both
 Kubernetes and RustFS. Then review worker disk performance and SaaS resource
