@@ -4219,6 +4219,21 @@ providing 20 storage pairs across the two workers. Existing tenant
 volumes were outside the change. Talabat and Aqary login pages both
 returned HTTP 200. Provisioning uses the existing placement checks.
 
+## Control-plane memory resize
+
+November 14, 2026, around 4:50 p.m. Cairo time. Increased Proxmox VM 201
+(`k8s-cp01`) from 8 GiB to 16 GiB with ballooning disabled. Preflight found
+no active Kubernetes Jobs or HMLAB builds in progress. The shutdown command
+timed out while the guest was shutting down. Confirmed the VM reached the
+stopped state before changing its memory and starting it again.
+
+After boot Kubernetes reported 16,377,712 KiB capacity and 16,275,312 KiB
+allocatable on `k8s-cp01`. API readiness passed including etcd, all three
+nodes reported Ready, and the API audit log received fresh events. Portal
+and Store deployments were ready. Portal, Store and both Talabat and Aqary
+login endpoints returned HTTP 200 during the restart checks. The worker
+VM allocations were outside the resize scope.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the

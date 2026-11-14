@@ -7,6 +7,10 @@ truth. Pull `codex/security-job-network` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Control-plane memory.** Proxmox VM 201 (`k8s-cp01`) now has 16 GiB RAM.
+Kubernetes readiness and audit logging were verified after the restart.
+See the [resize checkpoint](docs/CHECKPOINT.md#control-plane-memory-resize).
+
 **Portal resource summary.** Open **Infrastructure Monitoring → Running
 environments** for a live resource table covering regular projects and
 SaaS subscriptions. Filter by project type and environment to see totals
