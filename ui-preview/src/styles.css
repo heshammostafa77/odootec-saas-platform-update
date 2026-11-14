@@ -412,7 +412,7 @@ main.sftp-admin-container {
 .running-resources thead th[aria-sort] button{color:#076861}
 .running-resources tbody th{font-weight:650;background:transparent}
 .running-resources tbody tr:nth-child(even){background:#f3f7f5}
-.running-resources tbody td,.running-resources thead th:not(:first-child){text-align:right}
+.running-resources td,.running-resources thead th:not(:first-child){text-align:right}
 .running-resources tbody td{vertical-align:middle;white-space:nowrap;font-variant-numeric:tabular-nums}
 .running-resource-meter{display:inline-flex;align-items:center;gap:8px}
 .running-resource-meter meter{width:72px;accent-color:#087e73}

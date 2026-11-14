@@ -9,8 +9,8 @@ preserve historical milestones and their original follow-ups.
 
 **Portal resource summary.** Open **Infrastructure Monitoring → Running
 environments** for a live resource table covering regular projects and
-SaaS subscriptions. Filter by project type and environment. Each row
-opens the branch's Monitor tab. See the
+SaaS subscriptions. Filter by project type and environment to see totals
+for the matching rows. Each row opens the branch's Monitor tab. See the
 [Portal resource summary checkpoint](docs/CHECKPOINT.md#portal-running-environments-resource-summary)
 for verification.
 

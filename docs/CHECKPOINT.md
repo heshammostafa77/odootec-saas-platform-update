@@ -4122,6 +4122,12 @@ project types, the Staging filter, numeric sorting, Monitor links and pause.
 Helm preflight limited rollout changes to the backend application and Portal
 static assets. The prior release revisions are backend 174 and Portal UI 59.
 
+Portal UI **61** adds a totals footer for the rows matching the current
+filters. Combined RAM percentage uses total RAM used divided by total RAM
+limit when all matching rows report both. The other metrics sum available
+samples and report missing rows when coverage is partial. Chrome verified
+all nine columns, combined filters, and missing measurements.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the

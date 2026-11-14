@@ -1,26 +1,45 @@
 import {useState} from 'react';
 import {object,previewHref} from './branch-history';
-import {count,date,rows,text,type Row} from './infrastructure-data';
+import {count,date,resourceTotal,rows,text,type Row} from './infrastructure-data';
 import {metricValue} from './monitor-data';
 import {useRemote} from './useRemote';
 
 const title = (row: Row) => text(row.displayName);
-const memoryPercent = (row: Row) => {
-  const used = count(row.memoryBytes), limit = count(row.memoryLimitBytes);
-  return used !== null && limit !== null && limit > 0 ? used / limit * 100 : null;
+const memoryPercent = (used: number|null, limit: number|null) =>
+  used !== null && limit !== null && limit > 0 ? used / limit * 100 : null;
+const metricColumn = (label:string, key:string, unit?:string) => ({
+  label, unit, value:(row:Row)=>count(row[key]), total:(data:Row[])=>resourceTotal(data,key,'sum')
+});
+const percentColumn = {
+  label:'RAM used %',
+  value:(row:Row)=>memoryPercent(count(row.memoryBytes),count(row.memoryLimitBytes)),
+  total:(data:Row[])=>{
+    const used = resourceTotal(data,'memoryBytes','sum');
+    const limit = resourceTotal(data,'memoryLimitBytes','sum');
+    return {value:used.missing || limit.missing ? null : memoryPercent(used.value,limit.value),missing:0};
+  },
+  unit:'percent'
 };
+const metrics = [
+  metricColumn('RAM used','memoryBytes','bytes'),
+  metricColumn('RAM limit','memoryLimitBytes','bytes'),
+  percentColumn,
+  metricColumn('CPU cores','cpuCores'),
+  metricColumn('Database','databaseBytes','bytes'),
+  metricColumn('Disk used','diskUsedBytes','bytes'),
+  metricColumn('Disk capacity','diskCapacityBytes','bytes'),
+  metricColumn('RX / sec','receiveBytesPerSecond','Bps'),
+  metricColumn('TX / sec','transmitBytesPerSecond','Bps')
+];
 const columns = [
   {label:'Project / subscription', value:title},
-  {label:'RAM used', value:(row: Row)=>count(row.memoryBytes), unit:'bytes'},
-  {label:'RAM limit', value:(row: Row)=>count(row.memoryLimitBytes), unit:'bytes'},
-  {label:'RAM used %', value:memoryPercent},
-  {label:'CPU cores', value:(row: Row)=>count(row.cpuCores)},
-  {label:'Database', value:(row: Row)=>count(row.databaseBytes), unit:'bytes'},
-  {label:'Disk used', value:(row: Row)=>count(row.diskUsedBytes), unit:'bytes'},
-  {label:'Disk capacity', value:(row: Row)=>count(row.diskCapacityBytes), unit:'bytes'},
-  {label:'RX / sec', value:(row: Row)=>count(row.receiveBytesPerSecond), unit:'Bps'},
-  {label:'TX / sec', value:(row: Row)=>count(row.transmitBytesPerSecond), unit:'Bps'}
+  ...metrics
 ];
+function formatMetric(value:number|null,unit?:string) {
+  if (value === null) return '—';
+  if (unit === 'percent') return value.toFixed(1)+'%';
+  return unit ? metricValue(value,unit) : value.toLocaleString(undefined,{maximumFractionDigits:3});
+}
 
 function parseSnapshot(value: unknown) {
   const data = object(value);
@@ -76,15 +95,23 @@ export function RunningResources({paused, demo, namespace, query}:{
           <small className="infra-resource-detail" dir="ltr">{text(row.host)}</small>
           <small className="infra-resource-detail">{row.type==='saas'?'SaaS subscription':'Regular project'} · {text(row.branch)}</small>
         </th>
-        {columns.slice(1).map(column=>{
+        {metrics.map(column=>{
           const value = column.value(row);
-          return <td key={column.label}>{typeof value !== 'number' ? '—' :
-            column.label==='RAM used %' ? <span className="running-resource-meter">
+          const formatted = formatMetric(value,column.unit);
+          return <td key={column.label}>{column.unit==='percent' && value!==null ? <span className="running-resource-meter">
               <meter aria-label="RAM used" min={0} max={100} low={65} high={85} optimum={0} value={Math.min(value,100)}/>
-              <span>{value.toFixed(1)}%</span>
-            </span> : column.unit ? metricValue(value,column.unit) : value.toLocaleString(undefined,{maximumFractionDigits:3})}</td>;
+              <span>{formatted}</span>
+            </span> : formatted}</td>;
         })}
-      </tr>)}</tbody></table>
+      </tr>)}</tbody><tfoot><tr>
+        <th scope="row">Total · {filtered.length} {filtered.length===1 ? 'environment' : 'environments'}</th>
+        {metrics.map(column=>{
+          const {value,missing} = column.total(filtered);
+          return <td key={column.label}>{formatMetric(value,column.unit)}
+            {value!==null && missing>0 && <small className="infra-resource-detail">{missing} missing</small>}
+          </td>;
+        })}
+      </tr></tfoot></table>
     </div>}
     {remote.data&&<p className="infra-note">CPU and network show five-minute averages. RAM shows usage and limits across the Odoo and PostgreSQL pods. Disk covers their bound PostgreSQL volumes. A dash indicates an unavailable measurement.</p>}
   </section>;
