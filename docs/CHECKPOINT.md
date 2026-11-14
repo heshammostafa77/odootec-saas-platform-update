@@ -596,6 +596,22 @@ over SSH as described in the [audit runbook](../infra/hmlab/audit/README.md).
 The rollout did not require rollback. Add the audit configuration to
 kubeadm's upgrade inputs before the next control-plane upgrade.
 
+### API audit follow-up and kubeadm persistence
+
+On November 14 at 10:55 Cairo time, the API was Ready and audit metrics
+reported 5,523 events. The active root-owned mode 0600 log held
+7,759,475 bytes and had yet to rotate. This was an early sample,
+approximately two and a half minutes after activation. Review growth,
+effective retention and API latency after a full operating day.
+
+The saved kubeadm v1beta4 ClusterConfiguration contained no audit flags
+or mount paths. A temporary copy with the seven audit flags and two audit
+volumes passed kubeadm 1.37.2 validation. The native API server dry run
+generated a manifest with flags, mounts and host path types matching
+the live audit settings. The ConfigMap and live manifest were unchanged.
+The [audit runbook](../infra/hmlab/audit/README.md#preserve-auditing-through-a-kubeadm-upgrade)
+records how to preserve the settings before the next kubeadm upgrade.
+
 ### Release images, RBAC and public security headers
 
 November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,

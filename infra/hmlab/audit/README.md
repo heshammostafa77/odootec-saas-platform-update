@@ -39,3 +39,23 @@ During the maintenance window:
    and whether to send logs to a restricted off-host sink. Preserve the
    audit settings in the kubeadm upgrade configuration before the next
    control-plane upgrade.
+
+## Preserve auditing through a kubeadm upgrade
+
+The audit flags and mounts are live in the static Pod. The saved
+`kube-system/kubeadm-config` ClusterConfiguration still needs the audit
+settings. Merge the seven audit flags into `apiServer.extraArgs` as
+`name` and string `value` entries. Merge the two audit volumes into
+`apiServer.extraVolumes` with their host and container paths, read-only
+setting and path type. Preserve other entries. The
+[static Pod patch](kube-apiserver+json.yaml) records the field values.
+
+Validate a candidate with `kubeadm config validate --config`. Generate
+the API server manifest with
+`kubeadm init phase control-plane apiserver --config <candidate> --dry-run`
+and inspect the generated file in the dry-run directory outside the
+watched manifest path. Check the audit flags and mounts against the live
+manifest. Use the merged kubeadm configuration or the standalone audit
+patch as the source of these settings during regeneration. Combining
+both would add duplicate audit flags and volume names. See the
+[kubeadm reconfiguration guide](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/).
