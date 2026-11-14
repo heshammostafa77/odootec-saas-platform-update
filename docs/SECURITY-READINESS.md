@@ -1,0 +1,29 @@
+# HMLAB and SaaS pre-launch security checks
+
+Use [the current checkpoint](CHECKPOINT.md#public-exposure-and-saas-isolation-review)
+for live evidence and the next uncompleted step. Record the tested release,
+environment, result, date and follow-up owner for each check. Run hands-on
+checks with synthetic accounts and disposable subscriptions. Keep Talabat
+and عقارى outside the test scope.
+
+| Check | Evidence needed to close it |
+| --- | --- |
+| Internet exposure | Inventory public DNS, Gateway routes and open services. Verify TLS and HTTP redirects, then corroborate FortiGate policies and NAT from an independent off-LAN connection. Check Proxmox, Kubernetes API, PostgreSQL, RustFS, monitoring and the SFTP allowlist. Review the Construction pilot route and public-page HSTS and CSP. |
+| Customer isolation | With two Ready disposable subscriptions, confirm own Store list, details and lifecycle, peer denial in both directions and admin-only backups, logs, usage and actions. Confirm each test account can log in to its own Odoo and is denied by its peer. Verify a synthetic record and backup remain tenant scoped. Repeat Store checks for an account with two companies. |
+| Administrative and build controls | Review Store Admin roles, suspension, retirement with verified final backup, restore and rollout approval. Confirm a failed disposable rollout pauses the queue. Review GitHub grants, webhook validation and isolation of build jobs from platform credentials and other tenant data. |
+| Kubernetes and software | Review RBAC, network policies, pod privileges, secrets and audit logging. Scan release dependencies and the exact portal, Store, Odoo addon and build images. Use [OWASP ASVS](https://asvs.owasp.org/) and the [Kubernetes Security Checklist](https://kubernetes.io/docs/concepts/security/security-checklist/). |
+| Recovery and availability | Verify all private image imports and digest-pinned pulls from an independent registry. On an isolated cluster rehearse backup and restore, rollback and loss of one worker while builds or backups are running. Record login availability, recovery time and alert delivery. |
+| Pilot | Resolve critical and high-severity findings and collect evidence for isolation, administrator controls, backup restore and rollback. Run a limited pilot, then review login and HTTP errors, resource pressure and backup health before expanding access. |
+
+## Resume the disposable test
+
+1. Read the latest worker and storage status in the checkpoint. Confirm both
+   workers are Ready and Production admission passes with current telemetry.
+2. In Store Admin, follow the two approved isolation requests
+   `isolation-58a6ec1e-b` and `isolation-58a6ec1e-c`. Request C replaces A,
+   which reached HMLAB's 15-minute provisioning timeout. Check the existing
+   request and build status before submitting any replacement.
+3. When both show Ready, run the customer isolation row above and record
+   which checks passed for each direction. Store reports should contain
+   only outcomes and synthetic identifiers. Keep test credentials and
+   session material out of the handover.

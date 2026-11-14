@@ -37,8 +37,8 @@ usage, retirement and lifecycle views for both IDs, plus Customers and
 Updates. Anonymous subscription listing returned 401. Signup cookies carried
 Secure and HttpOnly.
 
-Both requests were approved through Store Admin and remain Provisioning in
-Store and queued in HMLAB. The read-only Production admission replay requires
+Both requests were approved through Store Admin. They initially remained
+Provisioning in Store and queued in HMLAB. The read-only Production admission replay requires
 1.50 unallocated CPU cores and 8 GiB memory per placement. The two eligible
 10 GiB local PVs were both on `k8s-w02`, which had 1.33 unallocated CPU cores
 and 9.67 GiB of unallocated requested memory. `k8s-w01` had 1.495 CPU cores
@@ -52,6 +52,25 @@ Talabat and عقارى were outside all test actions.
 The local Store ownership integration test passed with disposable PostgreSQL.
 The managed-flow suite failed its retired-usage response assertion because the
 response includes `hours: 24`. Review the stale expectation separately.
+
+### Worker CPU resize and test resumption
+
+Proxmox VM **203** (`k8s-w02`) and then **202** (`k8s-w01`) were gracefully
+shut down, resized from 6 to 8 vCPUs, and started. Kubernetes reported both
+Ready with 8 allocatable CPUs. Existing project databases and deployments
+recovered, and the Store health endpoint and the Talabat and عقارى login
+pages returned HTTPS 200. Their subscriptions and databases were outside
+the test scope.
+
+Added two new 10 GiB local slots on `k8s-w01`,
+`hmlab-isolation-20261114-w01-1` and `hmlab-isolation-20261114-w01-2`,
+under fresh `/var/lib/hmlab-volumes/isolation-20261114-{1,2}` paths.
+The first disposable to claim storage, B, bound the existing two slots
+on `k8s-w02`. The read-only Production placement check passed on
+`k8s-w01` for the remaining pair. A hit the HMLAB 15-minute timeout while
+waiting for capacity. Store Admin approved replacement C
+(`1d76ed31-cc8e-4879-a5a3-9fc955973483`) under its own disposable account.
+Use B and C for the remaining checks in the [security checklist](SECURITY-READINESS.md).
 
 ## Verified external image backup
 
@@ -2774,9 +2793,8 @@ Credentials, database exports and proprietary source stay outside Git.
 ## Next action
 
 For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
-Verify Production placement capacity before expecting the two queued disposable
-subscriptions to become Ready. Complete the Odoo isolation tests and the
-off-LAN exposure review before public launch.
+Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
+for the remaining checks and launch criteria.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer

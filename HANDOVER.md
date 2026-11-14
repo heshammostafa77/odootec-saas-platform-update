@@ -7,11 +7,11 @@ truth. Pull `codex/saas-target-sizing` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
-**Pre-launch security review.** Public endpoint checks and live Store account
-isolation checks passed for two disposable subscription requests. Both
-deployments are queued behind the Production capacity gate. See the
+**Pre-launch security review.** Use the
+[security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)
-for the CPU shortfall, WAN checks and remaining Odoo isolation tests.
+to resume. The checkpoint records the two disposable requests, the live
+Store ownership results, the worker capacity changes and pending checks.
 
 **HMLAB recovery image backup.** The external drive `New Volume` holds the
 verified backup at `/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13`.
