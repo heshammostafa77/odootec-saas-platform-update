@@ -3847,10 +3847,50 @@ subscription. Inventory peak PostgreSQL usage including WAL and size
 rollback snapshots before planning a customer cutover. Talabat and عقارى
 were outside the retirement and sizing changes.
 
+## Tenant C 2 GiB restore rehearsal
+
+November 14, 2026. The source was disposable isolation tenant C
+(`saas-1d76ed31cc8e4879a5a39fc95`, PRD). A new manual backup in its RustFS
+prefix, `backup-saas-1d76ed31cc8e4879a5a-mwgcfc5z-3a83e4`, passed size,
+SHA-256, and ZIP integrity checks. The ZIP was 2,044,773 bytes. SHA-256:
+`ae9ea6ea6079a21a551b598b49b64d78afd39db220e8a36590365b7147c3923f`.
+
+On `k8s-w01`, two separate preallocated 2,147,483,648-byte ext4 loop
+devices back two exclusive Retain PVs in the `hmlab-c-2gi-rehearsal`
+StorageClass and namespace. Both claims bound at 2 GiB. The isolated pod
+measured 2,040,373,248 filesystem bytes on each mount after formatting.
+The backing files and mountpoints are under
+`/var/lib/hmlab-volumes/c-2gi-rehearsal`. The mounts are temporary and must
+be reverified after any worker restart before reusing the claims. This
+StorageClass is separate from the regular placement pool.
+
+PostgreSQL 18.6 restored the archive to the capped database volume.
+The restore contained C's marker and login, all 101 installed module
+versions, and 64 database-backed attachments totaling 305,407 bytes.
+The attachment fingerprint matched C's source. A fresh custom-format
+snapshot written to the capped rollback volume restored successfully to
+a second database and reproduced the same attachment fingerprint.
+The isolated pod was stopped after the rehearsal. The two claims remain
+reserved for follow-up. The source subscription still uses both original
+10 GiB claims, and the HTTPS login endpoints for C, Talabat and Aqary
+returned 200. No live tenant was cut over.
+
+Backend 172's build snapshot guard checks the worker disk reserve
+(20 GiB on HMLAB) with `statvfs('/backups')`. On a dedicated 2 GiB
+filesystem, this always reports insufficient space. Reproduced the
+rejection with the measured free space and current guard. Before
+cutover, use separate checks for worker backing-filesystem headroom
+and the mounted rollback volume's free space and snapshot budget.
+Verify mounts are persistent or fail closed, then test HMLAB's actual
+build and rollback on C, including Odoo startup, the same hostname,
+and data checks. Keep its original storage available for rollback.
+For each live tenant, verify PostgreSQL data and WAL peaks and rollback
+snapshot headroom before scheduling a separate migration.
+
 ## Next action
 
 For the remaining storage migration work, start with the
-[SaaS sizing and storage checkpoint](#saas-resource-defaults-and-existing-volumes).
+[tenant C rehearsal and rollback blocker](#tenant-c-2-gib-restore-rehearsal).
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
 on `codex/security-job-network`.

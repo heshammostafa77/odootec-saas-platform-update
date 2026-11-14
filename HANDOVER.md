@@ -22,7 +22,9 @@ backup retention. Current claims still bind to 10 GiB local volumes.
 Disposable isolation tenant B was retired with a verified final backup,
 releasing its two 10 GiB slots. See the
 [sizing and storage checkpoint](docs/CHECKPOINT.md#saas-resource-defaults-and-existing-volumes)
-before planning any move to smaller volumes.
+for the live controls and the
+[2 GiB migration rehearsal](docs/CHECKPOINT.md#tenant-c-2-gib-restore-rehearsal)
+for the verified restore and the rollback check that blocks cutover.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
