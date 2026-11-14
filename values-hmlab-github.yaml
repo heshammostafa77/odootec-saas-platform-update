@@ -41,13 +41,14 @@ github:
       importDatabaseSize: 10Gi
       importTimeoutSeconds: 1800
       timeoutSeconds: 1800
-    buildBackupSize: 10Gi
+    buildBackupSize: 2Gi
     buildTestDatabaseSize: 4Gi
     buildTimeoutSeconds: 900
     buildSourceArchiveMaxMiB: 32
     existingSecret: project-connect
-    storageClass: hmlab-project-local
-    storageSize: 10Gi
+    storageClass: hmlab-production-capped-local
+    legacyProjectStorageClass: hmlab-project-local
+    storageSize: 2Gi
     checkLocalCapacity: true
     databaseInstances: 1
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie

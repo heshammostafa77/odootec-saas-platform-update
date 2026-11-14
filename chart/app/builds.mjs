@@ -1,5 +1,6 @@
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
+import { saasProvisioningOverrides } from './saas-sizing.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
@@ -390,8 +391,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
       delete state.saasSeed;
       delete state.saasBootstrap;
-      if (!state.development && state.environment === state.project && environment.record.data.saasSizing)
-        state.backupVolumeSize = JSON.parse(environment.record.data.saasSizing).backupGiB + 'Gi';
+      const sizing = state.environment === state.project && environment.record.data.saasSizing;
+      const storage = state.environment !== state.project ? stagingStorage(settings) : sizing
+        ? {...settings,...saasProvisioningOverrides(JSON.parse(sizing),settings)} : settings;
+      if (!state.development && sizing) state.backupVolumeSize = storage.buildBackupSize;
       const data = environment.record.data;
       if (data.saasOrderId && state.fresh && !state.development && state.environment === state.project) {
         if (data.saasPhase !== 'provisioning' || state.sha !== data.saasRevision || !data.saasSeed)
@@ -408,7 +411,6 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         state.previousModules = JSON.parse(prior.data.state).modules || state.previousModules;
       }
       if (!state.development && settings.checkLocalCapacity) {
-        const storage = state.environment === state.project ? settings : stagingStorage(settings);
         const ownClaim = await k(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
         if (ownClaim.status === 404) {
           if (state.environment !== state.project) throw Error('The Staging rollback claim is missing. Restore its local volume binding before retrying.');
@@ -429,8 +431,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }, 'networking.k8s.io/v1');
       if (!state.development) {
         await create(core + '/persistentvolumeclaims', 'PersistentVolumeClaim', state.environment + '-build-backups', state, {
-          spec: { accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
-            resources: { requests: { storage: state.backupVolumeSize || settings.buildBackupSize || '10Gi' } } }
+          spec: { accessModes: ['ReadWriteOnce'], storageClassName: storage.storageClass,
+            resources: { requests: { storage: state.backupVolumeSize || storage.buildBackupSize || '10Gi' } } }
         });
       }
       await job(state, 'check');

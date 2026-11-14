@@ -6,7 +6,7 @@ import { stagingStorage } from './staging-capacity.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
-  const storageClasses = [settings.storageClass, stagingClass].filter(Boolean);
+  const storageClasses = [settings.storageClass, settings.legacyProjectStorageClass, stagingClass].filter(Boolean);
   const recycling = localVolumeRecycler(kubernetes, settings, pilot, storageClasses);
   const cleanupAction = pilot.parentStateName ? 'Delete Staging' : 'Delete Project';
   const { project: name, workloadNamespace: namespace, host } = pilot;

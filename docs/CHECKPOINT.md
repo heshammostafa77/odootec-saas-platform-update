@@ -4148,6 +4148,31 @@ the filter totals in both interfaces. Rollback points are Store **38**,
 Portal UI **61**, then backend **175**. Store **39** uses image digest
 `sha256:3f5f558e3c4d923fb70db7b525ba854fddb8ed91526a61656f08a16830205138`.
 
+## Regular and SaaS Production sizing
+
+November 14, 2026. Backend **177** makes new regular Production and default
+SaaS reservations use the capped Production storage class, with 2 GiB
+for PostgreSQL and 2 GiB for rollback. Limits are 1 Odoo core, 2 PostgreSQL
+cores, and 1 GiB RAM per container. Production requests total 0.75 CPU
+cores and 1.5 GiB RAM. Live Store defaults independently confirmed the
+same limits and 10-day SaaS retention. A subscription and its linked PRD
+project share one environment. Explicit larger SaaS reservations use the
+legacy pool when an eligible pair exists. Staging retains its own pool,
+0.35 core and 768 MiB combined requests, and a 1-core PostgreSQL limit.
+Odoo and PostgreSQL each have a 1 GiB limit in Staging.
+
+Migrated `hmlab-ee20-verify` first, then `construction-saas-kit` PRD.
+Verified each PostgreSQL archive, restored database fingerprints, copied
+and verified ten total rollback files, and restored both daily schedules.
+Preserved the four old volumes under Retain. Production's 2 GiB database
+profile targets 512 MB of WAL. All three regular Staging Odoo rollouts
+and both Production login checks passed. Talabat and Aqary workloads
+were outside the migration scope. Two available capped volumes on each
+worker provide one new Production storage pair per worker, subject to
+the remaining placement checks. No new live environment was provisioned
+to check the defaults. Backend **176** is the prior release and a Helm
+rollback leaves the live storage migrations in place.
+
 ## Next action
 
 Review the [SaaS memory limits](#saas-memory-limit-rollout) after the

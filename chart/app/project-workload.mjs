@@ -24,7 +24,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
   const settings = sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
-    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing)} : config.provisioning;
+    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning;
   const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
@@ -110,7 +110,10 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances: settings.databaseInstances,
-    ...(!sourceProject && budgets && {postgresql:{parameters:productionPostgresParameters}}),
+    ...(!sourceProject && budgets && {postgresql:{parameters:{
+      ...productionPostgresParameters,
+      ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
+    }}}),
     ...(settings.postgresImage && { imageName: settings.postgresImage }),
     enableSuperuserAccess: false,
     monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },

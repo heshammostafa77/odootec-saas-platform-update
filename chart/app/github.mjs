@@ -772,7 +772,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
       return;
     }
-    const overrides = data.saasSizing ? saasProvisioningOverrides(JSON.parse(data.saasSizing)) : undefined;
+    const overrides = data.saasSizing ? saasProvisioningOverrides(JSON.parse(data.saasSizing),config.provisioning) : undefined;
     const capacityPlan = data.capacityPlan ? JSON.parse(data.capacityPlan) : await admitStaging({project:data.name,production:true,projects:await dynamicProjects(),overrides});
     if (!await storageAvailable(data.name,overrides)) return;
     if (!data.capacityPlan && capacityPlan) record = await saveManaged(record,{capacityPlan:JSON.stringify(capacityPlan)});

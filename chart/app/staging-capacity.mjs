@@ -1,7 +1,7 @@
 // Admission is deliberately conservative: a local staging environment and its
 // build scratch must fit on one healthy storage node, leaving production headroom.
 export const stagingResources = {
-  odoo: {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'1',memory:'2Gi'}},
+  odoo: {requests:{cpu:'250m',memory:'512Mi'},limits:{cpu:'1',memory:'1Gi'}},
   database: {requests:{cpu:'100m',memory:'256Mi'},limits:{cpu:'1',memory:'1Gi'}},
   gateway: {requests:{cpu:'25m',memory:'16Mi'},limits:{cpu:'250m',memory:'128Mi'}}
 };
@@ -15,7 +15,7 @@ export function stagingStorage(settings) {
 }
 export const productionResources = {
   ...stagingResources,
-  database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'2Gi'}}
+  database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'1Gi'}}
 };
 export const productionPostgresParameters = {
   shared_buffers:'512MB', effective_cache_size:'1GB', work_mem:'4MB',
@@ -87,7 +87,7 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
        quantity(node.status.allocatable.cpu)-cpu<budget.cpu) continue;
     return {node:name,backupVolume:backupVolume.metadata.name};
   }
-  if(!slots) throw Error('No eligible local volumes are available for another Staging database and rollback snapshot. Ask the administrator to add storage or replenish cleared local volume slots.');
+  if(!slots) throw Error('No eligible local volumes are available for another '+(production?'Production':'Staging')+' database and rollback snapshot on the same worker.');
   if(!telemetry) throw Error('Capacity monitoring is unavailable or stale. Staging creation is paused until current disk and memory measurements are available.');
   if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
   throw Error('Worker memory or CPU capacity is insufficient for another '+(production?'Production':'Staging')+' environment while preserving Production headroom.');

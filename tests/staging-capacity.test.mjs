@@ -5,6 +5,7 @@ import {createHmac} from 'node:crypto';
 import {choosePlacement,podRequest,quantity,stagingAdmission,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
+import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources} from '../chart/app/saas-sizing.mjs';
 function fixture(){
  const node={metadata:{name:'worker'},spec:{},status:{allocatable:{memory:'16Gi',cpu:'8'},conditions:[{type:'Ready',status:'True'}]}};
  const volume=name=>({metadata:{name},status:{phase:'Available'},spec:{local:{path:'/data/'+name},storageClassName:'local',accessModes:['ReadWriteOnce'],capacity:{storage:'10Gi'},nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'kubernetes.io/hostname',operator:'In',values:['worker']}]}]}}}});
@@ -138,4 +139,16 @@ test('new SaaS reservations use their own volume requests and compute limits',as
  assert.deepEqual(db.spec.resources,{requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'1500m',memory:'2048Mi'}});
  assert.equal(db.spec.storage.size,'2Gi');
  assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'2Gi');
+});
+
+test('default SaaS and regular Production profiles agree, and larger SaaS reservations use the larger volume pool',()=>{
+ const {odoo,database}=saasWorkloadResources(saasSizingDefaults);
+ for(const [saas,regular] of [[odoo,productionResources.odoo],[database,productionResources.database]]) {
+  assert.deepEqual(saas.requests,regular.requests);
+  for(const resource of ['cpu','memory']) assert.equal(quantity(saas.limits[resource]),quantity(regular.limits[resource]));
+ }
+ const settings={legacyProjectStorageClass:'legacy'};
+ assert.deepEqual(saasProvisioningOverrides(saasSizingDefaults,settings),{storageSize:'2Gi',buildBackupSize:'2Gi'});
+ assert.deepEqual(saasProvisioningOverrides({...saasSizingDefaults,backupGiB:10},settings),
+  {storageSize:'2Gi',buildBackupSize:'10Gi',storageClass:'legacy'});
 });

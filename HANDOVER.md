@@ -60,6 +60,13 @@ New forks use the same sizes. See the
 [rollout checkpoint](docs/CHECKPOINT.md#odoo-cpu-and-staging-storage-rollout)
 for the live verification and available slots.
 
+**Shared Production sizing.** Backend 177 gives new regular and
+default SaaS Production environments 1 core and 1 GiB RAM for Odoo,
+2 cores and 1 GiB RAM for PostgreSQL, and separate 2 GiB PostgreSQL and
+rollback volumes. Staging uses a 1-core PostgreSQL limit. The five
+running regular environments were verified against these profiles.
+See the [sizing checkpoint](docs/CHECKPOINT.md#regular-and-saas-production-sizing).
+
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)

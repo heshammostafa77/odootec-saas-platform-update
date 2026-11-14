@@ -14,7 +14,7 @@ import time
 spec=importlib.util.spec_from_file_location('resource_helpers',Path(__file__).with_name('apply-legacy-resource-limits.py'))
 helpers=importlib.util.module_from_spec(spec);spec.loader.exec_module(helpers)
 TARGETS=['hmlab-ee18-verify','hmlab-ee19-verify','hmlab-ee20-verify','hmlab-project-test','shada-custom-addons']
-RESOURCES={'requests':{'cpu':'500m','memory':'1Gi'},'limits':{'cpu':'2','memory':'2Gi'}}
+RESOURCES={'requests':{'cpu':'500m','memory':'1Gi'},'limits':{'cpu':'2','memory':'1Gi'}}
 PARAMETERS={'shared_buffers':'512MB','effective_cache_size':'1GB','work_mem':'4MB','maintenance_work_mem':'64MB','max_connections':'100'}
 LOCK='hmlab.io/build-lock'
 

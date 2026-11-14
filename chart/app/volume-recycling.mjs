@@ -31,7 +31,7 @@ export function localVolumeRecycler(k,settings,pilot,storageClasses=[settings.st
        expression?.key!=='kubernetes.io/hostname'||expression.operator!=='In'||expression.values?.length!==1||
        !policy.nodes?.includes(expression.values[0])) fail();
     return {capacity:{storage:s.capacity.storage},accessModes:['ReadWriteOnce'],volumeMode:'Filesystem',
-      persistentVolumeReclaimPolicy:'Retain',storageClassName:settings.storageClass,
+      persistentVolumeReclaimPolicy:'Retain',storageClassName:s.storageClassName,
       local:{path},nodeAffinity:s.nodeAffinity};
   }
   function recordOf(receipt) {

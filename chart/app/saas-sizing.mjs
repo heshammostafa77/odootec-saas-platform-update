@@ -2,8 +2,8 @@ import {productionResources} from './staging-capacity.mjs';
 
 export const saasSizingDefaults = {
   databaseGiB: 2, backupGiB: 2, retentionDays: 10,
-  odooCpuMillis: 1000, odooMemoryMiB: 2048,
-  postgresCpuMillis: 2000, postgresMemoryMiB: 2048
+  odooCpuMillis: 1000, odooMemoryMiB: 1024,
+  postgresCpuMillis: 2000, postgresMemoryMiB: 1024
 };
 
 export function validSaasSizing(input, {legacyRetention = false} = {}) {
@@ -27,6 +27,8 @@ export function saasWorkloadResources(sizing) {
   };
 }
 
-export function saasProvisioningOverrides(sizing) {
-  return {storageSize:sizing.databaseGiB+'Gi', buildBackupSize:sizing.backupGiB+'Gi'};
+export function saasProvisioningOverrides(sizing, settings) {
+  const larger = sizing.databaseGiB > 2 || sizing.backupGiB > 2;
+  return {storageSize:sizing.databaseGiB+'Gi', buildBackupSize:sizing.backupGiB+'Gi',
+    ...(larger && settings.legacyProjectStorageClass && {storageClass:settings.legacyProjectStorageClass})};
 }
