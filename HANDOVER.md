@@ -77,13 +77,14 @@ The [Disposable Construction restore drill](docs/CHECKPOINT.md#construction-rest
 also runs on two dedicated 2 GiB volumes. The linked HMLAB project's PRD
 environment serves the same Odoo instance and database as its SaaS subscription.
 
-**Store Admin backup restore candidate.** **Customers → subscription →
+**Store Admin backup restore.** **Customers → subscription →
 Backups → Restore to new instance** creates a separate subscription under
 the original customer account. The administrator reviews the restored
 instance and records the agreed monthly USD charge before activation.
-The disposable Store and Odoo tests passed. See the
-[restore checkpoint](docs/CHECKPOINT.md#store-admin-restore-to-a-new-instance)
-for rollout and live verification.
+HMLAB runs this feature on Backend **178** and Store **40**. Both live
+disposable drills passed, covering a running tenant’s RustFS backup and
+a retired tenant’s final backup. See the
+[restore checkpoint](docs/CHECKPOINT.md#store-admin-restore-to-a-new-instance).
 
 **SaaS memory limits.** Store Admin's live defaults set 1 GiB each
 for Odoo and PostgreSQL on new reservations. See the

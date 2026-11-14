@@ -1757,7 +1757,7 @@ were used.
 
 ## Store Admin restore to a new instance
 
-November 14, 2026. The `codex/store-backup-restore` candidate adds
+November 14, 2026. The `codex/store-backup-restore` branch adds
 **Restore to new instance** under **Store Admin → Customers → subscription →
 Backups**. Eligible running backups have tenant-scoped archive metadata.
 A retired source requires the verified final backup receipt. The job checks
@@ -1791,17 +1791,59 @@ accepted the new password and rejected the original password and copied
 operator. The source kept its API key and database identity. The new instance
 had a different identity, no copied API keys and no copied sessions.
 
-Pending live validation. Render the backend and Store charts against the
-installed HMLAB values and verify the Store migration hook before rollout.
-Then run one live disposable Construction restore from an automatic or
-manual RustFS backup and another from a disposable retired tenant's final
-backup. Confirm scoped source reads, the exact code revision, private
-maintenance routing before activation, Odoo login, matching synthetic data
-and attachments, and independent backups and lifecycle after activation.
-Check that the feature introduces no changes to the two customer workloads.
-Retire the disposable targets through the normal verified final backup flow
-when the drill is complete. Live Store, backend and RustFS were not exercised
-by this candidate's local rehearsal.
+### HMLAB rollout and disposable restores
+
+Backend **178** and Store **40** were deployed from source commit `e8dacc4`.
+The backend render changed the API and import worker code. The Store render
+updated its web and worker image and ran the schema migration hook.
+Store image digest
+`sha256:7cc25adfd31fe36a96f4559f22da8fe0bbc8fa9017b6c917b8adc7cb4af31d98`.
+The previous Helm revisions are backend **177** and Store **39**. The
+Store migration adds columns that can remain in place when reverting
+the application.
+
+| Disposable source | Verified RustFS archive | New instance | Source revision |
+| --- | --- | --- | --- |
+| Running isolation C | `backup-saas-1d76ed31cc8e4879a5a-mwgcvlir-263eef` (2,044,772 bytes) | `restore-check-running-1114.dev.odootec.com` | `b7e94baf` |
+| Retired isolation B | `final-saas-3ca1702eec1049d880ac0c899-c280174b7e2f` (2,045,031 bytes) | `restore-check-final-1114.dev.odootec.com` | `64e0885c` |
+
+Store Admin rejected an attempt to select B's backup for C with HTTP 409.
+The target repositories matched the exact source Git trees. Both targets
+were assigned distinct PostgreSQL clusters with separate 2 GiB database
+and rollback volumes. Before activation, both HTTP and WebSocket routes
+served maintenance and the Store withheld the customer-facing instance URLs.
+
+Both targets reached Ready under their original customer accounts. The
+retired-source target reached Ready at 9:34 p.m. and the running-source
+target at 9:46 p.m. Cairo time. The original B subscription stayed retired
+with its database absent. The original C subscription stayed Ready with
+the same PostgreSQL cluster UID. The Store recorded USD 1 per month on
+each synthetic test subscription for the activation check. The test used
+no payment flow.
+
+Each new instance accepted fresh Odoo credentials and returned only its
+source's synthetic contact when queried for both markers. PostgreSQL
+contained 101 installed modules and 64 database-backed attachments
+totaling 305,407 bytes per instance. Each attachment fingerprint matched
+its isolated validation report. Both base URLs matched their target hosts
+and copied API keys were absent. Each target received its own daily backup
+CronJob after activation.
+
+Validation took about 10 minutes per archive. Database replacement jobs
+ran one at a time and each took about 10 to 11 minutes. PostgreSQL WAL
+sync waits accounted for much of the time on the disposable volumes.
+
+The two new disposable targets were retired through Store Admin after
+HMLAB verified their final backups in RustFS. The target restored from B
+has receipt `final-saas-7cf5ddbc9b9c4f68938a8173d-6e70354a505f`
+at 9:36 p.m. Cairo time. The target restored from C has receipt
+`final-saas-d37ca2a5dda24417baa60ecc2-d07313b6c26a` at 9:47 p.m.
+Cairo time. The final backups remain available for restore.
+
+Talabat and عقارى passed HTTPS login-page checks after the drills. Their
+Odoo deployment UIDs, generations and revisions, PostgreSQL cluster
+UIDs and generations, and rollback claims matched the pre-rollout
+snapshot. The Portal and Store health checks returned HTTP 200.
 
 ## SaaS customer administration
 
