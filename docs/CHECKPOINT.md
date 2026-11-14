@@ -627,10 +627,20 @@ upgrade, confirming fresh data reached Prometheus and Grafana. The check
 covered the monitoring path with synthetic data. Production history,
 every Odoo panel and all alert rules were outside the test scope.
 
-Before live promotion, check signed-in dashboards and alert queries for
-dependencies on `kube_secret_*`, preserve installed Helm values, record
-the rollback revision, and verify dashboard provisioning and Prometheus
-scrapes after rollout. Live HMLAB settings were outside this rehearsal.
+The November 14 live read-only preflight found no direct `kube_secret_*`
+or Secret resource selector references in the one provisioned dashboard
+ConfigMap, the 220 alerting and recording rules in 30 PrometheusRule
+objects, or the same 220 loaded rules in Prometheus. Prometheus reported
+zero rule errors. Dashboards and alerts stored only in Grafana's database
+were outside this check.
+
+The deployed `hmlab-monitor` release is chart 92.18.0, Helm revision 1.
+The installed Prometheus retention is 14 days or 8 GB, with an existing
+PVC on `hmlab-monitoring-local`. For a live rollout, use the installed
+values and the tested RBAC overlay, declare the ConfigMap-only Role before
+the upgrade, preserve the PVC, and retain revision 1 for rollback. Verify
+dashboard provisioning, fresh Prometheus scrapes, and Secret permission
+denials after rollout. No live change was made during the preflight.
 
 ## Verified external image backup
 
