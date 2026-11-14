@@ -469,10 +469,14 @@ ICMP echo. The HTTPS administration port is TCP 443. The backup SD-WAN
 member `We4G (lan3)` also permits HTTPS management and has a private
 interface address. Both custom local-in policy tables (IPv4 and IPv6)
 were empty, and the administrator configuration showed no explicit trusted
-hosts. This is a configuration exposure finding. External reachability
-of the management listener and IPv6 WAN exposure still need independent
-confirmation. The public web VIP on a separate IPv4 address forwards
-HTTPS to the Kubernetes gateway.
+hosts. From MiFi 4G, the Mac used a different gateway and public IPv4
+egress from the lab LAN, with zero connected VPN profiles reported.
+Unauthenticated HTTPS requests to `41.32.30.30:443` at `/` and
+`/ng/login` each returned HTTP 200 and FortiGate login HTML. The
+direct-IP probe used TLS without certificate validation and submitted
+no credentials. This confirms public IPv4 login-page reachability.
+IPv6 WAN reachability remains open. The public web VIP on a separate
+IPv4 address forwards HTTPS to the Kubernetes gateway.
 
 The single running Kubernetes API server on `k8s-cp01` had no audit flags
 in its pod spec, static manifest, or live process arguments. There was no
@@ -480,8 +484,8 @@ audit mount in the pod. Neither native audit backend (file or webhook)
 was configured, so Kubernetes API audit event retention is inapplicable
 in the current setup. See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
-For the remediation review, confirm the intended management path and verify
-external HTTPS reachability before changing WAN access. For Kubernetes,
+For the remediation review, confirm the intended management path before
+changing WAN access and repeat the independent HTTPS check afterward. For Kubernetes,
 prepare a metadata-level audit policy, restricted access to the audit sink,
 and explicit rotation and retention. Rehearse audit event capture and
 rotation before changing the live API server.
