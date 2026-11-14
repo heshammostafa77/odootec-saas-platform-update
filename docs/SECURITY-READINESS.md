@@ -22,8 +22,24 @@ and عقارى outside the test scope.
    synthetic contact isolation and distinct local backup claims passed.
    Request C replaced A after the original provisioning timeout.
 2. The [B and C RustFS drill](CHECKPOINT.md#disposable-b-and-c-object-store-backup-drill)
-   passed project scope, archive integrity and isolated SQL restore. Next,
-   test the same-account multi-company case and verify workload network isolation.
+   passed project scope, archive integrity and isolated SQL restore. Both
+   [portal imports](CHECKPOINT.md#b-and-c-portal-restore-targets) passed
+   authenticated Odoo and data checks on separate disposable targets. Next,
+   review workload network isolation and check the same-account multi-company
+   case using disposable subscriptions.
 3. Continue the off-LAN exposure and remaining checks in the table. Record
    outcomes and synthetic identifiers. Keep test credentials and session
    material out of the handover.
+
+## Operator involvement
+
+- Repository and Kubernetes configuration reviews, and checks on the
+  authorized disposable tenants, can proceed with existing access.
+- The WAN review needs a read-only FortiGate policy/NAT view or a redacted
+  export if access is unavailable. Testing the SFTP allowlist from both
+  sides also needs access to an approved source and an independent off-LAN
+  source.
+- Registry or vault recovery needs operator sign-in if MFA or account
+  recovery is required. The operator should choose the isolated cluster
+  and approve any resource spend, failover exercise on shared infrastructure,
+  or public pilot cutover.

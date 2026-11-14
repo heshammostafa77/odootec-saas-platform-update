@@ -110,10 +110,39 @@ peer. All 101 installed module versions matched each archive manifest.
 Each restore contained 64 database-backed attachments totaling 305,407
 bytes, with an attachment fingerprint matching its source database.
 The restore container and local archive copies were removed. Both source
-Odoo login pages returned HTTPS 200. Talabat and عقارى were outside the
-drill. Portal import and Odoo startup using these two restored copies were
-outside this SQL restore drill. The earlier separate Construction restore
-tested that workflow through Odoo login.
+Odoo login pages returned HTTPS 200. See the portal drill below for the
+separate application-level verification.
+
+### B and C portal restore targets
+
+The portal restore drill used fresh managed Construction targets
+`isolation-b-restore-44c9` (`saas-44c960b73219490ba96d4cd16`) and
+`isolation-c-restore-86a2` (`saas-86a2c6e431c14d6a97d250d25`).
+Each original SHA-256 was reverified before ZIP upload to the portal import
+API. The portal runs isolated validation, a target safety backup, database
+replacement, route restoration and Odoo readiness checks.
+
+B import `import-saas-44c960b73219490-mwfv2bat-205830` completed. HMLAB
+Connect opened authenticated Odoo with HTTP 200 and showed the B contact
+from the archive. The C contact was absent. PostgreSQL confirmed B's
+synthetic login and 101 matching module versions, 64 matching attachment
+payloads totaling 305,407 bytes, and the new base URL.
+
+C's initial bootstrap build returned a fetch error. The same immutable
+revision was queued again using portal Retry as
+`build-d0dd2401ab32b9dbe0e3d69b1181771a`. The failed C reservation was
+returned to provisioning with a catalog revision check so the normal
+managed reconciler could finish its readiness and DNS checks.
+
+C import `import-saas-86a2c6e431c14d6-mwfv73yj-28a6e6` completed after
+isolated validation and a fresh target safety backup. HMLAB Connect opened
+authenticated Odoo with HTTP 200. The C contact was visible and the B
+contact was absent. PostgreSQL confirmed C's synthetic login and 101 matching
+module versions, 64 matching attachment payloads totaling 305,407 bytes,
+and the new base URL.
+
+Both disposable restore targets and their safety backups were retained.
+The source tenants, Talabat and عقارى were outside the restore operations.
 
 ## Verified external image backup
 
