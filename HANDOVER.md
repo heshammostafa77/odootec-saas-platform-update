@@ -23,6 +23,9 @@ used a temporary Calico policy scoped to the disposable C jobs.
 [Backend 167 enforces per-environment job database access](docs/CHECKPOINT.md#namespace-wide-job-database-enforcement).
 All ten scheduled backup templates have matching database policies.
 Backend 166 is the compatibility rollback point.
+The [WAN and backup follow-up](docs/CHECKPOINT.md#scheduled-backup-and-wan-follow-up)
+records the disposable scheduled-template backup and the FortiGate SFTP
+source restriction gap. The first automatic run under enforcement is pending.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

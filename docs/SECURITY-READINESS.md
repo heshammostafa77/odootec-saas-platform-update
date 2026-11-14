@@ -36,7 +36,8 @@ and عقارى outside the test scope.
    is live on backend 167. Revision 166 is the compatibility rollback point.
    The [multi-company check](CHECKPOINT.md#store-account-with-multiple-companies)
    passed at Review. With two eligible PV pairs, repeat it after activation.
-4. Continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),
+4. Review the [WAN and backup follow-up](CHECKPOINT.md#scheduled-backup-and-wan-follow-up),
+   then continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),
    off-LAN exposure and remaining checks in the table. Record
    outcomes and synthetic identifiers. Keep test credentials and session
    material out of the handover.

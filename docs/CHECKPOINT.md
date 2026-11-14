@@ -420,6 +420,37 @@ the protected tenant baselines and login pages, and portal health. Revision
 rollback target. The actual workflow test used a manual backup. The next
 scheduled run can be checked through the existing daily backup history.
 
+### Scheduled backup and WAN follow-up
+
+On November 14, all ten scheduled backup templates still matched their
+database policies on backend 167. The 01:00 UTC run preceded enforcement.
+Six schedules reported success for that run, and four had no run recorded.
+The first automatic run under enforcement is due November 15 at 03:00
+Cairo time. Verify all ten job outcomes and archive records after it runs.
+One backup launched from disposable C's actual CronJob template completed
+under enforcement. Its 2,047,927-byte archive downloaded through the portal
+and matched the recorded SHA-256. This test did not change the schedule.
+
+The FortiGate Firewall Policy and Virtual IPs views showed three inbound
+IPv4 forwards in the reviewed policy set. HTTP and HTTPS lead to the
+Kubernetes gateway. The TCP 2222 SFTP rule permits all source addresses,
+and its virtual IP had Optional Filters disabled. The Kubernetes SFTP
+LoadBalancer and NetworkPolicy still list only the approved /32 for
+TCP 2222. Verify the source restriction from independent allowed and
+disallowed connections and review a matching firewall source restriction.
+The reviewed forwarding rules showed no direct entries for Proxmox,
+Kubernetes API, PostgreSQL, RustFS or monitoring. WAN local-in access,
+IPv6 and off-LAN reachability remain unverified.
+
+The Kubernetes API server pod had no explicit `--audit-*` options.
+Confirm the audit backend and retention before closing the audit item.
+Regular containers in the sampled project, platform, Store and transfer
+pods had no privileged flag, host networking or hostPath volumes.
+Monitoring node exporters used host networking and host mounts. The
+Construction disk collector also had host mounts. Review their mount
+scope and permissions as part of the infrastructure exception review.
+FortiGate settings, customer workloads and backup schedules were left in place.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
