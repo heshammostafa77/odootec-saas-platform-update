@@ -20,9 +20,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   t.after(() => db.end());
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
   const projects = new Map(), requests = [], delivered = [];
+  let resourceRows = [];
   const token = 'local-managed-test';
   let statusAttempts = 0;
   const route = managedSaasRoutes({
+    resources:async()=>({instances:resourceRows,checkedAt:'2026-11-14T10:00:00Z',partial:false}),
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
     addressAvailable: async name => name !== 'taken-name',
     reserve:async (order,approved) => {
@@ -134,6 +136,11 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
     return {status:response.status,body:await response.json()};
   };
   const customers = '/admin/customers';
+  assert.equal((await get('/admin/resources',owner.cookie)).status,403);
+  resourceRows=[{id,memoryBytes:1048576},{id:uid,memoryBytes:1234}];
+  const summary=await get('/admin/resources',admin.cookie);
+  assert.equal(summary.status,200);
+  assert.deepEqual(summary.body.instances.map(row=>[row.id,row.company,row.memoryBytes]),[[id,tenantCompany,1048576]]);
   assert.equal((await get(customers,owner.cookie)).status,403);
   const listed = await get(customers+'?q=managed%40example.test',admin.cookie);
   assert.equal(listed.status,200);

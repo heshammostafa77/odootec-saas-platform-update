@@ -3741,6 +3741,33 @@ Helm revision. Run scripts/setup-laptop.sh once per clone and scripts/check.sh
 before pushing. Windows uses Git Bash and its documented Python/OpenSSH setup.
 Credentials, database exports and proprietary source stay outside Git.
 
+## Store Admin running SaaS resource summary
+
+November 14, 2026. Store Admin → **Resource usage** shows one row per
+running managed SaaS subscription, named by company and Odoo hostname.
+The table refreshes every 30 seconds. It supports package and text filters,
+sortable metric columns, and links that open the selected subscription.
+The backend uses one cached, batched Prometheus snapshot and checks for a
+ready Odoo container. Suspended, expired, retiring and deleted projects
+are excluded. Access requires Store Admin and the managed integration token.
+
+RAM and CPU cover running Odoo and PostgreSQL pods, including their
+regular sidecars. RAM percentage requires configured memory limits for
+the counted containers. Disk usage and capacity cover bound PostgreSQL
+claims, and database size is a separate metric. Missing measurements
+appear as dashes. Build scratch and backup storage stay in Infrastructure
+Monitoring. Filesystem and network availability depend on the node
+metrics exporters.
+
+Repository and Store tests passed. The Store integration test verified
+customer denial and matching resource rows to local subscriptions.
+Chrome with synthetic metrics verified sorting, filters, the RAM bar,
+unavailable values, narrow-screen scrolling and the subscription link.
+The candidate is source only. To roll out, deploy the HMLAB backend first,
+then the Store. Preserve the active HSTS and report-only CSP settings.
+Verify the metrics against Prometheus and existing per-subscription Usage
+on a disposable tenant before accepting the live page.
+
 ## Next action
 
 For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).

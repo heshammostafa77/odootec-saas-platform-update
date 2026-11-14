@@ -7,6 +7,10 @@ truth. Pull `codex/saas-target-sizing` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Store Admin resource summary.** The source candidate adds **Resource usage**
+for running managed SaaS instances. See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
+for metric scope, local verification and rollout order.
+
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
 [exposure and isolation checkpoint](docs/CHECKPOINT.md#public-exposure-and-saas-isolation-review)

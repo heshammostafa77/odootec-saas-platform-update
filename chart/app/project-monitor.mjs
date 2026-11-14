@@ -1,5 +1,76 @@
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
+import {quantity} from './staging-capacity.mjs';
+
+export async function saasResourceSnapshot({projects, namespace, kubernetes, prometheusUrl, fetcher=fetch}) {
+  const checkedAt = new Date().toISOString();
+  if (!projects.length) return {checkedAt, instances:[], partial:false};
+  const core = '/api/v1/namespaces/' + namespace;
+  const scope = 'namespace=' + JSON.stringify(namespace);
+  const containers = scope + ',container!="",container!="POD",image!=""';
+  async function list(resource) {
+    const items = [];
+    let cursor;
+    do {
+      const query = new URLSearchParams({limit:'500', ...(cursor && {continue:cursor})});
+      const result = await kubernetes(core + '/' + resource + '?' + query);
+      if (result.status!==200) throw Error('SaaS resource inventory is unavailable.');
+      items.push(...result.data.items);
+      cursor = result.data.metadata?.continue;
+    } while (cursor);
+    return items;
+  }
+  async function metric(query, label) {
+    if (!prometheusUrl) throw Error('Prometheus is unavailable.');
+    const url = new URL('/api/v1/query',prometheusUrl);
+    url.search = new URLSearchParams({query,time:Date.parse(checkedAt)/1000});
+    const response = await fetcher(url,{signal:AbortSignal.timeout(6500)});
+    const body = await response.json();
+    if (!response.ok || body.status!=='success') throw Error('Metric query failed.');
+    return new Map(body.data.result.flatMap(sample=>{
+      const value = Number(sample.value[1]);
+      return Number.isFinite(value) && value>=0 ? [[sample.metric[label],value]] : [];
+    }));
+  }
+  const network = direction => 'sum by (pod) (max by (pod,interface) (rate(container_network_'+direction+'_bytes_total{'+scope+',pod!="",interface!="lo"}[5m])))';
+  const [pods,claims,metrics] = await Promise.all([
+    list('pods'), list('persistentvolumeclaims'),
+    Promise.allSettled([
+      metric('sum by (pod) (rate(container_cpu_usage_seconds_total{'+containers+'}[5m]))','pod'),
+      metric('sum by (pod) (container_memory_working_set_bytes{'+containers+'})','pod'),
+      metric('max by (cnpg_cluster) (cnpg_pg_database_size_bytes{'+scope+',datname="odoo"})','cnpg_cluster'),
+      metric('max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{'+scope+'})','persistentvolumeclaim'),
+      metric(network('receive'),'pod'), metric(network('transmit'),'pod')
+    ])
+  ]);
+  const [cpu,memory,database,disk,rx,tx] = metrics.map(result=>result.value || new Map());
+  const sum = values => values.length && values.every(Number.isFinite) ? values.reduce((a,b)=>a+b,0) : null;
+  const configuredBytes = value => {
+    try { return quantity(value) || null; } catch { return null; }
+  };
+  const running = pods.filter(pod=>pod.status?.phase==='Running' && !pod.metadata.deletionTimestamp &&
+    !pod.metadata.ownerReferences?.some(owner=>owner.kind==='Job'));
+  const byLabel = (items,key) => Map.groupBy(items,item=>item.metadata.labels?.[key]);
+  const appPods = byLabel(running,'hmlab.io/project');
+  const dbPods = byLabel(running,'cnpg.io/cluster');
+  const dbClaims = byLabel(claims.filter(claim=>claim.status?.phase==='Bound'),'cnpg.io/cluster');
+  const instances = projects.flatMap(({id,name})=>{
+    const app = (appPods.get(name) || []).filter(pod=>pod.spec.containers.some(container=>container.name==='odoo'));
+    if (!app.some(pod=>pod.status.containerStatuses?.some(container=>container.name==='odoo'&&container.ready))) return [];
+    const group = [...new Set([...app, ...(dbPods.get(name+'-db') || [])])];
+    const storage = dbClaims.get(name+'-db') || [];
+    const podSum = values => sum(group.map(pod=>values.get(pod.metadata.name)));
+    return [{
+      id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
+      memoryLimitBytes:sum(group.flatMap(pod=>pod.spec.containers.map(container=>configuredBytes(container.resources?.limits?.memory)))),
+      databaseBytes:database.get(name+'-db') ?? null,
+      diskUsedBytes:sum(storage.map(claim=>disk.get(claim.metadata.name))),
+      diskCapacityBytes:sum(storage.map(claim=>configuredBytes(claim.status.capacity?.storage))),
+      receiveBytesPerSecond:podSum(rx), transmitBytesPerSecond:podSum(tx)
+    }];
+  });
+  return {checkedAt,instances,partial:metrics.some(result=>result.status==='rejected')};
+}
 
 const adminPanels = [
   ['Database transactions','tx/s',[

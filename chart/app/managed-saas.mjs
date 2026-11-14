@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, operations, updates, rollout, resources }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -62,7 +62,11 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       return true;
     }
     try {
-      if (url.pathname === base + '/rollout') {
+      if (url.pathname === base + '/resources') {
+        if (req.method!=='GET') send(405,{error:'Method not allowed.'});
+        else if (!resources) send(404,{error:'SaaS resource monitoring is unavailable.'});
+        else send(200,await resources());
+      } else if (url.pathname === base + '/rollout') {
         const solution=url.searchParams.get('solution') ?? 'construction';
         if (!['construction','property','fund'].includes(solution)) send(422,{error:'Choose a valid SaaS package.'});
         else if (!rollout) send(404,{error:'SaaS Kit rollouts are unavailable.'});

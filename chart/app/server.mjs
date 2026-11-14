@@ -155,7 +155,7 @@ const managedSaas = managedSaasRoutes({
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
   lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, operations: projects.managedOperations,
-  updates: projects.managedUpdates, rollout: projects.managedRollout
+  updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources
 });
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

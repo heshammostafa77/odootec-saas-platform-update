@@ -100,6 +100,29 @@ dd { margin: 0; font-weight: 700; }
 .instance p { margin-bottom: 8px; }
 .metric { font-size: 1.5rem; font-weight: 700; color: var(--teal); }
 .table-wrap { padding: 0; overflow: auto; }
+.resource-table {
+  color: #e0e6ed;
+  background: #16202a;
+  border-color: #35414c;
+  color-scheme: dark;
+}
+.resource-table table { width: 100%; min-width: 1060px; font-variant-numeric: tabular-nums; }
+.resource-table th, .resource-table td { text-align: right; white-space: nowrap; border-color: #35414c; }
+.resource-table th:first-child { text-align: left; }
+.resource-table thead th { background: #202c38; color: #b9c7d4; }
+.resource-table tbody th { background: transparent; }
+.resource-table tbody tr:nth-child(even) { background: #1a2631; }
+.resource-table th a { color: #9ce5d8; }
+.resource-table th small { display: block; color: #b4c0cb; margin-top: 4px; font-weight: normal; }
+.resource-table .resource-sort { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: inherit; }
+.resource-meter { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.resource-meter meter { width: 92px; height: 16px; }
+.resource-meter meter::-webkit-meter-bar { background: #35414c; border: 0; }
+.resource-meter meter::-webkit-meter-optimum-value { background: #68c99c; }
+.resource-meter meter::-webkit-meter-suboptimum-value { background: #e7b562; }
+.resource-meter meter::-webkit-meter-even-less-good-value { background: #f48b88; }
+.resource-meter span { min-width: 52px; }
+.resource-note { max-width: 85ch; }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: .91rem; }
 th, td { padding: 14px 12px; border-bottom: 1px solid var(--border); }
 th { background: #eeeFE9; }

@@ -331,6 +331,24 @@ export function storeApp({ db, provider, env = process.env }) {
       "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;
     res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && !occupied && canApprove(row)})) });
   });
+  app.get('/api/admin/resources', account, admin, async (_req,res) => {
+    if (!provider?.resources) return error(res,503,'Instance resource monitoring is unavailable.');
+    try {
+      const {instances,checkedAt,partial} = await provider.resources();
+      const {rows} = await db.query(`
+        SELECT s.id,s.account_id,s.solution,s.instance_url,coalesce(nullif(btrim(s.company_name),''),a.company) AS company
+        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+        WHERE s.status='ready' AND s.instance_id='managed-'||s.id AND s.id=ANY($1::uuid[])`,
+      [instances.map(instance=>instance.id)]);
+      const byId = new Map(rows.map(row=>[row.id,row]));
+      res.json({checkedAt,partial,instances:instances.flatMap(instance=>{
+        const row = byId.get(instance.id);
+        return row ? [{...instance,...row,instance_url:safeInstanceUrl(row.instance_url)}] : [];
+      })});
+    } catch {
+      error(res,502,'Instance resource monitoring is temporarily unavailable.');
+    }
+  });
   app.get('/api/admin/customers', account, admin, async (req,res) => {
     const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
     const page = Number(req.query.page ?? 1);

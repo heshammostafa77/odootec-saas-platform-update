@@ -336,10 +336,80 @@ function ProvisioningActivity({request}) {
     ]}/>
   </section>;
 }
-function AdminNavigation({customers=false,updates=false}) {
-  return <><a href="/admin" aria-current={customers||updates?undefined:'page'}>Subscription requests</a>
+function AdminNavigation({customers=false,updates=false,resources=false}) {
+  return <><a href="/admin" aria-current={customers||updates||resources?undefined:'page'}>Subscription requests</a>
     <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a>
-    <a href="/admin/updates" aria-current={updates?'page':undefined}>Updates</a></>;
+    <a href="/admin/updates" aria-current={updates?'page':undefined}>Updates</a>
+    <a href="/admin/resources" aria-current={resources?'page':undefined}>Resource usage</a></>;
+}
+
+const memoryPercent = row => Number.isFinite(row.memoryBytes) && row.memoryLimitBytes>0
+  ? 100*row.memoryBytes/row.memoryLimitBytes : null;
+function resourceSize(value,rate=false) {
+  if (!Number.isFinite(value)) return '—';
+  const scale = value>=2**30 ? [2**30,'GiB'] : value>=2**20 ? [2**20,'MiB'] : value>=2**10 ? [2**10,'KiB'] : [1,'B'];
+  return (value/scale[0]).toLocaleString(undefined,{maximumFractionDigits:2})+' '+scale[1]+(rate?'/s':'');
+}
+const resourceColumns = [
+  ['company','Instance',row=>row.company],
+  ['memory','RAM used',row=>row.memoryBytes,resourceSize],
+  ['limit','RAM limit',row=>row.memoryLimitBytes,resourceSize],
+  ['percent','RAM used %',memoryPercent,value=>Number.isFinite(value)?<div className="resource-meter">
+    <meter aria-label="RAM used" min="0" max="100" low="65" high="85" optimum="0" value={Math.min(100,value)}/>
+    <span>{value.toFixed(1)}%</span>
+  </div>:'—'],
+  ['cpu','CPU cores',row=>row.cpuCores,value=>Number.isFinite(value)?value.toLocaleString(undefined,{maximumFractionDigits:3}):'—'],
+  ['database','Database',row=>row.databaseBytes,resourceSize],
+  ['disk','Disk used',row=>row.diskUsedBytes,resourceSize],
+  ['capacity','Disk capacity',row=>row.diskCapacityBytes,resourceSize],
+  ['rx','RX / sec',row=>row.receiveBytesPerSecond,value=>resourceSize(value,true)],
+  ['tx','TX / sec',row=>row.transmitBytesPerSecond,value=>resourceSize(value,true)]
+];
+
+function AdminResources({account}) {
+  const {data,error}=useData('/admin/resources',30000);
+  const [search,setSearch]=useState('');
+  const [solution,setSolution]=useState('');
+  const [sort,setSort]=useState({key:'company',descending:false});
+  const getValue=resourceColumns.find(([key])=>key===sort.key)[2];
+  const query=search.trim().toLocaleLowerCase();
+  const rows=(data?.instances || []).filter(row=>(!solution||row.solution===solution) &&
+    [row.company,hostname(row.instance_url)].some(value=>value.toLocaleLowerCase().includes(query))).sort((a,b)=>{
+      const left=getValue(a),right=getValue(b);
+      if (left==null || right==null) return Number(left==null)-Number(right==null);
+      const order=typeof left==='string'?left.localeCompare(right):left-right;
+      return (sort.descending?-order:order) || a.company.localeCompare(b.company);
+    });
+  return <Workspace account={account} navigation={<AdminNavigation resources/>}>
+    <WorkspaceHeading section="Administration" title="Running SaaS instances"/>
+    <div className="dashboard-stack">
+      <ErrorNotice message={error}/>
+      <div className="dashboard-toolbar">
+        <input type="search" aria-label="Search instances" placeholder="Search by company or Odoo address" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <label className="workspace-picker">Package <select value={solution} onChange={e=>setSolution(e.target.value)}>
+          <option value="">All packages</option>
+          {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
+        </select></label>
+      </div>
+      {data && <p className="muted">{rows.length} of {data.instances.length} running · Sampled {date(data.checkedAt)}</p>}
+      {data?.partial && <p role="status">Some metrics are temporarily unavailable.</p>}
+      {!data&&!error && <p role="status">Loading resource usage…</p>}
+      {data&&!rows.length && <p>{data.instances.length?'No instances match these filters.':'No running managed SaaS instances.'}</p>}
+      {rows.length>0 && <div className="panel table-wrap resource-table" tabIndex="0" role="region" aria-label="Running SaaS instance resources">
+        <table aria-label="Instance resource usage"><thead><tr>{resourceColumns.map(([key,label])=><th key={key} scope="col"
+          aria-sort={sort.key===key?(sort.descending?'descending':'ascending'):undefined}>
+          <button className="resource-sort" onClick={()=>setSort({key,descending:sort.key===key?!sort.descending:key!=='company'})}>
+            {label}{sort.key===key&&<span aria-hidden="true">{sort.descending?' ↓':' ↑'}</span>}
+          </button>
+        </th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id}>
+          <th scope="row"><a href={'/admin/customers?'+new URLSearchParams({customer:row.account_id,subscription:row.id})}><bdi>{row.company}</bdi></a>
+            <small dir="ltr">{hostname(row.instance_url)}</small></th>
+          {resourceColumns.slice(1).map(([key,_label,get,format])=><td key={key}>{format(get(row))}</td>)}
+        </tr>)}</tbody></table>
+      </div>}
+      {data && <p className="muted resource-note">CPU and network are five-minute averages for Odoo and PostgreSQL pods. RAM percentage uses configured container limits. Disk covers bound PostgreSQL volumes. A dash means there is no complete measurement.</p>}
+    </div>
+  </Workspace>;
 }
 
 function Retirement({order,onChange}) {
@@ -714,7 +784,7 @@ function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
   const [search,setSearch]=useState('');
   const [page,setPage]=useState(1);
-  const [selected,setSelected]=useState(null);
+  const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
   const {data,error}=useData(id?'/admin/customers/'+encodeURIComponent(id):
     '/admin/customers?'+new URLSearchParams({q:search,page:String(page)}));
   const order=data?.subscriptions?.find(item=>item.id===selected);
@@ -842,7 +912,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates'].includes(path);
+  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources'].includes(path);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
@@ -852,6 +922,7 @@ function App() {
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;

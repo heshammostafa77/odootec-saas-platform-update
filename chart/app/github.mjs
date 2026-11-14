@@ -1,6 +1,6 @@
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
-import {adminUsagePanelTitles,projectMonitor} from './project-monitor.mjs';
+import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
@@ -822,6 +822,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (result.status!==200) return {status:result.status===400 || result.status===404 ? 409 : 502,
       body:{error:'Odoo logs are temporarily unavailable. The pod may be starting.'}};
     return {status:200,body:{pod:pod.metadata.name,logs:result.data.replace(/\bS\/[A-Za-z0-9_-]+/g,'S/[redacted]')}};
+  }
+
+  let resourcesCache, resourcesPending;
+  async function managedResources() {
+    if (resourcesCache && Date.now()-Date.parse(resourcesCache.checkedAt)<25_000) return resourcesCache;
+    resourcesPending ??= (async()=>{
+      const projects = (await dynamicProjects()).flatMap(({project,record:{data}})=>{
+        const id = data.saasOrderId;
+        return id && project===managedProjectSlug(id) && data.saasPhase==='ready' && data.provisioned &&
+          !data.deleting && !data.saasRetirement && !subscriptionPaused(data) ? [{id,name:project}] : [];
+      });
+      return resourcesCache = await saasResourceSnapshot({projects,namespace:config.provisioning?.namespace,
+        kubernetes,prometheusUrl:config.prometheusUrl});
+    })().finally(()=>{resourcesPending=null;});
+    return resourcesPending;
   }
 
   async function managedOperations(id,section,hours='24') {
@@ -2002,6 +2017,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.managedLifecycle = managedLifecycle;
   handler.managedRetirement = retirement.action;
   handler.managedOperations = managedOperations;
+  handler.managedResources = managedResources;
   handler.managedUpdates = async(id,input,solution)=>{
     const [status,body]=await updates.request(id,input,solution);
     return {status,body};
