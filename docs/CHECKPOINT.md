@@ -3787,6 +3787,13 @@ Store report-only CSP still passed. Talabat and Aqary Odoo workload
 identities and generations matched before and after the rollout.
 Repository checks passed.
 
+Store **36** restyles the resource table with the Store Admin light palette
+and positions the Package filter beside Search on wide screens. On narrow
+screens the controls stack. Signed-in Chrome verified the desktop layout
+with all five running instances visible. The Store image is
+`registry.dev.odootec.com/odootec-store@sha256:ee28ceddf4bb05e36d218ca3a94147debf8096c62b93083320f40d99fd7086d8`.
+The rollback point for the styling change is Store **35**.
+
 ## Next action
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)

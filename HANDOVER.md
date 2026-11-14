@@ -8,7 +8,7 @@ truth. Pull `codex/saas-target-sizing` and start with
 preserve historical milestones and their original follow-ups.
 
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
-in Store Admin. It is live on backend 170 and Store 35. Disposable tenant B
+in Store Admin. It is live on backend 170 and Store 36. Disposable tenant B
 passed the first live check. Local-volume disk used is unavailable until a
 tenant-specific measurement exists; database size and claim capacity still show.
 See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)

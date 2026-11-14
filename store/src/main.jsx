@@ -384,9 +384,9 @@ function AdminResources({account}) {
     <WorkspaceHeading section="Administration" title="Running SaaS instances"/>
     <div className="dashboard-stack">
       <ErrorNotice message={error}/>
-      <div className="dashboard-toolbar">
+      <div className="resource-filters">
         <input type="search" aria-label="Search instances" placeholder="Search by company or Odoo address" value={search} onChange={e=>setSearch(e.target.value)}/>
-        <label className="workspace-picker">Package <select value={solution} onChange={e=>setSolution(e.target.value)}>
+        <label>Package <select value={solution} onChange={e=>setSolution(e.target.value)}>
           <option value="">All packages</option>
           {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
         </select></label>
