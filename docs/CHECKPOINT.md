@@ -882,9 +882,9 @@ with ResolvedRefs.
   produced zero CSP reports. The deliberate inline script ran and the
   local collector received its `script-src-elem` report.
 
-Real GitHub OAuth acceptance still requires a dedicated test App and
-callback. Choose a CSP report destination and retention period before a
-live trial. After a separately approved rollout, repeat public checks
+The [real GitHub OAuth rehearsal](#real-github-oauth-rehearsal) verified the
+dedicated App and callback. The [header candidate](#opt-in-header-and-reporting-candidate)
+records the CSP report destination and retention. After a separately approved rollout, repeat public checks
 off-LAN. Repository checks and Helm lint passed. The disposable cluster was
 removed after the rehearsal. Live HMLAB and tenants were outside the test.
 
@@ -914,12 +914,9 @@ report was accepted and appeared as a directive count in the Store log.
 The chart changes are staged for an approved rollout. No images were
 published and no live settings were changed.
 
-For real GitHub OAuth acceptance, use a dedicated test login registration
-with the exact isolated Portal callback and no repository grants. Use a
-fresh test secret supplied directly to the isolated runtime. The
-existing `scripts/configure-github-login.py` is for live HMLAB and must
-stay out of this test. The operator needs to authorize the test app
-through GitHub and complete MFA if prompted. Before enabling live Store
+The [real GitHub OAuth rehearsal](#real-github-oauth-rehearsal) passed with
+a dedicated login registration and a fresh test secret supplied locally.
+Before enabling live Store
 report-only CSP, deploy and verify the matching Store web image that
 contains the receiver. Rollback consists of disabling the opt-in values
 or using the preceding release revisions. Verify the headers off-LAN only
@@ -937,13 +934,15 @@ token exchange and user identity endpoints. It uses no live secrets,
 Kubernetes credentials or HMLAB settings.
 
 The local preflight verified the 303 redirect, exact callback, S256 PKCE
-and the secure signed state cookie. Real GitHub acceptance is pending the
-operator's test client-secret setup and authorization. The test runner
-on this Mac is `/tmp/hmlab-real-oauth/run.mjs`. It prompts for the test
-secret without echo and keeps it in memory. Its evidence log contains
-only outcome flags and HTTP status, without OAuth codes, credentials
-or token values. This loopback test covers the real identity provider.
-The HTTPS and Envoy results are recorded in the separate rehearsal.
+and the secure signed state cookie. The operator supplied the test client
+secret at the hidden local Terminal prompt and authorized the app on
+GitHub. GitHub exchanged the code successfully and returned the permitted
+account. The Portal callback returned 303, issued a Secure, HttpOnly,
+SameSite=Lax session cookie, and served the authenticated Projects API.
+Chrome displayed **Your Projects**. The evidence log retained only the
+HTTP status and outcome flags. This test used HTTP on localhost with
+Chrome's loopback handling. HTTPS and Envoy acceptance are recorded in
+the separate rehearsal. No HMLAB service or tenant changed.
 
 ### Portal service account permission follow-up
 
@@ -3690,8 +3689,8 @@ Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
 For the header work, continue from the
 [opt-in header candidate](#opt-in-header-and-reporting-candidate) and the
-[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). The operator
-authorization and off-LAN checks after an approved live rollout are open.
+[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). Off-LAN
+checks remain open after an approved live rollout.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer
