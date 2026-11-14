@@ -44,9 +44,10 @@ measured request volume and verified host-side rollback access. Live API
 auditing is [active on HMLAB](docs/CHECKPOINT.md#live-kubernetes-api-audit-activation).
 API readiness and metadata event capture passed after the restart. Measure
 log growth and effective retention after a full operating day. The
-[kubeadm persistence dry run](docs/CHECKPOINT.md#api-audit-follow-up-and-kubeadm-persistence)
-matched the live audit flags and mounts. Saving that configuration to
-kubeadm is pending.
+[saved kubeadm configuration](docs/CHECKPOINT.md#api-audit-follow-up-and-kubeadm-persistence)
+includes the seven audit flags and two mounts. A kubeadm dry run matched
+the live audit configuration. The API server stayed up and captured a
+fresh metadata audit event.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing

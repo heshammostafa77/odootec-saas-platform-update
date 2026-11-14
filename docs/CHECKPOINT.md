@@ -593,8 +593,8 @@ The root-only rollback manifest is
 `/etc/kubernetes/hmlab-audit-rollback.pUUTPh/kube-apiserver.yaml`.
 Its checksum passed verification. If required, restore it atomically
 over SSH as described in the [audit runbook](../infra/hmlab/audit/README.md).
-The rollout did not require rollback. Add the audit configuration to
-kubeadm's upgrade inputs before the next control-plane upgrade.
+The rollout did not require rollback. The [kubeadm persistence check](#api-audit-follow-up-and-kubeadm-persistence)
+records how the audit settings were saved for upgrades.
 
 ### API audit follow-up and kubeadm persistence
 
@@ -608,9 +608,22 @@ The saved kubeadm v1beta4 ClusterConfiguration contained no audit flags
 or mount paths. A temporary copy with the seven audit flags and two audit
 volumes passed kubeadm 1.37.2 validation. The native API server dry run
 generated a manifest with flags, mounts and host path types matching
-the live audit settings. The ConfigMap and live manifest were unchanged.
+the live audit settings.
+
+Later on November 14, saved the validated settings in
+`kube-system/kubeadm-config` using a resource-version guarded update to
+`data.ClusterConfiguration`. Readback matched the candidate. A second
+kubeadm dry run using the saved configuration reproduced all seven flags,
+both mounts and their host path types. The API stayed Ready. The Pod UID,
+container ID, start time, restart count and static manifest checksum were
+unchanged. A new read-only API list produced a Metadata audit event with
+HTTP 200 and no request or response body. The log remained mode 0600 and
+root-owned.
+
+The previous kubeadm configuration and its checksum are in the root-only
+host directory `/etc/kubernetes/hmlab-audit-kubeadm-rollback.6g3yuzqx`.
 The [audit runbook](../infra/hmlab/audit/README.md#preserve-auditing-through-a-kubeadm-upgrade)
-records how to preserve the settings before the next kubeadm upgrade.
+covers the checks to repeat at the next control-plane upgrade.
 
 ### Release images, RBAC and public security headers
 
