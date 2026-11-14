@@ -625,6 +625,19 @@ host directory `/etc/kubernetes/hmlab-audit-kubeadm-rollback.6g3yuzqx`.
 The [audit runbook](../infra/hmlab/audit/README.md#preserve-auditing-through-a-kubeadm-upgrade)
 covers the checks to repeat at the next control-plane upgrade.
 
+The November 14 11:02 Cairo baseline counted 17,601 complete records.
+The earliest and latest audit timestamps were 10:53:40 and 11:02:15,
+covering 8 minutes 36 seconds. The active log was 25,837,587 bytes at
+the end of that read. At 11:03 the API was Ready and the root-owned
+mode 0600 active log had grown to 28,320,472 bytes. There were no
+rotated files at that snapshot.
+
+The first full day ends November 15 at 10:53:40 Cairo time. After
+that cutoff, verify gzip files, total disk use, and the earliest and
+latest event timestamps across the active and rotated logs. Report
+the measured time span alongside the configured age and file-count
+limits. These baseline checks made no live changes.
+
 ### Release images, RBAC and public security headers
 
 November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,

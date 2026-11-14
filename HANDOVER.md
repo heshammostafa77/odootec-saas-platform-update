@@ -48,6 +48,9 @@ log growth and effective retention after a full operating day. The
 includes the seven audit flags and two mounts. A kubeadm dry run matched
 the live audit configuration. The API server stayed up and captured a
 fresh metadata audit event.
+The [early audit baseline](docs/CHECKPOINT.md#api-audit-follow-up-and-kubeadm-persistence)
+records log growth before the first rotation. The first full-day review
+is due November 15 at 10:53:40 Cairo time.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing
