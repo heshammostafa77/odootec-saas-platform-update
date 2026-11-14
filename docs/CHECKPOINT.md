@@ -256,6 +256,30 @@ All 118 files in the external image backup checksum list matched. An
 independent registry import, digest-verified pulls, and an isolated rebuild
 and failover drill remain pending.
 
+### Isolated job network rehearsal
+
+On November 14, ran the rendered chart policies and the exact generated
+per-environment rules in a temporary Docker Desktop k3d cluster using K3s
+1.35.5 and its kube-router network policy controller. The Kubernetes API
+listened on loopback and used a temporary kubeconfig. Both PostgreSQL 17
+instances and all test records were synthetic.
+
+- Build, backup and import-apply probes reached their assigned PostgreSQL
+  service over TCP 5432. Peer connections timed out after DNS resolution.
+- Development and import validation probes could reach neither database.
+- A PostgreSQL snapshot, data change and restore recovered the original
+  marker. The peer database retained its own marker.
+- Restoring the chart's compatibility rules reopened the test build's peer
+  connection. Reapplying the scoped rules blocked it again and preserved
+  its own database access. The policy creation and idempotent retry both
+  succeeded against the Kubernetes API.
+
+Removed the temporary cluster, network, attached volume and kubeconfig.
+The test used job-shaped pods and PostgreSQL utilities. The next step is
+to verify enforcement on Calico and run the full portal build, backup,
+import and rollback workflows against disposable targets before considering
+the shared HMLAB switch. HMLAB and its tenants were outside this rehearsal.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
