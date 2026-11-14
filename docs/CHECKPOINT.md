@@ -888,6 +888,63 @@ live trial. After a separately approved rollout, repeat public checks
 off-LAN. Repository checks and Helm lint passed. The disposable cluster was
 removed after the rehearsal. Live HMLAB and tenants were outside the test.
 
+### Opt-in header and reporting candidate
+
+November 14, 2026. The Portal chart accepts `gateway.hsts: "max-age=300"`
+and applies it to the Shell, project POST/DELETE and general HTTPS rules.
+The Store chart accepts the same setting plus `cspReportOnly: true`.
+Defaults leave both headers and the Store receiver disabled. Plain HTTP
+redirects retain their existing behavior.
+
+Store accepts browser `application/csp-report` submissions on its own
+`/__csp-report` endpoint. The 8 KiB request limit and fixed directive
+allowlist bound parsing and aggregate state. Once per minute the web
+container logs counts by directive. The receiver stores no report
+payloads, document URLs, blocked URLs, or source locations. Counts are
+unauthenticated observations and can include fabricated reports. For an
+initial seven-day trial, review these lines in existing Store pod logs.
+Retention is best effort under the existing container log rotation and
+pod lifecycle. Export only aggregate counts if the full seven days need
+to be preserved.
+
+The default and enabled Helm renders, repository tests, both Helm lints
+and all five Store tests passed. Chrome completed the Store flows and
+submitted a deliberate violation to the candidate receiver. The
+report was accepted and appeared as a directive count in the Store log.
+The chart changes are staged for an approved rollout. No images were
+published and no live settings were changed.
+
+For real GitHub OAuth acceptance, use a dedicated test login registration
+with the exact isolated Portal callback and no repository grants. Use a
+fresh test secret supplied directly to the isolated runtime. The
+existing `scripts/configure-github-login.py` is for live HMLAB and must
+stay out of this test. The operator needs to authorize the test app
+through GitHub and complete MFA if prompted. Before enabling live Store
+report-only CSP, deploy and verify the matching Store web image that
+contains the receiver. Rollback consists of disabling the opt-in values
+or using the preceding release revisions. Verify the headers off-LAN only
+after an approved rollout.
+
+### Portal service account permission follow-up
+
+November 14, 2026. Source review found that the Portal workload Role
+scopes project Secret get/create/delete to the workload namespace. The
+provisioner reads an existing project connect Secret on a create
+conflict to check ownership. Cleanup reads the exact connect Secret
+before deleting it with a UID precondition. Shell needs namespace-scoped
+`pods/exec` and its grant is conditional on Shell being enabled. A
+dedicated Shell identity could remove exec access from the main Portal
+identity. Its test needs to cover Production and authorized Staging
+sessions and the audit ConfigMap lifecycle.
+
+PV reads are cluster-scoped for admission and storage inventory. Local
+retained-volume cleanup uses PV delete, and the local recycler uses PV
+create. Both paths depend on local storage settings. Rehearse separating
+PV writes into a dedicated recycler in HMLAB before reducing current
+permissions. For a managed CSI target, render without local capacity
+recycling and confirm the PV write grants are absent. These are source
+findings. No permission or live setting changed.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
@@ -3612,9 +3669,9 @@ For pre-launch security work, resume the [exposure and isolation review](#public
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
 For the header work, continue from the
-[isolated Envoy results](#isolated-envoy-gateway-header-rehearsal). The open
-items are real GitHub OAuth acceptance, CSP report destination and
-retention, and off-LAN checks after an approved live rollout.
+[opt-in header candidate](#opt-in-header-and-reporting-candidate). Real
+GitHub OAuth acceptance and off-LAN checks after an approved live rollout
+are open.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer

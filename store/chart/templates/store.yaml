@@ -33,6 +33,9 @@ spec:
             - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
             - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
             - {name: STORE_ACCEPT_REQUESTS, value: {{ $values.acceptRequests | toString | quote }}}
+{{- if and (eq $component "web") $values.cspReportOnly }}
+            - {name: STORE_CSP_REPORTS, value: "true"}
+{{- end }}
 {{- with $values.managedTestEmail }}
             - {name: STORE_MANAGED_TEST_EMAIL, value: {{ . | quote }}}
 {{- end }}
@@ -92,3 +95,17 @@ spec:
       sectionName: {{ $values.gateway.listener | quote }}
   rules:
     - backendRefs: [{name: {{ $name }}, port: 80}]
+{{- if or $values.gateway.hsts $values.cspReportOnly }}
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+{{- with $values.gateway.hsts }}
+              - name: Strict-Transport-Security
+                value: {{ . | quote }}
+{{- end }}
+{{- if $values.cspReportOnly }}
+              - name: Content-Security-Policy-Report-Only
+                value: "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report"
+{{- end }}
+{{- end }}

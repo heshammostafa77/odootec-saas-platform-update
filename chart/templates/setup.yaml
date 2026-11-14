@@ -452,6 +452,7 @@ spec:
         - path:
             type: Exact
             value: /api/project-shell/socket
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
       timeouts:
         request: 0s
         backendRequest: 0s
@@ -468,16 +469,18 @@ spec:
           path:
             type: Exact
             value: /api/projects
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
       timeouts:
         request: 90s
       backendRefs:
         - name: {{ $name }}
           port: 80
-    - timeouts:
-        request: 1800s
-      backendRefs:
+    - backendRefs:
         - name: {{ $name }}
           port: 80
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
+      timeouts:
+        request: 1800s
 {{- if .Values.gateway.redirect }}
 ---
 apiVersion: gateway.networking.k8s.io/v1

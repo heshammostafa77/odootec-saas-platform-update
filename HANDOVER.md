@@ -58,8 +58,9 @@ found and fixed a Store account-page crash in source. The follow-up
 [isolated Envoy Gateway rehearsal](docs/CHECKPOINT.md#isolated-envoy-gateway-header-rehearsal)
 verified the Gateway route filters, Portal sign-in with a simulated GitHub
 provider, project actions, and Shell through real Kubernetes exec.
-Before a live header trial, verify OAuth with a dedicated test GitHub App
-and select where to collect Store CSP reports.
+The [opt-in header candidate](docs/CHECKPOINT.md#opt-in-header-and-reporting-candidate)
+adds Helm settings and an aggregate-only Store CSP receiver. Real GitHub
+OAuth acceptance still needs a separate test registration and sign-in.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing
@@ -71,6 +72,8 @@ found no direct Secret-metric references in the provisioned dashboard or
 220 loaded Prometheus rules. [Monitoring revision 2](docs/CHECKPOINT.md#live-monitoring-secret-access-restriction)
 now enforces the restriction. The Grafana dashboard and fresh Prometheus
 data were verified on the replacement pod. Revision 1 is the rollback point.
+The [Portal permissions follow-up](docs/CHECKPOINT.md#portal-service-account-permission-follow-up)
+records which provisioning, cleanup and Shell paths rely on the remaining grants.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

@@ -6,6 +6,7 @@ import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEma
 import { validTenantAccess } from './tenant-access.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
 import { customerMetrics } from './monitoring.mjs';
+import { createCspReportReceiver } from './csp-reports.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -37,6 +38,11 @@ export function storeApp({ db, provider, env = process.env }) {
     res.set('X-Frame-Options','DENY');
     next();
   });
+  if (env.STORE_CSP_REPORTS === 'true') {
+    const { receive, flush } = createCspReportReceiver();
+    setInterval(flush, 60_000).unref();
+    app.post('/__csp-report', express.json({ type:'application/csp-report', limit:'8kb' }), receive);
+  }
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method) &&

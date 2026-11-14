@@ -12,7 +12,9 @@ managedHmlabSecret: ""
 managedTestEmail: ""
 smtpSecret: ""
 reportingSecret: ""
+cspReportOnly: false
 gateway:
   name: hmlab-gateway
   namespace: metallb-test
   listener: https-dev
+  hsts: ""

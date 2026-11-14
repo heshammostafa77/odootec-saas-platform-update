@@ -8,6 +8,7 @@ gateway:
   name: ""
   namespace: ""
   httpsListener: https
+  hsts: ""
   redirect: false
   httpListener: http
 postgres:
