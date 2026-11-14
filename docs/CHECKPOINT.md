@@ -280,6 +280,44 @@ to verify enforcement on Calico and run the full portal build, backup,
 import and rollback workflows against disposable targets before considering
 the shared HMLAB switch. HMLAB and its tenants were outside this rehearsal.
 
+### Calico and disposable portal rehearsal
+
+On November 14, ran the repository policies with Calico **3.31.5** on a
+temporary single-node K3s **1.35.5** Docker cluster. Flannel and the built-in
+K3s policy controller were disabled. Calico served the workload pod network.
+Build, backup and apply test pods reached their assigned PostgreSQL service.
+Peer connections timed out after DNS resolution. Development and validation
+pods could reach neither database. A synthetic PostgreSQL restore recovered
+its original marker and preserved the peer marker. The compatibility rules
+restored peer connectivity for the build probe, and scoped rules blocked it
+again. The temporary cluster, network, volume and kubeconfig were removed.
+
+On the deployed HMLAB portal, exercised only the existing B and C restore
+targets, under HMLAB's current network policies:
+
+- Disposable C portal Retry rebuilt its already-serving immutable commit
+  `f1153be5cba903f736c14ad260b095ccb05022eb`. Build
+  `build-768b5e2355f0ec98e5f90465a961760a` succeeded. Odoo Connect opened
+  the instance and returned its own contact marker only.
+- Disposable B portal backup `backup-saas-44c960b73219490ba96-mwfwit0g-3dc144`
+  completed. The portal downloaded all 2,046,884 bytes and the SHA-256
+  matched. Re-import `import-saas-44c960b73219490-mwfwjdtw-ec4d2b`
+  passed isolated validation, took a safety backup, applied and completed.
+  Odoo Connect returned HTTP 200 and showed its own contact marker only.
+- A second B import `import-saas-44c960b73219490-mwfwlwzq-63158c` exercised
+  automatic rollback. After isolated validation, the test changed one
+  character of the expected SHA-256 on this disposable import record only
+  and confirmed through the normal portal API. The apply worker stopped at
+  checksum verification before replacing data. The portal restored the fresh
+  safety backup and reported `rolled_back`. Odoo Connect returned HTTP 200,
+  and the pre/post database fingerprints matched for customer markers,
+  logins, installed module versions, attachment payloads and the base URL.
+
+These checks establish Calico enforcement in the local lab and portal workflow
+behavior under HMLAB's deployed rules. A combined portal rehearsal with the
+candidate policy enforced remains pending. Talabat, عقارى and shared HMLAB
+settings were outside the test scope.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
