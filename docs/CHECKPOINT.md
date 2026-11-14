@@ -72,6 +72,24 @@ waiting for capacity. Store Admin approved replacement C
 (`1d76ed31-cc8e-4879-a5a3-9fc955973483`) under its own disposable account.
 Use B and C for the remaining checks in the [security checklist](SECURITY-READINESS.md).
 
+### Ready-tenant isolation results
+
+Both disposable subscriptions reached Ready on November 14. Tenant B
+ran on `k8s-w02` and C on `k8s-w01`. Each Store account saw only its own
+Ready subscription, and could read its own details and lifecycle. Peer
+details and lifecycle returned 404 in both directions. Admin backup, log,
+usage, retirement and lifecycle views returned 403 to both customer accounts.
+The temporary Store sessions used for the test were removed.
+
+Each Odoo account authenticated on its own instance and got AccessDenied
+on its peer. Each tenant created a different synthetic contact and returned
+only its own marker when queried for both. Live Kubernetes inspection showed
+four distinct bound claims across the two projects, with a database and
+build-backup claim for each. Both build backup jobs succeeded. Object-store
+backup download and restore validation, same-account multi-company checks,
+and workload network isolation checks remain pending. The two Ready tenants
+and their synthetic contacts were retained for follow-up.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at

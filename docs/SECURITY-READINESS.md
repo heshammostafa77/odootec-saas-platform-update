@@ -17,13 +17,13 @@ and عقارى outside the test scope.
 
 ## Resume the disposable test
 
-1. Read the latest worker and storage status in the checkpoint. Confirm both
-   workers are Ready and Production admission passes with current telemetry.
-2. In Store Admin, follow the two approved isolation requests
-   `isolation-58a6ec1e-b` and `isolation-58a6ec1e-c`. Request C replaces A,
-   which reached HMLAB's 15-minute provisioning timeout. Check the existing
-   request and build status before submitting any replacement.
-3. When both show Ready, run the customer isolation row above and record
-   which checks passed for each direction. Store reports should contain
-   only outcomes and synthetic identifiers. Keep test credentials and
-   session material out of the handover.
+1. Confirm disposable subscriptions `isolation-58a6ec1e-b` and
+   `isolation-58a6ec1e-c` are still Ready. Store ownership, Odoo sign-in,
+   synthetic contact isolation and distinct local backup claims passed.
+   Request C replaced A after the original provisioning timeout.
+2. On B and C, verify object-store backup ownership and download scope, and
+   restore a backup to an isolated disposable database. Then test the
+   same-account multi-company case and verify workload network isolation.
+3. Continue the off-LAN exposure and remaining checks in the table. Record
+   outcomes and synthetic identifiers. Keep test credentials and session
+   material out of the handover.
