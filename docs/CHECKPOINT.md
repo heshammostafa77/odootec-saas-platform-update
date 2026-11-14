@@ -922,6 +922,32 @@ contains the receiver. Rollback consists of disabling the opt-in values
 or using the preceding release revisions. Verify the headers off-LAN only
 after an approved rollout.
 
+### Live header rollout preflight
+
+November 14, 2026. From the Mac on MiFi, the public Portal and Store both
+redirected HTTP to HTTPS. Public Portal Projects served its enforced CSP.
+The sampled Portal and Store pages had no HSTS, and the Store had no
+report-only CSP. Private SSH to the HMLAB control plane timed out.
+
+Portal Projects and Infrastructure use the separate Portal UI release.
+Its HTTPS route now supports the same opt-in `gateway.hsts` value on both
+the live UI rule and the asset route. Helm lint and an enabled render
+passed. The Linux amd64 Store candidate built locally as
+`registry.dev.odootec.com/odootec-store:security-headers-25eeeed`. The
+registry rejected the push because the laptop supplied no basic auth
+credentials. The image was not published.
+
+Resume on the HMLAB LAN. Confirm the cluster context and deployed Helm
+revisions for `platform-setup`, `platform-ui-preview`, and `odootec-store`.
+Publish the Store image through an authorized registry session and use
+its registry digest. Compare all three rendered releases to the installed
+manifests, preserving existing values, routes and Secret references.
+Expected changes are the host-scoped HTTPS headers, Store web/worker
+image and the web CSP receiver flag. The Store schema is unchanged.
+After verifying release health on the LAN, ask the operator to switch to
+MiFi and repeat the public checks. No cluster changes were made during
+this preflight.
+
 ### Real GitHub OAuth rehearsal
 
 November 14, 2026. Registered the private GitHub App
@@ -3689,8 +3715,9 @@ Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
 For the header work, continue from the
 [opt-in header candidate](#opt-in-header-and-reporting-candidate) and the
-[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). Off-LAN
-checks remain open after an approved live rollout.
+[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). Resume the
+[approved live rollout](#live-header-rollout-preflight) when LAN and
+registry publishing access are available.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer

@@ -4,6 +4,7 @@ gateway:
   name: hmlab-gateway
   namespace: metallb-test
   listener: https-dev
+  hsts: ""
 envoyNamespace: envoy-gateway-system
 resources:
   requests: {cpu: 25m, memory: 64Mi}
