@@ -4176,9 +4176,8 @@ for `sizing-saas-1114` (one-seat Odoo Construction). Production placed the
 regular project on `k8s-w01` and the SaaS subscription on `k8s-w02`.
 Each bound two separate 2 GiB claims in `hmlab-production-capped-local`
 for PostgreSQL and build rollback. All four mounted backing devices
-measured 2,147,483,648 bytes each. The disposable environments remain live
-and occupy the four previously free capped Production volumes. The SaaS
-daily backup job is enabled with a 10-day retention setting.
+measured 2,147,483,648 bytes each. The SaaS daily backup job was enabled with
+a 10-day retention setting.
 
 Both PRD builds succeeded and retained rollback snapshots. Both Odoo HTTPS
 login endpoints returned HTTP 200. Each had ready Odoo and PostgreSQL pods
@@ -4187,6 +4186,23 @@ and 500m CPU / 1 GiB RAM for PostgreSQL, with limits of 1 core / 1 GiB
 and 2 cores / 1 GiB respectively. Store's provisioning provider reported
 the Construction subscription ready and showed both 2 GiB volumes.
 Talabat and Aqary were outside the test scope.
+
+November 14 cleanup removed `sizing-regular-1114` through the Portal and
+retired `sizing-saas-1114` through Store Admin after verification of final
+backup `final-saas-5b2bd1e95de245e6abfc90ba7-270347daa3d2`. Kubernetes had no
+remaining deployments, databases, PVCs, routes or jobs for either target.
+All four capped 2 GiB PVs were Available with no claim reference. Talabat
+and Aqary retained the same ready pods and both Odoo login endpoints returned
+HTTP 200.
+
+The post-cleanup snapshot supported **two additional default SaaS Production
+instances**, one per worker. `k8s-w01` had 3.40 unreserved CPU cores,
+9.90 GiB unreserved RAM and 160.60 GiB disk available. `k8s-w02` had 3.03
+unreserved cores, 9.17 GiB unreserved RAM and 155.52 GiB disk available.
+Both met the live placement minimum of 1.5 unreserved cores, 8 GiB of both
+unreserved and host-available RAM, and 28 GiB of free disk, including build
+scratch and disk reserve. Each worker had one eligible local PV pair, which
+set the limit for this snapshot.
 
 ## Next action
 
