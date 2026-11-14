@@ -41,7 +41,8 @@ verified metadata capture, log read restrictions, size-based rotation and
 count- and age-based retention. The
 [live audit preflight](docs/CHECKPOINT.md#live-kubernetes-audit-preflight)
 measured request volume and verified host-side rollback access. Live API
-auditing is pending a maintenance window and retention decision.
+auditing has a validated [rollout candidate](infra/hmlab/audit/README.md)
+pending a maintenance window.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing

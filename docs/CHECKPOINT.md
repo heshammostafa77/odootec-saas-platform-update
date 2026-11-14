@@ -561,6 +561,11 @@ server, so this host-side audit rollout is specific to HMLAB. Confirm
 API audit event availability and retention separately from
 [DOKS Kubernetes Event forwarding](https://docs.digitalocean.com/products/kubernetes/how-to/forward-logs/).
 
+The [rollout candidate](../infra/hmlab/audit/README.md) rendered against the
+current 1.37.2 static Pod without replacing any existing API flags. It
+proposes a root-only local file backend and bounded pilot retention.
+The manifest has not been activated.
+
 ### Release images, RBAC and public security headers
 
 November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,
