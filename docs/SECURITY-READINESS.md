@@ -32,7 +32,8 @@ and عقارى outside the test scope.
    covered the same database boundary on disposable C. The
    [compatibility rollout](CHECKPOINT.md#job-network-compatibility-rollout)
    verified all ten scheduled backup labels and matching policies.
-   Wait for authorization and recheck active jobs before enabling enforcement.
+   [Namespace-wide enforcement](CHECKPOINT.md#namespace-wide-job-database-enforcement)
+   is live on backend 167. Revision 166 is the compatibility rollback point.
    The [multi-company check](CHECKPOINT.md#store-account-with-multiple-companies)
    passed at Review. With two eligible PV pairs, repeat it after activation.
 4. Continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),

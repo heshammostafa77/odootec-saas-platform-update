@@ -382,6 +382,44 @@ portal rollout locks are clear before enabling it. Revision **166** is
 the compatibility rollback point for the enforcement step. Revision
 **165** is available if the candidate portal code needs to be reverted.
 
+### Namespace-wide job database enforcement
+
+On November 14, enabled `github.provisioning.scopedJobDatabaseEgress=true`
+on backend Helm revision **167**. Preflight verified all ten backup CronJob
+pod templates and matching per-environment policies, with no nonterminal
+job pods, active jobs, unfinished builds or imports, or deployment locks.
+The rendered change removed the shared PostgreSQL allowances for build,
+backup and import apply jobs. The DNS and RustFS rules were preserved,
+and the only Helm value change was the enforcement switch.
+
+Credential-free probes on disposable B and C reached their own PostgreSQL
+services and could not reach the peer service. Development and import
+validation probes could reach neither database. All five probe pods were
+removed. After deployment all ten scheduled backup templates still matched
+their policies and existing schedules. Talabat and عقارى deployment,
+database cluster and route metadata matched preflight. Their login pages
+and portal health returned HTTPS 200.
+
+C's existing release rebuilt successfully as
+`build-404535ceaec96f7cbd2009f69692e682`. A manual backup
+`backup-saas-86a2c6e431c14d6a97d-mwg2s2k6-6ff92b` completed and its downloaded
+2,048,782-byte archive matched its SHA-256. C's re-import
+`import-saas-86a2c6e431c14d6-mwg2s8qa-55f4e0` completed and Odoo Connect
+returned HTTP 200. The database comparison matched all 101 module versions,
+64 attachment payloads, the test contact and login, and the base URL.
+
+A second disposable C import, `import-saas-86a2c6e431c14d6-mwg2uai4-a60142`,
+used a deliberately incorrect expected checksum on that import record.
+The apply worker stopped before database replacement. The rollback job
+restored the safety backup and the portal reported `rolled_back`.
+Odoo Connect returned HTTP 200, with the same database comparison passing.
+
+After the disposable workflows, rechecked the ten CronJobs, their policies,
+the protected tenant baselines and login pages, and portal health. Revision
+**167** stayed deployed. Helm revision **166** remains the compatibility
+rollback target. The actual workflow test used a manual backup. The next
+scheduled run can be checked through the existing daily backup history.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
@@ -3112,8 +3150,9 @@ branch `codex/hmlab-recovery-refresh` and the recorded candidate for the isolate
 registry import and digest-verified pull drill. Fresh-cluster acceptance follows
 under separate deployment authorization.
 
-For the shared security rollout, see [backend 166 compatibility verification](#job-network-compatibility-rollout)
-on `codex/security-job-network`. Wait for approval before enabling enforcement.
+For job network isolation, see [backend 167 enforcement](#namespace-wide-job-database-enforcement)
+on `codex/security-job-network`. Continue the remaining pre-launch security
+checks in the security checklist.
 
 For sizing work, pull `codex/saas-target-sizing`. Portal UI **58** is deployed.
 Resume with the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover).

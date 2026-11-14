@@ -20,9 +20,9 @@ database connections time out. The build, backup and import apply policies
 passed [isolated K3s and Calico rehearsals](docs/CHECKPOINT.md#calico-and-disposable-portal-rehearsal)
 on `codex/security-job-network`. The [combined portal rehearsal](docs/CHECKPOINT.md#portal-workflows-with-calico-enforcement)
 used a temporary Calico policy scoped to the disposable C jobs.
-[Backend 166 is live in compatibility mode](docs/CHECKPOINT.md#job-network-compatibility-rollout).
+[Backend 167 enforces per-environment job database access](docs/CHECKPOINT.md#namespace-wide-job-database-enforcement).
 All ten scheduled backup templates have matching database policies.
-Namespace-wide enforcement awaits the operator's go-ahead.
+Backend 166 is the compatibility rollback point.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 
