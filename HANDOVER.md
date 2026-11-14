@@ -43,7 +43,11 @@ rollout review.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing
-HSTS on sampled portal and Store responses. Findings are pending remediation.
+HSTS on sampled portal and Store responses. The
+[isolated monitoring RBAC rehearsal](docs/CHECKPOINT.md#isolated-monitoring-rbac-rehearsal)
+removed Secret access from both monitoring accounts and verified Grafana
+dashboard provisioning and fresh Prometheus metrics. Live remediation is
+pending review.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

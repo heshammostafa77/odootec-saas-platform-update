@@ -583,6 +583,55 @@ X-Frame-Options. The registry returned its expected 401. Validate Store
 CSP with sign-in and checkout before enforcement, add per-host HSTS for
 portal and Store, and repeat the header check off-LAN.
 
+### Isolated monitoring RBAC rehearsal
+
+November 14, 2026. Installed the HMLAB monitoring values with
+`kube-prometheus-stack` 92.18.0 in a loopback-only Docker Desktop K3s
+1.35.5 cluster. Grafana 13.3.0, its sidecars 2.14.3, kube-state-metrics
+2.20.0 and Prometheus 3.15.1 matched the monitored release versions.
+The local overrides used ephemeral Prometheus storage, a 10-second scrape
+interval, and no Node Exporter root filesystem mount propagation to fit
+Docker Desktop. Only synthetic workloads and credentials were used.
+
+The baseline reproduced the cluster-wide Secret list and watch grants on
+both accounts and emitted a metric for the synthetic Secret. Read-only
+inspection of HMLAB found the dashboard and Prometheus datasource supplied
+as ConfigMaps in `hmlab-monitoring`. The candidate used the following
+overlay and a precreated Role named `hmlab-grafana-configmaps` in that
+namespace. The Role grants only get, list and watch on core ConfigMaps.
+
+```yaml
+grafana:
+  rbac:
+    namespaced: true
+    useExistingRole: hmlab-grafana-configmaps
+  sidecar:
+    dashboards:
+      resource: configmap
+    datasources:
+      resource: configmap
+      searchNamespace: hmlab-monitoring
+kube-state-metrics:
+  collectorsExclude:
+    - secrets
+```
+
+After the local Helm upgrade, Grafana used a RoleBinding and its former
+ClusterRoleBinding was gone. Both service accounts were denied Secret get,
+list and watch cluster-wide and in `hmlab-monitoring`. The exporter stopped
+emitting `kube_secret_*` and still exposed node, pod and deployment metrics.
+Grafana loaded the generated HMLAB Odoo dashboard from its ConfigMap and
+reported its Prometheus datasource healthy. A query through Grafana saw a
+synthetic Deployment scale from one available replica to two after the
+upgrade, confirming fresh data reached Prometheus and Grafana. The check
+covered the monitoring path with synthetic data. Production history,
+every Odoo panel and all alert rules were outside the test scope.
+
+Before live promotion, check signed-in dashboards and alert queries for
+dependencies on `kube_secret_*`, preserve installed Helm values, record
+the rollback revision, and verify dashboard provisioning and Prometheus
+scrapes after rollout. Live HMLAB settings were outside this rehearsal.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
