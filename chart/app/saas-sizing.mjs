@@ -3,7 +3,7 @@ import {productionResources} from './staging-capacity.mjs';
 export const saasSizingDefaults = {
   databaseGiB: 2, backupGiB: 2, retentionDays: 10,
   odooCpuMillis: 1000, odooMemoryMiB: 1024,
-  postgresCpuMillis: 2000, postgresMemoryMiB: 1024
+  postgresCpuMillis: 1000, postgresMemoryMiB: 1024
 };
 
 export function validSaasSizing(input, {legacyRetention = false} = {}) {

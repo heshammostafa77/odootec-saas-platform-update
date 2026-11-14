@@ -7,6 +7,11 @@ truth. Pull `codex/proxmox-monitoring` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**SaaS PostgreSQL CPU.** New SaaS instances default to a 1-core PostgreSQL
+limit, matching Odoo's CPU limit. All seven running managed SaaS instances
+were verified at this limit. PostgreSQL still requests 500m for scheduling. See [the SaaS CPU checkpoint](docs/CHECKPOINT.md#saas-postgresql-cpu-limit)
+for the live rollout and verification.
+
 **SaaS Admin operations.** The [SaaS Admin Operations Guide](docs/saas-admin-operations-guide.pdf)
 covers subscription requests, customer management, monitoring, Kit upgrades,
 backups, and retirement. It includes annotated screenshots and instructions for

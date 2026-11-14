@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS PostgreSQL CPU limit
+
+The live managed SaaS sizing defaults were saved and read back: PostgreSQL
+CPU limit 1000m, Odoo CPU limit 1000m, 1024 MiB RAM limits for each, 2 GiB
+for each volume, and 10 days retention. The PostgreSQL CPU request remains
+500m. Future managed subscription reservations snapshot these saved defaults.
+The installer fallback in `chart/app/saas-sizing.mjs` also uses 1000m.
+The live change uses the sizing API and does not require a Helm rollout.
+Regular project and staging profiles are unchanged.
+
+The rollout covered Disposable isolation C, Disposable Construction restore
+drill, the disposable B and C restore targets, the HMLAB managed provisioning
+smoke test, and Aqary. Talabat was already limited to 1000m when checked;
+it was not patched during this rollout.
+After the sequential restarts, all seven managed PostgreSQL primaries were
+Ready and healthy at a 1000m CPU limit and a 500m request, and all seven HTTPS
+Odoo login pages returned 200. Live future defaults were read back again.
+Repository checks passed. No new subscription was provisioned for this change.
+
 ## SaaS Admin operations guide
 
 Open the [SaaS Admin Operations Guide](saas-admin-operations-guide.pdf)

@@ -141,11 +141,12 @@ test('new SaaS reservations use their own volume requests and compute limits',as
  assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'2Gi');
 });
 
-test('default SaaS and regular Production profiles agree, and larger SaaS reservations use the larger volume pool',()=>{
+test('default SaaS limits PostgreSQL to one core and larger reservations use the larger volume pool',()=>{
  const {odoo,database}=saasWorkloadResources(saasSizingDefaults);
  for(const [saas,regular] of [[odoo,productionResources.odoo],[database,productionResources.database]]) {
   assert.deepEqual(saas.requests,regular.requests);
-  for(const resource of ['cpu','memory']) assert.equal(quantity(saas.limits[resource]),quantity(regular.limits[resource]));
+  assert.equal(quantity(saas.limits.memory),quantity(regular.limits.memory));
+  assert.equal(quantity(saas.limits.cpu),1);
  }
  const settings={legacyProjectStorageClass:'legacy'};
  assert.deepEqual(saasProvisioningOverrides(saasSizingDefaults,settings),{storageSize:'2Gi',buildBackupSize:'2Gi'});
