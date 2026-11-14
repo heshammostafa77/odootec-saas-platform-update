@@ -59,8 +59,9 @@ found and fixed a Store account-page crash in source. The follow-up
 verified the Gateway route filters, Portal sign-in with a simulated GitHub
 provider, project actions, and Shell through real Kubernetes exec.
 The [opt-in header candidate](docs/CHECKPOINT.md#opt-in-header-and-reporting-candidate)
-adds Helm settings and an aggregate-only Store CSP receiver. Real GitHub
-OAuth acceptance still needs a separate test registration and sign-in.
+adds Helm settings and an aggregate-only Store CSP receiver. The
+[real GitHub OAuth rehearsal](docs/CHECKPOINT.md#real-github-oauth-rehearsal)
+uses a separate private GitHub App with a loopback callback.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing

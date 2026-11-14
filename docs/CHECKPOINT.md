@@ -925,6 +925,26 @@ contains the receiver. Rollback consists of disabling the opt-in values
 or using the preceding release revisions. Verify the headers off-LAN only
 after an approved rollout.
 
+### Real GitHub OAuth rehearsal
+
+November 14, 2026. Registered the private GitHub App
+`HMLAB OAuth Rehearsal` with the exact callback
+`http://localhost:54623/github/callback`, webhook disabled and no repository
+installation. The test Portal runs on the Mac loopback interface using
+the repository's OAuth login and callback handlers and the packaged
+Projects preview. The fixture permits outbound calls only to GitHub's
+token exchange and user identity endpoints. It uses no live secrets,
+Kubernetes credentials or HMLAB settings.
+
+The local preflight verified the 303 redirect, exact callback, S256 PKCE
+and the secure signed state cookie. Real GitHub acceptance is pending the
+operator's test client-secret setup and authorization. The test runner
+on this Mac is `/tmp/hmlab-real-oauth/run.mjs`. It prompts for the test
+secret without echo and keeps it in memory. Its evidence log contains
+only outcome flags and HTTP status, without OAuth codes, credentials
+or token values. This loopback test covers the real identity provider.
+The HTTPS and Envoy results are recorded in the separate rehearsal.
+
 ### Portal service account permission follow-up
 
 November 14, 2026. Source review found that the Portal workload Role
@@ -3669,9 +3689,9 @@ For pre-launch security work, resume the [exposure and isolation review](#public
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
 For the header work, continue from the
-[opt-in header candidate](#opt-in-header-and-reporting-candidate). Real
-GitHub OAuth acceptance and off-LAN checks after an approved live rollout
-are open.
+[opt-in header candidate](#opt-in-header-and-reporting-candidate) and the
+[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). The operator
+authorization and off-LAN checks after an approved live rollout are open.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer
