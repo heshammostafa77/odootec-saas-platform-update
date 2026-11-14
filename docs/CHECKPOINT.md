@@ -3763,12 +3763,35 @@ Repository and Store tests passed. The Store integration test verified
 customer denial and matching resource rows to local subscriptions.
 Chrome with synthetic metrics verified sorting, filters, the RAM bar,
 unavailable values, narrow-screen scrolling and the subscription link.
-The candidate is source only. To roll out, deploy the HMLAB backend first,
-then the Store. Preserve the active HSTS and report-only CSP settings.
-Verify the metrics against Prometheus and existing per-subscription Usage
-on a disposable tenant before accepting the live page.
+Live rollout: backend **170**, then Store **35** (image
+`registry.dev.odootec.com/odootec-store@sha256:bfe8156900e1520561178054d0824d7685ad13ef4d8533267788b0b8a511d931`).
+Rollback order is Store **34**, then backend **168**. Backend 169 was an
+intermediate version and should not be used for rollback. Manifest comparisons
+limited changes to backend app code and the Store web/worker image.
+
+The first live validation was on **Disposable isolation 58a6ec1e b**.
+The snapshot showed about 0.010 cores, 362 MiB of a 4 GiB RAM limit,
+60.8 MiB of Odoo database data, 10 GiB claim capacity and about 6.5 KiB/s
+in each network direction. The existing Usage charts matched the database
+value exactly and corroborated CPU and RAM (different CPU sampling windows).
+The initial kubelet sample was 35.5 GiB used for a 10 GiB local claim:
+it measured the shared filesystem. Backend 170 suppresses that value for
+`hmlab-project-local`, retaining database size and provisioned claim capacity.
+A per-tenant directory collector would be needed to fill that gap.
+
+Signed-in Chrome verified the **Resource usage** item below **Updates** on
+the Subscription requests screen, then found the disposable row by name
+with its metrics and an unavailable disk-used value.
+Anonymous resource API access returned 403. Portal and Store HSTS and
+Store report-only CSP still passed. Talabat and Aqary Odoo workload
+identities and generations matched before and after the rollout.
+Repository checks passed.
 
 ## Next action
+
+For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
+on `codex/security-job-network`. Per-tenant physical usage of HMLAB local
+volumes remains unmeasured outside the Construction Kit disk pilot.
 
 For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)

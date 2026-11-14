@@ -7,9 +7,12 @@ truth. Pull `codex/saas-target-sizing` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
-**Store Admin resource summary.** The source candidate adds **Resource usage**
-for running managed SaaS instances. See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
-for metric scope, local verification and rollout order.
+**Store Admin resource summary.** Open **Resource usage** below **Updates**
+in Store Admin. It is live on backend 170 and Store 35. Disposable tenant B
+passed the first live check. Local-volume disk used is unavailable until a
+tenant-specific measurement exists; database size and claim capacity still show.
+See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
+for verification and rollback.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the

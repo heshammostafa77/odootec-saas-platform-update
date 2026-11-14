@@ -15,6 +15,7 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
     pod('odoo-2',{'hmlab.io/project':'saas-two'},'odoo',false)
   ];
   let nextPage = false;
+  let storageClassName = 'isolated-volume';
   const kubernetes = async path=>{
     const url = new URL(path,'http://fixture');
     if (url.pathname.endsWith('/pods')) {
@@ -24,6 +25,7 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
     }
     return {status:200,data:{items:[{
       metadata:{name:'claim-1',labels:{'cnpg.io/cluster':'saas-one-db'}},
+      spec:{storageClassName},
       status:{phase:'Bound',capacity:{storage:'10Gi'}}
     }]}};
   };
@@ -37,14 +39,19 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
       [sample('pod','odoo-1',3),sample('pod','db-1',2),sample('pod','build-1',600)];
     return Response.json({status:'success',data:{result:samples}});
   };
-  const result = await saasResourceSnapshot({projects:[{id:'one',name:'saas-one'},{id:'two',name:'saas-two'}],
-    namespace:'projects',kubernetes,prometheusUrl:'http://prometheus',fetcher});
+  const options = {projects:[{id:'one',name:'saas-one'},{id:'two',name:'saas-two'}],
+    namespace:'projects',kubernetes,prometheusUrl:'http://prometheus',fetcher};
+  const result = await saasResourceSnapshot(options);
   assert.equal(nextPage,true);
   assert.equal(result.partial,true);
   assert.deepEqual(result.instances,[{
     id:'one',cpuCores:5,memoryBytes:5,memoryLimitBytes:null,databaseBytes:45,diskUsedBytes:75,diskCapacityBytes:10*2**30,
     receiveBytesPerSecond:5,transmitBytesPerSecond:null
   }]);
+  storageClassName = 'hmlab-project-local';
+  const local = (await saasResourceSnapshot(options)).instances[0];
+  assert.equal(local.diskUsedBytes,null);
+  assert.equal(local.diskCapacityBytes,10*2**30);
 });
 
 test('managed resources requires the integration token and is read-only', async ()=>{

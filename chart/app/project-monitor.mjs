@@ -64,7 +64,9 @@ export async function saasResourceSnapshot({projects, namespace, kubernetes, pro
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
       memoryLimitBytes:sum(group.flatMap(pod=>pod.spec.containers.map(container=>configuredBytes(container.resources?.limits?.memory)))),
       databaseBytes:database.get(name+'-db') ?? null,
-      diskUsedBytes:sum(storage.map(claim=>disk.get(claim.metadata.name))),
+      // The local PVs are directories on a shared filesystem. Kubelet may report
+      // usage for that entire filesystem, rather than for this tenant's directory.
+      diskUsedBytes:sum(storage.map(claim=>claim.spec?.storageClassName==='hmlab-project-local' ? null : disk.get(claim.metadata.name))),
       diskCapacityBytes:sum(storage.map(claim=>configuredBytes(claim.status.capacity?.storage))),
       receiveBytesPerSecond:podSum(rx), transmitBytesPerSecond:podSum(tx)
     }];
