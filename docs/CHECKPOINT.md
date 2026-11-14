@@ -3991,10 +3991,36 @@ deletion path currently stops on retained storage outside the configured
 storage class. A future retirement of either migrated tenant needs an
 administrator to handle the capped volume after the verified final backup.
 
+#### First scheduled backups after the 2 GiB cutover
+
+Checked November 14 at 2:28 p.m. Cairo time. Both daily CronJobs are active
+and run at 01:00 UTC (3:00 a.m. Cairo). The November 14 scheduled jobs
+started at 01:00 UTC and completed at 01:00:07 UTC, before either cutover.
+The first post-cutover runs are due November 15 at 01:00 UTC
+(3:00 a.m. Cairo) and were pending at this check.
+
+Downloaded each latest automatic archive from its own RustFS project
+prefix. The byte lengths and SHA-256 digests matched the respective RustFS
+metadata. Both ZIPs passed CRC checks and their manifests matched the job
+ID, project, PRD branch and Odoo database.
+
+| Tenant | Latest completed daily job | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Talabat | `saas-786e8cecf4254b169051a3f96-daily-29910300` | 6,212,406 | `2e41205b17ca40694c180ba813d81de33a7a3a1621c39a99f48692ff79723fdd` |
+| عقارى | `saas-ff65dbe7d73943a3a8c09ae46-daily-29910300` | 6,159,975 | `58dd2256419c7ec9ccd3c362bf8239d6ece527f5f0647cdc83cac4408ed80ad0` |
+
+Reverified both manual cutover archives listed above through the same
+download, checksum, ZIP and manifest checks. Removed the temporary copies.
+The first post-cutover automatic jobs still need their own completion
+and archive checks after the scheduled time.
+
 ## Next action
 
 For storage follow-up, see the
 [Talabat and Aqary migration](#talabat-and-aqary-2-gib-storage-migration).
+After 3:00 a.m. Cairo time on November 15, verify both
+[first post-cutover daily backups](#first-scheduled-backups-after-the-2-gib-cutover)
+in Kubernetes and RustFS.
 Track volume growth and keep the original Retain PVs reserved until the
 recovery window is closed. The regular provisioning pool is separate.
 

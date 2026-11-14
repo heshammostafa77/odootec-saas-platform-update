@@ -28,7 +28,10 @@ runs with both 2 GiB volumes. Its backup restore, Odoo sign-in and automatic
 build rollback passed. The
 [customer storage migration](docs/CHECKPOINT.md#talabat-and-aqary-2-gib-storage-migration)
 records the sizing checks, verified backups and 2 GiB cutovers for Talabat
-and عقارى. Their original 10 GiB volumes are reserved for recovery.
+and عقارى. Their original 10 GiB volumes are reserved for recovery. The
+[scheduled backup follow-up](docs/CHECKPOINT.md#first-scheduled-backups-after-the-2-gib-cutover)
+records the most recent automatic backups and the first post-cutover run
+due November 15 at 3:00 a.m. Cairo time.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the
