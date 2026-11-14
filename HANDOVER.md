@@ -25,7 +25,10 @@ releasing its two 10 GiB slots. See the
 for the live controls. Backend 173 fixes the rollback-space checks.
 [Disposable tenant C](docs/CHECKPOINT.md#tenant-c-cutover-and-build-on-capped-storage)
 runs with both 2 GiB volumes. Its backup restore, Odoo sign-in and automatic
-build rollback passed. Talabat and عقارى still use their original storage.
+build rollback passed. The
+[customer storage migration](docs/CHECKPOINT.md#talabat-and-aqary-2-gib-storage-migration)
+records the sizing checks, verified backups and 2 GiB cutovers for Talabat
+and عقارى. Their original 10 GiB volumes are reserved for recovery.
 
 **Pre-launch security review.** Use the
 [security checklist](docs/SECURITY-READINESS.md) and the

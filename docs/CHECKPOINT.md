@@ -3933,15 +3933,70 @@ data fingerprints, both 2 GiB claims and both live customer login URLs.
 Removed the temporary laptop backup copy. The verified RustFS backup and
 the original Retain volumes remain available.
 
-Talabat and عقارى were excluded from all changes. Both login checks
-returned HTTPS 200 and their original claims remained bound at 10 GiB.
+Talabat and عقارى were outside the tenant C rehearsal. Both login checks
+returned HTTPS 200 and their original claims were still bound at 10 GiB.
+
+### Talabat and Aqary 2 GiB storage migration
+
+November 14, 2026. With backend 173, checked Prometheus history available
+over the past three days and the mounted production volumes. Talabat had
+about 39 hours of workload history, and Aqary about 24 hours.
+
+| Tenant | Peak Odoo database | Peak WAL allocation | Pre-cutover PostgreSQL volume used | Retained rollback files |
+| --- | ---: | ---: | ---: | ---: |
+| Talabat | 69,367,487 B | 603,979,776 B | 698,400,768 B | 54,929,534 B across 8 files |
+| عقارى | 69,146,303 B | 335,544,320 B | 429,731,840 B | 54,621,910 B across 8 files |
+
+Both clusters had one instance, no replication slots, and no sampled
+pending WAL archive files. Both retain the existing `max_wal_size=1GB`
+and `wal_keep_size=512MB`. Peak observed usage and the existing rollback
+files fit the measured 2,040,373,248-byte filesystems. WAL size can exceed
+the checkpoint target. Keep tracking growth and free disk before increasing
+workload or backup frequency.
+
+Migrated Talabat first, then Aqary after Talabat passed. For each tenant,
+stopped Odoo writes, paused its scheduled backup, created a fresh RustFS
+archive, and verified content length, SHA-256 and ZIP integrity.
+
+| Tenant | RustFS backup ID | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Talabat | `backup-saas-786e8cecf4254b16905-mwgdk175-a97f3e` | 6,212,438 | `25c104abfdc2606a3fce90677b51f7368208050ad438c5066d56e5b9acdb3894` |
+| عقارى | `backup-saas-ff65dbe7d73943a3a8c-mwgdpjgj-112ecc` | 6,160,000 | `1f0839ed1d84ce413166afd7bc0a30404930f122f100c83b9cba8822629801cf` |
+
+Copied and checksum-verified all eight retained rollback files per tenant
+before switching claims. Used persistent systemd mounts on `k8s-w01` and
+prebound PVs in `hmlab-saas-capped-local`. The PV source directories exist
+inside their dedicated filesystems and disappear if the mounts stop.
+The new PVs use names `hmlab-talabat-2gi-{postgres,rollback}` and
+`hmlab-aqary-2gi-{postgres,rollback}`. The restored PostgreSQL clusters
+retain their original service names and credentials.
+
+Before reopening access, compared source and restored fingerprints for
+contacts, companies, users, installed module versions and attachments.
+Talabat retained 76 attachments and Aqary retained 75. Each retained
+102 installed modules. Reopened both at their existing URLs and verified
+authenticated Odoo company access. Resumed their scheduled backup CronJobs.
+Their original 10 GiB PVs remain Released with Retain policy, reserved for
+recovery. Completed build pods holding the old claims were removed after
+copying their logs to a private local directory. Retained build records and
+rollback files remain available. No production tenant Git revision changed.
+Store Admin's live integration reported both subscriptions Ready, with
+2 GiB PostgreSQL and 2 GiB rollback capacity each. Its PostgreSQL disk
+samples were 173,015,040 bytes for Talabat and 172,679,168 bytes for Aqary.
+The verified archives remain in RustFS. Removed the temporary local ZIPs.
+The post-cutover scheduled backup itself has yet to run.
+
+The capped class is outside the shared provisioning pool. The normal
+deletion path currently stops on retained storage outside the configured
+storage class. A future retirement of either migrated tenant needs an
+administrator to handle the capped volume after the verified final backup.
 
 ## Next action
 
-For storage migration, start with the
-[tenant C cutover](#tenant-c-cutover-and-build-on-capped-storage).
-Before scheduling Talabat or عقارى, check each tenant's peak PostgreSQL
-and WAL growth, plus rollback snapshot retention and disk headroom.
+For storage follow-up, see the
+[Talabat and Aqary migration](#talabat-and-aqary-2-gib-storage-migration).
+Track volume growth and keep the original Retain PVs reserved until the
+recovery window is closed. The regular provisioning pool is separate.
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
 on `codex/security-job-network`.
