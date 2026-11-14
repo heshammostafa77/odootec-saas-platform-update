@@ -356,6 +356,32 @@ The candidate chart's namespace-wide switch remains pending. Before a shared
 rollout, review the compatibility sequence, scheduled backup templates and
 active jobs described in the local security follow-up.
 
+### Job network compatibility rollout
+
+On November 14, deployed security candidate `604f677` as backend Helm
+revision **166**. The preflight render matched revision 165 except for
+the reviewed portal code and its deployment checksum. Installed Helm
+values were preserved. Compatibility mode retains the shared egress
+rules and leaves `github.provisioning.scopedJobDatabaseEgress` unset.
+
+Verified **10 of 10** scheduled backup CronJob pod templates carry the
+correct `hmlab.io/job-database` label and have a matching
+`<environment>-job-db` NetworkPolicy. Each policy permits TCP 5432 to
+the correct CNPG cluster selector. All CronJob identities, schedules,
+time zones, suspension settings and concurrency settings matched the
+preflight. The four shared NetworkPolicy specs also matched.
+
+Portal health and both Talabat and عقارى login pages returned HTTPS 200.
+Their Odoo deployment, database cluster and HTTPRoute identities and
+generations matched preflight. Their scheduled backup templates received
+the same label reconciliation as the other eight CronJobs.
+
+Wait for authorization before enabling namespace-wide enforcement. At
+that point, recheck every label and policy, and confirm active jobs and
+portal rollout locks are clear before enabling it. Revision **166** is
+the compatibility rollback point for the enforcement step. Revision
+**165** is available if the candidate portal code needs to be reverted.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
@@ -3086,7 +3112,10 @@ branch `codex/hmlab-recovery-refresh` and the recorded candidate for the isolate
 registry import and digest-verified pull drill. Fresh-cluster acceptance follows
 under separate deployment authorization.
 
-Pull `codex/saas-target-sizing` and verify backend **165** and portal UI **58**.
+For the shared security rollout, see [backend 166 compatibility verification](#job-network-compatibility-rollout)
+on `codex/security-job-network`. Wait for approval before enabling enforcement.
+
+For sizing work, pull `codex/saas-target-sizing`. Portal UI **58** is deployed.
 Resume with the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover).
 Compare request headroom and measured build peaks for the intended migration
 scenario. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
