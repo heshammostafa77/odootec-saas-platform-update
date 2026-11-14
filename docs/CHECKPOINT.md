@@ -3794,11 +3794,26 @@ with all five running instances visible. The Store image is
 `registry.dev.odootec.com/odootec-store@sha256:ee28ceddf4bb05e36d218ca3a94147debf8096c62b93083320f40d99fd7086d8`.
 The rollback point for the styling change is Store **35**.
 
+Backend **171** fills in **Disk used** for local PostgreSQL volumes using
+allocated blocks on the exact PVC mount. Collection uses a fixed, bounded
+`du` command inside the ready CloudNativePG container and reuses existing
+backend permissions. Measurements are refreshed every five minutes while
+the dashboard is in use and may take one page refresh cycle to appear.
+Build scratch and backups are outside this metric.
+
+Disposable tenant B reported **222,998,528 bytes (212.67 MiB)** in the
+live Store integration, matching its direct volume measurement. The
+backend had disk samples for all eight eligible running managed workloads.
+Store shows the subset linked to ready subscriptions. Talabat and Aqary
+Odoo deployment identities and generations matched their pre-rollout values.
+The rollback point for the disk feature is backend **170**. The upgrade
+fit Helm's release size limit by storing the existing WebSocket bundle as
+ConfigMap text with identical mounted bytes.
+
 ## Next action
 
 For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
-on `codex/security-job-network`. Per-tenant physical usage of HMLAB local
-volumes remains unmeasured outside the Construction Kit disk pilot.
+on `codex/security-job-network`.
 
 For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)

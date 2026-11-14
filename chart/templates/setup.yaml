@@ -24,6 +24,8 @@ data:
 {{ .Files.Get "app/subscriptions.mjs" | indent 4 }}
   project-monitor.mjs: |
 {{ .Files.Get "app/project-monitor.mjs" | indent 4 }}
+  pvc-disk-usage.mjs: |
+{{ .Files.Get "app/pvc-disk-usage.mjs" | indent 4 }}
   volume-recycling.mjs: |
 {{ .Files.Get "app/volume-recycling.mjs" | indent 4 }}
   branch-delete.mjs: |

@@ -1,8 +1,11 @@
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {quantity} from './staging-capacity.mjs';
+import {localPostgresDiskUsage} from './pvc-disk-usage.mjs';
 
-export async function saasResourceSnapshot({projects, namespace, kubernetes, prometheusUrl, fetcher=fetch}) {
+const measureLocalDisk = localPostgresDiskUsage();
+
+export async function saasResourceSnapshot({projects, namespace, kubernetes, prometheusUrl, fetcher=fetch, localDiskUsage=measureLocalDisk}) {
   const checkedAt = new Date().toISOString();
   if (!projects.length) return {checkedAt, instances:[], partial:false};
   const core = '/api/v1/namespaces/' + namespace;
@@ -54,22 +57,26 @@ export async function saasResourceSnapshot({projects, namespace, kubernetes, pro
   const appPods = byLabel(running,'hmlab.io/project');
   const dbPods = byLabel(running,'cnpg.io/cluster');
   const dbClaims = byLabel(claims.filter(claim=>claim.status?.phase==='Bound'),'cnpg.io/cluster');
-  const instances = projects.flatMap(({id,name})=>{
+  const runningInstances = projects.flatMap(({id,name})=>{
     const app = (appPods.get(name) || []).filter(pod=>pod.spec.containers.some(container=>container.name==='odoo'));
     if (!app.some(pod=>pod.status.containerStatuses?.some(container=>container.name==='odoo'&&container.ready))) return [];
-    const group = [...new Set([...app, ...(dbPods.get(name+'-db') || [])])];
-    const storage = dbClaims.get(name+'-db') || [];
+    const cluster = name+'-db';
+    return [{id, cluster, app, postgres:dbPods.get(cluster) || [], storage:dbClaims.get(cluster) || []}];
+  });
+  const localDisk = localDiskUsage(namespace, runningInstances.flatMap(({cluster,postgres,storage}) =>
+    storage.map(claim => ({claim, pods:postgres, cluster}))));
+  const instances = runningInstances.map(({id,cluster,app,postgres,storage})=>{
+    const group = [...new Set([...app, ...postgres])];
     const podSum = values => sum(group.map(pod=>values.get(pod.metadata.name)));
-    return [{
+    return {
       id, cpuCores:podSum(cpu), memoryBytes:podSum(memory),
       memoryLimitBytes:sum(group.flatMap(pod=>pod.spec.containers.map(container=>configuredBytes(container.resources?.limits?.memory)))),
-      databaseBytes:database.get(name+'-db') ?? null,
-      // The local PVs are directories on a shared filesystem. Kubelet may report
-      // usage for that entire filesystem, rather than for this tenant's directory.
-      diskUsedBytes:sum(storage.map(claim=>claim.spec?.storageClassName==='hmlab-project-local' ? null : disk.get(claim.metadata.name))),
+      databaseBytes:database.get(cluster) ?? null,
+      diskUsedBytes:sum(storage.map(claim =>
+        (claim.spec?.storageClassName === 'hmlab-project-local' ? localDisk : disk).get(claim.metadata.name))),
       diskCapacityBytes:sum(storage.map(claim=>configuredBytes(claim.status.capacity?.storage))),
       receiveBytesPerSecond:podSum(rx), transmitBytesPerSecond:podSum(tx)
-    }];
+    };
   });
   return {checkedAt,instances,partial:metrics.some(result=>result.status==='rejected')};
 }

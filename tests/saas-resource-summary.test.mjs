@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {saasResourceSnapshot} from '../chart/app/project-monitor.mjs';
 import {managedSaasRoutes} from '../chart/app/managed-saas.mjs';
+import {localPostgresDiskUsage} from '../chart/app/pvc-disk-usage.mjs';
 
 test('resource snapshot counts only running SaaS pods, and preserves unavailable metrics', async ()=>{
   const pod = (name,labels,role,ready=true,limit='1Gi')=>({
@@ -52,6 +53,33 @@ test('resource snapshot counts only running SaaS pods, and preserves unavailable
   const local = (await saasResourceSnapshot(options)).instances[0];
   assert.equal(local.diskUsedBytes,null);
   assert.equal(local.diskCapacityBytes,10*2**30);
+  const measured = await saasResourceSnapshot({...options,localDiskUsage:() => new Map([['claim-1',1234]])});
+  assert.equal(measured.instances[0].diskUsedBytes,1234);
+});
+
+test('local disk usage samples only the ready PostgreSQL container mounting the exact claim', async () => {
+  const calls = [];
+  const sample = localPostgresDiskUsage(async (...args) => { calls.push(args); return 2048; });
+  const claim = {metadata:{name:'claim-a', uid:'claim-id'},
+    spec:{storageClassName:'hmlab-project-local', volumeName:'pv-a'}};
+  const pod = {
+    metadata:{name:'database', uid:'pod-a', ownerReferences:[
+      {apiVersion:'postgresql.cnpg.io/v1', kind:'Cluster', controller:true, name:'cluster-a'}
+    ]},
+    spec:{containers:[{name:'postgres', volumeMounts:[{name:'pgdata', mountPath:'/var/lib/postgresql/data'}]}],
+      volumes:[{name:'pgdata', persistentVolumeClaim:{claimName:'claim-b'}}]},
+    status:{containerStatuses:[{name:'postgres', ready:true}]}
+  };
+  const volumes = [{claim, pods:[pod], cluster:'cluster-a'}];
+  assert.equal(sample('projects',volumes).size,0);
+  assert.equal(calls.length,0);
+  pod.spec.volumes[0].persistentVolumeClaim.claimName = 'claim-a';
+  assert.equal(sample('projects',volumes).size,0);
+  await new Promise(setImmediate);
+  assert.equal(sample('projects',volumes).get('claim-a'),2048);
+  assert.deepEqual(calls,[['projects','database']]);
+  claim.metadata.uid = 'replacement-claim';
+  assert.equal(sample('projects',volumes).size,0);
 });
 
 test('managed resources requires the integration token and is read-only', async ()=>{
