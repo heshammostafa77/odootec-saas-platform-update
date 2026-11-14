@@ -497,10 +497,39 @@ address timed out. From the same connection, the portal, Store, Talabat
 and Aqary returned HTTP 200, and the registry returned its expected 401.
 The public WAN interface retains PING. IPv6 WAN reachability remains open.
 
-For Kubernetes,
-prepare a metadata-level audit policy, restricted access to the audit sink,
-and explicit rotation and retention. Rehearse audit event capture and
-rotation before changing the live API server.
+For Kubernetes, the [isolated audit rehearsal](#isolated-kubernetes-api-audit-rehearsal)
+records the tested policy and the remaining live rollout decisions.
+
+### Isolated Kubernetes API audit rehearsal
+
+November 14, 2026. Used a temporary K3s 1.35.5 API server in Docker Desktop
+with a loopback-only API port, a disposable datastore, and an explicit
+test kubeconfig. The candidate policy used a Metadata catch-all and
+omitted the RequestReceived stage and health probes. The file backend
+used blocking mode and rehearsal limits of 1 MiB per file, two rotated
+files, and one day of maximum age for rotated files.
+
+- Synthetic service-account ConfigMap read (200), denied Secret read
+  (403), and administrator Secret creation (201) each produced a
+  ResponseComplete record with the actor, verb, object and timestamps.
+  Sampled events contained neither request nor response bodies. Synthetic
+  payload markers were absent.
+- Root could read the active log. The unprivileged UID 65534 received
+  Permission denied, and the synthetic service account lacked pod exec.
+  The active and rotated files were owned by root with mode 0600.
+- Repeated API reads triggered size-based rotation. The sink settled at
+  two rotated files plus the active file, each at most 1 MiB. A rotated
+  segment seeded with a three-day-old filename was pruned on the next
+  rotation while the backup count was within the cap. This tested the
+  one-day age rule without waiting a day or changing the system clock.
+
+Removed the disposable container, its volumes and temporary credentials.
+Live HMLAB audit settings were outside the rehearsal. Before any rollout,
+validate the static-pod configuration against HMLAB's Kubernetes version.
+Choose production file size, age and count thresholds based on measured
+event volume, and decide who can read off-host copies and how long to keep
+them. A live rollout needs a control-plane restart and a rollback plan.
+See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
 ## Verified external image backup
 

@@ -36,6 +36,10 @@ over public IPv4. HTTPS administration was then removed from the public
 responded afterward. The post-change MiFi check confirmed that public IPv4
 admin HTTPS timed out while the sampled HMLAB endpoints responded. The
 first automatic backup run under enforcement is pending.
+The [isolated Kubernetes audit rehearsal](docs/CHECKPOINT.md#isolated-kubernetes-api-audit-rehearsal)
+verified metadata capture, log read restrictions, size-based rotation and
+count- and age-based retention. Live Kubernetes API auditing is pending
+rollout review.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 
