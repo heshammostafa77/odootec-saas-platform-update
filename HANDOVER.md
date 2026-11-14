@@ -61,8 +61,9 @@ provider, project actions, and Shell through real Kubernetes exec.
 The [opt-in header candidate](docs/CHECKPOINT.md#opt-in-header-and-reporting-candidate)
 adds Helm settings and an aggregate-only Store CSP receiver. The
 [live rollout preflight](docs/CHECKPOINT.md#live-header-rollout-preflight)
-found a separate Portal UI route and added its HSTS setting. The live
-rollout is waiting on LAN access and publication of the Store image. The
+found a separate Portal UI route and added its HSTS setting. The
+[live header rollout](docs/CHECKPOINT.md#live-hsts-and-store-report-only-csp)
+passed the LAN and MiFi checks on backend 168, Portal UI 59 and Store 34. The
 [real GitHub OAuth rehearsal](docs/CHECKPOINT.md#real-github-oauth-rehearsal)
 passed with a separate private GitHub App and a loopback callback. GitHub
 returned the expected identity and the authenticated Projects page loaded.

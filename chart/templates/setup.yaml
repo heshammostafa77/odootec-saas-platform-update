@@ -188,7 +188,8 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ $name }}
       annotations:
-        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsSecrets) $host (.Values | toJson) | sha256sum | quote }}
+        {{- $appValues := mergeOverwrite (omit .Values "gateway") (dict "gateway" (omit .Values.gateway "hsts")) }}
+        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsSecrets) $host ($appValues | toJson) | sha256sum | quote }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:

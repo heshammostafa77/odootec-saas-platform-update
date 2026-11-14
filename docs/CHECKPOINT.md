@@ -948,6 +948,39 @@ After verifying release health on the LAN, ask the operator to switch to
 MiFi and repeat the public checks. No cluster changes were made during
 this preflight.
 
+### Live HSTS and Store report-only CSP
+
+November 14, 2026. Deployed host-only HSTS (`max-age=300`) through
+Portal backend **168**, Portal UI **59**, and Store **34**. Store also
+serves `Content-Security-Policy-Report-Only` with the tested policy.
+Portal kept its existing enforced CSP. Host-only means the header
+does not opt subdomains into HSTS. Rollback revisions are **167**,
+**58**, and **33** respectively.
+
+The Portal changes were limited to HTTPS HTTPRoute filters. Excluding
+the route-only HSTS value from the backend app checksum avoided a
+Portal pod restart. The Store changes were limited to the HTTPS filters,
+web and worker images, and the web receiver flag. The unchanged schema
+hook was skipped. The Linux amd64 image published from the control plane
+using the existing writer account for the migrated registry. Live Store
+digest is `sha256:e05051b78becc5eca6f18ed11b11d08cd4baa61f2e432ae45694af5ec680e11c`.
+
+On the LAN, both hosts returned HTTP 301 to HTTPS. Portal login,
+Projects, Infrastructure, an invalid OAuth callback and an anonymous
+project mutation returned the expected statuses and HSTS. Store home,
+sign-in, signup, request, Admin, health, and the anonymous Admin API
+denial returned the expected statuses and both headers. The Store web
+and worker were Ready. One synthetic CSP submission returned 204 and
+the web log recorded the expected single `script-src-elem` count.
+No Talabat or عقارى resources or subscription data changed.
+The operator switched to MiFi and the same public checks passed again,
+including TLS verification, both HTTP redirects, Portal's enforced CSP,
+and Store's report-only CSP on both success and denial responses. The
+Mac routed through the MiFi gateway and private control-plane SSH timed
+out. The seven-day aggregate-only CSP observation period starts with
+this rollout. Review the Store web log counts before any move to
+enforcement.
+
 ### Real GitHub OAuth rehearsal
 
 November 14, 2026. Registered the private GitHub App
@@ -3716,8 +3749,8 @@ for the remaining checks and launch criteria.
 For the header work, continue from the
 [opt-in header candidate](#opt-in-header-and-reporting-candidate) and the
 [real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). Resume the
-[approved live rollout](#live-header-rollout-preflight) when LAN and
-registry publishing access are available.
+[live rollout verification](#live-hsts-and-store-report-only-csp) and
+review aggregate Store CSP counts during the seven-day trial.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer
