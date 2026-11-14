@@ -116,7 +116,8 @@ dd { margin: 0; font-weight: 700; }
 .resource-table tbody tr:nth-child(even) { background: #f4f6f2; }
 .resource-table tbody tr:is(:hover, :focus-within) { background: #e4f0ea; }
 .resource-table tbody tr:last-child th { border-bottom: 0; }
-.resource-table th small { display: block; color: var(--text-muted); margin-top: 4px; font-weight: normal; }
+.resource-table tfoot :is(th, td) { background: #e9efeb; border-top: 2px solid var(--border); font-weight: 650; }
+.resource-table small { display: block; color: var(--text-muted); margin-top: 4px; font-weight: normal; }
 .resource-table .resource-sort { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: inherit; }
 .resource-table th[aria-sort] .resource-sort { color: var(--teal); }
 .resource-meter { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }

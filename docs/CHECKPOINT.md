@@ -3743,6 +3743,14 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Store Admin running SaaS resource summary
 
+Store **38** adds a totals footer for the rows matching both the package
+and customer search filters. RAM percentage uses combined usage divided
+by combined limits when both metrics are complete. The other columns
+sum available values and mark partial totals. Chrome verified the
+combined filters, totals, and missing measurements. The rollout uses
+`registry.dev.odootec.com/odootec-store@sha256:f7477caa825446a604bc4423b3bd2dfc021c5e02a66772ea51f2c1d6006e0795`.
+The rollback point for the totals footer is Store **37**.
+
 November 14, 2026. Store Admin → **Resource usage** shows one row per
 running managed SaaS subscription, named by company and Odoo hostname.
 The table refreshes every 30 seconds. It supports package and text filters,

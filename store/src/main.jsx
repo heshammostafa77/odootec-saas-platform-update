@@ -343,8 +343,9 @@ function AdminNavigation({customers=false,updates=false,resources=false}) {
     <a href="/admin/resources" aria-current={resources?'page':undefined}>Resource usage</a></>;
 }
 
-const memoryPercent = row => Number.isFinite(row.memoryBytes) && row.memoryLimitBytes>0
+const memoryPercent = row => Number.isFinite(row.memoryBytes) && Number.isFinite(row.memoryLimitBytes) && row.memoryLimitBytes>0
   ? 100*row.memoryBytes/row.memoryLimitBytes : null;
+const formatMemoryPercent = value => Number.isFinite(value) ? value.toFixed(1)+'%' : '—';
 function resourceSize(value,rate=false) {
   if (!Number.isFinite(value)) return '—';
   const scale = value>=2**30 ? [2**30,'GiB'] : value>=2**20 ? [2**20,'MiB'] : value>=2**10 ? [2**10,'KiB'] : [1,'B'];
@@ -356,7 +357,7 @@ const resourceColumns = [
   ['limit','RAM limit',row=>row.memoryLimitBytes,resourceSize],
   ['percent','RAM used %',memoryPercent,value=>Number.isFinite(value)?<div className="resource-meter">
     <meter aria-label="RAM used" min="0" max="100" low="65" high="85" optimum="0" value={Math.min(100,value)}/>
-    <span>{value.toFixed(1)}%</span>
+    <span>{formatMemoryPercent(value)}</span>
   </div>:'—'],
   ['cpu','CPU cores',row=>row.cpuCores,value=>Number.isFinite(value)?value.toLocaleString(undefined,{maximumFractionDigits:3}):'—'],
   ['database','Database',row=>row.databaseBytes,resourceSize],
@@ -365,6 +366,17 @@ const resourceColumns = [
   ['rx','RX / sec',row=>row.receiveBytesPerSecond,value=>resourceSize(value,true)],
   ['tx','TX / sec',row=>row.transmitBytesPerSecond,value=>resourceSize(value,true)]
 ];
+
+function sumResource(rows,get) {
+  let sum=0, measured=0;
+  for (const row of rows) {
+    const value=get(row);
+    if (!Number.isFinite(value)) continue;
+    sum+=value;
+    measured++;
+  }
+  return {value:measured ? sum : null, missing:rows.length-measured};
+}
 
 function AdminResources({account}) {
   const {data,error}=useData('/admin/resources',30000);
@@ -380,6 +392,11 @@ function AdminResources({account}) {
       const order=typeof left==='string'?left.localeCompare(right):left-right;
       return (sort.descending?-order:order) || a.company.localeCompare(b.company);
     });
+  const totals=new Map(resourceColumns.slice(1).filter(([key])=>key!=='percent')
+    .map(([key,_label,get])=>[key,sumResource(rows,get)]));
+  const memory=totals.get('memory'),limit=totals.get('limit');
+  const totalPercent=memory.missing || limit.missing ? null :
+    memoryPercent({memoryBytes:memory.value,memoryLimitBytes:limit.value});
   return <Workspace account={account} navigation={<AdminNavigation resources/>}>
     <WorkspaceHeading section="Administration" title="Running SaaS instances"/>
     <div className="dashboard-stack">
@@ -405,7 +422,16 @@ function AdminResources({account}) {
           <th scope="row"><a href={'/admin/customers?'+new URLSearchParams({customer:row.account_id,subscription:row.id})}><bdi>{row.company}</bdi></a>
             <small dir="ltr">{hostname(row.instance_url)}</small></th>
           {resourceColumns.slice(1).map(([key,_label,get,format])=><td key={key}>{format(get(row))}</td>)}
-        </tr>)}</tbody></table>
+        </tr>)}</tbody><tfoot><tr>
+          <th scope="row">Total · {rows.length} {rows.length===1?'instance':'instances'}</th>
+          {resourceColumns.slice(1).map(([key,_label,_get,format])=>{
+            if (key==='percent') return <td key={key}>{formatMemoryPercent(totalPercent)}</td>;
+            const {value,missing}=totals.get(key);
+            return <td key={key}>{format(value)}
+              {value!==null && missing>0 && <small>{missing} missing</small>}
+            </td>;
+          })}
+        </tr></tfoot></table>
       </div>}
       {data && <p className="muted resource-note">CPU and network are five-minute averages for Odoo and PostgreSQL pods. RAM limit adds the configured limits of Odoo and PostgreSQL. RAM percentage uses that total. Disk covers bound PostgreSQL volumes. A dash means there is no complete measurement.</p>}
     </div>

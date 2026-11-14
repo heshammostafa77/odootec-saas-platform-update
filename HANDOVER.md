@@ -15,7 +15,8 @@ for the matching rows. Each row opens the branch's Monitor tab. See the
 for verification.
 
 **Store Admin resource summary.** Open **Resource usage** below **Updates**
-in Store Admin. The disk column shows allocated space on each instance's
+in Store Admin. The totals row follows package filters and customer search.
+The disk column shows allocated space on each instance's
 PostgreSQL volume. Disposable
 tenant B passed the first live check.
 See the [resource summary checkpoint](docs/CHECKPOINT.md#store-admin-running-saas-resource-summary)
