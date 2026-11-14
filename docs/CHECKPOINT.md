@@ -1082,15 +1082,23 @@ custom targets, plans with zero capacity and manual mode. Portal UI **57**
 is the rollback point.
 
 
-The source update on `codex/digitalocean-storage-defaults` uses 4 GiB per new
-instance (2 GiB PostgreSQL and 2 GiB rollback storage) by default. **Volume
-GiB per instance** under **Adjust pricing assumptions** drives modeled volume
-cost and storage per full worker. The linked-project inventory still reports
-existing PVC capacities. With the Basic Regular 8-vCPU/16-GiB plan and one
-worker unavailable, Chrome verified that a target of 10 needs 4 workers, with
-16 GiB per full worker and $445/month modeled infrastructure cost. Changing
-storage to 6 GiB yielded 24 GiB per full worker and $447/month. The source
-change is pending a portal deployment.
+On November 14, Portal UI **63** rolled out calculator commit `e079d22`.
+Helm lint passed, the rendered changes were limited to the static assets and
+Deployment asset mount, and installed values matched before and after. The
+Portal Deployment became Ready and the served JavaScript SHA-256 matched the
+local package (`8c9012cd7b0e500d01a40bf9be023159ae9bb41b612ce1b82dae0720b8744cc4`).
+Backend **177** and Store **39** remained deployed. Portal UI **62** is the
+rollback point.
+
+In signed-in Chrome on HMLAB, **Volume GiB per instance** defaulted to 4 GiB
+(2 GiB PostgreSQL and 2 GiB rollback storage). For ten instances on Basic
+Regular 8-vCPU/16-GiB workers with one worker unavailable, the portal showed
+four required workers, 12 slots after losing one worker, 16 GiB per full
+worker, and $445/month ($384 workers, $4 volumes, $57 shared services).
+The infrastructure cost was $44.50 per instance, with a modeled $111.25
+price at the default 60% gross margin. Editing the input to 6 GiB changed
+the figures to 24 GiB per full worker and $447/month. The linked inventory
+displayed 76 GiB throughout. The input was returned to 4 GiB.
 
 ## SaaS worker capacity and storage
 

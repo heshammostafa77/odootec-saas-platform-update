@@ -200,9 +200,11 @@ a preset of 10, 20, 30, 50 or 60 under **Target SaaS instances**, or enter a
 custom count. With **Size for one worker unavailable** enabled, the calculator
 shows the required worker count and monthly cost for each plan. See the
 [rollout checkpoint](docs/CHECKPOINT.md#target-saas-sizing-with-worker-failover)
-for assumptions and verification. The source on `codex/digitalocean-storage-defaults`
-uses an editable 4 GiB per new SaaS instance for both cost and storage per full
-worker. This change is pending a portal deployment.
+for assumptions and verification. Portal UI **63** uses an editable 4 GiB
+per new SaaS instance for both cost and storage per full worker. The signed-in
+portal showed four workers, 16 GiB per full worker and $445/month for ten
+instances on the Basic Regular 8-vCPU/16-GiB plan with one worker unavailable.
+Portal UI **62** is the rollback point.
 
 **Development build checks.** Verified README-only pushes on Development
 branches show **Checks skipped** without creating an Odoo test database.
