@@ -3,6 +3,43 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Verified external image backup
+
+The 2026-11-13 export is on the external drive `New Volume`, at
+`/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13` on macOS.
+Use `HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13` relative to the drive
+root when the mount path differs. The folder occupies 3.2 GiB and stays outside
+Git. The source candidate is `0.4.3-hmlab-recovery.1`, built from installer
+revision `31978b48716b43f1328c31901cae31a55ad16bdd` on
+[`codex/hmlab-recovery-refresh`](https://github.com/heshammostafa77/odoo-kubernetes-platform/tree/codex/hmlab-recovery-refresh).
+
+Offline verification reread the saved OCI layout and validated all 112
+unique blobs for 13 Linux amd64 images. The set covers Odoo Enterprise
+18/19/20, Odoo Community 20, four corresponding platform variants, Store,
+portal catalog, the SFTP gateway, the Construction provisioner and the
+snapshot worker. Both `solution-source.tar` and `portal-source.tgz` matched
+the candidate checksums. `verification.json` records the result. Run
+`shasum -a 256 -c SHA256SUMS` from the backup folder before a restore drill.
+`image-inventory.json` records the source and restorable manifest digests.
+When a source digest identifies a multi-platform index, use the inventory's
+Linux amd64 manifest digest for import and installer references.
+
+Restore tests still pending:
+
+1. Import all 13 images into an isolated registry independent of HMLAB.
+   Pull them from the destination using the inventory and verify every Linux
+   amd64 manifest digest. Confirm the installer can use those references.
+2. When separately authorized, run the recovery candidate on a fresh isolated
+   cluster with fresh credentials and the verified image references. Follow
+   the installer’s `docs/HMLAB-RECOVERY-REFRESH.md` and verify project creation,
+   build and Odoo login, Store and SaaS provisioning, backups and restore into
+   a disposable database, rollback, and failover.
+
+The image backup covers the runtime and installer source. Restoring existing
+customer databases, attachments and environment credentials requires separate
+recovery material and a data restore drill. The export used read-only HMLAB
+access. No DigitalOcean deployment was performed.
+
 ## Target SaaS sizing with worker failover
 
 Portal UI **58** is deployed with backend **165**. The portal serves the
@@ -2686,6 +2723,12 @@ Credentials, database exports and proprietary source stay outside Git.
 
 ## Next action
 
+For installer recovery work, start at the
+[verified external image backup](#verified-external-image-backup). Use installer
+branch `codex/hmlab-recovery-refresh` and the recorded candidate for the isolated
+registry import and digest-verified pull drill. Fresh-cluster acceptance follows
+under separate deployment authorization.
+
 Pull `codex/saas-target-sizing` and verify backend **165** and portal UI **58**.
 Resume with the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover).
 Compare request headroom and measured build peaks for the intended migration
@@ -2724,9 +2767,6 @@ Separate follow-ups are the
 [Talabat scheduled backup artifact check](#overnight-verification-for-the-replacement-talabat-tenant)
 and the [missing Odoo 20 addons for the second PRD import](SFTP-BACKUP-UPLOAD.md#production-import-results).
 
-For the user's installer work, all Task 3 offline subtasks are complete. Review the
-independent source candidate/runbook referenced above and choose a new offline
-adapter/acceptance-design task. Pull installer main and run handover.py first.
 The following paragraph refers only to already completed HMLAB live work:
 
 No implementation remains pending for the approved Production PostgreSQL profile,

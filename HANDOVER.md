@@ -1,11 +1,19 @@
 # HMLAB Odoo platform handover
 
-Updated 2026-11-13 for continued work from either laptop. The private repository
+Updated 2026-11-14 for continued work from either laptop. The private repository
 `https://github.com/heshammostafa77/hmlab-odoo-platform` is the shared source of
 truth. Pull `codex/saas-target-sizing` and start with
 [the two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md) and the
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
+
+**HMLAB recovery image backup.** The external drive `New Volume` holds the
+verified backup at `/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13`.
+It contains 13 Linux amd64 images and the installer source candidate from
+revision `31978b4`. The folder includes the image digest inventory, SHA-256
+checksums and verification report. See the
+[image backup checkpoint](docs/CHECKPOINT.md#verified-external-image-backup)
+for the remaining registry import and fresh-cluster restore tests.
 
 **Adding modules?** See [where to put new Odoo modules](#where-to-put-new-odoo-modules).
 
