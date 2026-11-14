@@ -18,9 +18,9 @@ The [November 14 follow-up](docs/CHECKPOINT.md#workload-network-isolation)
 verified that each disposable Odoo pod reaches its own database and that peer
 database connections time out. The build, backup and import apply policies
 passed [isolated K3s and Calico rehearsals](docs/CHECKPOINT.md#calico-and-disposable-portal-rehearsal)
-on `codex/security-job-network`. Portal workflows were exercised on the
-disposable HMLAB targets under the existing rules. A combined run with the
-candidate enforced is still pending.
+on `codex/security-job-network`. The [combined portal rehearsal](docs/CHECKPOINT.md#portal-workflows-with-calico-enforcement)
+used a temporary Calico policy scoped to the disposable C jobs. The
+shared namespace rollout is still pending.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

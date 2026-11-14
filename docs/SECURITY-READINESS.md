@@ -28,9 +28,10 @@ and عقارى outside the test scope.
 3. The [workload review](CHECKPOINT.md#workload-network-isolation) verified
    Odoo-to-database isolation and found broader PostgreSQL allowances for
    jobs. The [isolated Calico rehearsal](CHECKPOINT.md#calico-and-disposable-portal-rehearsal)
-   passed and the deployed portal was tested on disposable targets. Repeat
-   the portal workflows with the scoped rules enforced in the same disposable
-   environment before switching the shared HMLAB namespace.
+   passed. The [combined portal rehearsal](CHECKPOINT.md#portal-workflows-with-calico-enforcement)
+   covered the same database boundary on disposable C. Before switching the
+   shared HMLAB namespace, review the scheduled backup labels, active jobs
+   and compatibility rollout sequence in the checkpoint.
    The [multi-company check](CHECKPOINT.md#store-account-with-multiple-companies)
    passed at Review. With two eligible PV pairs, repeat it after activation.
 4. Continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),

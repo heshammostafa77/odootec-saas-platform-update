@@ -314,9 +314,47 @@ targets, under HMLAB's current network policies:
   logins, installed module versions, attachment payloads and the base URL.
 
 These checks establish Calico enforcement in the local lab and portal workflow
-behavior under HMLAB's deployed rules. A combined portal rehearsal with the
-candidate policy enforced remains pending. Talabat, عقارى and shared HMLAB
-settings were outside the test scope.
+behavior under HMLAB's deployed rules. The combined disposable rehearsal is
+recorded below.
+
+### Portal workflows with Calico enforcement
+
+On November 14, HMLAB Calico **3.33.0** enforced a temporary ordered egress
+policy for jobs belonging to the disposable C restore project
+`saas-86a2c6e431c14d6a97d250d25`. The policy matched its build, backup and
+import apply or rollback pod labels. It denied PostgreSQL traffic to other
+destinations ahead of the shared allow rules and preserved the intended
+PostgreSQL, DNS and applicable RustFS paths. Import validation remained
+under its dedicated DNS and RustFS policy. This exercised the candidate's
+database boundary with the deployed portal and current job templates.
+
+Three role-matched pods without credentials confirmed C PostgreSQL was
+reachable and the disposable B peer returned no response on TCP 5432.
+
+- Portal build `build-622432443d796916af0e414b82f8aa09` rebuilt the
+  already-serving commit `f1153be5cba903f736c14ad260b095ccb05022eb`, including
+  checks, backup and upgrade. Odoo Connect returned HTTP 200 and showed
+  only C's test contact.
+- Manual portal backup `backup-saas-86a2c6e431c14d6a97d-mwg253iy-61a0b5`
+  completed. The 2,048,430-byte archive downloaded with a matching SHA-256.
+- Import `import-saas-86a2c6e431c14d6-mwg259qa-933330` passed validation,
+  took a safety backup and applied the C archive. Odoo reopened with HTTP 200
+  and returned the expected contact. The database comparison matched 101
+  module versions, 64 attachment payloads, the synthetic contact and login,
+  and the base URL. The comparison used parsed JSON to ignore object key order.
+- In a second import, `import-saas-86a2c6e431c14d6-mwg28ku8-27c973`,
+  changed the expected archive checksum on that disposable import record.
+  The apply worker stopped at checksum verification before database
+  replacement. Calico still enforced the database boundary when the portal
+  rollback job restored the safety backup. The portal reported `rolled_back`,
+  Odoo Connect returned HTTP 200, and the same database checks matched.
+
+Removed the temporary Calico policy and probes after verification. The shared
+NetworkPolicy specs and resource versions and the portal deployment generation
+matched the recorded baseline. Talabat and عقارى were outside the test scope.
+The candidate chart's namespace-wide switch remains pending. Before a shared
+rollout, review the compatibility sequence, scheduled backup templates and
+active jobs described in the local security follow-up.
 
 ## Verified external image backup
 
