@@ -40,6 +40,10 @@ The [isolated Kubernetes audit rehearsal](docs/CHECKPOINT.md#isolated-kubernetes
 verified metadata capture, log read restrictions, size-based rotation and
 count- and age-based retention. Live Kubernetes API auditing is pending
 rollout review.
+The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
+scanned five live-matched images and one recovery-only worker. It confirmed
+cluster-wide Secret reads by Grafana and kube-state-metrics and missing
+HSTS on sampled portal and Store responses. Findings are pending remediation.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

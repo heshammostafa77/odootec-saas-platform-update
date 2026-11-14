@@ -531,6 +531,58 @@ event volume, and decide who can read off-host copies and how long to keep
 them. A live rollout needs a control-plane restart and a rollback plan.
 See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
 
+### Release images, RBAC and public security headers
+
+November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,
+using the database dated 07:01 UTC. The five live image digests below
+matched Kubernetes runtime IDs. The snapshot worker was scanned from the
+recovery copy only. These are scanner finding counts, with separate
+entries for affected packages. Runtime reachability was outside the scan.
+
+| Image | SHA-256 manifest prefix | High | Critical |
+| --- | --- | ---: | ---: |
+| Portal catalog | `03491bcc9809` | 6 | 0 |
+| Store web and worker | `c99fe703d217` | 6 | 0 |
+| Odoo 20 Enterprise base | `0874db018c76` | 2 | 0 |
+| Odoo 20 platform and project build image | `1004c6dce084` | 2 | 0 |
+| SFTP gateway | `dd4069affe6c` | 6 | 0 |
+| Snapshot worker, recovery copy | `42c07175d25e` | 177 | 2 |
+
+The six Node image findings each came from npm's bundled `undici` and
+`brace-expansion`. Review the updated base and npm dependency chain in
+the rebuilt images. Both Odoo images had the same apt advisory
+(CVE-2026-109518) against `apt` and `libapt-pkg6.0t64`. The scanner listed
+`2.8.4ubuntu0.1` as fixed. The snapshot copy flagged `libxml2`
+(CVE-2026-6653) and Go stdlib inside `gosu` (CVE-2025-68121) as critical.
+Triage vendor status and rebuild and rescan the recovery worker before
+using it. Other cluster images, including Postgres and Nginx, and
+Git-synced Odoo addon source still need review. Older Pods or retained Jobs
+carry the retired registry hostname for the Enterprise base. The current
+project Deployment templates use the canonical hostname for the same digest.
+
+Kubernetes role and binding inventory (316 objects) and authorization
+reviews confirmed Grafana and kube-state-metrics can each list Secrets
+cluster-wide. Reduce these permissions after verifying dashboard and metrics
+dependencies. The portal's `platform-setup` identity can get project
+Secrets, exec into project pods, and create or delete PVs cluster-wide.
+Its cluster-wide Secret list check was denied. Review which workflows
+require those privileges and constrain the storage and execution paths
+before live changes. Sampled Store app, Odoo app and SFTP gateway containers
+lacked the projected API token volume. Their default accounts were denied
+Secret reads in their respective namespaces. No Secret objects were read.
+See [Kubernetes RBAC good practices](https://kubernetes.io/docs/concepts/security/rbac-good-practices/).
+
+From the LAN, the public portal Projects page and Store home returned HTTP
+301 to HTTPS. HTTPS returned 200 with frame denial, nosniff and a referrer
+policy on both. The portal sent enforced CSP. The Store home and admin
+page had no CSP, and neither host sent HSTS on the sampled responses.
+Store session was no-store, and the anonymous admin customers API
+returned 403 with no-store. Both sampled Odoo tenant logins returned 200
+with one-year HSTS and same-origin frame protection via CSP and
+X-Frame-Options. The registry returned its expected 401. Validate Store
+CSP with sign-in and checkout before enforcement, add per-host HSTS for
+portal and Store, and repeat the header check off-LAN.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at
