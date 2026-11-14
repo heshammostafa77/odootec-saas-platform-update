@@ -13,7 +13,8 @@ used ClusterIP services with no matching public Gateway routes in the
 inventory. Node addresses were private. Proxmox, the Kubernetes API and RustFS
 still need a WAN firewall/NAT review and an off-LAN reachability check.
 SFTP has a single-source allowlist and an ingress/egress NetworkPolicy.
-Off-LAN SFTP policy enforcement remains unverified in this review.
+The [WAN follow-up](#scheduled-backup-and-wan-follow-up) records the
+approved-source and independent hotspot checks.
 
 Public DNS resolved the portal, Store, registry and Construction provisioner
 names to the web edge, with a separate SFTP address. From the test laptop,
@@ -436,11 +437,19 @@ IPv4 forwards in the reviewed policy set. HTTP and HTTPS lead to the
 Kubernetes gateway. The TCP 2222 SFTP rule permits all source addresses,
 and its virtual IP had Optional Filters disabled. The Kubernetes SFTP
 LoadBalancer and NetworkPolicy still list only the approved /32 for
-TCP 2222. Verify the source restriction from independent allowed and
-disallowed connections and review a matching firewall source restriction.
+TCP 2222. On November 14, the approved uploader `odootecsrv1` confirmed
+its public IPv4 egress matched the allowlist, connected to
+`sftp.dev.odootec.com:2222` at `41.32.30.30`, and received the expected
+Ed25519 host key. From the Mac on MiFi 4G, the route and public IPv4 egress
+were verified as distinct from the LAN, and the egress was outside the
+allowlist. DNS resolved to the same IPv4 address. The TCP probe timed out
+and an independent SSH host-key probe returned no key. These checks cover
+reachability and host-key exchange. SFTP authentication and transfers were
+outside their scope. A matching FortiGate source restriction remains open
+as a defense-in-depth item.
 The reviewed forwarding rules showed no direct entries for Proxmox,
 Kubernetes API, PostgreSQL, RustFS or monitoring. WAN local-in access,
-IPv6 and off-LAN reachability remain unverified.
+IPv6 and off-LAN reachability for the other services remain unverified.
 
 The Kubernetes API server pod had no explicit `--audit-*` options.
 Confirm the audit backend and retention before closing the audit item.
