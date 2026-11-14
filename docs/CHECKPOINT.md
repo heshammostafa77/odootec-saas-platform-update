@@ -564,7 +564,37 @@ API audit event availability and retention separately from
 The [rollout candidate](../infra/hmlab/audit/README.md) rendered against the
 current 1.37.2 static Pod without replacing any existing API flags. It
 proposes a root-only local file backend and bounded pilot retention.
-The manifest has not been activated.
+See the [activation results](#live-kubernetes-api-audit-activation).
+
+### Live Kubernetes API audit activation
+
+November 14, 2026. Applied commit `a7c7950`'s metadata-only audit policy
+and static Pod patch to the single API server on `k8s-cp01` (1.37.2).
+There were no active Jobs at the final preflight. Audit capture and API
+readiness were verified 52 seconds after the manifest replacement. One
+readiness query returned a transient RBAC 403 while the new server was
+starting. The subsequent readiness checks returned OK.
+
+A tagged read-only API list returned 200 and produced a Metadata
+ResponseComplete record with actor, verb and timestamps. Request and
+response bodies were absent. The event counter reached 1,166 on
+follow-up. There was no nonzero audit error counter. The log directory
+is mode 0700 and the log is mode 0600, both owned by root. An
+unprivileged host read was denied. The local file backend uses 128 MiB
+per file, up to 32 rotated files, gzip and a seven-day age ceiling.
+Measure observed log growth, duration retained and API latency after
+a full operating day.
+
+Prometheus was Ready, and all 16 project Deployments met their desired
+availability. Portal Projects, Store, Talabat and Aqary logins each
+returned HTTPS 200. Neither tenant was modified.
+
+The root-only rollback manifest is
+`/etc/kubernetes/hmlab-audit-rollback.pUUTPh/kube-apiserver.yaml`.
+Its checksum passed verification. If required, restore it atomically
+over SSH as described in the [audit runbook](../infra/hmlab/audit/README.md).
+The rollout did not require rollback. Add the audit configuration to
+kubeadm's upgrade inputs before the next control-plane upgrade.
 
 ### Release images, RBAC and public security headers
 

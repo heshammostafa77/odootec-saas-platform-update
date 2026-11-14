@@ -1,4 +1,7 @@
-# HMLAB API audit rollout candidate
+# HMLAB API audit rollout
+
+See the [live activation checkpoint](../../../docs/CHECKPOINT.md#live-kubernetes-api-audit-activation)
+for the deployed state and the host-side rollback copy.
 
 The candidate uses metadata-only auditing, omits health probes and the
 RequestReceived stage, and uses the blocking log backend. The proposed
