@@ -86,10 +86,10 @@ disposable drills passed, covering a running tenant’s RustFS backup and
 a retired tenant’s final backup. See the
 [restore checkpoint](docs/CHECKPOINT.md#store-admin-restore-to-a-new-instance).
 
-**Store Admin Customers.** Branch `codex/store-customers-view` adds the
-Ready default, instance status tags, and full names. The
+**Store Admin Customers.** Store **41** is live with the Ready default,
+instance status tags, and full names. The
 [Customers checkpoint](docs/CHECKPOINT.md#store-admin-customers-directory)
-records local verification and the pending Store rollout.
+records the rollout and the disposable account checks.
 
 **SaaS memory limits.** Store Admin's live defaults set 1 GiB each
 for Odoo and PostgreSQL on new reservations. See the

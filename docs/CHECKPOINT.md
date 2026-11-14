@@ -1860,9 +1860,27 @@ customer detail page. The Store schema adds the nullable
 
 The Store integration suite passed against disposable PostgreSQL. A local
 Chrome check verified the Ready default, All statuses, the matching count,
-Arabic names, mobile layout and direct instance links. Run the Store schema
-migration hook with the application rollout and verify the page with a
-disposable customer account.
+Arabic names, mobile layout and direct instance links.
+
+On November 14 at 9:58 p.m. Cairo time, HMLAB Store moved from Helm
+revision **40** to **41** using commit `3579f14` and image digest
+`sha256:f3ed56d38061694e91d0f5a762277dec5b32f4bceb3932cb0ee3e1e7e008b2d4`.
+The rollout retained installed values and ran the pre-upgrade schema hook.
+The rendered changes outside the hook were limited to the Store web and
+worker images. Revision **40** is the rollback point. The nullable column
+can remain after a rollback.
+
+The live Store API returned one Ready instance for disposable isolation C
+and two instances under All statuses, including its retired restore. It
+saved an Arabic full name, found it through search, and opened the linked
+customer and subscription records. The test restored the original blank
+name and removed its temporary session. Chrome confirmed the default
+filter, name, email, count, and status tags using the exact live frontend
+bundle with disposable fixture data.
+
+Store health and both Talabat and عقارى login pages returned HTTP 200.
+Their Odoo deployment and PostgreSQL cluster identities and generations,
+deployed revisions, and rollback claims matched the pre-rollout snapshot.
 
 ## SaaS customer administration
 
