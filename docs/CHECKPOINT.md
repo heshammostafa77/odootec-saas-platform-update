@@ -4167,11 +4167,26 @@ and verified ten total rollback files, and restored both daily schedules.
 Preserved the four old volumes under Retain. Production's 2 GiB database
 profile targets 512 MB of WAL. All three regular Staging Odoo rollouts
 and both Production login checks passed. Talabat and Aqary workloads
-were outside the migration scope. Two available capped volumes on each
-worker provide one new Production storage pair per worker, subject to
-the remaining placement checks. No new live environment was provisioned
-to check the defaults. Backend **176** is the prior release and a Helm
+were outside the migration scope. Backend **176** is the prior release and a Helm
 rollback leaves the live storage migrations in place.
+
+November 14 fresh provisioning used the normal Portal Create Project flow
+for `sizing-regular-1114` (Odoo 20.0 Community) and Store signup and approval
+for `sizing-saas-1114` (one-seat Odoo Construction). Production placed the
+regular project on `k8s-w01` and the SaaS subscription on `k8s-w02`.
+Each bound two separate 2 GiB claims in `hmlab-production-capped-local`
+for PostgreSQL and build rollback. All four mounted backing devices
+measured 2,147,483,648 bytes each. The disposable environments remain live
+and occupy the four previously free capped Production volumes. The SaaS
+daily backup job is enabled with a 10-day retention setting.
+
+Both PRD builds succeeded and retained rollback snapshots. Both Odoo HTTPS
+login endpoints returned HTTP 200. Each had ready Odoo and PostgreSQL pods
+with zero restarts. The live pods requested 250m CPU / 512 MiB RAM for Odoo
+and 500m CPU / 1 GiB RAM for PostgreSQL, with limits of 1 core / 1 GiB
+and 2 cores / 1 GiB respectively. Store's provisioning provider reported
+the Construction subscription ready and showed both 2 GiB volumes.
+Talabat and Aqary were outside the test scope.
 
 ## Next action
 
