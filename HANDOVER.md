@@ -54,8 +54,12 @@ is due November 15 at 10:53:40 Cairo time.
 The [isolated HSTS and Store CSP rehearsal](docs/CHECKPOINT.md#isolated-hsts-and-store-csp-rehearsal)
 verified Chrome's HSTS upgrade for both hosts, Store signup and sign-in,
 Construction requests, and Admin charts with report-only CSP. It also
-found and fixed a Store account-page crash in source. The next header step
-is an isolated Envoy rehearsal and Portal GitHub sign-in check.
+found and fixed a Store account-page crash in source. The follow-up
+[isolated Envoy Gateway rehearsal](docs/CHECKPOINT.md#isolated-envoy-gateway-header-rehearsal)
+verified the Gateway route filters, Portal sign-in with a simulated GitHub
+provider, project actions, and Shell through real Kubernetes exec.
+Before a live header trial, verify OAuth with a dedicated test GitHub App
+and select where to collect Store CSP reports.
 The [release, RBAC and public header review](docs/CHECKPOINT.md#release-images-rbac-and-public-security-headers)
 scanned five live-matched images and one recovery-only worker. It confirmed
 cluster-wide Secret reads by Grafana and kube-state-metrics and missing

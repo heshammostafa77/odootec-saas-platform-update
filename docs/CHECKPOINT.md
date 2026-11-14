@@ -837,11 +837,56 @@ rehearsal.
 default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report
 ```
 
-Next, test the actual Gateway API route filters on an isolated Envoy
-Gateway. Cover the Portal's GitHub OAuth callback, project mutation
-responses and Shell WebSocket handshake, plus gateway-generated errors.
-Choose a report destination and retention policy before a live report-only
-trial. Public off-LAN checks follow an approved live rollout.
+The [Envoy Gateway follow-up](#isolated-envoy-gateway-header-rehearsal)
+tested the same policy through Gateway API route filters.
+
+### Isolated Envoy Gateway header rehearsal
+
+November 14, 2026, on `codex/security-job-network`. Envoy Gateway v1.10.0
+ran on a disposable local k3d cluster with loopback-only port forwards,
+separate Portal and Store HTTPS hostnames, local TLS and disposable
+PostgreSQL. The candidate used Gateway API `ResponseHeaderModifier.set`
+on every matching HTTPS rule with host-only `max-age=300`. The Portal
+retained the separate Shell, project POST/DELETE and general rules and
+their timeouts. Store used the same report-only policy as the earlier
+rehearsal. Both listeners were Programmed and all four routes were Accepted
+with ResolvedRefs.
+
+- Both HTTP routes returned 301 to the matching HTTPS host. Chrome
+  recorded an internal 307 with reason `HSTS` for each host after its
+  HTTPS visit. HSTS was present on sampled upstream success, redirect and
+  error responses, and on Envoy's 503 from a matched rule with an
+  intentionally empty backend. An unmatched hostname returned a 404
+  without HSTS. The Portal Projects UI kept its enforced CSP.
+- Chrome followed the Portal's GitHub sign-in link and callback to the
+  signed-in Projects UI using a simulated GitHub authorization and token
+  exchange. The real Portal handlers issued secure, HttpOnly, SameSite=Lax
+  cookies and supplied the PKCE challenge. The fixture checked the
+  verifier against that challenge. Wrong state returned 400 and an
+  ungranted identity returned 403. This run used no GitHub account,
+  credentials or live App installation.
+- Through Envoy, authenticated project listing and the Development
+  module-policy PATCH returned 200. The setting persisted in the local
+  project ConfigMap. Anonymous creation, wrong-origin creation, invalid
+  subscription code and deletion without confirmation were rejected.
+  These POST and DELETE checks exercised the request guards.
+- Shell denied anonymous and wrong-origin WebSocket attempts with 403.
+  An authorized upgrade returned 101 with HSTS, carried a terminal resize
+  message and returned output from a harmless command through real
+  Kubernetes exec into the disposable fixture pod. The Shell audit
+  ConfigMap recorded the session closing.
+- Chrome reran Store Arabic signup with **Check availability**, customer
+  and Admin sign-in, and a Construction request persisted in Review.
+  All five Admin charts rendered with synthetic metrics and refreshed
+  when the time range changed from 24 hours to 1 hour. Normal workflows
+  produced zero CSP reports. The deliberate inline script ran and the
+  local collector received its `script-src-elem` report.
+
+Real GitHub OAuth acceptance still requires a dedicated test App and
+callback. Choose a CSP report destination and retention period before a
+live trial. After a separately approved rollout, repeat public checks
+off-LAN. Repository checks and Helm lint passed. The disposable cluster was
+removed after the rehearsal. Live HMLAB and tenants were outside the test.
 
 ## Verified external image backup
 
@@ -3567,8 +3612,9 @@ For pre-launch security work, resume the [exposure and isolation review](#public
 Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
 for the remaining checks and launch criteria.
 For the header work, continue from the
-[isolated rehearsal results](#isolated-hsts-and-store-csp-rehearsal) with
-the Envoy route and Portal authentication checks.
+[isolated Envoy results](#isolated-envoy-gateway-header-rehearsal). The open
+items are real GitHub OAuth acceptance, CSP report destination and
+retention, and off-LAN checks after an approved live rollout.
 
 For installer recovery work, start at the
 [verified external image backup](#verified-external-image-backup). Use installer
