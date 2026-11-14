@@ -33,6 +33,10 @@ and عقارى. Their original 10 GiB volumes are reserved for recovery. The
 records the most recent automatic backups and the first post-cutover run
 due November 15 at 3:00 a.m. Cairo time.
 
+The [Disposable Construction restore drill](docs/CHECKPOINT.md#construction-restore-drill-2-gib-cutover)
+also runs on two dedicated 2 GiB volumes. The linked HMLAB project's PRD
+environment serves the same Odoo instance and database as its SaaS subscription.
+
 **SaaS memory limits.** Store Admin's live defaults set 1 GiB each
 for Odoo and PostgreSQL on new reservations. See the
 [memory rollout checkpoint](docs/CHECKPOINT.md#saas-memory-limit-rollout)

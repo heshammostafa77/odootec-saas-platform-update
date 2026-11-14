@@ -4014,6 +4014,40 @@ download, checksum, ZIP and manifest checks. Removed the temporary copies.
 The first post-cutover automatic jobs still need their own completion
 and archive checks after the scheduled time.
 
+## Construction restore drill 2 GiB cutover
+
+November 14, 2026. Migrated the Disposable Construction restore drill
+(`saas-b7f4a310fd824e1da9ab1aa94`) on `k8s-w02`. PostgreSQL and rollback
+claims are bound at 2 GiB each to `hmlab-restore-drill-2gi-postgres` and
+`hmlab-restore-drill-2gi-rollback`. Systemd mounts the dedicated ext4
+filesystems at boot. Each PV source directory disappears when its mount stops.
+The original 10 GiB PVs `hmlab-project-local-w02-21` and
+`hmlab-project-local-w02-01` are Released with Retain policy for recovery.
+
+Suspended Odoo and paused scheduled backups before exporting the PRD database.
+Verified the RustFS archive `backup-saas-b7f4a310fd824e1da9a-mwgfim3t-0239b3`
+(5,602,566 bytes, SHA-256
+`b3d3c28c4ac2deaab91adf31a23d9d64d3ff5b2916ef9047f3830cae26482417`)
+against its length, checksum, ZIP CRC and manifest. Copied and checksum-verified
+29 rollback files totaling 119,129,594 bytes. Saved the logs from the completed
+build pods before removing them to release the old claim.
+
+Restored the verified archive into the replacement PostgreSQL cluster.
+Fingerprints matched for 72 attachments, 102 installed modules, 5 contacts,
+1 company and 4 users. Restored PostgreSQL used 155,865,088 bytes on its
+new filesystem. Odoo served revision `de1d34c8` at the original URL with
+HTTP 200 on the login page. The Odoo registry loaded all 102 modules and a
+read-only ORM query verified the company and the restored synthetic user.
+The credential for the initial provisioning account could not sign in
+because the previously restored database contains the original synthetic
+account. The restored user fingerprint matched and no password reset was
+performed. Daily backups are enabled at 01:00 UTC (03:00 Cairo).
+
+Rechecked that Talabat and Aqary each have two bound 2 GiB volumes and their
+login pages return HTTP 200. The SaaS subscription identifies the managed
+instance. Its linked HMLAB project PRD workload serves that same database.
+The regular Construction Kit project's PRD is a separate environment.
+
 ## SaaS memory limit rollout
 
 November 14, 2026. On backend 173, saved **1 GiB (1024 MiB)** each for Odoo
