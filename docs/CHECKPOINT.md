@@ -4497,6 +4497,46 @@ lengths and SHA-256 checksums and passed ZIP and manifest validation.
 Both CronJobs were enabled. The November 15 scheduled archives still need
 their [first post-cutover verification](#first-scheduled-backups-after-the-2-gib-cutover).
 
+## Proxmox host monitoring
+
+November 14, 2026: Portal backend revision **179**, UI revision **64**.
+Infrastructure Monitoring → Proxmox is available to the platform administrator.
+Choose `hmlab2` (`hmpve`) or `hmlab`, and a range from one hour to 14 days.
+Current column charts show package temperature, manufacturer thresholds
+reported by the sensors, and fan RPM. The line charts share a time cursor
+across temperature, RPM, load averages (1, 5 and 15 minutes), CPU, memory,
+disk throughput and network throughput. The core temperatures are expandable.
+Longer ranges display the highest sampled temperature per interval.
+
+Both hosts run `hmlab-proxmox-exporter.service`, bound to the LAN IP with
+access restricted to the three Kubernetes node addresses. The
+[exporter installer and scrape config](../infra/hmlab/monitoring/proxmox)
+keep the setup reproducible. Existing Prometheus scrapes every 30 seconds,
+including when the Portal is closed. Retention is configured for 14 days
+and capped at 8 GB; history starts with the rollout. There is no thermal
+alert or fan control in this change.
+
+The deployed backend returned all expected panels. `hmlab2` reported two
+CPU packages, 40 core-temperature channels and seven `hp-wmi-sensors`
+fans. `hmlab` reported one CPU package, eight core channels and no fan RPM
+through this driver. Chrome verified the columns, shared load cursor and
+host and range selectors using the deployed UI and synthetic browser data.
+The live API denied anonymous access and neither exporter answered from the
+laptop. Talabat and عقارى resources were unchanged and both login pages
+returned HTTPS 200. In one sampled comparison the packages on `hmlab2`
+were 65°C and 70°C, with high/critical thresholds of 85°C/95°C and CPU fans
+at 907/941 RPM. Review the temperature gap, fan response and sustained load
+during the overnight backups and over the next week.
+
+Helm reached the release Secret size ceiling. The Portal now uses a Node
+loader for selected compressed modules; the repository guard verifies that
+the compressed files match their source. The scoped release comparison
+confirmed the previously deployed modules are identical after decompression,
+with only the Portal application and UI asset ConfigMaps and Deployments
+changing. To revert the Portal view, use the previously deployed backend
+178 and UI 63. Removing the collectors is separate: remove
+`ScrapeConfig/proxmox-hosts` and stop/disable the two new exporter services.
+
 ## Next action
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start

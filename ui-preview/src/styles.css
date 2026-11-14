@@ -417,3 +417,12 @@ main.sftp-admin-container {
 .running-resource-meter{display:inline-flex;align-items:center;gap:8px}
 .running-resource-meter meter{width:72px;accent-color:#087e73}
 .running-resources .infra-note{margin-top:14px}
+
+.proxmox-columns ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:12px;list-style:none;padding:0;margin:14px 0 0}
+.proxmox-columns li{display:grid;align-content:start;justify-items:center;gap:5px;text-align:center;overflow-wrap:anywhere}
+.proxmox-columns small{color:var(--muted)}
+.proxmox-column-track{width:38px;height:104px;display:flex;align-items:end;border-radius:5px;background:#e9eef1;overflow:hidden}
+.proxmox-column-track span{width:100%;background:#147e82}
+.proxmox-column-track span[data-tone=high]{background:#be700b}
+.proxmox-column-track span[data-tone=critical]{background:#a83342}
+.proxmox-history{margin-block:16px}

@@ -6,6 +6,7 @@ app/__pycache__/
 # The portal serves the byte-equivalent compressed copy.
 app/projects.html
 app/github.mjs
+app/server.mjs
 app/infrastructure-ui.js
 app/infrastructure.html
 app/index.html
@@ -14,3 +15,10 @@ app/subscriptions.html
 app/project-monitor.json
 # The terminal dependency lock is retained in Git for asset maintenance.
 terminal/dependency-lock.json
+
+app/builds.mjs
+app/project-workload.mjs
+app/project-imports.mjs
+app/infrastructure.mjs
+app/saas-updates.mjs
+app/managed-saas.mjs

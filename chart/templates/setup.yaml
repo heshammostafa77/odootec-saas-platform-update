@@ -7,21 +7,38 @@ metadata:
   name: {{ $name }}-app
 data:
   server.mjs: |
-{{ .Files.Get "app/server.mjs" | indent 4 }}
+    import { readFileSync } from 'node:fs';
+    import { registerHooks } from 'node:module';
+    import { gunzipSync } from 'node:zlib';
+    const runtime = new URL('./server-runtime.mjs', import.meta.url);
+    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
+    const loader = registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier.startsWith('.') || specifier.startsWith('file:')) {
+          const url = new URL(specifier, context.parentURL ?? import.meta.url).href;
+          if (compressed.has(url)) return {url,shortCircuit:true};
+        }
+        return next(specifier,context);
+      },
+      load(url, context, next) {
+        if (compressed.has(url)) return {format:'module',source:gunzipSync(readFileSync(new URL(compressed.get(url)+'.gz',import.meta.url))).toString('utf8'),shortCircuit:true};
+        return next(url,context);
+      }
+    });
+    await import(runtime.href);
+    loader.deregister();
   project-catalog.mjs: |
 {{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
   saas-sizing.mjs: |
 {{ .Files.Get "app/saas-sizing.mjs" | indent 4 }}
   saas-packages.mjs: |
 {{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
-  managed-saas.mjs: |
-{{ .Files.Get "app/managed-saas.mjs" | indent 4 }}
   saas-subscriptions.mjs: |
 {{ .Files.Get "app/saas-subscriptions.mjs" | indent 4 }}
-  infrastructure.mjs: |
-{{ .Files.Get "app/infrastructure.mjs" | indent 4 }}
   infrastructure-history.mjs: |
 {{ .Files.Get "app/infrastructure-history.mjs" | indent 4 }}
+  proxmox-monitor.mjs: |
+{{ .Files.Get "app/proxmox-monitor.mjs" | indent 4 }}
   subscriptions.mjs: |
 {{ .Files.Get "app/subscriptions.mjs" | indent 4 }}
   project-monitor.mjs: |
@@ -38,8 +55,6 @@ data:
 {{ .Files.Get "app/project-delete.mjs" | indent 4 }}
   project-dns.mjs: |
 {{ .Files.Get "app/project-dns.mjs" | indent 4 }}
-  builds.mjs: |
-{{ .Files.Get "app/builds.mjs" | indent 4 }}
   job-database-policy.mjs: |
 {{ .Files.Get "app/job-database-policy.mjs" | indent 4 }}
   snapshot-guard.py: |
@@ -54,8 +69,6 @@ data:
 {{ .Files.Get "app/project-sftp-imports.mjs" | indent 4 }}
   import-multipart.mjs: |
 {{ .Files.Get "app/import-multipart.mjs" | indent 4 }}
-  project-imports.mjs: |
-{{ .Files.Get "app/project-imports.mjs" | indent 4 }}
   project-shell.mjs: |
 {{ .Files.Get "app/project-shell.mjs" | indent 4 }}
   project-status.mjs: |
@@ -64,8 +77,6 @@ data:
 {{ .Files.Get "app/project-backups.mjs" | indent 4 }}
   saas-retirement.mjs: |
 {{ .Files.Get "app/saas-retirement.mjs" | indent 4 }}
-  saas-updates.mjs: |
-{{ .Files.Get "app/saas-updates.mjs" | indent 4 }}
   backup-s3.mjs: |
 {{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
   project-merge.mjs: |
@@ -74,8 +85,6 @@ data:
 {{ .Files.Get "app/project-envoy.mjs" | indent 4 }}
   project-proxy.mjs: |
 {{ .Files.Get "app/project-proxy.mjs" | indent 4 }}
-  project-workload.mjs: |
-{{ .Files.Get "app/project-workload.mjs" | indent 4 }}
 
   staging-capacity.mjs: |
 {{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
@@ -90,6 +99,13 @@ data:
   defaults.json: |
     {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
 binaryData:
+  managed-saas.mjs.gz: {{ .Files.Get "app/managed-saas.mjs.gz" | b64enc | quote }}
+  saas-updates.mjs.gz: {{ .Files.Get "app/saas-updates.mjs.gz" | b64enc | quote }}
+  infrastructure.mjs.gz: {{ .Files.Get "app/infrastructure.mjs.gz" | b64enc | quote }}
+  project-imports.mjs.gz: {{ .Files.Get "app/project-imports.mjs.gz" | b64enc | quote }}
+  project-workload.mjs.gz: {{ .Files.Get "app/project-workload.mjs.gz" | b64enc | quote }}
+  builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
+  server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
   github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
   project-monitor.json.gz: {{ .Files.Get "app/project-monitor.json.gz" | b64enc | quote }}
   subscriptions.html.gz: {{ .Files.Get "app/subscriptions.html.gz" | b64enc | quote }}

@@ -3,7 +3,7 @@ import {useRemote} from './useRemote';
 import {chartDomain,chartPath,isolatedPoints,metricValue,parseMonitor,ranges,type Metric} from './monitor-data';
 const colors=['#8bd178','#78b3ff','#f0c46b','#ff999b','#d2a1ff','#78dfd2'];
 const time=(value:number)=>new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-export function Chart({metric,start,end,light=false}:{metric:Metric;start:number;end:number;light?:boolean}){
+export function Chart({metric,start,end,light=false,cursor,onCursor}:{metric:Metric;start:number;end:number;light?:boolean;cursor?:number;onCursor?:(time:number|undefined)=>void}){
   const palette=light?['#007b80','#4446a1','#9b5507','#a23d6c','#655197','#226838']:colors;
   const svg=useRef<SVGSVGElement>(null);
   const [width,setWidth]=useState(620);
@@ -29,8 +29,17 @@ export function Chart({metric,start,end,light=false}:{metric:Metric;start:number
   ];
   const ticks=width<440?[start,end]:[start,(start+end)/2,end];
 
+  const sample=(points:Metric['series'][number]['points'])=>{
+    if(cursor===undefined)return points.at(-1)?.[1];
+    const nearest=points.reduce<(typeof points)[number]|undefined>((best,point)=>
+      !best||Math.abs(point[0]-cursor)<Math.abs(best[0]-cursor)?point:best,undefined);
+    return nearest&&Math.abs(nearest[0]-cursor)<=Math.max(30,Math.ceil((end-start)/240))?nearest[1]:null;
+  };
   return <>
-    <svg ref={svg} viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={metric.title}>
+    <svg ref={svg} onPointerLeave={onCursor?()=>onCursor(undefined):undefined} onPointerMove={onCursor?event=>{
+      const pos=event.clientX-event.currentTarget.getBoundingClientRect().left;
+      onCursor(start+(end-start)*Math.min(1,Math.max(0,(pos-left)/(right-left))));
+    }:undefined} viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={metric.title}>
       <title>{metric.title} · {time(start)} to {time(end)}</title>
       {[0,1,2,3,4].map(i=>{
         const value=maximum-(maximum-minimum)*i/4;
@@ -50,11 +59,12 @@ export function Chart({metric,start,end,light=false}:{metric:Metric;start:number
           })}
         </g>;
       })}
+      {cursor!==undefined&&<line x1={project(cursor,0)[0]} x2={project(cursor,0)[0]} y1={top} y2={bottom} stroke="currentColor" strokeDasharray="4 4"/>}
       {ticks.map(t=><text key={t} x={project(t,minimum)[0]} y={height-6}
         textAnchor={t===start?'start':t===end?'end':'middle'} fill="currentColor">{time(t)}</text>)}
     </svg>
     <div className="monitor-legend">{metric.series.map((series,i)=>
-      <span key={i} style={{color:palette[i%palette.length]}}>● {series.name} · {metricValue(series.points.at(-1)?.[1],metric.unit)}</span>
+      <span key={i} style={{color:palette[i%palette.length]}}>● {series.name} · {metricValue(sample(series.points),metric.unit)}</span>
     )}</div>
   </>;
 }

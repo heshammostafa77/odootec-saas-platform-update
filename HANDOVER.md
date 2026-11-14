@@ -7,6 +7,14 @@ truth. Pull `codex/security-job-network` and start with
 [active next action](docs/CHECKPOINT.md#next-action). The sections below also
 preserve historical milestones and their original follow-ups.
 
+**Proxmox monitoring.** Open [Infrastructure Monitoring → Proxmox](https://portal.dev.odootec.com/infrastructure?view=proxmox).
+Select a host and time range, then hover over Host load to compare CPU
+temperatures and fan speeds at the same time. Both hosts are sampled every
+30 seconds; only `hmlab2` reports HP fan RPM. See the
+[Proxmox monitoring checkpoint](docs/CHECKPOINT.md#proxmox-host-monitoring)
+for deployment, sensor details, and follow-up. This feature is on
+`codex/proxmox-monitoring`.
+
 **Control-plane memory.** Proxmox VM 201 (`k8s-cp01`) now has 16 GiB RAM.
 Kubernetes readiness and audit logging were verified after the restart.
 See the [resize checkpoint](docs/CHECKPOINT.md#control-plane-memory-resize).

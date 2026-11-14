@@ -6,6 +6,7 @@ import { managedSaasRoutes } from './managed-saas.mjs';
 import { registerHooks } from 'node:module';
 import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
 import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
+import { proxmoxMonitor, proxmoxScope } from "./proxmox-monitor.mjs";
 import { request } from 'node:https';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -226,6 +227,11 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   if (url.pathname === '/api/infrastructure') {
     if (req.method !== 'GET') return send(405, { error: 'Read-only monitoring endpoint.' });
     try {
+      if (url.searchParams.get('view') === 'proxmox') {
+        const scope = proxmoxScope(url.searchParams);
+        if (!scope) return send(400, {error: 'Choose a Proxmox host and time range.'});
+        return send(200, await proxmoxMonitor({prometheusUrl:githubConfig.prometheusUrl, scope}));
+      }
       if (url.searchParams.get('view') === 'running') return send(200, await runningResources());
       const snapshot = await infrastructure();
       if (url.searchParams.get('view') !== 'history') return send(200, snapshot);

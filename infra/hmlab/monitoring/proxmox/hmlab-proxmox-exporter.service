@@ -1,0 +1,20 @@
+[Unit]
+Description=HMLAB Proxmox host metrics
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=nobody
+Group=nogroup
+EnvironmentFile=/etc/hmlab-proxmox-exporter
+ExecStart=/usr/local/lib/hmlab/proxmox-node-exporter --web.listen-address=${LISTEN_ADDRESS}:9100 --collector.disable-defaults --collector.cpu --collector.meminfo --collector.loadavg --collector.diskstats --collector.netdev --collector.hwmon
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+IPAddressDeny=any
+IPAddressAllow=10.0.0.51/32 10.0.0.52/32 10.0.0.53/32
+
+[Install]
+WantedBy=multi-user.target
