@@ -48,8 +48,9 @@ HSTS on sampled portal and Store responses. The
 removed Secret access from both monitoring accounts and verified Grafana
 dashboard provisioning and fresh Prometheus metrics. The live preflight
 found no direct Secret-metric references in the provisioned dashboard or
-220 loaded Prometheus rules. Helm revision 1 is the rollback point for a
-future monitoring rollout.
+220 loaded Prometheus rules. [Monitoring revision 2](docs/CHECKPOINT.md#live-monitoring-secret-access-restriction)
+now enforces the restriction. The Grafana dashboard and fresh Prometheus
+data were verified on the replacement pod. Revision 1 is the rollback point.
 Store passed shared-account company scoping at Review. The checkpoint records
 the portal checks and what remains for Ready subscriptions and launch.
 

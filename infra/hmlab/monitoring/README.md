@@ -6,6 +6,8 @@ Prepare `/var/lib/hmlab-volumes/prometheus` on `k8s-w02` with owner 1000:2000 an
 
 ```sh
 kubectl apply -f infra/hmlab/monitoring/storage.yaml
+kubectl create namespace hmlab-monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f infra/hmlab/monitoring/grafana-rbac.yaml
 helm upgrade --install hmlab-monitor kube-prometheus-stack \
   --repo https://prometheus-community.github.io/helm-charts \
   --version 92.18.0 -n hmlab-monitoring --create-namespace \
@@ -22,6 +24,10 @@ ssh -L 3300:127.0.0.1:3300 k8s-cp01 \
 ```
 
 Use the administrator login from the `hmlab-monitor-grafana` Secret. The environment selector discovers Odoo deployments in `hmlab-projects`. It is a dashboard filter for administrators with Grafana access.
+
+Grafana provisions dashboards and the Prometheus datasource from ConfigMaps
+in `hmlab-monitoring`. The Grafana service account uses the ConfigMap Role
+above. kube-state-metrics omits the Secret collector and its RBAC grant.
 
 The portal’s **Monitor** tab renders the selected Production or Staging dashboard in place. It queries the internal Prometheus service with server-defined queries and requires a signed-in portal owner. Regenerate the shared panel definitions after editing the dashboard generator:
 

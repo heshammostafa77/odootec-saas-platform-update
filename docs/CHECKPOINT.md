@@ -642,6 +642,26 @@ the upgrade, preserve the PVC, and retain revision 1 for rollback. Verify
 dashboard provisioning, fresh Prometheus scrapes, and Secret permission
 denials after rollout. No live change was made during the preflight.
 
+### Live monitoring Secret access restriction
+
+November 14, 2026. The signed-in Grafana review found one organization,
+one dashboard with no direct Secret-metric references, and zero Grafana
+alert rules. The Prometheus datasource was healthy. Applied the tested
+RBAC changes using Helm with the installed values. Release `hmlab-monitor`
+is deployed at revision 2 on chart 92.18.0. Revision 1 is the rollback
+point. The namespace-scoped Grafana Role is installed from
+`infra/hmlab/monitoring/grafana-rbac.yaml`. The Helm values in the same
+directory capture the deployed settings.
+
+Both service accounts were denied Secret get, list and watch cluster-wide
+and within the monitoring namespace. The kube-state-metrics scrape was
+up, node, pod and deployment metrics were present, and the exporter no
+longer emitted Secret metrics. The replacement Grafana pod served the
+HMLAB dashboard and queried a 20-second-old Prometheus sample. All 220
+Prometheus rules reported no evaluation errors. The Prometheus claim
+kept its original UID and bound volume `hmlab-prometheus-w02`, with
+retention of 14 days or 8 GB. The rollout scope was `hmlab-monitor`.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at

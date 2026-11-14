@@ -10,15 +10,24 @@ kubeProxy:
   enabled: false
 grafana:
   defaultDashboardsEnabled: false
+  rbac:
+    namespaced: true
+    useExistingRole: hmlab-grafana-configmaps
   sidecar:
     dashboards:
       enabled: true
+      resource: configmap
       searchNamespace: hmlab-monitoring
     datasources:
       uid: prometheus
+      resource: configmap
+      searchNamespace: hmlab-monitoring
   grafana.ini:
     auth.anonymous:
       enabled: false
+kube-state-metrics:
+  collectorsExclude:
+    - secrets
 prometheus:
   prometheusSpec:
     retention: 14d
