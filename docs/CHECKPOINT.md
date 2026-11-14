@@ -144,6 +144,77 @@ and the new base URL.
 Both disposable restore targets and their safety backups were retained.
 The source tenants, Talabat and عقارى were outside the restore operations.
 
+### Workload network isolation
+
+On 2026-11-14, Kubernetes reported all three HMLAB nodes Ready. The review
+checked live Kubernetes NetworkPolicies and the Calico and cluster-wide policy
+inventories. From each existing disposable Odoo pod, the intended PostgreSQL
+service resolved and accepted a TCP connection. Its peer's PostgreSQL service
+resolved, but TCP timed out in both directions. The probes stopped at TCP and
+sent no PostgreSQL login or query. The Odoo pods and retained build pods had
+service-account token automount disabled.
+
+**Open finding.** The shared build, backup and import apply policies allow
+TCP 5432 to any CNPG cluster pod in the project namespace. Database credentials
+are separately scoped by the job templates, but the network rules do not
+enforce that same boundary. The import validation policy allows DNS and the
+RustFS endpoint. Apply jobs also match the validation policy and inherit
+those allowances. The review did not test cross-tenant connections from jobs.
+Scope PostgreSQL access to each job's intended environment with explicit job
+labels and allow rules. Recheck build, backup, validation, apply and rollback
+on disposable projects before rollout.
+
+### Store account with multiple companies
+
+A new synthetic account submitted two Construction requests with distinct
+company names and subdomains, including an Arabic company name. A separate
+synthetic account submitted the control request.
+
+| Request | Subscription ID | State at test |
+| --- | --- | --- |
+| `multi-cc503532-a` | `a76d8efd-5b2f-42dc-b945-f4f6ba6e7f93` | Review |
+| `multi-cc503532-b` | `dbd31fe2-36f7-436d-86e9-0d818ef19de4` | Review |
+| `multi-cc503532-peer` | `dbdfd5a5-6a4f-42c5-ab2b-91ada3e5f750` | Review |
+
+Store listed exactly the two companies and their distinct addresses for the
+shared account. The control account listed only its own request. Owned details
+and lifecycle endpoints returned 200 with Review-state data. Foreign requests
+returned 404 in both directions. Admin usage, backups, logs, lifecycle and
+retirement returned 403 to both accounts. Anonymous subscription listing
+returned 401. Both test sessions were signed out.
+
+Only one eligible 10 GiB project PV was Available. Each activation requires a
+pair of local PVs on an eligible worker. The requests were left in Review.
+After capacity is available, activate the two shared-account requests and
+confirm distinct ready URLs, tenant-specific Odoo access and data, and Store
+Admin company display. The existing B/C Ready drill covers separate accounts.
+
+### HMLAB portal pipeline coverage
+
+Live read-only checks used the two disposable restore projects from the
+preceding drill. On each, the authorized portal API returned 200 for Status,
+Branches, Builds, commit history, Storage, Monitor, Odoo Logs, Imports,
+Backups and SSH access settings. The corresponding anonymous API checks all
+returned 403, and opening a project URL in an unauthenticated browser displayed
+the GitHub sign-in gate. Build history showed B's success and C's failed
+bootstrap and successful retry. Both import histories showed `completed` and
+one safety backup each. Authorized API calls ran under the portal owner role
+from the service, so signed-in browser navigation remains a separate check.
+
+Repository checks passed 145 Node tests, 44 Python tests and Helm lint. Two
+PostgreSQL integration tests were skipped by the standard check. The suite
+covers project role and branch checks, webhook and staging reservation,
+Development build skip and retry, Production merge and rollback guards,
+backup and import validation, SFTP authorization, Shell authorization and
+scheduled rollout pausing. The Store ownership integration passed against a
+disposable local PostgreSQL database. The managed Store suite reproduced the
+known retired-usage assertion mismatch for the default `hours: 24` field.
+
+Pending live portal drills include collaborator sign-in and Staging access,
+webhook to Development and Staging builds, PRD promotion and rollback,
+interactive Shell and SFTP, and a scheduled rollout pause on failure. Use
+disposable targets for these tests. Talabat and عقارى were outside this review.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at

@@ -14,7 +14,12 @@ to resume. Store and Odoo isolation passed for two running disposable tenants.
 Both RustFS backups passed download scope, checksum and isolated PostgreSQL
 restore checks. Each also restored through the HMLAB portal into a separate
 disposable instance and passed authenticated Odoo and data isolation checks.
-The checkpoint records the remaining infrastructure and launch checks.
+The [November 14 follow-up](docs/CHECKPOINT.md#workload-network-isolation)
+verified that each disposable Odoo pod reaches its own database and that peer
+database connections time out. The build, backup and import apply policies
+still need narrower database destinations. Store passed shared-account company
+scoping at Review. The checkpoint records the live portal checks and what
+remains for Ready subscriptions and launch.
 
 **HMLAB recovery image backup.** The external drive `New Volume` holds the
 verified backup at `/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13`.

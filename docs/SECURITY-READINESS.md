@@ -24,10 +24,14 @@ and عقارى outside the test scope.
 2. The [B and C RustFS drill](CHECKPOINT.md#disposable-b-and-c-object-store-backup-drill)
    passed project scope, archive integrity and isolated SQL restore. Both
    [portal imports](CHECKPOINT.md#b-and-c-portal-restore-targets) passed
-   authenticated Odoo and data checks on separate disposable targets. Next,
-   review workload network isolation and check the same-account multi-company
-   case using disposable subscriptions.
-3. Continue the off-LAN exposure and remaining checks in the table. Record
+   authenticated Odoo and data checks on separate disposable targets.
+3. The [workload review](CHECKPOINT.md#workload-network-isolation) verified
+   Odoo-to-database isolation and found broader PostgreSQL allowances for
+   jobs. Narrow those rules and verify the job pipelines on disposable projects.
+   The [multi-company check](CHECKPOINT.md#store-account-with-multiple-companies)
+   passed at Review. With two eligible PV pairs, repeat it after activation.
+4. Continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),
+   off-LAN exposure and remaining checks in the table. Record
    outcomes and synthetic identifiers. Keep test credentials and session
    material out of the handover.
 
