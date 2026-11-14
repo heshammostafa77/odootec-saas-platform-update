@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
+import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
   const settings=config.provisioning?.backups;
@@ -19,9 +20,10 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     const project=pilot.project;
     const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
     const cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+project+'-db');
+    await ensureJobDatabasePolicy(k,ns,project);
     const secret=(name,key)=>({name,valueFrom:{secretKeyRef:{name:settings.existingSecret,key}}});
     return {metadata:{labels:labels(project)},spec:{backoffLimit:1,activeDeadlineSeconds:settings.timeoutSeconds||1800,ttlSecondsAfterFinished:604800,
-      template:{metadata:{labels:{'hmlab.io/backup-job':'true','hmlab.io/backup-project':project}},spec:{restartPolicy:'Never',automountServiceAccountToken:false,
+      template:{metadata:{labels:{'hmlab.io/backup-job':'true','hmlab.io/backup-project':project,[jobDatabaseLabel]:project}},spec:{restartPolicy:'Never',automountServiceAccountToken:false,
         securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
         containers:[{name:'backup',image:settings.image||cluster.status?.image||cluster.spec.imageName||config.provisioning.postgresImage,
           command:['python3','/runner/backup.py'],securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}},

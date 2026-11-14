@@ -36,6 +36,8 @@ data:
 {{ .Files.Get "app/project-dns.mjs" | indent 4 }}
   builds.mjs: |
 {{ .Files.Get "app/builds.mjs" | indent 4 }}
+  job-database-policy.mjs: |
+{{ .Files.Get "app/job-database-policy.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |

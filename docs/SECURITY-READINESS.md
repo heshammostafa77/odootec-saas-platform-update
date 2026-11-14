@@ -27,7 +27,8 @@ and عقارى outside the test scope.
    authenticated Odoo and data checks on separate disposable targets.
 3. The [workload review](CHECKPOINT.md#workload-network-isolation) verified
    Odoo-to-database isolation and found broader PostgreSQL allowances for
-   jobs. Narrow those rules and verify the job pipelines on disposable projects.
+   jobs. The [local policy candidate](CHECKPOINT.md#local-security-follow-up)
+   is ready for a disposable environment rehearsal.
    The [multi-company check](CHECKPOINT.md#store-account-with-multiple-companies)
    passed at Review. With two eligible PV pairs, repeat it after activation.
 4. Continue the [live portal drills](CHECKPOINT.md#hmlab-portal-pipeline-coverage),

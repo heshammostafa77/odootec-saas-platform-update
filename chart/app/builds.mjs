@@ -3,6 +3,7 @@ import { operatorReady, quantity } from './staging-capacity.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
+import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
@@ -240,8 +241,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         "\\gexec\nHMLAB_RESTORE_ACL";
       spec.containers = [pg(state, command, true)];
     }
+    const podLabels = labels(state);
+    if (!state.development) {
+      await ensureJobDatabasePolicy(k, ns, state.environment);
+      podLabels[jobDatabaseLabel] = state.environment;
+    }
     await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
-      template: { metadata: { labels: labels(state) }, spec } } }, 'batch/v1');
+      template: { metadata: { labels: podLabels }, spec } } }, 'batch/v1');
     return name;
   }
   async function jobStatus(name) {

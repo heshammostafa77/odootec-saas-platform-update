@@ -41,6 +41,7 @@ test('expired subscription prevents a production rollout',async()=>{
 test('failed live upgrade restores the database before old code is restarted',async()=>{
   const f=fixture('upgrading');await f.pipeline.step(f.record);
   const restore=f.writes.find(w=>w.path.endsWith('/jobs'));
+  assert.equal(restore.body.spec.template.metadata.labels['hmlab.io/job-database'],'sample');
   const command=restore.body.spec.template.spec.containers[0].command[2];
   assert.match(command,/DROP SCHEMA public CASCADE/);
   assert.match(command,/pg_restore[\s\S]+GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter/);
@@ -72,8 +73,9 @@ test('first Production build creates an isolated check with no platform volume m
     resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',
     apiRequest:async()=>({commit:{sha}})});
   await pipeline.step(f.record);
-  const job=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template.spec;
-  assert.deepEqual(job.containers[0].volumeMounts.map(mount=>mount.name),['runner','bundle','source']);
+  const pod=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template;
+  assert.deepEqual(pod.spec.containers[0].volumeMounts.map(mount=>mount.name),['runner','bundle','source']);
+  assert.equal(pod.metadata.labels['hmlab.io/job-database'],'sample');
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
 });
 

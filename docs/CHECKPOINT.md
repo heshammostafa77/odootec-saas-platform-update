@@ -215,6 +215,47 @@ webhook to Development and Staging builds, PRD promotion and rollback,
 interactive Shell and SFTP, and a scheduled rollout pause on failure. Use
 disposable targets for these tests. Talabat and عقارى were outside this review.
 
+### Local security follow-up
+
+November 14, on `codex/security-job-network`, prepared per-environment
+PostgreSQL egress for database-using build, backup and import jobs. The
+controller creates the environment policy before creating the Job or
+updating its CronJob. Development checks and isolated import validation
+receive no live database label. The policy targets that environment's
+CNPG cluster on TCP 5432. Environment cleanup removes the policy.
+
+The chart defaults retain the existing shared database rules during the
+transition. Helm renders verified that setting
+`github.provisioning.scopedJobDatabaseEgress=true` removes the shared
+PostgreSQL allowances while retaining DNS and the configured RustFS access.
+This setting applies to the whole project namespace. Rehearse with a separate
+disposable namespace or cluster before enabling it in HMLAB. Verify that
+intended databases remain reachable, peer databases are denied, and builds,
+automatic and manual backups, imports and rollback still complete. Before
+switching the shared namespace, verify all existing backup CronJob pod
+templates carry the environment label and all old unlabeled jobs have
+finished. Keep the preceding chart revision or the compatibility setting
+available for rollback. HMLAB was not changed during this pass.
+
+Repository checks passed 147 Node tests, 44 Python tests and Helm lint, with
+two database-backed cases skipped by the standard invocation. The separate
+local PostgreSQL run passed seven Store and SaaS Packages tests, including
+the PostgreSQL package mapping case. The managed Store test expectation was
+aligned with the existing retired-usage response, which includes `hours: 24`.
+No Store runtime behavior changed.
+
+The laptop's HTTPS header sample found CSP on the portal Projects page and
+no CSP on the Store home page. Neither page returned HSTS. The two health
+endpoints returned HTTP 200, and the registry returned HTTP 401.
+Repeat the review from an independent off-LAN connection and corroborate
+FortiGate rules before launch. The Store lockfile runtime advisory check
+reported no npm vulnerabilities at the time of the run. OS packages,
+container images and Odoo addons still need scanning.
+
+All 118 files in the external image backup checksum list matched. An
+independent registry import, digest-verified pulls, and an isolated rebuild
+and failover drill remain pending.
+
 ## Verified external image backup
 
 The 2026-11-13 export is on the external drive `New Volume`, at

@@ -181,7 +181,7 @@ test('Store signup and approval provision exactly one managed HMLAB project and 
   assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'retired');
   assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'final');
   assert.equal((await get(logs,admin.cookie)).body.state,'retired');
-  assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired'});
+  assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired',hours:24});
 
 
 });

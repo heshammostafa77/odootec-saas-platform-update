@@ -1,6 +1,7 @@
 import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
+import { jobDatabasePolicyName } from './job-database-policy.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
   const recycling = localVolumeRecycler(kubernetes, settings, pilot);
@@ -67,6 +68,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     core + '/services/' + name + '-odoo',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-build-health',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-odoo',
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + jobDatabasePolicyName(name),
     core + '/secrets/' + name + '-connect',
     ...(settings.backups?.enabled ? [group('batch/v1', 'cronjobs') + '/' + name + '-daily'] : [])
   ];

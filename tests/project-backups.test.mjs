@@ -30,8 +30,12 @@ test('download rejects arbitrary S3 paths and unknown backup ids before storage 
 });
 test('manual job contains only the project database credentials and does not change Odoo',async()=>{
  const f=fixture();await f.service.create('sample','PRD','Before changes');
- const job=f.writes[0].body, pod=job.spec.template.spec;
- assert.match(f.writes[0].path,/\/jobs$/);
+ const [policy,creation]=f.writes;
+ const job=creation.body, pod=job.spec.template.spec;
+ assert.match(creation.path,/\/jobs$/);
+ assert.deepEqual(policy.body.spec.podSelector.matchLabels,{'hmlab.io/job-database':'sample'});
+ assert.deepEqual(policy.body.spec.egress[0].to,[{podSelector:{matchLabels:{'cnpg.io/cluster':'sample-db'}}}]);
+ assert.equal(job.spec.template.metadata.labels['hmlab.io/job-database'],'sample');
  assert.equal(pod.automountServiceAccountToken,false);
  assert.equal(pod.containers[0].env.find(e=>e.name==='PGHOST').value,'sample-db-rw');
  assert.equal(pod.containers[0].env.find(e=>e.name==='PGPASSWORD').valueFrom.secretKeyRef.name,'sample-db-app');
@@ -39,8 +43,9 @@ test('manual job contains only the project database credentials and does not cha
 });
 test('automatic scheduling includes production projects only and uses Forbid concurrency',async()=>{
  const f=fixture();await f.service.reconcile();
- const cron=f.writes[0].body;
+ const cron=f.writes.at(-1).body;
  assert.equal(cron.kind,'CronJob');assert.equal(cron.spec.concurrencyPolicy,'Forbid');assert.equal(cron.spec.timeZone,'Etc/UTC');
+ assert.equal(cron.spec.jobTemplate.spec.template.metadata.labels['hmlab.io/job-database'],'sample');
  assert.equal(cron.spec.jobTemplate.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_TYPE').value,'automatic');
 });
 test('S3 signing binds path and query and refuses plaintext endpoints',()=>{

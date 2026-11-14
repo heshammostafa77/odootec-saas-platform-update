@@ -277,11 +277,13 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress: []
   egress:
+    {{- if not .scopedJobDatabaseEgress }}
     - to:
         - podSelector:
             matchExpressions:
               - {key: cnpg.io/cluster, operator: Exists}
       ports: [{port: 5432, protocol: TCP}]
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: kube-system}

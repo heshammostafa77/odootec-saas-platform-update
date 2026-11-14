@@ -4,6 +4,7 @@ import {backupStore} from './backup-s3.mjs';
 import {buildLock} from './builds.mjs';
 import {projectSftpImports} from './project-sftp-imports.mjs';
 import {subscriptionPaused,pausedAnnotation} from './subscriptions.mjs';
+import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
@@ -170,8 +171,14 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       pod.containers=[worker(s,'connect',app.image,'connect',[
         ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),odooEnv.find(e=>e.name==='IMPORT_ADDONS_PATH')],[...mounts,...codeMounts])];
     }
+    const labels={'hmlab.io/import-job':'true'};
+    if(type!=='validate'){
+      await ensureJobDatabasePolicy(k,ns,s.environment);
+      labels['hmlab.io/import-apply']='true';
+      labels[jobDatabaseLabel]=s.environment;
+    }
     await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{name:s.id+'-'+type,labels:{'hmlab.io/project':s.environment}},spec:{backoffLimit:0,activeDeadlineSeconds:storage.importTimeoutSeconds||1800,ttlSecondsAfterFinished:3600,
-      template:{metadata:{labels:{'hmlab.io/import-job':'true',...(type!=='validate'?{'hmlab.io/import-apply':'true'}:{})}},spec:pod}}},'POST',[201,409]);
+      template:{metadata:{labels},spec:pod}}},'POST',[201,409]);
   }
   async function jobState(id){const r=await checked(batch+'/jobs/'+id);return r.status?.succeeded?'passed':r.status?.conditions?.some(c=>c.type==='Failed'&&c.status==='True')?'failed':'running';}
   async function jobError(id){const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('job-name='+id));const pod=pods.items[0];if(!pod)return 'Import job failed. Check Kubernetes events.';

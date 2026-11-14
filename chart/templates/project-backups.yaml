@@ -20,11 +20,13 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress: []
   egress:
+    {{- if not .scopedJobDatabaseEgress }}
     - to:
         - podSelector:
             matchExpressions:
               - {key: cnpg.io/cluster, operator: Exists}
       ports: [{port: 5432}]
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: kube-system}
@@ -62,6 +64,7 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
+{{- if not .scopedJobDatabaseEgress }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -78,5 +81,6 @@ spec:
             matchExpressions:
               - {key: cnpg.io/cluster, operator: Exists}
       ports: [{port: 5432}]
+{{- end }}
 {{- end }}
 {{- end }}
