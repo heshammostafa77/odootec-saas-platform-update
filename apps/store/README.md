@@ -136,6 +136,12 @@ one-time recovery code. Customer accounts are unchanged.
 - **Every sign-in.** After the password, enter the current 6-digit code or one
   unused recovery code. Each code works once. Five wrong codes in a row lock code
   entry for 15 minutes.
+- **Sign-in limits.** Each client address gets 12 attempts a minute across
+  sign-in, sign-up, password reset and code entry. Set `trustProxy` to the number of
+  proxies in front of the web pod (HMLAB: `1`, the Envoy pod) so the limit uses the
+  real visitor address from `X-Forwarded-For`; without it every visitor shares one
+  bucket. Separately, ten failed passwords in a row lock that account's sign-in for
+  15 minutes; a password reset clears it.
 - **Lost phone and recovery codes.** In the Store web pod run
   `node server/reset-admin-mfa.mjs <admin email>`. It removes the authenticator
   and recovery codes and signs the administrator out everywhere; they set up a

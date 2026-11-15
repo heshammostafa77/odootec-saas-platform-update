@@ -17,6 +17,19 @@ const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]
   && !/^(?:saas-|xn--)/.test(value)
   && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
 const error = (res, status, message) => res.status(status).json({ error: message });
+export const LOGIN_FAILURE_LIMIT = 10;
+export const LOGIN_LOCK_MINUTES = 15;
+
+// STORE_TRUST_PROXY tells Express which proxies may set X-Forwarded-For, so req.ip (and the
+// sign-in rate limit) uses the real client. A whole number is a hop count: HMLAB uses 1, the
+// Envoy pod in front of the Store. Other values are Express address lists such as
+// "loopback" or "10.0.0.0/8". true/false are refused: trusting every hop lets anyone forge their address.
+export function trustProxySetting(value) {
+  if (value === undefined || value === '') return undefined;
+  const text = String(value).trim();
+  if (/^(true|false)$/i.test(text)) throw new Error('Set STORE_TRUST_PROXY to a hop count such as 1 or to proxy addresses, not true or false.');
+  return /^\d+$/.test(text) ? Number(text) : text;
+}
 
 // Bearer-token SaaS report for the HMLAB portal. Serve it from storeInternalApp, which is
 // published only on the cluster-internal Service port and never routed through the Gateway.
@@ -90,7 +103,8 @@ export function storeApp({ db, provider, env = process.env }) {
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
   const app = express();
   app.disable('x-powered-by');
-  if (env.STORE_TRUST_PROXY) app.set('trust proxy', env.STORE_TRUST_PROXY);
+  const trustProxy = trustProxySetting(env.STORE_TRUST_PROXY);
+  if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options','nosniff');
     res.set('Referrer-Policy','strict-origin-when-cross-origin');
@@ -214,11 +228,23 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.post('/api/session', limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
-    const { rows } = await db.query('SELECT id,email,company,role,password_hash FROM accounts WHERE email=$1', [email]);
+    const { rows } = await db.query(
+      'SELECT id,email,company,role,password_hash,login_locked_until>now() AS locked FROM accounts WHERE email=$1', [email]);
     const user = rows[0];
-    if (!await checkPassword(req.body?.password, user?.password_hash)) return error(res, 401, 'Email or password is incorrect.');
+    // Always hash, so timing does not reveal whether the email exists.
+    const valid = await checkPassword(req.body?.password, user?.password_hash);
+    // Per-account limit (finding M2): ten failures in a row lock sign-in for that account for 15 minutes.
+    if (user?.locked) return error(res, 429, 'Too many failed sign-ins for this account. Try again in '+LOGIN_LOCK_MINUTES+' minutes or reset your password.');
+    if (!valid) {
+      if (user) await db.query(`UPDATE accounts SET
+          failed_logins=CASE WHEN failed_logins+1>=$2 THEN 0 ELSE failed_logins+1 END,
+          login_locked_until=CASE WHEN failed_logins+1>=$2 THEN now()+make_interval(mins=>$3) ELSE login_locked_until END
+        WHERE id=$1`, [user.id, LOGIN_FAILURE_LIMIT, LOGIN_LOCK_MINUTES]);
+      return error(res, 401, 'Email or password is incorrect.');
+    }
+    await db.query('UPDATE accounts SET failed_logins=0,login_locked_until=NULL WHERE id=$1 AND (failed_logins>0 OR login_locked_until IS NOT NULL)', [user.id]);
     await signIn(req, res, user.id);
-    const { password_hash, ...profile } = user;
+    const { password_hash, locked, ...profile } = user;
     res.json({ account:profile });
   });
   app.delete('/api/session', async (req, res) => {
@@ -253,7 +279,7 @@ export function storeApp({ db, provider, env = process.env }) {
       await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [id]);
       const consumed = await client.query('DELETE FROM password_resets WHERE token_hash=$1 AND expires_at>now() RETURNING account_id', [key]);
       if (!consumed.rows.length) return false;
-      await client.query('UPDATE accounts SET password_hash=$1 WHERE id=$2', [hash,id]);
+      await client.query('UPDATE accounts SET password_hash=$1,failed_logins=0,login_locked_until=NULL WHERE id=$2', [hash,id]);
       await client.query('DELETE FROM password_resets WHERE account_id=$1', [id]);
       await client.query('DELETE FROM sessions WHERE account_id=$1', [id]);
       return true;
