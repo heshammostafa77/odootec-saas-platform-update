@@ -28,7 +28,11 @@ const token = () => randomBytes(32).toString('base64url');
 
 import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
 
+let ownerIdWarned = false;
 export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false }) {
+  const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
+  if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
+  if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
@@ -1373,13 +1377,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const session = configured && unpack(req, 'hmlab_session');
     return session && typeof session.login==='string' && (Number.isSafeInteger(session.id) || config.allowedUsers.some(login=>login.toLowerCase()===session.login.toLowerCase())) ? session : null;
   };
-  const ownerSession=session=>Boolean(session?.login?.toLowerCase()===config.owner.toLowerCase());
+  // The platform owner is matched by immutable GitHub account id when github.ownerId is set (finding M1):
+  // GitHub logins can be renamed and re-registered by someone else. Without ownerId the login is used.
+  const ownerSession=session=>Boolean(session && (ownerId ? session.id===ownerId : session.login?.toLowerCase()===config.owner.toLowerCase()));
   async function accessProject(session,name){
     if(!session||!name)return {role:null,pilot:null};
     const pilot=pilots.find(p=>p.project===name)||(await dynamicProjects()).find(p=>p.project===name);
     if(!pilot)return {role:null,pilot:null};
     const state=await project(pilot);
-    return {pilot,role:projectRole(session,config.owner,state?.data)};
+    return {pilot,role:projectRole(session,ownerSession,state?.data)};
   }
   const userSearchCache=new Map();
   let searchWindow=Date.now(),searchCount=0;
@@ -1402,6 +1408,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return [200,body];
     }
     const view=()=>({owner:config.owner,version:state.metadata.resourceVersion,collaborators:list});
+    const isOwnerProfile=profile=>ownerSession(profile);
     if(req.method==='GET')return [200,view()];
     if(!['POST','PATCH','DELETE'].includes(req.method))return [405,{error:'Method not allowed.'}];
     if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')return [403,{error:'Invalid collaborator request.'}];
@@ -1413,13 +1420,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const index=list.findIndex(g=>g.id===input.id);
     if(req.method==='DELETE'){
       if(index<0)return [404,{error:'Collaborator not found.'}];
-      if(list[index].login.toLowerCase()===config.owner.toLowerCase())return [403,{error:'The platform owner cannot be removed.'}];
+      if(isOwnerProfile(list[index]))return [403,{error:'The platform owner cannot be removed.'}];
       list.splice(index,1);
     }else{
       if(!['admin','developer'].includes(input.role)||! /^[a-z\d-]{1,39}$/i.test(input.login||''))return [400,{error:'Select Admin or Developer and a GitHub account.'}];
       const profile=publicProfile(await apiRequest('/users/'+encodeURIComponent(input.login),await installationToken()));
       if(profile.id!==input.id)return [409,{error:'GitHub account identity changed. Search again.'}];
-      if(profile.login.toLowerCase()===config.owner.toLowerCase())return [403,{error:'The platform owner already has full access.'}];
+      if(isOwnerProfile(profile))return [403,{error:'The platform owner already has full access.'}];
       if(req.method==='POST'&&index>=0)return [409,{error:'This collaborator already has access.'}];
       if(req.method==='PATCH'&&index<0)return [404,{error:'Collaborator not found.'}];
       if(index<0&&list.length>=100)return [409,{error:'Project collaborator limit reached.'}];
@@ -1753,14 +1760,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } else if (path === '/api/projects' && req.method === 'GET') {
         const catalog = session ? [...pilots, ...(await dynamicProjects()).filter(p=>!p.record.data.retiredHost)] : [];
         const visible=[];
-        for(const pilot of catalog){const state=await project(pilot),r=projectRole(session,config.owner,state?.data);if(!r)continue;
+        for(const pilot of catalog){const state=await project(pilot),r=projectRole(session,ownerSession,state?.data);if(!r)continue;
           const item=await describePilot(pilot,true);item.role=r;
           if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
         }
         send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
-          session && session.login.toLowerCase() === config.owner.toLowerCase()),
-        administrator: Boolean(session && session.login.toLowerCase() === config.owner.toLowerCase()),
+          ownerSession(session)),
+        administrator: ownerSession(session),
         saasRuntime: Boolean(saasRuntimeEnabled && ownerSession(session)),
         saasShell: Boolean(resolveSaasShell && config.provisioning?.shellEnabled && ownerSession(session)),
         saasSubscriptions: ownerSession(session) || Boolean(session && await canViewSaas(session)),
@@ -2099,7 +2106,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             redirect_uri: callback, code, code_verifier: state.verifier })
         });
         const user = await apiRequest('/user', auth.access_token);
-        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,config.owner,p.record.data));
+        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data));
         if (!projectAccess && !await canViewSaas(user)) {
           send(403, { error: 'This GitHub account has no HMLAB access.' });
           return true;
@@ -2190,8 +2197,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.accessManaged = accessManaged;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));
-  handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,config.owner,p.record.data)));};
-  handler.isOwner = req => sessionFor(req)?.login.toLowerCase() === config.owner.toLowerCase();
+  handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
+  handler.isOwner = req => ownerSession(sessionFor(req));
   handler.identity = sessionFor;
   handler.isOwnerIdentity = ownerSession;
   handler.lookupGithubUser = async login => {

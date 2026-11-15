@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal owner by GitHub id (pending deployment)
+
+2026-11-15, branch `security/m1-owner-github-id` (security finding M1). The portal matches the
+platform owner by numeric GitHub id (`github.ownerId: 86922782`, from
+`gh api users/heshammostafa77`) instead of the login. Portal code ships in the chart's
+ConfigMap, so deployment is a Helm upgrade with no image build. Verify by signing in as
+the owner afterwards.
+
 ## Store sign-in limits (deployed)
 
 Live on 2026-11-15 in HMLAB (security finding M2). Store Helm revision **45**, with
