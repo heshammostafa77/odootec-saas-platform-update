@@ -1,0 +1,9 @@
+host: registry.dev.odootec.com
+gateway:
+  name: hmlab-gateway
+  namespace: metallb-test
+  listener: https-dev
+  dataPlaneNamespace: envoy-gateway-system
+storage:
+  className: hmlab-registry-local
+  size: 50Gi

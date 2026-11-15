@@ -1,0 +1,32 @@
+# Place reviewed entries in ~/.ssh/config on each laptop. Replace key paths.
+# No private key material belongs in this repository.
+Host github-hesham77
+    HostName ssh.github.com
+    Port 443
+    User git
+    IdentityFile ~/.ssh/id_ed25519_hesham77
+    IdentitiesOnly yes
+
+Host hmlab
+    HostName 10.0.0.50
+    User root
+    IdentityFile ~/.ssh/id_ed25519_hmlab
+    IdentitiesOnly yes
+
+Host k8s-cp01
+    HostName 10.0.0.51
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519_hmlab
+    IdentitiesOnly yes
+
+Host k8s-w01
+    HostName 10.0.0.52
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519_hmlab
+    IdentitiesOnly yes
+
+Host k8s-w02
+    HostName 10.0.0.53
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519_hmlab
+    IdentitiesOnly yes

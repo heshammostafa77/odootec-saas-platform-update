@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {deploymentRequest,installationLink,mergeRepositories,parseRepositories,pilotRepositories,submitProject,validProjectName} from '../src/create-project.ts';
+import {parseCatalog} from '../src/projects.ts';
+import {demoCatalog,demoRepositories} from '../src/demo.ts';
+const catalog=parseCatalog(demoCatalog),remote=parseRepositories(demoRepositories);
+const code='SUB-'+'A'.repeat(24);
+const existing={mode:'existing',newName:'',repository:remote.repositories[0],code,releaseId:'enterprise-20'};
+const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+
+test('Create Project preserves the existing same-origin POST contract and keeps subscription out of the URL',()=>{
+ const r=deploymentRequest(existing,catalog),u=new URL(r.url,'https://portal.example.invalid');
+ assert.equal(u.pathname,'/api/projects');assert.equal(u.searchParams.get('repository'),'1');assert.equal(u.searchParams.get('name'),'example/new-addons');assert.equal(u.searchParams.has('code'),false);
+ assert.equal(r.init.method,'POST');assert.equal(r.init.credentials,'same-origin');assert.equal(r.init.headers['X-HMLAB-Project'],'1');assert.deepEqual(JSON.parse(r.init.body),{code,releaseId:'enterprise-20'});assert.equal(r.expectedProject,'new-addons');
+ const fresh=deploymentRequest({...existing,mode:'new',newName:'customer-erp',code:code.toLowerCase()},catalog);
+ assert.equal(new URL(fresh.url,'https://portal.example.invalid').searchParams.get('newRepository'),'customer-erp');assert.equal(fresh.expectedProject,'customer-erp');assert.equal(JSON.parse(fresh.init.body).code,code);
+ const pilot=deploymentRequest({...existing,repository:{name:'example/pilot',project:'pilot',host:'pilot.example.invalid',branch:'main',reason:''},code:'',releaseId:''},catalog);
+ assert.equal(pilot.url,'/api/projects?project=pilot');assert.equal(pilot.init.body,undefined);
+});
+test('invalid codes, releases, assigned repositories, names and unavailable access cannot submit',()=>{
+ for(const draft of [{...existing,code:'bad'},{...existing,releaseId:'unpublished'},{...existing,repository:remote.repositories[1]},{...existing,repository:null},{...existing,mode:'new',newName:'../bad'},{...existing,mode:'new',newName:'UPPER'}])assert.throws(()=>deploymentRequest(draft,catalog));
+ assert.throws(()=>deploymentRequest(existing,{...catalog,user:null}));assert.throws(()=>deploymentRequest(existing,{...catalog,createEnabled:false}));
+ assert.equal(validProjectName('a'.repeat(30)),true);assert.equal(validProjectName('a'.repeat(31)),false);assert.equal(validProjectName('a-'),false);
+});
+test('repository refresh retains disabled reasons, validates domain and deduplicates pilot candidates',()=>{
+ assert.equal(remote.repositories[1].reason,'Already assigned to a project');assert.equal(installationLink('https://evil.invalid/settings/installations/123'),null);
+ assert.equal(installationLink('https://github.com/organizations/example/settings/installations/123'),'https://github.com/organizations/example/settings/installations/123');
+ assert.throws(()=>parseRepositories({...demoRepositories,baseDomain:'x/path'}));assert.throws(()=>parseRepositories({...demoRepositories,repositories:[{id:'1',name:'../bad',host:'a.example.invalid',branch:'main'}]}));
+ const disabled=parseRepositories({...demoRepositories,repositories:[{id:'4',name:'example/.github',host:'.github.example.invalid',branch:'main',reason:'Ineligible for deployment'},{id:'5',name:'example/my_addons',host:'my_addons.example.invalid',branch:'main',reason:'Ineligible for deployment'}]});assert.equal(disabled.repositories.length,2);
+ const pilots=pilotRepositories({...catalog,projects:[...catalog.projects,{name:'pilot',repository:null,host:'pilot.example.invalid',branch:'main'}]});assert.equal(pilots[0].project,'pilot');
+ assert.equal(mergeRepositories(pilots,[{...remote.repositories[0],name:pilots[0].name},remote.repositories[1]]).length,2);
+});
+test('successful creation uses returned workspace; capacity/auth failures surface without a retry',async()=>{
+ let calls=0;assert.equal(await submitProject(existing,catalog,async()=>{calls++;return json({project:'new-addons'},201);}), 'new-addons');assert.equal(calls,1);
+ for(const status of [401,403,409,422,502]){calls=0;await assert.rejects(submitProject(existing,catalog,async()=>{calls++;return json({error:'Backend gate refused'},status);}),/Backend gate refused/);assert.equal(calls,1);}
+});
+test('a lost or HTML response reconciles once with Projects and never repeats POST',async()=>{
+ for(const first of [()=>new Response('upstream reset',{status:504}),()=>Promise.reject(Error('network reset')),()=>json(null)]){
+  const calls=[];const fetcher=async(url,init)=>{calls.push([url,init]);if(calls.length===1)return first();return json({projects:[{name:'new-addons',repository:'https://github.com/example/new-addons',provisioning:false}]});};
+  assert.equal(await submitProject(existing,catalog,fetcher),'new-addons');assert.equal(calls.length,2);assert.equal(calls[1][0],'/api/projects');assert.equal(calls.filter(([,init])=>init.method==='POST').length,1);
+ }
+ for(const projects of [[],[{name:'new-addons',repository:'https://github.com/example/new-addons',provisioning:true}]]){
+  let calls=0;await assert.rejects(submitProject(existing,catalog,async()=>++calls===1?new Response('upstream reset',{status:504}):json({projects})),/Check Projects for progress before retrying/);assert.equal(calls,2);
+ }
+});

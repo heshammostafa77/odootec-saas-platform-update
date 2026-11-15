@@ -1,0 +1,53 @@
+# Runtime evidence, backups, downloaded/proprietary sources and nested checkouts
+/artifacts/
+/worktrees/
+/.local/
+/enterprise/
+/design-themes/
+/sources/
+/backups/
+node_modules/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Machine-local configuration and credential material
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+*.local.json
+*secret*.local.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.kubeconfig
+kubeconfig
+kubeconfig.*
+admin.conf
+id_rsa*
+id_ed25519*
+.aws/
+.kube/
+.credentials/
+.ssh/
+.codex/
+
+# Database exports, archives, recordings and packaged builds
+*.sql
+*.dump
+*.backup
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.mp4
+*.mov
+*.log
+# Deliberately tracked compressed terminal dependencies are not backups.
+
+# Separate React preview build output (package on each laptop before rendering).
+/ui-preview/dist/
+/ui-preview/chart/runtime/

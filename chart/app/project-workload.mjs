@@ -1,0 +1,217 @@
+import { envoyResources, proxyModeKey } from './project-envoy.mjs';
+import { projectProxyRules } from './project-proxy.mjs';
+import { stagingResources, stagingStorage, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
+import { createHmac } from 'node:crypto';
+import { managedPassword } from './managed-saas.mjs';
+import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
+import { selectedRelease } from './odoo-releases.mjs';
+
+const projectLabel = 'hmlab.io/project';
+export const projectKey = (key, pilot) =>
+  createHmac('sha256', key).update('project-connect:' + pilot.stateName).digest('hex');
+
+// Native Odoo scripts scrub supported integrations and enable web.neutralize_banner.
+// Remove only Odoo's own dummy SMTP sink so repeated neutralization stays idempotent.
+export const stagingNeutralization = `
+from odoo.modules.neutralize import neutralize_database
+env.cr.execute("DELETE FROM ir_mail_server WHERE name = 'neutralization - disable emails' AND smtp_host = 'invalid'")
+neutralize_database(env.cr)
+env.invalidate_all()
+`;
+
+export async function provisionProject(kubernetes, config, pilot, key, sourceProject, capacityPlan) {
+  const namespace = pilot.workloadNamespace;
+  const name = pilot.project;
+  const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
+  const settings = sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
+    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning;
+  const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
+  const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
+  const release = selectedRelease(settings, pilot.record?.data.odooRelease);
+  let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
+  if (sourceProject && settings.buildsEnabled) {
+    const source = await kubernetes('/apis/apps/v1/namespaces/' + namespace + '/deployments/' + sourceProject + '-odoo');
+    const pod = source.data?.spec?.template?.spec;
+    const app = pod?.containers.find(container => container.name === 'odoo');
+    const paths = app?.args?.find(arg => arg.startsWith('--addons-path='))?.slice('--addons-path='.length).split(',');
+    const module = pod?.volumes?.find(volume => volume.name === 'module')?.configMap?.name;
+    if (source.status !== 200 || !app?.image || !paths?.length || (!module && !paths.includes('/opt/hmlab/addons'))) {
+      throw new Error('Could not determine the Production Odoo runtime for this Staging fork.');
+    }
+    release.image = app.image;
+    release.addonsPath = paths.filter(path => path !== '/mnt/project-addons').join(',');
+    release.platformModulesInImage = !module;
+    release.sharedStateConfigMap = module;
+    pullSecrets = pod.imagePullSecrets || [];
+  }
+  const addonsPath = release.addonsPath || '/mnt/extra-addons';
+  const mode=(pilot.record?.data ? pilot.record.data.proxyMode||'nginx' : settings.proxy?.mode||'nginx');
+  if(!['nginx','envoy-only'].includes(mode))throw Error('Unknown project proxy mode');
+  const direct=mode==='envoy-only';
+  const labels = { [projectLabel]: name, [proxyModeKey]:mode };
+  const core = '/api/v1/namespaces/' + namespace;
+  const group = (api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
+  const add = async (path, apiVersion, kind, resourceName, fields) => {
+    const object={apiVersion,kind,metadata:{name:resourceName,labels},...fields};
+    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push('--http-interface=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
+    const result = await kubernetes(path, object);
+    if (result.status === 201) return;
+    if (result.status === 409) {
+      const existing = await kubernetes(path + '/' + resourceName);
+      if (existing.data?.metadata.labels?.[projectLabel] === name && (!['Deployment','HTTPRoute'].includes(kind) || (existing.data.metadata.labels?.[proxyModeKey]||'nginx')===mode)) return;
+    }
+    console.error('Provisioning failed for', kind, resourceName, result.status, result.data?.reason);
+    throw new Error('Could not provision ' + kind + '. Retry from Create Project.');
+  };
+  const secret = name + '-connect';
+  const database = name + '-db';
+  const postgres = database + '-rw';
+  const service = name + '-odoo';
+  const databaseSelector = { 'cnpg.io/cluster': database };
+  const env = Object.entries({
+    HOST: postgres, USER: 'odoo',
+    HMLAB_ENVIRONMENT: sourceProject ? 'staging' : 'production',
+    HMLAB_SESSION_DSN: 'postgresql://odoo:$(PASSWORD)@' + postgres + ':5432/odoo',
+    HMLAB_CONNECT_ORIGIN: config.origin, HMLAB_CONNECT_HOST: pilot.host, HMLAB_CONNECT_USER: config.owner.toLowerCase()
+  }).map(([name, value]) => ({ name, value }));
+  const fromSecret = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
+  env.unshift(fromSecret('PASSWORD', database + '-app', 'password'));
+  env.push(fromSecret('HMLAB_CONNECT_KEY', secret, 'signing-key'),
+    fromSecret('HMLAB_CONNECT_PASSWORD', secret, 'odoo-password'));
+  const legacyBuild = !settings.buildsEnabled;
+  const mounts = [
+    ...(!release.platformModulesInImage ? [{ name: 'module', mountPath: '/mnt/extra-addons/hmlab_shared_state', readOnly: true }] : []),
+    ...(legacyBuild ? [{ name: 'custom-addon', mountPath: '/mnt/extra-addons/hmlab_build_probe', readOnly: true }] : [])
+  ];
+  const odoo = { ...(budgets && {resources:budgets.odoo}), image: release.image, env, volumeMounts: mounts, securityContext: { allowPrivilegeEscalation: false } };
+
+  await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy', service, {
+    spec: {
+      podSelector: { matchLabels: labels }, policyTypes: ['Ingress', 'Egress'],
+      ingress: [{
+        from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': settings.gatewayDataPlaneNamespace || settings.gatewayNamespace } } }],
+        ports: direct ? [{port:8069},{port:8072}] : [{ port: 8080 }]
+      }],
+      egress: [
+        { to: [{ podSelector: { matchLabels: databaseSelector } }], ports: [{ port: 5432 }] },
+        { to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } },
+          podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } } }], ports: [{ port: 53, protocol: 'UDP' }, { port: 53 }] }
+      ]
+    }
+  });
+  await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
+    ...(!sourceProject && pilot.record?.data.saasOrderId && {
+      'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
+      'saas-password':managedPassword(key,pilot.record.data.saasOrderId)
+    }),
+    'signing-key': projectKey(key, pilot),
+    'odoo-password': createHmac('sha256', key).update('project-password:' + pilot.stateName).digest('hex')
+  } });
+  await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
+    ...(budgets && {resources:budgets.database}),
+    instances: settings.databaseInstances,
+    ...(!sourceProject && budgets && {postgresql:{parameters:{
+      ...productionPostgresParameters,
+      ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
+    }}}),
+    ...(settings.postgresImage && { imageName: settings.postgresImage }),
+    enableSuperuserAccess: false,
+    monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },
+    affinity: { ...(nodeSelector && {nodeSelector}), topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
+    bootstrap: { initdb: {
+      database: 'odoo', owner: 'odoo',
+      ...(sourceProject && {
+        import: {
+          type: 'microservice', databases: ['odoo'], source: { externalCluster: 'production' },
+          postImportApplicationSQL: [
+            'TRUNCATE hmlab_http_session, hmlab_connect_ticket',
+            "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url')"
+          ]
+        }
+      })
+    } },
+    ...(sourceProject && { externalClusters: [{
+      name: 'production',
+      connectionParameters: { host: sourceProject + '-db-rw', user: 'odoo', dbname: 'odoo' },
+      password: { name: sourceProject + '-db-app', key: 'password' }
+    }] }),
+    storage: { storageClass: settings.storageClass, size: settings.storageSize }
+  } });
+  if (settings.buildsEnabled) await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
+    ...(capacityPlan && {volumeName:capacityPlan.backupVolume}),
+    accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
+    resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }
+  } });
+  await add(core + '/services', 'v1', 'Service', service, { spec: {
+    selector: labels, ports: [{ name:'http', port: 80, targetPort: 'web' }, ...(direct?[{name:'websocket',port:8072,targetPort:'websocket'}]:[])]
+  } });
+  if(direct){for(const resource of envoyResources(settings,pilot)){const {metadata,...fields}=resource;
+    if(resource.kind==='HTTPRoute' && pilot.record?.data.saasRestore){
+      for(const rule of fields.spec.rules) for(const ref of rule.backendRefs || []) {
+        ref.name='build-maintenance';ref.port=80;
+      }
+    }
+    await add(group(resource.apiVersion,resource.kind==='HTTPRoute'?'httproutes':resource.kind==='BackendTrafficPolicy'?'backendtrafficpolicies':'envoyextensionpolicies'),resource.apiVersion,resource.kind,metadata.name,{...fields,metadata});}}
+  else await add(group('gateway.networking.k8s.io/v1', 'httproutes'), 'gateway.networking.k8s.io/v1', 'HTTPRoute', service, { spec: {
+    hostnames: [pilot.host],
+    parentRefs: [{ name: settings.gatewayName, namespace: settings.gatewayNamespace, sectionName: settings.httpsListener }],
+    rules: projectProxyRules(pilot.record?.data.saasRestore?'build-maintenance':service)
+  } });
+  await add(group('apps/v1', 'deployments'), 'apps/v1', 'Deployment', pilot.workloadDeployment, { spec: {
+    replicas: 0, strategy: { type: 'Recreate' }, selector: { matchLabels: labels },
+    template: { metadata: { labels }, spec: {
+      ...(nodeSelector && {nodeSelector}),
+      automountServiceAccountToken: false,
+      ...(pullSecrets.length && { imagePullSecrets: pullSecrets }),
+      securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
+      ...(legacyBuild && { initContainers: [{
+        ...odoo, name: 'build-addon', command: ['sh', '-ec'], args: [`
+          python3 -c 'import ast,pathlib,xml.etree.ElementTree as xml; p=pathlib.Path("/mnt/extra-addons/hmlab_build_probe"); ast.literal_eval((p/"__manifest__.py").read_text()); xml.parse(p/"probe.xml")'
+          /entrypoint.sh odoo -d odoo -i ${release.edition === 'Enterprise' ? 'web_enterprise' : 'web'},hmlab_shared_state,hmlab_build_probe -u hmlab_build_probe --without-demo=all --stop-after-init --no-http --addons-path=${addonsPath}
+          /entrypoint.sh odoo shell -d odoo --no-http --addons-path=${addonsPath} <<'PY'
+import os
+admin = env.ref("base.user_admin")
+password = os.environ["HMLAB_CONNECT_PASSWORD"]
+params = env["ir.config_parameter"].sudo()
+get_parameter = getattr(params, "get_str", None) or params.get_param
+set_parameter = getattr(params, "set_str", None) or params.set_param
+if not get_parameter("hmlab.connect_initialized"):
+    set_parameter("hmlab.connect_initialized", "1")
+    # A v2 Staging fork keeps the cloned human credentials; Connect is independent.
+    if os.environ.get("HMLAB_ENVIRONMENT") != "staging" or getattr(admin, "_hmlab_connect_version", 1) < 2:
+        admin.write({"password": password})
+set_parameter("web.base.url", "https://" + os.environ["HMLAB_CONNECT_HOST"])
+set_parameter("report.url", "http://127.0.0.1:8069")
+set_parameter("ir_attachment.location", "db")
+# Move bootstrap icons/assets while their files are still present in this init container.
+env["ir.attachment"].sudo().force_storage()
+env.cr.execute("""
+    CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS
+    SELECT COALESCE(sum(octet_length(db_datas)), 0) AS database_bytes
+    FROM public.ir_attachment WHERE db_datas IS NOT NULL
+""")
+env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter'")
+if env.cr.fetchone():
+    env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+${sourceProject ? stagingNeutralization : ''}
+env.cr.commit()
+PY
+        `]
+      }] }),
+      containers: [
+        { ...odoo, name: 'odoo', args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
+          '--max-cron-threads=0', '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
+          readinessProbe: { tcpSocket: { port: 8069 }, periodSeconds: 5 } },
+        { name: 'gateway', ...(budgets && {resources:budgets.gateway}), image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],
+          startupProbe: { httpGet: { path: '/healthz', port: 'web' }, periodSeconds: 5, failureThreshold: 60 },
+          readinessProbe: { tcpSocket: { port: 'web' }, periodSeconds: 5 },
+          volumeMounts: [{ name: 'gateway', mountPath: '/etc/nginx/conf.d', readOnly: true }] }
+      ],
+      volumes: [
+        ...(!release.platformModulesInImage ? [{ name: 'module', configMap: { name: release.sharedStateConfigMap || 'project-shared-state' } }] : []),
+        { name: 'gateway', configMap: { name: 'project-odoo-gateway' } },
+        ...(legacyBuild ? [{ name: 'custom-addon', configMap: { name: 'pending-addon' } }] : [])
+      ]
+    } }
+  } });
+}

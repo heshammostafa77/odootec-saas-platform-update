@@ -1,0 +1,24 @@
+import {useEffect,useRef,useState} from 'react';
+
+const paths:Record<string,string>={
+ Clone:'M5 4h12v14H5z M9 4V2h12v14h-4 M8 8h6 M8 11h6 M8 14h3',
+ Fork:'M6 5v12 M18 5v3a6 6 0 0 1-6 6H6',
+ Merge:'M6 5v12 M18 5v3a6 6 0 0 0-6 6H6',
+ SSH:'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4',
+ SQL:'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6 M4 12c0 4 16 4 16 0',
+ Submodule:'M3 6l9-4 9 4v12l-9 4-9-4z M3 6l9 4 9-4 M12 10v12 M7 4l10 4',
+ Delete:'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 9v9 M14 9v9',
+ Copy:'M9 4H5v17h13v-4 M9 3h11v13H9z M12 7h5 M12 10h5',
+ Check:'M4 12l5 5L20 6'
+};
+function Icon({name}:{name:string}){return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]}/>{['Fork','Merge'].includes(name)&&<><circle cx="6" cy="3" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="3" r="2"/></>}</svg>;}
+export function BranchToolbar({command,onAction,canFork,canMerge,canDelete}:{command:string;onAction:(action:'Fork'|'Merge'|'Delete')=>void;canFork:boolean;canMerge:boolean;canDelete:boolean}){
+ const input=useRef<HTMLInputElement>(null),[copyStatus,setCopyStatus]=useState('');
+ useEffect(()=>setCopyStatus(''),[command]);
+ async function copy(){try{await navigator.clipboard.writeText(command);setCopyStatus('Command copied');}catch{input.current?.focus();input.current?.select();setCopyStatus('Select and copy the command');}}
+ const enabled:Record<string,boolean>={Fork:canFork,Merge:canMerge,Delete:canDelete};
+ return <div className="branch-clone clone-toolbar"><nav className="branch-tools" aria-label="Branch actions">
+  <button type="button" className="menu-item clone-active" aria-current="page" onClick={()=>{input.current?.focus();input.current?.select();}}><Icon name="Clone"/>Clone</button>
+  {['Fork','Merge','SSH','SQL','Submodule','Delete'].map(name=>enabled[name]?<button key={name} type="button" className="menu-item" onClick={()=>onAction(name as 'Fork'|'Merge'|'Delete')}><Icon name={name}/>{name}</button>:<button key={name} type="button" className="menu-item" disabled title={['SSH','SQL','Submodule'].includes(name)?'Unavailable in this portal':name+' is unavailable for this branch'}><Icon name={name}/>{name}</button>)}
+ </nav><div className="clone-command-row"><button type="button" className="clone-copy" aria-label="Copy Git clone command" title={copyStatus||'Copy command'} onClick={()=>void copy()}><Icon name={copyStatus==='Command copied'?'Check':'Copy'}/></button><input ref={input} readOnly aria-label="Git clone command" value={command}/></div><span className="sr-only" role="status">{copyStatus}</span></div>;
+}

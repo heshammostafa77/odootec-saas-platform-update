@@ -1,0 +1,7 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE UNIQUE INDEX IF NOT EXISTS portal_project_hostname
+    ON portal_catalog.records (lower(data->>'host'))
+    WHERE name LIKE 'project-%' AND data ? 'host';
+COMMIT;

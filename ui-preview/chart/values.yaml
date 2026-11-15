@@ -1,0 +1,17 @@
+image: node:24-alpine
+host: portal.dev.odootec.com
+gateway:
+  name: hmlab-gateway
+  namespace: metallb-test
+  listener: https-dev
+  hsts: ""
+envoyNamespace: envoy-gateway-system
+resources:
+  requests: {cpu: 25m, memory: 64Mi}
+  limits: {cpu: 200m, memory: 128Mi}
+
+# Explicit, reversible UI cutover. Backend/API and login routes remain unchanged.
+live:
+  enabled: false
+  # Pre-stage live entry-point serving without changing public routes.
+  serve: false

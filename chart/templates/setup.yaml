@@ -1,0 +1,523 @@
+{{- $name := .Release.Name }}
+{{- $catalog := .Values.catalog | default dict }}
+{{- $host := default (printf "portal.%s" .Values.baseDomain) .Values.portalHost }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-app
+data:
+  server.mjs: |
+    import { readFileSync } from 'node:fs';
+    import { registerHooks } from 'node:module';
+    import { gunzipSync } from 'node:zlib';
+    const runtime = new URL('./server-runtime.mjs', import.meta.url);
+    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
+    const loader = registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier.startsWith('.') || specifier.startsWith('file:')) {
+          const url = new URL(specifier, context.parentURL ?? import.meta.url).href;
+          if (compressed.has(url)) return {url,shortCircuit:true};
+        }
+        return next(specifier,context);
+      },
+      load(url, context, next) {
+        if (compressed.has(url)) return {format:'module',source:gunzipSync(readFileSync(new URL(compressed.get(url)+'.gz',import.meta.url))).toString('utf8'),shortCircuit:true};
+        return next(url,context);
+      }
+    });
+    await import(runtime.href);
+    loader.deregister();
+  project-catalog.mjs: |
+{{ .Files.Get "app/project-catalog.mjs" | indent 4 }}
+  saas-sizing.mjs: |
+{{ .Files.Get "app/saas-sizing.mjs" | indent 4 }}
+  saas-packages.mjs: |
+{{ .Files.Get "app/saas-packages.mjs" | indent 4 }}
+  saas-subscriptions.mjs: |
+{{ .Files.Get "app/saas-subscriptions.mjs" | indent 4 }}
+  infrastructure-history.mjs: |
+{{ .Files.Get "app/infrastructure-history.mjs" | indent 4 }}
+  proxmox-monitor.mjs: |
+{{ .Files.Get "app/proxmox-monitor.mjs" | indent 4 }}
+  subscriptions.mjs: |
+{{ .Files.Get "app/subscriptions.mjs" | indent 4 }}
+  project-monitor.mjs: |
+{{ .Files.Get "app/project-monitor.mjs" | indent 4 }}
+  pvc-disk-usage.mjs: |
+{{ .Files.Get "app/pvc-disk-usage.mjs" | indent 4 }}
+  volume-recycling.mjs: |
+{{ .Files.Get "app/volume-recycling.mjs" | indent 4 }}
+  branch-delete.mjs: |
+{{ .Files.Get "app/branch-delete.mjs" | indent 4 }}
+  kube-list.mjs: |
+{{ .Files.Get "app/kube-list.mjs" | indent 4 }}
+  project-delete.mjs: |
+{{ .Files.Get "app/project-delete.mjs" | indent 4 }}
+  project-dns.mjs: |
+{{ .Files.Get "app/project-dns.mjs" | indent 4 }}
+  job-database-policy.mjs: |
+{{ .Files.Get "app/job-database-policy.mjs" | indent 4 }}
+  snapshot-guard.py: |
+{{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
+  build-runner.py: |
+{{ .Files.Get "app/build-runner.py" | indent 4 }}
+  odoo-releases.mjs: |
+{{ .Files.Get "app/odoo-releases.mjs" | indent 4 }}
+  import-sftp.mjs: |
+{{ .Files.Get "app/import-sftp.mjs" | indent 4 }}
+  project-sftp-imports.mjs: |
+{{ .Files.Get "app/project-sftp-imports.mjs" | indent 4 }}
+  import-multipart.mjs: |
+{{ .Files.Get "app/import-multipart.mjs" | indent 4 }}
+  project-shell.mjs: |
+{{ .Files.Get "app/project-shell.mjs" | indent 4 }}
+  project-status.mjs: |
+{{ .Files.Get "app/project-status.mjs" | indent 4 }}
+  project-backups.mjs: |
+{{ .Files.Get "app/project-backups.mjs" | indent 4 }}
+  saas-retirement.mjs: |
+{{ .Files.Get "app/saas-retirement.mjs" | indent 4 }}
+  backup-s3.mjs: |
+{{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
+  project-merge.mjs: |
+{{ .Files.Get "app/project-merge.mjs" | indent 4 }}
+  project-envoy.mjs: |
+{{ .Files.Get "app/project-envoy.mjs" | indent 4 }}
+  project-proxy.mjs: |
+{{ .Files.Get "app/project-proxy.mjs" | indent 4 }}
+
+  staging-capacity.mjs: |
+{{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
+  project-access.mjs: |
+{{ .Files.Get "app/project-access.mjs" | indent 4 }}
+  github.json: |
+    {{- $github := deepCopy .Values.github }}
+    {{- with $github.provisioning }}
+    {{- $_ := merge . (dict "baseDomain" $.Values.baseDomain "gatewayName" $.Values.gateway.name "gatewayNamespace" $.Values.gateway.namespace "httpsListener" $.Values.gateway.httpsListener) }}
+    {{- end }}
+    {{ merge (dict "origin" (printf "https://%s" $host) "stateName" (printf "%s-project" $name)) $github | toJson }}
+  defaults.json: |
+    {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
+binaryData:
+  managed-saas.mjs.gz: {{ .Files.Get "app/managed-saas.mjs.gz" | b64enc | quote }}
+  saas-updates.mjs.gz: {{ .Files.Get "app/saas-updates.mjs.gz" | b64enc | quote }}
+  infrastructure.mjs.gz: {{ .Files.Get "app/infrastructure.mjs.gz" | b64enc | quote }}
+  project-imports.mjs.gz: {{ .Files.Get "app/project-imports.mjs.gz" | b64enc | quote }}
+  project-workload.mjs.gz: {{ .Files.Get "app/project-workload.mjs.gz" | b64enc | quote }}
+  builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
+  server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
+  github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
+  project-monitor.json.gz: {{ .Files.Get "app/project-monitor.json.gz" | b64enc | quote }}
+  subscriptions.html.gz: {{ .Files.Get "app/subscriptions.html.gz" | b64enc | quote }}
+  login.html.gz: {{ .Files.Get "app/login.html.gz" | b64enc | quote }}
+  index.html.gz: {{ .Files.Get "app/index.html.gz" | b64enc | quote }}
+  infrastructure.html.gz: {{ .Files.Get "app/infrastructure.html.gz" | b64enc | quote }}
+  infrastructure-ui.js.gz: {{ .Files.Get "app/infrastructure-ui.js.gz" | b64enc | quote }}
+  projects.html.gz: {{ .Files.Get "app/projects.html.gz" | b64enc | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["create"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: [{{ .Values.postgres.clusterName | quote }}]
+    verbs: ["get"]
+{{- if .Values.github.enabled }}
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $name }}-project{{ if .Values.github.addonPilot }}, {{ $name }}-project-addon{{ end }}]
+    verbs: ["get", "update"]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+rules:
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["list"]
+{{- if .Values.github.provisioning }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list"]
+{{- if .Values.github.provisioning.checkLocalCapacity }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["delete"]
+{{- if dig "localVolumeRecycling" "enabled" false .Values.github.provisioning }}
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["create"]
+{{- end }}
+{{- end }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Namespace }}-{{ $name }}-storage-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate, rollingUpdate: null}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+      annotations:
+        {{- $appValues := mergeOverwrite (omit .Values "gateway") (dict "gateway" (omit .Values.gateway "hsts")) }}
+        checksum/app: {{ printf "%s%s%s" ((.Files.Glob "app/*").AsSecrets) $host ($appValues | toJson) | sha256sum | quote }}
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsUser: 1000
+{{- if .Values.managedSaasSecret }}
+        fsGroup: 1000
+{{- end }}
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+{{- if and $catalog.enabled $catalog.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ $catalog.imagePullSecret | quote }}
+{{- end }}
+      containers:
+        - name: setup
+{{- if $catalog.enabled }}
+          image: {{ required "Set catalog.image to the catalog runtime image" $catalog.image | quote }}
+{{- else }}
+          image: {{ .Values.image | quote }}
+{{- end }}
+          command: ["node", "/app/server.mjs"]
+          ports:
+            - containerPort: 8080
+          env:
+{{- with .Values.saasRuntimeNamespace }}
+            - name: SAAS_RUNTIME_NAMESPACE
+              value: {{ . | quote }}
+            - name: SAAS_RUNTIME_SHELL
+              value: {{ $.Values.saasRuntimeShell | quote }}
+{{- end }}
+{{- with .Values.saasStoreReportSecret }}
+            - name: SAAS_STORE_REPORT_URL
+              value: {{ required "Set saasStoreReportUrl for SaaS subscriptions" $.Values.saasStoreReportUrl | quote }}
+            - name: SAAS_STORE_REPORT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: token
+{{- end }}
+{{- with .Values.managedSaasSecret }}
+            - name: MANAGED_SAAS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: token
+            - name: MANAGED_SAAS_RELEASES
+              value: {{ $.Values.managedSaasReleases | toJson | quote }}
+{{- end }}
+{{- with .Values.saasPackageReaderSecret }}
+            - name: SAAS_PACKAGE_READER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: token
+{{- end }}
+{{- if $catalog.enabled }}
+            - name: PORTAL_CATALOG_HOST
+              value: {{ required "Set catalog.host to the PostgreSQL read/write service DNS name" $catalog.host | quote }}
+            - name: PORTAL_CATALOG_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set catalog.existingSecret to the catalog role Secret" $catalog.existingSecret | quote }}
+                  key: username
+            - name: PORTAL_CATALOG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $catalog.existingSecret | quote }}
+                  key: password
+{{- end }}
+            - name: SETUP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set auth.existingSecret to a Secret with a password key" .Values.auth.existingSecret }}
+                  key: password
+            - name: PORTAL_DEPLOYMENT
+              value: {{ $name | quote }}
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+{{- if .Values.github.enabled }}
+{{- range $key, $env := dict "client-id" "GITHUB_CLIENT_ID" "client-secret" "GITHUB_CLIENT_SECRET" "app-id" "GITHUB_APP_ID" "private-key" "GITHUB_PRIVATE_KEY" "webhook-secret" "GITHUB_WEBHOOK_SECRET" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set github.existingSecret to the GitHub App credential Secret" $.Values.github.existingSecret }}
+                  key: {{ $key }}
+{{- end }}
+{{- end }}
+{{- if and .Values.github.enabled (dig "login" "existingSecret" "" .Values.github) }}
+{{- range $key, $env := dict "client-id" "GITHUB_LOGIN_CLIENT_ID" "client-secret" "GITHUB_LOGIN_CLIENT_SECRET" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.github.login.existingSecret | quote }}
+                  key: {{ $key }}
+{{- end }}
+{{- end }}
+{{- if and .Values.github.enabled .Values.github.host }}
+            - name: PILOT_ODOO_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pilot-connect
+                  key: signing-key
+                  optional: true
+{{- end }}
+{{- with .Values.github.provisioning }}
+            - name: PROJECT_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the project Connect Secret" .existingSecret }}
+                  key: signing-key
+{{- with .backups }}
+{{- if .enabled }}
+            - name: BACKUP_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ default "ACCESS_KEY_ID" .accessKeyIdKey }}
+            - name: BACKUP_ACCESS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ default "ACCESS_SECRET_KEY" .secretAccessKeyKey }}
+{{- end }}
+{{- end }}
+{{- with .cloudflareDns }}
+            - name: PROJECT_CLOUDFLARE_DNS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the Cloudflare DNS Secret" .existingSecret }}
+                  key: api-token
+{{- end }}
+{{- end }}
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+            - name: SFTP_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set the SFTP gateway token Secret" .tokenSecret }}
+                  key: token
+{{- end }}
+{{- end }}
+{{- if .Values.github.addonPilot }}
+            - name: ODOO_CONNECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: addon-connect
+                  key: signing-key
+                  optional: true
+{{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+{{- if $catalog.enabled }}
+            timeoutSeconds: 10
+{{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
+          volumeMounts:
+{{- if .Values.managedSaasSecret }}
+            - name: managed-git
+              mountPath: /tmp
+{{- end }}
+{{- if $catalog.enabled }}
+            - name: portal-catalog-ca
+              mountPath: /portal-catalog-ca
+              readOnly: true
+{{- end }}
+            - name: terminal-assets
+              mountPath: /terminal
+              readOnly: true
+            - name: app
+              mountPath: /app
+              readOnly: true
+{{- with .Values.github.provisioning.backups }}
+{{- if and .enabled .caSecret }}
+            - name: backup-ca
+              mountPath: /backup-ca
+              readOnly: true
+{{- end }}
+{{- end }}
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+            - name: sftp-ca
+              mountPath: /sftp-ca
+              readOnly: true
+{{- end }}
+{{- end }}
+      volumes:
+{{- if .Values.managedSaasSecret }}
+        - name: managed-git
+          emptyDir: {sizeLimit: 256Mi}
+{{- end }}
+{{- if $catalog.enabled }}
+        - name: portal-catalog-ca
+          secret:
+            secretName: {{ required "Set catalog.caSecret to the PostgreSQL CA Secret" $catalog.caSecret | quote }}
+            items:
+              - {key: ca.crt, path: ca.crt}
+{{- end }}
+        - name: terminal-assets
+          configMap:
+            name: {{ $name }}-terminal-assets
+        - name: app
+          configMap:
+            name: {{ $name }}-app
+{{- with (.Values.github.provisioning.backups | default dict).sftp }}
+{{- if .enabled }}
+        - name: sftp-ca
+          secret:
+            secretName: {{ required "Set the SFTP gateway CA Secret" .caSecret }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+{{- end }}
+{{- end }}
+{{- with .Values.github.provisioning.backups }}
+{{- if and .enabled .caSecret }}
+        - name: backup-ca
+          secret:
+            secretName: {{ .caSecret }}
+            items:
+              - key: {{ default "ca.crt" .caKey }}
+                path: ca.crt
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - port: 80
+      targetPort: 8080
+{{- if .Values.gateway.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+spec:
+  hostnames: [{{ $host | quote }}]
+  parentRefs:
+    - name: {{ required "Set gateway.name" .Values.gateway.name }}
+      namespace: {{ default .Release.Namespace .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.httpsListener }}
+  rules:
+{{- if .Values.github.provisioning.shellEnabled }}
+    - matches:
+        - path:
+            type: Exact
+            value: /api/project-shell/socket
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
+      timeouts:
+        request: 0s
+        backendRequest: 0s
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+{{- end }}
+    - matches:
+        - method: DELETE
+          path:
+            type: Exact
+            value: /api/projects
+        - method: POST
+          path:
+            type: Exact
+            value: /api/projects
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
+      timeouts:
+        request: 90s
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+    - backendRefs:
+        - name: {{ $name }}
+          port: 80
+      {{- include "hmlab.portalHsts" . | nindent 6 }}
+      timeouts:
+        request: 1800s
+{{- if .Values.gateway.redirect }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-redirect
+spec:
+  hostnames: [{{ $host | quote }}]
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ default .Release.Namespace .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.httpListener }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
+{{- end }}

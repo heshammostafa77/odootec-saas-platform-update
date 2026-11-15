@@ -1,0 +1,19 @@
+host: registry.example.com
+legacyRoute: {}
+registryImage: registry:3.0.0
+proxyImage: nginx:1.30.6-alpine
+authSecret: hmlab-registry-auth
+gateway:
+  name: ""
+  namespace: ""
+  listener: https
+  dataPlaneNamespace: envoy-gateway-system
+storage:
+  className: ""
+  size: 50Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

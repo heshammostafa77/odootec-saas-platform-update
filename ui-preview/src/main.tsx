@@ -1,0 +1,82 @@
+import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
+import './styles.css';
+import {isLiveUi,projectsPath} from './ui-location';
+import {ProductionSftp} from './ProductionSftp';
+import {SaasPackages} from './SaasPackages';
+import {SaasSubscriptions,SaasSubscriptionWorkspace} from './SaasSubscriptions';
+import {Infrastructure} from './Infrastructure';
+import {infrastructureHref} from './infrastructure-data';
+import {CreateProject} from './CreateProject';
+import {ProjectDeployment} from './ProjectDeployment';
+import {Workspace,localClick,type Navigate} from './Workspace';
+import {previewHref,selection} from './branch-history';
+
+function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
+ const status=projectStatus(project);
+ return <article className="card"><h2>{project.displayName}</h2><dl>
+  <div><dt>Status</dt><dd><span aria-hidden="true" className={'dot'+(status==='Ready'?' ready':'')}/>{status}</dd></div>
+  <div><dt>Version</dt><dd>{project.odooVersion} {project.odooEdition}</dd></div>
+  <div><dt>Location</dt><dd>HMLAB</dd></div>
+  <div><dt>Branch</dt><dd>{project.branch}</dd></div>
+ </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={previewHref(project.name,'',1,demo)} onClick={event=>localClick(event,()=>navigate(project.name))}>Open ›</a></footer></article>;
+}
+function App(){
+ const [catalog,setCatalog]=useState<Catalog|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[demo,setDemo]=useState(false);
+ const request=useRef<AbortController|null>(null);
+ const [createCatalog,setCreateCatalog]=useState<Catalog|null>(null);
+ const [route,setRoute]=useState(()=>selection(location.search));
+ const [deployment,setDeployment]=useState<string>(()=>history.state?.deployment || '');
+ const navigate:Navigate=(project='',branch='',page=1,tab)=>{history.pushState(null,'',previewHref(project,branch,page,demo,tab));setRoute(selection(location.search));setDeployment('');};
+ useEffect(()=>{const restore=()=>{setRoute(selection(location.search));setDeployment(history.state?.deployment || '');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
+ useEffect(()=>{document.body.classList.toggle('branch-view',Boolean(route.project));return()=>document.body.classList.remove('branch-view');},[route.project]);
+ const refresh=useCallback(async()=>{
+  if(request.current&&!request.current.signal.aborted)return;
+  const controller=new AbortController();request.current=controller;setRefreshing(true);
+  try{
+   let data:unknown;
+   if(import.meta.env.DEV&&new URLSearchParams(location.search).get('demo')==='1'){data=(await import('./demo')).demoCatalog;setDemo(true);}
+   else {const r=await fetch('/api/projects',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),headers:{Accept:'application/json'}});if(!r.ok)throw Error(r.status===401||r.status===403?'Sign in with GitHub to access your projects.':'Projects are temporarily unavailable. Please refresh.');if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The Projects API is temporarily unavailable.');data=await r.json();}
+   if(controller.signal.aborted)return;setCatalog(parseCatalog(data));setError('');
+  }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not load projects.');}
+  finally{if(request.current===controller)request.current=null;if(!controller.signal.aborted){setLoading(false);setRefreshing(false);}}
+ },[]);
+ useEffect(()=>{void refresh();const focus=()=>void refresh();window.addEventListener('focus',focus);return()=>{window.removeEventListener('focus',focus);request.current?.abort();};},[refresh]);
+ const trackingDeployment=Boolean(route.project&&deployment===route.project);
+ useEffect(()=>{const timer=setInterval(()=>{if(!document.hidden)void refresh();},trackingDeployment?5000:15000);return()=>clearInterval(timer);},[refresh,trackingDeployment]);
+ const finishDeployment=useCallback(()=>{
+  history.replaceState(null,'',location.href);
+  setDeployment('');
+ },[]);
+ const projects=catalog?visibleProjects(catalog,query):[];
+ const live=isLiveUi(),infrastructure=!route.project&&(location.pathname.replace(/\/$/,'')==='/infrastructure'||new URLSearchParams(location.search).get('screen')==='infrastructure');
+ const productionSftp=!route.project&&new URLSearchParams(location.search).get('screen')==='production-sftp';
+ const saasPackages=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-packages';
+ const saasSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-subscriptions';
+ const saasId=saasSubscriptions?new URLSearchParams(location.search).get('subscription'):null;
+ useEffect(()=>{document.title=(saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'Projects')+' · HMLAB';},[saasSubscriptions,saasPackages,productionSftp,infrastructure,route.project]);
+ const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
+ return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="top"><a className="brand" href="/projects">HMLAB<small>cloud</small></a><a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||saasSubscriptions?undefined:'page'}>Projects</a>{catalog?.saasSubscriptions&&<a href={projectsPath()+'?screen=saas-subscriptions'} aria-current={saasSubscriptions?'page':undefined}>SaaS Subscriptions</a>}{catalog?.administrator&&<><a className="infrastructure-link" aria-current={infrastructure?'page':undefined} href={infrastructureHref(demo)} onClick={event=>localClick(event,()=>{history.pushState(null,'',infrastructureHref(demo));setRoute(selection(location.search));})}>Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details className="project-settings"><summary>Settings</summary><div className="platform-settings-menu"><a href="/subscriptions">Subscriptions</a><a href={projectsPath()+'?screen=production-sftp'+(demo?'&demo=1':'')}>Production SFTP</a><a href={projectsPath()+'?screen=saas-packages'+(demo?'&demo=1':'')}>SaaS Packages</a></div></details></>}<span className="account">{catalog?.user}</span></header>}
+ {!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&<div className="banner"/>}
+ <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
+ <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
+ {!loading&&!catalog?.user&&!error&&<section className="sign-in"><h1>Your Projects</h1><p className="status">{catalog?.configured?'Sign in with GitHub to see your projects.':'A platform administrator needs to connect GitHub.'}</p>{catalog?.configured&&<a className="primary" href="/github/login" target={live?undefined:'_blank'} rel="noopener noreferrer">Sign in with GitHub{live?'':' ↗'}</a>}<button className="link" onClick={()=>void refresh()}>I’m signed in — refresh</button></section>}
+ {catalog?.user&&route.project&&(trackingDeployment?<ProjectDeployment
+  key={route.project} name={route.project} project={activeProject} demo={demo} onReady={finishDeployment}
+  onReturn={()=>navigate()} onBuilds={()=>navigate(route.project,activeProject?.branch,1,'builds')}/>:activeProject?<Workspace key={activeProject.name+':'+(activeProject.role||'admin')} project={activeProject} route={route} demo={demo} navigate={navigate} canManage={catalog.createEnabled||activeProject.role==='admin'} administrator={catalog.administrator} onChanged={()=>void refresh()} account={catalog.user||''}/>:<section className="missing-project"><p role="status">This project is unavailable.</p><button className="link" onClick={()=>navigate()}>Return to Projects</button></section>)}
+ {catalog?.user&&infrastructure&&(catalog.administrator?<Infrastructure demo={demo}/>:<p role="alert">Infrastructure Monitoring is available to the platform administrator only.</p>)}
+ {catalog?.user&&productionSftp&&(catalog.administrator?<ProductionSftp demo={demo}/>:<p role="alert">Production SFTP settings are available to the platform administrator only.</p>)}
+ {catalog?.user&&saasSubscriptions&&(catalog.saasSubscriptions?(saasId?<SaasSubscriptionWorkspace key={saasId+':'+catalog.user} id={saasId} account={catalog.user} runtime={catalog.saasRuntime===true} shell={catalog.saasShell===true}/>:<SaasSubscriptions key={catalog.user} administrator={catalog.administrator}/>):<p role="alert">You do not have access to SaaS Subscriptions.</p>)}
+ {catalog?.user&&saasPackages&&(catalog.administrator?<SaasPackages demo={demo}/>:<p role="alert">SaaS Packages is available to the platform administrator only.</p>)}
+ {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
+ <div className="grid">{(catalog.createEnabled||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+ {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
+ <p className="refresh-note">Updates every 15 seconds · Open shows branch History.</p></section>}
+ </main>{createCatalog&&<CreateProject catalog={createCatalog} demo={demo} onClose={()=>setCreateCatalog(null)} onCreated={name=>{setCreateCatalog(null);
+  history.pushState({deployment:name},'',previewHref(name,'',1,demo));
+  setRoute(selection(location.search));
+  setDeployment(name);
+  void refresh();}}/>}</>;
+}
+createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>);

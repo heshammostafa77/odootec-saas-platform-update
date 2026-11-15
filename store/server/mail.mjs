@@ -1,0 +1,39 @@
+import nodemailer from 'nodemailer';
+const names = { construction:'Odoo Construction', property:'Odoo Property Management', fund:'Odoo Fund Management' };
+const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+export function email(kind, data, origin) {
+  const dashboard = new URL('/account', origin).href;
+  const access = data.accessToken && new URL('/account?subscription='+data.id+'#access='+data.accessToken,origin).href;
+  const content = {
+    received: {
+      title:'We received your request',
+      body:'Your '+names[data.solution]+' subscription is awaiting review.',
+      link:dashboard, action:'View request'
+    },
+    ready: {
+      title:'Your Odoo instance is ready',
+      body:data.company+' is ready to use.'+(access?' Sign in to the customer portal to view your Odoo login. The access link is valid for 24 hours.':''),
+      link:access || data.instance_url, action:access?'Get Odoo access':'Open Odoo', secondary:dashboard
+    },
+    reset: {
+      title:'Reset your OdooTec Store password',
+      body:'Use this link within 30 minutes to choose a new password.',
+      link:new URL('/reset-password#'+encodeURIComponent(data.token || ''),origin).href, action:'Reset password'
+    }
+  }[kind];
+  return {
+    subject:content.title,
+    text:content.title+'\n\n'+content.body+'\n\n'+content.action+' '+content.link+(content.secondary?'\nView instance details '+content.secondary:''),
+    html:`<!doctype html><html lang="en"><body style="margin:0;background:#f6f4ee;font-family:Arial,sans-serif;color:#101b2c"><table role="presentation" style="margin:32px auto;width:100%;max-width:600px;border:1px solid #d8ddd8;border-collapse:collapse;background:white"><tr><td style="background:#101b2c;color:#fff;padding:24px 32px;font-size:20px"><strong>OdooTec</strong> Store</td></tr><tr><td style="padding:32px"><h1 style="font-family:Georgia,serif;font-size:32px;margin:0 0 20px">${escape(content.title)}</h1><p style="font-size:16px;line-height:1.55;margin:0 0 24px">${escape(content.body)}</p><a href="${escape(content.link)}" style="display:inline-block;padding:13px 20px;background:#17685e;border-radius:6px;color:#fff;text-decoration:none;font-weight:bold">${escape(content.action)}</a>${content.secondary?`<p><a style="color:#17685e" href="${escape(content.secondary)}">View instance details</a></p>`:''}</td></tr></table></body></html>`
+  };
+}
+
+export function smtp(env) {
+  if (!env.SMTP_URL || !env.STORE_MAIL_FROM) return null;
+  const transport = nodemailer.createTransport(env.SMTP_URL, { requireTLS:env.NODE_ENV==='production', connectionTimeout:10000, socketTimeout:20000 });
+  return (to, message, id) => transport.sendMail({
+    ...message, from:env.STORE_MAIL_FROM, to,
+    messageId:'<'+id+'@'+new URL(env.STORE_ORIGIN).hostname+'>'
+  });
+}

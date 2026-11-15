@@ -1,0 +1,38 @@
+\set ON_ERROR_STOP on
+-- Supply a previously verified Store order and catalog project UID via -v.
+-- This only changes portal classification; it never transfers customer traffic.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TEMP TABLE workspace_link (
+    project_uid uuid NOT NULL, order_id uuid NOT NULL, serving_host text NOT NULL
+        CHECK (serving_host ~ '^[a-z0-9][a-z0-9-]*([.][a-z0-9][a-z0-9-]*)+$')
+) ON COMMIT DROP;
+INSERT INTO workspace_link VALUES (:'project_uid', :'order_id', :'serving_host');
+
+DO $$
+DECLARE binding workspace_link%ROWTYPE;
+        project portal_catalog.records%ROWTYPE;
+BEGIN
+    SELECT * INTO STRICT binding FROM workspace_link;
+    PERFORM pg_advisory_xact_lock(458671193);
+    SELECT * INTO STRICT project FROM portal_catalog.records WHERE uid = binding.project_uid FOR UPDATE;
+    IF project.name NOT LIKE 'project-%' OR project.data->>'provisioned' IS DISTINCT FROM 'true'
+       OR coalesce(project.data->>'deleting', '') <> '' OR project.data ? 'saasOrderId'
+       OR EXISTS (SELECT 1 FROM portal_catalog.saas_package_projects WHERE project_uid = binding.project_uid)
+       OR (project.data ? 'saasWorkspaceOrderId' AND (
+           project.data->>'saasWorkspaceOrderId' IS DISTINCT FROM binding.order_id::text OR
+           project.data->>'saasWorkspaceServingHost' IS DISTINCT FROM binding.serving_host))
+       OR EXISTS (SELECT 1 FROM portal_catalog.records r WHERE r.uid <> binding.project_uid
+           AND (r.data->>'saasOrderId' = binding.order_id::text OR
+                r.data->>'saasWorkspaceOrderId' = binding.order_id::text))
+    THEN RAISE EXCEPTION 'Project or order is unavailable for a SaaS workspace link';
+    END IF;
+    IF NOT (project.data ? 'saasWorkspaceOrderId') THEN
+        UPDATE portal_catalog.records SET
+            data = data || jsonb_build_object('saasWorkspaceOrderId', binding.order_id,
+                'saasWorkspaceServingHost', binding.serving_host),
+            revision = nextval('portal_catalog.record_revision')
+        WHERE uid = binding.project_uid;
+    END IF;
+END $$;
+COMMIT;

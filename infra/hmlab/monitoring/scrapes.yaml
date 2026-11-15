@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: odoo-postgres
+  namespace: hmlab-monitoring
+spec:
+  namespaceSelector:
+    matchNames: [hmlab-projects]
+  selector:
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: Exists
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+          targetLabel: cnpg_cluster
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: odoo-envoy
+  namespace: hmlab-monitoring
+spec:
+  namespaceSelector:
+    matchNames: [envoy-gateway-system]
+  selector:
+    matchLabels:
+      gateway.envoyproxy.io/owning-gateway-name: hmlab-gateway
+  podMetricsEndpoints:
+    - path: /stats/prometheus
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_container_name]
+          regex: envoy
+          action: keep
+        - sourceLabels: [__meta_kubernetes_pod_ip]
+          regex: (.+)
+          replacement: ${1}:19001
+          targetLabel: __address__
+      metricRelabelings:
+        - sourceLabels: [envoy_cluster_name]
+          regex: httproute/hmlab-projects/.+
+          action: keep

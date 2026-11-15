@@ -1,0 +1,111 @@
+{{- $name := .Release.Name }}
+{{- $values := .Values }}
+{{- range $component, $script := dict "web" "server/index.mjs" "worker" "server/worker.mjs" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-{{ $component }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: {{ $component }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: {{ $component }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+{{- with $values.imagePullSecret }}
+      imagePullSecrets: [{name: {{ . | quote }}}]
+{{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ required "Set the pinned store image" $values.image | quote }}
+          command: ["node", {{ $script | quote }}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
+            - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
+            - {name: STORE_ACCEPT_REQUESTS, value: {{ $values.acceptRequests | toString | quote }}}
+{{- if and (eq $component "web") $values.cspReportOnly }}
+            - {name: STORE_CSP_REPORTS, value: "true"}
+{{- end }}
+{{- with $values.managedTestEmail }}
+            - {name: STORE_MANAGED_TEST_EMAIL, value: {{ . | quote }}}
+{{- end }}
+{{- if and (eq $component "web") $values.reportingSecret }}
+            - name: STORE_REPORT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.reportingSecret | quote }}
+                  key: token
+{{- end }}
+            {{- include "odootec-store.databaseEnv" $ | nindent 12 }}
+{{- if or (not $values.cnpgCluster) $values.hmlabSecret $values.managedHmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
+          envFrom:
+            {{- include "odootec-store.databaseEnvFrom" $ | nindent 12 }}
+{{- with $values.hmlabSecret }}
+            - secretRef: {name: {{ . | quote }}}
+{{- end }}
+{{- with $values.managedHmlabSecret }}
+            - secretRef: {name: {{ . | quote }}}
+{{- end }}
+{{- if and (eq $component "worker") $values.smtpSecret }}
+            - secretRef: {name: {{ $values.smtpSecret | quote }}}
+{{- end }}
+{{- end }}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: database-ca, mountPath: /database-ca, readOnly: true}
+{{- if eq $component "web" }}
+          ports: [{name: http, containerPort: 4173}]
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            timeoutSeconds: 8
+{{- end }}
+      volumes:
+        {{- include "odootec-store.databaseVolume" $ | nindent 8 }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: web}
+  ports: [{port: 80, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+spec:
+  hostnames: [{{ $values.host | quote }}]
+  parentRefs:
+    - name: {{ $values.gateway.name | quote }}
+      namespace: {{ $values.gateway.namespace | quote }}
+      sectionName: {{ $values.gateway.listener | quote }}
+  rules:
+    - backendRefs: [{name: {{ $name }}, port: 80}]
+{{- if or $values.gateway.hsts $values.cspReportOnly }}
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+{{- with $values.gateway.hsts }}
+              - name: Strict-Transport-Security
+                value: {{ . | quote }}
+{{- end }}
+{{- if $values.cspReportOnly }}
+              - name: Content-Security-Policy-Report-Only
+                value: "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report"
+{{- end }}
+{{- end }}

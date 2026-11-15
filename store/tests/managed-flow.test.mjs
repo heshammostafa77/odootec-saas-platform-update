@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { managedSaasRoutes, managedOrderFingerprint, managedProjectSlug } from '../../chart/app/managed-saas.mjs';
+import { storeApp } from '../server/app.mjs';
+import { connect } from '../server/db.mjs';
+import { hmlab } from '../server/hmlab.mjs';
+import { workOnce } from '../server/jobs.mjs';
+import { hashPassword } from '../server/security.mjs';
+
+const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
+const release = {package:'construction',repository:'test-owner/approved-construction',revision:'a'.repeat(40),
+  seedSha256:'b'.repeat(64),seedSecrets:['saas-seed-construction-part-000'],odooRelease:'20-enterprise',image:'registry.example.test/odoo@sha256:'+'c'.repeat(64)};
+
+test('Store provisions a managed subscription and restores active and retired backups under its account',
+  {skip:!process.env.STORE_MANAGED_TEST_DATABASE_URL}, async t => {
+  const db = connect({DATABASE_URL:process.env.STORE_MANAGED_TEST_DATABASE_URL});
+  t.after(() => db.end());
+  await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
+  const projects = new Map(), restores = new Map(), requests = [], delivered = [];
+  let resourceRows = [];
+  const token = 'local-managed-test';
+  let statusAttempts = 0;
+  const route = managedSaasRoutes({
+    resources:async()=>({instances:resourceRows,checkedAt:'2026-11-14T10:00:00Z',partial:false}),
+    token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
+    addressAvailable: async name => name !== 'taken-name',
+    reserve:async (order,approved) => {
+      requests.push(order.id);
+      const existing = projects.get(order.id);
+      if (existing && existing.fingerprint !== managedOrderFingerprint(order)) return {status:409,body:{}};
+      if (!existing && !approved) return {status:422,body:{}};
+      if (!existing) projects.set(order.id,{name:managedProjectSlug(order.id),address:order.odooSubdomain,fingerprint:managedOrderFingerprint(order)});
+      return {status:202,body:{id:'managed-'+order.id,status:'provisioning'}};
+    },
+    operations:async (id,section) => {
+      const retired=projects.get(id)?.retirement?.phase==='retired';
+      if (section==='usage') {
+        const series=(name,value)=>({name,points:[[100,value],[99,1000]]});
+        return {status:200,body:retired ? {metrics:null,state:'retired'} : {state:'active',metrics:{start:100,end:86500,panels:[
+          {title:'CPU usage',series:[series('Odoo',.05),series('Other tenant',300)]},
+          {title:'Memory working set',series:[series('PostgreSQL',1048576)]},
+          {title:'Odoo database size',series:[series('Database',2097152)]},
+          {title:'Filestore',series:[series('PostgreSQL attachments',4096)]},
+          {title:'Request rate by response class',series:[series('2xx',1)]},
+          {title:'Database transactions',series:[series('Committed',2)]},
+          {title:'Odoo log events',series:[series('Warnings',3)]}
+        ]}}};
+      }
+      return {status:200,body:section==='backups' ? {backups:[{id:retired?'final-verified':'backup-verified',type:retired?'final':'manual',restorable:true}]} :
+        retired ? {pod:null,logs:'',state:'retired'} : {pod:'test-odoo',logs:'sample log'}};
+    },
+    retirement:async (id,action) => {
+      const project=projects.get(id);
+      if (action==='delete' && project.retirement?.phase!=='verified')
+        return {status:409,body:{error:'Verify a final backup before deleting.'}};
+      if (action) project.retirement={phase:action==='prepare'?'verified':'retired'};
+      return {status:action?202:200,body:{retirement:project.retirement || null}};
+    },
+    restore:async (id,input) => {
+      if (input?.action==='start') {
+        assert.equal(input.customerEmail,'managed@example.test');
+        assert.equal(input.backupId,projects.get(id).retirement?.phase==='retired'?'final-verified':'backup-verified');
+        restores.set(input.id,{address:input.odooSubdomain,phase:'importing'});
+        return {status:202,body:{id:'managed-'+input.id,status:'provisioning'}};
+      }
+      const restored=restores.get(id);
+      if (input?.action==='activate') restored.phase='activated';
+      return {status:200,body:{phase:restored.phase,report:{moduleCount:34,partnerCount:2,attachmentCount:7}}};
+    },
+    lifecycle:async (id,action) => {
+      const project = projects.get(id);
+      if (action) project.suspended = action === 'suspend';
+      return {status:action ? 202 : 200,body:{suspended:Boolean(project.suspended),expired:false,ready:!project.suspended}};
+    },
+    status:async id => {
+      const restored=restores.get(id);
+      if (restored) return {status:200,body:{id:'managed-'+id,
+        ...(restored.phase==='activated' ? {status:'ready',url:'https://'+restored.address+'.example.test/web/login'} : {status:'provisioning'})}};
+      statusAttempts += 1;
+      if (statusAttempts === 1) return {status:503,body:{}};
+      return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).address+'.example.test/web/login'}};
+    }
+  });
+  const api = createServer(async (req,res)=>{
+    const send = (status,body) => res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(body));
+    if (!await route(req,new URL(req.url,'http://127.0.0.1'),send)) send(404,{});
+  }).listen(0,'127.0.0.1');
+  t.after(()=>api.close());
+  await once(api,'listening');
+  const apiUrl = 'http://127.0.0.1:'+api.address().port;
+  const env = {HMLAB_MANAGED_API_URL:apiUrl,HMLAB_MANAGED_API_TOKEN:token,STORE_PILOT_EMAIL:'legacy@example.test',
+    STORE_MANAGED_TEST_EMAIL:'managed@example.test',STORE_TENANT_ACCESS_KEY:'managed-access-test'};
+  const provider = hmlab(env);
+  const app = storeApp({db,provider,env}).listen(0,'127.0.0.1');
+  t.after(()=>app.close());
+  await once(app,'listening');
+  const origin = 'http://127.0.0.1:'+app.address().port;
+  const post = async (path,body,cookie) => {
+    const r = await fetch(origin+'/api'+path,{method:'POST',headers:{'Content-Type':'application/json',
+      'X-Store-Request':'1',...(cookie&&{Cookie:cookie})},body:JSON.stringify(body)});
+    return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};
+  };
+  const password = 'local-test-password-only';
+  await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES('admin@example.test','Test Store',$1,'admin')",[await hashPassword(password)]);
+  const company = 'طلبات للتجارة';
+  const odooSubdomain = 'talabat-test';
+  const availability = async name => (await fetch(origin+'/api/odoo-address?'+new URLSearchParams({name}))).json();
+  assert.deepEqual(await availability('taken-name'),{available:false});
+  assert.deepEqual(await availability(odooSubdomain),{available:true});
+  const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain,fullName:'  أحمد منصور  '});
+  const admin = await post('/session',{email:'admin@example.test',password});
+  assert.equal(owner.status,201);
+  assert.equal(owner.body.account.company,company);
+  assert.equal(admin.status,200);
+  const tenantCompany = 'عقارى';
+  const order = await post('/subscriptions',{solution:'construction',term:12,seats:20,companyName:tenantCompany},owner.cookie);
+  assert.equal(order.status,201);
+  assert.equal(order.body.subscription.odoo_subdomain,odooSubdomain);
+  assert.equal(order.body.subscription.company_name,tenantCompany);
+  const {id} = order.body.subscription;
+  assert.equal(projects.size,0);
+  const approve = '/admin/requests/'+id+'/decision';
+  assert.equal((await post(approve,{decision:'approve'},owner.cookie)).status,403);
+  assert.equal((await post(approve,{decision:'approve'},admin.cookie)).body.subscription.status,'provisioning');
+  assert.equal((await post(approve,{decision:'approve'},admin.cookie)).status,409);
+  assert.deepEqual(await availability(odooSubdomain),{available:false});
+  const work = {db,provider,origin,tenantAccessKey:env.STORE_TENANT_ACCESS_KEY};
+  assert.equal(await workOnce(work),true);
+  assert.deepEqual(requests,[id]);
+  const template = await provider.resolveTemplate('construction');
+  await provider.provision({id,template,company:tenantCompany,odooSubdomain,customerEmail:'managed@example.test',seats:20,term:12},true);
+  await assert.rejects(provider.provision({id,template,company:'Different',customerEmail:'managed@example.test',seats:20,term:12},true),{status:409});
+  assert.equal(projects.size,1);
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'provisioning');
+  assert.equal(await workOnce(work),false);
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  assert.equal(await workOnce(work),true);
+  assert.equal(statusAttempts,2);
+  assert.equal(projects.size,1);
+  const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[id]);
+  assert.deepEqual(row,{status:'ready',instance_id:'managed-'+id,instance_url:'https://'+odooSubdomain+'.example.test/web/login'});
+  assert.equal((await fetch(apiUrl+'/api/internal/managed-saas/managed-'+id)).status,403);
+  const get = async (path,cookie) => {
+    const response = await fetch(origin+'/api'+path,{headers:{Cookie:cookie}});
+    return {status:response.status,body:await response.json()};
+  };
+  const customers = '/admin/customers';
+  assert.equal((await get('/admin/resources',owner.cookie)).status,403);
+  resourceRows=[{id,memoryBytes:1048576},{id:uid,memoryBytes:1234}];
+  const summary=await get('/admin/resources',admin.cookie);
+  assert.equal(summary.status,200);
+  assert.deepEqual(summary.body.instances.map(row=>[row.id,row.company,row.memoryBytes]),[[id,tenantCompany,1048576]]);
+  assert.equal((await get(customers,owner.cookie)).status,403);
+  const listed = await get(customers+'?q=managed%40example.test',admin.cookie);
+  assert.equal(listed.status,200);
+  assert.equal(listed.body.customers.length,1);
+  const customer = await get(customers+'/'+listed.body.customers[0].id,admin.cookie);
+  assert.equal(customer.body.subscriptions[0].id,id);
+  assert.equal(customer.body.customer.full_name,'أحمد منصور');
+  const rename = async (cookie, fullName) => fetch(origin+'/api'+customers+'/'+listed.body.customers[0].id,{
+    method:'PATCH',headers:{Cookie:cookie,'Content-Type':'application/json','X-Store-Request':'1'},
+    body:JSON.stringify({fullName})
+  });
+  assert.equal((await rename(owner.cookie,'Another name')).status,403);
+  assert.equal((await rename(admin.cookie,'x'.repeat(101))).status,422);
+  assert.equal((await rename(admin.cookie,'  أحمد حسن  ')).status,200);
+  const readyCustomer = await get(customers+'?'+new URLSearchParams({status:'ready',q:'أحمد حسن'}),admin.cookie);
+  assert.equal(readyCustomer.body.customers[0].full_name,'أحمد حسن');
+  assert.deepEqual(readyCustomer.body.customers[0].instances,[{id,company:tenantCompany,status:'ready'}]);
+  assert.deepEqual((await get(customers+'?status=retired',admin.cookie)).body.customers,[]);
+  assert.equal((await get(customers+'?status=unknown',admin.cookie)).status,422);
+  const customerPath = '/subscriptions/'+id+'/lifecycle';
+  const adminPath = '/admin'+customerPath;
+  assert.equal((await post(adminPath,{action:'suspend'},owner.cookie)).status,403);
+  assert.equal((await post(adminPath,{action:'pause'},admin.cookie)).status,422);
+  assert.equal((await post(adminPath,{action:'suspend'},admin.cookie)).status,202);
+  assert.deepEqual((await get(customerPath,owner.cookie)).body.lifecycle,{suspended:true,expired:false,ready:false});
+  const other = await post('/accounts',{email:'separate@example.test',company:'Separate',password});
+  assert.equal((await get(customerPath,other.cookie)).status,404);
+  assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
+  assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
+
+  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
+  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
+  assert.equal(delivered.length,2);
+  assert.ok(delivered.every(([email])=>email==='managed@example.test'));
+  assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
+  const backupList='/admin/subscriptions/'+id+'/backups';
+  const logs='/admin/subscriptions/'+id+'/logs';
+  const usage='/admin/subscriptions/'+id+'/usage';
+  assert.equal((await get(backupList,owner.cookie)).status,403);
+  assert.equal((await get(logs,owner.cookie)).status,403);
+  assert.equal((await get(usage,owner.cookie)).status,403);
+  const usageResponse=await get(usage,admin.cookie);
+  assert.equal(usageResponse.status,200);
+  assert.deepEqual(Object.keys(usageResponse.body.metrics.charts),['cpu','memory','database','filestore','http','transactions','logEvents']);
+  assert.deepEqual(usageResponse.body.metrics.charts.cpu,[{name:'Odoo',points:[[100,.05]]}]);
+  assert.equal((await get(logs,admin.cookie)).body.logs,'sample log');
+  assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'manual');
+  const restorePath=adminPath.replace('/lifecycle','/restores');
+  async function verifyRestore(backupId,subdomain,sourceStatus) {
+    const input={backupId,subdomain};
+    assert.equal((await post(restorePath,input,owner.cookie)).status,403);
+    assert.equal((await post(restorePath,{...input,backupId:'foreign-backup'},admin.cookie)).status,409);
+    const reserved=await post(restorePath,input,admin.cookie);
+    assert.equal(reserved.status,201);
+    const target=reserved.body.id;
+    assert.notEqual(target,id);
+    assert.equal((await post(restorePath,input,admin.cookie)).body.id,target);
+    assert.equal(await workOnce(work),true);
+    const getTarget=async cookie=>(await get('/subscriptions',cookie)).body.subscriptions.find(item=>item.id===target);
+    assert.equal(await getTarget(other.cookie),undefined);
+    const pending=await getTarget(owner.cookie);
+    assert.equal(pending.status,'provisioning');
+    assert.equal(pending.instance_url,null);
+    const activate=restorePath+'/'+target+'/activate';
+    const confirmation=subdomain+'.dev.odootec.com';
+    const quote={monthlyUsdCents:1900,confirmation};
+    assert.equal((await post(activate,quote,admin.cookie)).status,409);
+    restores.get(target).phase='review';
+    const listed=(await get(restorePath,admin.cookie)).body.restores.find(item=>item.id===target);
+    assert.equal(listed.phase,'review');
+    assert.equal(listed.report.attachmentCount,7);
+    assert.equal((await post(activate,{...quote,confirmation:'wrong.dev.odootec.com'},admin.cookie)).status,422);
+    assert.equal((await post(activate,{...quote,monthlyUsdCents:0},admin.cookie)).status,422);
+    assert.equal((await post(activate,quote,admin.cookie)).body.phase,'activated');
+    assert.equal((await post(activate,{...quote,monthlyUsdCents:2900},admin.cookie)).status,409);
+    await db.query("UPDATE jobs SET available_at=now() WHERE dedupe_key=$1",['provision:'+target]);
+    assert.equal(await workOnce(work),true);
+    const ready=await getTarget(owner.cookie);
+    assert.equal(ready.status,'ready');
+    assert.equal(ready.restore_monthly_usd_cents,1900);
+    assert.equal(ready.instance_url,'https://'+subdomain+'.example.test/web/login');
+    assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,sourceStatus);
+  }
+  await verifyRestore('backup-verified','disposable-active-restore','ready');
+  const retirement='/admin/subscriptions/'+id+'/retirement';
+  const hostname=odooSubdomain+'.example.test';
+  assert.equal((await post(retirement,{action:'prepare',confirmation:hostname},owner.cookie)).status,403);
+  assert.equal((await post(retirement,{action:'prepare',confirmation:'another.example.test'},admin.cookie)).status,422);
+  assert.equal((await post(retirement,{action:'delete',confirmation:hostname},admin.cookie)).status,409);
+  assert.equal((await post(retirement,{action:'prepare',confirmation:hostname},admin.cookie)).status,202);
+  assert.equal((await get(retirement,admin.cookie)).body.retirement.phase,'verified');
+  assert.equal((await post(retirement,{action:'delete',confirmation:hostname},admin.cookie)).status,202);
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='retirement'");
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'retired');
+  assert.equal((await get(backupList,admin.cookie)).body.backups[0].type,'final');
+  assert.equal((await get(logs,admin.cookie)).body.state,'retired');
+  assert.deepEqual((await get(usage,admin.cookie)).body,{metrics:null,state:'retired',hours:24});
+  await verifyRestore('final-verified','disposable-final-restore','retired');
+  const readyRows=(await get(customers+'?status=ready',admin.cookie)).body.customers;
+  assert.equal(readyRows.length,1);
+  assert.equal(readyRows[0].subscriptions,2);
+  assert.ok(readyRows[0].instances.every(instance=>instance.status==='ready' && instance.id!==id));
+  const retiredRows=(await get(customers+'?status=retired',admin.cookie)).body.customers;
+  assert.deepEqual(retiredRows[0].instances,[{id,company:tenantCompany,status:'retired'}]);
+  const allRows=(await get(customers+'?status=all',admin.cookie)).body.customers;
+  assert.ok(allRows.some(row=>row.email==='separate@example.test' && row.full_name===null && row.subscriptions===0));
+
+
+});

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: hmlab-ui-preview
+version: 0.1.0
+description: Separate read-only React Projects preview; existing portal is unchanged.

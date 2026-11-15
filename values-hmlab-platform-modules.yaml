@@ -1,0 +1,32 @@
+# Platform module source e150c92f5e06.
+github:
+  provisioning:
+    odooReleases:
+      - id: 20-community
+        version: "20.0"
+        edition: Community
+        image: registry.dev.odootec.com/odoo-platform@sha256:c33c0afe1f425f736c839de6136b4f1f592d2cbf674789402fc42ba9c9e64a64
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /mnt/extra-addons
+        platformModulesInImage: true
+      - id: 18-enterprise
+        version: "18.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-platform@sha256:956574471aedf64897d7b51b6c950f00761359f6f4dde14fde00010de479a1fe
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        platformModulesInImage: true
+      - id: 19-enterprise
+        version: "19.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-platform@sha256:36d40fb7622f656a5a83ee276de21027f213f11d83fd4fff6116985890dc9033
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        platformModulesInImage: true
+      - id: 20-enterprise
+        version: "20.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-platform@sha256:1004c6dce084ccb4c79f4421cbb66f32bb7c3bc4d98de4d1ccebd220a0aadd1a
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        platformModulesInImage: true

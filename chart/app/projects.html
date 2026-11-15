@@ -1,0 +1,1610 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects · HMLAB</title>
+<style>
+:root{color-scheme:light;--plum:#5d4657;--plum-dark:#4b3546;--dark:#30353e;--muted:#66717f;--line:#dce0e4;--paper:#fff;--bg:#f5f6f7;--teal:#00868c;--green:#25843e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#303948;font:14px/1.5 system-ui,sans-serif}button,input,select{font:inherit}button,a,input,select{outline-offset:3px}a{color:var(--teal)}[hidden]{display:none!important}
+.top{height:50px;display:flex;align-items:center;gap:24px;padding:0 24px;background:var(--plum);color:white}.top a{color:white;text-decoration:none}.brand{font-size:21px;font-weight:760;letter-spacing:-.05em}.brand small{font-size:12px;color:#e5d4e0;margin-left:4px;letter-spacing:0}.account{margin-left:auto;color:#f2e9ef}
+.banner{height:88px;background:radial-gradient(ellipse at 70% 210%,#a1707d 0%,#3b425e 42%,transparent 69%),radial-gradient(ellipse at 10% 185%,#475571,transparent 72%),linear-gradient(145deg,#111825,#202937 50%,#101621);border-bottom:1px solid #293342}
+main{max-width:1120px;margin:32px auto;padding:0 20px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);margin-bottom:20px;padding-bottom:12px}h1,h2,p{margin-top:0}h1{font-size:27px;margin-bottom:0}h2{font-size:18px}.search{width:min(340px,45vw);padding:8px 10px;border:1px solid #aac6c9;border-radius:4px;background:white}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(242px,1fr));gap:18px}
+.card,.new{background:white;border:1px solid var(--line);border-radius:3px;min-height:204px}.new{border-style:dashed;color:var(--muted);background:transparent;cursor:pointer}.new strong{display:block;font-size:30px;color:var(--plum)}.card h2{margin:0;padding:11px 13px}.card dl{margin:0}.card dl div{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding:7px 13px}.card dd{margin:0}.card footer{border-top:1px solid var(--line);display:flex;justify-content:space-between;padding:9px 13px}.card footer a,.link{font-weight:650;text-decoration:none}.link{color:var(--teal);border:0;background:none;padding:0;cursor:pointer}
+.dot{display:inline-block;width:8px;height:8px;background:#b07b28;border-radius:50%;margin-right:6px}.dot.ready{background:#25a24a}
+button.primary{color:white;background:var(--plum);border:0;border-radius:3px;padding:9px 15px;cursor:pointer;font-weight:650}button:disabled{opacity:.6;cursor:default}.status{color:var(--muted);min-height:22px}
+dialog{border:0;border-radius:5px;padding:0;width:min(580px,calc(100vw - 28px));color:inherit;box-shadow:0 20px 70px #17141b55}dialog::backdrop{background:#151924bd}dialog form{padding:25px}dialog h2{font-size:24px;text-align:center;margin-bottom:15px}.info{background:#d8edf0;color:#28515a;border-radius:3px;padding:12px}label{display:block;margin-top:14px;font-weight:650}select{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid var(--line);border-radius:3px;background:white}dialog footer{display:flex;gap:12px;justify-content:flex-end;margin-top:17px}
+body.branch-view .banner,body.branch-view .project-settings,body.branch-view .infrastructure-link{display:none}body.branch-view main{max-width:none;margin:0;padding:0}body.branch-view .workspace{border-width:0 0 1px}
+.workspace{border:1px solid var(--line);background:#fff}.workspace-head{padding:12px 15px;background:var(--dark);color:white}.workspace-head button{margin-right:14px;color:#c6ebec}.workspace-body{display:grid;grid-template-columns:clamp(220px, 25vw, 280px) minmax(0, 1fr);min-height:calc(100dvh - 95px)}.branches{padding:15px;background:#393e47;color:white}.branch-group{margin-bottom:18px}.branch-group h2{font-size:13px;margin:0 0 6px;color:#d5d9df}
+.branch-group p{font-size:12px;color:#d5d9df;margin:0}.branch-button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;padding:7px 9px;background:transparent;color:white;border:0;border-radius:4px;cursor:pointer}
+.branch-button[aria-current="true"]{background:#272c33}.branch-button:hover{background:#30353e}.history{padding:18px 22px}.history-title{border-bottom:2px solid var(--teal);display:inline-block;padding-bottom:5px;font-weight:700}.build{margin-top:20px;border:1px solid var(--line);padding:15px;background:white}.build code{display:block;color:var(--muted);margin-top:7px}.build footer{display:flex;gap:14px;margin-top:12px}
+@media(max-width:550px){.top{padding:0 12px;gap:14px}.banner{height:56px}.workspace-body{grid-template-columns:1fr}.branches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.branch-group{margin:0}}
+.project-settings{position:relative}.project-settings summary{cursor:pointer}
+.project-settings a{position:absolute;left:0;top:calc(100% + 8px);z-index:2;padding:8px 12px;border:1px solid var(--line);border-radius:4px;background:white;color:var(--plum);white-space:nowrap}
+.repository-tabs{display:flex;gap:8px;margin:12px 0}.repository-tabs button{cursor:pointer;padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:white;color:var(--plum)}
+.repository-tabs button[aria-pressed="true"]{background:var(--plum);color:white}
+#new-repository{width:100%;margin-top:5px;padding:8px;border:1px solid var(--line);border-radius:3px}
+.fork-toggle{float:right;border:0;background:transparent;color:white;font-size:16px;cursor:pointer}
+.branch-fork{margin-top:8px;padding:8px;background:#272c33}.branch-fork label{margin:0 0 8px}
+.branch-fork input,.branch-fork select{width:100%;min-width:0;margin:4px 0 0;padding:5px;border:1px solid var(--line);border-radius:3px}
+.branch-fork p{margin-top:6px;overflow-wrap:anywhere}
+.history-day{margin-top:18px}.history-day h2{font-size:14px;margin:0 0 7px}
+.history-rows{border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.commit-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px;background:white}
+.commit-row+.commit-row{border-top:1px solid var(--line)}
+.commit-info{flex:1;min-width:0}.commit-meta{color:var(--muted);font-size:12px;margin:0 0 4px}
+.commit-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:5px 8px;background:var(--bg);border:1px solid var(--line)}
+.commit-line strong{overflow-wrap:anywhere;white-space:pre-wrap}.commit-line code{white-space:nowrap}
+.commit-actions{display:flex;flex-direction:column;gap:5px;align-items:flex-end}
+.commit-actions .connect{background:#187739;color:white;padding:7px 12px;border-radius:4px;font-weight:700;text-decoration:none}
+.commit-actions .connect:hover{background:#125e2c}.deployment-ready{color:#187739;font-size:12px;font-weight:650}
+.history-context{margin-top:10px;color:var(--muted);font-size:13px}
+@media(max-width:650px){.commit-row{align-items:stretch;flex-direction:column;gap:8px}}
+.project-nav,.branch-tabs,.branch-tools{display:flex;gap:4px;align-items:center;overflow-x:auto}
+.project-nav button,.branch-tabs button,.branch-tools button{border:0;background:transparent;color:inherit;padding:9px 11px;white-space:nowrap;cursor:pointer}
+.project-nav [aria-current],.branch-tabs [aria-current]{background:#252a32;box-shadow:inset 0 -3px #17afb4}
+.workspace-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.workspace-head button{margin-right:0}.workspace-head .project-identity{margin-left:auto;overflow-wrap:anywhere}
+.branch-main{min-width:0}.branch-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 16px;flex-wrap:wrap;background:var(--dark);color:white;padding:7px 16px}
+.branch-heading h2{margin:0;font-size:16px}.branch-tools button{font-size:12px;padding:4px 8px}.branch-clone{min-width:0;width:min(100%,680px)}.branch-clone input{width:100%;padding:3px 6px;font:12px/1.4 monospace}
+.branch-tabs{background:#393e47;color:white;padding:0 8px}.branch-toolbar{display:flex;justify-content:space-between;align-items:center;background:#e7e9ed;padding:9px 18px}
+.branch-toolbar a{background:white;padding:4px 10px;border:1px solid var(--line);border-radius:3px;text-decoration:none}
+.branch-filter{width:100%;padding:7px;margin:0 0 14px;background:#252a32;color:white;border:1px solid #666e79;border-radius:3px}
+.project-data{padding:18px 22px}.project-data dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 20px}.project-data dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:550px){.branch-filter{grid-column:1/-1}.workspace-head .project-identity{margin-left:0}}
+.delete-section{border-top:1px solid var(--line);margin-top:24px;padding-top:18px}.danger{background:#aa2929;color:white;border:0;border-radius:4px;padding:8px 12px;font-weight:650;cursor:pointer}#delete-confirmation{display:block;width:100%;padding:8px;margin-top:6px}
+.settings-page{max-width:1440px;margin:auto;padding:28px clamp(20px,4vw,64px) 64px}
+.settings-page>h2{font-size:23px;margin:0 0 24px}.settings-section{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);column-gap:40px;row-gap:8px;border-top:1px solid var(--line);padding:30px 0;margin:0}
+.settings-section>h2{grid-column:1;grid-row:1;margin:0;font-size:17px;line-height:1.5}
+.settings-section>p{grid-column:1;grid-row:2;margin:0;color:var(--muted);font-size:13px;line-height:1.65}
+.settings-section>form,.settings-section>.settings-content,.settings-section>dl{grid-column:2;grid-row:1/4;min-width:0;margin:0}
+.settings-section>button{grid-column:2;justify-self:start}.settings-section form p{font-size:13px;color:var(--muted);line-height:1.6}
+.settings-section input,.settings-section select{font:inherit;border:1px solid var(--line);border-radius:4px;padding:8px 10px;background:white;color:inherit;max-width:100%}
+.settings-section button{padding:8px 14px;border:1px solid var(--line);border-radius:4px;cursor:pointer;font:inherit}
+.settings-section form button{background:var(--plum);color:white;border-color:var(--plum)}
+.settings-section button:disabled{opacity:.5;cursor:default}.rename-settings{display:flex;flex-wrap:wrap;gap:0;align-items:center;align-content:start}
+.rename-settings input{min-width:100px;width:210px}.rename-settings button{margin-left:12px}.rename-settings p{flex-basis:100%}
+.settings-content p{margin:0 0 16px;line-height:1.7}.settings-content details{margin:20px 0}
+.settings-content summary{color:var(--teal);cursor:pointer;font-weight:600}
+.settings-content dl{font-size:14px}.storage-allocation{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding:16px 0;margin-top:20px}
+.settings-note{font-size:13px;color:var(--muted)}
+@media(max-width:800px){.settings-section{grid-template-columns:1fr;gap:12px;padding:24px 0}.settings-section>*{grid-column:1!important;grid-row:auto!important}.settings-page{padding:22px 18px 40px}.rename-settings button{margin:10px 0 0}}
+.odoo-logs{background:#20242a;color:#dce2e9;min-width:0}
+.log-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #484f58}
+.log-tools input,.log-tools select,.log-tools button{width:auto;margin:0;background:#30363e;color:inherit;border:1px solid #5c6570;border-radius:4px;padding:5px 8px}
+.log-status{margin:0;padding:7px 14px;color:#b6c0cc;font-size:12px;overflow-wrap:anywhere}
+.log-output{height:clamp(240px,65vh,850px);margin:0;padding:4px 14px;overflow:auto;border-top:1px solid #484f58;font:12px/1.55 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.log-warning{color:#ffcf70}.log-error{color:#ff9898}
+.monitor{background:#16191e;color:#e1e6ed;padding:12px 16px;min-height:420px}
+.monitor-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.monitor-controls select,.monitor-controls button{width:auto;margin:0;background:#2c333c;color:inherit;border:1px solid #555d68;border-radius:4px;padding:5px 9px}
+.monitor-status,.monitor-note{color:#bec8d4;font-size:12px;margin:0}
+.build-message{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.monitor details{border-top:1px solid #343941;padding:8px 0}
+.monitor summary{cursor:pointer;font-weight:650;padding:4px}
+.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:8px;margin:8px 0}
+.monitor-card{background:#20252b;border:1px solid #363c44;border-radius:6px;padding:12px;min-width:0}
+.monitor-card h3{font-size:14px;margin:0 0 7px}
+.monitor-card svg{display:block;width:100%;height:auto;margin:8px 0;color:#aeb9c5}
+.monitor-legend{display:flex;flex-wrap:wrap;gap:7px 14px;font-size:12px}
+.monitor-stat{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #343941;padding:5px 0}
+
+.workspace-body.project-build-view{grid-template-columns:1fr}.project-builds{padding:20px;min-width:0}.builds-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}.builds-toolbar h2{margin:0 auto 0 0}.builds-toolbar select{width:auto;margin:0;padding:6px}.build-search{padding:7px;border:1px solid var(--line);border-radius:3px;width:min(340px,100%)}
+.build-environment>h3{background:#e7e9ed;border:1px solid var(--line);font-size:14px;margin:18px 0 0;padding:8px 12px}.project-build-row{display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1fr);border:1px solid var(--line);border-top:0}.build-branch{padding:14px;display:flex;flex-direction:column;gap:12px;background:#f4f5f7;overflow-wrap:anywhere}.build-branch a{width:max-content;border:1px solid var(--line);padding:3px 8px;border-radius:3px;text-decoration:none;font-size:12px}.build-card{border-left:3px solid #429958;padding:12px 16px;min-width:0;background:#f8fcf9}.build-failed .build-card{border-left-color:#b74d52;background:#fff7f7}.build-pending .build-card{border-left-color:#bd8a35;background:#fffbf1}.build-card-head{display:flex;gap:18px;justify-content:space-between}.build-card-head>strong{overflow-wrap:anywhere}.build-timing{display:flex;flex-direction:column;text-align:right;white-space:nowrap;font-size:12px;color:var(--muted)}.build-summary{color:var(--muted);margin:7px 0;overflow-wrap:anywhere}.build-card-footer{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:10px}.build-badge{font-size:11px;background:#e6e8ec;padding:2px 6px;border-radius:3px}.build-passed .build-phase{background:#d4eadb;color:#196331}.build-failed .build-phase{background:#f0ced1;color:#882b32}.build-actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.build-actions button{font-size:12px;background:white;border:1px solid #cdd3d9;border-radius:3px;padding:5px 9px;cursor:pointer}.build-empty{padding:12px;color:var(--muted);border:1px solid var(--line);border-top:0;margin:0}
+#build-log-dialog{width:min(1180px,96vw);max-height:90vh}.build-dialog-header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);gap:12px}.build-dialog-header h2{font-size:17px;text-align:left;margin:0}.build-dialog-header button{font-size:25px;border:0;background:none;cursor:pointer}.build-dialog-body{padding:18px 20px;max-height:72vh;overflow:auto}.build-dialog-body>select{width:auto;margin:0 0 14px}.build-diagnostics{border-collapse:collapse;width:100%;font-size:13px}.build-diagnostics th,.build-diagnostics td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:10px}.build-diagnostics th{background:#f5f6f8}.build-diagnostics pre,.build-full-log{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.6 ui-monospace,monospace}.build-diagnostics td:nth-child(1){min-width:135px}.build-full-log{background:#20252b;color:#e1e7ed;padding:14px;margin-top:10px;border-radius:3px}.build-dialog-body details{margin-top:18px}.build-dialog-footer{margin:0;padding:12px 20px;border-top:1px solid var(--line)}.build-dialog-footer button{background:var(--plum);color:white;border:0;padding:7px 15px;border-radius:3px;cursor:pointer}
+@media(max-width:650px){.project-build-row{grid-template-columns:100px minmax(0,1fr)}.build-card-head{flex-direction:column;gap:5px}.build-timing{text-align:left}.project-builds{padding:10px}.build-card{padding:10px}.build-actions{margin-left:0}}
+
+.history{background:#f7f8fa;min-height:100%;padding:24px clamp(18px,3vw,54px)}
+.history-day{position:relative;margin:24px 0 0 22px}.history-day:before{content:'';position:absolute;left:-21px;top:30px;bottom:-24px;width:2px;background:#e3e6eb}.history-day h2{font-size:14px;font-weight:550;color:#505c6a;margin-bottom:9px}
+.history-rows{box-shadow:0 7px 24px #26344505}.commit-row{position:relative;padding:20px;gap:12px;align-items:flex-start;min-height:100px}.commit-row:before{content:'';position:absolute;left:-27px;top:28px;width:8px;height:8px;border:2px solid #a3a9b3;border-radius:50%;background:#f7f8fa}.history-rows{overflow:visible}
+.commit-avatar{flex:0 0 32px;width:32px;height:32px;display:grid;place-items:center;background:#f0e8ef;color:var(--plum);font-weight:700;border-radius:3px;overflow:hidden}.commit-avatar img{width:32px;height:32px;object-fit:cover}
+.commit-meta strong{color:#465160;font-size:14px}.commit-info{padding-right:20px}.commit-line{max-width:900px;font-size:13px;font-weight:450}.commit-line>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.commit-line code{font-size:12px}.commit-line a{color:#657184;text-decoration:none}.commit-line a:hover{text-decoration:underline;color:var(--teal)}
+.commit-actions{flex:0 0 180px;min-width:150px;margin-left:auto}.commit-actions .connect{background:#259c43;border:1px solid #208638;padding:7px 18px}.history-build-status,.history-log-link{cursor:pointer;border:0;background:transparent;font-size:12px;padding:2px 0;text-align:right}.history-build-status{text-decoration:underline;text-underline-offset:3px;font-weight:650}.history-build-status{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px}.history-progress{width:13px;height:13px;flex:0 0 13px;border:2px solid #d4dce8;border-top-color:#5176cc;border-radius:50%;animation:branch-spin .85s linear infinite}.history-idle{color:#728093}@media(prefers-reduced-motion:reduce){.history-progress{animation:none}}
+.history-failed{color:#c43636}.history-passed{color:#24833c}.history-pending{color:#9c6a18}.history-log-link{color:#637080}.commit-more{font-size:12px;color:var(--teal);margin-top:7px}.commit-more summary{cursor:pointer;margin-bottom:5px}.history-pagination{display:flex;justify-content:center;align-items:center;gap:0;margin-bottom:18px}.history-pagination button,.history-pagination span{padding:6px 12px;border:1px solid var(--line);background:white}.history-pagination button{cursor:pointer;color:var(--teal)}.history-pagination span{background:var(--plum);color:white}.history-pagination button:disabled{color:var(--muted);background:#f0f1f3}
+@media(max-width:760px){.commit-row{flex-wrap:wrap;padding:14px}.commit-info{flex-basis:calc(100% - 44px);padding-right:0}.commit-actions{flex-basis:100%;padding-left:44px;align-items:flex-end}.history{padding:16px 14px}.history-day{margin-left:12px}}
+.branch-merge-source{cursor:grab;touch-action:none;user-select:none}.branch-merge-source:active{cursor:grabbing}.branch-dragging{opacity:.5}.branch-button.merge-drop-target{outline:2px dashed #22c3b1;background:#18594f!important}#merge-dialog{width:min(760px,94vw);max-height:90vh;overflow:auto}.merge-content{padding:24px}.merge-content h2{text-align:left;font-size:21px}.merge-content footer{display:flex;justify-content:flex-end;gap:12px;margin-top:20px}.merge-content details{margin-top:14px}.merge-content li{overflow-wrap:anywhere}.merge-content [role=status]{font-weight:650}.merge-content button{cursor:pointer}
+.branch-group h2{display:flex;align-items:center;justify-content:space-between}.branch-group h2 .fork-toggle{float:none;line-height:1}
+.branch-button{display:flex;align-items:center;gap:8px;min-width:0}.branch-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.branch-version{flex:0 0 auto;font-size:10px;font-variant-numeric:tabular-nums;color:#c9d0d9}.branch-status{flex:0 0 10px;width:10px;height:10px;border-radius:50%;border:2px solid #a4aeba;box-sizing:border-box}.branch-status--ready{background:#2bbd57;border-color:#2bbd57}.branch-status--failed{background:#ee5669;border-color:#ee5669}.branch-status--idle{background:transparent}.branch-status--pending{width:11px;height:11px;flex-basis:11px;border-color:#67727f;border-top-color:#f5a11a;animation:branch-spin .85s linear infinite}@keyframes branch-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.branch-status--pending{animation:none}}
+.branch-item{display:flex;align-items:stretch;border-radius:4px}.branch-item:has([aria-current="true"]){background:#272c33}.branch-item .branch-button{min-width:0;flex:1;padding-left:3px}.branch-grip{flex:0 0 28px;background:transparent;border:0;color:#c8cdd4;font-size:20px;line-height:1;cursor:grab;user-select:none;padding:0 5px}.branch-grip:hover,.branch-grip:focus-visible{color:white;background:#4b5360;border-radius:3px}.branch-grip:active{cursor:grabbing}.branch-group.merge-drop-target{outline:2px dashed #22c3b1;background:#18594f;border-radius:4px}.branch-dragging{opacity:.5}
+.backup-page{padding:12px 18px;max-width:1500px;margin:0 auto;font-size:13px}.backup-toolbar{display:flex;justify-content:flex-end;gap:8px}.backup-toolbar button,.backup-dialog button{padding:6px 11px;border:1px solid var(--line);border-radius:4px;cursor:pointer;background:white;color:var(--ink)}
+.backup-toolbar button:first-child,.backup-dialog button[type=submit]{background:var(--plum);color:white}.backup-note{color:var(--muted);font-size:13px}.backup-catalog{overflow:auto;margin-top:8px}.backup-catalog table{width:100%;border-collapse:collapse;font-size:12px}.backup-catalog th,.backup-catalog td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}.backup-catalog th{white-space:nowrap}.backup-badge{display:inline-block;background:#eaf0fa;color:#345d95;padding:2px 5px;border-radius:3px;white-space:nowrap;margin-right:7px}.backup-dialog{width:min(600px,90vw);padding:24px;border:1px solid var(--line);border-radius:8px}.backup-dialog::backdrop{background:#0007}.backup-dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:3px}.backup-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+.import-result p{white-space:pre-wrap;overflow-wrap:anywhere}.import-result{padding:8px 10px;border-bottom:1px solid var(--line);margin:0}.import-result p{margin:4px 0}.import-result pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.import-info{background:#d8eef1;padding:18px}.import-warning{background:#f6dfe2;padding:18px}.backup-dialog{max-width:800px;width:85vw}.backup-dialog input[type=file]{margin:20px 0}
+.backup-meta{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:12px;margin:8px 0}.backup-meta p{margin:0}.backup-comment{display:inline-block;max-width:320px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}.backup-catalog td:not(:nth-child(5)){white-space:nowrap}.backup-catalog td:last-child{max-width:220px;white-space:normal;overflow-wrap:anywhere}.backup-history{border-top:1px solid var(--line);padding-top:8px}.backup-history>summary{cursor:pointer;color:var(--muted);font-weight:600;padding:3px 0}.backup-production .backup-imports>.backup-toolbar{display:none}.backup-production .backup-imports{padding-top:0}.backup-note{font-size:12px}.backup-toolbar{align-items:center}.backup-toolbar button{font-size:12px}.backup-imports>[role=status]{margin:6px 0}.backup-page[hidden]{display:none}
+.service-status-page{max-width:1080px;margin:52px auto 70px;padding:0 28px;color:var(--ink)}.status-hero{display:grid;grid-template-columns:340px 1fr;gap:65px;align-items:center;margin-bottom:38px}.status-art svg{display:block;width:100%}.status-hero h1{font-size:30px;margin:0 0 10px}.status-hero p{font-size:13px;line-height:1.7;margin:0 0 16px;color:var(--muted)}.system-banner{display:inline-block;border-radius:4px;padding:15px 18px;font-size:13px;font-weight:650}.system-banner.healthy{background:#d8efdf;color:#245a34}.system-banner.attention{background:#fff0cf;color:#825b10}.system-banner.pending{background:#eef0f3;color:var(--muted)}.uptime-cards{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);margin:0 0 38px}.uptime-card{text-align:center;padding:16px 10px;border-right:1px solid var(--line)}.uptime-card:last-child{border:0}.uptime-card strong{display:block;color:#16823b;font-size:30px;line-height:1.2}.uptime-card span,.uptime-card small{display:block;color:var(--muted);font-size:12px;margin-top:5px}.uptime-card small{font-size:11px}.status-service-table{overflow:auto}.status-service-table table{border-collapse:collapse;width:100%;font-size:12px}.status-service-table th,.status-service-table td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line)}.status-service-table th{font-weight:600;background:#f7f8fa;white-space:nowrap}.status-service-table td:first-child{width:38%}.status-service-table td:first-child strong{font-weight:400}.status-service-table td small{display:block;color:var(--muted);font-size:11px;margin-top:4px;overflow-wrap:anywhere}.service-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}.service-dot.online{background:#229749}.service-dot.offline{background:#ce4655}.service-dot.unknown{background:#a2a9b4}.uptime-good{color:#16823b;font-weight:600}.uptime-unknown{color:var(--muted)}.status-method{font-size:11px;line-height:1.6;color:var(--muted);margin:18px 0 12px}.status-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}.status-controls button{background:white;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:6px 12px;cursor:pointer}@media(max-width:800px){.service-status-page{margin:25px auto;padding:0 16px}.status-hero{grid-template-columns:180px 1fr;gap:20px}.uptime-card strong{font-size:23px}}@media(max-width:520px){.status-hero{display:block}.status-art{max-width:200px;margin:auto}.uptime-card{padding:12px 5px}.uptime-card span{font-size:10px}.status-service-table table{min-width:650px}}
+.shell-panel{background:#101114;color:#e4e6eb;min-height:65vh;padding:0 12px 14px;display:flex;flex-direction:column}.shell-tabs{display:flex;align-items:center;gap:2px;background:#202228;margin:0 -12px;padding:4px 8px}.shell-tabs button,.shell-panel>button{border:0;background:#30323a;color:#dcdfe6;cursor:pointer;font-size:12px;padding:7px 10px}.shell-tab{display:flex;border-right:1px solid #4d5059}.shell-tab[aria-selected=true] button{background:#101114;color:white}.shell-notice{font-size:11px;color:#b4bac7;margin:8px 0}.shell-terminal{height:60vh;min-height:350px}.shell-terminal[hidden]{display:none}.shell-panel>button{align-self:flex-start;background:var(--plum);padding:9px 14px}.shell-terminal .xterm-viewport{background:#101114!important}
+</style>
+<header class="top"><a class="brand" href="/projects">HMLAB<small>cloud</small></a><a href="/projects">Projects</a><a class="infrastructure-link" id="infrastructure-link" href="/infrastructure" hidden>Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details class="project-settings"><summary>Settings</summary><a href="/subscriptions">Subscriptions</a></details><span class="account" id="account"></span></header>
+<div class="banner"></div>
+<main>
+  <p id="status" class="status" role="status">Checking GitHub connection…</p>
+  <a id="login" href="/github/login" hidden>Sign in with GitHub</a>
+  <section id="catalog" hidden>
+    <div class="toolbar"><h1>Your Projects</h1><input class="search" id="search" type="search" placeholder="Search projects" aria-label="Search projects"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section id="workspace" class="workspace" hidden aria-label="Branch history"></section>
+</main>
+<dialog id="build-log-dialog" aria-labelledby="build-log-title">
+  <header class="build-dialog-header"><h2 id="build-log-title">Build logs</h2><button type="button" aria-label="Close build logs" onclick="this.closest('dialog').close()">×</button></header>
+  <div id="build-log-body" class="build-dialog-body"></div>
+  <footer class="build-dialog-footer"><button type="button" onclick="this.closest('dialog').close()">Close</button></footer>
+</dialog>
+<dialog id="deploy">
+  <form id="deploy-form">
+    <h2>Deploy Your Platform</h2>
+    <p class="info">Production deploys from PRD, created from main when needed. Main stays under Development. HMLAB installs its platform modules automatically. Your repository holds any custom addons.</p>
+    <div class="repository-tabs" role="group" aria-label="Repository source">
+      <button id="existing-tab" type="button" aria-pressed="true">Use existing repository</button>
+      <button id="new-tab" type="button" aria-pressed="false" hidden>New repository</button>
+    </div>
+    <label id="existing-field">GitHub repository<select id="repository" required></select></label>
+    <label id="new-field" hidden>New private repository name
+      <input id="new-repository" maxlength="30" autocomplete="off" spellcheck="false" placeholder="my-odoo-project">
+    </label>
+    <p id="repository-access" class="status" hidden>
+      <a id="manage-repositories" target="_blank" rel="noopener noreferrer">Manage repository access on GitHub ↗</a>
+      · <button id="refresh-repositories" type="button" class="link">Refresh list</button>
+    </p>
+    <label id="subscription-field" hidden>Subscription code
+      <input id="subscription-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="28" placeholder="SUB-…">
+    </label>
+    <label>Odoo version<select id="odoo-release" required></select></label>
+    <p class="status">Enterprise editions require your Odoo Enterprise license. The platform subscription code is separate.</p>
+    <label>Hosting location<select><option>HMLAB · Kubernetes</option></select></label>
+    <p id="target" class="status"></p>
+    <p id="deploy-status" class="status" role="status"></p>
+    <footer><button id="cancel" type="button">Cancel</button><button class="primary" id="submit">Deploy</button></footer>
+  </form>
+</dialog>
+<dialog id="delete-project" aria-labelledby="delete-title">
+  <form id="delete-form">
+    <h2 id="delete-title">Delete Project</h2>
+    <p>Permanently delete <strong id="delete-name"></strong> and its production and staging environments, including their databases and volumes. The GitHub repository and branches are kept.</p>
+    <label>Type the project name to confirm<input id="delete-confirmation" required autocomplete="off"></label>
+    <p id="delete-status" class="status" role="status"></p>
+    <footer><button type="button" id="delete-cancel">Cancel</button><button class="danger" id="delete-submit" disabled>Delete Project</button></footer>
+  </form>
+</dialog>
+<script>
+const el = id => document.getElementById(id);
+const create = (tag, value, className) => {
+  const node = document.createElement(tag);
+  if (value) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+};
+const link = (label, href) => {
+  const node = create('a', label);
+  node.href = href;
+  return node;
+};
+const button = (label, action, className = 'link') => {
+  const node = create('button', label, className);
+  node.type = 'button';
+  node.onclick = action;
+  return node;
+};
+let projects = [];
+let active;
+let selectedBranch;
+let selectedTab = 'History';
+const availableTabs = ['Shell', 'Backups', 'History', 'Builds', 'Status', 'Settings', 'Logs', 'Monitor'];
+function saveWorkspace() {
+  const query = new URLSearchParams();
+  if (active) {
+    query.set('project', active);
+    if (selectedBranch) query.set('branch', selectedBranch);
+    if (selectedTab !== 'History') query.set('tab', selectedTab.toLowerCase());
+  }
+  const url = '/projects' + (query.size ? '?' + query : '');
+  if (url !== location.pathname + location.search) history.pushState(null, '', url);
+}
+function restoreWorkspace() {
+  const query = new URLSearchParams(location.search);
+  active = query.get('project') || undefined;
+  selectedBranch = query.get('branch') || undefined;
+  selectedTab = availableTabs.find(tab => tab.toLowerCase() === query.get('tab')) || 'History';
+  branchListing = undefined;
+  forkOpen = false;
+  render();
+}
+window.addEventListener('popstate', restoreWorkspace);
+let branchListing;
+let forkOpen = false;
+async function loadBranches(projectName, listing) {
+  listing.branchesLoading = true;
+  try {
+    const response = await fetch('/api/project-branches?' + new URLSearchParams({ project: projectName }));
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    listing.branches = result.branches;
+    listing.error = false;
+  } catch {
+    listing.error = true;
+  }
+  listing.branchesLoading = false;
+  listing.branchesAt = Date.now();
+  if (branchListing === listing && active === projectName) render();
+}
+async function openBranchDeletion(project,branch){
+  const dialog=create('dialog'),form=create('form'),field=create('input'),status=create('p');
+  const cancel=create('button','Cancel'),submit=create('button','Delete branch and environment','danger');
+  cancel.type='button';submit.disabled=true;field.required=true;field.autocomplete='off';
+  field.setAttribute('aria-label','Type branch name to confirm deletion');status.setAttribute('role','status');
+  form.append(create('h2','Delete branch'),create('p','Permanently delete '+branch+' from GitHub and remove its Odoo environment, database, attachments, sessions, volumes and services. Production and the repository are kept.'),
+    create('p','Type the exact branch name to confirm.'),field,status);
+  const footer=create('footer');footer.append(cancel,submit);form.append(footer);dialog.append(form);document.body.append(dialog);
+  field.oninput=()=>submit.disabled=field.value!==branch;cancel.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+  form.onsubmit=async event=>{event.preventDefault();field.disabled=submit.disabled=cancel.disabled=true;status.textContent='Queuing safe branch cleanup…';
+    try{const response=await fetch('/api/project-branch?'+new URLSearchParams({project:project.name,branch}),{method:'DELETE',headers:{'X-HMLAB-Project':'1','X-HMLAB-Confirm-Branch':field.value}});
+      const result=await response.json();if(!response.ok)throw Error(result.error);dialog.close();await load();}
+    catch(error){status.textContent=error.message;field.disabled=cancel.disabled=false;submit.disabled=field.value!==branch;}
+  };
+  dialog.addEventListener('cancel',e=>{if(field.disabled)e.preventDefault();});dialog.showModal();field.focus();
+}
+function openWorkspace(project) {
+  active = project.name;
+  selectedBranch = undefined;
+  selectedTab = 'History';
+  forkOpen = false;
+  saveWorkspace();
+  render();
+}
+let account = '';
+let createEnabled = false;
+let repositoryOptions = [];
+let newRepository = false;
+let baseDomain = '';
+let submitting = false;
+async function loadHistory(projectName, branch, listing, entry, page) {
+  try {
+    const response = await fetch('/api/project-commits?' + new URLSearchParams({ project: projectName, branch, page }));
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    entry.commits = result.commits;
+    entry.hasMore = result.hasMore;
+  } catch {
+    entry.error = true;
+  }
+  if (branchListing === listing && active === projectName && !forkOpen) render();
+}
+
+const historyExpanded = new Set();
+function branchIndicator(project, item, kind, listing) {
+  const development = kind === 'Development';
+  const environment = kind === 'Production' ? project : item;
+  const builds = (listing.buildsError ? [] : listing.builds || []).filter(build =>
+    build.branch === item.name && (development
+      ? (build.development || build.environmentType === 'development') && build.sha === item.revision
+      : !build.development && build.environmentType !== 'development' && (!build.environment || build.environment === (environment.environmentName || environment.name))));
+  const latest = builds.slice().sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  const version = environment.odooVersion || latest?.version || project.odooVersion || '—';
+  const result = (tone,label) => ({version,tone,label});
+  if (project.expired || environment.expired) return result('idle','Suspended');
+  if (project.deleting || environment.deleting) return result('pending','Deleting environment');
+  if (latest && ['failed','rolled_back','recovery_required'].includes(latest.phase))
+    return result('failed',({failed:'Latest build failed',rolled_back:'Latest build rolled back',recovery_required:'Recovery required'})[latest.phase] +
+      (!development && environment.ready ? '; previous deployment is ready' : ''));
+  if (environment.building || environment.provisioning || latest && !['succeeded','failed','rolled_back','recovery_required','superseded','skipped'].includes(latest.phase))
+    return result('pending',latest ? 'Build '+latest.phase.replaceAll('_',' ') : environment.provisioning ? 'Creating instance' : 'Deploying');
+  if (!development && environment.ready) return result('ready','Ready');
+  if (development && latest?.phase === 'skipped') return result('idle','README-only push; checks skipped');
+  if (development && latest?.phase === 'succeeded') return result('ready','Checks passed; no persistent deployment');
+  if (development) return result('idle',listing.buildsError ? 'Build status unavailable' : !listing.buildsAt ? 'Loading build status' : 'No retained build for the current commit');
+  if (environment.revision) return result('failed','Deployment unavailable');
+  return result('idle','Not deployed');
+}
+function refreshBranchBuilds(project, listing) {
+  if (!listing.buildsLoading && (!listing.buildsAt || Date.now() - listing.buildsAt > 7000)) {
+    listing.buildsLoading = true;
+    void (async () => {
+      try {
+        const response = await fetch('/api/project-builds?' + new URLSearchParams({project: project.name}));
+        const result = await response.json();
+        if (!response.ok) throw Error();
+        listing.builds = result.builds; listing.buildsError = false;
+      } catch { listing.buildsError = true; }
+      finally { listing.buildsLoading = false; listing.buildsAt = Date.now(); }
+      if (branchListing === listing && active === project.name && !el('build-log-dialog').open) render();
+    })();
+  }
+}
+function historyBuildStatus(build) {
+  const failed = ['failed', 'rolled_back', 'recovery_required'].includes(build.phase);
+  const active = !['succeeded','failed','rolled_back','recovery_required','superseded','skipped'].includes(build.phase);
+  const labels = {
+    queued:'Build queued…',checking:'Running checks…',checked:'Preparing deployment…',
+    quiescing:'Preparing upgrade…',backing_up:'Taking backup…',upgrading:'Updating modules…',
+    deploying:'Starting instance…',rollback_stopping:'Preparing recovery…',
+    restoring:'Restoring database…',recovering:'Restarting previous revision…',
+    failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',
+    succeeded:'Checks passed',superseded:'Superseded',skipped:'Checks skipped'
+  };
+  const label = build.phase === 'queued' && /Waiting.*database readiness/i.test(build.message || '')
+    ? 'Creating instance…' : labels[build.phase] || build.phase.replaceAll('_',' ');
+  return {failed,active,label,style:failed?'history-failed':build.phase==='succeeded'?'history-passed':active?'history-pending':'history-idle'};
+}
+function historyCommitGroups(commits, builds) {
+  const heads = new Map(builds.map(build => [build.sha, build]));
+  const nested = new Set();
+  for (const build of builds.filter(b => commits.some(c => c.id === b.sha))) for (const c of build.commits || []) if (c.id !== build.sha && !heads.has(c.id)) nested.add(c.id);
+  return commits.filter(commit => !nested.has(commit.id)).map(commit => {
+    const ids = new Set((heads.get(commit.id)?.commits || []).map(c => c.id));
+    const grouped = commits.filter(c => c.id === commit.id || ids.has(c.id) && !heads.has(c.id));
+    return {commit,commits:grouped};
+  });
+}
+
+function renderHistory(project, deployment, development, staging, listing) {
+  const history = create('div', '', 'history');
+  if (deployment.building) history.append(create('p', 'Deployment in progress. Open Builds to follow the checks and rollout.', 'history-context'));
+  const branch = development?.name || deployment.branch;
+  const revision = development?.revision || deployment.revision;
+  const page = listing.historyPages?.get(branch) || 1;
+  const cacheKey = branch + ':' + (revision || '') + ':' + page;
+  refreshBranchBuilds(project, listing);
+  const builds = (listing.builds || []).filter(build => build.branch === branch && (development
+    ? build.development || build.environmentType === 'development'
+    : !build.development && build.environmentType !== 'development' && (!build.environment || build.environment === deployment.name)));
+  const buildBySha = new Map();
+  for (const build of builds) if (!buildBySha.has(build.sha)) buildBySha.set(build.sha, build);
+  let entry = listing.histories?.get(cacheKey);
+  if (!entry && listing.histories) {
+    entry = {};
+    listing.histories.set(cacheKey, entry);
+    void loadHistory(project.name, branch, listing, entry, page);
+  }
+
+  if (!development && deployment.expiresAt) {
+    history.append(create('p', (deployment.expired ? 'Subscription expired ' : 'Subscription ends ') +
+      new Date(deployment.expiresAt).toLocaleString(), 'history-context'));
+  }
+  const status = development ? 'No deployment for this branch.' :
+    deployment.expired ? 'Project suspended. Contact the platform administrator to renew.' :
+    deployment.provisioning ? 'Retry provisioning from Create New.' :
+    (deployment.revision || deployment.ready) ? '' : 'Waiting for the first deployment on ' + branch + '.';
+  if (status) history.append(create('p', status, 'history-context'));
+  if (entry?.error) history.append(create('p', 'Could not load GitHub commit history.', 'history-context'));
+  else if (!entry?.commits) history.append(create('p', 'Loading commit history…', 'history-context'));
+  else if (!entry.commits.length) history.append(create('p', 'No commits on this branch.', 'history-context'));
+
+  if (listing.buildsError) history.append(create('p', 'Build status could not be refreshed.', 'history-context'));
+  if (entry?.commits) {
+    const pages = create('nav', '', 'history-pagination'); pages.setAttribute('aria-label', 'Commit history pages');
+    const move = next => { listing.historyPages ||= new Map(); listing.historyPages.set(branch, next); render(); };
+    const prev = button('Previous', () => move(page - 1)); prev.disabled = page === 1;
+    const next = button('Next', () => move(page + 1)); next.disabled = !entry.hasMore;
+    pages.append(prev, create('span', 'Page ' + page), next); history.append(pages);
+  }
+  const row = (commit, commits = [commit]) => {
+    const item = create('article', '', 'commit-row');
+    const avatar = create('div', (commit.author || '?').slice(0, 1).toUpperCase(), 'commit-avatar');
+    if (commit.avatar) { const image = document.createElement('img'); image.src = commit.avatar; image.alt = ''; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer'; avatar.replaceChildren(image); }
+    item.append(avatar);
+    const info = create('div', '', 'commit-info');
+    const meta = create('p', '', 'commit-meta');
+    meta.append(create('strong', commit.author || 'Deployment'));
+    if (commit.date) { const time = document.createElement('time'); time.dateTime = commit.date; time.textContent = ' · ' + new Date(commit.date).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); time.title = new Date(commit.date).toLocaleString(); meta.append(time); }
+    info.append(meta);
+    const line = value => {
+      const text = create('div', '', 'commit-line');
+      const message = create('span', (value.message || 'GitHub push').split('\n')[0]); message.title = value.message || ''; text.append(message);
+      if (value.id) { const sha = link(value.id.slice(0, 8), project.repository + '/commit/' + encodeURIComponent(value.id)); sha.title = value.id; const code = create('code'); code.append(sha); text.append(code); }
+      return text;
+    };
+    info.append(...commits.slice(0, 3).map(line));
+    if (commits.length > 3) { const more = create('details', '', 'commit-more'); more.append(create('summary', 'Show ' + (commits.length - 3) + ' more commits'), ...commits.slice(3).map(line)); more.dataset.historyKey = branch + ':' + commit.id; more.open = historyExpanded.has(more.dataset.historyKey); more.ontoggle = () => more.open ? historyExpanded.add(more.dataset.historyKey) : historyExpanded.delete(more.dataset.historyKey); info.append(more); }
+    item.append(info);
+    const build = buildBySha.get(commit.id);
+    const actions = create('div', '', 'commit-actions');
+    const current = !development && commit.id === deployment.revision;
+    if (current && deployment.ready) {
+      const href = deployment.connect ? '/github/connect?' + new URLSearchParams({project:project.name,...(staging ? {environment:staging.branch} : {})}) : 'https://' + deployment.host;
+      const connect = link('Connect ↗', href); connect.className = 'connect'; connect.target = '_blank'; connect.rel = 'noopener noreferrer';
+      actions.append(connect, create('span', 'Deployment ready', 'deployment-ready'));
+    } else if (current && !deployment.expired) actions.append(create('span', 'Awaiting a healthy deployment', 'commit-meta'));
+    if (build) {
+      const outcome = historyBuildStatus(build);
+      const badge = button(outcome.label, () => void showBuildLogs(build, outcome.failed), 'history-build-status ' + outcome.style);
+      if (outcome.active) {
+        const spinner = create('span', '', 'history-progress');
+        spinner.setAttribute('aria-hidden','true');
+        badge.append(spinner);
+      }
+      badge.title = build.message || 'Open build logs'; actions.append(badge);
+      if (!outcome.failed) actions.append(button('Errors / warnings', () => void showBuildLogs(build, true), 'history-log-link'));
+      if (!current && build.phase === 'succeeded') actions.append(create('span', development ? 'Checks only' : 'Previous deployment', 'commit-meta'));
+    } else if (!current) actions.append(create('span', 'No retained build', 'commit-meta'));
+    item.append(actions);
+    return item;
+  };
+
+  const groups = new Map();
+  for (const {commit, commits} of historyCommitGroups(entry?.commits || [], builds)) {
+    const day = new Date(commit.date).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push({commit, commits});
+  }
+  if (!development && (deployment.revision || deployment.ready) && !entry?.commits?.some(commit => commit.id === deployment.revision)) {
+    groups.set('Current deployment', [{commit: { id: deployment.revision, message: deployment.message || 'Current Odoo deployment' }}]);
+  }
+  for (const [day, commits] of groups) {
+    const group = create('section', '', 'history-day');
+    const rows = create('div', '', 'history-rows');
+    rows.append(...commits.map(item => row(item.commit, item.commits)));
+    group.append(create('h2', day), rows);
+    history.append(group);
+  }
+  return history;
+}
+
+let buildSearch = '';
+let buildEnvironment = 'all';
+const buildLogCache = new Map();
+function renderBuilds(project) {
+  const panel = create('section', '', 'project-builds');
+  const toolbar = create('div', '', 'builds-toolbar');
+  toolbar.append(create('h2', 'Project builds'));
+  const filter = create('select');
+  filter.setAttribute('aria-label', 'Filter build environment');
+  for (const [value, text] of [['all','All environments'],['production','Production'],['staging','Staging'],['development','Development']]) filter.append(new Option(text, value));
+  filter.value = buildEnvironment;
+  const search = create('input'); search.type = 'search'; search.className = 'build-search';
+  search.placeholder = 'Filter branch, commit or message…'; search.setAttribute('aria-label', 'Filter builds'); search.value = buildSearch;
+  toolbar.append(filter, search); panel.append(toolbar);
+  panel.append(create('p', 'All project branches · Development runs isolated checks. Production and configured staging branches deploy automatically after checks pass.', 'history-context'));
+  const contents = create('div'); panel.append(contents);
+  const retryBuild = (build, retry) => async () => {
+    retry.disabled = true;
+    try {
+      const response = await fetch('/api/project-builds?' + new URLSearchParams({retry:build.id}), {method:'POST',headers:{'X-HMLAB-Project':'1'}});
+      const body = await response.json(); if (!response.ok) throw Error(body.error || 'Could not retry');
+      retry.textContent = 'Retry queued';
+    } catch (error) { retry.textContent=error.message;retry.disabled=false; }
+  };
+  function draw(builds) {
+    contents.replaceChildren();
+    const term=buildSearch.toLowerCase();
+    const filtered=builds.filter(b=>(buildEnvironment==='all'||b.environmentType===buildEnvironment)&&
+      [b.branch,b.sha,b.commitMessage,b.message].some(value=>String(value||'').toLowerCase().includes(term)));
+    for (const [type,title] of [['production','Production'],['staging','Staging'],['development','Development']]) {
+      if (buildEnvironment!=='all'&&buildEnvironment!==type) continue;
+      const section=create('section','', 'build-environment');section.append(create('h3',title));
+      const entries=filtered.filter(build=>build.environmentType===type);
+      if (!entries.length) section.append(create('p','No matching builds yet.','build-empty'));
+      for (const build of entries) {
+        const failed=['failed','rolled_back','recovery_required'].includes(build.phase);
+        const row=create('article','', 'project-build-row '+(failed?'build-failed':build.phase==='succeeded'?'build-passed':build.phase==='skipped'?'build-idle':'build-pending'));
+        const branch=create('div','', 'build-branch');
+        branch.append(create('strong',build.branch), link('GitHub ↗',project.repository+'/tree/'+encodeURIComponent(build.branch)));
+        const card=create('div','', 'build-card');
+        const head=create('div','', 'build-card-head');
+        head.append(create('strong',(build.commitMessage||build.message||'GitHub push').split('\n')[0]));
+        const meta=create('div','', 'build-timing');
+        const terminal=['succeeded','failed','rolled_back','superseded','recovery_required','skipped'].includes(build.phase);
+        const seconds=Math.max(0,Math.floor(((terminal?Date.parse(build.updatedAt):Date.now())-Date.parse(build.createdAt))/1000));
+        meta.append(create('span',new Date(build.createdAt).toLocaleString()),create('span','Elapsed: '+Math.floor(seconds/60)+'m '+seconds%60+'s'));
+        head.append(meta);card.append(head);
+        const commit=link(build.sha.slice(0,12),project.repository+'/commit/'+build.sha);
+        card.append(create('p',(build.author?build.author+' · ':'')+(build.version||project.odooVersion||'20.0'),'commit-meta'),commit);
+        if (build.message) card.append(create('p',build.message.split('\n').find(Boolean).slice(0,250),'build-summary'));
+        const foot=create('div','', 'build-card-footer');
+        foot.append(create('span','build','build-badge'),create('span',build.version||project.odooVersion||'20.0','build-badge'),create('span',build.phase.replaceAll('_',' '),'build-badge build-phase'));
+        if (type==='development') foot.append(create('span','Checks only','build-badge'));
+        const actions=create('div','', 'build-actions');
+        const errors=create('button','Errors / warnings'); errors.onclick=()=>void showBuildLogs(build,true);actions.append(errors);
+        const logs=create('button','Build logs');logs.onclick=()=>void showBuildLogs(build,false);actions.append(logs);
+        if(build.phase==='failed'||build.development&&build.phase==='skipped') {const retry=create('button',build.phase==='skipped'?'Run checks':'Retry checks');retry.onclick=retryBuild(build,retry);actions.append(retry);}
+        const instance=type==='production'?project:(project.staging||[]).find(s=>s.name===build.environment);
+        if(type!=='development'&&instance?.ready&&instance.revision===build.sha){
+          const connect=link('Connect ↗','/github/connect?'+new URLSearchParams({project:project.name,...(type==='staging'?{environment:build.branch}:{})}));
+          connect.className='connect';connect.target='_blank';connect.rel='noopener noreferrer';actions.append(connect);
+        }
+        foot.append(actions);card.append(foot);row.append(branch,card);section.append(row);
+      }
+      contents.append(section);
+    }
+  }
+  contents.append(create('p','Loading project builds…'));
+  void (async()=>{
+    try{
+      const response=await fetch('/api/project-builds?'+new URLSearchParams({project:project.name}));
+      const result=await response.json();if(!response.ok)throw Error(result.error||'Could not load builds');
+      filter.onchange=()=>{buildEnvironment=filter.value;draw(result.builds);};search.oninput=()=>{buildSearch=search.value;draw(result.builds);};
+      draw(result.builds);
+    }catch(error){contents.textContent=error.message;}
+  })();
+  return panel;
+}
+async function showBuildLogs(build, diagnosticsOnly) {
+  const dialog=el('build-log-dialog'),body=el('build-log-body'),title=el('build-log-title');
+  title.textContent=(diagnosticsOnly?'Errors and warnings':'Build logs')+' · '+build.branch+' · '+build.sha.slice(0,12);
+  body.replaceChildren(create('p','Loading build logs…'));dialog.showModal();
+  try{
+    const key=build.id+':'+build.updatedAt;
+    let result=buildLogCache.get(key);
+    if(!result){const r=await fetch('/api/project-builds?'+new URLSearchParams({build:build.id}));result=await r.json();if(!r.ok)throw Error(result.error||'Logs unavailable');buildLogCache.set(key,result);}
+    body.replaceChildren();
+    const levels=create('select');levels.setAttribute('aria-label','Filter diagnostic level');
+    for(const [value,text]of[['all','Errors and warnings'],['errors','Errors only'],['warnings','Warnings only']])levels.append(new Option(text,value));
+    const table=create('table','', 'build-diagnostics'),heading=create('thead'),headers=create('tr');
+    for(const text of ['Date (UTC)','Level','Type','Message'])headers.append(create('th',text));heading.append(headers);table.append(heading);
+    const rows=create('tbody');table.append(rows);
+    const draw=()=>{
+      rows.replaceChildren();
+      const entries=(result.diagnostics||[]).filter(d=>levels.value==='all'||levels.value==='warnings'&&d.level==='WARNING'||levels.value==='errors'&&d.level!=='WARNING');
+      for(const diagnostic of entries){const row=create('tr');for(const text of [diagnostic.date||'—',diagnostic.level,diagnostic.type])row.append(create('td',text));const cell=create('td');cell.append(create('pre',diagnostic.message));row.append(cell);rows.append(row);}
+      if(!entries.length){const row=create('tr'),cell=create('td','No errors or warnings in the retained log tail. Open full logs below for more context.');cell.colSpan=4;row.append(cell);rows.append(row);}
+    };levels.onchange=draw;draw();
+    const full=create('details');full.open=!diagnosticsOnly;full.append(create('summary','Full build logs'),create('pre',result.logs||'No logs available','build-full-log'));
+    body.append(levels,table,full);
+  }catch(error){body.textContent=error.message;}
+}
+
+let logView;
+function renderLogs(project, branch) {
+  const key = project.name + ':' + branch;
+  if (logView?.key === key) return logView.panel;
+  const panel = create('section', '', 'odoo-logs');
+  panel.setAttribute('aria-label', 'Odoo logs');
+  const tools = create('div', '', 'log-tools');
+  const search = create('input');
+  search.type = 'search';
+  search.placeholder = 'Search logs…';
+  search.setAttribute('aria-label', 'Search logs');
+  const level = create('select');
+  level.setAttribute('aria-label', 'Log severity');
+  for (const [label, value] of [['All levels', 'all'], ['Warnings', 'warning'],
+    ['Errors', 'error'], ['Warnings and errors', 'problems']]) {
+    level.append(new Option(label, value));
+  }
+  const status = create('p', 'Loading logs…', 'log-status');
+  status.setAttribute('role', 'status');
+  const output = create('pre', '', 'log-output');
+  output.tabIndex = 0;
+  output.setAttribute('aria-label', 'Odoo log output');
+  let raw = null;
+  let entries = [];
+  let paused = false;
+  let loading = false;
+  function draw(follow = false) {
+    const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 30;
+    const previous = output.scrollTop;
+    const term = search.value.trim().toLowerCase();
+    const visible = entries.filter(({ severity, lines }) =>
+      (level.value === 'all' || level.value === severity || (level.value === 'problems' && severity !== 'info')) &&
+      (!term || lines.join('\n').toLowerCase().includes(term)));
+    output.replaceChildren(...visible.map(({ severity, lines }) =>
+      create('div', lines.join('\n'), 'log-' + severity)));
+    if (!visible.length) output.textContent = entries.length ? 'No matching log entries.' : 'No Odoo logs available.';
+    output.scrollTop = follow && atEnd ? output.scrollHeight : previous;
+  }
+  async function refresh() {
+    if (paused || loading || !panel.isConnected) return;
+    loading = true;
+    try {
+      const response = await fetch('/api/project-logs?' + new URLSearchParams({ project: project.name, branch }),
+        { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not read Odoo logs.');
+      if (paused) return;
+      status.textContent = result.pod ? result.pod + ' · Updated ' + new Date().toLocaleTimeString() + ' · Latest 500 lines' :
+        'Waiting for an Odoo pod…';
+      if (result.logs === raw) return;
+      raw = result.logs;
+      entries = [];
+      for (const line of raw.trimEnd().split('\n')) {
+        if (!line) continue;
+        const match = /^\d{4}-\d{2}-\d{2} \S+ \d+ (\w+)\b/.exec(line);
+        if (!match && entries.length) {
+          entries.at(-1).lines.push(line);
+          continue;
+        }
+        const severity = ['ERROR', 'CRITICAL'].includes(match?.[1]) ? 'error' :
+          ['WARN', 'WARNING'].includes(match?.[1]) ? 'warning' : 'info';
+        entries.push({ severity, lines: [line] });
+      }
+      draw(true);
+    } catch (error) {
+      if (!paused) status.textContent = error.message;
+    } finally {
+      loading = false;
+    }
+  }
+  const toggle = button('Pause', () => {
+    paused = !paused;
+    toggle.textContent = paused ? 'Resume' : 'Pause';
+    if (paused) status.textContent = 'Auto-refresh paused';
+    else void refresh();
+  });
+  search.oninput = () => draw();
+  level.onchange = () => draw();
+  tools.append(create('strong', 'odoo.log'), search, level, toggle);
+  panel.append(tools, status, output);
+  logView = { key, panel, refresh };
+  setTimeout(refresh, 0);
+  return panel;
+}
+setInterval(() => { if (selectedTab === 'Logs') void logView?.refresh(); }, 5000);
+
+let projectStatusView;
+function renderProjectStatus(project){
+  if(projectStatusView?.key===project.name)return projectStatusView.panel;
+  const panel=create('section','','service-status-page'),hero=create('div','','status-hero'),art=create('div','','status-art');
+  art.setAttribute('aria-hidden','true');
+  art.innerHTML='<svg viewBox="0 0 340 240" xmlns="http://www.w3.org/2000/svg"><ellipse cx="170" cy="207" rx="144" ry="25" fill="#f1edf7"/><rect x="30" y="34" width="77" height="140" rx="9" fill="#f4f2f8"/><rect x="235" y="34" width="77" height="140" rx="9" fill="#f4f2f8"/><g fill="#e3d9eb"><rect x="44" y="52" width="49" height="22" rx="4"/><rect x="44" y="84" width="49" height="22" rx="4"/><rect x="44" y="116" width="49" height="22" rx="4"/><rect x="249" y="52" width="49" height="22" rx="4"/><rect x="249" y="84" width="49" height="22" rx="4"/><rect x="249" y="116" width="49" height="22" rx="4"/></g><path d="M111 86v92c0 28 118 28 118 0V86" fill="#79556f"/><ellipse cx="170" cy="86" rx="59" ry="22" fill="#a57e9b" stroke="white" stroke-width="5"/><path d="M112 115c0 28 116 28 116 0M112 147c0 28 116 28 116 0M112 178c0 28 116 28 116 0" fill="none" stroke="white" stroke-width="5"/><g fill="#e0f1e6" stroke="#3f9560" stroke-width="2"><circle cx="90" cy="30" r="14"/><circle cx="250" cy="20" r="14"/><circle cx="288" cy="178" r="14"/></g><path d="m84 30 4 4 8-9m148-5 4 4 8-9m26 163 4 4 8-9" fill="none" stroke="#3f9560" stroke-width="3" stroke-linecap="round"/></svg>';
+  const intro=create('div'),badge=create('div','Checking services…','system-banner pending'),controls=create('div','','status-controls'),stamp=create('span',''),refreshButton=button('Refresh',()=>void refresh());
+  badge.setAttribute('role','status');intro.append(create('h1','Status'),create('p','Availability of the platform and production services supporting '+project.displayName+'. Measurements refresh automatically.'),badge);hero.append(art,intro);
+  const cards=create('div','','uptime-cards'),tableArea=create('div','','status-service-table'),note=create('p','','status-method');controls.append(stamp,refreshButton);panel.append(hero,cards,tableArea,note,controls);
+  const labels=['past day','past week','past month'];let loading=false;
+  const percent=window=>window.percent===null?'—':window.percent.toFixed(window.percent===100?0:2)+'%';
+  async function refresh(){if(loading)return;loading=true;refreshButton.disabled=true;
+    try{
+      const response=await fetch('/api/project-status?'+new URLSearchParams({project:project.name}),{cache:'no-store'}),data=await response.json();if(!response.ok)throw Error(data.error||'Service availability is unavailable');
+      badge.textContent=data.operational?'✓ All systems operational':'! Some services need attention';badge.className='system-banner '+(data.operational?'healthy':'attention');cards.replaceChildren();
+      data.averages.forEach((window,index)=>{const card=create('div','','uptime-card');card.append(create('strong',percent(window)),create('span','Average uptime '+labels[index]));if(window.percent===null)card.append(create('small','Collecting history · '+Math.round(window.coverage*100)+'% coverage'));cards.append(card);});
+      const table=create('table'),body=create('tbody');
+      for(const service of data.services){
+        const heading=create('tr','','service-group');for(const label of [service.group,'Status','Uptime past day','Uptime past week','Uptime past month'])heading.append(create('th',label));body.append(heading);
+        const row=create('tr'),name=create('td'),state=create('td');name.append(create('strong',service.name),create('small',service.detail));
+        state.append(create('span','',service.online===true?'service-dot online':service.online===false?'service-dot offline':'service-dot unknown'),document.createTextNode(service.online===true?'Online':service.online===false?'Offline':'Unknown'));row.append(name,state);
+        for(const window of service.history){const cell=create('td',percent(window),window.percent===null?'uptime-unknown':'uptime-good');if(window.percent===null){cell.title=service.group==='Backup storage'?'Historical storage availability is not collected.':'Collecting history: '+Math.round(window.coverage*100)+'% sample coverage.';}else cell.title=Math.round(window.coverage*100)+'% sample coverage';row.append(cell);}body.append(row);
+      }
+      table.append(body);tableArea.replaceChildren(table);note.textContent=data.method;stamp.textContent='Updated '+new Date(data.updatedAt).toLocaleTimeString()+' · Refreshes every minute';
+    }catch(error){badge.textContent=error.message;badge.className='system-banner attention';stamp.textContent='Availability could not be refreshed.';}finally{loading=false;refreshButton.disabled=false;}
+  }
+  projectStatusView={key:project.name,panel,refresh};void refresh();return panel;
+}
+setInterval(()=>{if(selectedTab==='Status'&&!document.hidden)void projectStatusView?.refresh();},60000);
+
+let shellView,terminalAssets;
+function loadTerminalAssets(){
+  if(!terminalAssets)terminalAssets=(async()=>{
+    const css=document.createElement('link');css.rel='stylesheet';css.href='/terminal-assets/xterm.css';document.head.append(css);
+    for(const name of ['xterm.js','addon-fit.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/terminal-assets/'+name;script.onload=resolve;script.onerror=()=>reject(Error('Could not load terminal assets. Refresh your administrator session.'));document.head.append(script);});
+  })();return terminalAssets;
+}
+function renderShell(project,branch){
+  const key=project.name+'/'+branch;if(shellView?.key===key)return shellView.panel;shellView?.dispose();
+  const panel=create('section','','shell-panel'),tabs=create('div','','shell-tabs'),area=create('div','','shell-area'),note=create('p','Connect to the Odoo container for '+branch+'. Commands can change this environment’s data. Sessions expire after 15 minutes without input.','shell-notice');
+  const start=button('Connect terminal',()=>void add()),plus=button('+',()=>void add());plus.title='Open another terminal';tabs.append(plus);panel.append(tabs,note,area,start);
+  let sequence=0,activeId,disposed=false;const terminals=new Map();
+  function activate(id){activeId=id;for(const [name,item]of terminals){item.pane.hidden=name!==id;item.tab.setAttribute('aria-selected',String(name===id));}const item=terminals.get(id);if(item)setTimeout(()=>{if(disposed)return;item.fit.fit();item.term.focus();},0);}
+  function close(id){const item=terminals.get(id);if(!item)return;if(item.socket){item.socket.onmessage=null;item.socket.onclose=null;item.socket.onerror=null;item.socket.close();}item.observer?.disconnect();item.term.dispose();item.pane.remove();item.tab.remove();terminals.delete(id);if(activeId===id)activate([...terminals.keys()].at(-1));start.hidden=terminals.size>0;}
+  async function add(){if(disposed)return;if(terminals.size>=2){note.textContent='Close a terminal before opening another. Maximum two sessions per project.';return;}start.disabled=true;plus.disabled=true;
+    try{await loadTerminalAssets();if(disposed)return;
+      const id=++sequence,tab=create('div','','shell-tab'),select=button('Terminal '+id,()=>activate(id)),remove=button('×',()=>close(id));remove.setAttribute('aria-label','Close terminal '+id);tab.append(select,remove);tabs.append(tab);
+      const pane=create('div','','shell-terminal');area.append(pane);
+      const term=new Terminal({cursorBlink:true,fontSize:13,fontFamily:'ui-monospace, SFMono-Regular, Menlo, monospace',scrollback:3000,theme:{background:'#101114',foreground:'#e4e6eb',cursor:'#e4e6eb',selectionBackground:'#69516b'},convertEol:false});
+      const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(pane);fit.fit();term.writeln('\x1b[1;35mHMLAB CLOUD · '+branch+'\x1b[0m\r\nConnecting…\r\n');
+      const url=new URL('/api/project-shell/socket',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.search=new URLSearchParams({project:project.name,branch});
+      const socket=new WebSocket(url);socket.binaryType='arraybuffer';const item={term,fit,pane,tab,socket};terminals.set(id,item);start.hidden=true;activate(id);
+      const send=data=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data));};
+      term.onData(data=>send({type:'input',data}));term.onResize(({cols,rows})=>send({type:'resize',cols,rows}));
+      item.observer=new ResizeObserver(()=>{if(!pane.hidden&&!disposed)fit.fit();});item.observer.observe(pane);
+      socket.onopen=()=>send({type:'resize',cols:term.cols,rows:term.rows});
+      socket.onmessage=event=>{if(typeof event.data==='string'){try{const message=JSON.parse(event.data);if(message.type==='connected'){term.reset();note.textContent=branch+' · '+message.pod+' · Administrator shell · Idle timeout 15 minutes';}else if(message.type==='exit')term.writeln('\r\n'+message.message);}catch{}}else term.write(new Uint8Array(event.data));};
+      socket.onerror=()=>term.writeln('\r\n\x1b[31mCould not connect. Confirm this environment is Ready and your administrator login is active.\x1b[0m');
+      socket.onclose=event=>{term.options.disableStdin=true;term.writeln('\r\n\x1b[33mDisconnected'+(event.reason?': '+event.reason:'')+'. Close this terminal and reconnect to continue.\x1b[0m');};
+    }catch(error){note.textContent=error.message;}finally{start.disabled=false;plus.disabled=false;}
+  }
+  shellView={key,panel,project:project.name,branch,dispose(){disposed=true;for(const id of [...terminals.keys()])close(id);shellView=undefined;}};return panel;
+}
+setInterval(()=>{if(shellView&&(selectedTab!=='Shell'||active!==shellView.project||(selectedBranch||projects.find(p=>p.name===active)?.branch)!==shellView.branch))shellView.dispose();},500);
+window.addEventListener('beforeunload',()=>shellView?.dispose());
+
+let backupView;
+function renderBackups(project) {
+  if(backupView?.key===project.name)return backupView.panel;
+  const panel=create('section','','backup-page'),tools=create('div','','backup-toolbar');
+  const createButton=button('Create Backup',()=>openCreate()),refreshButton=button('Refresh',()=>void refresh());
+  const status=create('p','Loading backups…'),description=create('p','Exact SQL ZIP · Database, attachments and sessions included.','backup-note'),meta=create('div','','backup-meta');
+  const catalog=create('div','','backup-catalog');
+  tools.append(createButton,button('Import Database',()=>importView?.openImport()),refreshButton);meta.append(status,description);panel.append(tools,meta,catalog);
+  let loading=false;
+  async function refresh(){
+    if(loading)return;loading=true;
+    try{
+      const response=await fetch('/api/project-backups?'+new URLSearchParams({project:project.name,branch:project.branch}));
+      const data=await response.json();if(!response.ok)throw Error(data.error||'Could not load backups');
+      createButton.disabled=data.running;
+      status.textContent=(data.running?'A backup operation is in progress. ':'')+'Daily: '+(data.schedule==='0 1 * * *'?'01:00 UTC':data.schedule+' UTC')+' · '+data.retention;
+      catalog.replaceChildren();
+      const table=create('table'),head=create('thead'),tr=create('tr');
+      for(const label of ['Time (UTC)','Database','Branch','Version','Comment','Revision','Size','Status',''])tr.append(create('th',label));
+      head.append(tr);const rows=create('tbody');
+      for(const entry of data.backups){
+        const row=create('tr');
+        for(const text of [new Date(entry.createdAt).toISOString().replace('T',' ').slice(0,19),entry.database||'odoo',entry.branch||project.branch,entry.version||project.odooVersion])row.append(create('td',text));
+        const comment=create('td'),note=create('span',entry.comment==='Automatic daily backup'?'':entry.comment||'','backup-comment');note.title=entry.comment||'';comment.append(create('span',entry.type==='manual'?'Manual':'Automatic daily','backup-badge'),note);row.append(comment);
+        const revision=create('td');if(entry.revision&&project.repository)revision.append(link(entry.revision.slice(0,8),project.repository+'/commit/'+entry.revision));else revision.textContent='—';row.append(revision);
+        row.append(create('td',entry.size?((entry.size/1024/1024).toFixed(2)+' MiB'):'—'),create('td',entry.status==='completed'?'Ready':entry.status==='failed'?'Failed':'In progress'));
+        const action=create('td');if(entry.status==='completed'){
+          const download=link('↓ Download','/api/project-backups/download?'+new URLSearchParams({project:project.name,branch:project.branch,id:entry.id}));
+          download.title='Full SQL ZIP including PostgreSQL-backed attachments';download.setAttribute('download','');action.append(download);
+        }else if(entry.status==='failed')action.append(create('span','Check backup job '+entry.id));
+        row.append(action);rows.append(row);
+      }
+      table.append(head,rows);catalog.append(table);
+      if(!data.backups.length)catalog.append(create('p','No completed backups yet. Create a backup now or wait for the daily schedule.'));
+    }catch(error){status.textContent=error.message;createButton.disabled=true;}
+    finally{loading=false;}
+  }
+  function openCreate(){
+    const dialog=create('dialog','','backup-dialog'),form=create('form'),title=create('h2','Create Backup');
+    const comment=create('input');comment.placeholder='Backup comment…';comment.maxLength=200;comment.setAttribute('aria-label','Backup comment');
+    const actions=create('div','','backup-dialog-actions'),cancel=button('Discard',()=>dialog.close()),submit=create('button','Create');submit.type='submit';
+    const message=create('p');message.setAttribute('role','status');actions.append(cancel,submit);
+    form.append(title,create('p','Create a full backup of '+project.displayName+' / '+project.branch+'. Attachments and sessions stored in PostgreSQL are included.'),comment,message,actions);dialog.append(form);document.body.append(dialog);dialog.showModal();comment.focus();
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();submit.disabled=true;message.textContent='Starting backup…';
+      try{
+        const response=await fetch('/api/project-backups?'+new URLSearchParams({project:project.name,branch:project.branch,comment:comment.value}),{method:'POST',headers:{'X-HMLAB-Project':'1'}});
+        const result=await response.json();if(!response.ok)throw Error(result.error||'Could not start backup');
+        dialog.close();await refresh();
+      }catch(error){message.textContent=error.message;submit.disabled=false;}
+    });
+  }
+  backupView={key:project.name,panel,refresh};void refresh();return panel;
+}
+setInterval(()=>{if(selectedTab==='Backups')void backupView?.refresh();},5000);
+
+let importView;
+function renderImports(project,branch){
+  const key=project.name+'/'+branch;if(importView?.key===key)return importView.panel;
+  const panel=create('section','','backup-page backup-imports'),tools=create('div','','backup-toolbar'),status=create('p'),entries=create('div'),history=create('details','','backup-history'),summary=create('summary','Import history');
+  status.setAttribute('role','status');status.hidden=true;history.append(summary,entries);tools.append(button('Import Database',openImport));panel.append(tools,status,history);
+  const query=extra=>new URLSearchParams({project:project.name,branch,...extra});
+  let busy=false;
+  async function refresh(){if(busy)return;busy=true;
+    try{const response=await fetch('/api/project-imports?'+query());const data=await response.json();if(!response.ok)throw Error(data.error||'Could not load imports');
+      const active=data.imports.find(item=>!['completed','failed','rolled_back','ready'].includes(item.phase));status.hidden=!active;status.textContent=active?'Import: '+active.message:'';summary.textContent='Import history ('+data.imports.length+')';if(active)history.open=true;entries.replaceChildren();
+      for(const item of data.imports){const row=create('div','','import-result');row.append(create('strong',new Date(item.createdAt).toLocaleString()+' · '+item.phase.replaceAll('_',' ')));
+        if(['failed','rolled_back','recovery_required'].includes(item.phase)){const details=create('details');details.append(create('summary',item.phase==='rolled_back'?'Import failed; the safety backup was restored. Show details':'Show import error details'),create('pre',item.message));row.append(details);}else row.append(create('p',item.message));
+        if(item.report)row.append(create('p',`${item.report.partnerCount} contacts · ${item.report.moduleCount} installed modules · ${item.report.attachmentCount} attachments (${metricValue(item.report.attachmentBytes,'bytes')}). Custom mail servers disabled.`));
+        if(item.phase==='ready')row.append(button('Review and import',()=>confirmImport(item)));
+        if(item.safetyBackupId)row.append(create('small','Safety backup: '+item.safetyBackupId));entries.append(row);}
+    }catch(error){status.hidden=false;status.textContent=error.message;}finally{busy=false;}}
+  function dialog(title){const d=create('dialog','','backup-dialog'),body=create('div'),actions=create('div','','backup-dialog-actions');body.append(create('h2',title));d.append(body,actions);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();return{d,body,actions};}
+  function openImport(){
+    const {d,body,actions}=dialog('Import your Database');
+    body.append(create('p','Download a ZIP backup from the source Odoo database manager, including its filestore. The Odoo major version must match this environment.'));
+    body.append(create('p','The import resets the platform URL, disables custom outgoing and incoming mail servers, and restores platform administrator access. Staging databases are neutralized for testing.','import-info'));
+    body.append(create('p','Applying an import replaces the selected environment’s database. If the source remains live elsewhere, use Staging for testing to avoid duplicate business actions.','import-warning'));
+    const next=button('Next',()=>{body.replaceChildren(create('h2','Upload your Database'));
+      const input=create('input');input.type='file';input.accept='.zip,application/zip';input.setAttribute('aria-label','Odoo database ZIP');
+      const message=create('p','Browser upload: ZIP files up to 2 GiB by default. Upload and validation do not replace the current database.');
+      const submit=button('Upload and validate',()=>{if(!input.files?.[0])return;submit.disabled=true;
+        const xhr=new XMLHttpRequest();xhr.open('POST','/api/project-imports?'+query());xhr.setRequestHeader('Content-Type','application/zip');xhr.setRequestHeader('X-HMLAB-Project','1');
+        xhr.upload.onprogress=e=>{message.textContent=e.lengthComputable?'Uploading: '+Math.round(e.loaded/e.total*100)+'%':'Uploading…';};
+        xhr.onload=()=>{try{const result=JSON.parse(xhr.responseText);if(xhr.status!==202)throw Error(result.error||'Upload failed');d.close();void refresh();}catch(error){message.textContent=error.message;submit.disabled=false;}};
+        xhr.onerror=()=>{message.textContent='Upload interrupted. Retry on a stable connection.';submit.disabled=false;};xhr.send(input.files[0]);
+      });input.onchange=()=>submit.disabled=!input.files.length;submit.disabled=true;body.append(message,input);actions.replaceChildren(button('Cancel',()=>d.close()),submit);
+    });actions.append(button('Cancel',()=>d.close()),next);
+  }
+  function confirmImport(item){const {d,body,actions}=dialog('Replace '+branch+' database');
+    body.append(create('p','The validated database will replace this environment. Odoo will stop briefly while a fresh full safety backup is taken and the import is applied. Failed imports restore that safety backup.','import-warning'));
+    body.append(create('p','Type '+item.environment+' to confirm:'));const name=create('input');name.setAttribute('aria-label','Confirm environment name');const message=create('p');body.append(name,message);
+    const apply=button('Replace database',async()=>{apply.disabled=true;try{const response=await fetch('/api/project-imports/confirm?'+query({id:item.id,confirmation:name.value}),{method:'POST',headers:{'X-HMLAB-Project':'1'}});const result=await response.json();if(!response.ok)throw Error(result.error||'Import could not start');d.close();void refresh();}catch(error){message.textContent=error.message;apply.disabled=false;}});
+    apply.disabled=true;name.oninput=()=>apply.disabled=name.value!==item.environment;actions.append(button('Cancel',()=>d.close()),apply);name.focus();
+  }
+  importView={key,panel,refresh,openImport};void refresh();return panel;
+}
+setInterval(()=>{if(selectedTab==='Backups')void importView?.refresh();},5000);
+
+let monitorView;
+const chartColors = ['#8bd178', '#78b3ff', '#f0c46b', '#ff999b', '#d2a1ff', '#78dfd2'];
+function metricValue(value, unit) {
+  if (value === null || value === undefined) return '—';
+  if (unit === 'bytes' || unit === 'Bps') {
+    let power = 0;
+    while (Math.abs(value) >= 1024 && power < 3) { value /= 1024; power++; }
+    return value.toLocaleString(undefined, { maximumFractionDigits: 2 }) +
+      ' ' + ['B', 'KiB', 'MiB', 'GiB'][power] + (unit === 'Bps' ? '/s' : '');
+  }
+  return value.toLocaleString(undefined, { maximumFractionDigits: 2 }) +
+    ({ cores: ' cores', iops: ' ops/s', reqps: ' req/s', ms: ' ms', s: ' s' }[unit] || '');
+}
+function renderMonitorChart(card, metric, start, end) {
+  const svg = (tag, attrs) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
+    return element;
+  };
+  const chart = svg('svg', { viewBox: '0 0 620 175', role: 'img', 'aria-label': metric.title });
+  const maximum = Math.max(0, ...metric.series.flatMap(s => s.points.map(p => p[1] ?? 0))) || 1;
+  const legend = create('div', '', 'monitor-legend');
+  for (let i = 0; i <= 4; i++) {
+    const y = 10 + i * 34;
+    chart.append(svg('line', { x1: 88, x2: 610, y1: y, y2: y, stroke: '#3a424c' }));
+    const tick = svg('text', { x: 0, y: y + 4, fill: 'currentColor', 'font-size': 11 });
+    tick.textContent = metricValue(maximum * (1 - i / 4), metric.unit);
+    chart.append(tick);
+  }
+  for (const [i, series] of metric.series.entries()) {
+    const color = chartColors[i % chartColors.length];
+    let path = '';
+    let previous;
+    for (const [timestamp, value] of series.points) {
+      if (value === null) { previous = undefined; continue; }
+      const x = 88 + 522 * (timestamp - start) / (end - start);
+      const y = 146 - 136 * value / maximum;
+      path += (previous !== undefined && timestamp - previous <= Math.max(30, Math.ceil((end - start) / 240)) * 1.5 ? 'L' : 'M') +
+        x.toFixed(1) + ',' + y.toFixed(1);
+      previous = timestamp;
+      if (series.points.length === 1) chart.append(svg('circle', { cx: x, cy: y, r: 3, fill: color }));
+    }
+    chart.append(svg('path', { d: path, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round' }));
+    const entry = create('span', '● ' + series.name + ' · ' + metricValue(series.points.at(-1)?.[1], metric.unit));
+    entry.style.color = color;
+    legend.append(entry);
+  }
+  for (const [x, time, anchor] of [[88, start, 'start'], [349, (start + end) / 2, 'middle'], [610, end, 'end']]) {
+    const tick = svg('text', { x, y: 168, 'text-anchor': anchor, fill: 'currentColor', 'font-size': 11 });
+    tick.textContent = new Date(time * 1000).toLocaleString(undefined,
+      { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    chart.append(tick);
+  }
+  card.append(chart, legend);
+}
+function renderMonitor(project, branch) {
+  const key = project.name + ':' + branch;
+  if (monitorView?.key === key) return monitorView.panel;
+  const panel = create('section', '', 'monitor');
+  panel.setAttribute('aria-label', 'Odoo monitoring dashboard');
+  const controls = create('div', '', 'monitor-controls');
+  const range = create('select');
+  range.setAttribute('aria-label', 'Monitoring time range');
+  for (const [label, hours] of [['Last hour', 1], ['Last 6 hours', 6], ['Last 24 hours', 24], ['Last 2 days', 48], ['Last 7 days', 168]]) {
+    range.append(new Option(label, hours));
+  }
+  range.value = '6';
+  const status = create('p', 'Loading monitoring data…', 'monitor-status');
+  status.setAttribute('role', 'status');
+  const rows = create('div');
+  let request;
+  async function refresh(replace = false) {
+    if (!panel.isConnected || (request && !replace)) return;
+    request?.abort();
+    const current = new AbortController();
+    request = current;
+    try {
+      const query = new URLSearchParams({ project: project.name, branch, hours: range.value });
+      const response = await fetch('/api/project-monitor?' + query, { signal: current.signal, cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Monitoring data is unavailable.');
+      if (request !== current) return;
+      const sections = new Map([...rows.querySelectorAll('details')].map(node => [node.dataset.section, node]));
+      let grid;
+      for (const metric of result.panels) {
+        if (metric.type === 'row') {
+          let section = sections.get(metric.title);
+          if (!section) {
+            section = create('details');
+            section.dataset.section = metric.title;
+            section.open = metric.title === 'System';
+            section.append(create('summary', metric.title), create('div', '', 'monitor-grid'));
+            rows.append(section);
+          }
+          grid = section.lastElementChild;
+          grid.replaceChildren();
+          continue;
+        }
+        const card = create('article', '', 'monitor-card');
+        card.append(create('h3', metric.title));
+        if (metric.description) card.append(create('p', metric.description, 'monitor-note'));
+        if (!metric.series.some(s => s.points.some(p => p[1] !== null))) {
+          card.append(create('p', metric.error ? 'Metric unavailable.' : 'No samples in this time range.', 'monitor-note'));
+        } else if (metric.type === 'stat') {
+          for (const series of metric.series) {
+            const line = create('div', '', 'monitor-stat');
+            line.append(create('span', series.name), create('strong', metricValue(series.points.at(-1)?.[1], metric.unit)));
+            card.append(line);
+          }
+        } else renderMonitorChart(card, metric, result.start, result.end);
+        grid.append(card);
+      }
+      status.textContent = (result.panels.some(p => p.error) ? 'Some metrics are unavailable · ' : '') +
+        'Updated ' + new Date().toLocaleTimeString() + ' · Refreshes every 30 seconds';
+    } catch (error) {
+      if (request === current && error.name !== 'AbortError') status.textContent = error.message;
+    } finally {
+      if (request === current) request = undefined;
+    }
+  }
+  range.onchange = () => void refresh(true);
+  controls.append(range, button('Refresh', () => void refresh(true)), status);
+  panel.append(controls, rows);
+  monitorView = { key, panel, refresh };
+  setTimeout(refresh, 0);
+  return panel;
+}
+const storageCache = new Map();
+function renderStorageSettings(project) {
+  const section = create('section', '', 'settings-section');
+  const content = create('div', '', 'settings-content');
+  content.append(create('p', 'Loading production storage…', 'settings-note'));
+  section.append(create('h2', 'Production Database Size'), content);
+  let cached = storageCache.get(project.name);
+  if (!cached || Date.now() - cached.created > 60000) {
+    cached = {
+      created: Date.now(),
+      expanded: cached?.expanded || false,
+      result: fetch('/api/project-storage?' + new URLSearchParams({ project: project.name }))
+        .then(async response => {
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not load storage details.');
+          return result;
+        })
+    };
+    storageCache.set(project.name, cached);
+  }
+  cached.result.then(result => {
+    const database = result.database;
+    const attachments = result.attachments;
+    const summary = create('p');
+    if (database) {
+      summary.append('The production PostgreSQL database uses ',
+        create('strong', metricValue(database.bytes, 'bytes')), '. ');
+      if (attachments) summary.append('This includes ',
+        create('strong', metricValue(attachments.bytes, 'bytes')), ' of attachment payloads stored in PostgreSQL.');
+      else summary.append('The attachment size metric is not available yet.');
+    } else summary.textContent = 'Database size metrics are temporarily unavailable.';
+    const breakdown = create('details');
+    breakdown.open = cached.expanded;
+    breakdown.addEventListener('toggle', () => { if (breakdown.isConnected) cached.expanded = breakdown.open; });
+    breakdown.append(create('summary', 'Show details'));
+    const sizes = create('dl');
+    for (const [label, value] of [
+      ['PostgreSQL database', database ? metricValue(database.bytes, 'bytes') : 'Unavailable'],
+      ['Filestore in PostgreSQL', attachments ? metricValue(attachments.bytes, 'bytes') : 'Unavailable'],
+      ['PostgreSQL instances', String(result.instances)]
+    ]) sizes.append(create('dt', label), create('dd', value));
+    breakdown.append(sizes);
+    const allocation = create('div', '', 'storage-allocation');
+    allocation.append(create('strong', 'Provisioned storage per instance'), create('span', result.provisioned));
+    content.replaceChildren(summary,
+      create('p', 'Attachment bytes are included in the database total. Measurements refresh every minute and may lag recent changes.', 'settings-note'),
+      breakdown, allocation);
+  }).catch(error => {
+    content.replaceChildren(create('p', error.message, 'settings-note'));
+  });
+  return section;
+}
+setInterval(() => { if (selectedTab === 'Monitor') void monitorView?.refresh(); }, 30000);
+
+let branchDragging = false;
+async function openMerge(project, source) {
+  let dialog = el('merge-dialog');
+  if (!dialog) { dialog = create('dialog'); dialog.id = 'merge-dialog'; dialog.setAttribute('aria-labelledby','merge-title'); document.body.append(dialog); }
+  const content = create('div', '', 'merge-content');
+  const title = create('h2','Merge branch into Production'); title.id = 'merge-title';
+  const status = create('p','Loading merge preview…'); status.setAttribute('role','status');
+  const cancel = button('Cancel', () => dialog.close());
+  const confirm = button('Merge into ' + project.branch, null, 'primary'); confirm.disabled = true;
+  const footer = create('footer'); footer.append(cancel,confirm); content.append(title,status,footer); dialog.replaceChildren(content); dialog.showModal();
+  const query = new URLSearchParams({project:project.name,source});
+  try {
+    const response = await fetch('/api/project-merge?' + query); const preview = await response.json();
+    if (!response.ok) throw Error(preview.error || 'Could not preview the merge.');
+    if (!dialog.open) return;
+    status.textContent = (preview.sourceType === 'development' ? 'Development: ' : 'Staging: ') + source + ' → ' + preview.target;
+    const notice = create('p','Only code is merged. Production keeps its database, records, attachments and sessions. Source branch data is never copied back. Addon upgrades may change schema or data; production checks, backup and rollback safeguards still apply.','info');
+    const revisions = create('p','Production ' + preview.baseSha.slice(0,8) + ' · ' + (preview.sourceType === 'development' ? 'Development ' : 'Staging ') + preview.headSha.slice(0,8),'commit-meta');
+    const summary = create('p',preview.ahead + ' incoming commit(s) · ' + preview.files.length + ' changed file(s)' + (preview.behind ? ' · ' + (preview.sourceType === 'development' ? 'Development' : 'Staging') + ' is ' + preview.behind + ' commit(s) behind Production.' : ''));
+    const commits = create('details'); commits.open = true; commits.append(create('summary','Commits to merge'));
+    const commitList = create('ul'); for (const commit of preview.commits) { const item=create('li'); item.append(link(commit.id.slice(0,8),project.repository+'/commit/'+commit.id),document.createTextNode(' '+commit.message)); commitList.append(item); } commits.append(commitList);
+    const files = create('details'); files.append(create('summary','Changed files'));
+    const fileList = create('ul'); for (const file of preview.files) fileList.append(create('li',file.name+' · '+file.status+' · +'+file.additions+' / −'+file.deletions)); files.append(fileList);
+    if (preview.filesMayBeTruncated) files.append(create('p','GitHub limits the file list to 300 entries. Review the complete comparison on GitHub.'));
+    content.insertBefore(notice,footer);content.insertBefore(revisions,footer);content.insertBefore(summary,footer);content.insertBefore(commits,footer);content.insertBefore(files,footer);
+    confirm.disabled = !preview.ahead || preview.checksPassed === false;
+    if (preview.ahead && preview.checksPassed === false) content.insertBefore(create('p','Development checks must pass for this exact commit before merging. Push your code to the branch and wait for its build to pass.','info'),footer);
+    if (!preview.ahead) status.textContent += ' · No new code to merge.';
+    confirm.onclick = async () => {
+      confirm.disabled = true; cancel.disabled = true; dialog.dataset.busy = 'true';
+      const preventClose = event => event.preventDefault(); dialog.addEventListener('cancel',preventClose);
+      status.textContent = 'Merging the reviewed commit…';
+      try {
+        query.set('baseSha',preview.baseSha); query.set('headSha',preview.headSha);
+        const response = await fetch('/api/project-merge?' + query,{method:'POST',headers:{'X-HMLAB-Project':'1','X-HMLAB-Confirm-Project':project.name}});
+        const result = await response.json(); if (!response.ok) throw Error(result.error || 'Merge failed.');
+        status.textContent = result.merged ? (result.queued ? 'Code merged. Production checks are queued; the current production version keeps serving until rollout.' : 'Code merged on GitHub. Waiting for webhook delivery; check Builds before retrying any merge.') : 'Production already contains this code.';
+        confirm.hidden = true; cancel.textContent = 'Close';
+        selectedBranch = undefined; selectedTab = 'History'; saveWorkspace();
+        if (branchListing) { branchListing.histories.clear(); branchListing.buildsAt = 0; }
+        await load();
+      } catch (error) { status.textContent = error.message; /* A fresh preview is required before retrying. */ }
+      finally { cancel.disabled = false; delete dialog.dataset.busy; dialog.removeEventListener('cancel',preventClose); }
+    };
+  } catch (error) { status.textContent = error.message; }
+}
+
+function showWorkspace(project) {
+  const listing = branchListing?.project === project.name ? branchListing : {};
+  refreshBranchBuilds(project, listing);
+  if (listing.project && !listing.branchesLoading && (!listing.branchesAt || Date.now()-listing.branchesAt > 15000)) void loadBranches(project.name, listing);
+  const staging = project.staging?.find(stage => stage.branch === selectedBranch);
+  const deployment = staging || project;
+  const development = listing.branches?.find(branch => branch.name === selectedBranch);
+  document.querySelector('.project-settings').open = false;
+  document.body.classList.add('branch-view');
+  el('catalog').hidden = true;
+  el('workspace').hidden = false;
+  const top = create('div', '', 'workspace-head');
+  if(!staging&&!development&&Array.isArray(listing.branches)&&(project.branchDeletions||[]).some(r=>r.branch===selectedBranch&&r.phase==='completed')){selectedBranch=project.branch;saveWorkspace();}
+  const branchName = selectedBranch || project.branch;
+  const setTab = tab => { selectedTab = tab; saveWorkspace(); render(); };
+  const menu = (labels, current, actions, className) => {
+    const nav = create('nav', '', className);
+    for (const label of labels) {
+      const item = button(label, actions[label], 'menu-item');
+      item.disabled = !actions[label];
+      if (item.disabled) item.title = 'Unavailable in this portal';
+      if (label === current) item.setAttribute('aria-current', 'page');
+      nav.append(item);
+    }
+    return nav;
+  };
+  top.append(link('← Projects', '/projects'),
+    menu(['Branches', 'Builds', 'Status', 'Audit Logs', 'Settings', 'Documentation', 'FAQ'],
+      selectedTab === 'History' ? 'Branches' : selectedTab,
+      { Branches: () => setTab('History'), Builds: () => setTab('Builds'),
+        Status: () => setTab('Status'), Settings: () => setTab('Settings') }, 'project-nav'),
+    create('strong', project.displayName + (project.repository ? ' (' + new URL(project.repository).pathname.slice(1) + ')' : ''), 'project-identity'));
+  const body = create('div', '', 'workspace-body');
+  const branches = create('aside', '', 'branches');
+  const group = (name, items, empty) => {
+    const section = create('section', '', 'branch-group');
+    section.append(create('h2', name));
+    for (const item of items) {
+      const select = button(item.name, () => {
+        selectedBranch = item.production ? undefined : item.name;
+        saveWorkspace();
+        showWorkspace(project);
+      }, 'branch-button');
+      const indicator = branchIndicator(project, item, name, listing);
+      select.dataset.branchName = item.name;
+      select.replaceChildren(create('span', item.name, 'branch-name'),
+        create('span', indicator.version, 'branch-version'));
+      const dot = create('span', '', 'branch-status branch-status--'+indicator.tone);
+      dot.title = indicator.label;
+      dot.setAttribute('aria-hidden','true');
+      select.append(dot);
+      select.setAttribute('aria-label',item.name+', Odoo '+indicator.version+', '+indicator.label);
+      select.setAttribute('aria-current', String(item.production ? !selectedBranch || selectedBranch === project.branch : selectedBranch === item.name));
+      if (['Staging','Development'].includes(name) && project.canForkStaging && createEnabled) {
+        const row = create('div', '', 'branch-item');
+        const grip = button('≡', () => { if (!branchDragging) void openMerge(project,item.name); }, 'branch-grip');
+        grip.draggable = true;
+        grip.setAttribute('aria-label','Merge ' + item.name + ' into ' + project.branch);
+        grip.title = 'Drag to ' + project.branch + ', or click to review the code merge';
+        grip.ondragstart = event => {
+          branchDragging=true;event.stopPropagation();
+          const bounds=row.getBoundingClientRect();
+          // Capture the whole branch row, not just the grip, as the moving preview.
+          event.dataTransfer.setDragImage(row,Math.max(0,event.clientX-bounds.left),Math.max(0,event.clientY-bounds.top));
+          row.classList.add('branch-dragging');
+          event.dataTransfer.effectAllowed='copy';
+          event.dataTransfer.setData('application/x-hmlab-branch',JSON.stringify({project:project.name,source:item.name}));
+          event.dataTransfer.setData('text/plain',item.name);
+        };
+        grip.ondragend = () => {branchDragging=false;row.classList.remove('branch-dragging');document.querySelectorAll('.merge-drop-target').forEach(e=>e.classList.remove('merge-drop-target'));};
+        row.append(grip,select);section.append(row);
+        continue;
+      }
+      if (item.production && project.canForkStaging && createEnabled) {
+        section.dataset.mergeProduction=project.name;
+        select.title='Drop a Staging or Development grip here to review a code merge';
+        section.ondragover = event => {if(event.dataTransfer.types.includes('application/x-hmlab-branch')){event.preventDefault();event.dataTransfer.dropEffect='copy';section.classList.add('merge-drop-target');}};
+        section.ondragleave = event => {if(!section.contains(event.relatedTarget))section.classList.remove('merge-drop-target');};
+        section.ondrop = event => {
+          event.preventDefault();branchDragging=false;section.classList.remove('merge-drop-target');
+          try {const data=JSON.parse(event.dataTransfer.getData('application/x-hmlab-branch'));if(data.project===project.name && [...(project.staging || []).map(s=>s.branch),...(listing.branches || []).map(b=>b.name)].includes(data.source))void openMerge(project,data.source);}catch{}
+        };
+      }
+      section.append(select);
+    }
+    if (!items.length) section.append(create('p', empty));
+    return section;
+  };
+  const stages = group('Staging', (project.staging || []).map(stage => ({ ...stage, name: stage.branch, environmentName: stage.name })), 'No staging branch');
+  if (project.canForkStaging && createEnabled) {
+    const toggle = button(forkOpen ? '×' : '+', () => {
+      forkOpen = !forkOpen;
+      showWorkspace(project);
+    }, 'fork-toggle');
+    toggle.setAttribute('aria-label', forkOpen ? 'Close staging fork form' : 'Fork a staging branch');
+    stages.querySelector('h2').append(toggle);
+    if (forkOpen) {
+      const form = create('form', '', 'branch-fork');
+      const source = create('select');
+      source.append(new Option(project.branch, project.branch));
+      const name = create('input');
+      name.required = true;
+      name.maxLength = 48;
+      name.placeholder = 'New branch name…';
+      const sourceLabel = create('label', 'Fork');
+      sourceLabel.append(source);
+      const nameLabel = create('label', 'To');
+      nameLabel.append(name);
+      const submit = create('button', 'Create branch', 'primary');
+      const status = create('p');
+      status.setAttribute('role', 'status');
+      form.append(sourceLabel, nameLabel, submit, status);
+      form.onsubmit = async event => {
+        event.preventDefault();
+        submit.disabled = true;
+        status.textContent = 'Creating the staging environment…';
+        try {
+          const query = new URLSearchParams({ project: project.name, source: source.value, branch: name.value.trim() });
+          const response = await fetch('/api/staging-fork?' + query, {
+            method: 'POST', headers: { 'X-HMLAB-Project': '1' }
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error);
+          if (active === project.name) {
+            forkOpen = false;
+            selectedBranch = result.branch;
+            saveWorkspace();
+            await load();
+            void loadBranches(project.name, branchListing);
+          }
+        } catch (error) { status.textContent = error.message; }
+        finally { submit.disabled = false; }
+      };
+      stages.append(form);
+    }
+  }
+  branches.append(group('Production', [{ name: project.branch, production: true }]),
+    stages,
+    group('Development', listing.branches || [], listing.error ? 'Could not load branches' :
+      listing.branches ? 'No development branches' : 'Loading branches…'));
+  const filter = create('input', '', 'branch-filter');
+  filter.type = 'search';
+  filter.placeholder = 'Filter branches…';
+  filter.setAttribute('aria-label', 'Filter branches');
+  filter.value = listing.filter || '';
+  filter.oninput = () => {
+    listing.filter = filter.value;
+    for (const item of branches.querySelectorAll('.branch-button')) {
+      (item.closest('.branch-item') || item).hidden = !item.dataset.branchName.toLowerCase().includes(filter.value.toLowerCase());
+    }
+  };
+  branches.prepend(filter);
+  filter.oninput();
+  const panel = create('div', '', 'branch-main');
+  const heading = create('div', '', 'branch-heading');
+  heading.append(create('h2', branchName));
+  const clone = create('div', '', 'branch-clone');
+  const command = create('input');
+  command.readOnly = true;
+  command.setAttribute('aria-label', 'Git clone command');
+  if (project.repository) {
+    const repository = new URL(project.repository);
+    const quotedBranch = "'" + branchName.replaceAll("'", "'\"'\"'") + "'";
+    command.value = 'git clone --recurse-submodules --branch ' + quotedBranch +
+      ' git@' + repository.hostname + ':' + repository.pathname.slice(1) + '.git';
+  }
+  const fork = () => { forkOpen = true; showWorkspace(project); };
+  clone.append(menu(['Clone', 'Fork', 'Merge', 'SSH', 'SQL', 'Submodule', 'Delete'], 'Clone',
+    { ...(project.repository && { Clone: () => command.select() }),
+      ...(project.canForkStaging && createEnabled && { Fork: fork }),
+      ...(project.canForkStaging && createEnabled && (staging || development) && { Merge: () => void openMerge(project,branchName) }),
+      ...(project.canDelete && createEnabled && branchName!==project.branch && {Delete:()=>void openBranchDeletion(project,branchName)}) }, 'branch-tools'));
+  if (project.repository) clone.append(command);
+  heading.append(clone);
+  const cleanup=(project.branchDeletions||[]).find(r=>r.branch===branchName&&!['completed','cancelled'].includes(r.phase));
+  if(cleanup){const notice=create('p','Branch cleanup: '+cleanup.message);notice.setAttribute('role','status');heading.append(notice);}
+  const toolbar = create('div', '', 'branch-toolbar');
+  toolbar.append(create('span', branchName === project.branch ? 'Production' : staging ? 'Staging' : 'Development'));
+  if (project.repository) toolbar.append(link('GitHub ↗', project.repository + '/tree/' + encodeURIComponent(branchName)));
+  if (!['Builds','Status'].includes(selectedTab)) panel.append(heading,
+    menu(['History', 'Shell', 'Editor ↗', 'Monitor', 'Logs', 'Backups', 'Upgrade', 'Tools', 'Settings'],
+      selectedTab, { History: () => setTab('History'), Monitor: () => setTab('Monitor'),
+        ...(deployment.canShell && !development && { Shell: () => setTab('Shell') }),
+        ...(project.canDelete && createEnabled && { Logs: () => setTab('Logs'), Backups: () => setTab('Backups') }),
+        Settings: () => setTab('Settings') }, 'branch-tabs'), toolbar);
+  if (selectedTab === 'Builds') {
+    panel.append(renderBuilds(project));
+  } else if (branchName !== project.branch && !staging && !development) {
+    panel.append(create('p', listing.error ? 'Could not load branches.' :
+      listing.branches ? 'This branch is unavailable.' : 'Loading branches…', 'project-data'));
+  } else if (selectedTab === 'Backups') {
+    if(createEnabled && !development){
+      const imports=renderImports(project,branchName),screen=create('div','',branchName===project.branch?'backup-production':'');
+      if(branchName===project.branch)screen.append(renderBackups(project),imports);
+      else screen.append(imports,create('p','Staging has no automatic portal backups. Temporary build and import rollback snapshots are managed separately.','project-data'));
+      panel.append(screen);
+    }else panel.append(create('p','Development databases are disposable and have no portal backups or imports.','project-data'));
+  } else if (selectedTab === 'Monitor') {
+    panel.append(!development && deployment.canMonitor ? renderMonitor(project, branchName) :
+      create('p', 'Monitoring is available to the portal owner for deployed Production and Staging branches.', 'project-data'));
+  } else if(selectedTab==='Shell'){
+    panel.append(deployment.canShell&&!development?renderShell(project,branchName):create('p','The administrator shell is available on deployed Production and Staging environments when enabled.','project-data'));
+  } else if (selectedTab === 'Logs') {
+    panel.append(project.canDelete && createEnabled && !development ? renderLogs(project, branchName) :
+      create('p', 'Logs are available to the portal owner for deployed Production and Staging branches.', 'project-data'));
+  } else if(selectedTab==='Status'){
+    panel.append(renderProjectStatus(project));
+  } else if (selectedTab === 'History') {
+    panel.append(renderHistory(project, deployment, development, staging, listing));
+  } else {
+    const details = create('section', '', 'project-data');
+    details.append(create('h2', selectedTab));
+    const data = create('dl');
+    const fields = selectedTab === 'Status' ? [
+      ['Branch', branchName], ['Deployment', development ? 'No deployment' :
+        deployment.expired ? 'Suspended' : deployment.ready ? 'Ready' : 'Pending'],
+      ['Revision', development?.revision || (!development && deployment.revision)],
+      ['Hostname', !development && deployment.host]
+    ] : [
+      ['Project', project.displayName], ['Repository', project.repository], ['Production branch', project.branch],
+      ['Subscription expires', project.expiresAt && new Date(project.expiresAt).toLocaleString()]
+    ];
+    for (const [label, value] of fields) if (value) data.append(create('dt', label), create('dd', value));
+    if (selectedTab === 'Settings') {
+      details.classList.add('settings-page');
+      const overview = create('section', '', 'settings-section');
+      overview.append(create('h2', 'Project Overview'), data);
+      details.append(overview);
+      if (project.canMonitor && createEnabled) details.append(renderStorageSettings(project));
+    } else details.append(data);
+    if(selectedTab==='Settings' && staging && project.canDelete && createEnabled) {
+      const section=create('section','','settings-section'),form=create('form');
+      const field=create('input'),submit=create('button','Delete Staging','danger'),status=create('p');
+      field.required=true;field.setAttribute('aria-label','Confirm Staging branch name');
+      submit.disabled=true;field.addEventListener('input',()=>{submit.disabled=field.value!==branchName;});
+      status.setAttribute('role','status');
+      section.append(create('h2','Delete Staging'),create('p','Permanently delete this Staging database and volumes. Production and the GitHub branch are kept. Type '+branchName+' to confirm.'));
+      form.append(field,submit,status);section.append(form);details.append(section);
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();submit.disabled=field.disabled=true;status.textContent='Deleting Staging…';
+        try {
+          const response=await fetch('/api/staging-environment?'+new URLSearchParams({project:project.name,branch:branchName}),{method:'DELETE',headers:{'X-HMLAB-Project':'1','X-HMLAB-Confirm-Staging':field.value}});
+          const result=await response.json();if(!response.ok)throw Error(result.error);
+          location.href='/projects?'+new URLSearchParams({project:project.name,branch:project.branch});
+        } catch(error){status.textContent=error.message;field.disabled=false;submit.disabled=false;}
+      });
+    }
+    if (selectedTab === 'Settings' && branchName === project.branch && project.canDelete && createEnabled && !project.deleting) {
+      const section = create('section', '', 'settings-section');
+      const form = create('form', '', 'rename-settings');
+      const field = create('input');
+      field.required = true;
+      field.maxLength = 30;
+      field.pattern = String.raw`[a-z0-9](?:[a-z0-9\-]{0,28}[a-z0-9])?`;
+      field.value = project.displayName;
+      field.setAttribute('aria-label', 'Project name');
+      const suffix = project.host.slice(project.host.indexOf('.'));
+      const save = create('button', 'Save name');
+      save.disabled = true;
+      const status = create('p');
+      status.setAttribute('role', 'status');
+      field.addEventListener('input', () => { save.disabled = !project.ready || field.value === project.displayName; });
+      form.append('https://', field, suffix, ' ', save, status);
+      section.append(create('h2', 'Project Name'),
+        create('p', 'Changes the production HTTPS address. Odoo restarts to apply the new address.'), form);
+      details.append(section);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        save.disabled = field.disabled = true;
+        form.setAttribute('aria-busy', 'true');
+        status.textContent = 'Verifying HTTPS and saving the name…';
+        try {
+          const query = new URLSearchParams({ project: project.name, rename: field.value });
+          const response = await fetch('/api/projects?' + query, {
+            method: 'PATCH', headers: { 'X-HMLAB-Project': '1' }
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not save the name.');
+          project.displayName = field.value;
+          project.host = result.host;
+          status.textContent = result.warning || 'Saved ' + result.host + '. Check Status for rollout progress.';
+        } catch (error) {
+          status.textContent = error.message;
+          save.disabled = false;
+        } finally {
+          field.disabled = false;
+          form.removeAttribute('aria-busy');
+        }
+      });
+    }
+    if (selectedTab === 'Settings' && project.canDelete && createEnabled && !project.deleting) {
+      const section = create('section', '', 'settings-section');
+      const form = create('form');
+      const policy = create('select');
+      policy.setAttribute('aria-label', 'Development module installation');
+      for (const [value, label] of [['all', 'All repository modules'], ['selected', 'Selected repository modules'], ['none', 'No automatic installation']]) {
+        policy.append(new Option(label, value));
+      }
+      policy.value = project.developmentModulePolicy || 'all';
+      const modules = create('input');
+      modules.setAttribute('aria-label', 'Development module technical names');
+      modules.placeholder = 'module_one, module_two';
+      modules.value = (project.developmentModules || []).join(', ');
+      modules.hidden = policy.value !== 'selected';
+      policy.addEventListener('change', () => { modules.hidden = policy.value !== 'selected'; });
+      const save = create('button', 'Save');
+      const status = create('p'); status.setAttribute('role', 'status');
+      form.append(policy, ' ', modules, ' ', save,
+        create('p', 'Staging and Production require manual activation of new modules in Odoo Apps. Installed modules upgrade when their manifest version increases. Dependencies and auto-install modules follow Odoo rules.'), status);
+      section.append(create('h2', 'Development Branches'),
+        create('p', 'Choose which modules to install in new Development test builds. This setting never activates new modules in Staging or Production.'), form);
+      details.append(section);
+      form.addEventListener('submit', async event => {
+        event.preventDefault(); save.disabled = true;
+        try {
+          const query = new URLSearchParams({ project: project.name, developmentModulePolicy: policy.value, developmentModules: modules.value });
+          const response = await fetch('/api/projects?' + query, { method: 'PATCH', headers: { 'X-HMLAB-Project': '1' } });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not save Development settings.');
+          Object.assign(project, result);
+          status.textContent = 'Saved. Applies to the next Development build.';
+        } catch (error) { status.textContent = error.message; }
+        finally { save.disabled = false; }
+      });
+    }
+    if (selectedTab === 'Settings' && project.httpWorkers != null && createEnabled && !project.deleting) {
+      const capacity = create('section', '', 'settings-section');
+      const form = create('form', '', 'worker-settings');
+      const label = create('label', 'HTTP workers per Odoo pod ');
+      const workers = create('select');
+      for (const value of [0, 2, 3, 4]) {
+        workers.append(new Option(value === 0 ? 'Threaded mode' : String(value), value));
+      }
+      workers.value = String(project.httpWorkers);
+      label.append(workers);
+      const save = create('button', 'Apply');
+      const status = create('p');
+      status.setAttribute('role', 'status');
+      save.disabled = !project.ready;
+      form.append(label, ' ', save, status);
+      capacity.append(create('h2', 'Odoo Workers'),
+        create('p', 'Set the number of HTTP workers per production pod. Applying a change restarts Odoo.'), form);
+      details.append(capacity);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        save.disabled = true;
+        form.setAttribute('aria-busy', 'true');
+        status.textContent = 'Applying worker settings…';
+        try {
+          const query = new URLSearchParams({ project: project.name, workers: workers.value });
+          const response = await fetch('/api/projects?' + query, {
+            method: 'PATCH', headers: { 'X-HMLAB-Project': '1' }
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not apply worker settings.');
+          project.httpWorkers = result.workers;
+          status.textContent = 'Saved. Check Status for rollout progress.';
+        } catch (error) {
+          status.textContent = error.message;
+          save.disabled = false;
+        } finally {
+          form.removeAttribute('aria-busy');
+        }
+      });
+    }
+    if (selectedTab === 'Settings' && project.canDelete && createEnabled) {
+      const removal = create('section', '', 'settings-section');
+      removal.append(create('h2', 'Delete Project'),
+        create('p', 'Permanently remove the project and its production and staging data. The GitHub repository is retained.'),
+        button(project.deleting ? 'Resume deletion' : 'Delete Project', () => openDelete(project), 'danger'));
+      details.append(removal);
+    }
+    panel.append(details);
+  }
+  if (['Builds','Status'].includes(selectedTab)) { body.classList.add('project-build-view'); body.append(panel); }
+  else body.append(branches, panel);
+  el('workspace').replaceChildren(top, body);
+}
+function render() {
+  if (branchDragging) return;
+  if (active) {
+    const project = projects.find(item => item.name === active);
+    if (project) {
+      if (branchListing?.project !== project.name) {
+        branchListing = { project: project.name, histories: new Map() };
+        void loadBranches(project.name, branchListing);
+      }
+      return showWorkspace(project);
+    }
+  }
+  document.body.classList.remove('branch-view');
+  el('workspace').hidden = true;
+  el('catalog').hidden = !account;
+  const grid = el('grid');
+  grid.replaceChildren();
+  if (createEnabled || projects.some(project => !project.repository)) {
+    const tile = button('', openDeploy, 'new');
+    tile.append(create('strong', '+'), create('span', 'Create New'));
+    grid.append(tile);
+  }
+  const search = el('search').value.toLowerCase();
+  for (const project of projects.filter(item => !item.saasManaged && item.repository && item.displayName.toLowerCase().includes(search))) {
+    const card = create('article', '', 'card');
+    card.append(create('h2', project.displayName));
+    const fields = create('dl');
+    for (const [name, value] of [['Status', project.expired ? 'Suspended' : project.ready ? 'Ready' : 'Pending'], ['Version', (project.odooVersion || '20.0') + ' ' + (project.odooEdition || 'Community')], ['Location', 'HMLAB'], ['Branch', project.branch]]) {
+      const row = create('div');
+      const detail = create('dd');
+      if (name === 'Status') detail.append(create('span', '', project.ready ? 'dot ready' : 'dot'));
+      detail.append(document.createTextNode(value));
+      row.append(create('dt', name), detail);
+      fields.append(row);
+    }
+    const footer = create('footer');
+    footer.append(link('GitHub ↗', project.repository), button('Open ›', () => openWorkspace(project)));
+    card.append(fields, footer);
+    grid.append(card);
+  }
+}
+async function openDeploy() {
+  const select = el('repository');
+  repositoryOptions = [];
+  select.replaceChildren(new Option('Loading repositories…', ''));
+  el('submit').disabled = true;
+  el('deploy-status').textContent = '';
+  updateTarget();
+  if (!el('deploy').open) {
+    el('subscription-code').value = '';
+    el('new-repository').value = '';
+    setRepositoryMode(false);
+    el('new-tab').hidden = !createEnabled;
+    el('deploy').showModal();
+  }
+  try {
+    repositoryOptions = projects.filter(item => !item.repository).map(item => ({
+      name: account + '/' + item.name, project: item.name, host: item.host, branch: item.branch
+    }));
+    if (createEnabled) {
+      const response = await fetch('/api/project-repositories');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      const pilotNames = new Set(repositoryOptions.map(repo => repo.name.toLowerCase()));
+      repositoryOptions.push(...result.repositories.filter(repo => !pilotNames.has(repo.name.toLowerCase())));
+      baseDomain = result.baseDomain;
+      el('manage-repositories').href = result.installationUrl;
+      el('repository-access').hidden = false;
+    }
+    select.replaceChildren(new Option('Choose a repository', ''),
+      ...repositoryOptions.map((repo, index) => {
+        const option = new Option(repo.reason ? repo.name + ' · ' + repo.reason : repo.name, String(index));
+        option.disabled = Boolean(repo.reason);
+        return option;
+      }));
+    if (!newRepository && !repositoryOptions.some(repo => !repo.reason)) {
+      el('deploy-status').textContent = 'Select an eligible private repository in GitHub, then refresh this list.';
+    }
+  } catch (error) { el('deploy-status').textContent = error.message; }
+  updateTarget();
+}
+function setRepositoryMode(createNew) {
+  if (submitting) return;
+  newRepository = createNew;
+  el('existing-tab').setAttribute('aria-pressed', String(!createNew));
+  el('new-tab').setAttribute('aria-pressed', String(createNew));
+  el('existing-field').hidden = createNew;
+  el('new-field').hidden = !createNew;
+  el('repository').required = !createNew;
+  el('new-repository').required = createNew;
+  el('deploy-status').textContent = '';
+  updateTarget();
+}
+function updateTarget() {
+  const repo = repositoryOptions[el('repository').value];
+  const name = el('new-repository').value;
+  const validName = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(name);
+  el('target').textContent = newRepository
+    ? (validName && baseDomain ? 'https://' + name + '.' + baseDomain : 'Use up to 30 lowercase letters, numbers, or hyphens.')
+    : (repo ? 'https://' + repo.host + ' · ' + repo.branch : '');
+  const requiresCode = newRepository || Boolean(repo && !repo.project);
+  el('subscription-field').hidden = !requiresCode;
+  el('subscription-code').required = requiresCode;
+  el('submit').disabled = submitting || (newRepository ? !validName : !repo || Boolean(repo.reason));
+}
+async function load() {
+  const response = await fetch('/api/projects');
+  const state = await response.json();
+  if (!response.ok) throw new Error(state.error);
+  account = state.user || '';
+  projects = state.projects || [];
+  createEnabled = state.createEnabled;
+  const selectedReleaseId = el('odoo-release').value;
+  el('odoo-release').replaceChildren(...(state.odooReleases || []).map(item => {
+    const option = new Option(item.version + ' ' + item.edition, item.id);
+    option.selected = item.id === selectedReleaseId;
+    return option;
+  }));
+  el('infrastructure-link').hidden = !state.administrator;
+  el('account').textContent = account;
+  el('status').textContent = !state.configured ? 'A platform administrator needs to connect GitHub.' :
+    account ? '' : 'Sign in with GitHub to see your projects.';
+  el('status').hidden = Boolean(account);
+  el('login').hidden = !state.configured || Boolean(account);
+  render();
+}
+function openDelete(project) {
+  el('delete-name').textContent = project.name;
+  el('delete-confirmation').value = '';
+  el('delete-confirmation').placeholder = project.name;
+  el('delete-status').textContent = '';
+  el('delete-submit').disabled = true;
+  el('delete-project').showModal();
+}
+el('delete-confirmation').oninput = () => {
+  el('delete-submit').disabled = el('delete-confirmation').value !== el('delete-name').textContent;
+};
+el('delete-cancel').onclick = () => el('delete-project').close();
+el('delete-project').oncancel = event => { if (el('delete-confirmation').disabled) event.preventDefault(); };
+el('delete-form').onsubmit = async event => {
+  event.preventDefault();
+  const project = el('delete-name').textContent;
+  const confirmation = el('delete-confirmation');
+  if (confirmation.disabled || confirmation.value !== project) return;
+  confirmation.disabled = el('delete-submit').disabled = el('delete-cancel').disabled = true;
+  el('delete-status').textContent = 'Removing the project and its environments…';
+  try {
+    const response = await fetch('/api/projects?' + new URLSearchParams({ project }), {
+      method: 'DELETE', headers: { 'X-HMLAB-Project': '1', 'X-HMLAB-Confirm-Project': confirmation.value }
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.deleted !== project) {
+      throw new Error(result?.error || 'Cleanup could not be confirmed. Check Projects and retry if the project is still listed.');
+    }
+    el('delete-project').close();
+    active = undefined;
+    saveWorkspace();
+    await load();
+  } catch (error) {
+    el('delete-status').textContent = error.message;
+  } finally {
+    confirmation.disabled = el('delete-submit').disabled = el('delete-cancel').disabled = false;
+  }
+};
+el('search').oninput = render;
+el('repository').onchange = updateTarget;
+el('existing-tab').onclick = () => setRepositoryMode(false);
+el('new-tab').onclick = () => setRepositoryMode(true);
+el('new-repository').oninput = updateTarget;
+el('refresh-repositories').onclick = () => { if (!submitting) void openDeploy(); };
+el('cancel').onclick = () => el('deploy').close();
+el('deploy-form').onsubmit = async event => {
+  event.preventDefault();
+  const repo = repositoryOptions[el('repository').value];
+  if (submitting || (!newRepository && (!repo || repo.reason))) return;
+  submitting = true;
+  updateTarget();
+  el('deploy-status').textContent = 'Provisioning the project…';
+  try {
+    const query = new URLSearchParams(newRepository ? { newRepository: el('new-repository').value } :
+      repo.project ? { project: repo.project } : { repository: repo.id, name: repo.name });
+    const response = await fetch('/api/projects?' + query, {
+      method: 'POST', headers: { 'X-HMLAB-Project': '1', 'Content-Type': 'application/json' },
+      body: !newRepository && repo.project ? undefined : JSON.stringify({ code: el('subscription-code').value, releaseId: el('odoo-release').value })
+    });
+    const result = await response.json().catch(() => null);
+    const expectedProject = newRepository ? query.get('newRepository') : repo.project || repo.name.split('/').pop().toLowerCase();
+    if (!result) {
+      await load().catch(() => {});
+      if (!projects.some(project => project.name === expectedProject && !project.provisioning)) {
+        throw new Error('The portal could not confirm deployment. Check Projects for progress, or retry with the same repository name and subscription code.');
+      }
+    } else if (!response.ok) {
+      throw new Error(result.error || 'Project deployment could not be confirmed.');
+    }
+    el('subscription-code').value = '';
+    el('deploy').close();
+    active = undefined;
+    await load();
+    const created = projects.find(project => project.name === (result?.project || expectedProject));
+    if (created) openWorkspace(created);
+  } catch (error) { el('deploy-status').textContent = error.message; }
+  finally { submitting = false; updateTarget(); }
+};
+restoreWorkspace();
+load().catch(error => { el('status').textContent = error.message; });
+setInterval(() => { if (account && !branchDragging && !el('merge-dialog')?.open && selectedTab !== 'Logs' && selectedTab !== 'Monitor' && selectedTab !== 'Shell' && !el('deploy').open && !el('build-log-dialog').open && !forkOpen &&
+  !document.activeElement?.matches('.branch-filter, .branch-clone input, .worker-settings select, .rename-settings input, .build-search') &&
+  !document.querySelector('.worker-settings[aria-busy="true"], .rename-settings[aria-busy="true"], .build-log-details[open]')) load().catch(() => {}); }, 8000);
+</script>
+</html>

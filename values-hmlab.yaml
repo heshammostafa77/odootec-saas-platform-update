@@ -1,0 +1,20 @@
+baseDomain: dev.odootec.com
+portalHost: portal.dev.odootec.com
+github:
+  provisioning:
+    httpsListener: https-dev
+auth:
+  existingSecret: platform-setup-auth
+gateway:
+  enabled: true
+  name: hmlab-gateway
+  namespace: metallb-test
+  httpsListener: https-dev
+  redirect: true
+# Retained build/source metadata can exceed the original setup-only memory budget.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

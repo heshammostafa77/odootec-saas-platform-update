@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { infrastructureMonitor, projectResourceUsage } from '../chart/app/infrastructure.mjs';
+
+test('environment totals exclude build compute and show missing measurements', () => {
+  const pod = {namespace:'projects',environment:'kit',phase:'Running',node:'worker',cpuRequest:0.25,memoryRequest:512,createdAt:'2026-11-13T00:00:00Z'};
+  const pods = [
+    {...pod,name:'odoo'}, {...pod,name:'postgres'},
+    {...pod,name:'check',buildJob:'build-check',scratchLimit:4096,phase:'Succeeded'},
+    {...pod,name:'unrelated',namespace:'other'}
+  ];
+  const claim = {namespace:'projects',environment:'kit',requestBytes:1024};
+  const series = (label, name, value) => ({labels:{[label]:name},value});
+  const result = projectResourceUsage('projects', pods, [claim,{...claim,buildStorage:true}], {
+    podCpu:[series('pod','odoo',0.1),series('pod','postgres',0.2),series('pod','check',1)],
+    podMemory:[series('pod','odoo',300)],
+    buildCpu:[series('pod','check',1.2)], buildMemory:[series('pod','check',750)],
+    databaseSize:[series('cnpg_cluster','kit-db',640)]
+  });
+  const [environment] = result.environments;
+  const [job] = result.jobs;
+  assert.equal(environment.activePods, 2);
+  assert.ok(Math.abs(environment.cpu - 0.3) < 1e-12);
+  assert.equal(environment.memory, null);
+  assert.equal(environment.cpuRequest, 0.5);
+  assert.equal(environment.databaseBytes, 640);
+  assert.equal(environment.storageRequest, 1024);
+  assert.equal(environment.buildStorageRequest, 1024);
+  assert.equal(job.cpu, 0);
+  assert.equal(job.peakCpu, 1.2);
+  assert.equal(job.peakMemory, 750);
+  assert.equal(job.scratchLimit, 4096);
+});
+
+test('historical scopes resolve names and retained build IDs from inventory', async () => {
+  const {historyScope, infrastructureHistory} = await import('../chart/app/infrastructure-history.mjs');
+  const build = 'build-' + 'a'.repeat(32);
+  const inventory = {
+    environments:[{name:'kit', project:'kit'}, {name:'kit-stage', project:'kit'}, {name:'tenant', subscription:'subscription-one'}],
+    jobs:[{name:build+'-check',project:'kit'}, {name:build+'-backup',project:'kit'}],
+  };
+  const scope = query => historyScope(new URLSearchParams(query), inventory);
+  assert.deepEqual(scope('scope=project&id=kit&hours=168'), {hours:168,environments:['kit','kit-stage'],builds:[build]});
+  assert.deepEqual(scope('scope=subscription&id=subscription-one').environments, ['tenant']);
+  assert.deepEqual(scope('scope=build&id='+build), {hours:24,environments:[],builds:[build]});
+  assert.equal(scope('scope=project&id=other'), null);
+  assert.equal(scope('hours=10'), null);
+  const queries = [];
+  const result = await infrastructureHistory({
+    scope:scope('scope=build&id='+build),namespace:'projects',prometheusUrl:'http://prometheus.example',
+    fetcher:async (url, options)=>{
+      assert.equal(url.pathname, '/api/v1/query_range');
+      queries.push(options.body.get('query'));
+      return Response.json({status:'success',data:{resultType:'matrix',result:[]}});
+    }
+  });
+  assert.equal(queries.length,5);
+  assert.ok(queries.every(query=>query.includes(build) && !query.includes('cnpg_')));
+  assert.ok(queries.some(query=>query.includes('container_fs_writes_bytes_total')));
+  assert.ok(result.panels.every(panel=>!panel.error));
+});
+
+
+test('inventory collection preserves build pod attribution', async()=>{
+  const name='build-'+'a'.repeat(32)+'-check';
+  const pod={metadata:{name:name+'-pod',namespace:'hmlab-projects',creationTimestamp:'2026-11-13T00:00:00Z',
+    labels:{'hmlab.io/project':'kit','hmlab.io/build':'true'},ownerReferences:[{kind:'Job',name}]},
+    spec:{nodeName:'worker',containers:[],volumes:[{emptyDir:{sizeLimit:'1Gi'}}]},status:{phase:'Succeeded'}};
+  const snapshot=await infrastructureMonitor(async path=>({status:200,data:{items:path.startsWith('/api/v1/pods?')?[pod]:[]}}),{},'platform','db')();
+  assert.equal(snapshot.projectResources.jobs[0].name,name);
+  assert.equal(snapshot.projectResources.jobs[0].scratchLimit,2**30);
+  assert.ok(!snapshot.errors.some(error=>error.source==='pods'));
+});
