@@ -104,7 +104,9 @@ def package_source(output):
     if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip():raise ValueError('Commit/review source first; do not package a dirty work tree')
     p.parent.mkdir(parents=True,exist_ok=True)
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
-    subprocess.run(['git','archive','--format=tar','--output='+str(p.resolve()),revision],cwd=ROOT,check=True)
+    # Archive only this installer's tree, also when it is a subfolder of a larger repository.
+    prefix=subprocess.check_output(['git','rev-parse','--show-prefix'],cwd=ROOT,text=True).strip()
+    subprocess.run(['git','archive','--format=tar','--output='+str(p.resolve()),revision+(':'+prefix if prefix else '')],cwd=ROOT,check=True)
     return {'path':str(p),'sha256':file_hash(p),'revision':revision,'scope':'solution-only','existingOdooDataIncluded':False}
 
 
