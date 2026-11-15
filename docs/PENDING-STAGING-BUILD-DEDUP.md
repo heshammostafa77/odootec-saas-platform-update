@@ -35,13 +35,13 @@ work. Optimize duplicate orchestration rather than removing safety validation.
 
 ## Leading hypothesis / code to inspect
 
-- `chart/app/github.mjs`: `forkStaging()` persists a staging reservation, creates
+- `apps/portal/chart/app/github.mjs`: `forkStaging()` persists a staging reservation, creates
   the GitHub branch, provisions resources/DNS, then marks the stage configured.
   It explicitly calls `deployPush()` after configuration to enqueue Staging.
 - `deployPush()` recognizes a staging branch only when `stage.configured` is
   true. A branch-creation push webhook arriving during that reservation window
   can therefore be classified as Development and queued against the parent.
-- `chart/app/builds.mjs`: `enqueue()` derives its identifier from environment,
+- `apps/portal/chart/app/builds.mjs`: `enqueue()` derives its identifier from environment,
   branch and SHA, so Development and Staging get different IDs. `refresh()`
   serializes the resulting records and migrations.
 

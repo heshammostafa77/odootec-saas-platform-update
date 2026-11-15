@@ -1,6 +1,6 @@
 # Staging capacity controls
 
-Enabled lab policy: `values-hmlab-capacity.yaml` (applied with Helm reuse-values).
+Enabled lab policy: `environments/hmlab/values-hmlab-capacity.yaml` (applied with Helm reuse-values).
 
 - At most 2 Staging environments per project and 12 across the platform.
   Existing environments are counted, including incomplete reservations.
@@ -75,7 +75,7 @@ does not make a static PV slot available.
 
 Eight new empty 10Gi slots were added, four on each worker, after validating
 unused PV names/paths, disk headroom and memory. Inventory:
-`infra/hmlab/staging-capacity-slots-20261108.json`. This file records the
+`providers/hmlab/manifests/staging-capacity-slots-20261108.json`. This file records the
 one-time addition; do not reapply historical infra directories. Slots are enough
 for up to four additional database/rollback pairs, subject to all admission
 checks and existing per-project/global limits. Their capacities do not enforce

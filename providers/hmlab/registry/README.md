@@ -4,7 +4,7 @@ The Helm chart serves `registry.dev.odootec.com` through the Envoy Gateway `http
 
 Authentication is required. `hmlab-build` can push and pull; `hmlab-pull` can only read. Credentials remain in Kubernetes Secrets, never in chart values or this repository. The `hmlab-registry-pull` image pull Secret in `hmlab-platform` and `hmlab-projects` covers the canonical hostname. Provision it explicitly for any additional workload namespace.
 
-Chart upgrades use `infra/registry/values-hmlab.yaml`. The existing `hmlab-registry-auth` Secret must contain `htpasswd`, `push-htpasswd`, and `http-secret`. Cloudflare DNS is managed using the existing platform DNS integration; the chart itself does not manage DNS.
+Chart upgrades use `providers/hmlab/registry/values-hmlab.yaml`. The existing `hmlab-registry-auth` Secret must contain `htpasswd`, `push-htpasswd`, and `http-secret`. Cloudflare DNS is managed using the existing platform DNS integration; the chart itself does not manage DNS.
 
 ## Enterprise images
 

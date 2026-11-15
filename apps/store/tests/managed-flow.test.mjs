@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { managedSaasRoutes, managedOrderFingerprint, managedProjectSlug } from '../../chart/app/managed-saas.mjs';
+import { managedSaasRoutes, managedOrderFingerprint, managedProjectSlug } from '../../portal/chart/app/managed-saas.mjs';
 import { storeApp } from '../server/app.mjs';
 import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';

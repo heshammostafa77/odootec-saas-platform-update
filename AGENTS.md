@@ -16,7 +16,7 @@ and remote state first; do not treat a documented pending fix as already deploye
   Enterprise/themes source, local artifacts and test browser sessions out of Git.
   Use existing Kubernetes Secret references. Never include secret contents in logs.
 - Run `scripts/setup-laptop.sh` once per clone, then `scripts/check.sh` before a push.
-- Preserve the compressed assets under `chart/terminal/`; they are required for the
+- Preserve the compressed assets under `apps/portal/chart/terminal/`; they are required for the
   administrator Shell and avoid Helm release-size limits. Do not replace with CDN assets.
 - Deployment is a separate intentional operation. Verify the cluster context and
   remote Helm revision first; preserve installed values and GitHub installation ID.

@@ -5,15 +5,15 @@ The `hmlab-monitor` Helm release uses `kube-prometheus-stack` version `92.18.0` 
 Prepare `/var/lib/hmlab-volumes/prometheus` on `k8s-w02` with owner 1000:2000 and mode 0770. From a host with cluster access:
 
 ```sh
-kubectl apply -f infra/hmlab/monitoring/storage.yaml
+kubectl apply -f providers/hmlab/manifests/monitoring/storage.yaml
 kubectl create namespace hmlab-monitoring --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply -f infra/hmlab/monitoring/grafana-rbac.yaml
+kubectl apply -f providers/hmlab/manifests/monitoring/grafana-rbac.yaml
 helm upgrade --install hmlab-monitor kube-prometheus-stack \
   --repo https://prometheus-community.github.io/helm-charts \
   --version 92.18.0 -n hmlab-monitoring --create-namespace \
-  -f infra/hmlab/monitoring/values.yaml
-kubectl apply -f infra/hmlab/monitoring/scrapes.yaml
-python3 infra/hmlab/monitoring/dashboard.py | kubectl apply -f -
+  -f providers/hmlab/manifests/monitoring/values.yaml
+kubectl apply -f providers/hmlab/manifests/monitoring/scrapes.yaml
+python3 providers/hmlab/manifests/monitoring/dashboard.py | kubectl apply -f -
 ```
 
 For admin access from the HMLAB Mac, use this tunnel and open [Grafana](http://127.0.0.1:3300/d/hmlab-odoo-instance/hmlab-odoo-instance).
@@ -32,14 +32,14 @@ above. kube-state-metrics omits the Secret collector and its RBAC grant.
 The portal’s **Monitor** tab renders the selected Production or Staging dashboard in place. It queries the internal Prometheus service with server-defined queries and requires a signed-in portal owner. Regenerate the shared panel definitions after editing the dashboard generator:
 
 ```sh
-python3 infra/hmlab/monitoring/dashboard.py --portal > chart/app/project-monitor.json
+python3 providers/hmlab/manifests/monitoring/dashboard.py --portal > apps/portal/chart/app/project-monitor.json
 ```
 
 To install the aggregate event collector:
 
 ```sh
-kubectl apply -f infra/hmlab/monitoring/event-rbac.yaml
-python3 infra/hmlab/monitoring/events.py | helm upgrade --install hmlab-odoo-events alloy \
+kubectl apply -f providers/hmlab/manifests/monitoring/event-rbac.yaml
+python3 providers/hmlab/manifests/monitoring/events.py | helm upgrade --install hmlab-odoo-events alloy \
   --repo https://grafana.github.io/helm-charts --version 1.15.0 \
   -n hmlab-monitoring -f -
 ```

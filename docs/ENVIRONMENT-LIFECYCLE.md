@@ -8,7 +8,7 @@ and memory telemetry, Ready/non-pressured nodes, CPU/memory reservations and a
 same-node database/rollback-PVC pair. New projects use a saved placement plan and
 bounded Odoo/PostgreSQL/proxy resources. Existing serving workload budgets are
 not retroactively changed. Local policy is configured through
-`values-hmlab-capacity.yaml`; another provider must supply appropriate CSI/admission
+`environments/hmlab/values-hmlab-capacity.yaml`; another provider must supply appropriate CSI/admission
 policy instead of assuming HMLAB local-volume placement applies.
 
 New Production and Staging builds wait for their PostgreSQL cluster to be Ready

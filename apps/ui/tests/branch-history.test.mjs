@@ -14,7 +14,7 @@ test('Staging is parsed as a separate environment and history builds never cross
  assert.equal(environmentBuilds(builds,'PRD','Production',project.name).length,2);assert.equal(environmentBuilds(builds,'main','Development',project.name).length,1);assert.equal(environmentBuilds(builds,'STG-example','Staging',stage.name)[0].phase,'checking');assert.equal(environmentBuilds(builds,'STG-example','Staging',project.name).length,0);
 });
 test('branch indicators match established failure, rollback, pending and Development semantics',()=>{
- const html=readFileSync(new URL('../../chart/app/projects.html',import.meta.url),'utf8'),helper=html.slice(html.indexOf('function branchIndicator('),html.indexOf('function refreshBranchBuilds(')),old=vm.runInNewContext(helper+';branchIndicator');
+ const html=readFileSync(new URL('../../portal/chart/app/projects.html',import.meta.url),'utf8'),helper=html.slice(html.indexOf('function branchIndicator('),html.indexOf('function refreshBranchBuilds(')),old=vm.runInNewContext(helper+';branchIndicator');
  const cases=[['Production',project,{name:'PRD',revision:project.revision}],['Staging',stage,{name:stage.branch,revision:stage.revision}],['Development',{...project,name:'',ready:false,revision:'',building:false,provisioning:false,odooVersion:''},{name:'main',revision:builds[0].sha}]];
  for(const [kind,environment,branch] of cases){const a=branchIndicator(project,environment,branch,kind,builds);const b=old(project,{...environment,...branch,environmentName:environment.name},kind,{builds,buildsAt:1});assert.deepEqual(a,{...b});}
  const failed=branchIndicator(project,project,{name:'PRD',revision:project.revision},'Production',builds);assert.equal(failed.tone,'failed');assert.match(failed.label,/previous deployment is ready/);

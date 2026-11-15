@@ -31,7 +31,7 @@ def main():
     if old not in MODULES:raise RuntimeError('Unknown module; do not overwrite custom deployments')
     target=MODULES[old];cm=json.loads(k('get','configmap',target,'-n',NS,'-o','json'))
     folder='hmlab_shared_state' if old=='project-shared-state' else 'hmlab_shared_state_legacy'
-    expected={f.name:f.read_text() for f in (ROOT/'chart/modules'/folder).glob('*.py')}
+    expected={f.name:f.read_text() for f in (ROOT/'apps/portal/chart/modules'/folder).glob('*.py')}
     if not cm.get('immutable') or cm['data']!=expected:raise RuntimeError('Module content mismatch')
     plan={'environment':a.environment,'from':old,'to':target,'passwordChange':False}
     if not a.apply:print(json.dumps(plan));return

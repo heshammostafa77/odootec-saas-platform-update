@@ -49,7 +49,7 @@ address from a trusted immediate peer, then replaces both X-Forwarded-For and
 X-Real-IP with that single resolved address. Host and HTTPS scheme are overwritten;
 client-supplied prefixes and X-Real-IP are not forwarded as authenticated identity.
 
-values-hmlab-github.yaml explicitly trusts the lab Calico pool 192.168.0.0/16.
+environments/hmlab/values-hmlab-github.yaml explicitly trusts the lab Calico pool 192.168.0.0/16.
 This depends on the existing project NetworkPolicies restricting ingress to the
 Envoy namespace and explicitly trusted internal health peers. Do not expose the
 sidecar Service directly to untrusted clients or add untrusted Pods to those peers.
@@ -59,7 +59,7 @@ new upstream proxy requires a separate trust-chain review, not blindly trusting 
 
 ## Applying to existing environments
 
-New projects use projectProxyRules in chart/app/project-proxy.mjs. Existing routes
+New projects use projectProxyRules in apps/portal/chart/app/project-proxy.mjs. Existing routes
 are not replaced automatically during provisioning retries. After intentionally
 upgrading the chart with installed values preserved, run on the control plane:
 

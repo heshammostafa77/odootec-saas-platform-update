@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pilotPolicies,pilotName} from '../scripts/envoy-only-pilot.mjs';
+import {pilotPolicies,pilotName} from '../../../scripts/envoy-only-pilot.mjs';
 test('disposable routes isolate WebSockets from request buffering and shared selectors',()=>{
  const objects=pilotPolicies();const routes=objects.filter(o=>o.kind==='HTTPRoute');
  assert.equal(routes.length,2);assert.ok(routes.every(r=>!r.metadata.labels['hmlab.io/project']));

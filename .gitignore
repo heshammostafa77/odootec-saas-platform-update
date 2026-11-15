@@ -49,5 +49,5 @@ id_ed25519*
 # Deliberately tracked compressed terminal dependencies are not backups.
 
 # Separate React preview build output (package on each laptop before rendering).
-/ui-preview/dist/
-/ui-preview/chart/runtime/
+/apps/ui/dist/
+/apps/ui/chart/runtime/

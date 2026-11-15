@@ -124,7 +124,7 @@ No customer resources or shared serving templates were changed.
 - `scripts/test-envoy-only-pilot.py`: explicit-target HTTPS checks; needs requests
   (tested with 2.32.5 in a temporary venv). Private cookies/evidence stay under
   ignored `.local/envoy-only`; never add them to Git.
-- `tests/envoy-only-pilot.test.mjs`: fixed-target refusal and WebSocket/buffer
+- `apps/portal/tests/envoy-only-pilot.test.mjs`: fixed-target refusal and WebSocket/buffer
   separation. Repository checks passed: 90 Node + 35 Python tests and Helm lint.
 
 Re-running is an intentional live lab operation, not a default handover action.

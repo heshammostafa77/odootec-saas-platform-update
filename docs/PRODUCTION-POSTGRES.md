@@ -35,7 +35,7 @@ References:
 ## New environments and admission
 
 With projectCapacity enabled, new Production gets productionResources.database
-and productionPostgresParameters from chart/app/staging-capacity.mjs. New Staging
+and productionPostgresParameters from apps/portal/chart/app/staging-capacity.mjs. New Staging
 continues using the lighter profile. Helm deployment activates the new defaults;
 a Git push alone does not deploy them. Existing CNPG objects need the explicit
 administrator migration below; provisioning retries do not overwrite resources.

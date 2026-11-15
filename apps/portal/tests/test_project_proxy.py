@@ -2,7 +2,7 @@ import copy
 import importlib.util
 from pathlib import Path
 import unittest
-spec=importlib.util.spec_from_file_location('proxy_migration',Path(__file__).resolve().parents[1]/'scripts/apply-project-proxy.py')
+spec=importlib.util.spec_from_file_location('proxy_migration',Path(__file__).resolve().parents[3]/'scripts/apply-project-proxy.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 
 class ProxyMigrationTests(unittest.TestCase):

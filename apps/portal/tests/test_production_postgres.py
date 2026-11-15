@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
-spec=importlib.util.spec_from_file_location('production_postgres',Path(__file__).resolve().parents[1]/'scripts/apply-production-postgres.py')
+spec=importlib.util.spec_from_file_location('production_postgres',Path(__file__).resolve().parents[3]/'scripts/apply-production-postgres.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class ProductionPostgresTests(unittest.TestCase):

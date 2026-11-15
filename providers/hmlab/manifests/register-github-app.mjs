@@ -84,7 +84,7 @@ const server = createServer(async (req, res) => {
       const installation = installations.find(item => item.account.login.toLowerCase() === owner && item.repository_selection === 'selected' && !item.suspended_at);
       if (!installation) throw new Error('Install the app on your personal account with Only select repositories first.');
       const result = spawnSync(helm, ['upgrade', '--install', 'platform-setup', './chart', '-n', 'hmlab-platform',
-        '-f', 'values-hmlab.yaml', '-f', 'values-hmlab-github.yaml', '--set-string',
+        '-f', 'environments/hmlab/values-hmlab.yaml', '-f', 'environments/hmlab/values-hmlab-github.yaml', '--set-string',
         'github.installationId=' + installation.id, '--wait', '--timeout', '90s'], { encoding: 'utf8', timeout: 100000 });
       if (result.status !== 0) throw new Error('The HMLAB portal upgrade failed.');
       installed = true;

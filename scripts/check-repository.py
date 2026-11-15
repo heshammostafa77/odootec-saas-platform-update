@@ -25,7 +25,7 @@ patterns = {
     'kubeconfig credentials': rb'(?m)^\s*(?:client-key-data|client-certificate-data):\s*\S+',
 }
 store_artwork = {
-    f'store/public/images/{name}.webp'
+    f'apps/store/public/images/{name}.webp'
     for name in ('hero', 'construction', 'property', 'fund')
 }
 for raw in names.split(b'\0'):
@@ -47,8 +47,10 @@ for raw in names.split(b'\0'):
     portal_assets = {'projects.html', 'infrastructure.html', 'infrastructure-ui.js', 'index.html',
                      'login.html', 'subscriptions.html', 'project-monitor.json', 'github.mjs', 'server.mjs',
                      'builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'}
-    portal_asset = path.parent == pathlib.PurePosixPath('chart/app') and path.stem in portal_assets
-    if path.suffix == '.gz' and (portal_asset or path.parent == pathlib.PurePosixPath('chart/terminal')):
+    portal_asset = path.parent == pathlib.PurePosixPath('apps/portal/chart/app') and path.stem in portal_assets
+    terminal_dirs = {pathlib.PurePosixPath('apps/portal/chart/terminal'),
+                     pathlib.PurePosixPath('providers/digitalocean/installer/vendor/hmlab/chart/terminal')}
+    if path.suffix == '.gz' and (portal_asset or path.parent in terminal_dirs):
         import gzip
         blob = gzip.decompress(blob)
         if portal_asset and blob != git('show', ':' + str(path.with_suffix(''))):
@@ -69,7 +71,7 @@ for raw in names.split(b'\0'):
         if re.search(pattern, blob):
             errors.append((name, label))
     # Templates may construct Secrets, but committed literal Secret manifests are disallowed.
-    if path.suffix in {'.yaml', '.yml', '.json'} and not name.startswith('chart/templates/'):
+    if path.suffix in {'.yaml', '.yml', '.json'} and not name.startswith('apps/portal/chart/templates/'):
         if re.search(rb'(?m)^kind:\s*Secret\s*$', blob) or re.search(rb'"kind"\s*:\s*"Secret"', blob):
             errors.append((name, 'literal Kubernetes Secret resource'))
 if errors:

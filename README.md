@@ -31,8 +31,8 @@ Submitted settings live on that Cluster, so a portal restart preserves them.
    Gateway. For a private installation, leave Gateway routing disabled and use
    `kubectl port-forward` locally.
 3. Set `baseDomain`, `auth.existingSecret`, and any Gateway and PostgreSQL
-   defaults in a values file. Use `values-hmlab.yaml` as the HMLAB example.
-4. Install with `helm upgrade --install platform-setup ./chart -n hmlab-platform -f values-hmlab.yaml`.
+   defaults in a values file. Use `environments/hmlab/values-hmlab.yaml` as the HMLAB example.
+4. Install with `helm upgrade --install platform-setup ./chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml`.
 5. Install a CloudNativePG operator version supported by your Kubernetes
    version, and configure it to watch the portal namespace. Provide a
    StorageClass with working persistent volumes. The setup screen detects the
@@ -65,7 +65,7 @@ configuration are separate from this initial database provisioning flow.
 
 ## HMLAB PostgreSQL storage
 
-`infra/hmlab/postgres-storage.yaml` defines two static, retained 10Gi local
+`providers/hmlab/manifests/postgres-storage.yaml` defines two static, retained 10Gi local
 volumes. Each worker provides the directory
 `/var/lib/hmlab-volumes/platform-db` on its root filesystem. The advertised
 capacity is used for Kubernetes binding and does not enforce a disk quota.
@@ -90,7 +90,7 @@ credential files out of the repository and out of Helm values. Then run:
 
 ```sh
 helm upgrade --install platform-setup ./chart -n hmlab-platform \
-  -f values-hmlab.yaml -f values-hmlab-github.yaml \
+  -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml \
   --set-string github.installationId=YOUR_INSTALLATION_ID
 ```
 
@@ -101,7 +101,7 @@ webhook verifies the signature and current branch head before setting the
 pilot Deployment to the exact digest. This pilot deploys an existing official
 image. Building custom addon images in CI is a separate step.
 
-The password-protected pilot in `infra/hmlab/odoo-pilot.yaml` runs two Odoo
+The password-protected pilot in `providers/hmlab/manifests/odoo-pilot.yaml` runs two Odoo
 replicas on separate workers. The `hmlab_shared_state` addon stores sessions
 and binary attachments in the pilot PostgreSQL database and handles Odoo 20
 asset URLs when the content is in PostgreSQL. Install the addon and migrate
@@ -113,8 +113,8 @@ The public pilot connects to `odoov20-db-rw`, the read-write service of its
 two-instance CloudNativePG cluster. Each PostgreSQL instance uses its own
 retained local volume on a separate HMLAB worker. The cluster archives WAL
 to RustFS and runs a base backup daily at 00:30 UTC. The database manifest
-and backup schedule are in `infra/hmlab/odoov20-postgres.yaml` and
-`infra/hmlab/odoov20-daily-backup.yaml`.
+and backup schedule are in `providers/hmlab/manifests/odoov20-postgres.yaml` and
+`providers/hmlab/manifests/odoov20-daily-backup.yaml`.
 
 The separate `odoo_shared` test still uses the original temporary PostgreSQL
 deployment and runs without a public route.
@@ -155,7 +155,7 @@ Odoo 18/19 use a compatible PostgreSQL session adapter with their native session
 rotation and authentication APIs. Odoo 20 retains its existing adapter. All three
 use PostgreSQL attachments. Initialization migrates bootstrap icons and assets
 while their files still exist in the init container, before it exits. Published
-Enterprise images and source provenance are documented under `infra/registry/`.
+Enterprise images and source provenance are documented under `providers/hmlab/registry/`.
 
 Validation on HMLAB created `hmlab-ee18-verify`, `hmlab-ee19-verify`, and
 `hmlab-ee20-verify` through the portal API with new private repositories, activation
@@ -376,5 +376,5 @@ push code through GitHub and use Builds for controlled module deployments.
 Helpers: `odoo-bin shell`, `psql`, `hmlab-storage`, `hmlab-help`, and
 `odoo-restart` (confirmation required, restarts Odoo in the connected pod only).
 Live application logs remain available in the Logs tab. Terminal dependencies are
-vendored under `chart/terminal` with versions and licenses, so customer browsers
+vendored under `apps/portal/chart/terminal` with versions and licenses, so customer browsers
 do not load terminal code from a public CDN.

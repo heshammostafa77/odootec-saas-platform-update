@@ -1,6 +1,6 @@
 import copy,importlib.util,unittest
 from pathlib import Path
-s=importlib.util.spec_from_file_location('envoy_migration',Path(__file__).parents[1]/'scripts/apply-envoy-lifecycle.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+s=importlib.util.spec_from_file_location('envoy_migration',Path(__file__).parents[3]/'scripts/apply-envoy-lifecycle.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 class EnvoyMigration(unittest.TestCase):
  def test_only_proxy_layout_changes_and_original_remains(self):
   old={'replicas':1,'selector':{'matchLabels':{'project':'a'}},'template':{'metadata':{'annotations':{'git':'sha'}},'spec':{'initContainers':[{'name':'source','args':['copy only']}],'containers':[{'name':'odoo','args':['odoo','--workers=4','--http-interface=127.0.0.1'],'env':[{'name':'HOST','value':'a-db-rw'}],'resources':{'limits':{'memory':'2Gi'}},'volumeMounts':[{'name':'source'}]},{'name':'gateway'}],'volumes':[{'name':'gateway'},{'name':'source'}]}}}

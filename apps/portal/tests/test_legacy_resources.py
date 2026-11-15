@@ -2,7 +2,7 @@ import copy
 import importlib.util
 from pathlib import Path
 import unittest
-spec=importlib.util.spec_from_file_location('legacy_resources',Path(__file__).resolve().parents[1]/'scripts/apply-legacy-resource-limits.py')
+spec=importlib.util.spec_from_file_location('legacy_resources',Path(__file__).resolve().parents[3]/'scripts/apply-legacy-resource-limits.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class LegacyResourceTests(unittest.TestCase):

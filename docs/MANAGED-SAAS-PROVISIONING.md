@@ -87,7 +87,7 @@ and its own runtime tools.
 
 Test with a disposable order and confirm the source project, its repository and
 serving tenants were not changed. The local PostgreSQL integration test uses
-`STORE_MANAGED_TEST_DATABASE_URL`. `store/tests/live-managed-smoke.mjs`
+`STORE_MANAGED_TEST_DATABASE_URL`. `apps/store/tests/live-managed-smoke.mjs`
 explicitly creates a disposable project through the live provider using a
 local Store database named `managed-smoke` and captures its email in memory.
 Supply the dedicated provider token on stdin and set

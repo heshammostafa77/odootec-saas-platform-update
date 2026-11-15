@@ -2,4 +2,4 @@
 *.pdf binary
 
 # Helm embeds these addon files in immutable ConfigMaps.
-chart/modules/**/*.py text eol=lf
+apps/portal/chart/modules/**/*.py text eol=lf

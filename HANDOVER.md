@@ -381,10 +381,10 @@ provisioning activity, elapsed time, and access email status.
 See the [pilot checkpoint](docs/CHECKPOINT.md#odootec-saas-store-pilot). The store
 worker uses Google Workspace SMTP relay with `saas@odootec.com`. The store
 administrator confirmed that the reset message reached the inbox.
-See the [store runbook](store/README.md) on `codex/odootec-store`.
+See the [store runbook](apps/store/README.md) on `codex/odootec-store`.
 The customer and administrator dashboard redesign is live. See the
 [dashboard checkpoint](docs/CHECKPOINT.md#store-dashboard-design) for test scope
-and the [release and rollback checklist](store/README.md#dashboard-release-and-rollback-checklist).
+and the [release and rollback checklist](apps/store/README.md#dashboard-release-and-rollback-checklist).
 The customer Monitoring tab shows 24-hour readiness coverage and charts for CPU,
 memory, database size, PostgreSQL-backed filestore size and HTTP responses.
 See the [monitoring checkpoint](docs/CHECKPOINT.md#customer-instance-monitoring).
@@ -730,7 +730,7 @@ administrator checks control every data/mutation endpoint. No new credential,
 permission, app installation or database change was introduced.
 
 The chart defaults to live.enabled=false and live.serve=false. The committed
-ui-preview/environments/hmlab-live.yaml records the explicit HMLAB live choice.
+apps/ui/environments/hmlab-live.yaml records the explicit HMLAB live choice.
 Use --reuse-values to preserve installed host/Gateway/resources. live.serve=true
 allows staging the static server without public routes. live.enabled=true adds
 only exact /projects[/] and /infrastructure[/] GET/HEAD matches, never a / prefix
@@ -914,7 +914,7 @@ Sessions never connect automatically on page load or reconnect after disconnect.
 
 The existing /terminal-assets/{xterm.js,addon-fit.js,xterm.css} resources and
 protected /api/project-shell/socket WebSocket are reused unchanged on the same
-origin. Compressed chart/terminal assets, lockfile/licences and backend exec/RBAC,
+origin. Compressed apps/portal/chart/terminal assets, lockfile/licences and backend exec/RBAC,
 owner/Origin checks, environment readiness/build locks, session limits, expiry,
 15-minute idle/one-hour lifetime and server help/command behavior are preserved.
 No terminal input/output is persisted in browser storage or Git. No automatic
@@ -1164,7 +1164,7 @@ Actual signed-in acceptance remains for the user. Cloud gates remain disabled.
 
 **Next action: user reviews Builds, then migrate Status next, one screen at a time.**
 Other screens/actions continue using existing portal links. Do not replace the
-working portal. See ui-preview/README.md for cross-laptop commands and boundaries.
+working portal. See apps/ui/README.md for cross-laptop commands and boundaries.
 
 ## Branch action toolbar - 2026-11-10
 
@@ -1285,7 +1285,7 @@ changes or load/rollout tests were needed for this read-only screen.
 
 **Next action: user reviews branch History in the preview; migrate Builds next.**
 Continue one screen at a time. DigitalOcean resources/deployment remain disabled.
-See ui-preview/README.md for Windows/Mac commands and rollout boundaries.
+See apps/ui/README.md for Windows/Mac commands and rollout boundaries.
 This section supersedes the earlier Create Project next action below.
 
 ## React Create Project preview - 2026-11-10
@@ -1316,7 +1316,7 @@ HTML/JS/CSS and existing portal/login/API return 200. The live anonymous browser
 loads the new bundle. Actual signed-in project creation remains a user acceptance
 check; this migration did not consume a code or create disposable cloud/lab data.
 
-See ui-preview/README.md for repeatable Windows/Mac commands. Generated bundles,
+See apps/ui/README.md for repeatable Windows/Mac commands. Generated bundles,
 local screenshots and test artifacts are ignored/outside Git; package-lock is tracked.
 
 **Next action: user reviews Create Project in the separate preview; migrate the
@@ -1332,7 +1332,7 @@ through the current portal in the same browser, then open the preview. Search,
 status cards and refresh are implemented. Open/Create New continue in the existing
 portal; no branch or lifecycle screens have migrated yet.
 
-Source and local/Windows commands: ui-preview/README.md. Static generated assets
+Source and local/Windows commands: apps/ui/README.md. Static generated assets
 are ignored and rebuilt from the committed npm lockfile. This is an independent
 Helm release; the working portal stays revision 108 and registry revision 3.
 No API mutations, RBAC, credentials, database or Odoo workload changes are part of
@@ -1504,15 +1504,15 @@ exception; review supported versions before production use.
 
 | Path | Purpose |
 |---|---|
-| `chart/app/` | Node.js portal backend, HTML/JS UI, Python build/backup/import workers |
-| `chart/modules/` | Odoo 20 and legacy 18/19 shared sessions/attachments and Connect adapters |
-| `chart/templates/` | Portal, RBAC, build/provisioning/backup resources and terminal assets |
-| `chart/terminal/` | Self-hosted compressed terminal dependencies, lock file and licenses |
+| `apps/portal/chart/app/` | Node.js portal backend, HTML/JS UI, Python build/backup/import workers |
+| `apps/portal/chart/modules/` | Odoo 20 and legacy 18/19 shared sessions/attachments and Connect adapters |
+| `apps/portal/chart/templates/` | Portal, RBAC, build/provisioning/backup resources and terminal assets |
+| `apps/portal/chart/terminal/` | Self-hosted compressed terminal dependencies, lock file and licenses |
 | `values-hmlab*.yaml` | Non-secret lab configuration, image digests and Secret references |
-| `infra/hmlab/` | Storage, monitoring, original pilot and historical restore/test manifests |
-| `infra/registry/` | Private image registry chart and storage configuration |
+| `providers/hmlab/manifests/` | Storage, monitoring, original pilot and historical restore/test manifests |
+| `providers/hmlab/registry/` | Private image registry chart and storage configuration |
 | `images/odoo-enterprise/` | Image build recipe; no proprietary source archives |
-| `tests/` | Node and Python validation tests |
+| `apps/portal/tests/` | Node and Python validation tests |
 | `scripts/`, `.githooks/` | Local setup, synchronization, test and publication guards |
 
 Historical pilot/restore manifests are reference material. Do not apply the whole
@@ -1714,7 +1714,7 @@ laptop compatibility changes.
 
 See docs/STAGING-CAPACITY.md for admission limits, staging resource budgets,
 confirmed staging cleanup, operator repair and remaining local-volume constraints.
-The separately reviewed values-hmlab-capacity.yaml enables the lab policy.
+The separately reviewed environments/hmlab/values-hmlab-capacity.yaml enables the lab policy.
 
 Portal revision **91** now runs source `f434f8b44661`. STG-2 recovered and
 passed checks, backup, upgrade and HTTPS verification. No free static PV slots
