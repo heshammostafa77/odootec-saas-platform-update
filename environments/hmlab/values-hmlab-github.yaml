@@ -2,6 +2,7 @@ github:
   enabled: true
   existingSecret: platform-github-app
   owner: heshammostafa77
+  ownerId: 86922782
   installationId: "178586792"
   personal: true
   linkExistingRepository: true

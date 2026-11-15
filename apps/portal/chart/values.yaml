@@ -57,6 +57,9 @@ github:
   enabled: false
   existingSecret: ""
   owner: ""
+  # Numeric GitHub account id of the owner (gh api users/<owner> --jq .id). Matched instead of the
+  # login, which can be renamed and re-registered (finding M1).
+  ownerId: ""
   personal: false
   linkExistingRepository: false
   installationId: ""

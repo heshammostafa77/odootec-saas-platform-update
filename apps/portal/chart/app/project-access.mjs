@@ -4,9 +4,10 @@ export function grants(data={}) {
   if(!Array.isArray(list)||list.length>100||list.some(g=>!Number.isSafeInteger(g.id)||g.id<=0||!['admin','developer'].includes(g.role)||typeof g.login!=='string'))throw Error('Invalid project access configuration.');
   return list;
 }
+// owner: a predicate over the session (preferred: compares the immutable GitHub id), or a login string (legacy).
 export function projectRole(session,owner,data){
   if(!session)return null;
-  if(session.login?.toLowerCase()===owner.toLowerCase())return 'admin';
+  if(typeof owner==='function'?owner(session):session.login?.toLowerCase()===owner.toLowerCase())return 'admin';
   if(!Number.isSafeInteger(session.id))return null;
   return grants(data).find(g=>g.id===session.id)?.role||null;
 }

@@ -8,7 +8,7 @@ import {stagingEnvironments} from '../chart/app/subscriptions.mjs';
 const key='synthetic-collaborator-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 const stage={name:'sample-stg-one',branch:'STG-one',configured:true,host:'stage.example.com'};
 const clone=structuredClone;
-function fixture(){
+function fixture(extra={}){
  const parent={metadata:{name:'project-sample',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'sample',host:'production.example.com',repository:'https://github.com/owner/sample',fullName:'owner/sample',repositoryId:'1',branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([stage]),collaborators:JSON.stringify([{id:20,login:'developer',role:'developer'},{id:30,login:'admin',role:'admin'}])}};
  const other={...clone(parent),metadata:{...parent.metadata,name:'project-other'},data:{...parent.data,name:'other',collaborators:'[]'}};
  const records=[parent,other],writes=[],reads=[];
@@ -24,7 +24,7 @@ function fixture(){
   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
   return {status:404};
  };
- const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:''};
+ const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:'',...extra};
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:''});
  async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
@@ -143,4 +143,23 @@ test('project owners cannot delete a managed subscription or its linked workspac
   assert.match(response.body.error,/protected from project deletion/);
   assert.deepEqual(f.writes,[]);
  }
+});
+
+test('owner is matched by GitHub account id when ownerId is set, so a re-registered login gains nothing',async()=>{
+ const f=fixture({ownerId:1001});
+ const listing=async user=>(await f.call('/api/projects',user)).body;
+ // Someone who registers the owner's old login after a rename: same login, different id.
+ const impostor=await listing({login:'owner',id:999});
+ assert.equal(impostor.administrator,false);
+ assert.equal((await f.call('/api/projects',{login:'owner',id:999},'POST')).status,403);
+ // The real owner keeps access after renaming the account.
+ assert.equal((await listing({login:'owner-renamed',id:1001})).administrator,true);
+ // Project roles follow the same rule.
+ const isOwner=s=>s.id===1001,data={collaborators:'[]'};
+ assert.equal(projectRole({login:'owner',id:999},isOwner,data),null);
+ assert.equal(projectRole({login:'anything',id:1001},isOwner,data),'admin');
+ // Without ownerId the legacy login match still applies, and a malformed id is refused at startup.
+ assert.equal((await fixture().call('/api/projects',{login:'owner',id:999})).body.administrator,true);
+ assert.throws(()=>fixture({ownerId:'heshammostafa77'}),/numeric GitHub account id/);
+ assert.throws(()=>fixture({ownerId:-5}),/numeric GitHub account id/);
 });
