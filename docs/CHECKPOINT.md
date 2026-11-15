@@ -3,14 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store sign-in limits (pending deployment)
+## Store sign-in limits (deployed)
 
-2026-11-15, branch `security/m2-store-rate-limits` (security finding M2). Envoy logs show
-real visitor addresses reaching the gateway (`externalTrafficPolicy: Local`), and Envoy sets
-`X-Forwarded-For` to them, so `trustProxy: 1` gives each visitor its own limit. Devices on
-the home network all appear as the router, `10.0.0.1`, and share one bucket. Adds a
-per-account lock after ten failed passwords. Needs a new Store image and the schema job
-(two `accounts` columns).
+Live on 2026-11-15 in HMLAB (security finding M2). Store Helm revision **45**, with
+`trustProxy: 1` (`STORE_TRUST_PROXY=1`). Each visitor gets its own 12-a-minute limit, keyed
+on the address Envoy appends to `X-Forwarded-For`. Ten failed passwords lock an account
+for 15 minutes; a password reset clears it.
+
+- Image `registry.dev.odootec.com/odootec-store@sha256:e0191d6a7b23c5cd943aeb314518574dd4bef82e715f7a26065de2b3a3e8ca4b`
+  (tag `m2-ff7ce5a`): `store-44` plus one layer replacing `server` and `db` from
+  `ff7ce5a`. A fresh build of `ff7ce5a` differed from `store-44` only in
+  `server/app.mjs` and `db/schema.psql`, and the flattened image matched the build.
+  Trivy shows the same six base-image findings.
+- Pre-migration backup `odootec-store-db-pre-m2-limits` (`20261115T201117`). The schema
+  job added `accounts.failed_logins` and `accounts.login_locked_until`.
+- Verified live through `10.0.0.60`: 12 malformed resets from `10.0.0.51` were rejected,
+  the 13th got 429 (also with a forged `X-Forwarded-For`), and another client was still
+  served at the same moment.
+- Requests that leave the LAN and loop back through the public address, including
+  devices on the home network and this server, arrive as the router `10.0.0.1` and share
+  one bucket.
 
 ## Store admin sign-in codes (deployed)
 
