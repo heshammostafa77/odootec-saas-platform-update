@@ -3,13 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Internal API isolation (pending deployment)
+## Internal API isolation (deployed)
 
-2026-11-15, branch `security/h1-internal-apis`. Store ↔ portal bearer-token APIs and the
-pilot provisioner move to cluster-internal ports and Services, with NetworkPolicies, so
-they are no longer reachable from the internet. Merged code does not change HMLAB until
-the staged rollout in [INTERNAL-API-ISOLATION.md](INTERNAL-API-ISOLATION.md) runs,
-followed by token rotation. Until then the APIs remain public behind their tokens.
+Live on 2026-11-15 in HMLAB (security finding H1). Portal Helm revision **182** and Store
+revision **43** serve the Store ↔ portal bearer-token APIs only on cluster-internal ports
+(`platform-setup-internal:8081`, `odootec-store-internal:4174`) with NetworkPolicies. The
+pilot provisioner has no public route. Rollout followed
+[INTERNAL-API-ISOLATION.md](INTERNAL-API-ISOLATION.md) with `--reset-then-reuse-values`.
+
+- Portal 179 → 180 (internal port plus public fallback) → 181 (internal Store report URL) → 182
+  (fallback off, NetworkPolicy). The upgrade also deployed the pending `f12bd22` fallback
+  default (PostgreSQL CPU 1000m), already saved live through the sizing API.
+- Store 41 → 42 (image, in-cluster URLs, internal port plus fallback) → 43 (fallback off,
+  NetworkPolicies). Image `registry.dev.odootec.com/odootec-store@sha256:c0a5872cff949aecabf846c39038e5be744b23df72338434462f6f46f85b849d`
+  (tag `h1-9d9fc74`): the live `store-41` image `f3ed56d3…` plus one layer with
+  `server/app.mjs`, `hmlab.mjs` and `index.mjs` from `9d9fc74`. Every other file was verified
+  identical to `store-41`. Trivy: the same six HIGH findings as before, from npm and undici
+  in the `node:24-alpine` base.
+- `construction-provisioner-ingress` now admits only Store pods; HTTPRoute
+  `construction-provisioner` deleted.
+- Verified from outside: `/api/internal/*`, `/api/saas-packages/source` and the Store
+  report return 404, including encoded, double-slash and dot-segment variants, and
+  `provisioner.dev.odootec.com` no longer routes. In-cluster calls work in both directions,
+  and pods outside the allow-list time out.
+- Rotated the managed SaaS, Store report and pilot provisioner tokens (both Secrets in each
+  pair) and restarted the four Deployments. New tokens work; old tokens return 403.
+
+Follow-ups: the `hmlab-registry-build` Secret is still keyed to the retired host
+`registry.cloud.odootec.com`; refresh the Store base image for the npm/undici findings.
 
 ## SaaS PostgreSQL CPU limit
 

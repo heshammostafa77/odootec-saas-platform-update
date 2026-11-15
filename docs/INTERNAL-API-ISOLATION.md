@@ -1,6 +1,6 @@
 # Internal API isolation (security finding H1)
 
-Status: code merged after review; **not yet deployed to HMLAB**.
+Status: **deployed to HMLAB on 2026-11-15** (portal revision 182, Store revision 43, tokens rotated). See the checkpoint for the record.
 
 ## Problem
 
