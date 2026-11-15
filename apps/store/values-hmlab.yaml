@@ -1,5 +1,5 @@
 host: store.dev.odootec.com
-image: registry.dev.odootec.com/odootec-store@sha256:ec129a55a96387dc213d8418cb61876c605b40631c393c5aca7e524aca1c4266
+image: registry.dev.odootec.com/odootec-store@sha256:c0a5872cff949aecabf846c39038e5be744b23df72338434462f6f46f85b849d
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
@@ -7,6 +7,11 @@ acceptRequests: true
 smtpSecret: odootec-store-smtp
 hmlabSecret: odootec-store-live-pilot
 reportingSecret: saas-store-report
+managedHmlabSecret: hmlab-managed-saas-provider
+cspReportOnly: true
+initializeSchema: true
+gateway:
+  hsts: max-age=300
 # Keep HMLAB API traffic inside the cluster (security finding H1).
 hmlabApi:
   storeUrl: http://construction-provisioner.odootec-construction-pilot.svc

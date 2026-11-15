@@ -31,6 +31,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | --- | --- | --- |
 | `portal-179` | `c59af69` | Portal backend revision 179 and React UI revision 64 (verified byte for byte) |
 | `store-41` | `3579f14` | Store revision 41 (image `sha256:f3ed56d3…`) |
+| `portal-182` | `9d9fc74` | Portal backend revision 182: internal API port and NetworkPolicy (H1) |
+| `store-43` | `9d9fc74` | Store revision 43 (image `sha256:c0a5872c…`, `store-41` plus the H1 server files) |
 
 ## Checks
 
