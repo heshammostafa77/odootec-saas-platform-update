@@ -3,13 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Portal owner by GitHub id (pending deployment)
+## Portal owner by GitHub id (deployed)
 
-2026-11-15, branch `security/m1-owner-github-id` (security finding M1). The portal matches the
-platform owner by numeric GitHub id (`github.ownerId: 86922782`, from
-`gh api users/heshammostafa77`) instead of the login. Portal code ships in the chart's
-ConfigMap, so deployment is a Helm upgrade with no image build. Verify by signing in as
-the owner afterwards.
+Live on 2026-11-15 in HMLAB (security finding M1). Portal Helm revision **183** matches the
+platform owner by GitHub account id `86922782` (`github.ownerId`) instead of the login.
+
+- Before the upgrade, the render with the installed values differed from revision 182 only
+  by `ownerId` in `github.json`, `project-access.mjs`, `github.mjs.gz` and the app checksum.
+  Applied with `--reset-then-reuse-values --set github.ownerId=86922782`.
+- Verified: the running `/app/github.json` has `ownerId: 86922782`, and no "ownerId is not
+  set" warning was logged. Public pages respond, `/api/internal/*` still returns 404, and
+  Store → portal in-cluster calls work.
+- `heshammostafa77` signed in afterwards and confirmed all owner tools work.
+- Rollback: `helm rollback platform-setup 182 -n hmlab-platform`.
 
 ## Store sign-in limits (deployed)
 
