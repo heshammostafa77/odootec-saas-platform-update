@@ -1124,6 +1124,54 @@ function Admin({account,domain}) {
   </Workspace>;
 }
 
+// Administrator second factor: set up an authenticator app (TOTP) or verify this sign-in.
+function AdminMfa({mfa}) {
+  const [state,setState]=useState({busy:false,error:'',setup:null,codes:null,recovery:false});
+  const run = async (path, body, done) => {
+    setState(previous=>({...previous,busy:true,error:''}));
+    try { const result=await api(path,{method:'POST',body:JSON.stringify(body)}); done(result); }
+    catch (error) { setState(previous=>({...previous,busy:false,error:error.message})); }
+  };
+  const submit = path => event => {
+    event.preventDefault();
+    const field=new FormData(event.currentTarget).get('code').trim();
+    const body=state.recovery ? {recoveryCode:field} : {code:field.replace(/\s/g,'')};
+    void run(path, body, result => result?.recoveryCodes ? setState(previous=>({...previous,busy:false,codes:result.recoveryCodes})) : location.reload());
+  };
+  const codeField = <label>{state.recovery?'Recovery code':'6-digit code'}<input name="code" autoComplete="one-time-code"
+    inputMode={state.recovery?'text':'numeric'} pattern={state.recovery?undefined:'[0-9 ]{6,7}'} maxLength={state.recovery?13:7} required autoFocus/></label>;
+  let body;
+  if (!mfa.configured) body=<p className="error" role="alert">Administrator sign-in codes are not configured on this Store. Ask the platform operator to set STORE_MFA_KEY.</p>;
+  else if (state.codes) body=<>
+    <p>Save these recovery codes somewhere safe, such as a password manager. Each one works once if you lose your phone. They are shown only now.</p>
+    <ul className="recovery-codes" aria-label="Recovery codes">{state.codes.map(code=><li key={code}><code>{code}</code></li>)}</ul>
+    <button className="button primary" onClick={()=>location.reload()}>I saved my recovery codes</button>
+  </>;
+  else if (!mfa.enrolled && !state.setup) body=<>
+    <p>Administrator accounts need a second sign-in step. Use Google Authenticator, Microsoft Authenticator, 1Password or any authenticator app.</p>
+    <ErrorNotice message={state.error}/>
+    <button className="button primary" disabled={state.busy} onClick={()=>run('/mfa/setup',{},setup=>setState(previous=>({...previous,busy:false,setup})))}>
+      {state.busy?'Please wait…':'Set up authenticator'}</button>
+  </>;
+  else if (!mfa.enrolled) body=<>
+    <p>Scan this QR code with your authenticator app, then enter the 6-digit code it shows.</p>
+    <img className="mfa-qr" src={state.setup.qr} alt="QR code for your authenticator app" width="200" height="200"/>
+    <p className="muted">Can't scan? Enter this setup key: <code className="setup-key">{state.setup.secret.match(/.{1,4}/g).join(' ')}</code></p>
+    <form className="form" onSubmit={submit('/mfa/enable')}>{codeField}<ErrorNotice message={state.error}/>
+      <button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':'Turn on sign-in codes'}</button></form>
+  </>;
+  else body=<>
+    <p>{state.recovery?'Enter one of your unused recovery codes.':'Enter the 6-digit code from your authenticator app.'}</p>
+    <form className="form" onSubmit={submit('/mfa/verify')}>{codeField}<ErrorNotice message={state.error}/>
+      <button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':'Verify'}</button></form>
+    <button className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
+      {state.recovery?'Use the authenticator app instead':'Use a recovery code'}</button>
+  </>;
+  return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div>
+    <section className="auth-panel"><h1>{mfa.enrolled?'Verify it’s you':'Secure your admin account'}</h1>{body}
+      <button className="auth-alt row-link" onClick={signOut}>Sign out</button></section></div>;
+}
+
 function App() {
   const {data,error}=useData('/session');
   const account=data?.account;
@@ -1137,6 +1185,7 @@ function App() {
   if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
+  else if (path.startsWith('/admin') && account.role==='admin' && !data.mfa?.verified) content=<AdminMfa mfa={data.mfa || {}}/>;
   else if (path==='/request') content=<RequestForm account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
@@ -1147,7 +1196,7 @@ function App() {
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin'));
+  const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin' && data.mfa?.verified));
   return <>{!workspace && <Header account={account} acceptingRequests={acceptingRequests}/>} {preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
 }
 

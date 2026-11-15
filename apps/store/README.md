@@ -108,6 +108,7 @@ Prepare these Secret references in the store namespace:
 | `databaseCaSecret` | `ca.crt`, with the PostgreSQL CA |
 | `hmlabSecret` | `HMLAB_STORE_API_URL`, `HMLAB_STORE_API_TOKEN` |
 | `smtpSecret` | `SMTP_URL`, `STORE_MAIL_FROM` |
+| `mfaSecret` | `key` → `STORE_MFA_KEY` (web): 32 random bytes, base64 |
 
 Set `cnpgCluster` to use the operator's generated application login and CA
 instead of providing `databaseSecret` and `databaseCaSecret`. The Helm schema
@@ -116,6 +117,29 @@ job initializes the database before install and upgrade. On the HMLAB Mac, use
 root to create the first administrator through hidden local prompts. For an
 existing administrator, append `--reset-password` to rotate the password and
 invalidate their existing sessions.
+
+### Administrator sign-in codes
+
+Every admin page and API needs a session verified with a TOTP code (Google
+Authenticator, Microsoft Authenticator, 1Password or any authenticator app) or a
+one-time recovery code. Customer accounts are unchanged.
+
+- **Key.** Create the Secret once, for example
+  `kubectl -n odootec-store create secret generic odootec-store-mfa --from-literal=key="$(openssl rand -base64 32)"`,
+  and set `mfaSecret`. Authenticator secrets are stored sealed with AES-256-GCM
+  under this key, so keep it with the database backups' recovery material.
+  Without the key, admin pages stay locked.
+- **First sign-in.** An administrator without an authenticator is asked to scan a
+  QR code, confirm a code and save ten recovery codes, which are shown once. Set up
+  every administrator promptly after deployment: until then, anyone with that
+  admin's password could enroll their own authenticator.
+- **Every sign-in.** After the password, enter the current 6-digit code or one
+  unused recovery code. Each code works once. Five wrong codes in a row lock code
+  entry for 15 minutes.
+- **Lost phone and recovery codes.** In the Store web pod run
+  `node server/reset-admin-mfa.mjs <admin email>`. It removes the authenticator
+  and recovery codes and signs the administrator out everywhere; they set up a
+  new authenticator at the next sign-in.
 For an HMLAB deployment, verify that the `https-dev` listener allows the store
 namespace, DNS resolves to the correct ingress, and the certificate covers the
 store hostname. The Helm chart ships a separate web Deployment, worker Deployment,

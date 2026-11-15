@@ -8,6 +8,7 @@ import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
 import { hashPassword } from '../server/security.mjs';
+import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
 
 test('customer request, admin approval and provisioned instance are isolated by account', {skip:!process.env.STORE_TEST_DATABASE_URL}, async t => {
   const db=connect({DATABASE_URL:process.env.STORE_TEST_DATABASE_URL});
@@ -53,7 +54,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
     HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
     STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true',
     STORE_PILOT_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key',
-    STORE_REPORT_TOKEN:'local-test-report-token'
+    STORE_REPORT_TOKEN:'local-test-report-token', STORE_MFA_KEY:testMfaKey,
+    // Separate rate-limit buckets per request (X-Forwarded-For from loopback is trusted).
+    STORE_TRUST_PROXY:'loopback'
   };
   const provider=hmlab(env);
   const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
@@ -62,9 +65,10 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const internal=storeInternalApp({db,env}).listen(0,'127.0.0.1');
   t.after(()=>internal.close());
   await once(internal,'listening');
+  let clientIp=0;
   async function call(path,{method='GET',body,cookie,origin=env.STORE_ORIGIN}={}) {
     const response=await fetch('http://127.0.0.1:'+server.address().port+'/api'+path,{
-      method,headers:{'Content-Type':'application/json','X-Store-Request':'1',Origin:origin,...(cookie && {Cookie:cookie})},
+      method,headers:{'Content-Type':'application/json','X-Store-Request':'1','X-Forwarded-For':'203.0.113.'+(++clientIp%250),Origin:origin,...(cookie && {Cookie:cookie})},
       body:body && JSON.stringify(body)
     });
     return {status:response.status,cookie:response.headers.get('set-cookie')?.split(';')[0],
@@ -79,6 +83,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
   assert.equal(owner.status,201);
   assert.equal(other.status,201);
   assert.equal(admin.body.account.role,'admin');
+  // Admin APIs stay closed until this session is verified with an authenticator code.
+  assert.equal((await call('/admin/requests',{cookie:admin.cookie})).status,403);
+  await enrollAdmin(async (path,body)=>call(path,{method:'POST',body,cookie:admin.cookie}));
   const request={method:'POST',cookie:owner.cookie,body:{solution:'construction',term:12,seats:20}};
   assert.equal((await call('/subscriptions',{...request,origin:'https://different.example'})).status,403);
   const result=await call('/subscriptions',request);

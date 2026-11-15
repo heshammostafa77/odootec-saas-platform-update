@@ -7,6 +7,7 @@ import { validTenantAccess } from './tenant-access.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
 import { customerMetrics } from './monitoring.mjs';
 import { createCspReportReceiver } from './csp-reports.mjs';
+import { registerAdminMfa } from './admin-mfa.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -132,9 +133,14 @@ export function storeApp({ db, provider, env = process.env }) {
   async function account(req, res, next) {
     const key = sessionToken(req);
     if (key) {
-      const { rows } = await db.query(
-        'SELECT a.id,a.email,a.company,a.role,a.odoo_subdomain FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
-      req.account = rows[0];
+      const { rows:[row] } = await db.query(
+        'SELECT a.id,a.email,a.company,a.role,a.odoo_subdomain,s.mfa_verified_at IS NOT NULL AS mfa_verified FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
+      if (row) {
+        const { mfa_verified, ...profile } = row;
+        req.account = profile;
+        // Kept off req.account, which /api/session returns to the browser as-is.
+        req.mfaVerified = profile.role === 'admin' && mfa_verified;
+      }
     }
     next();
   }
@@ -144,6 +150,8 @@ export function storeApp({ db, provider, env = process.env }) {
   }
   function admin(req, res, next) {
     if (req.account?.role !== 'admin') return error(res, 403, 'Administrator access is required.');
+    // Every admin API needs a session verified with an authenticator or recovery code (finding H2).
+    if (!req.mfaVerified) return res.status(403).json({ error:'Verify your sign-in code to continue.', mfa:'required' });
     next();
   }
   async function signIn(req, res, id) {
@@ -160,8 +168,12 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('SELECT 1 FROM subscriptions LIMIT 1');
     res.json({ ok:true });
   });
-  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview, acceptingRequests,
-    ...(managed && {odooDomain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'}) }));
+  const mfaStatus = registerAdminMfa(app, { db, env, account, signedIn, limitAuth, sessionKey: sessionToken });
+  app.get('/api/session', account, async (req, res) => {
+    const mfa = await mfaStatus(req);
+    res.json({ account: req.account || null, preview, acceptingRequests, ...(mfa && {mfa}),
+      ...(managed && {odooDomain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'}) });
+  });
   function openForRequests(_req, res, next) {
     if (!acceptingRequests) return error(res,503,'Subscription requests are currently closed.');
     next();

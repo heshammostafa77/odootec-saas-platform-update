@@ -7,6 +7,7 @@ acceptRequests: true
 smtpSecret: odootec-store-smtp
 hmlabSecret: odootec-store-live-pilot
 reportingSecret: saas-store-report
+mfaSecret: odootec-store-mfa
 managedHmlabSecret: hmlab-managed-saas-provider
 cspReportOnly: true
 initializeSchema: true

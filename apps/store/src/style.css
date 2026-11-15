@@ -301,3 +301,8 @@ tr.selected { background: #e4f0ea; }
 .resource-sizing .form { margin-top: 12px; }
 .sizing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .sizing-fields input[readonly] { background: #f6f4ee; }
+
+.mfa-qr { display: block; width: 200px; height: 200px; margin-block: 16px; background: #fff; padding: 8px; border-radius: 6px; }
+.setup-key { font: .95rem/1.4 ui-monospace, monospace; letter-spacing: .04em; overflow-wrap: anywhere; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 16px; list-style: none; padding: 0; margin-block: 16px; }
+.recovery-codes code { font: 1rem/1.4 ui-monospace, monospace; letter-spacing: .05em; }
