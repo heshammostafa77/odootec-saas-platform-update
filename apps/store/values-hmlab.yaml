@@ -1,5 +1,5 @@
 host: store.dev.odootec.com
-image: registry.dev.odootec.com/odootec-store@sha256:6062af6c1c099606e4395a37bbff6d180805fe2f111d62b608e3b9e6c9375957
+image: registry.dev.odootec.com/odootec-store@sha256:e0191d6a7b23c5cd943aeb314518574dd4bef82e715f7a26065de2b3a3e8ca4b
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
