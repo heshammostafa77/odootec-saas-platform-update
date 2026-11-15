@@ -1,0 +1,825 @@
+{
+  "operatorImage": "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07",
+  "pluginImage": "ghcr.io/cloudnative-pg/plugin-barman-cloud@sha256:c75acad19a36e8176cfe2885761ff1b836c6ef977d7257e298c99a28b5c302ef",
+  "persistentVolumeCount": 1,
+  "sourceSHA256": "4e4ae538fa19ac201adbf7efb159769b168af1f68d84b2af3a015bf6919d9b40",
+  "profileHash": "ee881979fe47f7a90bd0051dff55625bde498f60d912350458e2b877abb69169",
+  "podSpec": {
+    "containers": [
+      {
+        "name": "postgres",
+        "image": "ghcr.io/cloudnative-pg/postgresql@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3",
+        "command": [
+          "/controller/manager",
+          "instance",
+          "run",
+          "--status-port-tls"
+        ],
+        "ports": [
+          {
+            "name": "postgresql",
+            "containerPort": 5432,
+            "protocol": "TCP"
+          },
+          {
+            "name": "metrics",
+            "containerPort": 9187,
+            "protocol": "TCP"
+          },
+          {
+            "name": "status",
+            "containerPort": 8000,
+            "protocol": "TCP"
+          }
+        ],
+        "env": [
+          {
+            "name": "PGDATA",
+            "value": "/var/lib/postgresql/data/pgdata"
+          },
+          {
+            "name": "POD_NAME",
+            "value": "platform-db-1"
+          },
+          {
+            "name": "NAMESPACE",
+            "value": "odoo-platform"
+          },
+          {
+            "name": "CLUSTER_NAME",
+            "value": "platform-db"
+          },
+          {
+            "name": "PSQL_HISTORY",
+            "value": "/controller/tmp/.psql_history"
+          },
+          {
+            "name": "PGPORT",
+            "value": "5432"
+          },
+          {
+            "name": "PGHOST",
+            "value": "/controller/run"
+          },
+          {
+            "name": "TMPDIR",
+            "value": "/controller/tmp"
+          }
+        ],
+        "resources": {
+          "requests": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "ephemeral-storage": "256Mi"
+          },
+          "limits": {
+            "cpu": "2",
+            "memory": "2Gi",
+            "ephemeral-storage": "1Gi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "pgdata",
+            "mountPath": "/var/lib/postgresql/data"
+          },
+          {
+            "name": "scratch-data",
+            "mountPath": "/run"
+          },
+          {
+            "name": "scratch-data",
+            "mountPath": "/controller"
+          },
+          {
+            "name": "shm",
+            "mountPath": "/dev/shm"
+          },
+          {
+            "name": "plugins",
+            "mountPath": "/plugins"
+          }
+        ],
+        "livenessProbe": {
+          "httpGet": {
+            "path": "/healthz",
+            "port": 8000,
+            "scheme": "HTTPS"
+          },
+          "timeoutSeconds": 5,
+          "periodSeconds": 10
+        },
+        "readinessProbe": {
+          "httpGet": {
+            "path": "/readyz",
+            "port": 8000,
+            "scheme": "HTTPS"
+          },
+          "timeoutSeconds": 5,
+          "periodSeconds": 10
+        },
+        "startupProbe": {
+          "httpGet": {
+            "path": "/startupz",
+            "port": 8000,
+            "scheme": "HTTPS"
+          },
+          "timeoutSeconds": 5,
+          "periodSeconds": 10,
+          "failureThreshold": 360
+        },
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      }
+    ],
+    "initContainers": [
+      {
+        "name": "bootstrap-controller",
+        "image": "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07",
+        "command": [
+          "/manager",
+          "bootstrap",
+          "/controller/manager"
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "ephemeral-storage": "1Gi",
+            "memory": "2Gi"
+          },
+          "requests": {
+            "cpu": "500m",
+            "ephemeral-storage": "256Mi",
+            "memory": "1Gi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "pgdata",
+            "mountPath": "/var/lib/postgresql/data"
+          },
+          {
+            "name": "scratch-data",
+            "mountPath": "/run"
+          },
+          {
+            "name": "scratch-data",
+            "mountPath": "/controller"
+          },
+          {
+            "name": "shm",
+            "mountPath": "/dev/shm"
+          }
+        ],
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      },
+      {
+        "name": "plugin-barman-cloud",
+        "image": "ghcr.io/cloudnative-pg/plugin-barman-cloud@sha256:c75acad19a36e8176cfe2885761ff1b836c6ef977d7257e298c99a28b5c302ef",
+        "args": [
+          "instance"
+        ],
+        "env": [
+          {
+            "name": "PGDATA",
+            "value": "/var/lib/postgresql/data/pgdata"
+          },
+          {
+            "name": "POD_NAME",
+            "value": "platform-db-1"
+          },
+          {
+            "name": "NAMESPACE",
+            "value": "odoo-platform"
+          },
+          {
+            "name": "CLUSTER_NAME",
+            "value": "platform-db"
+          },
+          {
+            "name": "PSQL_HISTORY",
+            "value": "/controller/tmp/.psql_history"
+          },
+          {
+            "name": "PGPORT",
+            "value": "5432"
+          },
+          {
+            "name": "PGHOST",
+            "value": "/controller/run"
+          },
+          {
+            "name": "TMPDIR",
+            "value": "/controller/tmp"
+          },
+          {
+            "name": "SPOOL_DIRECTORY",
+            "value": "/controller/wal-restore-spool"
+          },
+          {
+            "name": "CUSTOM_CNPG_GROUP",
+            "value": "postgresql.cnpg.io"
+          },
+          {
+            "name": "CUSTOM_CNPG_VERSION",
+            "value": "v1"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "ephemeral-storage": "1Gi",
+            "memory": "256Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "ephemeral-storage": "256Mi",
+            "memory": "128Mi"
+          }
+        },
+        "restartPolicy": "Always",
+        "volumeMounts": [
+          {
+            "name": "pgdata",
+            "mountPath": "/var/lib/postgresql/data"
+          },
+          {
+            "name": "scratch-data",
+            "mountPath": "/controller"
+          },
+          {
+            "name": "shm",
+            "mountPath": "/dev/shm"
+          },
+          {
+            "name": "plugins",
+            "mountPath": "/plugins"
+          }
+        ],
+        "startupProbe": {
+          "exec": {
+            "command": [
+              "/manager",
+              "healthcheck",
+              "unix"
+            ]
+          },
+          "timeoutSeconds": 5,
+          "periodSeconds": 1,
+          "failureThreshold": 30
+        },
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      }
+    ]
+  },
+  "generatedPod": {
+    "kind": "Pod",
+    "apiVersion": "v1",
+    "metadata": {
+      "name": "platform-db-1",
+      "namespace": "odoo-platform",
+      "labels": {
+        "app.kubernetes.io/component": "database",
+        "app.kubernetes.io/instance": "platform-db",
+        "app.kubernetes.io/managed-by": "cloudnative-pg",
+        "app.kubernetes.io/name": "postgresql",
+        "app.kubernetes.io/version": "0",
+        "cnpg.io/cluster": "platform-db",
+        "cnpg.io/instanceName": "platform-db-1",
+        "cnpg.io/podRole": "instance"
+      },
+      "annotations": {
+        "cnpg.io/nodeSerial": "1",
+        "cnpg.io/podEnvHash": "57595bb575",
+        "cnpg.io/podSpec": "{\"volumes\":[{\"name\":\"pgdata\",\"persistentVolumeClaim\":{\"claimName\":\"platform-db-1\"}},{\"name\":\"scratch-data\",\"emptyDir\":{}},{\"name\":\"shm\",\"emptyDir\":{\"medium\":\"Memory\"}}],\"initContainers\":[{\"name\":\"bootstrap-controller\",\"image\":\"ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07\",\"command\":[\"/manager\",\"bootstrap\",\"/controller/manager\"],\"resources\":{\"limits\":{\"cpu\":\"2\",\"ephemeral-storage\":\"1Gi\",\"memory\":\"2Gi\"},\"requests\":{\"cpu\":\"500m\",\"ephemeral-storage\":\"256Mi\",\"memory\":\"1Gi\"}},\"volumeMounts\":[{\"name\":\"pgdata\",\"mountPath\":\"/var/lib/postgresql/data\"},{\"name\":\"scratch-data\",\"mountPath\":\"/run\"},{\"name\":\"scratch-data\",\"mountPath\":\"/controller\"},{\"name\":\"shm\",\"mountPath\":\"/dev/shm\"}],\"securityContext\":{\"capabilities\":{\"drop\":[\"ALL\"]},\"privileged\":false,\"runAsNonRoot\":true,\"readOnlyRootFilesystem\":true,\"allowPrivilegeEscalation\":false,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}],\"containers\":[{\"name\":\"postgres\",\"image\":\"ghcr.io/cloudnative-pg/postgresql@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3\",\"command\":[\"/controller/manager\",\"instance\",\"run\",\"--status-port-tls\"],\"ports\":[{\"name\":\"postgresql\",\"containerPort\":5432,\"protocol\":\"TCP\"},{\"name\":\"metrics\",\"containerPort\":9187,\"protocol\":\"TCP\"},{\"name\":\"status\",\"containerPort\":8000,\"protocol\":\"TCP\"}],\"env\":[{\"name\":\"PGDATA\",\"value\":\"/var/lib/postgresql/data/pgdata\"},{\"name\":\"POD_NAME\",\"value\":\"platform-db-1\"},{\"name\":\"NAMESPACE\",\"value\":\"odoo-platform\"},{\"name\":\"CLUSTER_NAME\",\"value\":\"platform-db\"},{\"name\":\"PSQL_HISTORY\",\"value\":\"/controller/tmp/.psql_history\"},{\"name\":\"PGPORT\",\"value\":\"5432\"},{\"name\":\"PGHOST\",\"value\":\"/controller/run\"},{\"name\":\"TMPDIR\",\"value\":\"/controller/tmp\"}],\"resources\":{\"limits\":{\"cpu\":\"2\",\"ephemeral-storage\":\"1Gi\",\"memory\":\"2Gi\"},\"requests\":{\"cpu\":\"500m\",\"ephemeral-storage\":\"256Mi\",\"memory\":\"1Gi\"}},\"volumeMounts\":[{\"name\":\"pgdata\",\"mountPath\":\"/var/lib/postgresql/data\"},{\"name\":\"scratch-data\",\"mountPath\":\"/run\"},{\"name\":\"scratch-data\",\"mountPath\":\"/controller\"},{\"name\":\"shm\",\"mountPath\":\"/dev/shm\"}],\"livenessProbe\":{\"httpGet\":{\"path\":\"/healthz\",\"port\":8000,\"scheme\":\"HTTPS\"},\"timeoutSeconds\":5,\"periodSeconds\":10},\"readinessProbe\":{\"httpGet\":{\"path\":\"/readyz\",\"port\":8000,\"scheme\":\"HTTPS\"},\"timeoutSeconds\":5,\"periodSeconds\":10},\"startupProbe\":{\"httpGet\":{\"path\":\"/startupz\",\"port\":8000,\"scheme\":\"HTTPS\"},\"timeoutSeconds\":5,\"periodSeconds\":10,\"failureThreshold\":360},\"securityContext\":{\"capabilities\":{\"drop\":[\"ALL\"]},\"privileged\":false,\"runAsNonRoot\":true,\"readOnlyRootFilesystem\":true,\"allowPrivilegeEscalation\":false,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}],\"terminationGracePeriodSeconds\":1800,\"serviceAccountName\":\"platform-db\",\"securityContext\":{\"runAsUser\":26,\"runAsGroup\":26,\"runAsNonRoot\":true,\"fsGroup\":26,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"hostname\":\"platform-db-1\",\"affinity\":{\"podAntiAffinity\":{\"requiredDuringSchedulingIgnoredDuringExecution\":[{\"labelSelector\":{\"matchExpressions\":[{\"key\":\"cnpg.io/cluster\",\"operator\":\"In\",\"values\":[\"platform-db\"]},{\"key\":\"cnpg.io/podRole\",\"operator\":\"In\",\"values\":[\"instance\"]}]},\"topologyKey\":\"kubernetes.io/hostname\"}]}}}"
+      }
+    },
+    "spec": {
+      "volumes": [
+        {
+          "name": "pgdata",
+          "persistentVolumeClaim": {
+            "claimName": "platform-db-1"
+          }
+        },
+        {
+          "name": "scratch-data",
+          "emptyDir": {}
+        },
+        {
+          "name": "shm",
+          "emptyDir": {
+            "medium": "Memory"
+          }
+        },
+        {
+          "name": "plugins",
+          "emptyDir": {}
+        }
+      ],
+      "initContainers": [
+        {
+          "name": "bootstrap-controller",
+          "image": "ghcr.io/cloudnative-pg/cloudnative-pg@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07",
+          "command": [
+            "/manager",
+            "bootstrap",
+            "/controller/manager"
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "ephemeral-storage": "1Gi",
+              "memory": "2Gi"
+            },
+            "requests": {
+              "cpu": "500m",
+              "ephemeral-storage": "256Mi",
+              "memory": "1Gi"
+            }
+          },
+          "volumeMounts": [
+            {
+              "name": "pgdata",
+              "mountPath": "/var/lib/postgresql/data"
+            },
+            {
+              "name": "scratch-data",
+              "mountPath": "/run"
+            },
+            {
+              "name": "scratch-data",
+              "mountPath": "/controller"
+            },
+            {
+              "name": "shm",
+              "mountPath": "/dev/shm"
+            }
+          ],
+          "securityContext": {
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            },
+            "privileged": false,
+            "runAsNonRoot": true,
+            "readOnlyRootFilesystem": true,
+            "allowPrivilegeEscalation": false,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          }
+        },
+        {
+          "name": "plugin-barman-cloud",
+          "image": "ghcr.io/cloudnative-pg/plugin-barman-cloud@sha256:c75acad19a36e8176cfe2885761ff1b836c6ef977d7257e298c99a28b5c302ef",
+          "args": [
+            "instance"
+          ],
+          "env": [
+            {
+              "name": "PGDATA",
+              "value": "/var/lib/postgresql/data/pgdata"
+            },
+            {
+              "name": "POD_NAME",
+              "value": "platform-db-1"
+            },
+            {
+              "name": "NAMESPACE",
+              "value": "odoo-platform"
+            },
+            {
+              "name": "CLUSTER_NAME",
+              "value": "platform-db"
+            },
+            {
+              "name": "PSQL_HISTORY",
+              "value": "/controller/tmp/.psql_history"
+            },
+            {
+              "name": "PGPORT",
+              "value": "5432"
+            },
+            {
+              "name": "PGHOST",
+              "value": "/controller/run"
+            },
+            {
+              "name": "TMPDIR",
+              "value": "/controller/tmp"
+            },
+            {
+              "name": "SPOOL_DIRECTORY",
+              "value": "/controller/wal-restore-spool"
+            },
+            {
+              "name": "CUSTOM_CNPG_GROUP",
+              "value": "postgresql.cnpg.io"
+            },
+            {
+              "name": "CUSTOM_CNPG_VERSION",
+              "value": "v1"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "500m",
+              "ephemeral-storage": "1Gi",
+              "memory": "256Mi"
+            },
+            "requests": {
+              "cpu": "100m",
+              "ephemeral-storage": "256Mi",
+              "memory": "128Mi"
+            }
+          },
+          "restartPolicy": "Always",
+          "volumeMounts": [
+            {
+              "name": "pgdata",
+              "mountPath": "/var/lib/postgresql/data"
+            },
+            {
+              "name": "scratch-data",
+              "mountPath": "/controller"
+            },
+            {
+              "name": "shm",
+              "mountPath": "/dev/shm"
+            },
+            {
+              "name": "plugins",
+              "mountPath": "/plugins"
+            }
+          ],
+          "startupProbe": {
+            "exec": {
+              "command": [
+                "/manager",
+                "healthcheck",
+                "unix"
+              ]
+            },
+            "timeoutSeconds": 5,
+            "periodSeconds": 1,
+            "failureThreshold": 30
+          },
+          "securityContext": {
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            },
+            "privileged": false,
+            "runAsNonRoot": true,
+            "readOnlyRootFilesystem": true,
+            "allowPrivilegeEscalation": false,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          }
+        }
+      ],
+      "containers": [
+        {
+          "name": "postgres",
+          "image": "ghcr.io/cloudnative-pg/postgresql@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3",
+          "command": [
+            "/controller/manager",
+            "instance",
+            "run",
+            "--status-port-tls"
+          ],
+          "ports": [
+            {
+              "name": "postgresql",
+              "containerPort": 5432,
+              "protocol": "TCP"
+            },
+            {
+              "name": "metrics",
+              "containerPort": 9187,
+              "protocol": "TCP"
+            },
+            {
+              "name": "status",
+              "containerPort": 8000,
+              "protocol": "TCP"
+            }
+          ],
+          "env": [
+            {
+              "name": "PGDATA",
+              "value": "/var/lib/postgresql/data/pgdata"
+            },
+            {
+              "name": "POD_NAME",
+              "value": "platform-db-1"
+            },
+            {
+              "name": "NAMESPACE",
+              "value": "odoo-platform"
+            },
+            {
+              "name": "CLUSTER_NAME",
+              "value": "platform-db"
+            },
+            {
+              "name": "PSQL_HISTORY",
+              "value": "/controller/tmp/.psql_history"
+            },
+            {
+              "name": "PGPORT",
+              "value": "5432"
+            },
+            {
+              "name": "PGHOST",
+              "value": "/controller/run"
+            },
+            {
+              "name": "TMPDIR",
+              "value": "/controller/tmp"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "ephemeral-storage": "1Gi",
+              "memory": "2Gi"
+            },
+            "requests": {
+              "cpu": "500m",
+              "ephemeral-storage": "256Mi",
+              "memory": "1Gi"
+            }
+          },
+          "volumeMounts": [
+            {
+              "name": "pgdata",
+              "mountPath": "/var/lib/postgresql/data"
+            },
+            {
+              "name": "scratch-data",
+              "mountPath": "/run"
+            },
+            {
+              "name": "scratch-data",
+              "mountPath": "/controller"
+            },
+            {
+              "name": "shm",
+              "mountPath": "/dev/shm"
+            },
+            {
+              "name": "plugins",
+              "mountPath": "/plugins"
+            }
+          ],
+          "livenessProbe": {
+            "httpGet": {
+              "path": "/healthz",
+              "port": 8000,
+              "scheme": "HTTPS"
+            },
+            "timeoutSeconds": 5,
+            "periodSeconds": 10
+          },
+          "readinessProbe": {
+            "httpGet": {
+              "path": "/readyz",
+              "port": 8000,
+              "scheme": "HTTPS"
+            },
+            "timeoutSeconds": 5,
+            "periodSeconds": 10
+          },
+          "startupProbe": {
+            "httpGet": {
+              "path": "/startupz",
+              "port": 8000,
+              "scheme": "HTTPS"
+            },
+            "timeoutSeconds": 5,
+            "periodSeconds": 10,
+            "failureThreshold": 360
+          },
+          "securityContext": {
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            },
+            "privileged": false,
+            "runAsNonRoot": true,
+            "readOnlyRootFilesystem": true,
+            "allowPrivilegeEscalation": false,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          }
+        }
+      ],
+      "terminationGracePeriodSeconds": 1800,
+      "serviceAccountName": "platform-db",
+      "securityContext": {
+        "runAsUser": 26,
+        "runAsGroup": 26,
+        "runAsNonRoot": true,
+        "fsGroup": 26,
+        "seccompProfile": {
+          "type": "RuntimeDefault"
+        }
+      },
+      "hostname": "platform-db-1",
+      "affinity": {
+        "podAntiAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": [
+            {
+              "labelSelector": {
+                "matchExpressions": [
+                  {
+                    "key": "cnpg.io/cluster",
+                    "operator": "In",
+                    "values": [
+                      "platform-db"
+                    ]
+                  },
+                  {
+                    "key": "cnpg.io/podRole",
+                    "operator": "In",
+                    "values": [
+                      "instance"
+                    ]
+                  }
+                ]
+              },
+              "topologyKey": "kubernetes.io/hostname"
+            }
+          ]
+        }
+      }
+    },
+    "status": {}
+  },
+  "provenance": {
+    "archives": {
+      "cnpg-source": "a7a814f2c5a67412de95061190772f6f297727c2a6178b0f54fbf766b8d56a59",
+      "barman-source": "71784b3bb10c92e63f61048404a24b7754bcd383a9313588802189a5aced8368"
+    },
+    "harnesses": {
+      "barman_contract_test.go": "a2607f07f92fc1d20b8298c03bfcbe75ec2a3f7458d6e869e20dc89b59d4c97d",
+      "cnpg_contract_test.go": "de8257663309c262f2b5234ebe2e1b9a281502dc13aef90416ceb453a06ad944"
+    },
+    "cluster": {
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Cluster",
+      "metadata": {
+        "name": "platform-db",
+        "labels": {
+          "odoo-platform.io/installation": "odoo-platform",
+          "app.kubernetes.io/managed-by": "odoo-platform-installer"
+        },
+        "namespace": "odoo-platform"
+      },
+      "spec": {
+        "instances": 3,
+        "imageName": "ghcr.io/cloudnative-pg/postgresql@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3",
+        "enableSuperuserAccess": false,
+        "resources": {
+          "requests": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "ephemeral-storage": "256Mi"
+          },
+          "limits": {
+            "cpu": "2",
+            "memory": "2Gi",
+            "ephemeral-storage": "1Gi"
+          }
+        },
+        "affinity": {
+          "topologyKey": "kubernetes.io/hostname",
+          "podAntiAffinityType": "required"
+        },
+        "postgresql": {
+          "parameters": {
+            "shared_buffers": "512MB",
+            "effective_cache_size": "1GB",
+            "work_mem": "4MB",
+            "maintenance_work_mem": "64MB",
+            "max_connections": "100"
+          }
+        },
+        "bootstrap": {
+          "initdb": {
+            "database": "platform",
+            "owner": "platform"
+          }
+        },
+        "storage": {
+          "storageClass": "do-block-storage",
+          "size": "10Gi"
+        },
+        "plugins": [
+          {
+            "name": "barman-cloud.cloudnative-pg.io",
+            "isWALArchiver": true,
+            "parameters": {
+              "barmanObjectName": "odoo-platform-backup"
+            }
+          }
+        ]
+      }
+    },
+    "store": {
+      "apiVersion": "barmancloud.cnpg.io/v1",
+      "kind": "ObjectStore",
+      "metadata": {
+        "name": "odoo-platform-backup",
+        "labels": {
+          "odoo-platform.io/installation": "odoo-platform",
+          "app.kubernetes.io/managed-by": "odoo-platform-installer"
+        },
+        "namespace": "odoo-platform"
+      },
+      "spec": {
+        "configuration": {
+          "destinationPath": "s3://your-platform-backups/odoo-platform/postgres",
+          "endpointURL": "https://region.digitaloceanspaces.com",
+          "s3Credentials": {
+            "accessKeyId": {
+              "name": "platform-backup",
+              "key": "ACCESS_KEY_ID"
+            },
+            "secretAccessKey": {
+              "name": "platform-backup",
+              "key": "ACCESS_SECRET_KEY"
+            }
+          },
+          "wal": {
+            "compression": "gzip"
+          },
+          "data": {
+            "compression": "gzip"
+          }
+        },
+        "retentionPolicy": "30d",
+        "instanceSidecarConfiguration": {
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "128Mi",
+              "ephemeral-storage": "256Mi"
+            },
+            "limits": {
+              "cpu": "500m",
+              "memory": "256Mi",
+              "ephemeral-storage": "1Gi"
+            }
+          }
+        }
+      }
+    }
+  },
+  "scope": "offline release functions with fake ObjectStore; conservative Barman-enabled budget; not a real admission/defaulting/fencing test"
+}

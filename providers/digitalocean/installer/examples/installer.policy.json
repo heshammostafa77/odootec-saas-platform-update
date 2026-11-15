@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "tls": {"mode": "existingSecret", "secretName": "odoo-platform-wildcard-tls", "issuerName": "platform-acme", "acmeDirectory": "https://acme-staging-v02.api.letsencrypt.org/directory", "dnsZone": "example.com"},
+  "network": {"dnsNamespace": "kube-system", "dnsSelector": {"k8s-app": "kube-dns"}, "httpsCIDRs": ["198.51.100.0/24"], "apiServerCIDRs": ["203.0.113.10/32"], "webhookSourceCIDRs": ["203.0.113.0/24"], "reviewedForLive": false},
+  "backupTrust": {"mode": "system", "caSecret": null, "caKey": null, "caSHA256": null}
+}

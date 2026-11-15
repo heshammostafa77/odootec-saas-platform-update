@@ -1,0 +1,232 @@
+"""Trusted build helper. Repository code runs only in check/upgrade, never during extraction."""
+import ast
+import base64
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import subprocess
+import sys
+import tarfile
+import xml.etree.ElementTree as ET
+
+WORK = Path('/work')
+RUNNER = Path('/runner')
+BUNDLE = Path('/bundle')
+
+
+def extract():
+    metadata = json.loads((RUNNER / 'archive.json').read_text())
+    archive = b''.join((BUNDLE / name).read_bytes() for name in metadata['parts'])
+    if hashlib.sha256(archive).hexdigest() != metadata['sha256']:
+        raise ValueError('Source archive checksum mismatch')
+    destination = WORK / 'addons'
+    destination.mkdir(parents=True, exist_ok=True)
+    total = count = 0
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
+        for member in source:
+            total += member.size
+            count += 1
+            if total > 64 * 1024 * 1024 or count > 10000:
+                raise ValueError('Repository exceeds the 64 MiB / 10000 entry build limit')
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or '..' in path.parts:
+                raise ValueError('Unsafe archive path')
+            relative = path.parts[1:]
+            if not relative:
+                continue
+            if relative == ('requirements.txt',) and member.isfile():
+                if source.extractfile(member).read().strip():
+                    raise ValueError('Python requirements need an administrator-built base image; automatic pip installation is not enabled')
+            if relative[0] != 'addons':
+                continue
+            if member.isdir():
+                continue
+            if not member.isfile() or member.size > 8 * 1024 * 1024:
+                raise ValueError('Addon links, submodules and files over 8 MiB are unsupported')
+            if len(relative) < 3 or relative[1] == 'hmlab_shared_state':
+                raise ValueError('Place each addon in addons/<module>; hmlab_shared_state is reserved')
+            target = destination.joinpath(*relative[1:])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            content = source.extractfile(member).read()
+            if target.suffix == '.py':
+                ast.parse(content, filename=str(target))
+            if target.suffix == '.xml':
+                ET.fromstring(content)
+            target.write_bytes(content)
+    modules = []
+    versions = {}
+    for path in sorted(destination.glob('*/__manifest__.py')):
+        name = path.parent.name
+        if not name.isidentifier():
+            raise ValueError('Invalid addon directory name')
+        manifest = ast.literal_eval(path.read_text())
+        if not isinstance(manifest, dict):
+            raise ValueError('Addon manifest must be a dictionary')
+        if manifest.get('installable', True):
+            modules.append(name)
+            versions[name] = manifest.get('version', '1.0')
+    if not modules:
+        raise ValueError('No installable addons were found in addons/')
+    (WORK / 'versions.json').write_text(json.dumps(versions))
+    (WORK / 'modules.json').write_text(json.dumps(modules))
+    print('BUILD_MODULES:' + json.dumps(modules), flush=True)
+    print('Validated source syntax, XML and manifests: ' + ', '.join(modules), flush=True)
+
+
+def validate_storage():
+    import psycopg2
+    with psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('public.ir_attachment')")
+            if not cursor.fetchone()[0]:
+                return  # Brand-new database, initialized by this build.
+            cursor.execute("SELECT count(*) FROM public.ir_attachment WHERE store_fname IS NOT NULL")
+            if cursor.fetchone()[0]:
+                raise ValueError('File-backed attachments are present. Migrate them to PostgreSQL using the original filestore before deploying; production is unchanged during checks.')
+            cursor.execute("SELECT value FROM public.ir_config_parameter WHERE key='ir_attachment.location'")
+            row = cursor.fetchone()
+            if not row or row[0] != 'db':
+                raise ValueError('Enable PostgreSQL attachment storage before deploying this project')
+
+
+NEUTRALIZE = """
+from odoo.modules.neutralize import neutralize_database
+env.cr.execute("DELETE FROM ir_mail_server WHERE name = 'neutralization - disable emails' AND smtp_host = 'invalid'")
+neutralize_database(env.cr)
+env.invalidate_all()
+env.cr.commit()
+"""
+
+
+def neutralize(addons):
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http',
+                    '--workers=0', '--max-cron-threads=0', '--addons-path=' + addons],
+                   input=NEUTRALIZE, text=True, check=True)
+
+
+def version_key(version):
+    parts = [int(part) for part in version.split('.')]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def module_plan(versions, installed, previous=(), development=False, policy='all', selected=(), normalize=lambda v: v):
+    """Plan from the target database, never from the staging database's activation state."""
+    missing = (set(previous) - set(versions)) & set(installed)
+    if missing:
+        raise ValueError('Uninstall removed addons before deleting their source: ' + ', '.join(sorted(missing)))
+    if policy not in ('all', 'selected', 'none'):
+        raise ValueError('Invalid Development module installation policy')
+    install = []
+    if development:
+        install = sorted(set(versions) if policy == 'all' else set(selected) & set(versions) if policy == 'selected' else set())
+        if policy == 'selected' and set(selected) - set(versions):
+            raise ValueError('Selected Development modules are missing from addons/')
+    upgrades = []
+    for name in sorted(set(versions) & set(installed)):
+        current = installed[name]
+        if not current:
+            raise ValueError('Cannot determine installed version for ' + name)
+        incoming = normalize(versions[name])
+        if version_key(incoming) > version_key(current):
+            upgrades.append(name)
+    return {'install': sorted(set(install) - set(installed)), 'upgrade': upgrades,
+            'available': sorted(set(versions) - set(installed) - set(install))}
+
+
+def database_modules():
+    import psycopg2
+    with psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('public.ir_module_module')")
+            if not cursor.fetchone()[0]:
+                return {}
+            cursor.execute("SELECT name, latest_version FROM ir_module_module WHERE state IN ('installed', 'to upgrade', 'to remove')")
+            return dict(cursor.fetchall())
+
+
+def canonical_version(version):
+    from odoo.modules.module import adapt_version
+    return adapt_version(version)
+
+
+def _execute(check):
+    validate_storage()
+    modules = json.loads((WORK / 'modules.json').read_text())
+    addons = os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'
+    neutralized = check or os.environ.get('HMLAB_NEUTRALIZE_DATABASE') == 'true'
+    # Existing test copies must be scrubbed before executing repository tests.
+    if neutralized and os.environ.get('FRESH_DATABASE') != 'true':
+        neutralize(addons)
+    versions = json.loads((WORK / 'versions.json').read_text())
+    installed = database_modules()
+    plan = module_plan(versions, installed,
+                       json.loads(os.environ.get('PREVIOUS_MODULES', '[]')),
+                       os.environ.get('BUILD_DEVELOPMENT') == 'true',
+                       os.environ.get('DEVELOPMENT_MODULE_POLICY', 'all'),
+                       json.loads(os.environ.get('DEVELOPMENT_MODULES', '[]')), canonical_version)
+    print('BUILD_MODULE_PLAN:' + json.dumps(plan, sort_keys=True), flush=True)
+    command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
+               '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state',
+               '--addons-path=' + addons]
+    install = plan['install'][:]
+    if os.environ.get('FRESH_DATABASE') == 'true':
+        install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]
+    if install:
+        command += ['-i', ','.join(sorted(set(install)))]
+    if plan['upgrade']:
+        command += ['-u', ','.join(plan['upgrade'])]
+    if check:
+        command += ['--test-enable', '--test-tags=' + (','.join('/' + name for name in sorted(set(plan['install'] + plan['upgrade']))) or '/__hmlab_no_module_tests__'), '--http-interface=127.0.0.1']
+    else:
+        command += ['--no-http']
+    subprocess.run(command, check=True)
+    # Preserve icons/assets made while upgrading; initialize forked databases' Connect identity.
+    setup = '''
+import os
+env['ir.module.module'].sudo().update_list()
+p = env['ir.config_parameter'].sudo()
+get = getattr(p, 'get_str', None) or p.get_param
+set = getattr(p, 'set_str', None) or p.set_param
+set('ir_attachment.location', 'db')
+env['ir.attachment'].sudo().force_storage()
+if os.environ.get('HMLAB_CONNECT_PASSWORD') and not get('hmlab.connect_initialized'):
+    env.ref('base.user_admin').write({'password': os.environ['HMLAB_CONNECT_PASSWORD']})
+    set('hmlab.connect_initialized', '1')
+if os.environ.get('HMLAB_CONNECT_HOST'):
+    set('web.base.url', 'https://' + os.environ['HMLAB_CONNECT_HOST'])
+set('report.url', 'http://127.0.0.1:8069')
+if os.environ.get('BUILD_REVISION'):
+    set('hmlab.deployed_revision', os.environ['BUILD_REVISION'])
+env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
+env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
+if env.cr.fetchone():
+    env.cr.execute("GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter")
+env.cr.commit()
+'''
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http', '--addons-path=' + addons], input=setup, text=True, check=True)
+    # New/updated modules can introduce integrations: reapply their native SQL.
+    if neutralized:
+        neutralize(addons)
+    print('BUILD_CHECK_PASSED' if check else 'BUILD_UPGRADE_PASSED', flush=True)
+
+
+def execute(check):
+    if check or os.environ.get('BACKUP_LOCK_ENABLED') != 'true':
+        return _execute(check)
+    import psycopg2
+    connection = psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=15)
+    connection.autocommit = True
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_advisory_lock(704821914241)')
+        return _execute(check)
+    finally:
+        connection.close()
+
+
+if __name__ == '__main__':
+    {'extract': extract, 'check': lambda: execute(True), 'upgrade': lambda: execute(False)}[sys.argv[1]]()
