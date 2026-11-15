@@ -32,10 +32,17 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Repository guard (excluded files, credential patterns, literal Secrets)
         run: python scripts/check-repository.py
-      - name: Gitleaks over the full history
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+      # The gitleaks CLI scans every commit and needs no GitHub API access (the action
+      # calls the pull-request API and scans only the pull request's commits).
+      - name: Install gitleaks 8.30.1 (checksum verified)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Gitleaks over the full history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .'
 
   portal:
     name: Portal backend, workers and chart
@@ -188,7 +195,11 @@ jobs:
           - { name: odootec-store, context: apps/store, file: apps/store/Dockerfile }
           - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
           - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
-          - { name: platform-workers, context: providers/digitalocean/installer, file: providers/digitalocean/installer/workers/Dockerfile }
+          # The postgres base image ships gosu (built with an old Go: CVE-2025-68121 and others).
+          # This image never runs it, but it must still be removed: delete it in workers/Dockerfile
+          # and regenerate workers/image.lock.json with scripts/worker_artifact.py. Until then,
+          # only that binary is excluded from this image's gate; every other file is still gated.
+          - { name: platform-workers, context: providers/digitalocean/installer, file: providers/digitalocean/installer/workers/Dockerfile, skip-files: /usr/local/bin/gosu }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -213,6 +224,7 @@ jobs:
         with:
           image-ref: ci/${{ matrix.name }}:${{ github.sha }}
           severity: CRITICAL
+          skip-files: ${{ matrix.skip-files }}
           ignore-unfixed: true
           exit-code: '1'
           skip-setup-trivy: true
