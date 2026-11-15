@@ -1,19 +1,52 @@
-# HMLAB Odoo platform
+# OdooTec SaaS platform
 
-Private platform source for `heshammostafa77/hmlab-odoo-platform`.
+Private source for the OdooTec managed Odoo SaaS platform: the portal and its
+build, backup and import workers, the React portal UI, the Store, the SFTP backup
+gateway, Odoo shared-state addons, and the deployment code for each environment.
 
-**Start here:** [Operational handover](HANDOVER.md),
-[two-laptop workflow](docs/TWO-LAPTOP-WORKFLOW.md), and
-[current checkpoint](docs/CHECKPOINT.md).
+- **HMLAB** (Proxmox home lab): proof of concept and development environment.
+- **DigitalOcean Kubernetes**: planned production target, prepared but not yet created.
 
-Run `scripts/setup-laptop.sh` once per clone. Run `scripts/check.sh` before
-committing/pushing. Both laptops use their own SSH keys; secrets and database
-backups stay outside Git. The running Kubernetes lab is independent of either
-laptop. A push to this repository does not automatically deploy the portal.
+A push to this repository does not deploy anything. Deployment is a separate,
+deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 
-The implementation notes below document the project's evolution. Early pilot
-sections describe historical behavior and are not instructions to reinitialize
-the current lab. Consult the handover and current code before applying manifests.
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `apps/portal/` | Portal Helm chart (`chart/`: backend `app/`, Odoo addons `modules/`, terminal assets, templates) and its tests |
+| `apps/ui/` | React portal, its chart and lab routing values |
+| `apps/store/` | Store web, worker, PostgreSQL schema and chart |
+| `apps/sftp-gateway/` | Resumable backup upload gateway and chart |
+| `environments/hmlab/` | HMLAB Helm values (no secrets) |
+| `providers/hmlab/` | Lab manifests (storage, databases, backups, monitoring, audit) and the private registry |
+| `providers/digitalocean/installer/` | Portable installer for DigitalOcean (offline; cloud creation disabled) |
+| `images/` | Odoo Enterprise and portal-catalog image recipes |
+| `scripts/` | Checks, migrations and operational helpers |
+| `docs/` | Runbooks; [handover pack](docs/handover/00-index.md); [old-to-new path map](docs/REPOSITORY-LAYOUT.md) |
+
+## Deployed versions
+
+| Tag | Commit | Running in HMLAB |
+| --- | --- | --- |
+| `portal-179` | `c59af69` | Portal backend revision 179 and React UI revision 64 (verified byte for byte) |
+| `store-41` | `3579f14` | Store revision 41 (image `sha256:f3ed56d3…`) |
+
+## Checks
+
+Node.js 24, Python 3.12 and Helm 4 are required. CI (`.github/workflows/ci.yml`)
+runs every check below on each pull request.
+
+```sh
+sh scripts/check.sh                                   # repository guard, portal tests, portal chart lint
+(cd apps/ui && npm ci --ignore-scripts && npm run package)
+(cd apps/store && npm ci --ignore-scripts && npm run build && npm test)
+(cd apps/sftp-gateway && npm ci --ignore-scripts && npm test)
+(cd providers/digitalocean/installer && python3 scripts/check.py)
+```
+
+The Store's PostgreSQL integration tests run when `STORE_TEST_DATABASE_URL` and
+`STORE_MANAGED_TEST_DATABASE_URL` point at two empty, disposable databases.
 
 # Historical implementation notes
 

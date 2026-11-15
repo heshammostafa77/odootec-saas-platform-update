@@ -1,17 +1,18 @@
-# HMLAB platform working instructions
+# OdooTec SaaS platform working instructions
 
-Read `HANDOVER.md` and `docs/TWO-LAPTOP-WORKFLOW.md` before changing this project.
-This repository is the shared source of truth across two laptops. The live lab
-is separate remote infrastructure; a Git commit or push here does not deploy it.
+Read `README.md`, `HANDOVER.md` and `docs/handover/00-index.md` before changing this
+project. The live HMLAB lab and the future DigitalOcean environment are separate
+infrastructure; a commit or push here does not deploy them. Paths changed when the
+repositories were combined: see `docs/REPOSITORY-LAYOUT.md`. Historical records such
+as `docs/CHECKPOINT.md` and the tags `portal-179` and `store-41` use the old paths.
 
-When asked to resume handover work on either laptop, read the active Next action
-in `docs/CHECKPOINT.md` and its referenced task brief. Continue that pending task
-unless the user's latest instructions choose different work. Recheck current Git
-and remote state first; do not treat a documented pending fix as already deployed.
+When asked to resume handover work, read the active Next action in `docs/CHECKPOINT.md`
+and its referenced task brief. Recheck current Git and remote state first; do not
+treat a documented pending fix as already deployed.
 
-- Pull before starting work; use `codex/<task>` branches for changes. Push committed
-  work before switching laptops. Never force push, reset or overwrite another
-  laptop's work to resolve divergence.
+- Work on a branch and open a pull request to `main`; CI must pass. Never push to
+  `main` directly, force push, or overwrite someone else's work.
+- Pull before starting work. Push committed work before switching machines.
 - Keep passwords, tokens, private keys, kubeconfigs, database backups, downloaded
   Enterprise/themes source, local artifacts and test browser sessions out of Git.
   Use existing Kubernetes Secret references. Never include secret contents in logs.
