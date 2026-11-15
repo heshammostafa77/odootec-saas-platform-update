@@ -95,4 +95,7 @@ CREATE TABLE IF NOT EXISTS admin_recovery_codes (
   used_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS store_admin_recovery_owner ON admin_recovery_codes (account_id);
+-- Per-account sign-in limit (finding M2).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS failed_logins integer NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS login_locked_until timestamptz;
 COMMIT;

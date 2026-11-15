@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store sign-in limits (pending deployment)
+
+2026-11-15, branch `security/m2-store-rate-limits` (security finding M2). Envoy logs show
+real visitor addresses reaching the gateway (`externalTrafficPolicy: Local`), and Envoy sets
+`X-Forwarded-For` to them, so `trustProxy: 1` gives each visitor its own limit. Devices on
+the home network all appear as the router, `10.0.0.1`, and share one bucket. Adds a
+per-account lock after ten failed passwords. Needs a new Store image and the schema job
+(two `accounts` columns).
+
 ## Store admin sign-in codes (deployed)
 
 Live on 2026-11-15 in HMLAB (security finding H2). Store Helm revision **44** requires a

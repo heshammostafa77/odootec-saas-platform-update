@@ -39,6 +39,10 @@ spec:
 {{- with $values.managedTestEmail }}
             - {name: STORE_MANAGED_TEST_EMAIL, value: {{ . | quote }}}
 {{- end }}
+{{- if and (eq $component "web") (ne (toString $values.trustProxy) "") }}
+            # Proxies allowed to set X-Forwarded-For (finding M2): a hop count such as 1, or addresses.
+            - {name: STORE_TRUST_PROXY, value: {{ $values.trustProxy | toString | quote }}}
+{{- end }}
 {{- if and (eq $component "web") $values.mfaSecret }}
             # AES-256-GCM key for administrator authenticator secrets (finding H2).
             - name: STORE_MFA_KEY
