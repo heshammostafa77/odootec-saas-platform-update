@@ -72,6 +72,24 @@ requests 5 GiB from the node filesystem; this is not a filesystem quota.
 The `https-dev` listener namespace selector includes `odootec-store`.
 The existing read-only registry pull Secret was provisioned in that namespace.
 
+### Database backups
+
+Since November 15, 2026, [`infra/hmlab-backup.yaml`](infra/hmlab-backup.yaml)
+archives the Store database's WAL continuously and takes a daily base backup at
+00:30 UTC to RustFS (`s3://hmlab-postgres/odootec-store-db/`), kept for 30 days.
+It uses the `hmlab-rustfs` credentials Secret copied into `odootec-store`; see the
+file header. Check the state with:
+
+```sh
+kubectl -n odootec-store get backups.postgresql.cnpg.io
+kubectl -n odootec-store get cluster odootec-store-db \
+  -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")]}'
+```
+
+To restore, create a new Cluster in a separate namespace that bootstraps from
+the ObjectStore (as `providers/hmlab/manifests/postgres-restore-test.yaml` does
+for the portal database). Never restore over `odootec-store-db` in place.
+
 Keep `preview: true` to display the developer pilot banner. After reserving the
 administrator account, set `acceptRequests: true` to open signup and let users
 submit requests for manual review. Signup and request submission do not create

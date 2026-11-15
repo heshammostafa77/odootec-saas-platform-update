@@ -23,7 +23,7 @@ An independent, read-only check of documents 00–14 against the HMLAB cluster (
 
 | Priority | Finding | Lab only or carries over |
 | --- | --- | --- |
-| Critical | **The Store database `odootec-store-db` has no backup**: no ScheduledBackup, no Barman plugin or WAL archiving, no CronJob. Only `platform-db` is archived. | Carries over: every database needs WAL archiving to object storage. |
+| Critical, **fixed in the lab on 2026-11-15** | **The Store database `odootec-store-db` had no backup**: no ScheduledBackup, no Barman plugin or WAL archiving, no CronJob. It now archives WAL continuously and takes a daily base backup to RustFS, kept for 30 days (`apps/store/infra/hmlab-backup.yaml`). First backup `20261115T135506` completed from the standby; recovery window from 2026-11-15 13:55:15 UTC. A restore drill is still outstanding. | Carries over: every database needs WAL archiving to object storage. |
 | Critical | **No etcd snapshots** on the single control plane (no cron or systemd timer). | Lab only: DOKS manages its control plane. |
 | High | **Tenant databases**: one logical dump per day, no WAL archiving, so up to 24 hours of data can be lost. | Carries over. |
 | High | **The installer's `vendor/hmlab` copy is 222 commits behind the deployed portal**: none of the 63 deployed `chart/app` files match it (31 differ, 32 missing). | Carries over: the cloud path would ship older code. |

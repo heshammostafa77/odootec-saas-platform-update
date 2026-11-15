@@ -67,3 +67,10 @@ spec:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
+  # WAL archiving and base backups go to RustFS through the Barman Cloud plugin
+  # (ObjectStore and schedule in hmlab-backup.yaml).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: hmlab-rustfs

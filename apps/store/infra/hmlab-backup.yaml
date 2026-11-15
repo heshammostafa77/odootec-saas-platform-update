@@ -1,0 +1,49 @@
+# Store database backups in HMLAB: continuous WAL archiving plus a daily base
+# backup to RustFS (s3://hmlab-postgres/odootec-store-db/), kept for 30 days.
+#
+# Prerequisite (not stored in Git): the hmlab-rustfs credentials Secret copied
+# into the odootec-store namespace, as for the other namespaces that back up to RustFS:
+#   kubectl -n hmlab-platform get secret hmlab-rustfs -o json \
+#     | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"odootec-store"}}' \
+#     | kubectl apply -f -
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: hmlab-rustfs
+  namespace: odootec-store
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://hmlab-postgres/
+    endpointURL: https://10.0.0.54:9000
+    endpointCA:
+      name: hmlab-rustfs
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: hmlab-rustfs
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: hmlab-rustfs
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: odootec-store-db-daily
+  namespace: odootec-store
+spec:
+  # 00:30 UTC, after the portal database backup at 00:00.
+  schedule: "0 30 0 * * *"
+  immediate: true
+  backupOwnerReference: none
+  cluster:
+    name: odootec-store-db
+  method: plugin
+  target: prefer-standby
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
