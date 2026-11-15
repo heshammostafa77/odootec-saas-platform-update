@@ -3,13 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store admin sign-in codes (pending deployment)
+## Store admin sign-in codes (deployed)
 
-2026-11-15, branch `security/h2-admin-totp` (security finding H2). Store admin pages
-and APIs require TOTP or a recovery code after the password. Deploying needs a new
-Store image, the `odootec-store-mfa` Secret (`mfaSecret`), and each administrator to
-set up an authenticator right after rollout. See the Store README, "Administrator
-sign-in codes".
+Live on 2026-11-15 in HMLAB (security finding H2). Store Helm revision **44** requires a
+TOTP or recovery code after the password for every admin page and API.
+
+- Image `registry.dev.odootec.com/odootec-store@sha256:6062af6c1c099606e4395a37bbff6d180805fe2f111d62b608e3b9e6c9375957`
+  (tag `h2-be39f91`): the `store-43` image with one layer that replaces `dist`,
+  `node_modules`, `server`, `db` and `package.json` with a production build of `be39f91`
+  (OCI opaque whiteouts, so no stale files remain). The flattened tree was verified
+  identical to the build. The only package changes are `qrcode@1.5.4` and its 28
+  dependencies. Trivy shows the same six base-image findings as before.
+- Secret `odootec-store/odootec-store-mfa` (key `key`, 32 random bytes) is set through
+  `mfaSecret`. The schema job added `admin_mfa`, `admin_recovery_codes` and
+  `sessions.mfa_verified_at`. Pre-migration database backup: `odootec-store-db-pre-h2-mfa`
+  (`20261115T194805`).
+- Verified: public pages 200, and `/api/admin/requests` 403 without a verified session.
+  The live bundle serves the setup and verify screens. Store ↔ portal in-cluster calls
+  are unaffected.
+
+- `hmr@odootec.com`, the only Store administrator, enrolled an authenticator at
+  2026-11-15 19:50 UTC: 10 unused recovery codes, no failed attempts, and the active
+  session is verified. Any future administrator must enroll at their first sign-in.
 
 ## Internal API isolation (deployed)
 
