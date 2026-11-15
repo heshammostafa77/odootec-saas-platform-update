@@ -22,9 +22,9 @@ TOTP or recovery code after the password for every admin page and API.
   The live bundle serves the setup and verify screens. Store ↔ portal in-cluster calls
   are unaffected.
 
-**Next action:** `hmr@odootec.com`, the only Store administrator, must sign in at
-`https://store.dev.odootec.com/admin` and set up an authenticator now. Until then,
-anyone with that password could enroll first.
+- `hmr@odootec.com`, the only Store administrator, enrolled an authenticator at
+  2026-11-15 19:50 UTC: 10 unused recovery codes, no failed attempts, and the active
+  session is verified. Any future administrator must enroll at their first sign-in.
 
 ## Internal API isolation (deployed)
 
