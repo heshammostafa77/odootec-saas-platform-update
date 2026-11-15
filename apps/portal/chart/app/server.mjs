@@ -173,20 +173,49 @@ const managedSaas = managedSaasRoutes({
   updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
   sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults
 });
-const server=httpServer({requestTimeout:1800000},async (req, res) => {
+// Machine-to-machine APIs called with a bearer token (the Store). With INTERNAL_PORT set they
+// are served only on that port, whose Service is never attached to a Gateway route.
+// MANAGED_SAAS_PUBLIC=true keeps them on the public port too while callers move over.
+const internalPort = Number(process.env.INTERNAL_PORT || 0);
+const internalOnPublic = !internalPort || process.env.MANAGED_SAAS_PUBLIC === 'true';
+const internalApiPath = pathname => pathname === '/api/internal' || pathname.startsWith('/api/internal/') ||
+  pathname === '/api/saas-packages/source';
+const headers = res => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  const send = (status, body) => {
+  return (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
+};
+async function internalApi(req, url, send) {
+  if (await managedSaas(req, url, send)) return true;
+  return url.pathname === '/api/saas-packages/source' && await packages(req, url, send);
+}
+if (internalPort) {
+  httpServer({requestTimeout:120000}, async (req, res) => {
+    const send = headers(res);
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (!internalApiPath(url.pathname) || !await internalApi(req, url, send)) send(404, { error: 'Page not found.' });
+    } catch (error) {
+      console.error(error.message);
+      if (!res.headersSent) send(503, { error: 'Internal API unavailable.' });
+    }
+  }).listen(internalPort);
+}
+const server=httpServer({requestTimeout:1800000},async (req, res) => {
+  const send = headers(res);
   if (req.url === '/healthz' && req.method === 'GET') {
     const ok = !postgresCatalog || await postgresCatalog.ready().catch(() => false);
     return send(ok ? 200 : 503, { ok });
   }
   const url = new URL(req.url, 'http://localhost');
-  if (await managedSaas(req, url, send)) return;
+  if (internalApiPath(url.pathname)) {
+    if (internalOnPublic && await internalApi(req, url, send)) return;
+    return send(404, { error: 'Page not found.' });
+  }
   if (await packages(req, url, send)) return;
   if (await saasSubscriptions.route(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
@@ -335,4 +364,4 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
 });
 server.on('upgrade',(req,socket,head)=>{void projects.upgrade(req,socket,head).catch(()=>socket.destroy());});
-server.listen(8080);
+server.listen(Number(process.env.PORT || 8080));

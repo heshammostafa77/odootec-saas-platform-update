@@ -46,6 +46,18 @@ spec:
                   name: {{ $values.reportingSecret | quote }}
                   key: token
 {{- end }}
+{{- if and (eq $component "web") $values.internalApi.port }}
+            - {name: STORE_INTERNAL_PORT, value: {{ $values.internalApi.port | toString | quote }}}
+{{- end }}
+{{- if $values.internalApi.publicFallback }}
+            - {name: STORE_INTERNAL_PUBLIC, value: "true"}
+{{- end }}
+{{- /* Explicit env wins over the provider Secret's envFrom, so these move calls in-cluster. */}}
+{{- range $key, $env := dict "storeUrl" "HMLAB_STORE_API_URL" "managedUrl" "HMLAB_MANAGED_API_URL" "packageUrl" "HMLAB_PACKAGE_API_URL" }}
+{{- with index $values.hmlabApi $key }}
+            - {name: {{ $env }}, value: {{ . | quote }}}
+{{- end }}
+{{- end }}
             {{- include "odootec-store.databaseEnv" $ | nindent 12 }}
 {{- if or (not $values.cnpgCluster) $values.hmlabSecret $values.managedHmlabSecret (and (eq $component "worker") $values.smtpSecret) }}
           envFrom:
@@ -66,7 +78,11 @@ spec:
           volumeMounts:
             - {name: database-ca, mountPath: /database-ca, readOnly: true}
 {{- if eq $component "web" }}
-          ports: [{name: http, containerPort: 4173}]
+          ports:
+            - {name: http, containerPort: 4173}
+{{- with $values.internalApi.port }}
+            - {name: internal, containerPort: {{ . }}}
+{{- end }}
           readinessProbe:
             httpGet: {path: /api/health, port: http}
             timeoutSeconds: 8
@@ -82,6 +98,52 @@ metadata:
 spec:
   selector: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: web}
   ports: [{port: 80, targetPort: http}]
+{{- with $values.internalApi.port }}
+---
+# Cluster-internal API for the HMLAB portal. No HTTPRoute may reference this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-internal
+spec:
+  selector: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: web}
+  ports: [{name: internal, port: {{ . }}, targetPort: internal}]
+{{- end }}
+{{- if $values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-web-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: web}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ required "Set networkPolicy.gatewayNamespace" $values.networkPolicy.gatewayNamespace | quote }}}
+      ports: [{port: 4173, protocol: TCP}]
+{{- if $values.internalApi.port }}
+    - from:
+{{- range required "Set networkPolicy.internalClients for the internal API" $values.networkPolicy.internalClients }}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}
+          podSelector:
+            matchLabels: {{ toJson .podLabels }}
+{{- end }}
+      ports: [{port: {{ $values.internalApi.port }}, protocol: TCP}]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-worker-ingress
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: worker}
+  policyTypes: [Ingress]
+{{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

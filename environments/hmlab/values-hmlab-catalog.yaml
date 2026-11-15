@@ -6,4 +6,14 @@ catalog:
   existingSecret: platform-catalog-app
   caSecret: platform-db-ca
 saasStoreReportSecret: saas-store-report
-saasStoreReportUrl: https://store.dev.odootec.com
+saasStoreReportUrl: http://odootec-store-internal.odootec-store.svc:4174
+# Keep Store <-> portal traffic inside the cluster (security finding H1).
+internalApi:
+  port: 8081
+  publicFallback: false
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  internalClients:
+    - namespace: odootec-store
+      podLabels: {app.kubernetes.io/name: odootec-store}

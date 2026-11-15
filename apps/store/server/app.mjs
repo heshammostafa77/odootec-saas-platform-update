@@ -17,6 +17,64 @@ const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]
   && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
 const error = (res, status, message) => res.status(status).json({ error: message });
 
+// Bearer-token SaaS report for the HMLAB portal. Serve it from storeInternalApp, which is
+// published only on the cluster-internal Service port and never routed through the Gateway.
+function saasReport(db, env) {
+  return async (req, res) => {
+    const token = env.STORE_REPORT_TOKEN;
+    const hash = value => Buffer.from(digest(value), 'hex');
+    if (!token || !timingSafeEqual(hash(req.get('authorization') || ''), hash('Bearer ' + token))) {
+      return error(res, 403, 'SaaS subscription reporting access denied.');
+    }
+    const page = req.query.page ?? '1';
+    const id = req.query.id;
+    const search = req.query.q ?? '';
+    if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
+    if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
+    if (typeof search !== 'string' || search.length > 120) return error(res, 422, 'Invalid search.');
+    const projectReport = `SELECT s.id, coalesce(s.company_name,a.company) AS company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       WHERE s.status IN ('provisioning','ready','failed')`;
+    const report = row => ({...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null});
+    if (id !== undefined) {
+      const {rows:[row]} = await db.query(
+        `SELECT r.*, p.completed_at AS provisioning_finished_at
+         FROM (${projectReport} AND s.id=$1) r
+         LEFT JOIN jobs p ON p.dedupe_key='provision:'||r.id`, [id]);
+      if (!row) return error(res, 404, 'Subscription unavailable.');
+      return res.json({subscription: report(row)});
+    }
+    const pageSize = 50;
+    const {rows} = await db.query(
+      `${projectReport}
+       AND ($3 = '' OR strpos(lower(coalesce(s.company_name,a.company)), lower($3)) > 0 OR
+         strpos(lower(CASE s.solution
+           WHEN 'construction' THEN 'Odoo Construction'
+           WHEN 'property' THEN 'Odoo Property Management'
+           WHEN 'fund' THEN 'Odoo Fund Management'
+           ELSE s.solution END), lower($3)) > 0)
+       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
+       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize, search.trim()]);
+    res.json({
+      subscriptions: rows.slice(0, pageSize).map(report),
+      hasMore: rows.length > pageSize
+    });
+  };
+}
+
+export function storeInternalApp({ db, env = process.env }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('X-Content-Type-Options', 'nosniff'); next(); });
+  app.get('/api/internal/saas-subscriptions', saasReport(db, env));
+  app.use((_req, res) => error(res, 404, 'Endpoint unavailable.'));
+  app.use((failure, _req, res, _next) => {
+    console.error('Store internal request failed', failure.code || failure.name);
+    error(res, 500, 'Something went wrong. Try again.');
+  });
+  return app;
+}
+
 export function storeApp({ db, provider, env = process.env }) {
   const preview = env.STORE_PREVIEW === 'true';
   const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
@@ -277,46 +335,9 @@ export function storeApp({ db, provider, env = process.env }) {
       res.json({login:access.login,password:access.password,url:order.instance_url});
     } catch { error(res,502,'Tenant access is temporarily unavailable.'); }
   });
-  app.get('/api/internal/saas-subscriptions', async (req, res) => {
-    const token = env.STORE_REPORT_TOKEN;
-    const hash = value => Buffer.from(digest(value), 'hex');
-    if (!token || !timingSafeEqual(hash(req.get('authorization') || ''), hash('Bearer ' + token))) {
-      return error(res, 403, 'SaaS subscription reporting access denied.');
-    }
-    const page = req.query.page ?? '1';
-    const id = req.query.id;
-    const search = req.query.q ?? '';
-    if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
-    if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
-    if (typeof search !== 'string' || search.length > 120) return error(res, 422, 'Invalid search.');
-    const projectReport = `SELECT s.id, coalesce(s.company_name,a.company) AS company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
-       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
-       WHERE s.status IN ('provisioning','ready','failed')`;
-    const report = row => ({...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null});
-    if (id !== undefined) {
-      const {rows:[row]} = await db.query(
-        `SELECT r.*, p.completed_at AS provisioning_finished_at
-         FROM (${projectReport} AND s.id=$1) r
-         LEFT JOIN jobs p ON p.dedupe_key='provision:'||r.id`, [id]);
-      if (!row) return error(res, 404, 'Subscription unavailable.');
-      return res.json({subscription: report(row)});
-    }
-    const pageSize = 50;
-    const {rows} = await db.query(
-      `${projectReport}
-       AND ($3 = '' OR strpos(lower(coalesce(s.company_name,a.company)), lower($3)) > 0 OR
-         strpos(lower(CASE s.solution
-           WHEN 'construction' THEN 'Odoo Construction'
-           WHEN 'property' THEN 'Odoo Property Management'
-           WHEN 'fund' THEN 'Odoo Fund Management'
-           ELSE s.solution END), lower($3)) > 0)
-       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
-       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize, search.trim()]);
-    res.json({
-      subscriptions: rows.slice(0, pageSize).map(report),
-      hasMore: rows.length > pageSize
-    });
-  });
+  // The internal report normally runs only on the internal listener (storeInternalApp).
+  // STORE_INTERNAL_PUBLIC=true keeps it here too while callers move to the in-cluster URL.
+  if (env.STORE_INTERNAL_PUBLIC === 'true') app.get('/api/internal/saas-subscriptions', saasReport(db, env));
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
       `SELECT s.*,coalesce(s.company_name,a.company) AS company,a.email,

@@ -18,3 +18,19 @@ gateway:
   namespace: metallb-test
   listener: https-dev
   hsts: ""
+# HMLAB API base URLs. When set they override the provider Secrets' values, so the Store
+# can call in-cluster Services (http://<service>.<namespace>.svc[:port]) instead of public hosts.
+hmlabApi:
+  storeUrl: ""
+  managedUrl: ""
+  packageUrl: ""
+# Bearer-token report for the HMLAB portal, served on its own port and Service ({release}-internal).
+internalApi:
+  port: 0
+  # Transition only: also serve the report on the public port until the portal uses the internal URL.
+  publicFallback: false
+networkPolicy:
+  enabled: false
+  gatewayNamespace: envoy-gateway-system
+  # Pods allowed to reach internalApi.port, e.g. {namespace: hmlab-platform, podLabels: {app.kubernetes.io/instance: platform-setup}}
+  internalClients: []

@@ -24,6 +24,17 @@ managedSaasReleases: {}
 saasStoreReportSecret: ""
 saasStoreReportUrl: ""
 saasRuntimeNamespace: ""
+# Bearer-token APIs for the Store (managed SaaS, package source) on their own port and
+# Service ({release}-internal). 0 keeps them on the public port (previous behavior).
+internalApi:
+  port: 0
+  # Transition only: also keep them on the public port until callers use the internal URL.
+  publicFallback: false
+networkPolicy:
+  enabled: false
+  gatewayNamespace: envoy-gateway-system
+  # Pods allowed to reach internalApi.port, e.g. {namespace: odootec-store, podLabels: {app.kubernetes.io/name: odootec-store}}
+  internalClients: []
 saasRuntimeShell: false
 catalog:
   enabled: false
