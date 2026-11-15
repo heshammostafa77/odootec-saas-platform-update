@@ -1,0 +1,46 @@
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-path=/var/log/kubernetes/audit/audit.log
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-mode=blocking
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-maxsize=128
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-maxbackup=32
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-maxage=7
+- op: add
+  path: /spec/containers/0/command/-
+  value: --audit-log-compress=true
+- op: add
+  path: /spec/containers/0/volumeMounts/-
+  value:
+    name: hmlab-audit-policy
+    mountPath: /etc/kubernetes/audit/policy.yaml
+    readOnly: true
+- op: add
+  path: /spec/containers/0/volumeMounts/-
+  value:
+    name: hmlab-audit-logs
+    mountPath: /var/log/kubernetes/audit
+- op: add
+  path: /spec/volumes/-
+  value:
+    name: hmlab-audit-policy
+    hostPath:
+      path: /etc/kubernetes/audit/policy.yaml
+      type: File
+- op: add
+  path: /spec/volumes/-
+  value:
+    name: hmlab-audit-logs
+    hostPath:
+      path: /var/log/kubernetes/audit
+      type: Directory

@@ -1,0 +1,14 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: odoov20-db-daily
+  namespace: hmlab-odoo-pilot
+spec:
+  schedule: "0 30 0 * * *"
+  immediate: true
+  cluster:
+    name: odoov20-db
+  method: plugin
+  target: primary
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

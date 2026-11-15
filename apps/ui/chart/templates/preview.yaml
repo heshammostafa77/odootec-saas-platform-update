@@ -1,0 +1,106 @@
+{{- $files := .Files.Glob "runtime/*.gz" }}
+{{- if not $files }}{{ fail "Run npm run package in ui-preview before rendering the preview chart" }}{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-assets
+  labels: {app.kubernetes.io/name: ui-preview, app.kubernetes.io/instance: {{ .Release.Name }}}
+data:
+  server.mjs: |
+{{ required "Package the static preview server" (.Files.Get "runtime/server.mjs") | indent 4 }}
+binaryData:
+{{- range $path, $_ := $files }}
+  {{ base $path }}: {{ $.Files.Get $path | b64enc | quote }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {app.kubernetes.io/name: ui-preview, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ui-preview, app.kubernetes.io/instance: {{ .Release.Name }}}
+      annotations:
+        checksum/server: {{ .Files.Get "runtime/server.mjs" | sha256sum | quote }}
+        checksum/assets: {{ (.Files.Glob "runtime/*.gz").AsConfig | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: ui-preview
+          image: {{ .Values.image | quote }}
+          command: [node, /preview/server.mjs]
+          env:
+            - {name: BIND, value: "0.0.0.0"}
+            - {name: PORT, value: "8080"}
+            - {name: PREVIEW_ROOT, value: /preview}
+            - {name: LIVE_UI, value: {{ or .Values.live.enabled .Values.live.serve | quote }}}
+          ports: [{name: http, containerPort: 8080}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+{{ .Values.resources | toYaml | indent 12 }}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10}
+          volumeMounts: [{name: assets, mountPath: /preview, readOnly: true}]
+      volumes:
+        - name: assets
+          configMap:
+            name: {{ .Release.Name }}-assets
+            items:
+              - {key: server.mjs, path: server.mjs}
+{{- range $path, $_ := $files }}
+              - key: {{ base $path }}
+                path: {{ base $path | replace "__" "/" }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{port: 80, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  hostnames: [{{ .Values.host | quote }}]
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.listener }}
+  rules:
+{{- if .Values.live.enabled }}
+    - matches:
+{{- range $path := list "/projects" "/projects/" "/infrastructure" "/infrastructure/" }}
+        - {path: {type: Exact, value: {{ $path | quote }}}, method: GET}
+        - {path: {type: Exact, value: {{ $path | quote }}}, method: HEAD}
+{{- end }}
+      backendRefs: [{name: {{ .Release.Name }}, port: 80}]
+      {{- include "hmlabPreview.hsts" . | nindent 6 }}
+{{- end }}
+    - matches: [{path: {type: PathPrefix, value: /ui-preview}}]
+      backendRefs: [{name: {{ .Release.Name }}, port: 80}]
+      {{- include "hmlabPreview.hsts" . | nindent 6 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.envoyNamespace }}}
+      ports: [{port: 8080}]
+  egress: []

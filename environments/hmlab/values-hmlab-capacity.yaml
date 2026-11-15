@@ -1,0 +1,25 @@
+github:
+  provisioning:
+    localVolumeRecycling:
+      enabled: true
+      rootPath: /var/lib/hmlab-volumes
+      nodes: [k8s-w01, k8s-w02]
+    branchDeletion:
+      reconcileMissing: true
+    projectCapacity:
+      enabled: true
+      environmentCpu: "1"
+    stagingCapacity:
+      enabled: true
+      storageClass: hmlab-staging-capped-local
+      storageSize: 2Gi
+      buildBackupSize: 2Gi
+      maxPerProject: 2
+      maxTotal: 12
+      diskMountpoint: /
+      diskReserve: 20Gi
+      memoryReserve: 2Gi
+      environmentMemory: 6Gi
+      environmentCpu: 600m
+      operatorNamespace: cnpg-system
+      operatorDeployment: cnpg-controller-manager

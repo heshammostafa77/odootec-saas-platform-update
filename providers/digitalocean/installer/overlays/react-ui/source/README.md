@@ -1,0 +1,206 @@
+# React portal UI
+
+The Projects catalogue, Create Project modal, branch History, Builds, Status, Odoo Logs, Monitor, Backups, Settings, Shell and branch controls use React and
+TypeScript with Vite.
+It reuses the current portal's CSS palette, cards and existing authenticated
+GET `/api/projects`. Create New opens the migrated modal, reads
+`GET /api/project-repositories`, and submits the existing same-origin
+`POST /api/projects` contract with the required X-HMLAB-Project header. Subscription
+codes stay in the request body and component memory; they are not logged or saved
+to browser storage. The backend still enforces access, subscription, storage,
+capacity and provisioning. Open and successful creation enter React History.
+The sidebar, commit timeline and build-log dialog use existing GET APIs; no backend
+lifecycle behavior has changed. History preserves project/branch/page in the URL
+and keeps Connect on the actual healthy live revision, opening Odoo in a new tab.
+
+The separately installed `platform-ui-preview` Helm release serves only
+`https://portal.cloud.odootec.com/ui-preview/`. No existing portal release upgrade
+is needed. Sign in through the current portal in the same browser, then open or
+refresh the preview. The GitHub sign-in link opens the existing login flow in a
+new tab; returning focus refreshes the catalogue. Anonymous visitors see sign-in,
+not project data. API authorization remains owned by the existing backend.
+
+## Local development (Node 24; macOS or Windows)
+
+```sh
+cd ui-preview
+npm ci --ignore-scripts
+npm run dev
+# http://127.0.0.1:5173/ui-preview/?demo=1
+npm run package
+npm run serve
+# http://127.0.0.1:4174/ui-preview/
+```
+
+`?demo=1` uses synthetic project/repository fixtures only in the Vite development
+server and refuses project creation. Production builds exclude those fixtures. A standalone local production server has no API
+proxy, so sign-in/data require the same-origin HMLAB deployment.
+
+`npm run package` typechecks, tests, builds and creates ignored compressed static
+assets under chart/runtime. Keep package-lock.json committed. Never commit
+node_modules, generated assets, browser sessions or credentials. The separate
+chart has no RBAC, mounted service-account token, Secrets or persistent storage;
+its only ingress is Envoy on port 8080 and it has no egress. Static packaging is
+bounded to 220 KiB. Its image defaults to the existing cached Node 24 Alpine.
+
+## Intentional deployment
+
+Read root AGENTS.md first; verify context, Helm revisions and capacity. Run root
+scripts/check.sh and preview npm run package, then helm lint ui-preview/chart.
+Package the preview chart and install **only** release platform-ui-preview in
+hmlab-platform using the explicit existing admin kubeconfig on k8s-cp01. Preserve
+all platform-setup values and resources. Host/Gateway/namespace are chart values.
+Rollback/remove this preview release independently; no Odoo data is involved.
+
+Projects and Create Project were accepted by the user. Review Builds in the signed-in preview before migrating Status. Unmigrated branch actions and other tabs still
+link to the current portal; their implementation is not replaced by this phase. Automated tests use mocked API responses;
+no live subscription was consumed and no test repository/database was created in
+this UI migration. Lost/HTML responses reconcile once against Projects; they never
+resubmit POST automatically. Form inputs survive repository refresh and API errors.
+
+Retain backend capacity, ownership,
+subscription, backup and rollback gates. No cloud resources are authorized.
+
+## History read APIs and navigation
+
+- GET /api/projects (15s), GET /api/project-builds?project=... (5s).
+- GET /api/project-branches and /api/project-commits?project=...&branch=...&page=N
+  (30s fallback, also invalidated when a new push SHA is detected), and
+  GET /api/project-builds?build=... when opening its log dialog.
+- Background polling pauses in hidden tabs, refreshes on focus and avoids overlapping
+  resource requests. Old responses are aborted/isolated on selection changes.
+- /ui-preview/?project=NAME&branch=BRANCH&page=N supports browser refresh and Back.
+- Other screens/actions link to /projects with the same selected branch and tab.
+- The static server permits only safe self-hosted assets; CSP additionally allows
+  validated GitHub avatar images. No API proxy, SA token or cluster client exists.
+
+Local ?demo=1 includes synthetic branches, builds and diagnostics, never customer
+data. Production builds exclude all demo modules. Browser checks used these
+fixtures; signed-in live History acceptance remains for the operator. The existing
+backend alone authorizes build logs and Connect and rechecks deployment readiness.
+
+History has no normal refresh toolbar or subscription-end line. New build SHAs
+trigger a quiet History/branch revalidation; changing build phases alone does not
+refetch GitHub commits. This uses the existing webhook/build records and bounded
+polling, not a new backend stream. GitHub fallback polling handles missed/unbuilt
+pushes. Delivery includes webhook/API latency. Background reads retain existing
+rows, pagination availability, focus and expanded groups. DEV-only
+`?demo=1&simulatePush=1&project=example-enterprise` simulates an incoming push after
+a few build polls; this fixture is not shipped to Kubernetes.
+
+Initial History/page loads show an accessible loading spinner until commits and
+initial build metadata are available. Existing rows remain during quiet updates.
+DEV-only `?demo=1&slowHistory=1&project=example-enterprise` delays History by eight
+seconds for visual QA; this fixture is excluded from production builds.
+
+The project workspace has one compact plum navigation bar. Its HMLAB logo returns
+to the React Projects catalogue; the catalogue retains its global administrator
+navigation. Project/account identity is right-aligned, clone/tabs are compact and
+the GitHub button sits at the right of the lower strip. Other tabs still navigate
+to the existing portal; this header change adds no new branch actions.
+
+The branch toolbar now uses separate icon-labelled items and a highlighted Clone
+tab. Copy uses navigator.clipboard.writeText with a selected-input fallback on
+failure; branch changes clear its feedback. Fork/Merge/Delete remain links to the
+working portal's controls, with Production/owner guards. SSH/SQL/Submodule are
+disabled because those features are not available. No new branch mutation APIs
+were introduced by this toolbar layout.
+
+## Builds
+
+`/ui-preview/?project=NAME&branch=BRANCH&tab=builds` opens the all-environment
+Builds screen. It reuses the 5s build resource, preserving filter/search and log
+dialog state during updates. The existing backend returns at most 50 retained
+build records. Branch links return to React History; other unmigrated tabs still
+open the current portal. Connect is shown only for the ready serving revision.
+
+Administrator Retry checks calls existing POST /api/project-builds?retry=ID with
+same-origin cookies and X-HMLAB-Project. Only failed checks qualify. The UI blocks
+duplicate attempts and never retries a lost/HTML response automatically. Backend
+Origin/owner/phase/immutable-ref and rollout safeguards are unchanged. API tests
+use mock responses; local demo refuses real retry. No live retry was performed
+for this migration. Next screen after user acceptance: Status.
+
+Status stays in the preview at `?project=NAME&tab=status`, using the existing
+`GET /api/project-status` every minute and on focus. It displays ready-replica,
+PostgreSQL and backup-storage checks, with unknown uptime for insufficient history.
+Background refresh retains prior measurements and reports refresh errors explicitly.
+No infrastructure checks or monitoring permissions are changed.
+
+Odoo runtime Logs uses `?project=NAME&branch=BRANCH&tab=logs` and the existing
+owner-only `GET /api/project-logs`, every five seconds while visible. Search and
+severity filters retain tracebacks. Pause stops/cancels reads; Resume reads again.
+The backend still selects the newest serving Odoo pod and limits reads to 500
+lines/256KiB. Development has no runtime log view. Output is plain text, held only
+in component memory. No customer logs or sessions belong in Git.
+
+Monitor uses `?project=NAME&branch=BRANCH&tab=monitor` and the existing owner-only
+`GET /api/project-monitor` every 30 seconds while visible. Native SVG charts retain
+the current metric units and panel definitions, including PostgreSQL Filestore.
+Time ranges cancel outdated reads. Section expansion survives background updates
+and time-range changes. Unknown values and gaps are not converted to zero.
+This is a UI migration, not new exporters, metric queries or monitoring access.
+
+Backups uses `?project=NAME&branch=BRANCH&tab=backups`, with existing owner-only
+backup/import APIs. Production has full archive listing/create/download; Staging
+has imports only. Import upload and validation are separate from the exact-name
+confirmed replacement. Catalogues refresh every five seconds. Mutations use the
+existing Origin/header guards; ambiguous responses never automatically repeat.
+Uploads stay out of browser storage and Git. Synthetic demo actions send no POST.
+
+Settings has distinct routes: top navigation `tab=settings` configures the project;
+branch tab `tab=branch-settings` describes the selected environment and offers
+eligible Staging cleanup. Project name and workers always target Production, even
+when entered from Staging. Existing PATCH/DELETE contracts and exact-name deletion
+confirmations are retained. No screenshot-only unsupported controls are added.
+Changes are never automatically retried after ambiguous responses.
+
+Shell uses `?project=NAME&branch=BRANCH&tab=shell`. Connect is explicit and uses
+the existing same-origin protected WebSocket and compressed terminal assets. Two
+terminal tabs are allowed; leaving Shell closes sessions. No automatic reconnect
+or commands are sent. Existing backend authorization/lifetime/readiness guards are
+unchanged. xterm needs dynamic inline styles, allowed only in the preview style
+policy; scripts and connections stay self-only. Local Vite serves the same three
+compressed assets and uses the preview CSP. Demo terminals execute nothing.
+
+## Branch controls
+
+Fork and Staging + create a custom Staging branch from Production. Merge and the
+≡ handles open the existing code-only preflight/confirmation flow. Delete removes
+the GitHub branch and queues its environment cleanup with exact-name confirmation;
+Branch Settings > Delete Staging keeps the GitHub branch. Production/default
+branch protections and all server lifecycle gates remain in force. Ambiguous
+mutation outcomes block branch actions until status is reviewed; no automatic
+mutation retries occur. Local demo mutation attempts are refused. Signed-in live
+acceptance, including native drag behavior, remains pending.
+
+## Administrator Infrastructure Monitoring
+
+Open /ui-preview/?screen=infrastructure (administrator only). The existing read-only
+/api/infrastructure API supplies all ten inventory views. Namespace, view and search
+are URL parameters. Updates run every 30 seconds while visible; pause/resume is
+available and failures retain the last snapshot. Partial collection and unknown
+metrics are explicit. Tables paginate at 200 rows. Cluster-wide summary cards, Nodes
+and PVs remain distinct from namespace filtering. No new RBAC or backend mutation
+was introduced. The signed-in live inventory still needs user acceptance.
+
+Sidebar dragging now uses captured pointer events with a visible branch-name label.
+Staging/Development drops on Production open review only; outside drops cancel.
+Click and keyboard handle access remain. Synthetic browser drag checks passed on
+2026-11-10; signed-in acceptance is still required before portal cutover.
+
+## Live HMLAB entry points
+
+As of 2026-11-10 the authorized live UI uses /projects and /infrastructure. The
+Helm release remains named platform-ui-preview; backend platform-setup is separate.
+Assets and the optional preview entry remain under /ui-preview/. The explicit
+environments/hmlab-live.yaml values enable only exact GET/HEAD page routes. Default
+chart values keep live routing disabled. APIs, GitHub OAuth/webhooks, terminal
+assets and sockets, /login, /setup and /subscriptions stay with the original backend.
+No UI access replaces its session/administrator checks.
+
+Pre-stage with --reuse-values --set live.serve=true --set live.enabled=false,
+verify readiness/assets, then enable live.enabled=true. Preserve installed values.
+At cutover, UI revision 23 is live and revision 22 is the tested routing rollback
+target; recheck current Helm history before later rollbacks. See HANDOVER.md.
+Live navigation stays on /projects; preview navigation stays on /ui-preview/.

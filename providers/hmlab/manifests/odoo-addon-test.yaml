@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hmlab-odoo-addon-test
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: odoo-gateway
+  namespace: hmlab-odoo-addon-test
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location = /healthz {
+        proxy_pass http://127.0.0.1:8069/web/login?db=odoo;
+      }
+      location ^~ /web/database { return 404; }
+      location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Authorization "";
+        proxy_pass http://127.0.0.1:8069;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odoo
+  namespace: hmlab-odoo-addon-test
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: pilot-odoo}
+  template:
+    metadata:
+      labels: {app: pilot-odoo}
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+        - name: build-addon
+          image: &odooImage docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+          command: ["sh", "-ec"]
+          args:
+            - |
+              python3 -c 'import ast,pathlib,xml.etree.ElementTree as xml; p=pathlib.Path("/mnt/extra-addons/hmlab_build_probe"); ast.literal_eval((p/"__manifest__.py").read_text()); compile((p/"__init__.py").read_text(), "__init__.py", "exec"); xml.parse(p/"probe.xml")'
+              exec /entrypoint.sh odoo -d odoo -i web,hmlab_shared_state,hmlab_build_probe -u hmlab_build_probe --without-demo=all --stop-after-init --no-http --addons-path=/mnt/extra-addons
+          env: &odooEnv
+            - {name: HOST, value: addon-db-rw}
+            - {name: USER, value: odoo}
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: addon-db-auth, key: password}
+            - {name: HMLAB_CONNECT_ORIGIN, value: "https://portal.cloud.odootec.com"}
+            - {name: HMLAB_CONNECT_HOST, value: odoov20-addon-test.cloud.odootec.com}
+            - {name: HMLAB_CONNECT_USER, value: heshammostafa77}
+            - name: HMLAB_CONNECT_KEY
+              valueFrom:
+                secretKeyRef: {name: addon-connect, key: signing-key}
+            - name: HMLAB_CONNECT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: addon-web-auth, key: web-password}
+            - name: HMLAB_SESSION_DSN
+              value: "postgresql://odoo:$(PASSWORD)@addon-db-rw:5432/odoo"
+          volumeMounts: &addonMounts
+            - {name: module, mountPath: /mnt/extra-addons/hmlab_shared_state, readOnly: true}
+            - {name: custom-addon, mountPath: /mnt/extra-addons/hmlab_build_probe, readOnly: true}
+      containers:
+        - name: odoo
+          image: *odooImage
+          args: ["odoo", "-d", "odoo", "--no-database-list", "--proxy-mode", "--max-cron-threads=0", "--addons-path=/mnt/extra-addons", "--load=base,web,hmlab_shared_state"]
+          env: *odooEnv
+          volumeMounts: *addonMounts
+        - name: gateway
+          image: nginx:1.30.6-alpine
+          ports:
+            - {name: web, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: web}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: gateway, mountPath: /etc/nginx/conf.d, readOnly: true}
+      volumes:
+        - name: custom-addon
+          configMap: {name: odoo-addon-pending}
+        - name: module
+          configMap: {name: odoo-shared-state-module}
+        - name: gateway
+          configMap: {name: odoo-gateway}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odoo
+  namespace: hmlab-odoo-addon-test
+spec:
+  selector: {app: pilot-odoo}
+  ports:
+    - {port: 80, targetPort: web}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: odoov20-addon-test
+  namespace: hmlab-odoo-addon-test
+spec:
+  hostnames: [odoov20-addon-test.cloud.odootec.com]
+  parentRefs:
+    - {name: hmlab-gateway, namespace: metallb-test, sectionName: https}
+  rules:
+    - matches:
+        - path: {type: Exact, value: /healthz}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path: {type: ReplaceFullPath, replaceFullPath: /}
+            statusCode: 302
+    - backendRefs:
+        - {name: odoo, port: 80}

@@ -1,0 +1,230 @@
+name: CI
+
+# Offline checks only: no job here deploys, reaches a cluster or pushes images.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+  PYTHON_VERSION: '3.12'
+
+jobs:
+  guard:
+    name: Repository guard and secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Repository guard (excluded files, credential patterns, literal Secrets)
+        run: python scripts/check-repository.py
+      # The gitleaks CLI scans every commit and needs no GitHub API access (the action
+      # calls the pull-request API and scans only the pull request's commits).
+      - name: Install gitleaks 8.30.1 (checksum verified)
+        env:
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Gitleaks over the full history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .'
+
+  portal:
+    name: Portal backend, workers and chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python scripts/ci/install-helm.py
+      # The two PostgreSQL catalog tests need the portal-catalog image and stay skipped here.
+      - run: sh scripts/check.sh
+
+  ui:
+    name: React portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - run: npm ci --ignore-scripts
+      # TypeScript, tests, Vite build and the chart package size budget.
+      - run: npm run package
+
+  store:
+    name: Store (with PostgreSQL integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: store
+          POSTGRES_PASSWORD: ci-only-disposable
+          POSTGRES_DB: store_flow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U store" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      STORE_TEST_DATABASE_URL: postgres://store:ci-only-disposable@localhost:5432/store_flow
+      STORE_MANAGED_TEST_DATABASE_URL: postgres://store:ci-only-disposable@localhost:5432/store_managed
+    defaults:
+      run:
+        working-directory: apps/store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/store/package-lock.json
+      - name: Create the second disposable database
+        run: PGPASSWORD=ci-only-disposable psql -h localhost -U store -d store_flow -c 'CREATE DATABASE store_managed'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+
+  sftp-gateway:
+    name: SFTP gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/sftp-gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/sftp-gateway/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
+  installer:
+    name: DigitalOcean installer (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: providers/digitalocean/installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install -r dependencies/validation-requirements.txt
+      - run: python ../../../scripts/ci/install-helm.py
+      - name: Frozen baseline, maintained package and cloud simulations
+        env:
+          KUBECONFIG: /nonexistent/offline-only
+        run: python scripts/check.py
+
+  charts:
+    name: Component chart lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python scripts/ci/install-helm.py
+      - run: |
+          helm lint apps/ui/chart
+          helm lint apps/store/chart
+          helm lint apps/sftp-gateway/chart
+          helm lint providers/hmlab/registry/chart -f providers/hmlab/registry/values-hmlab.yaml
+
+  dependencies:
+    name: npm audit (high and critical)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [apps/ui, apps/store, apps/sftp-gateway]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm audit --audit-level=high
+
+  images:
+    name: Build and scan image ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: odootec-store, context: apps/store, file: apps/store/Dockerfile }
+          - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
+          - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
+          # The postgres base image ships gosu (built with an old Go: CVE-2025-68121 and others).
+          # This image never runs it, but it must still be removed: delete it in workers/Dockerfile
+          # and regenerate workers/image.lock.json with scripts/worker_artifact.py. Until then,
+          # only that binary is excluded from this image's gate; every other file is still gated.
+          - { name: platform-workers, context: providers/digitalocean/installer, file: providers/digitalocean/installer/workers/Dockerfile, skip-files: /usr/local/bin/gosu }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Built locally only. Publishing to a registry by digest is enabled once the target registry is chosen.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          load: true
+          push: false
+          tags: ci/${{ matrix.name }}:${{ github.sha }}
+      - name: Trivy scan (fails on fixable critical findings)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ci/${{ matrix.name }}:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          exit-code: '0'
+      - name: Trivy gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ci/${{ matrix.name }}:${{ github.sha }}
+          severity: CRITICAL
+          skip-files: ${{ matrix.skip-files }}
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true

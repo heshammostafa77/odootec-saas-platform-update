@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: proxmox-hosts
+  namespace: hmlab-monitoring
+  labels:
+    release: hmlab-monitor
+spec:
+  scrapeInterval: 30s
+  staticConfigs:
+    - targets: ['10.0.0.50:9100']
+      labels: {proxmox_host: hmlab}
+    - targets: ['10.0.0.70:9100']
+      labels: {proxmox_host: hmlab2}
+  relabelings:
+    - targetLabel: job
+      replacement: hmlab-proxmox

@@ -1,0 +1,716 @@
+import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { enqueue, transaction } from './db.mjs';
+import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
+import { validTenantAccess } from './tenant-access.mjs';
+import { safeInstanceUrl } from './hmlab.mjs';
+import { customerMetrics } from './monitoring.mjs';
+import { createCspReportReceiver } from './csp-reports.mjs';
+
+const solutions = new Set(['construction', 'property', 'fund']);
+const terms = new Set([1, 3, 6, 12, 24]);
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain, company_name';
+const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
+  && !/^(?:saas-|xn--)/.test(value)
+  && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
+const error = (res, status, message) => res.status(status).json({ error: message });
+
+export function storeApp({ db, provider, env = process.env }) {
+  const preview = env.STORE_PREVIEW === 'true';
+  const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
+    ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
+  const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
+  const managed = provider?.managed === true;
+  const pilotEmail = managed ? null : env.STORE_PILOT_EMAIL;
+  const canApprove = row => managed ? !env.STORE_MANAGED_TEST_EMAIL || row.email === env.STORE_MANAGED_TEST_EMAIL :
+    !pilotEmail || row.solution === 'construction' && row.email === pilotEmail;
+  if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
+  const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
+  const app = express();
+  app.disable('x-powered-by');
+  if (env.STORE_TRUST_PROXY) app.set('trust proxy', env.STORE_TRUST_PROXY);
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Referrer-Policy','strict-origin-when-cross-origin');
+    res.set('X-Frame-Options','DENY');
+    next();
+  });
+  if (env.STORE_CSP_REPORTS === 'true') {
+    const { receive, flush } = createCspReportReceiver();
+    setInterval(flush, 60_000).unref();
+    app.post('/__csp-report', express.json({ type:'application/csp-report', limit:'8kb' }), receive);
+  }
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!['GET', 'HEAD'].includes(req.method) &&
+        (req.get('x-store-request') !== '1' || req.get('origin') && req.get('origin') !== origin.origin)) {
+      return error(res, 403, 'Invalid request origin.');
+    }
+    next();
+  }, express.json({ limit: '16kb' }));
+
+  const authAttempts = new Map();
+  function limitAuth(req, res, next) {
+    const now = Date.now();
+    for (const [key, record] of authAttempts) {
+      if (record.until <= now) authAttempts.delete(key);
+    }
+    const key = req.ip;
+    const record = authAttempts.get(key) || { count: 0, until: now + 60000 };
+    if (record.count >= 12 || authAttempts.size >= 2000 && !authAttempts.has(key)) {
+      return error(res, 429, 'Too many attempts. Try again in one minute.');
+    }
+    record.count++;
+    authAttempts.set(key, record);
+    next();
+  }
+  function sessionToken(req) {
+    const value = req.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(cookie+'='))?.slice(cookie.length+1);
+    return /^[\w-]{43}$/.test(value || '') ? digest(value) : null;
+  }
+  async function account(req, res, next) {
+    const key = sessionToken(req);
+    if (key) {
+      const { rows } = await db.query(
+        'SELECT a.id,a.email,a.company,a.role,a.odoo_subdomain FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
+      req.account = rows[0];
+    }
+    next();
+  }
+  function signedIn(req, res, next) {
+    if (!req.account) return error(res, 401, 'Sign in to continue.');
+    next();
+  }
+  function admin(req, res, next) {
+    if (req.account?.role !== 'admin') return error(res, 403, 'Administrator access is required.');
+    next();
+  }
+  async function signIn(req, res, id) {
+    const token = newToken();
+    await transaction(db, async client => {
+      const existing = sessionToken(req);
+      if (existing) await client.query('DELETE FROM sessions WHERE token_hash=$1', [existing]);
+      await client.query('INSERT INTO sessions(token_hash,account_id) VALUES ($1,$2)', [digest(token),id]);
+    });
+    res.cookie(cookie, token, { ...cookieOptions, maxAge: 12 * 3600000 });
+  }
+
+  app.get('/api/health', async (_req, res) => {
+    await db.query('SELECT 1 FROM subscriptions LIMIT 1');
+    res.json({ ok:true });
+  });
+  app.get('/api/session', account, (req, res) => res.json({ account: req.account || null, preview, acceptingRequests,
+    ...(managed && {odooDomain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'}) }));
+  function openForRequests(_req, res, next) {
+    if (!acceptingRequests) return error(res,503,'Subscription requests are currently closed.');
+    next();
+  }
+  async function addressAvailable(label) {
+    const reserved = await db.query(
+      "SELECT 1 FROM subscriptions WHERE odoo_subdomain=$1 AND status IN ('provisioning','ready','failed') LIMIT 1", [label]);
+    return !reserved.rowCount && await provider.addressAvailable(label);
+  }
+  app.get('/api/odoo-address', openForRequests, limitAuth, async (req,res) => {
+    if (!managed || !validSubdomain(req.query.name)) return res.json({available:false});
+    try { res.json({available:await addressAvailable(req.query.name)}); }
+    catch { error(res,503,'Could not check this address. Try again shortly.'); }
+  });
+  app.post('/api/accounts', openForRequests, limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const company = typeof req.body?.company === 'string' ? req.body.company.trim() : '';
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+    if (fullName.length > 100) return error(res,422,'Enter a full name of up to 100 characters.');
+    const password = req.body?.password;
+    const subdomain = managed ? req.body?.odooSubdomain ?? null : null;
+    if (subdomain !== null && !validSubdomain(subdomain))
+      return error(res,422,'Choose an Odoo address with 3–30 lowercase letters, digits, or hyphens.');
+    if (subdomain !== null) {
+      try {
+        if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is unavailable. Choose another.');
+      } catch { return error(res,503,'Could not check this address. Try again shortly.'); }
+    }
+    if (!validEmail(email) || company.length < 2 || company.length > 100 || !validPassword(password)) {
+      return error(res, 422, 'Enter a company, a valid email, and a password of 12–128 characters.');
+    }
+    const { rows } = await db.query(
+      "INSERT INTO accounts(email,company,password_hash,odoo_subdomain,full_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id",
+      [email,company,await hashPassword(password),subdomain,fullName || null]);
+    if (!rows.length) return error(res, 409, 'An account already uses this email.');
+    await signIn(req, res, rows[0].id);
+    res.status(201).json({ account:{ id:rows[0].id,email,company,role:'customer' } });
+  });
+  app.post('/api/session', limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const { rows } = await db.query('SELECT id,email,company,role,password_hash FROM accounts WHERE email=$1', [email]);
+    const user = rows[0];
+    if (!await checkPassword(req.body?.password, user?.password_hash)) return error(res, 401, 'Email or password is incorrect.');
+    await signIn(req, res, user.id);
+    const { password_hash, ...profile } = user;
+    res.json({ account:profile });
+  });
+  app.delete('/api/session', async (req, res) => {
+    const key = sessionToken(req);
+    if (key) await db.query('DELETE FROM sessions WHERE token_hash=$1', [key]);
+    res.clearCookie(cookie, cookieOptions).sendStatus(204);
+  });
+  app.post('/api/password/request', openForRequests, limitAuth, async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const { rows } = await db.query('SELECT id FROM accounts WHERE email=$1', [email]);
+    if (rows.length) {
+      const token = newToken();
+      const key = digest(token);
+      await transaction(db, async client => {
+        await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key,rows[0].id]);
+        await enqueue(client,'reset','reset:'+key,{ email, token });
+      });
+    }
+    res.sendStatus(202);
+  });
+  app.post('/api/password/reset', limitAuth, async (req, res) => {
+    const { token, password } = req.body || {};
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token) || !validPassword(password)) {
+      return error(res, 422, 'Enter a valid reset link and a password of 12–128 characters.');
+    }
+    const hash = await hashPassword(password);
+    const changed = await transaction(db, async client => {
+      const key = digest(token);
+      const candidate = await client.query('SELECT account_id FROM password_resets WHERE token_hash=$1 AND expires_at>now()', [key]);
+      if (!candidate.rows.length) return false;
+      const id = candidate.rows[0].account_id;
+      await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [id]);
+      const consumed = await client.query('DELETE FROM password_resets WHERE token_hash=$1 AND expires_at>now() RETURNING account_id', [key]);
+      if (!consumed.rows.length) return false;
+      await client.query('UPDATE accounts SET password_hash=$1 WHERE id=$2', [hash,id]);
+      await client.query('DELETE FROM password_resets WHERE account_id=$1', [id]);
+      await client.query('DELETE FROM sessions WHERE account_id=$1', [id]);
+      return true;
+    });
+    if (!changed) return error(res, 410, 'This reset link is expired or has already been used.');
+    res.clearCookie(cookie, cookieOptions).sendStatus(204);
+  });
+
+  app.get('/api/subscriptions', account, signedIn, async (req, res) => {
+    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
+    res.json({ subscriptions:rows });
+  });
+  app.get('/api/subscriptions/:id/lifecycle', account, signedIn, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1 AND account_id=$2',
+      [req.params.id,req.account.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || row.instance_id !== 'managed-'+req.params.id || !provider?.lifecycle)
+      return res.json({subscriptionId:req.params.id,lifecycle:null});
+    try {
+      const {suspended,expired,ready} = await provider.lifecycle(row.instance_id);
+      res.json({subscriptionId:req.params.id,lifecycle:{suspended,expired,ready}});
+    } catch { error(res,502,'Subscription status is temporarily unavailable.'); }
+  });
+  app.post('/api/subscriptions', openForRequests, account, signedIn, limitAuth, async (req, res) => {
+    const { solution, term, seats } = req.body || {};
+    const requestedCompany = managed ? req.body?.companyName : undefined;
+    const companyName = typeof requestedCompany === 'string' ? requestedCompany.trim() : null;
+    if (requestedCompany !== undefined && (!companyName || companyName.length < 2 || companyName.length > 100))
+      return error(res,422,'Enter a company name of 2–100 characters.');
+    const subdomain = managed ? req.body?.odooSubdomain ?? req.account.odoo_subdomain ?? null : null;
+    if (subdomain !== null && !validSubdomain(subdomain))
+      return error(res,422,'Choose an Odoo address with 3–30 lowercase letters, digits, or hyphens.');
+    if (subdomain !== null) {
+      try {
+        if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is unavailable. Choose another.');
+      } catch { return error(res,503,'Could not check this address. Try again shortly.'); }
+    }
+    if (!solutions.has(solution) || !terms.has(term) || !Number.isInteger(seats) || seats < 1 || seats > 1000) {
+      return error(res, 422, 'Choose a solution, a supported term, and 1–1000 users.');
+    }
+    const subscription = await transaction(db, async client => {
+      const { rows:[row] } = await client.query(
+        'INSERT INTO subscriptions(account_id,solution,term,seats,odoo_subdomain,company_name) VALUES ($1,$2,$3,$4,$5,$6) RETURNING '+projection,
+        [req.account.id,solution,term,seats,subdomain,companyName]);
+      await enqueue(client,'received','received:'+row.id,{ subscriptionId:row.id });
+      return row;
+    });
+    res.status(201).json({ subscription });
+  });
+  app.get('/api/subscriptions/:id/details', account, signedIn, async (req, res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const { rows:[row] } = await db.query('SELECT instance_id,status FROM subscriptions WHERE id=$1 AND account_id=$2',
+      [req.params.id,req.account.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || !row.instance_id || !provider) return res.json({ details:null });
+    try {
+      const data = await provider.details(row.instance_id);
+      const availability = data?.monitoring?.availability;
+      const readiness = data?.monitoring?.readiness;
+      const completedAt = data?.backup?.completedAt;
+      res.json({ details: {
+        monitoring: {
+          status: typeof data?.monitoring?.status === 'string' ? data.monitoring.status.slice(0, 80) : null,
+          availability: Number.isFinite(availability) && availability >= 0 && availability <= 100 ? availability : null,
+          readiness: Number.isFinite(readiness?.coverage) && readiness.coverage > 0 && readiness.coverage <= 1 &&
+            Number.isFinite(readiness.observedPercent) && readiness.observedPercent >= 0 && readiness.observedPercent <= 100
+            ? {coverage:readiness.coverage, observedPercent:readiness.observedPercent} : null,
+          metrics: customerMetrics(data?.monitoring?.metrics)
+        },
+        backup: { completedAt: typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? new Date(completedAt).toISOString() : null },
+        logs: Array.isArray(data?.logs) ? data.logs.slice(0, 20).filter(entry =>
+          ['DEBUG','INFO','WARNING','ERROR','CRITICAL'].includes(entry?.level) && typeof entry.message === 'string'
+        ).map(({level,message}) => ({level,message:message.slice(0, 2000)})) : []
+      } });
+    } catch { error(res,502,'Instance details are temporarily unavailable.'); }
+  });
+  app.post('/api/subscriptions/:id/access', account, signedIn, limitAuth, async (req,res) => {
+    if (!uuid.test(req.params.id) || !provider?.access) return error(res,404,'Tenant access unavailable.');
+    const {rows:[order]} = await db.query(
+      "SELECT id,account_id,instance_id,instance_url,ready_at FROM subscriptions WHERE id=$1 AND account_id=$2 AND status='ready'",
+      [req.params.id,req.account.id]);
+    if (!order) return error(res,404,'Tenant access unavailable.');
+    if (!validTenantAccess(env.STORE_TENANT_ACCESS_KEY,order,req.body?.token)) {
+      return error(res,403,'Open the access link from your ready email. The link is valid for 24 hours.');
+    }
+    try {
+      const access = await provider.access(order.instance_id);
+      if (access?.login !== req.account.email || typeof access.password !== 'string' ||
+          !/^[\w-]{43}$/.test(access.password)) return error(res,502,'Tenant access is temporarily unavailable.');
+      res.json({login:access.login,password:access.password,url:order.instance_url});
+    } catch { error(res,502,'Tenant access is temporarily unavailable.'); }
+  });
+  app.get('/api/internal/saas-subscriptions', async (req, res) => {
+    const token = env.STORE_REPORT_TOKEN;
+    const hash = value => Buffer.from(digest(value), 'hex');
+    if (!token || !timingSafeEqual(hash(req.get('authorization') || ''), hash('Bearer ' + token))) {
+      return error(res, 403, 'SaaS subscription reporting access denied.');
+    }
+    const page = req.query.page ?? '1';
+    const id = req.query.id;
+    const search = req.query.q ?? '';
+    if (id !== undefined && (typeof id !== 'string' || !uuid.test(id))) return error(res, 422, 'Invalid subscription.');
+    if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) return error(res, 422, 'Invalid page.');
+    if (typeof search !== 'string' || search.length > 120) return error(res, 422, 'Invalid search.');
+    const projectReport = `SELECT s.id, coalesce(s.company_name,a.company) AS company, s.solution, s.term, s.seats, s.status, s.reviewed_at, s.ready_at, s.instance_url
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       WHERE s.status IN ('provisioning','ready','failed')`;
+    const report = row => ({...row, instance_url: row.status === 'ready' ? safeInstanceUrl(row.instance_url) : null});
+    if (id !== undefined) {
+      const {rows:[row]} = await db.query(
+        `SELECT r.*, p.completed_at AS provisioning_finished_at
+         FROM (${projectReport} AND s.id=$1) r
+         LEFT JOIN jobs p ON p.dedupe_key='provision:'||r.id`, [id]);
+      if (!row) return error(res, 404, 'Subscription unavailable.');
+      return res.json({subscription: report(row)});
+    }
+    const pageSize = 50;
+    const {rows} = await db.query(
+      `${projectReport}
+       AND ($3 = '' OR strpos(lower(coalesce(s.company_name,a.company)), lower($3)) > 0 OR
+         strpos(lower(CASE s.solution
+           WHEN 'construction' THEN 'Odoo Construction'
+           WHEN 'property' THEN 'Odoo Property Management'
+           WHEN 'fund' THEN 'Odoo Fund Management'
+           ELSE s.solution END), lower($3)) > 0)
+       ORDER BY s.reviewed_at DESC NULLS LAST, s.id
+       LIMIT $1 OFFSET $2`, [pageSize + 1, (Number(page) - 1) * pageSize, search.trim()]);
+    res.json({
+      subscriptions: rows.slice(0, pageSize).map(report),
+      hasMore: rows.length > pageSize
+    });
+  });
+  app.get('/api/admin/requests', account, admin, async (_req, res) => {
+    const { rows } = await db.query(
+      `SELECT s.*,coalesce(s.company_name,a.company) AS company,a.email,
+         p.completed_at AS provisioning_finished_at,
+         p.error IS NOT NULL AS provisioning_error,
+         CASE WHEN n.completed_at IS NOT NULL AND n.error IS NULL THEN n.completed_at END AS access_email_sent_at,
+         CASE WHEN n.error IS NULL THEN NULL WHEN n.completed_at IS NULL THEN 'retrying' ELSE 'failed' END AS access_email_error
+       FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       LEFT JOIN jobs p ON p.dedupe_key='provision:'||s.id
+       LEFT JOIN jobs n ON n.dedupe_key='ready:'||s.id
+       ORDER BY s.requested_at DESC LIMIT 100`);
+    const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
+    const occupied = pilotEmail && (await db.query(
+      "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;
+    res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && !occupied && canApprove(row)})) });
+  });
+  app.get('/api/admin/resources', account, admin, async (_req,res) => {
+    if (!provider?.resources) return error(res,503,'Instance resource monitoring is unavailable.');
+    try {
+      const {instances,checkedAt,partial} = await provider.resources();
+      const {rows} = await db.query(`
+        SELECT s.id,s.account_id,s.solution,s.instance_url,coalesce(nullif(btrim(s.company_name),''),a.company) AS company
+        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+        WHERE s.status='ready' AND s.instance_id='managed-'||s.id AND s.id=ANY($1::uuid[])`,
+      [instances.map(instance=>instance.id)]);
+      const byId = new Map(rows.map(row=>[row.id,row]));
+      res.json({checkedAt,partial,instances:instances.flatMap(instance=>{
+        const row = byId.get(instance.id);
+        return row ? [{...instance,...row,instance_url:safeInstanceUrl(row.instance_url)}] : [];
+      })});
+    } catch {
+      error(res,502,'Instance resource monitoring is temporarily unavailable.');
+    }
+  });
+  app.get('/api/admin/customers', account, admin, async (req,res) => {
+    const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
+    const page = Number(req.query.page ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
+    const status = req.query.status ?? 'all';
+    if (!['all','ready','review','provisioning','failed','declined','retired'].includes(status))
+      return error(res,422,'Choose a valid subscription status.');
+    const {rows} = await db.query(`
+      SELECT a.id,a.company,a.email,a.full_name,linked.subscriptions,linked.companies,linked.instances
+      FROM accounts a
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS subscriptions,
+          array_agg(DISTINCT company ORDER BY company) AS companies,
+          json_agg(json_build_object('id',id,'company',company,'status',status)
+            ORDER BY company,requested_at DESC,id) AS instances
+        FROM (
+          SELECT id,coalesce(nullif(btrim(company_name),''),a.company) AS company,status,requested_at
+          FROM subscriptions WHERE account_id=a.id AND ($3='all' OR status=$3)
+        ) shown
+      ) linked
+      WHERE a.role='customer' AND ($3='all' OR linked.subscriptions>0)
+        AND ($1='' OR strpos(lower(a.full_name),lower($1))>0 OR strpos(lower(a.email),lower($1))>0
+          OR ($3='all' AND strpos(lower(a.company),lower($1))>0) OR EXISTS (
+            SELECT 1 FROM unnest(linked.companies) AS company WHERE strpos(lower(company),lower($1))>0))
+      ORDER BY lower(coalesce(a.full_name,a.company)),a.id LIMIT 51 OFFSET $2`, [search,(page-1)*50,status]);
+    res.json({customers:rows.slice(0,50),hasMore:rows.length>50});
+  });
+  app.get('/api/admin/customers/:id', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const {rows:[customer]} = await db.query("SELECT id,company,email,full_name FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    if (!customer) return error(res,404,'Customer unavailable.');
+    const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC,id',[customer.id]);
+    res.json({customer,subscriptions:rows});
+  });
+  app.patch('/api/admin/customers/:id', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : null;
+    if (fullName === null || fullName.length > 100) return error(res,422,'Enter a full name of up to 100 characters.');
+    const {rows:[customer]} = await db.query(
+      "UPDATE accounts SET full_name=$2 WHERE id=$1 AND role='customer' RETURNING full_name",
+      [req.params.id,fullName || null]);
+    if (!customer) return error(res,404,'Customer unavailable.');
+    res.json({customer});
+  });
+  for (const method of ['get','post']) {
+    app[method]('/api/admin/sizing-defaults',account,admin,async(req,res)=>{
+      if (!provider?.sizingDefaults) return error(res,404,'Managed SaaS provisioning is unavailable.');
+      await sendSizing(req,res,input=>provider.sizingDefaults(input));
+    });
+    app[method]('/api/admin/subscriptions/:id/sizing',account,admin,async(req,res)=>{
+      if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+      const {rows:[row]}=await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
+      if (!row || row.status!=='ready' || row.instance_id!=='managed-'+req.params.id || !provider?.sizing)
+        return error(res,404,'This subscription has no active managed HMLAB deployment.');
+      await sendSizing(req,res,input=>provider.sizing(row.instance_id,input));
+    });
+  }
+  async function sendSizing(req,res,operation) {
+    try { res.json(await operation(req.method==='POST'?req.body ?? {}:undefined)); }
+    catch (failure) {
+      if ([400,404,409,422].includes(failure.status))
+        return error(res,failure.status,failure.detail || 'Resource settings could not be saved.');
+      error(res,502,'Resource settings are temporarily unavailable.');
+    }
+  }
+  async function adminLifecycle(req,res,action) {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status !== 'ready' || row.instance_id !== 'managed-'+req.params.id || !provider?.lifecycle) {
+      if (action) return error(res,409,'Lifecycle actions require a provisioned HMLAB subscription.');
+      return res.json({lifecycle:null});
+    }
+    try {
+      res.status(action ? 202 : 200).json({lifecycle:await provider.lifecycle(row.instance_id,action)});
+    } catch (failure) {
+      if (failure.status === 409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
+      error(res,502,'HMLAB could not complete the subscription request.');
+    }
+  }
+  app.get('/api/admin/subscriptions/:id/lifecycle', account, admin, (req,res) => adminLifecycle(req,res));
+  app.post('/api/admin/subscriptions/:id/lifecycle', account, admin, async (req,res) => {
+    const {action} = req.body || {};
+    if (!['suspend','resume'].includes(action)) return error(res,422,'Choose Suspend or Resume.');
+    await adminLifecycle(req,res,action);
+  });
+  for (const section of ['backups','logs','usage']) {
+    app.get('/api/admin/subscriptions/:id/'+section,account,admin,async(req,res)=>{
+      if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+      const {rows:[row]}=await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1',[req.params.id]);
+      if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.[section])
+        return error(res,404,'This subscription has no managed HMLAB deployment.');
+      try {
+        const hours=req.query.hours ?? '24';
+        if (section==='usage' && !['1','6','12','24','48','168'].includes(hours))
+          return error(res,422,'Choose a supported usage time range.');
+        const data=await provider[section](row.instance_id,hours);
+        if (section!=='usage') return res.json(data);
+        const {metrics,state}=data;
+        if (state==='retired') return res.json({metrics:null,state,hours:Number(hours)});
+        const usage=customerMetrics(metrics,{adminUsage:true,hours:Number(hours)});
+        if (!usage) return error(res,502,'Usage monitoring is temporarily unavailable.');
+        res.json({metrics:usage,state:state==='stopped'?'stopped':'active',hours:Number(hours)});
+      }
+      catch (failure) {
+        if (section==='logs' && failure.status===409) return error(res,409,'Odoo logs are temporarily unavailable. Try refreshing.');
+        const labels={backups:'Backup history',logs:'Odoo logs',usage:'Usage monitoring'};
+        error(res,502,labels[section]+' is temporarily unavailable.');
+      }
+    });
+  }
+  const restorePath='/api/admin/subscriptions/:id/restores';
+  app.get(restorePath,account,admin,async(req,res)=>{
+    if (!uuid.test(req.params.id) || !provider?.restore) return error(res,404,'Backup restore is unavailable.');
+    const {rows}=await db.query(
+      `SELECT id,status,instance_id,instance_url,odoo_subdomain,restore_backup_id,restore_monthly_usd_cents
+       FROM subscriptions WHERE restore_source_id=$1 ORDER BY requested_at DESC,id`,[req.params.id]);
+    const restores=await Promise.all(rows.map(async({instance_id,...row})=>{
+      const progress=instance_id && row.status==='provisioning' ?
+        await provider.restore(instance_id).catch(()=>null) : null;
+      return {...row,phase:progress?.phase || row.status,report:progress?.report || null};
+    }));
+    res.json({restores,domain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'});
+  });
+
+  app.post(restorePath,account,admin,async(req,res)=>{
+    const {backupId,subdomain}=req.body || {};
+    if (!uuid.test(req.params.id) || !provider?.restore) return error(res,404,'Backup restore is unavailable.');
+    if (typeof backupId!=='string' || !/^[a-z0-9-]{1,63}$/.test(backupId) || !validSubdomain(subdomain))
+      return error(res,422,'Choose a backup and enter a valid Odoo address.');
+    const {rows:[source]}=await db.query(
+      `SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s
+       JOIN accounts a ON a.id=s.account_id WHERE s.id=$1`,[req.params.id]);
+    if (!source || source.instance_id!=='managed-'+source.id || !['ready','retired'].includes(source.status))
+      return error(res,404,'This subscription has no managed backup source.');
+    if (!canApprove(source)) return error(res,403,'This customer is outside the provisioning pilot.');
+    async function existing() {
+      const {rows:[row]}=await db.query(
+        `SELECT id FROM subscriptions WHERE restore_source_id=$1 AND restore_backup_id=$2
+         AND odoo_subdomain=$3 AND status IN ('provisioning','ready','failed')`,[source.id,backupId,subdomain]);
+      return row;
+    }
+    const previous=await existing();
+    if (previous) return res.json({id:previous.id});
+    try {
+      const {backups}=await provider.backups(source.instance_id);
+      if (!backups.some(backup=>backup.id===backupId && backup.restorable===true))
+        return error(res,409,'This backup is unavailable for restore.');
+      if (!await addressAvailable(subdomain)) return error(res,409,'This Odoo address is already in use.');
+    } catch { return error(res,503,'Could not verify the backup or Odoo address. Try again shortly.'); }
+    const restored=await transaction(db,async client=>{
+      const {rows:[row]}=await client.query(
+        `INSERT INTO subscriptions (account_id,solution,term,seats,status,reviewed_by,reviewed_at,
+           odoo_subdomain,company_name,restore_source_id,restore_backup_id)
+         SELECT account_id,solution,term,seats,'provisioning',$2,now(),$3,$4,id,$5 FROM subscriptions
+         WHERE id=$1 AND status IN ('ready','retired') AND instance_id=$6 RETURNING id`,
+        [source.id,req.account.id,subdomain,source.company.slice(0,89)+' (restored)',backupId,source.instance_id]);
+      if (row) await enqueue(client,'provision','provision:'+row.id,{
+        subscriptionId:row.id,managed:true,restore:true,company:source.company.slice(0,100)
+      });
+      return row;
+    }).catch(async failure=>{
+      if (failure.code==='23505' && failure.constraint==='store_approved_odoo_subdomain') return await existing();
+      throw failure;
+    });
+    if (!restored) return error(res,409,'The address or subscription changed. Refresh and try again.');
+    res.status(201).json({id:restored.id});
+  });
+
+  app.post(restorePath+'/:target/activate',account,admin,async(req,res)=>{
+    if (!uuid.test(req.params.id) || !uuid.test(req.params.target) || !provider?.restore)
+      return error(res,404,'Restore unavailable.');
+    const {monthlyUsdCents,confirmation}=req.body || {};
+    if (!Number.isInteger(monthlyUsdCents) || monthlyUsdCents<=0 || monthlyUsdCents>100000000)
+      return error(res,422,'Enter the agreed monthly USD charge.');
+    const {rows:[target]}=await db.query(
+      `SELECT s.id,s.status,s.instance_id,s.odoo_subdomain,a.email FROM subscriptions s
+       JOIN accounts a ON a.id=s.account_id WHERE s.id=$1 AND s.restore_source_id=$2`,
+      [req.params.target,req.params.id]);
+    if (!target || target.instance_id!=='managed-'+target.id || !['provisioning','ready'].includes(target.status))
+      return error(res,404,'Restore unavailable.');
+    if (!canApprove(target)) return error(res,403,'This customer is outside the provisioning pilot.');
+    if (confirmation!==target.odoo_subdomain+'.'+(env.STORE_ODOO_DOMAIN || 'dev.odootec.com'))
+      return error(res,422,'Type the exact new Odoo hostname to activate this instance.');
+    try {
+      const progress=await provider.restore(target.instance_id);
+      if (!['review','activating','activated'].includes(progress.phase))
+        return error(res,409,'Wait for the restored database to pass its checks.');
+      const {rowCount}=await db.query(
+        `UPDATE subscriptions SET restore_monthly_usd_cents=$2 WHERE id=$1
+         AND (restore_monthly_usd_cents IS NULL OR restore_monthly_usd_cents=$2)`,[target.id,monthlyUsdCents]);
+      if (!rowCount) return error(res,409,'This restore already has an agreed monthly charge.');
+      const activated=await provider.restore(target.instance_id,{action:'activate'});
+      res.json({phase:activated.phase});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,'Restore activation is temporarily blocked. Refresh and try again.');
+      error(res,502,'Could not confirm restore activation. Refresh and try again.');
+    }
+  });
+
+  app.get('/api/admin/updates',account,admin,async(req,res)=>{
+    const page=Number(req.query.page || 1);
+    const solution=req.query.solution ?? 'construction';
+    if (!Number.isSafeInteger(page) || page<1 || page>10000) return error(res,422,'Choose a valid page.');
+    if (!solutions.has(solution)) return error(res,422,'Choose a valid SaaS package.');
+    const {rows}=await db.query(`SELECT s.id,s.instance_id,s.instance_url,coalesce(s.company_name,a.company) AS company
+      FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+      WHERE s.solution=$1 AND s.status='ready' AND s.instance_id='managed-'||s.id::text
+      ORDER BY lower(coalesce(s.company_name,a.company)),s.id LIMIT 11 OFFSET $2`,[solution,(page-1)*10]);
+    let upgradesSupported=false, linkUnavailable=false;
+    try { upgradesSupported=(await provider.rollout(null,solution)).linked===true; }
+    catch { linkUnavailable=true; }
+    const subscriptions=await Promise.all(rows.slice(0,10).map(async({instance_id,...row})=>{
+      if (!upgradesSupported) return row;
+      try { return {...row,...await provider.updates(instance_id,null,solution)}; }
+      catch { return {...row,reason:'Release status temporarily unavailable.'}; }
+    }));
+    res.json({solution,upgradesSupported,linkUnavailable,subscriptions,hasMore:rows.length>10});
+  });
+  app.all('/api/admin/updates/rollout',account,admin,async(req,res)=>{
+    if (!['GET','POST'].includes(req.method)) return error(res,405,'Method not allowed.');
+    const solution=req.query.solution ?? 'construction';
+    if (!solutions.has(solution)) return error(res,422,'Choose a valid SaaS package.');
+    const input=req.method==='POST'?req.body:null;
+    if (!provider?.managed || !provider.rollout) return error(res,503,'SaaS Kit rollouts are unavailable.');
+    if (req.method==='POST' && (!input || !['start','cancel'].includes(input.action)))
+      return error(res,422,'Choose a rollout action.');
+    if (input?.action==='start') {
+      if (!Array.isArray(input.targets) || !input.targets.length || input.targets.length>50 ||
+          input.targets.some(t=>typeof t?.id!=='string' || !uuid.test(t.id)) ||
+          new Set(input.targets.map(t=>t.id)).size!==input.targets.length)
+        return error(res,422,'Select between 1 and 50 different customers.');
+      const {rows}=await db.query(`SELECT id,instance_url FROM subscriptions
+        WHERE id=ANY($1::uuid[]) AND status='ready' AND solution=$2 AND instance_id='managed-'||id::text`,
+      [input.targets.map(t=>t.id),solution]);
+      const urls=new Map(rows.map(row=>[row.id,safeInstanceUrl(row.instance_url)]));
+      if (input.targets.some(t=>!urls.get(t.id) || new URL(urls.get(t.id)).hostname!==t.host))
+        return error(res,409,'A selected customer changed. Refresh and review the selection.');
+    }
+    try { res.status(input?.action==='start'?202:200).json(await provider.rollout(input,solution)); }
+    catch (failure) {
+      if ([409,422].includes(failure.status)) return error(res,failure.status,failure.detail || 'Review the rollout and try again.');
+      error(res,502,'HMLAB could not load or save the rollout.');
+    }
+  });
+  app.post('/api/admin/subscriptions/:id/updates',account,admin,async(req,res)=>{
+    const {id}=req.params;
+    const {release,serving,confirmation}=req.body || {};
+    if (!uuid.test(id) || !/^[a-f0-9]{40}$/.test(release) || !/^[a-f0-9]{40}$/.test(serving) ||
+        typeof confirmation!=='string') return error(res,422,'Review the release and confirm the Odoo hostname.');
+    const {rows:[row]}=await db.query("SELECT solution,instance_id,instance_url FROM subscriptions WHERE id=$1 AND status='ready'",[id]);
+    if (row?.instance_id!=='managed-'+id || !solutions.has(row.solution) || !safeInstanceUrl(row.instance_url) || !provider?.updates)
+      return error(res,404,'Managed SaaS subscription unavailable.');
+    if (new URL(row.instance_url).hostname!==confirmation) return error(res,422,'Type the exact Odoo hostname.');
+    try {
+      await provider.updates(row.instance_id,{release,serving,confirmation},row.solution);
+      res.status(202).json({accepted:true});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,failure.detail || 'The subscription or release changed. Refresh and retry.');
+      error(res,502,'HMLAB could not queue the subscription update.');
+    }
+  });
+  async function adminRetirement(req,res,input) {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.retirement) {
+      if (input) return error(res,409,'Retirement requires a provisioned HMLAB subscription.');
+      return res.json({retirement:null,hostname:null});
+    }
+    try {
+      const hostname = safeInstanceUrl(row.instance_url) ? new URL(row.instance_url).hostname : null;
+      if (input && (!hostname || input.confirmation!==hostname)) return error(res,422,'Type the exact Odoo hostname to confirm.');
+      // Persist a polling job before submitting destructive intent to HMLAB.
+      if (input?.action==='delete') {
+        await db.query(`INSERT INTO jobs(kind,dedupe_key,payload,available_at) VALUES('retirement',$1,$2,now()+interval '15 seconds')
+          ON CONFLICT(dedupe_key) DO UPDATE SET available_at=excluded.available_at,completed_at=NULL,attempts=0
+          WHERE jobs.completed_at IS NOT NULL`,['retirement:'+req.params.id,{subscriptionId:req.params.id}]);
+      }
+      const result=await provider.retirement(row.instance_id,input);
+      res.status(input ? 202 : 200).json({...result,hostname});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
+      error(res,502,'HMLAB could not complete the retirement request.');
+    }
+  }
+  app.get('/api/admin/subscriptions/:id/retirement',account,admin,(req,res)=>adminRetirement(req,res));
+  app.post('/api/admin/subscriptions/:id/retirement',account,admin,async(req,res)=>{
+    const {action,confirmation}=req.body || {};
+    if (!['prepare','delete'].includes(action) || typeof confirmation!=='string')
+      return error(res,422,'Choose an action and type the exact Odoo hostname.');
+    await adminRetirement(req,res,{action,confirmation});
+  });
+  app.delete('/api/admin/requests/:id', account, admin, async (req, res) => {
+    const { id } = req.params;
+    if (!uuid.test(id)) return error(res,404,'Subscription unavailable.');
+    const result = await transaction(db, async client => {
+      const { rows:[request] } = await client.query(
+        'SELECT status, instance_id FROM subscriptions WHERE id=$1 FOR UPDATE', [id]);
+      if (!request) return 404;
+      if (!['review','declined'].includes(request.status) || request.instance_id) return 409;
+      const { rows:[receipt] } = await client.query(
+        'SELECT completed_at IS NULL AND lease_until > now() AS sending FROM jobs WHERE dedupe_key=$1 FOR UPDATE',
+        ['received:'+id]);
+      if (receipt?.sending) return 423;
+      await client.query('DELETE FROM jobs WHERE dedupe_key=$1', ['received:'+id]);
+      await client.query('DELETE FROM subscriptions WHERE id=$1', [id]);
+      return 204;
+    });
+    if (result === 404) return error(res,404,'Subscription unavailable.');
+    if (result === 409) return error(res,409,'Only pending or declined requests without an instance can be deleted.');
+    if (result === 423) return error(res,423,'The receipt email is being sent. Try again shortly.');
+    res.sendStatus(204);
+  });
+  app.post('/api/admin/requests/:id/decision', openForRequests, account, admin, async (req, res) => {
+    const { decision } = req.body || {};
+    if (!uuid.test(req.params.id) || !['approve','decline'].includes(decision)) return error(res,422,'Choose an approval decision.');
+    const approved = decision === 'approve';
+    const { rows:[current] } = await db.query('SELECT s.solution,s.status,s.odoo_subdomain,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',[req.params.id]);
+    if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
+    let template = null;
+    if (approved) {
+      if (!canApprove(current)) return error(res,403,'Only the selected pilot customer can be provisioned.');
+      try {
+        if (current.odoo_subdomain && !await addressAvailable(current.odoo_subdomain))
+          return error(res,409,'This Odoo address is no longer available.');
+        template = await provider?.resolveTemplate(current.solution);
+      }
+      catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
+      if (!template) return error(res,503,managed ? 'This package has no approved HMLAB release.' :
+        'Link a source project to this package in HMLAB before approving.');
+    }
+    const result = await transaction(db, async client => {
+      if (approved && pilotEmail) {
+        await client.query('SELECT pg_advisory_xact_lock(2420617)');
+        const occupied = await client.query(
+          "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail]);
+        if (occupied.rowCount) return null;
+      }
+      const { rows:[row] } = await client.query(
+        "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,
+        [req.params.id,approved?'provisioning':'declined',template,req.account.id]);
+      if (row && approved) await enqueue(client,'provision','provision:'+row.id,{ subscriptionId:row.id, ...(managed && {managed:true}) });
+      return row;
+    }).catch(failure => {
+      if (failure.code === '23505' && failure.constraint === 'store_approved_odoo_subdomain') return 'address-taken';
+      throw failure;
+    });
+    if (result === 'address-taken') return error(res,409,'This Odoo address is already reserved by another approved subscription.');
+    if (!result) return error(res,409,'This request has already been reviewed.');
+    res.json({ subscription:result });
+  });
+
+  app.use('/api', (_req, res) => error(res,404,'Endpoint unavailable.'));
+  const dist = fileURLToPath(new URL('../dist', import.meta.url));
+  app.use(express.static(dist, { index:false, maxAge:3600000 }));
+  app.get(/.*/, (_req, res) => res.sendFile(dist+'/index.html'));
+  app.use((failure, _req, res, _next) => {
+    if (failure.status === 400 || failure.status === 413) return error(res,failure.status,'Invalid request body.');
+    console.error('Store request failed', failure.code || failure.name);
+    error(res,500,'Something went wrong. Try again.');
+  });
+  return app;
+}

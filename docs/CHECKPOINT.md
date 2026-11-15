@@ -1,0 +1,4656 @@
+# Current checkpoint
+
+Start with the [active next action](#next-action). The sections between this
+note and that action preserve deployment and verification history.
+
+## SaaS PostgreSQL CPU limit
+
+The live managed SaaS sizing defaults were saved and read back: PostgreSQL
+CPU limit 1000m, Odoo CPU limit 1000m, 1024 MiB RAM limits for each, 2 GiB
+for each volume, and 10 days retention. The PostgreSQL CPU request remains
+500m. Future managed subscription reservations snapshot these saved defaults.
+The installer fallback in `chart/app/saas-sizing.mjs` also uses 1000m.
+The live change uses the sizing API and does not require a Helm rollout.
+Regular project and staging profiles are unchanged.
+
+The rollout covered Disposable isolation C, Disposable Construction restore
+drill, the disposable B and C restore targets, the HMLAB managed provisioning
+smoke test, and Aqary. Talabat was already limited to 1000m when checked;
+it was not patched during this rollout.
+After the sequential restarts, all seven managed PostgreSQL primaries were
+Ready and healthy at a 1000m CPU limit and a 500m request, and all seven HTTPS
+Odoo login pages returned 200. Live future defaults were read back again.
+Repository checks passed. No new subscription was provisioned for this change.
+
+## SaaS Admin operations guide
+
+Open the [SaaS Admin Operations Guide](saas-admin-operations-guide.pdf)
+for Store Admin workflows with screenshots from sample accounts. Pages 9–12
+cover backup verification, restore from a running or retired subscription,
+activation of the restored instance, and retirement.
+
+## Public exposure and SaaS isolation review
+
+2026-11-14, backend **165**, portal UI **58**, Store **33** and SFTP **4**.
+Read-only Kubernetes inventory showed Envoy on an internal load-balancer IP
+with HTTP/HTTPS, a separate SFTP load-balancer Service on TCP 2222 and a lab
+test load balancer. Platform and Store PostgreSQL, Grafana, and Prometheus
+used ClusterIP services with no matching public Gateway routes in the
+inventory. Node addresses were private. Proxmox, the Kubernetes API and RustFS
+still need an off-LAN reachability check. The
+[WAN follow-up](#scheduled-backup-and-wan-follow-up) records the firewall
+and NAT review.
+SFTP has a single-source allowlist and an ingress/egress NetworkPolicy.
+That follow-up also records the approved-source and independent SFTP hotspot
+checks.
+
+Public DNS resolved the portal, Store, registry and Construction provisioner
+names to the web edge, with a separate SFTP address. From the test laptop,
+TLS validated for all four HTTPS endpoints and the disposable restore
+tenant login. Portal, Store and registry redirected HTTP to HTTPS. Store
+health returned 200, anonymous admin and internal subscription reporting
+returned 403, and the registry returned a 401 authentication challenge. The
+Construction pilot provisioner remains publicly routed and returned 404 at
+its root. Confirm the pilot route is still required before public launch.
+The Store session endpoint sent frame, content-type, referrer, and cache
+headers. Review HSTS and CSP on the public application pages before launch.
+These observations cover the sampled routes and the cluster configuration.
+
+Created two synthetic Construction accounts and disposable requests
+`isolation-58a6ec1e-a` (`f0c747ac-eabc-4922-864a-02608fe24f18`) and
+`isolation-58a6ec1e-b` (`3ca1702e-ec10-49d8-80ac-0c899713bc5b`).
+While in Review, both authenticated accounts saw only their own subscription
+and could read its details and lifecycle. Peer details and lifecycle returned
+404 in both directions. Both accounts received 403 from admin backup, log,
+usage, retirement and lifecycle views for both IDs, plus Customers and
+Updates. Anonymous subscription listing returned 401. Signup cookies carried
+Secure and HttpOnly.
+
+Both requests were approved through Store Admin. They initially remained
+Provisioning in Store and queued in HMLAB. The read-only Production admission replay requires
+1.50 unallocated CPU cores and 8 GiB memory per placement. The two eligible
+10 GiB local PVs were both on `k8s-w02`, which had 1.33 unallocated CPU cores
+and 9.67 GiB of unallocated requested memory. `k8s-w01` had 1.495 CPU cores
+and no eligible local PV pair. Production admission was left in place.
+Confirm capacity for two database/build-backup PV pairs and sufficient CPU
+before resuming. When both orders reach Ready, repeat the ownership checks,
+verify each Odoo account can sign in to its own disposable tenant and is denied
+on its peer, then verify tenant-local synthetic data and backup isolation.
+Talabat and عقارى were outside all test actions.
+
+The local Store ownership integration test passed with disposable PostgreSQL.
+The managed-flow suite failed its retired-usage response assertion because the
+response includes `hours: 24`. Review the stale expectation separately.
+
+### Worker CPU resize and test resumption
+
+Proxmox VM **203** (`k8s-w02`) and then **202** (`k8s-w01`) were gracefully
+shut down, resized from 6 to 8 vCPUs, and started. Kubernetes reported both
+Ready with 8 allocatable CPUs. Existing project databases and deployments
+recovered, and the Store health endpoint and the Talabat and عقارى login
+pages returned HTTPS 200. Their subscriptions and databases were outside
+the test scope.
+
+Added two new 10 GiB local slots on `k8s-w01`,
+`hmlab-isolation-20261114-w01-1` and `hmlab-isolation-20261114-w01-2`,
+under fresh `/var/lib/hmlab-volumes/isolation-20261114-{1,2}` paths.
+The first disposable to claim storage, B, bound the existing two slots
+on `k8s-w02`. The read-only Production placement check passed on
+`k8s-w01` for the remaining pair. A hit the HMLAB 15-minute timeout while
+waiting for capacity. Store Admin approved replacement C
+(`1d76ed31-cc8e-4879-a5a3-9fc955973483`) under its own disposable account.
+Use B and C for the remaining checks in the [security checklist](SECURITY-READINESS.md).
+
+### Ready-tenant isolation results
+
+Both disposable subscriptions reached Ready on November 14. Tenant B
+ran on `k8s-w02` and C on `k8s-w01`. Each Store account saw only its own
+Ready subscription, and could read its own details and lifecycle. Peer
+details and lifecycle returned 404 in both directions. Admin backup, log,
+usage, retirement and lifecycle views returned 403 to both customer accounts.
+The temporary Store sessions used for the test were removed.
+
+Each Odoo account authenticated on its own instance and got AccessDenied
+on its peer. Each tenant created a different synthetic contact and returned
+only its own marker when queried for both. Live Kubernetes inspection showed
+four distinct bound claims across the two projects, with a database and
+build-backup claim for each. Both build backup jobs succeeded. The two Ready
+tenants and their synthetic contacts were retained for follow-up.
+
+### Disposable B and C object-store backup drill
+
+On November 14, backend 165 created separate manual RustFS backups for
+`isolation-58a6ec1e-b` and `isolation-58a6ec1e-c`. The deployed backup
+service listed the backups under their respective project prefixes and
+returned 404 when either project requested its peer's backup ID. Anonymous
+downloads of either valid ID through the public portal returned 403. Both
+successful downloads through the deployed backup service matched the RustFS
+metadata byte counts and SHA-256 digests.
+
+| Tenant | RustFS backup ID | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| B | `backup-saas-3ca1702eec1049d880a-mwftjv3x-abc879` | 2,045,011 | `c343affb93d7a885513f68cf8a5b5c369d2592aec03c282da5a0f63787e90adb` |
+| C | `backup-saas-1d76ed31cc8e4879a5a-mwftk3gh-e02cfc` | 2,044,756 | `41266cf6bfce01f7bb852fc576f7c6cd943c06cd10c51e353d74186a9d89b403` |
+
+Each ZIP passed archive integrity checks and restored into its own temporary
+PostgreSQL 18.6 database in a network-disabled local container. Each restore
+contained its own synthetic contact and login and neither marker from the
+peer. All 101 installed module versions matched each archive manifest.
+Each restore contained 64 database-backed attachments totaling 305,407
+bytes, with an attachment fingerprint matching its source database.
+The restore container and local archive copies were removed. Both source
+Odoo login pages returned HTTPS 200. See the portal drill below for the
+separate application-level verification.
+
+### B and C portal restore targets
+
+The portal restore drill used fresh managed Construction targets
+`isolation-b-restore-44c9` (`saas-44c960b73219490ba96d4cd16`) and
+`isolation-c-restore-86a2` (`saas-86a2c6e431c14d6a97d250d25`).
+Each original SHA-256 was reverified before ZIP upload to the portal import
+API. The portal runs isolated validation, a target safety backup, database
+replacement, route restoration and Odoo readiness checks.
+
+B import `import-saas-44c960b73219490-mwfv2bat-205830` completed. HMLAB
+Connect opened authenticated Odoo with HTTP 200 and showed the B contact
+from the archive. The C contact was absent. PostgreSQL confirmed B's
+synthetic login and 101 matching module versions, 64 matching attachment
+payloads totaling 305,407 bytes, and the new base URL.
+
+C's initial bootstrap build returned a fetch error. The same immutable
+revision was queued again using portal Retry as
+`build-d0dd2401ab32b9dbe0e3d69b1181771a`. The failed C reservation was
+returned to provisioning with a catalog revision check so the normal
+managed reconciler could finish its readiness and DNS checks.
+
+C import `import-saas-86a2c6e431c14d6-mwfv73yj-28a6e6` completed after
+isolated validation and a fresh target safety backup. HMLAB Connect opened
+authenticated Odoo with HTTP 200. The C contact was visible and the B
+contact was absent. PostgreSQL confirmed C's synthetic login and 101 matching
+module versions, 64 matching attachment payloads totaling 305,407 bytes,
+and the new base URL.
+
+Both disposable restore targets and their safety backups were retained.
+The source tenants, Talabat and عقارى were outside the restore operations.
+
+### Workload network isolation
+
+On 2026-11-14, Kubernetes reported all three HMLAB nodes Ready. The review
+checked live Kubernetes NetworkPolicies and the Calico and cluster-wide policy
+inventories. From each existing disposable Odoo pod, the intended PostgreSQL
+service resolved and accepted a TCP connection. Its peer's PostgreSQL service
+resolved, but TCP timed out in both directions. The probes stopped at TCP and
+sent no PostgreSQL login or query. The Odoo pods and retained build pods had
+service-account token automount disabled.
+
+**Open finding.** The shared build, backup and import apply policies allow
+TCP 5432 to any CNPG cluster pod in the project namespace. Database credentials
+are separately scoped by the job templates, but the network rules do not
+enforce that same boundary. The import validation policy allows DNS and the
+RustFS endpoint. Apply jobs also match the validation policy and inherit
+those allowances. The review did not test cross-tenant connections from jobs.
+Scope PostgreSQL access to each job's intended environment with explicit job
+labels and allow rules. Recheck build, backup, validation, apply and rollback
+on disposable projects before rollout.
+
+### Store account with multiple companies
+
+A new synthetic account submitted two Construction requests with distinct
+company names and subdomains, including an Arabic company name. A separate
+synthetic account submitted the control request.
+
+| Request | Subscription ID | State at test |
+| --- | --- | --- |
+| `multi-cc503532-a` | `a76d8efd-5b2f-42dc-b945-f4f6ba6e7f93` | Review |
+| `multi-cc503532-b` | `dbd31fe2-36f7-436d-86e9-0d818ef19de4` | Review |
+| `multi-cc503532-peer` | `dbdfd5a5-6a4f-42c5-ab2b-91ada3e5f750` | Review |
+
+Store listed exactly the two companies and their distinct addresses for the
+shared account. The control account listed only its own request. Owned details
+and lifecycle endpoints returned 200 with Review-state data. Foreign requests
+returned 404 in both directions. Admin usage, backups, logs, lifecycle and
+retirement returned 403 to both accounts. Anonymous subscription listing
+returned 401. Both test sessions were signed out.
+
+Only one eligible 10 GiB project PV was Available. Each activation requires a
+pair of local PVs on an eligible worker. The requests were left in Review.
+After capacity is available, activate the two shared-account requests and
+confirm distinct ready URLs, tenant-specific Odoo access and data, and Store
+Admin company display. The existing B/C Ready drill covers separate accounts.
+
+### HMLAB portal pipeline coverage
+
+Live read-only checks used the two disposable restore projects from the
+preceding drill. On each, the authorized portal API returned 200 for Status,
+Branches, Builds, commit history, Storage, Monitor, Odoo Logs, Imports,
+Backups and SSH access settings. The corresponding anonymous API checks all
+returned 403, and opening a project URL in an unauthenticated browser displayed
+the GitHub sign-in gate. Build history showed B's success and C's failed
+bootstrap and successful retry. Both import histories showed `completed` and
+one safety backup each. Authorized API calls ran under the portal owner role
+from the service, so signed-in browser navigation remains a separate check.
+
+Repository checks passed 145 Node tests, 44 Python tests and Helm lint. Two
+PostgreSQL integration tests were skipped by the standard check. The suite
+covers project role and branch checks, webhook and staging reservation,
+Development build skip and retry, Production merge and rollback guards,
+backup and import validation, SFTP authorization, Shell authorization and
+scheduled rollout pausing. The Store ownership integration passed against a
+disposable local PostgreSQL database. The managed Store suite reproduced the
+known retired-usage assertion mismatch for the default `hours: 24` field.
+
+Pending live portal drills include collaborator sign-in and Staging access,
+webhook to Development and Staging builds, PRD promotion and rollback,
+interactive Shell and SFTP, and a scheduled rollout pause on failure. Use
+disposable targets for these tests. Talabat and عقارى were outside this review.
+
+### Local security follow-up
+
+November 14, on `codex/security-job-network`, prepared per-environment
+PostgreSQL egress for database-using build, backup and import jobs. The
+controller creates the environment policy before creating the Job or
+updating its CronJob. Development checks and isolated import validation
+receive no live database label. The policy targets that environment's
+CNPG cluster on TCP 5432. Environment cleanup removes the policy.
+
+The chart defaults retain the existing shared database rules during the
+transition. Helm renders verified that setting
+`github.provisioning.scopedJobDatabaseEgress=true` removes the shared
+PostgreSQL allowances while retaining DNS and the configured RustFS access.
+This setting applies to the whole project namespace. Rehearse with a separate
+disposable namespace or cluster before enabling it in HMLAB. Verify that
+intended databases remain reachable, peer databases are denied, and builds,
+automatic and manual backups, imports and rollback still complete. Before
+switching the shared namespace, verify all existing backup CronJob pod
+templates carry the environment label and all old unlabeled jobs have
+finished. Keep the preceding chart revision or the compatibility setting
+available for rollback. HMLAB was not changed during this pass.
+
+Repository checks passed 147 Node tests, 44 Python tests and Helm lint, with
+two database-backed cases skipped by the standard invocation. The separate
+local PostgreSQL run passed seven Store and SaaS Packages tests, including
+the PostgreSQL package mapping case. The managed Store test expectation was
+aligned with the existing retired-usage response, which includes `hours: 24`.
+No Store runtime behavior changed.
+
+The laptop's HTTPS header sample found CSP on the portal Projects page and
+no CSP on the Store home page. Neither page returned HSTS. The two health
+endpoints returned HTTP 200, and the registry returned HTTP 401.
+Repeat the review from an independent off-LAN connection and corroborate
+FortiGate rules before launch. The Store lockfile runtime advisory check
+reported no npm vulnerabilities at the time of the run. OS packages,
+container images and Odoo addons still need scanning.
+
+All 118 files in the external image backup checksum list matched. An
+independent registry import, digest-verified pulls, and an isolated rebuild
+and failover drill remain pending.
+
+### Isolated job network rehearsal
+
+On November 14, ran the rendered chart policies and the exact generated
+per-environment rules in a temporary Docker Desktop k3d cluster using K3s
+1.35.5 and its kube-router network policy controller. The Kubernetes API
+listened on loopback and used a temporary kubeconfig. Both PostgreSQL 17
+instances and all test records were synthetic.
+
+- Build, backup and import-apply probes reached their assigned PostgreSQL
+  service over TCP 5432. Peer connections timed out after DNS resolution.
+- Development and import validation probes could reach neither database.
+- A PostgreSQL snapshot, data change and restore recovered the original
+  marker. The peer database retained its own marker.
+- Restoring the chart's compatibility rules reopened the test build's peer
+  connection. Reapplying the scoped rules blocked it again and preserved
+  its own database access. The policy creation and idempotent retry both
+  succeeded against the Kubernetes API.
+
+Removed the temporary cluster, network, attached volume and kubeconfig.
+The test used job-shaped pods and PostgreSQL utilities. The next step is
+to verify enforcement on Calico and run the full portal build, backup,
+import and rollback workflows against disposable targets before considering
+the shared HMLAB switch. HMLAB and its tenants were outside this rehearsal.
+
+### Calico and disposable portal rehearsal
+
+On November 14, ran the repository policies with Calico **3.31.5** on a
+temporary single-node K3s **1.35.5** Docker cluster. Flannel and the built-in
+K3s policy controller were disabled. Calico served the workload pod network.
+Build, backup and apply test pods reached their assigned PostgreSQL service.
+Peer connections timed out after DNS resolution. Development and validation
+pods could reach neither database. A synthetic PostgreSQL restore recovered
+its original marker and preserved the peer marker. The compatibility rules
+restored peer connectivity for the build probe, and scoped rules blocked it
+again. The temporary cluster, network, volume and kubeconfig were removed.
+
+On the deployed HMLAB portal, exercised only the existing B and C restore
+targets, under HMLAB's current network policies:
+
+- Disposable C portal Retry rebuilt its already-serving immutable commit
+  `f1153be5cba903f736c14ad260b095ccb05022eb`. Build
+  `build-768b5e2355f0ec98e5f90465a961760a` succeeded. Odoo Connect opened
+  the instance and returned its own contact marker only.
+- Disposable B portal backup `backup-saas-44c960b73219490ba96-mwfwit0g-3dc144`
+  completed. The portal downloaded all 2,046,884 bytes and the SHA-256
+  matched. Re-import `import-saas-44c960b73219490-mwfwjdtw-ec4d2b`
+  passed isolated validation, took a safety backup, applied and completed.
+  Odoo Connect returned HTTP 200 and showed its own contact marker only.
+- A second B import `import-saas-44c960b73219490-mwfwlwzq-63158c` exercised
+  automatic rollback. After isolated validation, the test changed one
+  character of the expected SHA-256 on this disposable import record only
+  and confirmed through the normal portal API. The apply worker stopped at
+  checksum verification before replacing data. The portal restored the fresh
+  safety backup and reported `rolled_back`. Odoo Connect returned HTTP 200,
+  and the pre/post database fingerprints matched for customer markers,
+  logins, installed module versions, attachment payloads and the base URL.
+
+These checks establish Calico enforcement in the local lab and portal workflow
+behavior under HMLAB's deployed rules. The combined disposable rehearsal is
+recorded below.
+
+### Portal workflows with Calico enforcement
+
+On November 14, HMLAB Calico **3.33.0** enforced a temporary ordered egress
+policy for jobs belonging to the disposable C restore project
+`saas-86a2c6e431c14d6a97d250d25`. The policy matched its build, backup and
+import apply or rollback pod labels. It denied PostgreSQL traffic to other
+destinations ahead of the shared allow rules and preserved the intended
+PostgreSQL, DNS and applicable RustFS paths. Import validation remained
+under its dedicated DNS and RustFS policy. This exercised the candidate's
+database boundary with the deployed portal and current job templates.
+
+Three role-matched pods without credentials confirmed C PostgreSQL was
+reachable and the disposable B peer returned no response on TCP 5432.
+
+- Portal build `build-622432443d796916af0e414b82f8aa09` rebuilt the
+  already-serving commit `f1153be5cba903f736c14ad260b095ccb05022eb`, including
+  checks, backup and upgrade. Odoo Connect returned HTTP 200 and showed
+  only C's test contact.
+- Manual portal backup `backup-saas-86a2c6e431c14d6a97d-mwg253iy-61a0b5`
+  completed. The 2,048,430-byte archive downloaded with a matching SHA-256.
+- Import `import-saas-86a2c6e431c14d6-mwg259qa-933330` passed validation,
+  took a safety backup and applied the C archive. Odoo reopened with HTTP 200
+  and returned the expected contact. The database comparison matched 101
+  module versions, 64 attachment payloads, the synthetic contact and login,
+  and the base URL. The comparison used parsed JSON to ignore object key order.
+- In a second import, `import-saas-86a2c6e431c14d6-mwg28ku8-27c973`,
+  changed the expected archive checksum on that disposable import record.
+  The apply worker stopped at checksum verification before database
+  replacement. Calico still enforced the database boundary when the portal
+  rollback job restored the safety backup. The portal reported `rolled_back`,
+  Odoo Connect returned HTTP 200, and the same database checks matched.
+
+Removed the temporary Calico policy and probes after verification. The shared
+NetworkPolicy specs and resource versions and the portal deployment generation
+matched the recorded baseline. Talabat and عقارى were outside the test scope.
+The candidate chart's namespace-wide switch remains pending. Before a shared
+rollout, review the compatibility sequence, scheduled backup templates and
+active jobs described in the local security follow-up.
+
+### Job network compatibility rollout
+
+On November 14, deployed security candidate `604f677` as backend Helm
+revision **166**. The preflight render matched revision 165 except for
+the reviewed portal code and its deployment checksum. Installed Helm
+values were preserved. Compatibility mode retains the shared egress
+rules and leaves `github.provisioning.scopedJobDatabaseEgress` unset.
+
+Verified **10 of 10** scheduled backup CronJob pod templates carry the
+correct `hmlab.io/job-database` label and have a matching
+`<environment>-job-db` NetworkPolicy. Each policy permits TCP 5432 to
+the correct CNPG cluster selector. All CronJob identities, schedules,
+time zones, suspension settings and concurrency settings matched the
+preflight. The four shared NetworkPolicy specs also matched.
+
+Portal health and both Talabat and عقارى login pages returned HTTPS 200.
+Their Odoo deployment, database cluster and HTTPRoute identities and
+generations matched preflight. Their scheduled backup templates received
+the same label reconciliation as the other eight CronJobs.
+
+Wait for authorization before enabling namespace-wide enforcement. At
+that point, recheck every label and policy, and confirm active jobs and
+portal rollout locks are clear before enabling it. Revision **166** is
+the compatibility rollback point for the enforcement step. Revision
+**165** is available if the candidate portal code needs to be reverted.
+
+### Namespace-wide job database enforcement
+
+On November 14, enabled `github.provisioning.scopedJobDatabaseEgress=true`
+on backend Helm revision **167**. Preflight verified all ten backup CronJob
+pod templates and matching per-environment policies, with no nonterminal
+job pods, active jobs, unfinished builds or imports, or deployment locks.
+The rendered change removed the shared PostgreSQL allowances for build,
+backup and import apply jobs. The DNS and RustFS rules were preserved,
+and the only Helm value change was the enforcement switch.
+
+Credential-free probes on disposable B and C reached their own PostgreSQL
+services and could not reach the peer service. Development and import
+validation probes could reach neither database. All five probe pods were
+removed. After deployment all ten scheduled backup templates still matched
+their policies and existing schedules. Talabat and عقارى deployment,
+database cluster and route metadata matched preflight. Their login pages
+and portal health returned HTTPS 200.
+
+C's existing release rebuilt successfully as
+`build-404535ceaec96f7cbd2009f69692e682`. A manual backup
+`backup-saas-86a2c6e431c14d6a97d-mwg2s2k6-6ff92b` completed and its downloaded
+2,048,782-byte archive matched its SHA-256. C's re-import
+`import-saas-86a2c6e431c14d6-mwg2s8qa-55f4e0` completed and Odoo Connect
+returned HTTP 200. The database comparison matched all 101 module versions,
+64 attachment payloads, the test contact and login, and the base URL.
+
+A second disposable C import, `import-saas-86a2c6e431c14d6-mwg2uai4-a60142`,
+used a deliberately incorrect expected checksum on that import record.
+The apply worker stopped before database replacement. The rollback job
+restored the safety backup and the portal reported `rolled_back`.
+Odoo Connect returned HTTP 200, with the same database comparison passing.
+
+After the disposable workflows, rechecked the ten CronJobs, their policies,
+the protected tenant baselines and login pages, and portal health. Revision
+**167** stayed deployed. Helm revision **166** remains the compatibility
+rollback target. The actual workflow test used a manual backup. The next
+scheduled run can be checked through the existing daily backup history.
+
+### Scheduled backup and WAN follow-up
+
+On November 14, all ten scheduled backup templates still matched their
+database policies on backend 167. The 01:00 UTC run preceded enforcement.
+Six schedules reported success for that run, and four had no run recorded.
+The first automatic run under enforcement is due November 15 at 03:00
+Cairo time. Verify all ten job outcomes and archive records after it runs.
+One backup launched from disposable C's actual CronJob template completed
+under enforcement. Its 2,047,927-byte archive downloaded through the portal
+and matched the recorded SHA-256. This test did not change the schedule.
+
+The FortiGate Firewall Policy and Virtual IPs views showed three inbound
+IPv4 forwards in the reviewed policy set. HTTP and HTTPS lead to the
+Kubernetes gateway. The TCP 2222 SFTP rule permits all source addresses,
+and its virtual IP had Optional Filters disabled. The Kubernetes SFTP
+LoadBalancer and NetworkPolicy still list only the approved /32 for
+TCP 2222. On November 14, the approved uploader `odootecsrv1` confirmed
+its public IPv4 egress matched the allowlist, connected to
+`sftp.dev.odootec.com:2222` at `41.32.30.30`, and received the expected
+Ed25519 host key. From the Mac on MiFi 4G, the route and public IPv4 egress
+were verified as distinct from the LAN, and the egress was outside the
+allowlist. DNS resolved to the same IPv4 address. The TCP probe timed out
+and an independent SSH host-key probe returned no key. These checks cover
+reachability and host-key exchange. SFTP authentication and transfers were
+outside their scope. A matching FortiGate source restriction remains open
+as a defense-in-depth item.
+The reviewed forwarding rules showed no direct entries for Proxmox,
+Kubernetes API, PostgreSQL, RustFS or monitoring. See the
+[WAN management and audit review](#wan-management-and-kubernetes-api-audit).
+IPv6 and off-LAN reachability for the other services remain unverified.
+
+Regular containers in the sampled project, platform, Store and transfer
+pods had no privileged flag, host networking or hostPath volumes.
+Monitoring node exporters used host networking and host mounts. The
+Construction disk collector also had host mounts. Review their mount
+scope and permissions as part of the infrastructure exception review.
+FortiGate settings, customer workloads and backup schedules were left in place.
+
+### WAN management and Kubernetes API audit
+
+November 14, 2026. The FortiGate interface view and a read-only CLI check
+confirmed that the public `wan` interface permits HTTPS management and
+ICMP echo. The HTTPS administration port is TCP 443. The backup SD-WAN
+member `We4G (lan3)` also permits HTTPS management and has a private
+interface address. Both custom local-in policy tables (IPv4 and IPv6)
+were empty, and the administrator configuration showed no explicit trusted
+hosts. From MiFi 4G, the Mac used a different gateway and public IPv4
+egress from the lab LAN, with zero connected VPN profiles reported.
+Unauthenticated HTTPS requests to `41.32.30.30:443` at `/` and
+`/ng/login` each returned HTTP 200 and FortiGate login HTML. The
+direct-IP probe used TLS without certificate validation and submitted
+no credentials. This confirms public IPv4 login-page reachability.
+IPv6 WAN reachability remains open. The public web VIP on a separate
+IPv4 address forwards HTTPS to the Kubernetes gateway.
+
+The single running Kubernetes API server on `k8s-cp01` had no audit flags
+in its pod spec, static manifest, or live process arguments. There was no
+audit mount in the pod. Neither native audit backend (file or webhook)
+was configured, so Kubernetes API audit event retention is inapplicable
+in the current setup. See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
+
+Later on November 14, the signed-in FortiGate admin session was confirmed
+on the LAN address before removing HTTPS from the public `wan` interface's
+IPv4 Administrative Access settings. The saved WAN row showed PING only.
+The LAN Interfaces page loaded with the existing administrator session and
+the LAN row continued to list HTTPS. The portal and Store returned HTTP 200,
+the registry returned its expected 401, and both Talabat and Aqary login
+pages returned HTTP 200. These HTTPS checks were made from the LAN.
+The post-change MiFi 4G check verified independent public IPv4 egress with
+zero connected VPN profiles reported. TCP 443 on the public administrator
+address timed out. From the same connection, the portal, Store, Talabat
+and Aqary returned HTTP 200, and the registry returned its expected 401.
+The public WAN interface retains PING. IPv6 WAN reachability remains open.
+
+For Kubernetes, the [isolated audit rehearsal](#isolated-kubernetes-api-audit-rehearsal)
+records the tested policy and the remaining live rollout decisions.
+
+### Isolated Kubernetes API audit rehearsal
+
+November 14, 2026. Used a temporary K3s 1.35.5 API server in Docker Desktop
+with a loopback-only API port, a disposable datastore, and an explicit
+test kubeconfig. The candidate policy used a Metadata catch-all and
+omitted the RequestReceived stage and health probes. The file backend
+used blocking mode and rehearsal limits of 1 MiB per file, two rotated
+files, and one day of maximum age for rotated files.
+
+- Synthetic service-account ConfigMap read (200), denied Secret read
+  (403), and administrator Secret creation (201) each produced a
+  ResponseComplete record with the actor, verb, object and timestamps.
+  Sampled events contained neither request nor response bodies. Synthetic
+  payload markers were absent.
+- Root could read the active log. The unprivileged UID 65534 received
+  Permission denied, and the synthetic service account lacked pod exec.
+  The active and rotated files were owned by root with mode 0600.
+- Repeated API reads triggered size-based rotation. The sink settled at
+  two rotated files plus the active file, each at most 1 MiB. A rotated
+  segment seeded with a three-day-old filename was pruned on the next
+  rotation while the backup count was within the cap. This tested the
+  one-day age rule without waiting a day or changing the system clock.
+
+Removed the disposable container, its volumes and temporary credentials.
+Live HMLAB audit settings were outside the rehearsal. Before any rollout,
+validate the static-pod configuration against HMLAB's Kubernetes version.
+Choose production file size, age and count thresholds based on measured
+event volume, and decide who can read off-host copies and how long to keep
+them. A live rollout needs a control-plane restart and a rollback plan.
+See [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/).
+
+### Live Kubernetes audit preflight
+
+November 14, 2026. HMLAB has one control-plane node, `k8s-cp01`, running
+Kubernetes 1.37.2. The API and etcd were healthy, the API server image was
+cached, and the host-side restore path was accessible with sudo over SSH.
+The API server still had zero audit flags. The root filesystem had
+69 GiB available. No Jobs were active at the snapshot.
+
+Prometheus measured about 2.23 million API requests in the preceding day.
+The latest hour averaged 27.6 requests per second and the maximum five-minute
+rate over the day was 42.8. Lease updates accounted for about 1.04 million
+requests. At one 1–2 KiB record per request, that would be roughly
+2.1–4.3 GiB per day before compression. This is a planning estimate.
+Policy exclusions and request stages affect the actual volume.
+
+Before enabling the host log backend, agree on a maintenance window for
+the single API server restart and keep a root-only copy of the original
+manifest outside the kubelet's watched directory. Verify rollback over
+SSH, API readiness, audit file access and new event capture. Measure disk
+growth and API latency before setting a production retention target or
+choosing an off-host sink. The file count limit can expire local history
+before the age limit. This preflight made no live changes.
+
+For DigitalOcean Kubernetes, reuse the RBAC, tenant isolation, image,
+application-header and recovery checks. Rehearse the network rules against
+the managed Cilium and load balancer configuration. DOKS manages the API
+server, so this host-side audit rollout is specific to HMLAB. Confirm
+API audit event availability and retention separately from
+[DOKS Kubernetes Event forwarding](https://docs.digitalocean.com/products/kubernetes/how-to/forward-logs/).
+
+The [rollout candidate](../infra/hmlab/audit/README.md) rendered against the
+current 1.37.2 static Pod without replacing any existing API flags. It
+proposes a root-only local file backend and bounded pilot retention.
+See the [activation results](#live-kubernetes-api-audit-activation).
+
+### Live Kubernetes API audit activation
+
+November 14, 2026. Applied commit `a7c7950`'s metadata-only audit policy
+and static Pod patch to the single API server on `k8s-cp01` (1.37.2).
+There were no active Jobs at the final preflight. Audit capture and API
+readiness were verified 52 seconds after the manifest replacement. One
+readiness query returned a transient RBAC 403 while the new server was
+starting. The subsequent readiness checks returned OK.
+
+A tagged read-only API list returned 200 and produced a Metadata
+ResponseComplete record with actor, verb and timestamps. Request and
+response bodies were absent. The event counter reached 1,166 on
+follow-up. There was no nonzero audit error counter. The log directory
+is mode 0700 and the log is mode 0600, both owned by root. An
+unprivileged host read was denied. The local file backend uses 128 MiB
+per file, up to 32 rotated files, gzip and a seven-day age ceiling.
+Measure observed log growth, duration retained and API latency after
+a full operating day.
+
+Prometheus was Ready, and all 16 project Deployments met their desired
+availability. Portal Projects, Store, Talabat and Aqary logins each
+returned HTTPS 200. Neither tenant was modified.
+
+The root-only rollback manifest is
+`/etc/kubernetes/hmlab-audit-rollback.pUUTPh/kube-apiserver.yaml`.
+Its checksum passed verification. If required, restore it atomically
+over SSH as described in the [audit runbook](../infra/hmlab/audit/README.md).
+The rollout did not require rollback. The [kubeadm persistence check](#api-audit-follow-up-and-kubeadm-persistence)
+records how the audit settings were saved for upgrades.
+
+### API audit follow-up and kubeadm persistence
+
+On November 14 at 10:55 Cairo time, the API was Ready and audit metrics
+reported 5,523 events. The active root-owned mode 0600 log held
+7,759,475 bytes and had yet to rotate. This was an early sample,
+approximately two and a half minutes after activation. Review growth,
+effective retention and API latency after a full operating day.
+
+The saved kubeadm v1beta4 ClusterConfiguration contained no audit flags
+or mount paths. A temporary copy with the seven audit flags and two audit
+volumes passed kubeadm 1.37.2 validation. The native API server dry run
+generated a manifest with flags, mounts and host path types matching
+the live audit settings.
+
+Later on November 14, saved the validated settings in
+`kube-system/kubeadm-config` using a resource-version guarded update to
+`data.ClusterConfiguration`. Readback matched the candidate. A second
+kubeadm dry run using the saved configuration reproduced all seven flags,
+both mounts and their host path types. The API stayed Ready. The Pod UID,
+container ID, start time, restart count and static manifest checksum were
+unchanged. A new read-only API list produced a Metadata audit event with
+HTTP 200 and no request or response body. The log remained mode 0600 and
+root-owned.
+
+The previous kubeadm configuration and its checksum are in the root-only
+host directory `/etc/kubernetes/hmlab-audit-kubeadm-rollback.6g3yuzqx`.
+The [audit runbook](../infra/hmlab/audit/README.md#preserve-auditing-through-a-kubeadm-upgrade)
+covers the checks to repeat at the next control-plane upgrade.
+
+The November 14 11:02 Cairo baseline counted 17,601 complete records.
+The earliest and latest audit timestamps were 10:53:40 and 11:02:15,
+covering 8 minutes 36 seconds. The active log was 25,837,587 bytes at
+the end of that read. At 11:03 the API was Ready and the root-owned
+mode 0600 active log had grown to 28,320,472 bytes. There were no
+rotated files at that snapshot.
+
+The first full day ends November 15 at 10:53:40 Cairo time. After
+that cutoff, verify gzip files, total disk use, and the earliest and
+latest event timestamps across the active and rotated logs. Report
+the measured time span alongside the configured age and file-count
+limits. These baseline checks made no live changes.
+
+### Release images, RBAC and public security headers
+
+November 14, 2026. Trivy 0.76.2 ran offline on local Linux amd64 images,
+using the database dated 07:01 UTC. The five live image digests below
+matched Kubernetes runtime IDs. The snapshot worker was scanned from the
+recovery copy only. These are scanner finding counts, with separate
+entries for affected packages. Runtime reachability was outside the scan.
+
+| Image | SHA-256 manifest prefix | High | Critical |
+| --- | --- | ---: | ---: |
+| Portal catalog | `03491bcc9809` | 6 | 0 |
+| Store web and worker | `c99fe703d217` | 6 | 0 |
+| Odoo 20 Enterprise base | `0874db018c76` | 2 | 0 |
+| Odoo 20 platform and project build image | `1004c6dce084` | 2 | 0 |
+| SFTP gateway | `dd4069affe6c` | 6 | 0 |
+| Snapshot worker, recovery copy | `42c07175d25e` | 177 | 2 |
+
+The six Node image findings each came from npm's bundled `undici` and
+`brace-expansion`. Review the updated base and npm dependency chain in
+the rebuilt images. Both Odoo images had the same apt advisory
+(CVE-2026-109518) against `apt` and `libapt-pkg6.0t64`. The scanner listed
+`2.8.4ubuntu0.1` as fixed. The snapshot copy flagged `libxml2`
+(CVE-2026-6653) and Go stdlib inside `gosu` (CVE-2025-68121) as critical.
+Triage vendor status and rebuild and rescan the recovery worker before
+using it. Other cluster images, including Postgres and Nginx, and
+Git-synced Odoo addon source still need review. Older Pods or retained Jobs
+carry the retired registry hostname for the Enterprise base. The current
+project Deployment templates use the canonical hostname for the same digest.
+
+Kubernetes role and binding inventory (316 objects) and authorization
+reviews confirmed Grafana and kube-state-metrics can each list Secrets
+cluster-wide. Reduce these permissions after verifying dashboard and metrics
+dependencies. The portal's `platform-setup` identity can get project
+Secrets, exec into project pods, and create or delete PVs cluster-wide.
+Its cluster-wide Secret list check was denied. Review which workflows
+require those privileges and constrain the storage and execution paths
+before live changes. Sampled Store app, Odoo app and SFTP gateway containers
+lacked the projected API token volume. Their default accounts were denied
+Secret reads in their respective namespaces. No Secret objects were read.
+See [Kubernetes RBAC good practices](https://kubernetes.io/docs/concepts/security/rbac-good-practices/).
+
+From the LAN, the public portal Projects page and Store home returned HTTP
+301 to HTTPS. HTTPS returned 200 with frame denial, nosniff and a referrer
+policy on both. The portal sent enforced CSP. The Store home and admin
+page had no CSP, and neither host sent HSTS on the sampled responses.
+Store session was no-store, and the anonymous admin customers API
+returned 403 with no-store. Both sampled Odoo tenant logins returned 200
+with one-year HSTS and same-origin frame protection via CSP and
+X-Frame-Options. The registry returned its expected 401. Validate Store
+CSP with sign-in and checkout before enforcement, add per-host HSTS for
+portal and Store, and repeat the header check off-LAN.
+
+### Isolated monitoring RBAC rehearsal
+
+November 14, 2026. Installed the HMLAB monitoring values with
+`kube-prometheus-stack` 92.18.0 in a loopback-only Docker Desktop K3s
+1.35.5 cluster. Grafana 13.3.0, its sidecars 2.14.3, kube-state-metrics
+2.20.0 and Prometheus 3.15.1 matched the monitored release versions.
+The local overrides used ephemeral Prometheus storage, a 10-second scrape
+interval, and no Node Exporter root filesystem mount propagation to fit
+Docker Desktop. Only synthetic workloads and credentials were used.
+
+The baseline reproduced the cluster-wide Secret list and watch grants on
+both accounts and emitted a metric for the synthetic Secret. Read-only
+inspection of HMLAB found the dashboard and Prometheus datasource supplied
+as ConfigMaps in `hmlab-monitoring`. The candidate used the following
+overlay and a precreated Role named `hmlab-grafana-configmaps` in that
+namespace. The Role grants only get, list and watch on core ConfigMaps.
+
+```yaml
+grafana:
+  rbac:
+    namespaced: true
+    useExistingRole: hmlab-grafana-configmaps
+  sidecar:
+    dashboards:
+      resource: configmap
+    datasources:
+      resource: configmap
+      searchNamespace: hmlab-monitoring
+kube-state-metrics:
+  collectorsExclude:
+    - secrets
+```
+
+After the local Helm upgrade, Grafana used a RoleBinding and its former
+ClusterRoleBinding was gone. Both service accounts were denied Secret get,
+list and watch cluster-wide and in `hmlab-monitoring`. The exporter stopped
+emitting `kube_secret_*` and still exposed node, pod and deployment metrics.
+Grafana loaded the generated HMLAB Odoo dashboard from its ConfigMap and
+reported its Prometheus datasource healthy. A query through Grafana saw a
+synthetic Deployment scale from one available replica to two after the
+upgrade, confirming fresh data reached Prometheus and Grafana. The check
+covered the monitoring path with synthetic data. Production history,
+every Odoo panel and all alert rules were outside the test scope.
+
+The November 14 live read-only preflight found no direct `kube_secret_*`
+or Secret resource selector references in the one provisioned dashboard
+ConfigMap, the 220 alerting and recording rules in 30 PrometheusRule
+objects, or the same 220 loaded rules in Prometheus. Prometheus reported
+zero rule errors. Dashboards and alerts stored only in Grafana's database
+were outside this check.
+
+The deployed `hmlab-monitor` release is chart 92.18.0, Helm revision 1.
+The installed Prometheus retention is 14 days or 8 GB, with an existing
+PVC on `hmlab-monitoring-local`. For a live rollout, use the installed
+values and the tested RBAC overlay, declare the ConfigMap-only Role before
+the upgrade, preserve the PVC, and retain revision 1 for rollback. Verify
+dashboard provisioning, fresh Prometheus scrapes, and Secret permission
+denials after rollout. No live change was made during the preflight.
+
+### Live monitoring Secret access restriction
+
+November 14, 2026. The signed-in Grafana review found one organization,
+one dashboard with no direct Secret-metric references, and zero Grafana
+alert rules. The Prometheus datasource was healthy. Applied the tested
+RBAC changes using Helm with the installed values. Release `hmlab-monitor`
+is deployed at revision 2 on chart 92.18.0. Revision 1 is the rollback
+point. The namespace-scoped Grafana Role is installed from
+`infra/hmlab/monitoring/grafana-rbac.yaml`. The Helm values in the same
+directory capture the deployed settings.
+
+Both service accounts were denied Secret get, list and watch cluster-wide
+and within the monitoring namespace. The kube-state-metrics scrape was
+up, node, pod and deployment metrics were present, and the exporter no
+longer emitted Secret metrics. The replacement Grafana pod served the
+HMLAB dashboard and queried a 20-second-old Prometheus sample. All 220
+Prometheus rules reported no evaluation errors. The Prometheus claim
+kept its original UID and bound volume `hmlab-prometheus-w02`, with
+retention of 14 days or 8 GB. The rollout scope was `hmlab-monitor`.
+
+### Portal and Store header preflight
+
+November 14, 2026. Anonymous HTTPS GET requests from the LAN returned 200
+for Portal Projects, Store home and Store Admin. Portal Projects sent
+enforced CSP. Neither sampled Store page sent CSP, and all three
+responses lacked HSTS. All three sent `X-Frame-Options: DENY`.
+
+The portal chart routes shell WebSocket, project mutations and general
+traffic through separate HTTPS rules. Verify a host-scoped HSTS response
+filter across these rules and on errors. The Store chart has one HTTPS
+rule. Test per-host HSTS on both without enabling subdomain inheritance
+or preload during the trial.
+
+Store uses same-origin module scripts, API requests, and images. Its
+stylesheet imports Google Fonts from `fonts.googleapis.com`, whose
+font files are served by `fonts.gstatic.com`. The charts use inline
+style properties. Start with report-only CSP in an isolated Store,
+using same-origin script and connection directives and allowing the
+observed font and style sources. Check the home page, sign-in, signup,
+subscription request, and an authenticated Admin monitoring chart for
+CSP violations. Promote to an enforced policy only after those flows
+pass. Verify the portal's existing CSP remains effective when HSTS is
+added. Repeat the public header checks from outside the LAN after any
+live rollout. This preflight made no live changes.
+
+### Isolated HSTS and Store CSP rehearsal
+
+November 14, 2026, on `codex/security-job-network`. The rehearsal used a
+loopback HTTPS edge with separate Portal and Store hostnames, the packaged
+Portal preview, a freshly built Store client, the Store API and disposable
+PostgreSQL. All accounts, subscription data and monitoring samples were
+synthetic. No live HMLAB services, tenants or settings were changed.
+
+- Both HTTPS hosts sent exactly one `Strict-Transport-Security: max-age=300`
+  header on the sampled successes and 401/403/404 responses. The separate
+  cleartext listener returned 301 for both hosts. After an HTTPS visit,
+  Chrome recorded an internal 307 with reason `HSTS` for each host.
+  The Portal Projects preview kept its enforced CSP and rendered the
+  signed-out GitHub entry point. The project-mutation and shell-path
+  authorization responses at the local edge were simulated.
+- Chrome completed Store signup with an Arabic company name and
+  **Check availability**, verified the Secure, HttpOnly, SameSite=Lax
+  session cookie, and signed in again as that customer. A Construction
+  request returned 201, appeared in Admin and was persisted in Review
+  under the expected company and Odoo address. The rehearsal marked only
+  that local record Ready and supplied synthetic monitoring data. Chrome
+  signed in as Admin, drew five charts, and reloaded them when the time
+  range changed from 24 hours to 1 hour.
+- The Store home, signup, sign-in, request, and Admin routes emitted zero
+  browser CSP violations and zero reports at the local collector. Google
+  Fonts CSS and font requests returned 200. A deliberate inline script on
+  a separate test page ran and generated a `script-src-elem` report, which
+  the local collector received.
+- The first signup run exposed a Store account-page crash before the
+  selected subscription and lifecycle data had loaded. The source now
+  checks that the lifecycle response exists before reading it. The
+  complete browser run passed with that fix.
+  The repository checks and Helm lint passed, as did the Store preview
+  test and its customer ownership integration test on local PostgreSQL.
+
+The tested Store header was `Content-Security-Policy-Report-Only` with
+the policy below. `/__csp-report` was a local collector used only in the
+rehearsal.
+
+```text
+default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report
+```
+
+The [Envoy Gateway follow-up](#isolated-envoy-gateway-header-rehearsal)
+tested the same policy through Gateway API route filters.
+
+### Isolated Envoy Gateway header rehearsal
+
+November 14, 2026, on `codex/security-job-network`. Envoy Gateway v1.10.0
+ran on a disposable local k3d cluster with loopback-only port forwards,
+separate Portal and Store HTTPS hostnames, local TLS and disposable
+PostgreSQL. The candidate used Gateway API `ResponseHeaderModifier.set`
+on every matching HTTPS rule with host-only `max-age=300`. The Portal
+retained the separate Shell, project POST/DELETE and general rules and
+their timeouts. Store used the same report-only policy as the earlier
+rehearsal. Both listeners were Programmed and all four routes were Accepted
+with ResolvedRefs.
+
+- Both HTTP routes returned 301 to the matching HTTPS host. Chrome
+  recorded an internal 307 with reason `HSTS` for each host after its
+  HTTPS visit. HSTS was present on sampled upstream success, redirect and
+  error responses, and on Envoy's 503 from a matched rule with an
+  intentionally empty backend. An unmatched hostname returned a 404
+  without HSTS. The Portal Projects UI kept its enforced CSP.
+- Chrome followed the Portal's GitHub sign-in link and callback to the
+  signed-in Projects UI using a simulated GitHub authorization and token
+  exchange. The real Portal handlers issued secure, HttpOnly, SameSite=Lax
+  cookies and supplied the PKCE challenge. The fixture checked the
+  verifier against that challenge. Wrong state returned 400 and an
+  ungranted identity returned 403. This run used no GitHub account,
+  credentials or live App installation.
+- Through Envoy, authenticated project listing and the Development
+  module-policy PATCH returned 200. The setting persisted in the local
+  project ConfigMap. Anonymous creation, wrong-origin creation, invalid
+  subscription code and deletion without confirmation were rejected.
+  These POST and DELETE checks exercised the request guards.
+- Shell denied anonymous and wrong-origin WebSocket attempts with 403.
+  An authorized upgrade returned 101 with HSTS, carried a terminal resize
+  message and returned output from a harmless command through real
+  Kubernetes exec into the disposable fixture pod. The Shell audit
+  ConfigMap recorded the session closing.
+- Chrome reran Store Arabic signup with **Check availability**, customer
+  and Admin sign-in, and a Construction request persisted in Review.
+  All five Admin charts rendered with synthetic metrics and refreshed
+  when the time range changed from 24 hours to 1 hour. Normal workflows
+  produced zero CSP reports. The deliberate inline script ran and the
+  local collector received its `script-src-elem` report.
+
+The [real GitHub OAuth rehearsal](#real-github-oauth-rehearsal) verified the
+dedicated App and callback. The [header candidate](#opt-in-header-and-reporting-candidate)
+records the CSP report destination and retention. After a separately approved rollout, repeat public checks
+off-LAN. Repository checks and Helm lint passed. The disposable cluster was
+removed after the rehearsal. Live HMLAB and tenants were outside the test.
+
+### Opt-in header and reporting candidate
+
+November 14, 2026. The Portal chart accepts `gateway.hsts: "max-age=300"`
+and applies it to the Shell, project POST/DELETE and general HTTPS rules.
+The Store chart accepts the same setting plus `cspReportOnly: true`.
+Defaults leave both headers and the Store receiver disabled. Plain HTTP
+redirects retain their existing behavior.
+
+Store accepts browser `application/csp-report` submissions on its own
+`/__csp-report` endpoint. The 8 KiB request limit and fixed directive
+allowlist bound parsing and aggregate state. Once per minute the web
+container logs counts by directive. The receiver stores no report
+payloads, document URLs, blocked URLs, or source locations. Counts are
+unauthenticated observations and can include fabricated reports. For an
+initial seven-day trial, review these lines in existing Store pod logs.
+Retention is best effort under the existing container log rotation and
+pod lifecycle. Export only aggregate counts if the full seven days need
+to be preserved.
+
+The default and enabled Helm renders, repository tests, both Helm lints
+and all five Store tests passed. Chrome completed the Store flows and
+submitted a deliberate violation to the candidate receiver. The
+report was accepted and appeared as a directive count in the Store log.
+The chart changes are staged for an approved rollout. No images were
+published and no live settings were changed.
+
+The [real GitHub OAuth rehearsal](#real-github-oauth-rehearsal) passed with
+a dedicated login registration and a fresh test secret supplied locally.
+Before enabling live Store
+report-only CSP, deploy and verify the matching Store web image that
+contains the receiver. Rollback consists of disabling the opt-in values
+or using the preceding release revisions. Verify the headers off-LAN only
+after an approved rollout.
+
+### Live header rollout preflight
+
+November 14, 2026. From the Mac on MiFi, the public Portal and Store both
+redirected HTTP to HTTPS. Public Portal Projects served its enforced CSP.
+The sampled Portal and Store pages had no HSTS, and the Store had no
+report-only CSP. Private SSH to the HMLAB control plane timed out.
+
+Portal Projects and Infrastructure use the separate Portal UI release.
+Its HTTPS route now supports the same opt-in `gateway.hsts` value on both
+the live UI rule and the asset route. Helm lint and an enabled render
+passed. The Linux amd64 Store candidate built locally as
+`registry.dev.odootec.com/odootec-store:security-headers-25eeeed`. The
+registry rejected the push because the laptop supplied no basic auth
+credentials. The image was not published.
+
+Resume on the HMLAB LAN. Confirm the cluster context and deployed Helm
+revisions for `platform-setup`, `platform-ui-preview`, and `odootec-store`.
+Publish the Store image through an authorized registry session and use
+its registry digest. Compare all three rendered releases to the installed
+manifests, preserving existing values, routes and Secret references.
+Expected changes are the host-scoped HTTPS headers, Store web/worker
+image and the web CSP receiver flag. The Store schema is unchanged.
+After verifying release health on the LAN, ask the operator to switch to
+MiFi and repeat the public checks. No cluster changes were made during
+this preflight.
+
+### Live HSTS and Store report-only CSP
+
+November 14, 2026. Deployed host-only HSTS (`max-age=300`) through
+Portal backend **168**, Portal UI **59**, and Store **34**. Store also
+serves `Content-Security-Policy-Report-Only` with the tested policy.
+Portal kept its existing enforced CSP. Host-only means the header
+does not opt subdomains into HSTS. Rollback revisions are **167**,
+**58**, and **33** respectively.
+
+The Portal changes were limited to HTTPS HTTPRoute filters. Excluding
+the route-only HSTS value from the backend app checksum avoided a
+Portal pod restart. The Store changes were limited to the HTTPS filters,
+web and worker images, and the web receiver flag. The unchanged schema
+hook was skipped. The Linux amd64 image published from the control plane
+using the existing writer account for the migrated registry. Live Store
+digest is `sha256:e05051b78becc5eca6f18ed11b11d08cd4baa61f2e432ae45694af5ec680e11c`.
+
+On the LAN, both hosts returned HTTP 301 to HTTPS. Portal login,
+Projects, Infrastructure, an invalid OAuth callback and an anonymous
+project mutation returned the expected statuses and HSTS. Store home,
+sign-in, signup, request, Admin, health, and the anonymous Admin API
+denial returned the expected statuses and both headers. The Store web
+and worker were Ready. One synthetic CSP submission returned 204 and
+the web log recorded the expected single `script-src-elem` count.
+No Talabat or عقارى resources or subscription data changed.
+The operator switched to MiFi and the same public checks passed again,
+including TLS verification, both HTTP redirects, Portal's enforced CSP,
+and Store's report-only CSP on both success and denial responses. The
+Mac routed through the MiFi gateway and private control-plane SSH timed
+out. The seven-day aggregate-only CSP observation period starts with
+this rollout. Review the Store web log counts before any move to
+enforcement.
+
+### Real GitHub OAuth rehearsal
+
+November 14, 2026. Registered the private GitHub App
+`HMLAB OAuth Rehearsal` with the exact callback
+`http://localhost:54623/github/callback`, webhook disabled and no repository
+installation. The test Portal runs on the Mac loopback interface using
+the repository's OAuth login and callback handlers and the packaged
+Projects preview. The fixture permits outbound calls only to GitHub's
+token exchange and user identity endpoints. It uses no live secrets,
+Kubernetes credentials or HMLAB settings.
+
+The local preflight verified the 303 redirect, exact callback, S256 PKCE
+and the secure signed state cookie. The operator supplied the test client
+secret at the hidden local Terminal prompt and authorized the app on
+GitHub. GitHub exchanged the code successfully and returned the permitted
+account. The Portal callback returned 303, issued a Secure, HttpOnly,
+SameSite=Lax session cookie, and served the authenticated Projects API.
+Chrome displayed **Your Projects**. The evidence log retained only the
+HTTP status and outcome flags. This test used HTTP on localhost with
+Chrome's loopback handling. HTTPS and Envoy acceptance are recorded in
+the separate rehearsal. No HMLAB service or tenant changed.
+
+### Portal service account permission follow-up
+
+November 14, 2026. Source review found that the Portal workload Role
+scopes project Secret get/create/delete to the workload namespace. The
+provisioner reads an existing project connect Secret on a create
+conflict to check ownership. Cleanup reads the exact connect Secret
+before deleting it with a UID precondition. Shell needs namespace-scoped
+`pods/exec` and its grant is conditional on Shell being enabled. A
+dedicated Shell identity could remove exec access from the main Portal
+identity. Its test needs to cover Production and authorized Staging
+sessions and the audit ConfigMap lifecycle.
+
+PV reads are cluster-scoped for admission and storage inventory. Local
+retained-volume cleanup uses PV delete, and the local recycler uses PV
+create. Both paths depend on local storage settings. Rehearse separating
+PV writes into a dedicated recycler in HMLAB before reducing current
+permissions. For a managed CSI target, render without local capacity
+recycling and confirm the PV write grants are absent. These are source
+findings. No permission or live setting changed.
+
+## Verified external image backup
+
+The 2026-11-13 export is on the external drive `New Volume`, at
+`/Volumes/New Volume/HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13` on macOS.
+Use `HMLAB Image Backup/HMLAB-linux-amd64-2026-11-13` relative to the drive
+root when the mount path differs. The folder occupies 3.2 GiB and stays outside
+Git. The source candidate is `0.4.3-hmlab-recovery.1`, built from installer
+revision `31978b48716b43f1328c31901cae31a55ad16bdd` on
+[`codex/hmlab-recovery-refresh`](https://github.com/heshammostafa77/odoo-kubernetes-platform/tree/codex/hmlab-recovery-refresh).
+
+Offline verification reread the saved OCI layout and validated all 112
+unique blobs for 13 Linux amd64 images. The set covers Odoo Enterprise
+18/19/20, Odoo Community 20, four corresponding platform variants, Store,
+portal catalog, the SFTP gateway, the Construction provisioner and the
+snapshot worker. Both `solution-source.tar` and `portal-source.tgz` matched
+the candidate checksums. `verification.json` records the result. Run
+`shasum -a 256 -c SHA256SUMS` from the backup folder before a restore drill.
+`image-inventory.json` records the source and restorable manifest digests.
+When a source digest identifies a multi-platform index, use the inventory's
+Linux amd64 manifest digest for import and installer references.
+
+Restore tests still pending:
+
+1. Import all 13 images into an isolated registry independent of HMLAB.
+   Pull them from the destination using the inventory and verify every Linux
+   amd64 manifest digest. Confirm the installer can use those references.
+2. When separately authorized, run the recovery candidate on a fresh isolated
+   cluster with fresh credentials and the verified image references. Follow
+   the installer’s `docs/HMLAB-RECOVERY-REFRESH.md` and verify project creation,
+   build and Odoo login, Store and SaaS provisioning, backups and restore into
+   a disposable database, rollback, and failover.
+
+The image backup covers the runtime and installer source. Restoring existing
+customer databases, attachments and environment credentials requires separate
+recovery material and a data restore drill. The export used read-only HMLAB
+access. No DigitalOcean deployment was performed.
+
+## Target SaaS sizing with worker failover
+
+Portal UI **58** originally rolled out with backend **165** from feature
+commit `53c4b54` on `codex/saas-target-sizing`.
+Open Infrastructure Monitoring → DigitalOcean Cost and use **Target SaaS
+instances** to choose 10, 20, 30, 50 or 60 or enter a custom target.
+Automatic sizing rounds the target up to whole workers using the existing
+per-worker capacity model, then adds one worker. The cost covers all workers,
+tenant volumes and configured shared services. The plan table compares each
+worker size for the same target. Manual mode allows a fixed worker count
+and shows when it falls short after losing one worker.
+
+In that rollout, at four instances per 8-vCPU/16-GiB Basic worker, a target of 20 requires
+six workers and estimates $673 per month. The estimate includes $576 for
+workers, $40 for 400 GiB of tenant volumes and $57 for the HA control plane,
+load balancer and base Spaces subscription. The five remaining workers
+have modeled capacity for 20 instances. This assumes tenant volumes can reattach and
+workloads can restart on the surviving workers. Chrome verified all presets,
+custom targets, plans with zero capacity and manual mode. Portal UI **57**
+is the rollback point.
+
+
+On November 14, Portal UI **63** rolled out calculator commit `e079d22`.
+Helm lint passed, the rendered changes were limited to the static assets and
+Deployment asset mount, and installed values matched before and after. The
+Portal Deployment became Ready and the served JavaScript SHA-256 matched the
+local package (`8c9012cd7b0e500d01a40bf9be023159ae9bb41b612ce1b82dae0720b8744cc4`).
+Backend **177** and Store **39** remained deployed. Portal UI **62** is the
+rollback point.
+
+In signed-in Chrome on HMLAB, **Volume GiB per instance** defaulted to 4 GiB
+(2 GiB PostgreSQL and 2 GiB rollback storage). For ten instances on Basic
+Regular 8-vCPU/16-GiB workers with one worker unavailable, the portal showed
+four required workers, 12 slots after losing one worker, 16 GiB per full
+worker, and $445/month ($384 workers, $4 volumes, $57 shared services).
+The infrastructure cost was $44.50 per instance, with a modeled $111.25
+price at the default 60% gross margin. Editing the input to 6 GiB changed
+the figures to 24 GiB per full worker and $447/month. The linked inventory
+displayed 76 GiB throughout. The input was returned to 4 GiB.
+
+The signed-in live portal also verified the 20- and 30-instance presets with
+4 GiB per instance, one worker unavailable, and room for one build and one
+backup to overlap on each worker. Basic Regular (8 vCPU, 16 GiB RAM) was the
+lowest-cost plan with capacity for both targets.
+
+| SaaS target | Workers required | Capacity with one worker unavailable | Workers/month | Volumes/month | Shared services/month | Total/month |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 6 | 20 | $576 | $8 | $57 | $641 |
+| 30 | 9 | 32 | $864 | $12 | $57 | $933 |
+
+General Purpose (8 vCPU, 32 GiB RAM) required the same worker counts at
+$1,577/month and $2,337/month, respectively. The three 4-vCPU plans showed
+zero capacity with the build and backup reservations enabled.
+
+## SaaS worker capacity and storage
+
+Portal UI **57** adds SaaS capacity by worker plan to Infrastructure Monitoring →
+DigitalOcean Cost. It includes running Production projects linked to SaaS
+Subscriptions, including disposable and smoke-test tenants. The live snapshot
+contained four linked projects with 40 GiB of project volumes and 40 GiB of
+build-backup volumes. The cost of these volumes is estimated at $8 per month.
+Object-store retention and worker scratch are separate.
+
+The model uses the highest tenant resource requests or live usage plus 25%,
+whichever is larger. It reserves 20% of worker CPU and pod RAM, two of the
+15 attachment slots, and room for one build and one concurrent backup per
+worker by default. The build reservation uses 2 CPU cores, 2.5 GiB RAM and
+6.125 GiB scratch as floors and increases these when retained build
+observations are higher. The backup adds 1 CPU core, 512 MiB RAM and 4 GiB
+scratch. Compare per-worker estimates, required provisioned storage, the
+selected pool total and capacity with one worker unavailable. Validate load,
+disk throughput, backup retention and co-located workloads before migration.
+Chrome verified the model, backup overlap and Production filtering with fixture
+data. The previous UI revision **56** is the rollback point.
+
+## DigitalOcean sizing and Construction Kit disk pilot
+
+Backend **165** and portal UI **56** introduced the dedicated cost tab. Infrastructure Monitoring →
+Resource usage shows color-coded totals, Worker, Branch and Build status
+filters, separate environment and build sorting, historical resource graphs
+and monthly DigitalOcean volume costs. The volume estimate uses provisioned
+project and backup PVC GiB. The adjacent **DigitalOcean Cost** tab contains the
+calculator and worker comparison. Chrome verified the tab order, calculator
+updates and direct link reload. Portal UI **55** is the rollback point for this
+tab change. The monthly scenario starts with two Basic
+8-vCPU/16-GiB workers, ten paying instances, 20 GiB of volumes per instance,
+one load balancer, Spaces and HA control plane. At a 60% target margin
+and zero additional costs, it displays $269.00 total infrastructure,
+$26.90 infrastructure per instance and $67.25 modeled price per instance.
+The worker comparison uses live HMLAB allocatable CPU and RAM against the
+listed DigitalOcean vCPU counts and published pod-allocatable RAM.
+Rates were checked November 13, 2026 and are editable via source updates.
+Region availability, actual performance and tenant density require migration
+validation. Official rates: [workers](https://www.digitalocean.com/pricing/droplets),
+[Kubernetes](https://www.digitalocean.com/pricing/kubernetes),
+[volumes](https://docs.digitalocean.com/products/volumes/details/pricing/)
+and [Spaces](https://docs.digitalocean.com/products/spaces/details/pricing/).
+
+The Nodes tab reports remaining requested CPU and memory, host-available
+memory, disk and Production placement eligibility per worker. The HMLAB
+admission budget and local volume checks apply to this cluster.
+
+The unprivileged Construction Kit collector is installed in
+`hmlab-monitoring` with read-only access to two verified Production PV paths.
+It reports allocated filesystem bytes and sampled scratch usage for
+Construction Kit build pods. Verified 161.10 MiB database volume,
+2.68 MiB backup volume and a sampled 234.48 MiB build scratch peak on
+`build-6117cefee3b9645143f02ace59f76d99`. Other environments can show
+unavailable disk measurements. The verified build used the isolated
+`codex/construction-disk-pilot` branch of the Kit repository.
+Collector source and deployment are in
+`infra/hmlab/monitoring/construction-disk.{mjs,yaml}`. The deployment expects
+a same-name ConfigMap with the script and the public kubelet serving CA
+chain as `kubelet-ca.pem`. Reverify PVC placement before reapplying it.
+The previous reporting baseline was backend **162** and portal UI **52**.
+
+## Resource filter and totals
+
+Portal UI **52** puts the Resource filter beside Sort. It scopes the history
+charts and both tables to the selected project, subscription or retained
+build. Footers aggregate all matching rows across pages and identify partial
+measurements. Build peak columns show the highest observed job value, and
+scratch limits are summed for active jobs. Chrome verified the filters,
+totals and time range. UI **51** is the rollback point.
+
+At UI 52, actual local PVC usage and build scratch occupancy were pending.
+Kubelet reports shared backing-filesystem usage for local claims, so those
+values cannot be attributed to individual projects. Automatic review denied
+deployment of a root collector with host directory access. No disk collector
+was installed at that revision.
+
+## Historical resource usage
+
+Backend **162** and portal UI **51** add CPU, memory, database size, PVC
+requests and build disk throughput charts to Infrastructure Monitoring →
+Resource usage. Choose all workloads, a project, a SaaS subscription, or
+a retained build and a time range from one hour to seven days. A build
+selection covers all retained jobs of the selected build. Scratch disk
+occupancy is unavailable. Wider ranges use sampled peaks for build activity.
+Historical attribution uses the current project catalog and retained build jobs.
+
+Chrome verified chart rendering and filter changes with fixture data. Live
+Prometheus queries returned samples for all workloads, Construction Kit,
+عقارى and a retained Construction Kit build. Rollback points are backend
+**161** and UI **50**. To fit the Helm release record, fallback HTML, its
+JavaScript and the existing Grafana panel JSON are packaged as byte-equivalent
+gzip assets. The terminal dependency lock remains in Git for asset maintenance.
+
+## Project and build resource usage
+
+Backend **161** and portal UI **50** add Infrastructure Monitoring →
+Resource usage. Environment rows combine active Kubernetes pods, including
+CloudNativePG replicas, and show five-minute CPU usage, memory working set,
+scheduler requests, logical Odoo database size, and project and build backup
+PVC requests. Build job rows show current compute, 24-hour per-pod sampled
+peaks, and temporary volume limits. Scratch disk usage itself is unavailable.
+The project catalog supplies display names, branch names, hosts and SaaS
+subscription links. Build records supply the build branch and commit.
+
+The live collector returned 12 environments, 131 retained jobs and 35 jobs
+with sampled memory peaks. Verified Construction Kit Production and
+Development attribution, plus the named Talabat and عقارى records. Rollback
+points are backend **160** and portal UI **49**.
+
+## Development build checks
+
+Backend **160** and portal UI **49** skip the Odoo check job for ordinary
+Development pushes when GitHub confirms that the only changed file is an
+edit to the root README.md. Other changes and comparisons that cannot be
+verified use the full check. The **Run checks** action on skipped builds
+runs the full check for the same commit. Promotion through HMLAB still
+requires passing checks for the exact source commit.
+
+Construction Kit commit `324bca4` updates only the dashboard addon tests.
+The PDF export test renders the actual report with HTTP assets removed from
+its test inputs and fails if the renderer takes longer than 20 seconds. A
+separate test verifies timeout handling with a deliberately slow subprocess.
+The original README build `bad8f1b` hit the 15-minute Kubernetes deadline.
+The full Development build for `324bca4` passed 242 tests in 2m 32s,
+including real PDF export and the simulated timeout. The README-only
+follow-up `b5dcc22` was marked skipped in 4.4s with no check job or runner
+bundle. The Construction Kit PRD deployment, Talabat and عقارى retained
+their previous revisions and deployment generations. The shared Kit pin
+was left in place. Helm rollback points are backend **159** and portal UI
+**47**, the last UI revision before this change.
+
+## Project deployment progress
+
+Portal UI **47** replaces the temporary unavailable screen after Create
+Project with progress for the initial Production build. The portal polls
+the project catalog and build status every five seconds while the progress
+page is visible. It opens the workspace when Production reports ready.
+A failed deployment shows its build message and a link to Builds. Reloading
+the same tab preserves the progress view. Chrome verified the flow with
+mocked API responses, including a delayed catalog entry, reload, success
+before readiness, and failure. The live rollout changed only the portal UI.
+Rollback point: `platform-ui-preview` **46**. The next signed-in normal
+project creation can confirm the flow against live provisioning.
+
+## Worker memory resize
+
+Proxmox VMs **202** (`k8s-w01`) and **203** (`k8s-w02`) were resized from
+16 GiB to 20 GiB one at a time. Both graceful shutdowns took longer than
+the Proxmox timeout. Each VM was confirmed stopped before its memory was
+changed and it was started. Kubernetes reports both workers Ready with
+19.43 GiB allocatable each. Project databases, Odoo deployments, the portal
+database and Store recovered. The read-only Production placement check
+passed on both workers with fresh monitoring data. Unreserved memory at
+verification was 11.70 GiB on `k8s-w01` and 10.42 GiB on `k8s-w02`.
+The administrator then created the Construction Kit test project successfully.
+
+## Store Admin Odoo log scrolling
+
+Store **33** adds a refresh interval picker to Odoo logs with 5 seconds,
+30 seconds and 1 minute. One minute remains the default. Changing the
+interval while paused keeps the logs frozen until Resume. Chrome verified
+interval selection, immediate resume and preserved scrollback. Store **32**
+is the rollback point.
+
+Store **32** replaces manual refresh with one-minute polling while the Odoo
+logs tab is open. Pause freezes the loaded lines and stops polling. Resume
+fetches immediately and follows the newest entries when the viewer is near
+the bottom. Chrome verified polling, pause, immediate resume, scrollback and
+cleanup on tab switch. Store **31** is the rollback point.
+
+Store **31** narrows the side gutters on Store pages and removes the signed-in
+workspace width cap. Odoo logs preserve each source line and scroll
+horizontally inside the pane. Chrome verified the layout at 1600 and 390 px
+and confirmed that long logs do not overflow the page. Store **30** is the
+rollback point for this layout change.
+
+Store **30** opens each subscription's Odoo log pane at the latest entry.
+Refresh follows the end while the viewer is near the bottom and keeps the
+scroll position when reading earlier lines. Changing the severity filter
+opens at the end of the filtered results. Chrome verified all four cases.
+Backend **159** remains deployed. Store **29** is the rollback point.
+
+## Store Admin Usage time ranges
+
+Backend **159** and Store **29** offer 1, 6, 12 and 24 hours, 2 days and
+7 days in the subscription Usage tab. Selecting a range fetches that time
+window from Prometheus, with automatic refresh every minute while open.
+The default remains 24 hours. The chart uses the selected time window for
+axis labels and scales the missing-sample threshold to the query step.
+Chrome verified automatic reload on range selection. The live disposable
+tenant returned metrics for 1 hour, 24 hours and 7 days. Rollback points are
+backend **158** and Store **28**.
+
+## Store Admin customer companies
+
+Store **27** shows one row per customer account, with the account email as
+the link, distinct subscription company names and the subscription count.
+Older subscriptions without a company name use the account company.
+The account detail separates company, package, request date and status.
+Chrome verified the layout with Arabic and Latin company names. The live
+admin API confirmed the account in the reported screenshot has three
+subscriptions across two company names and can be found by searching for
+عقارى. Store **26** is the rollback point.
+
+Store **28** improves the account detail layout. The selected subscription
+row is highlighted, and its card names the company and separates the
+overview, operations and deletion sections. The deletion form retains its
+hostname confirmation. Chrome verified dividers, spacing and horizontal
+fit at desktop and 390 px widths. Store **27** is the layout rollback point.
+
+## Property and Fund Kit upgrades
+
+Backend **158** and Store **26** enable individual and scheduled bulk upgrades
+for each linked SaaS Kit. Rollouts and release pins are package-scoped.
+Construction retains the existing rollout record and existing tenants without
+a package marker remain eligible through the legacy Construction path.
+New managed orders record their package and Kit repository identity.
+The package picker has a 24 px gap below it.
+
+Disposable controller fixtures passed for all three packages, including
+individual approval, schedule, restart, rollback pause and cross-package
+rejection. Chrome verified the spacing and isolated rollout views. Property
+and Fund are unlinked in production. Live Store reads confirmed Construction
+release comparisons and rejected cross-package approvals. Their first live database upgrades
+still need disposable rehearsals with the actual linked repositories.
+Rollback points are backend **157** and Store **24**.
+
+## Store Admin package filter
+
+Store **24** adds a SaaS package filter to Updates. The Store filters by
+package before pagination and clears upgrade selections on package change.
+Construction retains its release comparisons and rollout controls. Property
+Management and Fund Management list their managed subscriptions and show
+that Kit upgrades are unavailable for those packages. Chrome verified
+switching, scoped rows and cleared selections. The live admin API returned
+three Construction rows and empty Property and Fund lists, rejected unknown
+packages and denied customer access. Backend **157** remains deployed.
+Store **23** is the rollback point.
+
+## Installed Kit release column
+
+Store **23** and backend **157** show each tenant's recorded installed Kit
+revision alongside the pinned Kit release and serving tenant commit.
+Chrome verified the column order and displayed hashes. The live Store API
+returned installed `3ba3d109` for the disposable restore drill and
+`f75870f8` for Talabat and Aqary, with `3ba3d109` pinned for all three.
+Backend **156** updated the ConfigMap without changing its pod checksum.
+Backend **157** hashes the base64-encoded app files so the compressed portal
+asset and backend code both contribute to the checksum. The replacement pod
+served the new API field. Feature rollback points are backend **155** and
+Store **22**.
+
+## Scheduled Construction rollouts
+
+Backend **155** and Store **22** add a single approval for up to 50 selected
+Construction tenants in Store Admin → Updates. The current rollout is stored
+in the project namespace ConfigMap `construction-kit-rollout`. A start date
+and time entered in the browser's displayed time zone is stored as UTC.
+HMLAB waits until the selected time, checks the approved release and tenant
+revision, and runs one existing update pipeline at a time. An unsuccessful
+tenant pauses the rollout. Cancel a paused rollout after reviewing the
+failed build, then select the remaining eligible tenants in a new rollout.
+
+Chrome verified selecting two disposable fixtures and approving a 1 AM
+Cairo schedule. Controller tests verified restart recovery, sequential
+execution, rollback pausing before the third tenant and a changed pin
+blocking promotion. The live schedule ran against the separate disposable
+smoke tenant `e8856d72` at 6:40 PM Cairo time and finished **Succeeded** at
+PRD `e59359f`. Build `build-c18fcc4848de2e86c70fbab82ede8593` retained its
+production rollback dump and Odoo login returned HTTP 200. This older
+smoke database has no installed bootstrap module, so the live build
+published the code without activating the new addons. Installation of
+`mdx_backup_lite` had already passed on the restored disposable tenant.
+The live Store API rejected customer access and invalid approval input.
+Talabat, Aqary and the restored disposable tenant kept their serving commits.
+
+To fit Helm's release record limit, backend **155** stores the legacy
+projects HTML as byte-equivalent gzip. Terminal assets remain in place.
+Rollback points for this feature are backend **154** and Store **21**.
+
+## Disposable Construction backup addon
+
+The administrator pinned Kit `main` at `3ba3d109` and started the
+disposable Construction restore drill upgrade from Store Admin. Store Admin
+reported **Succeeded**. The tenant serves PRD `d5aaa9b2`. HMLAB build
+`build-4d3d82e88707d6cc6367db46fa6ad857` recorded the retained rollback
+snapshot `build-4d3d82e88707d6cc6367db46fa6ad857-production.dump`.
+
+Read-only database verification confirmed `mdx_backup_lite` `20.0.1.0.0`
+and `initial_database` `20.0.1.3.0` installed, alongside Project Desk and
+the existing probe. Five contacts, four users, the probe marker and the
+fingerprint of all 58 original database-backed attachments matched the
+recorded baseline. The current attachment count is 64. Odoo login returned
+HTTP 200. The addon installation was verified. Its backup and restore
+functions were outside this check.
+
+## Project Desk rollout
+
+The administrator pinned Construction Kit `c7a0ab8` and attempted Talabat
+through Store Admin. Preparation stopped at a conflict in the relocated
+`initial_database/__manifest__.py`. The incoming manifest also used the
+Project Desk display name as a dependency and a 21.0 version on Odoo 20.
+Four catalog animations were replaced with still frames to bring the
+compressed archive below 8 MiB, and the stray `.DS_Store` was removed.
+The upstream correction is `f75870f` on Kit branch
+`codex/project-desk-odoo20`. Its bootstrap is `20.0.1.2.0` and the
+dependency is `sdlc_project_task_dashboard`. The tenant promotions preserve
+their installed `construction_release_probe` and its dependency.
+
+- Disposable PRD `0bdb6df` passed HMLAB build
+  `build-0eeeb2e39182e695d04d4cdb21e0302c` with a retained rollback snapshot.
+- Talabat PRD `5f7cb2e` passed HMLAB build
+  `build-23716d0b8ffb16bee8a8555afe6635ba` with rollback snapshot
+  `build-23716d0b8ffb16bee8a8555afe6635ba-production.dump`.
+  Project Desk `20.0.6.0.0` and bootstrap `20.0.1.2.0` are installed,
+  two Project Desk menu records exist, and Odoo login returned HTTP 200.
+  The PostgreSQL identity, contact and user IDs, and original 70 attachment
+  fingerprints match the baseline. Five attachment rows were added.
+- عقارى matched its pre-upgrade baseline. The Kit main branch and shared
+  package pin were left for the administrator. The Store attempt was
+  blocked before promotion, so use the HMLAB PRD build above to verify
+  this deployment.
+
+After the administrator reported a stale upgrade offer, the live PRD commits,
+successful builds and Kit tree were verified. The catalog now records Kit
+revision `f75870f` and the successful build for Talabat and the disposable
+tenant. The live Store Admin API reports the shared `c7a0ab8` pin is older
+and suppresses Review update for both. To choose the corrected pin directly,
+enter `codex/project-desk-odoo20` in SaaS Packages → Branch or commit and
+select `f75870f`. The shared pin and عقارى were untouched by reconciliation.
+
+The administrator subsequently pinned `f75870f`. Backend **154** resolves
+the single additive Construction bootstrap conflict automatically. A
+read-only run on the live backend prepared the pinned release against
+Aqary's serving commit `49f60566`, preserving its probe and including Project
+Desk. Backend **153** is the rollback point for this change.
+
+The administrator confirmed Aqary in Store Admin on November 13 at 5:38 PM
+Cairo time. Store Admin reported **Succeeded** for Kit `f75870f8`, and
+Aqary serves PRD `be07db36`. HMLAB build
+`build-250bdbb50ec218d13209f3905309c8ec` retained rollback snapshot
+`build-250bdbb50ec218d13209f3905309c8ec-production.dump`.
+Project Desk `20.0.6.0.0`, bootstrap `20.0.1.2.0`, and the existing probe
+are installed. Both Project Desk menu records exist and the login returned
+HTTP 200. PostgreSQL identity, contact and user IDs, the probe marker, and
+all 69 original database-backed attachment fingerprints match the baseline.
+The current attachment count is 74.
+
+The Kit branch cleanup fast-forwarded `main` to the existing pin
+`f75870f8` and changed the saved SaaS Packages branch to `main`, preserving
+the exact release and Odoo version. The seven old branches were removed.
+Five unmerged test tips are retained under `archive/*` tags. Future releases
+can be selected from `main`. No tenant upgrade was started by the cleanup.
+
+## SaaS Packages commit picker
+
+Backend **153** and portal UI **46** add an owner-only GitHub commit list
+and commit selector in SaaS Packages. The existing branch remains the
+source of commit history. The picker shows the short SHA and commit
+subject, and expands the selected message and date. Refresh and pagination
+are available. Pin and save resolves the selected SHA and verifies the
+bootstrap manifest at that revision. The branch remains saved for later
+browsing. The existing mapping revision prevents stale writes.
+
+The live Construction `main` list returned six commits, including
+`c7a0ab8` (Adjust the intial database version) and `7a8ea77` (Add new project
+module). The shared pin stayed at `aa6e299` before and after deployment.
+Chrome used the captured live history and a local mock save endpoint to
+verify exact selection and save. No live save or tenant promotion was
+performed. Previous releases are backend **152** and portal UI **45**.
+
+## Store Admin Construction Kit updates
+
+Store **20** and backend **151** provide the administrator-only Updates tab.
+It lists managed Ready Construction subscriptions, their serving Git
+revision, the approved Kit pin and the latest update outcome. An administrator
+must confirm the exact Odoo hostname. HMLAB processes one Store update at a
+time and blocks a new one while a previous update still needs recovery.
+It checks the PRD head, runtime, package pin and active work, then merges the
+Kit delta into the tenant branch. The standard PRD pipeline runs isolated
+checks, takes the snapshot, upgrades the database and automatically restores
+the previous code and database if an upgrade or readiness check fails.
+
+The shared pin for new subscriptions stayed at `aa6e299`. The rehearsal used
+a catalog override scoped to the disposable tenant only. The first canary
+`698b2d9` conflicted with the prior manual probe, so no PRD push occurred.
+After verifying the disposable tree exactly matched the previous probe release,
+its Kit baseline was recorded. Canary `4781a9d` was then promoted through the
+live Store API, and build `build-45c7b0ac268a39b3e6ac23e7260979e7` succeeded
+at tenant commit `0b54e61` with a retained rollback snapshot. The probe
+upgraded to `20.0.1.0.1`, wrote the expected marker and kept the data
+fingerprints. Login returned HTTP 200. A temporary Git preparation error
+during the test led to retry handling in backend **151**. Chrome with
+sample responses verified the review form, hostname gate and progress display.
+
+Canary `686b06f` deliberately failed after a database write on the disposable
+tenant. Build `build-6a722d9b4def6c6b9e68354cf4f10772` took a snapshot,
+restored it and reported Rolled back in Store. The serving commit, previous
+marker and contact, user and attachment checks matched the successful
+canary. The login returned HTTP 200. The temporary pin was cleared. The
+disposable PRD branch was reconciled on November 13 with corrective commit
+`6085f46`, reverting failed candidate `1187da6` without rewriting history.
+Its Git tree exactly matches restored release `0b54e61`. GitHub delivery
+`3853826240154755072` received HTTP 202 with the expected build ID. The
+initial Kubernetes check missed the record, and submitting the same head
+again reused the same build ID. Build
+`build-3ba6977beae6350da51a10ce23e3c855` succeeded and retained its rollback
+snapshot. The disposable tenant now serves `6085f46` and returns HTTP 200.
+The probe version and marker, 5 contacts, 4 users, and 58 attachments
+matched the pre-correction checks. Talabat and عقارى matched their
+pre-correction serving revisions, database identities and data fingerprints
+and both returned HTTP 200. Rollback
+points for the feature are backend **149** and Store **19**. Finish any
+in-flight promotion before rolling the control plane back.
+
+### Older Construction Kit pins
+
+Backend **152** checks Git ancestry when the tenant has a recorded applied
+Kit revision. Only an ahead pin can be offered. Older pins show an explicit
+status, and the promotion API rejects them. Divergent or unverified history
+requires review. The previous seed-tree comparison remains in place for
+tenants without a recorded Kit revision.
+
+The disposable tenant reproduced the false offer with pin `aa6e299` and
+applied release `4781a9d`. The live Store returned the older-pin status with
+the update action disabled, and a direct promotion request returned HTTP 409.
+Chrome verified the message and absence of the Review update button using
+sample responses. The disposable, Talabat and عقارى retained their serving
+revisions and data checks. All three logins returned HTTP 200. Store remains
+**21**. The backend rollback point is **151**.
+
+### Newer Construction Kit pin verification
+
+On November 13, 2026, test release `b40d7da` on Kit branch
+`codex/store-newer-pin-check` advanced the disposable tenant's previously
+applied release `4781a9d`. The temporary pin was scoped to that tenant.
+The live Store marked the update available, and Chrome rendered Review
+update and its hostname confirmation using the captured live response.
+The live Store accepted the upgrade and HMLAB build
+`build-bcdf24a6565dc241d3ddec0be23ff941` succeeded at tenant commit
+`46398ea` with its rollback snapshot retained.
+
+The disposable tenant serves probe version `20.0.1.0.2` with the expected
+migration marker. Login returned HTTP 200. Five contacts, four users,
+58 attachments, and the attachment fingerprint matched the baseline.
+The temporary pin was cleared after verification. The shared pin remained
+`aa6e299` and the live Store again showed it was older than the installed
+release. Talabat and عقارى matched their serving revisions, database
+identities and data fingerprints, and both returned HTTP 200.
+Backend **152** and Store **21** were used for the drill.
+
+### GitHub delivery and button contrast verification
+
+GitHub's delivery history confirmed the original corrective push reached
+HMLAB at 15:45:44 Cairo time and received HTTP 202. The App already pointed
+to the active HTTPS webhook endpoint. A fresh empty commit `b60cc1c` on the
+disposable PRD branch kept the restored source tree. GitHub delivery
+`3853826688481787904` at 15:51:25 Cairo time automatically queued
+`build-e85b3e328f776b416f796b6a8bc4f4ea`. HMLAB completed it, retained the
+rollback snapshot, and served that exact SHA. Login returned HTTP 200 and
+the module, marker, contacts, users and attachment checks matched.
+Talabat and عقارى received read-only checks and matched their serving,
+database and data baselines. The webhook configuration and backend
+revision **151** were preserved.
+
+Store **21** changes outline buttons on light backgrounds to navy text
+and keeps the dark header's white labels. Chrome verified Review update
+contrast and interaction with sample responses. The live Store served
+the corrected CSS. Store **20** is the rollback point for this UI fix.
+
+## Construction Kit upgrade and rollback drill
+
+The [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md) defines how to promote
+reviewed Kit changes to existing customer repositories while preserving
+their databases. On November 13, 2026, Kit `main` at `aa6e299` matched
+the deployed source trees of the disposable tenant, Talabat and عقارى.
+The approved package pin was left in place. A simulated release on Kit
+branch `codex/construction-update-simulation` at `57e9b29` added the
+`construction_release_probe` addon and bumped the installed
+`initial_database` manifest to `20.0.1.1.0`, declaring the new addon as a
+dependency. The probe writes one configuration marker.
+
+- Disposable Construction: commit `6bc927d` passed build
+  `build-8eae5787ab4ed3fb36e38e2916b9f34c`. The probe installed, the
+  bootstrap module upgraded, and Odoo returned HTTP 200. Commit `53bf557`
+  deliberately failed a migration only on the disposable database after
+  committing a marker. Build `build-df2a20706b1638e4cad0882e3d599ff5`
+  restored the snapshot and previous code, removed the failed migration's
+  marker, and reopened Odoo. All five contacts, four users and 58 attachment
+  fingerprints matched the pre-failure checks.
+- عقارى: commit `49f6056` passed build
+  `build-02a9582824eb61f552c186a9d89fb7ae`.
+- Talabat: commit `fc56048` passed build
+  `build-6afe3f182eab84c64554503c76f7625c`.
+
+The live promotions ran sequentially with user approval and included only
+the successful probe. Both tenants retained their PostgreSQL identities
+and contact, user and attachment fingerprints. The probe and bumped
+bootstrap versions were installed, rollback snapshots were retained, and
+both logins returned HTTP 200.
+
+The first disposable rollback exposed that the no-ACL snapshot did not
+restore the CNPG exporter grants for the attachment metrics view. The
+grants were repaired on the disposable database. Backend **148** introduced
+a rollback grant command that Kubernetes altered in the disposable retest,
+leaving the instance in maintenance after the snapshot restore. Backend
+**149** uses psql's conditional execution without dollar quoting. The
+disposable restore was retried under its existing build lock and reached
+`rolled_back` in build `build-3ad5e67e47fbab33d5328bff20f5041f`. The
+exporter read 281,816 attachment bytes without a manual grant after the
+retry. The corrective commit `8f882ab` removed the failure script and
+deployed the same source tree as the successful probe. The disposable
+tenant returned HTTP 200 and its data fingerprints matched. Store remains
+**19**.
+
+## SaaS subscription usage and performance
+
+Live on November 13, 2026. Store **19** adds the administrator-only Usage
+view for each managed HMLAB subscription. The 17 charts cover the last 24
+hours and show CPU, memory, database and attachment sizes, volume used and
+capacity, pod disk operations and throughput, PostgreSQL transactions and
+rollbacks, row writes, cache hits and disk block reads, temporary writes,
+deadlocks and recovery conflicts, HTTP responses and active requests,
+upstream response time, Odoo application latency (p95), and Odoo log events.
+Event charts show rolling 15-minute counts. Missing data appears as no
+samples. Stopped tenants can display recent history. Retired subscriptions
+show an explicit unavailable state. The Odoo logs tab filters errors and
+warnings while keeping traceback continuation lines.
+
+Live Store API verification used restored disposable Construction order
+`b7f4a310-fd82-4e1d-a9ab-1aa94cf9c273`. All 17 charts had at least one live
+series. The log filter matched seven warning or error entries at verification.
+The synthetic customer received HTTP 403, and the retired disposable
+subscription returned the retired state. Headless Chrome rendered all 17
+charts and verified the log filter with sample data. The frontend build,
+repository checks and disposable PostgreSQL integration suite passed.
+
+Backend **146** added tenant-scoped metrics. The live test found a missing
+schema permission on the disposable database's attachment metrics view.
+The exact exporter role was granted schema usage on that database only,
+and the chart began reporting its 281,816 bytes of attachments. Backend
+**147** preserves that grant during future HMLAB imports. No customer
+database permission changes were made. Talabat and عقارى matched their
+read-only database, deployment and backup claim baselines and returned
+HTTP 200. Rollback points for the feature are backend **145** and Store
+**18**. Keep the disposable exporter grant if retaining the restore drill.
+
+## SaaS subscription backups and Odoo logs
+
+Live on November 13, 2026, at backend **145** and Store **18** from
+`codex/saas-admin-backups-logs`. Store Admin → Customers → subscription
+provides read-only backup history and up to 500 recent lines from the
+subscription’s Production Odoo pod. The log reader redacts session markers.
+Retired subscriptions retain access to backup history, including the final
+backup ID, size, verification time and checksum. The log view reports that
+the retired runtime is gone. The Store shows backup metadata and keeps
+archives in private storage.
+
+Live API verification used only the two disposable Construction orders.
+The restored tenant was linked to the synthetic Store customer without
+sending email. Its backup list included the pre-import safety backup, and
+the log API returned 114 lines from its Odoo pod. The retired subscription
+listed its verified final backup and returned a retired log status. The
+synthetic customer session received 403 on both views for both orders.
+The frontend build, repository checks and disposable Store PostgreSQL
+integration tests passed. Talabat and عقارى retained their database,
+deployment and backup-claim identities, and both login URLs returned 200.
+
+Rollback points are backend **144** and Store **17**. The Helm diff changed
+only the portal app and its checksum, plus the Store image. Installed
+configuration and Secret references were preserved.
+
+## SaaS subscription retirement
+
+Live on November 13, 2026, at backend **144** and Store **17** from
+`codex/saas-subscription-retirement`. The Store digest is pinned in
+`store/values-hmlab.yaml`. Store Admin → Customers → subscription → Delete
+subscription requires two separate confirmations of the exact Odoo hostname.
+Preparation suspends access and waits for Odoo pods to stop before creating
+a transaction-consistent SQL ZIP, including PostgreSQL-backed attachments
+and sessions. Final ZIPs pass member and CRC checks in the worker. HMLAB
+reads the entire stored object and checks its SHA-256, byte count, project,
+branch and original CNPG cluster UID. It rechecks the object and the original
+database identity before cleanup. An unverified backup leaves the database
+intact and the tenant suspended so an administrator can retry. The workflow
+currently requires removing any Staging environments first.
+
+Final backups are excluded from the application's automatic pruning. The
+Store keeps the retired subscription and displays backup evidence. The
+portal keeps an order-bound retirement record. Cleanup removes the runtime,
+database, claims, routes and DNS. Private GitHub repositories are retained.
+The release does not provide a final-backup purge or a Store download button.
+The initial deletion test verified archive integrity and storage readback.
+The later [restore drill](#construction-final-backup-restore-drill) also passed.
+
+The live test used only disposable Construction order
+`3a94d270-96af-452d-8315-69f74bcb9371`. The Store API rejected a customer
+action, incorrect hostname and deletion before verification. The disposable
+Odoo login returned 403 while the original CNPG cluster was still present.
+The verified backup was
+`final-saas-3a94d27096af452d831569f74-07550dfb5b38` (1,760,762 bytes).
+After explicit deletion, Store and HMLAB both reported Retired. The exact
+cluster, claims, Odoo deployment, backup claim, HTTPRoutes and DNS record were
+absent. A full read of the private final archive still matched the original
+SHA-256. Talabat and عقارى matched their read-only deployment, database and
+backup-claim baselines, and both login URLs returned 200. No lifecycle action
+was applied to either customer tenant.
+
+The prior releases were backend **143** and Store **16**. Before any rollback,
+check for pending retirement records and finish or explicitly resolve them.
+Retain the additive Store job constraint and final backup objects. A Helm
+rollback cannot restore a deleted tenant database.
+
+## Construction final backup restore drill
+
+On November 13, 2026, the retained final backup from the deleted Construction
+subscription was restored into a fresh managed Construction tenant
+`saas-b7f4a310fd824e1da9ab1aa94` at
+`https://construction-restore-b7f4.dev.odootec.com/web/login`. It was
+provisioned directly through HMLAB with a synthetic identity, no Store order,
+and no email. The original RustFS ZIP stayed private and matched the recorded
+size and SHA-256 before import.
+
+The normal HMLAB ZIP import first restored the archive into isolated
+PostgreSQL and validated Odoo 20 Enterprise addon compatibility. Import
+`import-saas-b7f4a310fd824e1-mwey9p7s-c78659` then completed on the disposable
+tenant after taking its own safety backup. PostgreSQL matched the archive's
+82 installed modules, 5 contacts, 4 users, 1 company, and 58 database-backed
+attachments (281,816 bytes). Contact ID, company and attachment fingerprints
+matched, and the original synthetic account was present. The restore set the
+new Odoo base URL, cleared imported sessions and disabled outbound mail
+servers. HMLAB Connect created a fresh authenticated session, Odoo returned
+HTTP 200, and the restored company was visible through Odoo.
+
+The restored tenant remains available for inspection. Talabat and عقارى
+received read-only checks. Both login URLs returned HTTP 200 and their
+database, Odoo deployment and backup claim identities matched the pre-drill
+baselines. No Helm rollout was required. Backend **144** and Store **17**
+were used.
+
+## Store Admin restore to a new instance
+
+November 14, 2026. The `codex/store-backup-restore` branch adds
+**Restore to new instance** under **Store Admin → Customers → subscription →
+Backups**. Eligible running backups have tenant-scoped archive metadata.
+A retired source requires the verified final backup receipt. The job checks
+the archive size and SHA-256, validates Odoo and its addons in isolation,
+and restores into a newly provisioned database using the backup's source
+revision. It applies current SaaS sizing defaults to the new instance.
+
+The running source continues serving while the second instance is prepared.
+A retired source stays retired. The target belongs to the source customer
+account and inherits its package, seats and term. In **Ready for admin
+review**, the administrator can review module, contact and attachment
+counts. Activation requires the exact new hostname and the agreed monthly
+USD charge. The new term starts when HMLAB verifies the activated login.
+The Store records the amount and displays it in the customer account.
+Payment is handled through the existing external billing process. The new
+instance uses hosting resources from provisioning onward.
+
+The import resets the base URL and database identity, neutralizes supported
+integrations, clears sessions and copied API keys, and disables copied human
+logins. The customer account receives separate Odoo administrator credentials
+through the existing Store access flow.
+
+Disposable verification passed in two layers. The Store integration suite
+used real PostgreSQL and a simulated HMLAB provider for running and retired
+sources. It covered same-account ownership, admin authorization, duplicate
+submission, rejected foreign backup IDs, withheld URLs before approval, and
+the recorded charge. A second rehearsal used the actual import worker,
+separate PostgreSQL 18 databases and Odoo 20 with a local object-store
+fixture. The synthetic contact and exact attachment bytes survived. Odoo
+accepted the new password and rejected the original password and copied
+operator. The source kept its API key and database identity. The new instance
+had a different identity, no copied API keys and no copied sessions.
+
+### HMLAB rollout and disposable restores
+
+Backend **178** and Store **40** were deployed from source commit `e8dacc4`.
+The backend render changed the API and import worker code. The Store render
+updated its web and worker image and ran the schema migration hook.
+Store image digest
+`sha256:7cc25adfd31fe36a96f4559f22da8fe0bbc8fa9017b6c917b8adc7cb4af31d98`.
+The previous Helm revisions are backend **177** and Store **39**. The
+Store migration adds columns that can remain in place when reverting
+the application.
+
+| Disposable source | Verified RustFS archive | New instance | Source revision |
+| --- | --- | --- | --- |
+| Running isolation C | `backup-saas-1d76ed31cc8e4879a5a-mwgcvlir-263eef` (2,044,772 bytes) | `restore-check-running-1114.dev.odootec.com` | `b7e94baf` |
+| Retired isolation B | `final-saas-3ca1702eec1049d880ac0c899-c280174b7e2f` (2,045,031 bytes) | `restore-check-final-1114.dev.odootec.com` | `64e0885c` |
+
+Store Admin rejected an attempt to select B's backup for C with HTTP 409.
+The target repositories matched the exact source Git trees. Both targets
+were assigned distinct PostgreSQL clusters with separate 2 GiB database
+and rollback volumes. Before activation, both HTTP and WebSocket routes
+served maintenance and the Store withheld the customer-facing instance URLs.
+
+Both targets reached Ready under their original customer accounts. The
+retired-source target reached Ready at 9:34 p.m. and the running-source
+target at 9:46 p.m. Cairo time. The original B subscription stayed retired
+with its database absent. The original C subscription stayed Ready with
+the same PostgreSQL cluster UID. The Store recorded USD 1 per month on
+each synthetic test subscription for the activation check. The test used
+no payment flow.
+
+Each new instance accepted fresh Odoo credentials and returned only its
+source's synthetic contact when queried for both markers. PostgreSQL
+contained 101 installed modules and 64 database-backed attachments
+totaling 305,407 bytes per instance. Each attachment fingerprint matched
+its isolated validation report. Both base URLs matched their target hosts
+and copied API keys were absent. Each target received its own daily backup
+CronJob after activation.
+
+Validation took about 10 minutes per archive. Database replacement jobs
+ran one at a time and each took about 10 to 11 minutes. PostgreSQL WAL
+sync waits accounted for much of the time on the disposable volumes.
+
+The two new disposable targets were retired through Store Admin after
+HMLAB verified their final backups in RustFS. The target restored from B
+has receipt `final-saas-7cf5ddbc9b9c4f68938a8173d-6e70354a505f`
+at 9:36 p.m. Cairo time. The target restored from C has receipt
+`final-saas-d37ca2a5dda24417baa60ecc2-d07313b6c26a` at 9:47 p.m.
+Cairo time. The final backups remain available for restore.
+
+Talabat and عقارى passed HTTPS login-page checks after the drills. Their
+Odoo deployment UIDs, generations and revisions, PostgreSQL cluster
+UIDs and generations, and rollback claims matched the pre-rollout
+snapshot. The Portal and Store health checks returned HTTP 200.
+
+## Store Admin Customers directory
+
+Branch `codex/store-customers-view` opens **Customers** with **Ready**
+selected. The status filter applies to the instance links and count on
+each row. **All statuses** includes accounts without subscriptions. Search
+supports full name, email and company. Each linked instance has a status tag
+and opens the corresponding subscription on the customer detail page.
+
+The Store collects an optional full name at signup. Existing accounts
+display their email until an administrator uses **Edit full name** on the
+customer detail page. The Store schema adds the nullable
+`accounts.full_name` column without changing existing values.
+
+The Store integration suite passed against disposable PostgreSQL. A local
+Chrome check verified the Ready default, All statuses, the matching count,
+Arabic names, mobile layout and direct instance links.
+
+On November 14 at 9:58 p.m. Cairo time, HMLAB Store moved from Helm
+revision **40** to **41** using commit `3579f14` and image digest
+`sha256:f3ed56d38061694e91d0f5a762277dec5b32f4bceb3932cb0ee3e1e7e008b2d4`.
+The rollout retained installed values and ran the pre-upgrade schema hook.
+The rendered changes outside the hook were limited to the Store web and
+worker images. Revision **40** is the rollback point. The nullable column
+can remain after a rollback.
+
+The live Store API returned one Ready instance for disposable isolation C
+and two instances under All statuses, including its retired restore. It
+saved an Arabic full name, found it through search, and opened the linked
+customer and subscription records. The test restored the original blank
+name and removed its temporary session. Chrome confirmed the default
+filter, name, email, count, and status tags using the exact live frontend
+bundle with disposable fixture data.
+
+Store health and both Talabat and عقارى login pages returned HTTP 200.
+Their Odoo deployment and PostgreSQL cluster identities and generations,
+deployed revisions, and rollback claims matched the pre-rollout snapshot.
+
+## SaaS customer administration
+
+Source branch `codex/saas-admin-lifecycle`, based on `codex/odootec-store`
+at `e0e50a5`. Store Admin → Customers searches customer accounts by email or
+company (including subscription company names) and shows each subscription’s
+request and runtime details. Only a Store administrator can request Suspend
+or Resume. The customer can still sign in to the Store and see the subscription
+status. During suspension the tenant login and WebSocket routes return HTTP
+403 and Odoo is stopped. PostgreSQL, the tenant hostname, and backup resources
+are preserved. Resume restores the replica count and reopens the routes after
+Odoo is ready. A subscription past its expiry remains closed until renewed.
+Generic HMLAB project deletion returns HTTP 409 for SaaS-linked projects.
+Permanent retirement is a separate pending workflow.
+
+The Store frontend built and the Store integration suite passed against fresh
+disposable PostgreSQL databases. Portal tests exercised the deletion guard,
+the suspended and expired routes, and restoration of both Odoo routes and the
+previous replica count. A Helm render against the installed values changed
+only the reviewed portal code and the new suspended-page resources.
+
+HMLAB backend **143** and Store **16** deployed on November 13, 2026.
+Backend values matched revision **142**, and only Store web and worker
+images changed in the rendered workload diff from revision **15**. The Store
+digest is pinned in `store/values-hmlab.yaml`. Before a coordinated rollback
+to Store **15** and backend **142**, resume any manually suspended tenants and
+verify that their login and WebSocket routes no longer target
+`subscription-suspended`.
+
+Live verification used only the disposable Construction order
+`3a94d270-96af-452d-8315-69f74bcb9371` at
+`lifecycle-smoke-3a94d270.dev.odootec.com`. The synthetic Store account and order
+were linked without queuing email. The Store admin Customers list and detail
+APIs found the customer and subscription. The customer could read its status
+and received 403 on an admin action. HMLAB rejected generic project deletion
+with 409. Suspend returned 403 with the suspended page at both `/web/login`
+and `/websocket`, then the Odoo workload reached zero replicas. Resume restored
+HTTP 200. The CNPG cluster UID and primary, backup claim UID, Odoo deployment
+UID and revision `f2ad5ab`, and PostgreSQL's fingerprint of 82 installed modules
+matched their baselines. Talabat and عقارى received only read-only checks,
+returned HTTPS 200, and matched their deployment and database baselines.
+
+The disposable tenant and synthetic Store record remain available for signed-in
+browser acceptance. The live verification exercised the Store APIs and public
+Odoo routes. Repository checks and Store PostgreSQL integration tests passed.
+
+## SaaS login addresses and Talabat cutover
+
+Talabat's canonical Odoo address is `https://talabt.dev.odootec.com/web/login`.
+The managed project identifier, repository, PRD revision `7218320`, CNPG
+cluster UID, and database primary were preserved. The scheduled November 13
+RustFS backup ZIP returned HTTP 200 and its size matched its metadata.
+The cutover updated the Odoo base URL, Connect hostname, Odoo and WebSocket
+routes, project catalog and the exact Ready Store order. Signed-in Chrome
+verified the SaaS Subscriptions link and Connect into Odoo. The new login
+returned 200 after removal of the old DNS record and routes. A request using
+the old address returned 404 while DNS was still cached.
+
+Backend `platform-setup` **142** deployed with the same installed values.
+Helm lint, manifest comparison, rollout and mounted source hashes passed.
+The additive `scripts/saas-project-hosts.psql` index is live in `platform-db`.
+The provider's availability endpoint was checked with a used name, a
+reserved name, invalid Unicode, and an available name. Its live status
+response returns Talabat's new URL.
+
+Store signup and subscription requests can choose a separate Latin address
+while preserving Arabic company names. The availability check reads Store
+reservations, HMLAB project and route records, and DNS. Approval checks again
+and reserves the address in PostgreSQL. Store integration tests against
+disposable PostgreSQL and the frontend build passed. The subscription form
+accepts a separate company name so an existing account can request another
+tenant without renaming its other subscriptions.
+The built signup page was also exercised in Chrome against a local Store
+with simulated provider responses. It preserved `عقارى` in the company
+field and showed both the unavailable and available button results. The
+live HMLAB provider independently confirmed `aqary` was available.
+
+Store **15** went live on November 13 at 13:38 Cairo time. The amd64 image
+digest is pinned in `store/values-hmlab.yaml`. It was published using the
+existing HMLAB registry publisher Secret. Helm lint and the rendered diff
+passed, the additive schema job ran, and the web and worker rolled out
+with the existing settings and Secret references. Store **14** is the
+previous release. Coordinate any signup rollback with backend **141**.
+
+The live signup form preserved `عقارى` in the company field. The address
+button accepted a free test label and rejected `aqary` after the authorized
+Construction order reserved it. Store approval queued order
+`ff65dbe7-d739-43a3-a8c0-9ae46e6a8867` for the existing customer account,
+with one user and a one-month pilot term. The account name and Talabat
+order were preserved.
+The Store marked **عقارى** Ready at `https://aqary.dev.odootec.com/web/login`
+and recorded the access email as sent. The separate CNPG cluster
+`saas-ff65dbe7d73943a3a8c09ae46-db` is healthy. The isolated checks, backup
+and install jobs passed, PostgreSQL lists `initial_database` and
+`base_account_budget` as installed, and the public login returned HTTPS 200.
+
+## Repository-root Odoo addons
+
+The shared build runner now discovers top-level addon directories by their
+`__manifest__.py` and accepts the existing `addons/<module>/` layout. Both
+layouts use the same extraction and validation rules and runtime mount. A
+module spread across both locations fails validation. Regular HMLAB projects
+and managed SaaS tenants use this runner. Package mapping accepts the bootstrap
+manifest at either location and still pins the selected GitHub commit.
+
+Live on 2026-11-13 at 12:48 Cairo time, `platform-setup` revision **141**
+from source `ee66b1c`. Helm lint and the rendered manifest comparison passed.
+The app ConfigMap changed only `github.mjs` and `build-runner.py`, and the
+Deployment's app checksum triggered the rollout. Installed Helm values
+matched revision **140**, including the GitHub App installation. The running
+pod's two files matched the committed source. Revision **140** is the rollback
+point. Review root-addon builds and new package pins before any rollback.
+
+- Regular project `hmlab-root-addon-check` (Odoo 20 Community): commit
+  `1afae6d` installed both root addons in an isolated Development build.
+  `STG-root-addons` deployed the same commit successfully. Both manifests
+  were present in the running Odoo pod and HTTPS login returned 200. Normal
+  branch cleanup removed the disposable Staging environment after the test.
+- Existing Talabat managed tenant: Development commit `758f908` installed
+  `hmlab_root_probe` from the root alongside the existing nested
+  `base_account_budget` and `initial_database`. The isolated build passed.
+  The temporary branch was removed. Talabat PRD stayed at `7218320`, Ready
+  with HTTPS 200. The signed-in workspace opened from **SaaS Subscriptions →
+  Open workspace**. The signed-in regular test workspace also opened.
+- Fresh SaaS: the unused Fund mapping accepted source commit `1afae6d`
+  with root `initial_database`. The managed provider reserved a synthetic
+  order without sending email. After the disposable Staging cleanup freed
+  worker capacity, tenant `saas-f325cdbeef7a47d9849566253` built seeded
+  commit `38c04f2` and reached Ready. PostgreSQL reported both
+  `initial_database` and `hmlab_root_probe` as installed, both manifests
+  were mounted, and HTTPS login returned 200. The Fund mapping was returned
+  to unlinked. The Construction mapping was left in place.
+
+On 2026-11-13, the two disposable projects, `hmlab-root-addon-check` and
+`saas-f325cdbeef7a47d9849566253`, were removed using HMLAB project cleanup.
+Both catalog entries, Odoo deployments, PostgreSQL clusters, claims, jobs,
+routes, and Connect Secrets were verified absent. Their private GitHub
+repositories were retained. The managed smoke tenant had no live Store order.
+Talabat kept the same Odoo deployment and PostgreSQL cluster identities,
+remained Ready at `7218320`, and returned HTTPS 200. The Construction package
+pin remained `aa6e299` and the Fund mapping remained unlinked.
+
+## Customer instance monitoring
+
+On 2026-11-13 the customer Monitoring tab went live at Store revision 13 and
+platform backend revision 140. It uses the selected managed subscription’s
+Production environment. Availability uses available Odoo replicas sampled
+every five minutes. Below 95% coverage the tab shows observed availability
+and the sampled share of the 24-hour window.
+
+The authenticated Store-to-HMLAB request returned all five Talabat charts.
+Talabat was operational with 100% observed readiness and approximately 29%
+coverage at verification. The Store integration tests verified that customer
+metrics are filtered and that another account cannot read the subscription.
+Rollback points are Store revision 12 and platform backend revision 139.
+
+Store revision 14 aligns the vertical scale labels with the gridlines, labels
+the latest readings and shades the period before the first sample. Chrome
+rendered all five cards at desktop and phone widths using sample metrics.
+Store revision 13 is the rollback point for the chart layout update.
+On 2026-11-13, a read-only control-plane check confirmed Store revision 14
+deployed, with platform backend 140 and portal UI 45. The Store chart source
+`725e127` was confirmed on GitHub's `codex/odootec-store` branch.
+
+## Overnight verification for the replacement Talabat tenant
+
+On 2026-11-12 at about 21:26 UTC, Kubernetes API readiness and all three
+nodes passed with no node pressure. All 14 CloudNativePG clusters reported
+healthy. The platform and Store databases each had two Ready instances.
+Replacement Talabat PRD had one Ready Odoo pod and one Ready PostgreSQL
+instance, both with zero restarts. Its Odoo and WebSocket routes were accepted.
+The earlier rehearsal Staging was retired. The portal, Store and Talabat PRD
+returned HTTP 200 over verified HTTPS. No pods were Pending or Unknown.
+The latest recorded container restart was the Store PostgreSQL replica at
+18:16:15 UTC. Worker root and image filesystems had 166.9 and 159.9 GiB free.
+Ten 10 GiB PVs were Available across storage classes and one was Released.
+The Kubernetes Metrics API was unavailable for `kubectl top`.
+
+The active Talabat PRD CronJob runs at 01:00 UTC. On 2026-11-13, the
+01:00 UTC run (03:00 Cairo) created Job
+`saas-786e8cecf4254b169051a3f96-daily-29908860` in `hmlab-projects`.
+The Job's owner is the active CronJob, its scheduled timestamp matches, and
+Kubernetes reports one success. Compare the RustFS ZIP object size with
+its matching metadata to finish verifying the scheduled artifact. The
+separate manual rehearsal ZIP's 5,700,611-byte size matched its metadata.
+
+Source `ee64b31` passed 129 repository JavaScript tests and 41 Python tests.
+The two optional PostgreSQL tests passed separately in a disposable database.
+The React portal type check, build and all 71 tests passed, including branch,
+backup and collaborator coverage. The Store build and all three tests passed
+using disposable PostgreSQL, mocked provisioning and captured email. No live
+subscription, mail, route or workload was changed in this verification.
+
+## SaaS subscription list recovery
+
+On 2026-11-12, the Store report returned both Talabat orders successfully.
+The portal returned HTTP 503 because the retired order had no automatic
+workspace link and the catalog lacked the optional legacy bindings table.
+The catalog client masks the PostgreSQL error code the fallback expects.
+Applied `scripts/saas-subscription-projects.psql` to the live `platform`
+database. The additive migration created the table and granted the portal
+catalog role SELECT access. Apply this migration when bringing up SaaS
+reporting on another cluster.
+
+The live list, search and new order detail returned HTTP 200. In signed-in
+Chrome the newer Talabat card showed Ready, and its Open link loaded PRD in
+the managed project. The Store status of the earlier order
+(`c648553f-6b98-4cc4-a028-5c02fb9d0a1e`) was changed to `retired` after
+verifying that its deployment and routes were gone. Chrome then showed one
+Ready Talabat card. The original order remains in Store history. The schema
+change is live, and the Store's capitalized Retired label is in local source.
+The Store flow tests with disposable PostgreSQL and the frontend build passed.
+
+## Construction Kit repository cutover
+
+The Construction Kit repository's default branch, `main`, contains the former
+`PRD` history and the `initial_database` addon at commit `aa6e299`. The source
+repository's `PRD` branch and the legacy project `construction-saas-ket` are gone.
+On 2026-11-12, the live Construction package was linked to this commit and the
+20.0 Enterprise runtime after the additive catalog migration and Helm rollouts:
+`platform-setup` 139, `platform-ui-preview` 45, and `odootec-store` 11.
+
+A new Talabat request (`786e8cec-f425-4b16-9051-a3f960249008`) reached Ready
+in 246 seconds. The independent production database installed both
+`initial_database` and `base_account_budget`. HTTPS and tenant authentication
+passed, and the Store marked the access email sent. See the
+[live instance](https://saas-786e8cecf4254b169051a3f96.dev.odootec.com/web/login).
+
+The old customer-facing Talabat pilot was retired after verification. Its
+retained local PV `hmlab-project-local-w01-14` is Released; scrub it through the
+storage lifecycle before any reuse. The old Store order is recorded as retired.
+
+After the operator deleted the separate `talabat` rehearsal project, the
+rehearsal and its Staging environment were absent from the project catalog and
+Kubernetes. The replacement order's workspace
+`saas-786e8cecf4254b169051a3f96` remained Ready. The Odoo login returned HTTP
+200, its PostgreSQL instance was Ready, and both addons were still installed.
+The Construction package still pointed to the pinned GitHub revision.
+
+## Store dashboard design
+
+The customer workspace (`/account`) has My subscription and Instance health
+screens. It shows the selected plan, request progress, Odoo access and the
+available monitoring, backup timestamp and logs. CPU and memory charts,
+backup size and retention await Store API fields. The administrator workspace
+(`/admin`) has a searchable queue and a dedicated review screen. It shows
+recorded provisioning milestones, duration and access email status.
+
+The Store production build passed. Chrome verified the four screens at 1366
+and 390 pixels with a local Talabat-style fixture. Checks covered keyboard
+navigation, empty and loading states, denied admin access, provisioning
+failure, log filtering and approval of the selected request only. Review
+screenshots are in the ignored local `artifacts/store-dashboard-review/` folder.
+Repository checks passed with 128 JavaScript and 41 Python tests. Two tests
+were skipped and local Helm was unavailable. The React portal type check,
+build and all 71 tests passed. The Store’s three integration tests use separate
+disposable local PostgreSQL databases and mock provisioning and email.
+
+On 2026-11-13, the dashboard redesign went live at Store Helm revision 12.
+Both web and worker deployments were Ready. The homepage, customer and admin
+routes served the new React assets over HTTPS, and the protected APIs rejected
+anonymous requests. All three Store integration tests passed before rollout.
+The live signed-in check with Talabat and the Store administrator is pending.
+Revision 11 is the rollback point. The upgrade reused the installed values and
+kept schema initialization disabled.
+See the [Store release and rollback checklist](../store/README.md#dashboard-release-and-rollback-checklist).
+
+## HMLAB read-only health check
+
+On 2026-11-12 at approximately 20:10 UTC, the control plane and both workers
+were Ready. All 17 CloudNativePG clusters reported healthy. The platform and
+Store databases each had two ready instances. Talabat’s managed PRD, managed
+Staging, and customer-facing pilot each had one ready PostgreSQL instance.
+The most recent restart on the current pods was the Store replica at 18:16 UTC,
+reported as Completed. The current managed Talabat pods showed zero restarts.
+
+Kubernetes reported six Available 10 GiB project PVs and 32 Bound PVs across
+the cluster. Kubelet reported 166.6 GiB and 159.7 GiB free on the worker root
+and image filesystems. The direct worker SSH host keys differed from the saved
+keys. Dedicated mount free space was not checked over SSH. The portal, Store,
+managed Talabat PRD, managed Staging, and the original customer-facing pilot
+each returned HTTP 200 with successful TLS verification from the LAN.
+
+## Talabat backup and restore evidence
+
+The most recent verified restore recorded in this handover used the online
+pilot dump described in the migration rehearsal below. Its SHA-256 manifest
+verified. The restored PRD and Staging matched the pilot's contact fingerprints
+and all 46 checked non-asset attachment fingerprints. That recovery point is
+the rehearsal export. A final write-frozen backup and isolated restore remain
+part of the cutover procedure.
+
+The managed PRD backup job `talabat-production-rehearsal-backup` completed at
+19:22:04 UTC on 2026-11-12. It is annotated as manual and owned by
+`talabat-daily`, which explains the matching CronJob last-success time. The
+CronJob's last-schedule field was empty. The first scheduled artifact and an
+isolated restore from the managed PRD RustFS backup remain unverified.
+
+## Talabat production rehearsal
+
+On 2026-11-12, the managed `talabat` PRD rehearsal completed a fresh backup
+using the existing daily backup job template. The Odoo neutralization flag
+was then cleared only in the managed PRD database. Odoo 20 loaded Budget
+Management, a synthetic contact create/read/rollback passed, and both the
+managed internal login page and the customer-facing pilot login returned HTTP
+200. The customer address still serves the original pilot database.
+
+The follow-up trial test confirmed that Odoo also activates the
+`web.neutralize_banner` view. Deactivating the view in the managed PRD removed
+the banner from the authenticated `/odoo` response. One-click Connect returned
+HTTP 303, the authenticated workspace returned HTTP 200, and both Enterprise
+and Budget Management were installed.
+
+A temporary due Odoo scheduled action generated one email. Odoo marked it
+sent and the local SMTP capture verified the recipient and subject. Cleanup
+removed the action, email and SMTP server. The rehearsal uses the current
+trial. Production SMTP delivery, Enterprise registration after the trial, and
+the customer hostname cutover remain outside the verified rehearsal.
+
+Browser verification initially timed out because the rehearsal NetworkPolicies
+blocked Envoy ingress. Restored ingress from the HMLAB Envoy proxy on TCP 8069
+and 8072 to the managed PRD and Staging pods. Chrome verified that each Connect
+button opens the signed-in Odoo home on its own hostname, and Staging still
+shows Odoo's neutralization banner. Standard provisioning already creates the
+gateway ingress rule for new managed SaaS projects and Staging branches.
+The live repairs were limited to the two Talabat NetworkPolicies. The policies
+allow ingress from the HMLAB Envoy proxy pods on the existing routes.
+
+## Talabat workspace listing
+
+Portal release **138** and React release **44** classify the existing `talabat`
+workspace under **SaaS Subscriptions** through a catalog-only link to its Ready
+Store order. The administrator's **Open** action opens the full managed
+workspace; **Open Odoo** uses the existing pilot URL. No workload, route, Store
+order or customer data was changed. The Construction template stays in the
+normal Projects list. See `scripts/link-saas-workspace.psql` and the
+[managed provisioning runbook](MANAGED-SAAS-PROVISIONING.md) for the binding.
+
+
+
+## Managed provisioning from SaaS approvals
+
+Construction approvals now use the standard HMLAB project lifecycle. Store
+approval pins the package release, then its worker uses the order UUID to
+reserve and link a single private managed project. The legacy provider remains
+configured for orders that were already using it. See
+[managed provisioning](MANAGED-SAAS-PROVISIONING.md) for release registration
+and verification.
+
+HMLAB portal release **135**, React release **43** and Store release **10**
+are live. The Store web and worker rollouts passed, and the live Store resolves
+Construction through the managed provider. Property and Fund are not enabled
+for provisioning. The registered Construction release uses the existing approved template, PRD commit
+`1aa733180ded1a21e6402de98dac66526ce157a0`, pinned Odoo 20 Enterprise image,
+and the verified immutable seed shards. The template's deployment and commit
+were unchanged. Talabat's existing pilot and managed rehearsal were preserved.
+
+Disposable smoke order `e8856d72-b4e4-40f2-86f1-dbd185a0a434` used a separate
+local Store database and the real HMLAB provider. Its project
+`saas-e8856d72b4e440f286f1dbd18` reached Ready in **126 seconds**; the catalog
+link, HTTPS login, locally captured ready message and Odoo authentication with
+customer credentials passed. A run of its Production backup job completed.
+The disposable managed project remains available through its workspace deep
+link; the synthetic order does not appear in the live Store. No mail was sent
+by the smoke test.
+
+## Talabat managed project migration rehearsal
+
+The approved migration creates a standard Odoo 20 Enterprise project alongside
+Talabat's serving pilot, then validates a restore and isolated Staging fork
+before the hostname is handed over. The approved source revision is
+`1aa733180ded1a21e6402de98dac66526ce157a0` in the private
+`heshammostafa77/construction-saas-kit` repository. The pilot and template both
+use the pinned platform image in the pilot checkpoint below.
+
+On 2026-11-12, standard Create Project rejected `talabat` at CPU admission.
+There was no managed Deployment or PostgreSQL Cluster. Kubernetes reported
+815m and 1,180m unreserved on the two 4-vCPU workers against a 1,500m
+Production requirement on one eligible worker. Twelve local PVs were Available.
+Both Kubernetes workers now have 6 vCPUs (Proxmox VMs 202 and 203). The host
+has 16 logical CPUs and 16 assigned vCPUs across its four running VMs. Both
+workers picked up the new count after sequential graceful shutdowns and are
+Ready and schedulable. After recovery, `k8s-w01` had 2,815m CPU unreserved and
+`k8s-w02` had 3,180m. All 14 PostgreSQL clusters were healthy and the portal,
+Store, and Talabat login returned HTTP 200 through the gateway. Recheck full
+admission, including current memory and storage metrics, when retrying project
+creation.
+
+The local portal change adds an operator-managed binding from Store order ID
+to immutable project UID. Apply `scripts/saas-subscription-projects.psql` before
+deploying the portal changes. The app has SELECT access only. It exposes the
+managed project link to the platform owner when the Store order is Ready and
+its HTTPS hostname matches the provisioned project's canonical hostname.
+Projects linked as SaaS package templates are excluded. Existing SaaS viewers
+retain access to the subscription report.
+
+An online rehearsal dump of Talabat's pilot PostgreSQL database is available
+under `~/talabat-rehearsal.8VCieMSy/` on `k8s-cp01`. It is 8,691,390 bytes,
+its archive listing includes `ir_attachment` data, and its SHA-256 manifest
+verified. The portal created the managed `talabat` project, and the private
+tenant repository was seeded at `f9309b32128bc7739087ed83a1e766a520d3b5ce`
+with the approved template tree. Isolated validation reported 5 contacts,
+81 installed modules and 57 attachments. The PRD import completed after a
+safety backup, and `STG-rehearsal` was forked from the restored PRD and reached
+Ready. Contact fingerprints and all 46 non-asset PostgreSQL attachment payload
+fingerprints matched across the live pilot, managed PRD and Staging. The Budget
+Management addon is installed in all three. Staging has the Odoo neutralization
+flag, no active real SMTP server, and egress restricted to PostgreSQL and DNS.
+Both managed environments initially had public Gateway ingress removed during
+rehearsal. Ingress was later restored at their rehearsal hostnames for browser
+verification.
+The live pilot still serves the customer. The managed PRD daily backup schedule
+is enabled at 01:00 UTC, and the first scheduled run remains unverified.
+Talabat's existing order still uses the legacy provider. New eligible
+Construction approvals use the managed provisioning flow documented above.
+
+The pilot hostname's label is longer than the regular project rename form
+accepts. The cutover must transfer that exact hostname to the managed routes
+and update the catalog and Connect host together. Verify route and deployment
+UIDs before touching either. Quiesce pilot writes before taking the final
+backup. Keep the old database for rollback, and record how any writes accepted
+after the switch would be preserved. Insert the Store order to project binding
+after verifying the final HTTPS route, access and data. Any later pilot cleanup
+must preserve the Store subscription's existing credential retrieval path.
+See the [Talabat cutover and rollback checklist](TALABAT-CUTOVER-CHECKLIST.md)
+for the preflight, maintenance sequence and operator decisions.
+
+## SaaS subscriptions in HMLAB
+
+The **SaaS Subscriptions** menu is separate from the Projects catalog and SaaS
+Packages settings. Portal backend revision **134**, UI revision **41**, and
+Store revision **9** provide the live view. The report reads approved orders
+in Provisioning, Ready, or Needs attention from the Store. Talabat is already
+included and keeps its original instance. Pending and declined requests are
+managed in the Store admin page. The SaaS list uses the Projects card grid
+with wider cards for the existing subscription fields and an Odoo login
+link on Ready cards. Search matches customer or solution across all pages.
+The list and workspace update automatically while visible and on window focus.
+The card's **Open** link enters a full-width Production workspace with a
+bookmarkable History, Status, and Subscription view. History uses Store
+approval and provisioning timestamps. Connect opens the instance login.
+Ready tenant PRD workspaces expose Shell, Monitor, and auto-refreshing Odoo
+Logs to the platform administrator. The portal verifies the Ready Store order
+and matches its immutable ID to the dedicated tenant deployment in
+`saasRuntimeNamespace`. The Helm role is scoped to that namespace, with
+`pods/exec` enabled separately by `saasRuntimeShell`. Viewers keep read-only
+subscription access. The portal refuses to resolve the Construction Kit
+template as a subscription. The rollout verified Talabat log data, CPU, memory,
+disk I/O, volume metrics, shell command prerequisites, and anonymous access
+denial. The template Deployment and PostgreSQL Cluster retained their UIDs and
+generations. The authenticated browser terminal still needs a click-through check.
+
+SaaS staging, branch builds/promotion and backup operations still need tenant
+lifecycle integration. Tenant provisioning currently creates a dedicated
+Production deployment and database from a seed, without a tenant Git
+repository. Implement tenant-scoped branch and database ownership before
+enabling those actions. Keep the Construction Kit repository, Production
+database and deployment dedicated to the template.
+
+The platform administrator can grant or revoke read-only report access by
+GitHub username. Grants bind verified GitHub account IDs and are checked on
+every report request. A user with only this grant can sign in to the report
+without being a project collaborator. The initial live viewer list is empty.
+The report includes company, plan, status, approval and ready timestamps,
+and the instance login URL. Odoo credentials remain in the Store access flow.
+
+For deployment, run `scripts/saas-subscription-viewers.psql` against the
+platform catalog. Configure the same dedicated reporting token through
+the `saas-store-report` Secret in the portal and Store namespaces, using key
+`token`. Use the chart values for the Store report origin and Secret names.
+The portal backend verified that the Store reports Talabat as Ready.
+
+## First build for new Odoo projects
+
+Portal backend revision **130** accepts Kubernetes Deployment specs that omit
+`volumes` and `volumeMounts` when all platform modules are bundled in the Odoo
+image. The shared build worker handles those fields during isolated checks,
+the upgrade job, and preparation of the Production deployment. The original
+`construction-saas-ket` PRD build at `a44708e8` failed before its checks on this
+case. The retry of the same commit passed isolated checks, took a rollback
+snapshot, and completed the Production upgrade. The Deployment has one ready
+replica and the public Odoo login page returned HTTP 200.
+
+## OdooTec SaaS Store pilot
+
+Public preview went live on 2026-11-12 at `https://store.dev.odootec.com` with
+Helm revision **1** in namespace `odootec-store`. The `https-dev` listener
+accepts this namespace and uses the existing wildcard certificate. The pinned
+image is in [the HMLAB values file](../store/values-hmlab.yaml). The web and
+worker deployments are separate from the unchanged portal releases.
+
+The store's CloudNativePG cluster has two healthy instances, one on each
+worker, with separate 5 GiB retained local volume claims. The live health
+endpoint reached PostgreSQL after the Helm schema job. Browser verification
+covered the artwork and the subscription preview message. The integration
+test exercised the complete workflow using disposable PostgreSQL, a mock
+HMLAB API, and captured email delivery.
+
+The **SaaS Packages** page is live under **Projects → Settings** in backend
+revision **129** and UI revision **35**. The platform owner can link each
+package to a provisioned project. The additive PostgreSQL migration created
+`portal_catalog.saas_package_projects`. Mappings use project UUIDs and are
+removed when their source project is deleted. The mappings start empty.
+The store approval code now resolves a mapping on demand and saves the
+source UUID with the request.
+
+Store revision **3** opens request intake with the pilot banner, after
+verifying the administrator account exists. A live Construction Kit request
+from a disposable account stayed in manual review with no instance or
+provisioning job; the customer could not delete it. The administrator can
+delete it in the store. Integration tests used disposable PostgreSQL and a
+mock provider. The Construction Kit mapping points to
+`construction-saas-ket` on PRD. Commit `1aa733180ded1a21e6402de98dac66526ce157a0`
+moved the pilot addon into `addons/base_account_budget/`. HMLAB deployed build
+`build-7bbeb838c23ab7951ca8a4d50bf10dc0` and the administrator installed it.
+
+The verified pilot seed is at
+`/home/ubuntu/construction-kit-template.PjMtZy/odoo.dump` on `k8s-cp01`.
+Its SHA-256 is `f48c5db2a310b3bfae3ccddaf244d2377a6110d321bde2f747b63eb6f172ef33`.
+The Odoo image digest is
+`sha256:1004c6dce084ccb4c79f4421cbb66f32bb7c3bc4d98de4d1ccebd220a0aadd1a`.
+An isolated Odoo process loaded the Budget Management models from the
+sanitized copy. Restoring the exported dump into a second scratch database
+verified the installed addon, 54 retained attachments, and the absence of
+inherited passwords, API keys, passkeys, sessions, scheduled jobs and
+outgoing mail. Restore future tenants with new credentials and identifiers.
+
+Helm rolled back the first portal attempt because the Mac tar archive had
+included AppleDouble files that matched the immutable module ConfigMap glob.
+The corrected archive excluded the metadata files. Before the successful
+upgrade, the rendered diff showed only the portal application ConfigMap and
+Deployment changes. Use `COPYFILE_DISABLE=1` or macOS tar `--disable-copyfile`
+when packaging the charts on macOS and compare the rendered immutable
+ConfigMaps with the installed release.
+
+Store revision **4** configures the worker to use Google Workspace SMTP relay
+as `OdooTec SaaS <saas@odootec.com>` through the `odootec-store-smtp` Secret.
+Google accepted the sender and recipient over STARTTLS from the current worker.
+The probe stopped before message submission. The disposable smoke-test
+receipt job was removed before enabling SMTP. The store administrator
+confirmed receipt of the reset email. Verify SMTP egress from the second
+Kubernetes worker before customer launch.
+
+The Construction Kit pilot API is deployed in `odootec-construction-pilot`
+at `https://provisioner.dev.odootec.com`. It uses namespaced Kubernetes
+permissions, bearer authentication, separate slots for the rehearsal and
+the designated live test order, and
+the pinned Construction Kit release and verified seed. The test used the
+actual store handlers and worker with a disposable PostgreSQL database.
+Order `54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5` reached Ready after the
+Odoo 20 bootstrap fix. The tenant URL is
+`https://kit-54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5.dev.odootec.com/web/login`.
+Fresh tenant authentication and a Budget Management query succeeded.
+Unauthenticated API access and cross-account order details were denied.
+Retrying the order reused the tenant. Receipt and ready emails were
+captured in the test process. The test tenant remains available for review.
+
+Store revision **5** connects the public store to the pilot API for one
+designated Construction Kit order. Both store deployments rolled out, and
+the live web deployment resolved the pinned Construction Kit source.
+Signup and request intake remain open. Only the designated test order
+can be approved for provisioning. Administrators can decline or delete
+unprovisioned requests. The ready email contains a 24-hour access link;
+revealing the initial credentials requires the matching store login.
+
+The live customer submitted the talabat request and approved it as store
+administrator. The Odoo instance reached Ready in 98 seconds. The worker
+completed the receipt and ready email jobs without errors. Store revision
+**6** keeps the reviewed request selected and shows provisioning activity,
+elapsed or completed duration, and access email status.
+
+**Next action:** confirm receipt in the customer's inbox and complete the
+live Odoo login using the emailed access link and the customer's own store
+session. Before broader rollout, replace the pilot slot with general catalog
+and release lookup and configure off-cluster store database backup.
+See the [store runbook](../store/README.md).
+
+Date: 2026-11-12. For platform module verification, fast-forward pull
+`codex/platform-odoo-modules` before continuing.
+
+## Portal PostgreSQL catalog migration
+
+Live on 2026-11-12 at `portal.dev.odootec.com`. Helm backend revision
+**126** uses `hmlab-platform/platform-db` as the source of truth for the
+project catalog and subscription activation registry. The frontend remains
+at revision **34**. The upgrade reused the installed values and preserved
+the GitHub installation ID. Use `values-hmlab-catalog.yaml` for the pinned
+portal image and references to the catalog login and PostgreSQL CA.
+CloudNativePG manages the restricted `portal_catalog_app` login.
+
+The active `portal_catalog.records` table holds projects, subscriptions,
+collaborators, staging branches, branch cleanup state, and per-project
+SFTP settings. Kubernetes still owns workloads, static pilot ConfigMaps,
+registered SFTP public keys, build and import artifacts, and backup jobs.
+The pre-cutover project and activation ConfigMaps remain as a frozen
+snapshot. Do not use their old maintenance scripts to edit live catalog
+records. Odoo project Deployment UIDs and generations matched before and
+after the cutover.
+
+- Restored physical RustFS backup `20261112T103437` into a fresh
+  CloudNativePG cluster with a dedicated volume. All six shadow catalog
+  records matched the source by SHA-256. A published-image portal rehearsal
+  connected over TLS, exercised subscription claims and stale edits, and
+  recovered its writes after a restart. Removed the rehearsal and its
+  dedicated restore resources after verification.
+- During the cutover, stopped the ConfigMap-backed portal, refreshed its
+  shadow copy, and initialized the active schema. All fields and source
+  identities matched for **5 projects and 24 activation-code entries**.
+  Authenticated project, collaborator, subscription and SFTP views matched
+  their pre-cutover snapshot, and public HTTPS returned 200.
+- The first backup of the active catalog completed through Barman Cloud
+  and RustFS as `platform-db-catalog-live-20261112` (backup ID
+  `20261112T110052`). The existing scheduled backups continue.
+
+Use a PostgreSQL-aware portal release with catalog mode enabled for future
+application rollbacks. Helm revision 125 reads the frozen ConfigMaps and
+would miss writes made after the switch. Reverting to ConfigMaps requires
+a separate, tested reverse migration while catalog writers are stopped.
+For a disaster recovery rehearsal, the latest active-catalog backup is
+the starting point for restoring `portal_catalog.records`.
+
+## Platform Odoo modules
+
+Private source repository: `heshammostafa77/hmlab-odoo-modules`, initial
+revision `e150c92f5e06`. It contains the shared session, attachment, and
+Connect addon, with a variant for Odoo 18/19 and another for Odoo 20.
+Both use the technical module name `hmlab_shared_state`. The Dockerfile
+bundles the selected variant into `/opt/hmlab/addons`. The chart retains
+the existing ConfigMap variants for older deployments.
+
+Portal branch `codex/platform-odoo-modules` removes the starter addon
+requirement from the build-worker path. A GitHub-initialized repository
+with zero custom addons runs through the normal build and initial database
+setup. Existing repositories use their PRD commit, and standard production
+builds keep new customer addons available for explicit installation. The
+legacy probe deployment path remains available for installations that
+operate with the build worker disabled. The new modules repository is ineligible for deployment and is disabled
+in the customer project picker.
+
+An administrator can register a digest-pinned runtime with
+`platformModulesInImage: true` in `github.provisioning.odooReleases`.
+For Community, set the ID to `20-community` to replace the catalog default.
+Use the existing `hmlab-registry-pull` reference for private runtime images.
+The portal selects the bundled module path and requires Connect ticket v2.
+A new Staging fork inherits the running Production image and platform addons
+source rather than adopting a later catalog default.
+
+Local validation passed the real Odoo 20 Community build runner with a
+README-only archive and with one customer addon, each against a disposable
+UTF-8 PostgreSQL 18.6 database. Both installed `hmlab_shared_state` and set
+`ir_attachment.location=db`. The second build listed its custom addon as
+available for installation. Both also accepted a valid Connect ticket,
+rejected its replay, and persisted the authenticated session in PostgreSQL.
+Repository and React UI checks passed. The backend and React UI deployment
+bundles passed local Helm lint.
+
+Live on 2026-11-12 at `https://portal.dev.odootec.com` with backend
+Helm revision **125** and React UI revision **34**. Both server dry runs
+passed. The upgrades reused the installed values. Use
+`values-hmlab-platform-modules.yaml` for the four digest-pinned runtime
+overrides. Job `odoo-module-publish-e150c92f5e06-v3` completed and the four
+`odoo-module-verify-*` jobs initialized fresh PostgreSQL databases using the
+matching Odoo release, installed `hmlab_shared_state`, and verified database
+attachment storage. Existing project Deployment UIDs and generations were
+unchanged during the upgrade. The existing `hmlab-ee20-verify` was Ready and
+its HTTPS Connect flow established an authenticated Odoo session.
+
+Production capacity admission blocked both Create Project test requests
+before Kubernetes provisioning. The README-only path also stopped before
+repository creation. At the check, workers had 715m and 680m of CPU
+unreserved. The Production admission policy requires 1,500m free on one worker.
+The private `hmlab-modules-addon-test` repository is a fixture for the
+existing-repository test and contains `addons/customer_smoke` at `d915ddb`.
+
+Next action: once an eligible worker has sufficient CPU headroom, deploy the
+README-only Community 20 project and the existing-repository Enterprise 19
+fixture through Create Project. Verify both reach Ready, Connect persists
+sessions in PostgreSQL, and the customer addon is available for manual
+installation. Keep the existing project runtimes on their current images.
+The Helm revisions before the rollout were backend 124 and UI 33.
+
+## Odoo PostgreSQL failover pilot
+
+On 2026-11-12, tested one Odoo pod with two CloudNativePG 18.6 instances
+(operator 1.30.1) on different HMLAB Kubernetes workers in the disposable
+`hmlab-failover-pilot` namespace. Odoo used PostgreSQL-backed sessions and
+attachments and the CNPG `odoo-pilot-db-rw` service. The pilot has synthetic
+data, two dedicated 5 GiB local PVs, and no public route. Existing projects,
+the portal database and the Kubernetes workers were left untouched.
+
+- Default shutdown settings: graceful deletion of the primary pod led to
+  automatic promotion in about 182 seconds, based on the shutdown log and
+  cluster timestamps. The request harness stopped at its 150-second limit;
+  this run did not measure application recovery time.
+- With only the pilot's `smartShutdownTimeout` set to 15 seconds, a second
+  graceful deletion promoted the standby in 16.64 seconds. The same
+  read/write service pointed to the new primary. Sustained Odoo writes
+  resumed at 18.47 seconds; the former primary streamed as a replica again
+  at 28.41 seconds. Times are relative to submitting the deletion.
+- During the second trial, 12 Odoo write requests failed (five HTTP errors
+  and seven client timeouts). All 11 acknowledged test writes were present
+  after promotion. The original logged-in session still worked, an attachment
+  downloaded with the same SHA-256, and the Odoo pod was not restarted.
+- The disposable pilot remains provisioned. The sanitized machine report is
+  at `/var/lib/hmlab-operations/odoo-postgres-failover-pilot.json` on the control
+  plane. The trial did not cover node loss, network partition, public ingress
+  or acknowledged-write durability under an abrupt asynchronous failover.
+  No Production PostgreSQL cluster was converted to two instances.
+
+Recommended next check: test an isolated worker-loss scenario with realistic
+writes and backups before adopting per-project PostgreSQL HA. Validate
+recovery and acknowledged-write loss separately; Odoo pod redundancy is a
+separate test.
+
+## HMLAB Odoo domain cutover
+
+Live portal backend revision **122** serves new Production and Staging instances
+under `dev.odootec.com`. The Cloudflare DNS-only wildcard A record
+`*.dev.odootec.com` points to `41.32.30.29`, alongside the existing apex A record.
+The Envoy Gateway `metallb-test/hmlab-gateway` uses its `https-dev` listener
+for Odoo. The Ready cert-manager Certificate `metallb-test/hmlab-dev-wildcard`
+uses `letsencrypt-prod` to manage the Secret `hmlab-dev-wildcard-tls`.
+`values-hmlab.yaml` sets the Odoo base domain and pins the portal hostname
+independently. Platform Setup shows the same base domain.
+
+All five Production and four Staging environments switched canonical hostnames.
+The migration changed the Odoo base URL and Connect target, then rolled the Odoo
+Deployments one at a time. The database data, volumes and Git repositories
+were preserved. The migration checked for file-backed attachments before
+restarting each Odoo pod. Both HTTP and WebSocket routes serve the new address.
+The former Odoo HTTPS addresses initially used aliases on the original
+`https` listener. Port 80 redirects the new wildcard to HTTPS. Migration
+receipts are on the control plane under `/var/lib/hmlab-operations/dev-domain/`.
+
+All nine new hostnames returned HTTP 200 over verified TLS and one-click Connect
+established an Odoo session on each. WebSocket upgrade returned HTTP 101 on
+`hmlab-ee20-verify` Production and `hmlab-project-test` Staging. Rendering against
+the installed portal configuration verified the default HTTP and WebSocket
+routes for future environments. The GitHub installation ID was preserved.
+
+### Portal hostname
+
+Backend revision **123** and React UI revision **33** now serve
+`https://portal.dev.odootec.com` via the existing `https-dev` listener and wildcard
+certificate. The separate GitHub OAuth app has the exact new
+`/github/callback` URL, and the existing GitHub build app delivers to
+`https://portal.dev.odootec.com/github/webhook`. The app installation ID and
+webhook signature configuration were preserved. All nine Odoo deployments
+were restarted sequentially to accept Connect from the new portal origin.
+The GitHub OAuth flow reached the authenticated Projects page in Chrome.
+A signed webhook ping returned HTTP 200 and an unsigned request returned
+HTTP 401. One-click Connect created a session on all nine environments, and
+WebSockets returned HTTP 101 on the Production and Staging samples. The
+old portal routes and temporary cutover routes have been removed.
+
+### Registry and SFTP hostnames
+
+The canonical registry is `registry.dev.odootec.com` at `41.32.30.29`.
+Registry revision **4** serves it with the existing wildcard certificate and
+persistent image storage. Pull Secrets cover the new hostname in both workload
+namespaces. Authenticated pulls of the same pinned Odoo 18, 19 and 20 Enterprise
+digests passed on both Kubernetes workers. The six existing Enterprise workloads
+were rolled out sequentially with the same digests at the new hostname.
+All nine Odoo workloads and their PostgreSQL clusters were Ready afterward.
+
+Portal backend revision **124** uses these registry references for new
+Enterprise projects and advertises `sftp.dev.odootec.com:2222` for backup
+uploads. The SFTP DNS-only A record points to `41.32.30.30`, which reaches
+the same gateway and Ed25519 host key from the approved uploader `odootecsrv1`.
+The existing gateway release remains **4**. Both service names are reserved
+against new Odoo project hostname collisions.
+
+### Retirement of cloud HTTPS
+
+Registry Helm revision **5** removed the legacy registry route. The exact
+`registry.cloud.odootec.com` DNS record and the old registry hostname entries in
+both pull Secrets were removed. The nine Odoo environments now use only their
+`dev.odootec.com` HTTPS hostnames. The old Envoy `https` listener, cert-manager
+Certificate `metallb-test/hmlab-wildcard`, and Secret
+`metallb-test/hmlab-wildcard-tls` were removed. The nine Odoo hosts, portal, and
+canonical registry passed HTTPS checks afterward. Both workers also passed an
+authenticated pull check using the new registry after the credential cleanup.
+
+The control plane holds six private Deployment pod template patches under
+`/var/lib/hmlab-operations/registry-dev-rollback-mml6sg9g/`. Each patch preserves
+the pre-move image digest and references `registry.dev.odootec.com`. Each was
+checked against the running template and accepted in a Kubernetes server-side
+dry run. See the [registry rollback procedure](../infra/registry/README.md#rollback)
+before restoring a template.
+
+The Nginx test endpoint `app.cloud.odootec.com` was retired earlier. The old SFTP
+DNS record remains available for clients with saved instructions. SFTP uses the
+gateway SSH host key. DigitalOcean infrastructure remains pending.
+
+## Public SFTP access for HMLAB
+
+Live portal backend **121**, UI **32**, and SFTP gateway **4**. The gateway
+uses the pinned MetalLB address 10.0.0.61:2222 and allows the uploader
+46.101.81.178/32. From odootecsrv1, sftp.cloud.odootec.com now resolves to
+41.32.30.30 and returns the expected Ed25519 host key on TCP 2222.
+
+The platform administrator can manage Production eligibility and register
+account SSH public keys under **Projects → Settings → Production SFTP**.
+Eligibility persists on each project record. The installed Helm allowlist
+provides the default for projects without a saved choice. Disabling clears
+the Production opt-in after active Production uploads finish. Project admins
+still select PRD and set the source IPv4 addresses under project SSH Access.
+Registered Ed25519 public keys are shared with the account's existing upload
+dialog. Live policy verification found five projects and preserved the existing
+hmlab-ee20-verify PRD selection. Desktop and mobile Chrome checks exercised
+both controls with synthetic data. Live HTTPS assets and anonymous API denial
+passed. Repository validation passed with 120 Node, 40 Python and 71 UI tests.
+
+**Project Settings → SSH Access** has a full-width IPv4 field and individual
+branch rows. Chrome checked the layout at 1440px and 420px with synthetic data.
+The only eligible Production branch is hmlab-ee20-verify PRD. The ZIP limit is
+3 GiB. The first real PRD upload from odootecsrv1 passed its SHA-256 check.
+Its isolated validation exposed two compatibility issues in the import
+worker. Revision 119 skipped standard empty Odoo filestore cleanup markers.
+Revision 120 migrated files using the raw attachment field and verified
+their checksums after writing. Other unexpected filestore paths still fail.
+
+The first PRD import, `import-hmlab-ee20-verify-mwcjr5ov-4d4c8d`,
+passed isolated validation and completed on 2026-11-11 at 22:18 Cairo time
+after confirmation and a safety backup. The report counted 5 contacts,
+23 installed modules and 13 PostgreSQL-backed attachments. Its safety backup
+is recorded as `import-hmlab-ee20-verify-mwcjr5ov-4d4c8d-safety`.
+
+The second PRD upload, `import-hmlab-ee20-verify-mwckl42i-c40ddb`, passed
+SHA-256 verification but failed isolated validation at 22:28 Cairo time
+because 12 installed custom addons were missing from the target code.
+The portal did not enter the replacement workflow for this upload. PRD
+Odoo and PostgreSQL were Ready on the handover check, and the live login
+returned HTTP 200.
+
+Next action: obtain the matching Odoo 20 addon revisions, deploy them to
+Staging and validate the second backup there before promoting the addon
+code to PRD. The exact module names are in the
+[SFTP import runbook](SFTP-BACKUP-UPLOAD.md#production-import-results). The public
+Staging upload resume test also remains pending.
+
+## Completed large backup SFTP VPN pilot
+
+Backups can offer an opt-in Staging upload session tied to a project admin,
+branch and registered Ed25519 public key. The private gateway reserves disk
+capacity, permits append-only transfer of one ZIP, supports lease renewal and
+seals the file before private multipart storage. The portal checks SHA-256
+before queueing the existing isolated validation. The existing confirmation,
+safety backup and rollback steps remain required for replacement.
+
+See [SFTP-BACKUP-UPLOAD.md](SFTP-BACKUP-UPLOAD.md) for the Windows workflow,
+capacity inputs, Secret references and VPN-only gateway chart. On 2026-11-11, the disposable HMLAB Staging pilot resumed a 2.01 GiB synthetic
+Odoo 20 backup over VPN at byte 22,806,528. The portal verified SHA-256 and
+restored the backup into isolated PostgreSQL with all 14 attachments matching.
+A follow-up VPN test verified clean OpenSSH upload and resume exits after fixing
+the gateway's subsystem close. The pilot branch, gateway and test storage were
+removed. The live portal returned to the pre-pilot configuration at revisions 116 and 29 after the test. See the pilot record for the rebuilt image
+and the remaining checks for a persistent private VPN route.
+
+## Branch Logs sources live - 2026-11-11
+
+The React Logs tab offers odoo.log, pip.log and import-database.log. The pip view
+shows the latest matching branch build's requirements.txt check. It reports the
+outcome with fixed messages. Automatic pip installation remains disabled and
+nonempty requirements still require an administrator-built image.
+
+Database import logs record timestamped upload, validation, confirmation, safety
+backup, restore, readiness and rollback milestones for recent operations.
+Milestones live in the existing import record and follow its retention policy.
+Older records show their last recorded phase. Import logs are restricted to
+project administrators. Staging Developers can read Odoo and dependency logs for
+their assigned Staging environments. The new sources use the existing log API
+with an allowlisted source selector and omit raw package or database output.
+
+Repository checks, TypeScript, 70 UI tests, Vite packaging and both Helm lints
+passed. The unrelated ConfigMap symlink test was excluded on Windows due to the
+account's symlink permission. Local Chrome verified switching among all three
+sources with synthetic data.
+
+Live on 2026-11-11 from source `15b9ae4` at backend revision **114** and React UI
+revision **27**. Both Deployments rolled out and routes are Accepted/ResolvedRefs.
+Installed Helm values match the previous releases. Four installed backend files
+match the chart, and the live JS/CSS hashes match the reviewed build. All three
+log sources reject anonymous requests. Eight Odoo Deployments and their CNPG
+clusters are healthy. Signed-in Logs acceptance remains a user review step.
+
+The first backend attempt, revision 112, encountered CRLF in the Windows
+archive of the immutable addon files. Helm restored the prior code as revision
+113. The corrected LF archive rendered matching addon data before deployment.
+All six shared-state ConfigMap payloads match the previous and current manifests
+and live objects. The three immutable v2 ConfigMaps retained their original UIDs.
+Git now enforces LF for Helm addon Python files. For a future backend upgrade,
+compare rendered immutable data with the live ConfigMaps before applying.
+
+If reverting the feature, roll back UI to revision 26 before rolling back the
+backend to revision 113. Verify current revision and active operations first.
+
+## Larger branch Monitor charts - 2026-11-11
+
+The React Monitor now uses taller plots, larger axis labels and legends, and up
+to two columns with a one-column layout on narrow screens. Plots and tick labels
+resize together. The Windows UI packager now normalizes asset path separators.
+
+Synthetic Chrome previews at 1600px and 480px confirmed the layout. TypeScript,
+Vite, UI packaging, both Helm lints and repository checks passed. 69 UI tests
+passed with the ConfigMap symlink startup test excluded from the passing run
+because this Windows account could not create a symlink.
+
+Live UI revision **26** deploys source `d820bbf` with the installed Helm values
+preserved. The UI Deployment rolled out and its HTTPRoute reported Accepted
+and ResolvedRefs. Public HTTPS returned 200 for /projects, /infrastructure and
+/ui-preview/, and the served JS/CSS hashes match the reviewed build. Backend
+revision **111** and registry revision **3** were verified. Signed-in review of
+the Monitor layout remains a user acceptance step. UI rollback target is 25.
+
+## History deployment message removed - 2026-11-10
+
+Live React UI revision **25** removes the general “Deployment in progress” message
+above branch History. Per-build progress/status, logs and automatic refresh remain.
+Backend remains **111**; no Odoo/PostgreSQL deployment or data changes were needed.
+UI package checks (70 tests, TypeScript, Vite), repository checks (110 Node and
+39 Python tests) and Helm lint pass. Public HTTPS serves the exact packaged JS,
+with the banner absent and per-build status retained. Installed UI values were
+preserved. Installer/cloud deployment remain disabled/pending as recorded below.
+Next action: user acceptance of the simplified History screen.
+
+## Password-independent Connect live - 2026-11-10
+
+Backend **111** enables v2 Connect for all eight existing Odoo environments and
+future projects. Human administrator passwords and portal Connect are now separate.
+Production passwords were preserved. All eight Odoo Deployments and PostgreSQL
+clusters are healthy. Public HTTPS verification passed on Odoo 18/19/20 and
+STG-N-1, including records, attachment checksums and WebSocket HTTP 101.
+
+Validation: **110 backend Node + 39 Python + 70 UI = 219 tests**, repository guard,
+Helm lint and UI checks pass. React remains **24**, registry **3**, installation
+**178586792**. Read [PASSWORD-INDEPENDENT-CONNECT.md](PASSWORD-INDEPENDENT-CONNECT.md) for protocol,
+role/MFA scope, rollout/rollback and the disclosed disposable Staging test cleanup
+incident. That Staging admin was recovered to its existing bootstrap credential;
+all Production passwords were unchanged. No real collaborator was added.
+
+Next action: user acceptance of a test administrator password change followed by
+Connect. Password reset/reveal UI is separate future work. Installer authorization
+and Connect ports remain pending; cloud resources/live deployment stay disabled.
+
+## Project collaborators live - 2026-11-10
+
+Backend **platform-setup 109** and React **platform-ui-preview 24** deploy source
+**7ddec57**. Read [PROJECT-COLLABORATORS.md](PROJECT-COLLABORATORS.md) for the
+role matrix, immutable GitHub identity binding, tests and separate OAuth setup.
+Admins manage assigned projects. Developers see Staging only: Production and
+Development are hidden, including direct API/build-log/Connect/Shell access.
+Developer settings, backup/download/import, promotion, retry and deletion are
+blocked. No actual collaborator grants were added during implementation/testing.
+
+The owner completed the hidden client-secret handoff for HMLAB Portal Sign-in.
+The existing Secret hmlab-platform/portal-github-login is referenced by
+`github.login.existingSecret`; no credential content is in Git. The private build
+App, its credentials, installation **178586792** and repository permissions stay
+unchanged. Live Chrome verified the separate OAuth consent requests **Public data
+only**, completes sign-in and lands directly at /projects. Live search finds a
+GitHub username and opens the Admin/Developer role dialog; the test was cancelled
+without granting access. Synthetic browser evidence confirms a Staging-only
+Developer workspace; synthetic server tests verify direct Production denial.
+
+Validation: **108 backend Node + 37 Python + 70 UI = 215 tests** pass, plus
+TypeScript/Vite, repository guard and Helm lint. Live/preview HTTPS and all asset
+requests pass; anonymous project/access/search/log/terminal requests disclose no
+project data. Portal HTTPRoutes remain Accepted/ResolvedRefs. All **32 unrelated
+Deployment UIDs/specs** are unchanged; all **8 Odoo pods and 8 PostgreSQL clusters**
+are healthy, with no Odoo pod created during this update. Registry remains 3.
+There were no active builds/imports at rollout. No application/database data,
+project lifecycle or production promotion operations were performed.
+
+Next action: user acceptance with a specifically authorized real collaborator
+and project, if requested. Only then grant that account and test its own GitHub
+session. Do not infer a grant from screenshots or a username search. The installer
+still pins its earlier reviewed backend/UI; port both authorization and UI together
+before enabling this feature there. Cloud resources/live deployment stay disabled.
+
+## Installer synchronization published - 2026-11-10
+
+Both repositories are synchronized for the current React implementation. Read
+[INSTALLER-REACT-SYNC.md](INSTALLER-REACT-SYNC.md) for exact cross-repository
+versions, exclusions, tests and two-laptop steps. Installer main is
+767d0c09487a007df038ef11b140cc13c81c8a7d; package 0.4.2-react-preparation pins
+HMLAB React source 6017ed578aee7158a32e61b6050d9910892966b8 separately from its
+frozen backend. The verified source candidate remains local, outside Git.
+
+Local evidence: 453 installer tests + 67 actual UI tests, TypeScript/Vite, Helm
+and locked schemas pass. The portable UI chart is parameterized and inactive.
+It is not yet included in native pilot activation; API/backend and real-provider
+acceptance remain required. No cloud/HMLAB deployment, image/data transfer or
+credential change was performed during repository synchronization.
+
+HMLAB remains live UI release 23 and backend 108 from the authorized cutover.
+Next action remains signed-in live acceptance, then administrator Subscriptions
+when requested. Keep future cloud resource creation/live deployment disabled.
+
+## React live portal cutover - 2026-11-10
+
+The user authorized making React the live portal. Release platform-ui-preview
+retains its historical Helm name but now serves live **/projects** and
+**/infrastructure** on https://portal.cloud.odootec.com. Revision **22** pre-staged
+the live-capable UI server with routes disabled; revision **23** enabled the exact
+GET/HEAD page routes after staging checks. The second stage did not require a UI
+Pod restart. The /ui-preview/ entry point and immutable asset prefix remain valid.
+
+Existing root/login pages, GitHub OAuth/callback/webhook, API calls, Shell socket
+and terminal assets, subscriptions and setup remain on platform-setup, revision
+**108**. GitHub sign-in already redirects to /projects; it now lands in React.
+React links retain live /projects URLs and selected branch/tab/page, infrastructure
+filters remain on /infrastructure, and preview-only banners are hidden on live
+entry points. Subscriptions and Platform setup still use their existing screens.
+Anonymous React HTML contains no project data: the unchanged backend session and
+administrator checks control every data/mutation endpoint. No new credential,
+permission, app installation or database change was introduced.
+
+The chart defaults to live.enabled=false and live.serve=false. The committed
+ui-preview/environments/hmlab-live.yaml records the explicit HMLAB live choice.
+Use --reuse-values to preserve installed host/Gateway/resources. live.serve=true
+allows staging the static server without public routes. live.enabled=true adds
+only exact /projects[/] and /infrastructure[/] GET/HEAD matches, never a / prefix
+or any API/auth route. Static code cannot proxy or mutate the backend.
+
+Rollback the UI routing without touching the backend or Odoo:
+  sudo -n helm --kubeconfig /etc/kubernetes/admin.conf rollback platform-ui-preview 22 --namespace hmlab-platform --wait --timeout 120s
+Revision 22 has the same UI server/assets and no live page route overrides, so
+/projects and /infrastructure fall back to the original platform-setup handlers.
+For future releases, review current revisions before choosing a rollback target.
+An equivalent intentional upgrade with live.enabled=false and live.serve=true
+removes those routes while retaining the staged server.
+
+Verification: all **67 UI + 97 backend Node + 37 Python = 201 tests** pass, plus
+TypeScript/Vite, repository guard and Helm lints. Tests cover opt-in live static
+entry points, exact-path boundaries, rejected methods/backend paths, slash query
+preservation and live/preview navigation. Synthetic browser checks confirmed live
+/projects branch/tab navigation and reload. Real anonymous browser verification
+shows the React Projects page and same-tab GitHub sign-in, without a preview banner.
+HTTPS live/deep links and referenced assets pass; the live HTTPRoute is Accepted
+and ResolvedRefs at its current generation. OAuth still redirects to GitHub; no
+OAuth state/cookies were exported. Anonymous catalogue has no projects; Infra and
+Shell API requests return 401, terminal assets 403. Existing login/setup/subscription
+routes still resolve normally. Signed-in live workflows remain for user acceptance;
+no real project creation, merge, deletion, terminal command or database mutation was
+performed during cutover.
+
+The staging asset check caught one transient 404 during UI rolling replacement;
+three subsequent complete page+asset checks passed before live routing was enabled.
+All **33** non-UI Deployment UIDs/specs remain unchanged from before cutover.
+Main portal/backend **108**, registry **3**, GitHub installation/configuration and
+Odoo/PostgreSQL workloads are preserved. No cloud resources were created.
+
+**Next action:** user refreshes the normal live portal and verifies signed-in
+Projects, branch History/drag, Connect, Logs, Monitor, Backups and Shell. Continue
+administrator Subscriptions migration when requested. React is now the authorized
+live UI; future updates must preserve the live Helm values. DigitalOcean resource
+creation and live cloud deployment remain disabled.
+
+## React sidebar drag verified - 2026-11-10
+
+Preview release **21** fixes the previously unverified native HTML drag interaction.
+The old draggable button failed to open the merge dialog in IAB. It now uses
+captured pointer events, a movement threshold, a floating ≡ + branch-name label,
+and the Production section as its only drop target. Dropping elsewhere cancels;
+Escape/pointer cancellation clears dragging. A completed drag suppresses click
+fallback, so there is one review dialog. Clicking or keyboard-activating ≡ still
+opens the same review without dragging. No merge is submitted by dropping.
+
+Synthetic browser pointer tests now pass for Staging → Production and Development
+→ Production. Both show the correct source in the existing code-only merge dialog.
+An outside drop was ignored. Staging + opened its custom-name form with PRD as
+source. Exact reviewed SHA confirmation, backend readiness/checks/backup/rollout/
+rollback gates and Production data preservation remain unchanged. No GitHub ref,
+Odoo data, merge or branch/environment creation was changed during these UI tests.
+
+Sidebar scope: Production/Staging/Development groups, filtering, selected-branch
+navigation, version/readiness indicators, Staging +, and Staging/Development merge
+handles are in React. Header Fork/Merge/Delete use the same React dialogs.
+Development branches are discovered from GitHub; no new Development creation API
+was added. Delete branch removes the GitHub branch and queues cleanup; Branch
+Settings > Delete Staging retains its GitHub branch. Production stays protected.
+
+All 64 UI, 97 backend Node and 37 Python tests (198), TypeScript/Vite, repository
+guard and Helm lints pass. Preview/deep link and JS/CSS return HTTPS 200. All three
+nodes Ready before deployment; all **33** non-preview Deployment UIDs/specs are
+unchanged. Main portal **108** and registry **3** are preserved. Only the separate
+preview release changed. Signed-in user acceptance remains before any main portal
+cutover. Shell acceptance is still pending; native drag now has browser evidence.
+
+**Next action:** user reviews sidebar drag in the signed-in preview, then continue
+the existing administrator Subscriptions migration. No cloud resource creation or
+DigitalOcean deployment is enabled.
+
+## React Infrastructure Monitoring - 2026-11-10
+
+Separate preview release **20** adds administrator Infrastructure Monitoring at
+/ui-preview/?screen=infrastructure. The Projects header opens this React screen.
+It reuses only the existing same-origin GET /api/infrastructure endpoint, with
+unchanged backend administrator checks and existing read-only RBAC. No Kubernetes
+mutation, exec session, Secret read, new permission or backend change was added.
+
+The ten views are Overview, Nodes, Namespaces, Pods, Workloads, PostgreSQL,
+Backups, Storage, Networking and Events. They preserve the current plum/teal style,
+cluster readiness cards, main platform database, CloudNativePG HA/placement,
+archiving/recovery windows, backup schedules/results, PV/PVC information, resource
+requests/limits, restarts, Gateway/HTTPRoute/TLS metadata and warning events.
+Namespace/search filters and selected view survive reload in URL parameters.
+Summary cards remain cluster-wide; Nodes and PV tables explicitly remain visible
+with namespace filtering. Tables render at most 200 resources per page. Unknown
+metrics remain unknown, partial collection warnings are prominent, and shared
+local filesystem statistics are never added as per-project storage totals.
+A completed Backup is explicitly distinguished from restore verification.
+
+Data updates every 30 seconds while visible, with pause/resume and retry only on
+collection failure. Background refresh preserves the previous snapshot and open
+resource details; unmount aborts pending reads. Synthetic development fixtures are
+excluded from production assets. The existing portal /infrastructure remains
+available independently.
+
+Verification: 64 UI tests, 97 backend Node tests and 37 Python tests pass (198),
+plus TypeScript/Vite, repository guard and both Helm lints. Synthetic browser QA
+visited all ten views, checked namespace filtering and reload persistence, unknown
+volume metrics, partial warnings and open PostgreSQL details across refresh.
+Live preview/deep link and JS/CSS assets return HTTPS 200. Anonymous infrastructure
+API access returns 401. Signed-in live inventory acceptance remains for the user;
+no browser session or credential was exported. Main portal **108**, registry **3**
+and all **33** non-preview Deployment UIDs/specs remain unchanged. All three nodes
+were Ready before deployment. Only platform-ui-preview was upgraded.
+
+**Next action:** user reviews Infrastructure Monitoring, then migrate the existing
+administrator Subscriptions screen. Keep Shell and native branch-drag acceptance
+on the signed-in acceptance checklist. Do not replace the working portal without
+a complete acceptance pass. DigitalOcean resources and cloud deployment stay disabled.
+
+## React branch controls - 2026-11-10
+
+The separate preview release is now **19**. Fork, Merge and Delete in the branch
+header open React dialogs. Staging has a + control for custom branch names, always
+forked from the configured Production branch with its data and existing server-side
+neutralization/capacity/limit gates. No Development environment provisioning was
+added. Both Staging and Development have keyboard/click-accessible ≡ handles and
+native drag-to-Production handling; the drag image includes the branch name.
+
+Merge review reads the existing /api/project-merge preview, displays source/target
+SHAs, incoming commits, changed files and check eligibility. Confirmation submits
+those exact reviewed refs; the unchanged backend rejects stale refs, unhealthy
+sources, failed Development checks and conflicts. Promotion changes code only;
+Production data is never replaced with Staging data. Existing checks, safety
+backup, maintenance, upgrade and rollback gates remain authoritative.
+
+Delete branch requires its exact name and calls /api/project-branch (GitHub branch
+removal plus durable environment cleanup). This differs from Branch Settings >
+Delete Staging, which retains the GitHub branch. Production deletion is disabled
+here, and the server also protects the repository default branch. No backend,
+permissions, limits, subscription or cleanup policy was changed.
+
+Requests submit once, block duplicate clicks and never automatically retry.
+Ambiguous network/HTML/malformed/5xx outcomes lock branch actions in the current
+workspace with guidance to inspect GitHub and Builds. Merge refusal requires a
+fresh review. Modal cancellation is blocked while an action is in flight.
+
+Verification: 59 UI tests, 97 backend Node tests and 37 Python tests pass, plus
+TypeScript/Vite, repository guard and both Helm lints. Browser QA with synthetic
+fixtures verified custom-name validation, code-only merge review for Staging and
+Development, sample mutation blocking and exact-name deletion enabling. The native
+pointer drag attempt did not open a dialog in IAB; click/keyboard handle access
+passed. Drag acceptance remains for the user's browser. No real fork, merge,
+GitHub branch deletion, database change or Odoo rollout was submitted during QA.
+Live preview/deep link and JS/CSS assets return HTTPS 200. Main portal **108**,
+registry **3** and all **33** non-preview Deployment UIDs/specs are unchanged.
+All three nodes were Ready before deployment. Only platform-ui-preview changed.
+
+**Next action:** signed-in acceptance of branch dialogs, drag behavior and the
+pending Shell flow; then choose the next administrative screen. Keep the working
+portal available until a complete signed-in acceptance pass authorizes cutover.
+DigitalOcean resource creation and live cloud deployment remain disabled.
+
+## Project hostname field styling - 2026-11-10
+
+Preview revision **18** styles Project Settings > Project Name as a joined URL
+control: shaded https:// prefix, flexible editable name and parameterized shaded
+domain suffix. An italic note sits beneath, with Save name aligned right. Existing
+validation, disabled/busy state and DNS/Gateway/TLS rename behavior are unchanged.
+No domain-blocking checkbox or backend behavior was added. Local synthetic browser
+QA verified layout and Save enabling on edit; no real DNS rename was submitted.
+
+All 54 UI, 97 backend Node and 37 Python tests pass; TypeScript/Vite and Helm lints
+pass. Main portal **108**, registry **3** and all **33** other Deployment UIDs/specs
+are unchanged. HTTPS preview/assets pass. Only the separate preview was deployed.
+Cloud gates remain disabled. Review this polish, then continue the pending Shell
+acceptance/branch-management migration described below; do not replace the portal.
+
+## React administrator Shell - 2026-11-10
+
+Shell is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=shell.
+It retains the dark terminal, useful server-provided command help, explicit
+Connect terminal, tab switching/closing and two-session limit. Production/Staging
+permission guards remain; Development cannot open a persistent container shell.
+Sessions never connect automatically on page load or reconnect after disconnect.
+
+The existing /terminal-assets/{xterm.js,addon-fit.js,xterm.css} resources and
+protected /api/project-shell/socket WebSocket are reused unchanged on the same
+origin. Compressed chart/terminal assets, lockfile/licences and backend exec/RBAC,
+owner/Origin checks, environment readiness/build locks, session limits, expiry,
+15-minute idle/one-hour lifetime and server help/command behavior are preserved.
+No terminal input/output is persisted in browser storage or Git. No automatic
+commands, repository writes or database actions were added.
+
+React cleans up input/resize subscriptions, ResizeObserver, socket and terminal
+on close/unmount/project/branch/tab change. Disconnected terminals become read-only.
+Resize messages respect backend bounds, oversized paste is refused, and there is
+no automatic reconnect. Asset-load failures permit explicit retry. The preview CSP
+now allows inline STYLES because existing xterm creates dynamic theme/geometry
+style elements. Scripts remain self-only with no unsafe-inline/eval; connections
+remain self-only. The main portal policy is unchanged. Local development serves
+only the three exact existing compressed terminal resources for QA, with the same
+preview CSP. No production asset duplication or CDN dependency was introduced.
+
+Only preview release **17** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 54 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA used the real xterm assets under the preview CSP: terminal rendering/help sample,
+two tabs/cap, tab close, leaving Shell and returning with no automatic session.
+Mocked transport tests cover input/resize, binary/control output, disconnect and
+idempotent cleanup/ignored late output. The local sample sends no WebSocket or
+container commands. No signed-in live exec, command execution, Odoo restart or
+input/output export was performed. Live HTTPS Shell deep link/static assets are verified. Terminal asset URLs return
+403 to anonymous clients as before; deployed compressed asset bytes match the
+repository through read-only ConfigMap verification. Signed-in Shell/asset delivery
+acceptance remains for the user.
+
+**Next action: user reviews Shell, then migrate the remaining branch-management
+controls (fork/merge/delete), preserving their existing gates.** Other remaining
+administrative screens still open the working portal. Do not replace that portal
+before a complete signed-in acceptance pass. DigitalOcean/cloud creation and
+deployment remain disabled.
+
+## React Project and Branch Settings - 2026-11-10
+
+Settings now has two explicit scopes matching the user's screenshot distinction:
+- Top navigation Settings: /ui-preview/?project=NAME&tab=settings. Project-wide
+  page without branch sidebar/header; overview, Production name/HTTPS, existing
+  GitHub integration information, Production storage/attachment metrics, Production
+  HTTP workers, Staging usage, Development installation policy, activation/expiry
+  and Delete Project. Worker counts refer to Odoo processes, not PostgreSQL.
+- Branch tab Settings: ?project=NAME&branch=BRANCH&tab=branch-settings. Keeps the
+  branch workspace and displays selected environment release, deployed addon SHA,
+  HTTPS address and eligible Delete Staging control. Project-wide forms/deletion
+  never appear here, and Production cannot be deleted through Staging cleanup.
+
+The existing two-column sections, separators and plum/teal palette are retained.
+Production name changes still use existing DNS/Gateway/TLS verification and restart
+Production; Staging URLs/repository identifiers are preserved. Workers still target
+Production only, regardless of the branch selected before opening Project Settings.
+Development policy applies to new isolated check builds only. Existing server-side
+Origin/owner/header/build/capacity/maintenance/data/recovery guards are unchanged.
+
+Delete Project requires the exact stable project identifier and retains the GitHub
+repository. Delete Staging requires its exact branch name and retains Production
+and the GitHub branch. Duplicate submissions are blocked. Ambiguous network/HTML/
+malformed/5xx responses are never automatically retried and disable further changes
+in the current settings view pending status review. Such dialogs remain closable;
+error/recovery guidance remains visible. Backend rename warnings are surfaced.
+Drafts remain during background catalogue refresh. Storage refreshes every minute;
+unknown values remain unknown and attachments are included in database totals.
+
+This migration does not implement screenshot-only collaborators, public access,
+SSH firewalls, PAT entry, submodules, custom domains, base-image revision pinning,
+weekly update selection or OS switching. No inert controls pretend those exist.
+The existing GitHub App and subscription-management boundaries are retained; no
+credentials or subscription codes are exposed by these settings pages.
+
+Only preview release **16** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 48 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified project versus branch layout/navigation, editable drafts, safe demo
+refusal, exact-name deletion gating and project-wide Production scope when entered
+from Staging. Mocked API tests cover settings validation, owner headers, scope,
+exact deletion confirmations, storage unknown/zero values and no automatic retry.
+No real rename, worker restart, policy update, deletion or database modification
+was performed. Signed-in live acceptance remains for the user. HTTPS settings deep
+links/assets and existing endpoints pass; synthetic fixtures are excluded from
+production assets. No cloud resources or DigitalOcean deployment were enabled.
+
+**Next action: user reviews the separated Settings pages, then migrate Shell next,
+one screen at a time.** Preserve the working portal, compressed terminal assets,
+existing authorization, terminal lifecycle and all destructive-operation guards.
+
+## React Backups screen - 2026-11-10
+
+Backups is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=backups.
+The compact catalogue, plum/teal styling and branch workspace are preserved.
+Production lists existing automatic/manual full SQL ZIP archives, daily schedule,
+retention, UTC time, database/branch/version/comment/revision/size/status and direct
+same-origin downloads for completed archives only. PostgreSQL attachments and
+sessions remain included. Staging exposes imports only, with no backup catalogue,
+Create Backup action or backup-list polling. Development exposes neither.
+
+Existing owner-only backup/import APIs and server-side capacity, version, code,
+backup, maintenance, isolated-validation, neutralization and rollback gates are
+unchanged. The React create dialog submits the existing guarded POST once. Import
+retains instructions/warnings, server upload limit, binary ZIP upload with progress,
+isolated validation, report/history/error details and exact environment-name
+confirmation before the separate database-replacement POST. Browser upload does
+not itself replace data. No new dump formats or restore modes were introduced.
+
+Catalogues refresh quietly every five seconds while visible and on focus. Forms
+and history remain during refresh. Double submission is blocked; uncertain network,
+HTML, malformed or server-error mutation responses are never automatically repeated
+and keep that action blocked in the current view pending history review. Accepted
+requests wait for the corresponding history record/phase before unlocking controls.
+Recovery-required imports block further mutations. Pending uploads abort on leaving
+the dialog/view; their server-side outcome must be checked in import history.
+No backup files, upload payloads, sessions or credentials are logged or committed.
+
+Only preview release **15** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 41 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser QA
+covered compact catalogue, create dialog/safe demo refusal, import instructions,
+disabled empty upload, exact-name confirmation and Staging import-only boundaries.
+Mocked contracts cover Production-only backup, download eligibility, POST guards,
+ambiguous responses/no retry and binary upload/progress. No real archive upload,
+download, backup creation or database replacement was performed for this UI phase;
+signed-in end-to-end acceptance remains with the user. HTTPS preview assets and
+existing portal endpoints pass; synthetic fixtures are excluded from production.
+
+**Next action: user reviews Backups, then migrate project Settings next, one screen
+at a time.** Keep the working portal available and retain all destructive-operation
+confirmations. Cloud resource creation and DigitalOcean deployment remain disabled.
+
+## React Monitor screen - 2026-11-10
+
+Monitor is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=monitor.
+The existing dark dashboard, SVG chart colours, branch header/sidebar, collapsible
+sections and supported hour/6h/24h/2d/7d ranges are retained. All existing panels
+are preserved: System CPU/memory/pod I/O; Storage database/volume/Filestore; HTTP;
+Mail; historical Odoo log occurrences and slow route groups. Filestore continues
+to mean PostgreSQL attachment payload bytes, already included in database size.
+
+The existing owner-only GET /api/project-monitor contract is unchanged, including
+metric queries, units, retention, environment selection and permissions. React
+refreshes every 30 seconds while visible and on focus, with 15-second bounded reads,
+no overlapping requests, cancellation/isolation on range/branch change, and retained
+charts during background refresh failures. Open sections survive updates and range
+changes. Missing/nonfinite samples remain unknown; chart paths break on missing
+samples/collection gaps and isolated samples have markers. Actual zero remains
+measurable. Partial metric-query failures are explicit, including alongside any
+successful series. An initial spinner and error-only Retry replace a normal
+Refresh button. Development has no persistent Odoo monitoring dashboard.
+
+Only preview release **14** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 35 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified rendered charts, PostgreSQL filestore values, time-range changes and
+preserved section expansion through a range change and automatic refresh. Panel
+parity, missing/zero values, units and chart gaps/isolated points are tested.
+HTTPS Monitor deep link/assets and existing portal endpoints pass; synthetic
+fixtures are excluded from production assets. No signed-in live chart acceptance,
+stress test, new metric collection or infrastructure/data mutation is claimed.
+
+**Next action: user reviews Monitor, then migrate Backups next, one screen at a
+time.** Preserve the working portal and all existing backup/import/restore guards.
+Cloud resource creation and DigitalOcean deployment remain disabled.
+
+## React Odoo Logs screen - 2026-11-10
+
+Odoo runtime Logs is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=logs.
+It retains the dark viewer, existing branch header/sidebar and plum/teal style.
+The existing owner-only GET /api/project-logs contract supplies the selected
+Production/Staging Odoo pod's latest 500 lines, bounded by the backend to 256KiB.
+Development has no persistent Odoo and cannot open runtime logs. Backend ownership,
+branch selection and existing session-ID redaction remain unchanged.
+
+The view refreshes every five seconds while visible and on focus, with bounded
+12-second requests, no overlap and abort/isolation on branch changes. Pause cancels
+an in-flight read and stops log polling; Resume reads again immediately. Existing
+rows remain during background refresh/failure; errors and Retry are explicit.
+Search and All/Warnings/Errors/Warnings and errors filters retain multiline
+tracebacks and classify CRITICAL as error. Logs render only as escaped React text.
+Filters survive background updates. Auto-follow only scrolls when already at the
+bottom, allowing older rows to be read. Logs selection survives branch navigation,
+reload and Back. No ordinary Refresh button or new backend permission was added.
+
+Only preview release **13** was upgraded. Main portal **108**, registry **3** and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 30 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA covered severity/search/tracebacks, Pause, automatic pod/update changes with
+filters retained, Staging/Development navigation and reload. HTTPS preview deep
+link/assets and existing portal endpoints pass. No signed-in live log acceptance
+is claimed; raw customer logs and browser sessions were not exported or committed.
+Production assets exclude synthetic fixtures. No Odoo restart or data change.
+
+**Next action: user reviews Odoo Logs, then migrate Monitor next, one screen at a
+time.** Keep the working portal available; remaining screens link to it. Cloud
+resource creation and DigitalOcean deployment remain disabled.
+
+## React Status screen - 2026-11-10
+
+Status is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=status.
+Project navigation stays in React and preserves the selected project/branch through
+reload and Back. The existing illustration, plum header, service tables and uptime
+cards are retained. The read-only /api/project-status endpoint supplies Platform,
+Production, PostgreSQL and backup-storage availability, database readiness detail
+and latest completed backup time. Monitoring semantics and permissions are unchanged.
+
+Reads refresh every minute while visible and on focus. Initial load shows a spinner;
+background refresh retains prior measurements and explicitly reports errors/stale
+measurements with Retry. Uptime remains unknown below 95% history coverage or for
+malformed/out-of-range values. Backup storage has no historical uptime series;
+no fake zero/100% values are introduced. No ordinary Refresh button was added.
+
+Only preview release **12** was upgraded. Main portal **108**, registry **3**, and
+all **33** other Deployment UIDs/specs remain unchanged. 97 backend Node, 37 Python
+and 27 UI tests pass, plus TypeScript/Vite and both Helm lints. Synthetic browser
+QA verified the Status layout, partial history, Builds navigation, Back and reload.
+Production bundles exclude demo fixtures. Live HTTPS Status deep link/assets and
+existing portal endpoints return 200. Signed-in live data acceptance remains for
+the user; no failover, data mutation, GitHub push or Odoo restart was performed.
+
+**Next action: user reviews Status, then migrate the Odoo Logs screen next, one
+screen at a time.** Keep the working portal available. Other screens retain their
+existing portal links. DigitalOcean creation and deployment remain disabled.
+
+## React Builds screen - 2026-11-10
+
+Builds is migrated at /ui-preview/?project=NAME&branch=BRANCH&tab=builds. The top
+Builds item now stays in React, preserves refresh/Back navigation and shows all
+retained Production/Staging/Development build groups in the existing layout.
+Environment/search filters, commit/author/version/timing, coloured outcomes,
+errors/full-log dialogs and ready-current-revision Connect are implemented.
+Development remains checks-only. Shared build metadata updates silently every 5s
+without clearing search/filter state or requiring a Refresh button. The existing
+backend's 50-retained-build response limit is unchanged.
+
+Administrator Retry checks uses the existing guarded POST /api/project-builds
+contract and only accepts failed check records. Double submission is blocked in
+the view. Queued or uncertain responses disable that attempt; lost/HTML responses
+never repeat POST automatically. Rolled-back/recovery/active builds cannot issue
+retry requests through the new client. Backend ownership, Origin/header, immutable
+SHA, check/backup/maintenance/rollout/recovery gates remain authoritative/unchanged.
+
+Only preview release **11** was upgraded. Main portal **108**, registry **3**, and
+all 33 other Deployment UIDs/specs are unchanged. 97 backend Node, 37 Python and
+24 UI/client-contract tests pass, plus TypeScript/Vite and both Helm lints.
+Local browser QA used synthetic data: all groups/filter/search/empty results,
+log dialog, non-mutating demo retry and reload-to-Builds passed. No actual live
+retry, GitHub push or Odoo rollout was triggered for this UI verification.
+Public preview deep link/assets and existing portal endpoints return HTTPS 200.
+Actual signed-in acceptance remains for the user. Cloud gates remain disabled.
+
+**Next action: user reviews Builds, then migrate Status next, one screen at a time.**
+Other screens/actions continue using existing portal links. Do not replace the
+working portal. See ui-preview/README.md for cross-laptop commands and boundaries.
+
+## Branch action toolbar - 2026-11-10
+
+Preview revision **10** replaces the combined branch action label with separate
+Clone/Fork/Merge/SSH/SQL/Submodule/Delete items, self-hosted SVG icons, an active
+Clone background, and a clipboard control beside the command. Clone selects the
+command; copy uses the browser Clipboard API with selection/manual-copy fallback.
+Copy feedback resets when switching branch. Local QA observed Command copied;
+IAB's separate clipboard readback returned empty, so cross-surface readback is not
+claimed. No clipboard data was logged or committed.
+
+Fork/Merge/Delete navigate to existing branch controls in the working portal; they
+are not new React mutations. Merge/Delete are disabled for Production, owner and
+existing availability guards apply, and SSH/SQL/Submodule remain disabled. Local
+synthetic Production/Staging visual and availability checks passed. 18 preview
+checks, TypeScript/Vite, both Helm lints and 97 Node/37 Python backend tests pass.
+HTTPS assets pass; all 33 other Deployment UIDs/specs are unchanged. Main portal
+108/registry 3 and all databases remain unchanged. No cloud deployment is enabled.
+
+**Next action: user reviews the toolbar, then continue the Builds migration.**
+
+## Compact project header - 2026-11-10
+
+Preview revision **9** uses one compact plum project navigation bar, with HMLAB
+branding returning to Projects, project/repository identity and signed-in account
+on the right. The redundant global header is hidden inside an open project.
+Branch name/clone controls and uppercase tabs are compact; the lower strip now
+contains the right-aligned GitHub button without the preview helper caption.
+Sidebar spacing and active teal accent follow the user's reference. Projects-list
+navigation remains unchanged. Other tabs/actions retain their existing portal
+links and availability; this layout polish adds no lifecycle functionality.
+
+Local browser visual QA and logo -> Projects -> reopen navigation passed with
+synthetic data. 18 preview tests, TypeScript/Vite, both Helm lints and 97 Node/37
+Python backend tests pass. HTTPS assets pass and all 33 other Deployment UIDs/specs
+are unchanged. Main portal revision 108 and registry 3 remain unchanged. No Odoo
+or cloud resources/data/permissions were changed.
+
+**Next action: user reviews the compact preview header; continue Builds next.**
+
+## History initial loading state - 2026-11-10
+
+Preview revision **8** replaces the incomplete Current deployment card during the
+first read/page change with an accessible teal spinner and Loading history… .
+It waits for initial commits and build metadata; quiet refreshes retain already
+loaded rows. Reduced-motion users receive a static indicator. A DEV-only 8-second
+fixture verified the spinner then normal History, without the temporary card.
+18 preview tests, TypeScript/build, both Helm lints and 97 Node/37 Python backend
+tests pass. The slow fixture is absent from production assets. Existing portal
+revision 108/registry 3 and all 33 other Deployment UIDs/specs are unchanged.
+
+**Next action: user reviews the History loading polish; continue Builds next.**
+No cloud resources/deployment or Odoo data changes are authorized by this polish.
+
+## Silent History refresh - 2026-11-10
+
+Removed the History update-interval text, normal Refresh history button and
+subscription-end line requested in the screenshot. Subscription settings and
+actual suspension warnings remain functional. Builds refresh quietly every 5s;
+new push SHAs invalidate the selected commit history and branch listing promptly.
+Phase-only rollout changes do not cause extra GitHub commit requests. The 30s
+GitHub fallback remains for missed/unbuilt pushes, and metadata refresh is 15s.
+This is bounded background polling of existing endpoints, not a new SSE/WebSocket
+backend. Updates follow webhook processing and API response time, not guaranteed
+instantaneous delivery.
+
+Old rows remain during background reads; pagination is not disabled by refresh.
+Filter, expanded groups, selected page/branch, focus and log dialogs are retained.
+Local browser verification simulated an incoming push: the new commit and running
+checks appeared without any click/reload while the branch filter and expanded
+commit group/focus remained unchanged. Synthetic simulation is DEV-only and was
+verified absent from the production bundle. No actual GitHub push/Odoo rollout
+was performed for this UI-only change.
+
+Preview release **7**, main portal **108**, registry **3**. All 33 other Deployment
+UIDs/specs are unchanged. 97 backend Node, 37 Python and 18 UI tests pass, plus
+TypeScript/build and both Helm lints. HTTPS preview/assets pass. Only the preview
+was deployed; cloud creation/deployment remains disabled.
+
+**Next action: reload the preview once for the new bundle, review silent History
+updates, then continue the planned Builds-screen migration.**
+This supersedes the refresh timings in the historical History section below.
+
+## React branch History preview - 2026-11-10
+
+The user accepted Create Project. Project Open and successful creation now enter
+React branch History under /ui-preview/?project=NAME&branch=BRANCH&page=N.
+Production/Staging/Development sidebar, filter, versions/status dots, clone command,
+day-grouped commit timeline, grouped push commits, pagination and diagnostic/full
+build-log dialog are migrated. Ready live revisions retain green Connect in a new
+tab with Deployment ready below it. Development remains checks-only. Failed latest
+builds can coexist with Connect on the prior healthy revision. Project/branch/page
+survive refresh and browser Back/Forward without switching to the Projects list.
+
+Metadata refreshes every 15s, builds every 10s, GitHub branches/commits every 30s,
+and on return to the tab. Read requests are aborted/isolated on branch changes;
+refresh preserves timeline expansion, filter and modal state. GitHub avatars are
+restricted to avatars.githubusercontent.com with no referrer. Logs are plain text.
+Build/branch/environment status follows the existing portal semantics.
+
+Only platform-ui-preview upgraded to revision **6**. platform-setup **108** and
+registry **3** are unchanged. All 33 existing Deployment UIDs/specs are unchanged.
+No Odoo data, credentials, GitHub references, provisioning or promotion gates were
+modified. This phase adds GETs only; Create Project retains its prior POST contract.
+Fork/merge/delete and Shell/Monitor/Logs/Backups/Settings/Builds/Status remain clear
+links to the working portal, with the selected project/branch/tab preserved. They
+are not migrated React features yet. Do not remove or replace the working portal.
+
+Validation: 97 backend Node tests, 37 Python tests, 17 preview tests, TypeScript,
+Vite build and both Helm lints passed. Automated checks cover status parity with
+legacy code, environment isolation, grouped commits, safe Connect/clone/URL links
+and parsers. Local synthetic browser checks covered Staging selection and refresh,
+Development check-only view, pagination/Back, diagnostics filtering and full logs.
+Public preview deep links/assets and existing login/Projects/API return HTTPS 200.
+Live anonymous browser preserves the deep link through its sign-in screen. The
+user's signed-in History/Connect/log acceptance remains pending; no live customer
+changes or load/rollout tests were needed for this read-only screen.
+
+**Next action: user reviews branch History in the preview; migrate Builds next.**
+Continue one screen at a time. DigitalOcean resources/deployment remain disabled.
+See ui-preview/README.md for Windows/Mac commands and rollout boundaries.
+This section supersedes the earlier Create Project next action below.
+
+## React Create Project preview - 2026-11-10
+
+The user accepted the Projects preview. Create New now opens the React form at
+https://portal.cloud.odootec.com/ui-preview/ with existing/new private repository
+choices, disabled ineligible/assigned repositories, repository refresh, subscription
+code, available Odoo releases and the production HTTPS address preview. The same
+colours, modal and controls are retained. Refresh preserves entered values.
+
+The form uses the existing authenticated same-origin GET repository catalogue and
+POST /api/projects contract. Codes stay in the JSON body and component memory,
+never browser storage or URLs. Backend authorization, subscription, capacity,
+storage, PRD/main creation and deployment gates are unchanged. Confirmed success
+opens the existing branch workspace. Lost/HTML responses check Projects once;
+there is no automatic POST retry. Errors remain visible with a progress-check link.
+
+Only platform-ui-preview was upgraded, to revision **5**. platform-setup remains
+revision **108**, registry **3**. All 33 pre-existing Deployment UIDs/specs are
+unchanged. No database, repository, subscription, Odoo or backend was modified.
+No DigitalOcean resources/deployment were created or enabled.
+
+Validation: 97 backend Node tests, 37 Python tests, 10 UI/API-contract tests,
+TypeScript, production build and both Helm lints passed. Local browser checks used
+synthetic repositories for existing/new modes, disabled options, release selection,
+URL preview, refresh/draft preservation and safe sample submission. Public HTTPS
+HTML/JS/CSS and existing portal/login/API return 200. The live anonymous browser
+loads the new bundle. Actual signed-in project creation remains a user acceptance
+check; this migration did not consume a code or create disposable cloud/lab data.
+
+See ui-preview/README.md for repeatable Windows/Mac commands. Generated bundles,
+local screenshots and test artifacts are ignored/outside Git; package-lock is tracked.
+
+**Next action: user reviews Create Project in the separate preview; migrate the
+branch workspace next, one screen at a time.** Do not replace the working portal.
+This section supersedes the earlier Projects-only next action below.
+
+## React Projects preview - 2026-11-10
+
+A separate React/TypeScript/Vite Projects catalogue is available at
+https://portal.cloud.odootec.com/ui-preview/ . It retains the existing plum/teal
+palette and cards and reads the existing authenticated Projects API. Sign in
+through the current portal in the same browser, then open the preview. Search,
+status cards and refresh are implemented. Open/Create New continue in the existing
+portal; no branch or lifecycle screens have migrated yet.
+
+Source and local/Windows commands: ui-preview/README.md. Static generated assets
+are ignored and rebuilt from the committed npm lockfile. This is an independent
+Helm release; the working portal stays revision 108 and registry revision 3.
+No API mutations, RBAC, credentials, database or Odoo workload changes are part of
+this UI phase. DigitalOcean creation and deployment remain disabled.
+
+Verification: 97 existing Node tests, 37 Python tests, five preview tests,
+TypeScript checking, Vite production build and both Helm lints passed. The
+independent preview release is revision 3. HTTPS HTML/JS/CSS return 200; route
+Accepted/ResolvedRefs. All 33 existing Deployment UIDs/specs are unchanged.
+Browser checks covered synthetic catalogue/search/empty states locally and the
+live anonymous GitHub sign-in screen. Signed-in catalogue review remains for the
+user in their usual browser. No authenticated browser acceptance is claimed.
+The initial preview-only install failed startup through ConfigMap symlinks; the
+corrected startup has a regression test. No working portal outage occurred.
+
+**Next action: user reviews the Projects preview; migrate Create Project next,
+one screen at a time, after incorporating feedback.** This supersedes the older
+await-next-task note below; do not replace the working portal yet.
+
+## Envoy lifecycle rollout complete - 2026-11-10
+
+Portal revision **108**, app source **5893047**, is deployed. Worker settings,
+build/import readiness, maintenance/rollback, expiry/renewal, hostname changes and
+cleanup support Envoy-only environments. New projects and stages default to direct
+Envoy routing. All **eight existing Odoo environments** (five Production, three
+Staging) were migrated and verified with actual Connect, existing record access,
+attachment checksum, release-specific WebSocket HTTP 101 and protected paths.
+
+Disposable tests covered fresh provisioning, worker 2 -> 0 -> 2, sessions and
+attachments across Pod replacements, real PDF, uploads/limits, 125.03s request,
+module installation, maintenance, real expiry/renewal, successful GitHub deployment,
+failed live upgrade with database/code rollback, recovery push and branch cleanup.
+Both disposable environments/branches and their database volumes/policies/DNS are
+gone. The real ee20 PRD code stayed at `edf8a6f`.
+
+Final audit passed: five fresh full Production backups in RustFS; original PostgreSQL
+Pods/PVCs and Odoo settings/source preserved; eight ready single-container Odoo
+workloads; accepted routing policies; all three nodes Ready without pressure.
+Existing worker counts, Helm values, GitHub installation and registry revision 3
+remain intact. 97 Node / 37 Python tests and Helm lint pass. Compressed terminal
+assets were preserved. Private receipts/backups/cookies stay outside Git.
+
+Read `docs/ENVOY-LIFECYCLE.md` for evidence, commands, recovery receipts and limits.
+The checks used authenticated HTTPS clients, not a browser installation/banner test.
+The old separate 120s body-idle timer is not reproduced; 128Mi normal-request
+buffering now uses shared Envoy memory and has not been adversarially load-tested.
+
+**Next action: await the user's next task; no pending HMLAB migration.** DigitalOcean
+resource creation, image transfers and deployment remain disabled. This completed
+rollout supersedes the earlier pilot-only scope and wait notes below.
+
+## Envoy-only disposable pilot complete - 2026-11-10
+
+The authorized single fresh Odoo 20 Community test passed 31 functional assertions,
+including actual portal-issued Connect, protected headers/paths, upload limits,
+attachment checksum, real PDF, HTTP 101, 125s request, Contacts install and login/
+attachment survival after Pod replacement. Worker and threaded modes passed.
+Manual two-route maintenance/expiry transitions passed; the existing automatic
+portal helpers were not migrated. The browser check covered public login rendering,
+not an authenticated install/offline-banner test.
+
+Read `docs/ENVOY-ONLY-PILOT.md` for evidence, cleanup and remaining integration gaps.
+Current worker controls/build/expiry/cleanup assume the Nginx layout; direct-mode
+lifecycle integration, timeout/memory review and release parity are required before
+any wider rollout. **Existing projects keep Nginx. No global upgrade is authorized
+by this test.** The disposable environment/database/volumes/DNS/policies were removed
+through checked cleanup. All ten previous Deployment identities/specs were unchanged;
+three nodes Ready, portal revision 106 / registry revision 3 preserved.
+
+Next action: wait for the user's decision on the next integration task. DigitalOcean
+resource creation and deployment remain disabled. Source scripts and non-secret
+handover only are published; private cookies/test artifacts are excluded.
+
+## Installer prepared; waiting for DigitalOcean decision — 2026-11-10
+
+Independent installer source is **29d85f7** in the private repository
+https://github.com/heshammostafa77/odoo-kubernetes-platform . All **20/20 source
+packages** are complete for preparation. The separate gated pilot workflow now
+includes saved-plan Terraform execution, explicit-target resumable bootstrap,
+fresh Secret staging and native pilot activation. The default preview stays
+disabled; real-provider acceptance and business-production enablement are pending.
+
+**Next action: wait for the user's decision to start DigitalOcean services.**
+Read installer docs/CHECKPOINT.md, docs/CHECKPOINT-4.md and docs/LIVE-DEPLOYMENT.md.
+Do not execute account discovery, Terraform plan/apply, bootstrap, credentials,
+activation, DNS changes or image transfers now. No HMLAB operation was performed.
+On the other laptop pull installer main before continuing; this lab repo contains
+only a documentation pointer, not a second implementation.
+
+Local installer evidence: **437 tests pass**, both Helm lints and publication/
+default read-only RBAC audit pass; cached schemas validate **304 objects**.
+Loopback/mocked tests do not certify CSI, cloud networking, restore/fencing or
+production safety. Image publication/independent pulls and target acceptance
+remain future work. No password, key, kubeconfig, database backup or proprietary
+source was added to Git. Private deployment journals stay outside Git and need
+secure handover with one operator at a time once deployment is authorized.
+
+This section supersedes the historical Task 3 next action below. Existing lab
+revision 106 is a previously recorded baseline, not freshly verified today.
+
+## Installer Task 3 complete — 2026-11-10
+
+Independent installer main is **a278546** in the private repository
+https://github.com/heshammostafa77/odoo-kubernetes-platform .
+All **16/16** packages (1A–1F, 2A–2F and 3A–3D) are complete for offline development.
+The **0.3.0-offline.1** source candidate was built/verified from clean committed
+source. No cloud resource creation, live deployment or existing-data migration
+was authorized or executed. This lab documentation update deploys nothing.
+
+Continue source work in the installer repository, not this lab chart. On either
+laptop pull its main fast-forward, read AGENTS.md / docs/CHECKPOINT.md and run
+`python scripts/handover.py`; it reports no pending Task 3 subtask. Mac clone:
+`/Users/hmostafa/Downloads/odoo-kubernetes-platform`. Windows may use another path;
+the original Mac can be off. Read installer docs/CLOUD-TEST-RUNBOOK.md for exact
+Windows/Mac setup/test/package commands and docs/PORTAL-PARITY.md for blocked features.
+The installer does not depend on this lab repository's setup-laptop.sh.
+
+Task 3 adds deterministic maintained source packages with unchanged UI/terminal/
+addon bytes, fresh selected-target GitHub/registry/domain settings and actual
+fake-handler project/staging/build/Connect/shell/log/Monitor/backup/import/code-only
+promotion integration. Shared capacity/ownership/primary guards protect manual
+operations; versioned archive checks preserve existing rollout/recovery gates.
+All **408** local installer tests pass, plus Helm/publication/read-only RBAC audits.
+Eight release/environment profiles with real saved operator contracts and **40**
+non-Secret workload objects pass locked OpenAPI/CRD schema checks. The entire
+frozen baseline also passes. No remote CI execution or live acceptance is claimed.
+
+Remaining gates: actual account catalog/cost/permission review; independent licensed
+Odoo image copies and destination pulls; worker image publication/pull; reviewed
+live API/SQL/GitHub/S3/DNS/metrics/exec adapters and admission/permission activation;
+real browser/TLS/network/CSI/S3/restore/rollback/failover/physical-fencing/RTO/RPO
+acceptance. Rename, failed-build Retry, recovery unlock and object-version deletion
+remain blocked in the cloud candidate. A later concrete plan/authorization is
+required before creating resources or deploying. The four image digests alone are
+not an image backup; local ignored archives on this Mac are not cross-laptop recovery.
+
+No HMLAB resources, portal/DNS/App, server settings, databases, attachments, sessions
+or backups were read/exported/modified/deleted in this offline continuation. Prior
+live baseline below is historical, not a fresh live-state verification today.
+This section supersedes earlier Task 3A/3B-next and Task 2 pause descriptions.
+
+## Deployed state
+
+- Portal `platform-setup`: revision **106**, deployed in `hmlab-platform`.
+- Deployed application/chart source: `ae2219a`; portal memory request 128Mi,
+  limit 512Mi, one replica with Recreate strategy to prevent overlapping workers.
+- GitHub installation ID preserved: `178586792`; registry remains revision 3.
+- Existing capacity/recycling settings, 2 Staging/project and 12/platform limits,
+  PostgreSQL data and backup/rollout safeguards preserved; all eight environments
+  now have reviewed serving-container resource budgets (details below).
+- CNPG operator retains the previously applied 256Mi request / 1Gi limit.
+
+## Completed: larger Production PostgreSQL profile - 2026-11-09
+
+User approved the recommended Production profile, live application and GitHub
+publication. VPN access was restored; this task is now complete, not pending.
+See docs/PRODUCTION-POSTGRES.md for profiles, migration and recovery.
+
+- All five Production PostgreSQL instances: request 500m CPU / 1Gi; limit
+  2 CPU / 2Gi. Running shared_buffers 512MB, effective_cache_size 1GB, work_mem
+  4MB, maintenance_work_mem 64MB and max_connections 100 verified by SQL.
+- Migrated EE18, EE19, EE20, project-test and shada-custom-addons sequentially.
+  Every environment passed a fresh full logical backup, maintenance/lock gates,
+  unchanged contacts/attachment/session fingerprints across the database change,
+  actual Pod resource/settings checks and HTTP readiness. No module installation,
+  database initialization, data restore or storage resize was run.
+- Exact original Odoo Deployment specs and routes were restored; code/images,
+  worker counts and Odoo/Nginx resource budgets retained. Database UIDs unchanged.
+  All five Production login pages return HTTPS 200 with gzip/HSTS. Public portal
+  and project-test URLs also verified HTTPS 200 from this laptop.
+- All three Staging cluster/deployment specs, six running Pod UIDs and restart
+  counts match the pre-rollout baseline. Staging stays at 100m/1 CPU, 256Mi/1Gi
+  and its existing PostgreSQL settings. No Staging restart was performed.
+- Portal revision 106 runs committed source ae2219a. New Production provisioning
+  uses the larger database resources/parameters when projectCapacity is enabled;
+  Staging keeps its lighter defaults. Live mounted source matches the archive.
+- Production CPU admission budget is 1 CPU, with an actual-request floor.
+  Staging stays 600m. Existing disk/memory allowances, 0.5 CPU / 2Gi node reserves,
+  two-per-project/twelve-total Staging limits and recycling policy preserved.
+- GitHub installation 178586792, registry revision 3 and CNPG operator budgets
+  retained. All nodes Ready, portal and final PostgreSQL Pods have zero unexpected
+  restarts; no incomplete operation receipts or rollout locks remain.
+- Root-only recovery/completion receipts plus Staging baseline are retained at
+  /var/lib/hmlab-operations/production-postgres-20261109. Backup archives remain
+  in private RustFS. No credentials, database dumps or raw records entered Git.
+- 88 Node and 35 Python tests passed (123 total), repository guard and Helm lint.
+  Administrator/new-project profiles are regression-checked for consistency.
+  This is an initial small-Production profile under light measured lab activity;
+  revisit sizing and query/connection behavior as real workload increases.
+
+## Completed: older-instance resource limits - 2026-11-09
+
+This earlier task established the initial budgets. Production PostgreSQL now
+follows the larger profile above; its Odoo/Nginx budgets remain unchanged.
+
+The user approved workload review, live application and GitHub publication.
+See docs/LEGACY-RESOURCE-LIMITS.md for profiles, metrics, tools and recovery.
+No portal/chart redeployment was required; Helm remains revision 105.
+
+- Prometheus reviewed about 24h of light lab activity. Older threaded Odoo peaks
+  were 85-203MiB, Nginx 5-5.2MiB and PostgreSQL 87-192MiB. Four-worker
+  hmlab-project-test peaked at 817.3MiB and received a larger memory profile.
+- Standard Odoo: request 250m CPU / 512Mi; limit 2 CPU / 2Gi.
+- Four-worker project-test Odoo: request 500m CPU / 1Gi; limit 2 CPU / 4Gi.
+- Every Nginx: request 25m / 16Mi; limit 250m / 128Mi.
+- Initial PostgreSQL budget was request 100m / 256Mi; limit 1 CPU / 1Gi.
+  This remains the Staging budget; Production was subsequently upgraded above.
+- Six older environments migrated sequentially through maintenance and operation
+  locks, fresh full safety backups, database resource reconciliation, data
+  fingerprints, safe startup and HTTP readiness. Images, code, workers and URLs
+  retained; no module upgrade or database initialization was rerun. Three legacy
+  build-addon initializers now run only their existing syntax/XML validation.
+- The two already bounded environments (shada Production and EE20 STG-N-1) were
+  not resized. All eight environments now have explicit resources; there are no
+  unbounded serving Odoo/Nginx/PostgreSQL containers in hmlab-projects.
+- All six fresh safety backups succeeded; DB UIDs retained. Contact and attachment
+  content fingerprints and session fingerprints matched across each database
+  resize. Final Odoo Pods have zero unexpected restarts. All nodes Ready; portal
+  healthy; no resource-operation locks, maintenance routes or incomplete receipts
+  remain. All six migrated HTTPS login pages returned 200 with proxy headers/gzip.
+- Four-worker readiness initially paused because its portal health-peer policy
+  was absent. A narrowly scoped temporary policy allowed verification and was
+  removed. Migration readiness now runs through Nginx inside the exact Pod.
+- Final project-test Staging had 12 legacy file-backed image references. Original
+  bytes were matched by SHA1 and size against Production (read-only source):
+  94,135 bytes. A private pre-change dump/assets copy was retained; exact bytes
+  were stored in the same Staging rows, preserving IDs/checksums/sizes and logical
+  content. Contacts/sessions unchanged, no attachment deletion or Production
+  writes. A full safety backup then passed before resource resizing. The committed
+  preflight checks file-backed references BEFORE any Pod restart.
+- Root-only recovery/completion records, original dump and image evidence remain
+  at /var/lib/hmlab-operations/resources-20261109 on the control plane, not Git.
+  One-time manual staging safety archives remain in private RustFS; no staging
+  backup schedule was enabled. Review their retention when no longer needed.
+- 87 Node and 32 Python tests pass (119 total), repository guard and Helm lint.
+  Both workers passed scheduling checks with 0.5 CPU / 2Gi reserve before changes.
+  This is workload sizing from light activity, not a peak business-load benchmark.
+
+## Completed: Odoo proxy alignment - 2026-11-09
+
+User explicitly approved implementation, portal deployment and GitHub publication.
+See docs/ODOO-PROXY.md for exact settings, trust boundaries, migration and rollback.
+The updated four-page traffic guide is tracked at
+[docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf](architecture/HMLAB-Odoo-Traffic-Flow.pdf)
+for access from either laptop. This documentation addition does not change the deployment.
+
+- Project HTTPRoute deadlines are 900s, with separate /websocket rules using 0s
+  request/backend deadlines. A label-scoped BackendTrafficPolicy sets stream idle
+  to 900s, avoiding Envoy's shorter default idle timeout for long responses.
+- Nginx read/send inactivity 720s; localhost connect 60s; request body 128MiB with
+  120s body inactivity. Portal backup import limits are unchanged.
+- Nginx takes only Envoy's last appended XFF address from the explicitly trusted
+  Calico range, then replaces XFF/X-Real-IP with one resolved address. No arbitrary
+  client-supplied prefix is trusted. Existing NetworkPolicies remain required.
+- Secure/SameSite=Lax session-cookie flags, HSTS max-age=31536000, gzip/Vary and
+  wildcard platform-domain HTTP -> HTTPS 301 redirects are enabled. TLS remains
+  at Envoy. Custom domains outside the wildcard require their own redirect.
+- Guarded scripts/apply-project-proxy.py migrated all eight existing environments
+  with resourceVersion checks, nginx -t and gateway-only reloads. New projects
+  receive the same routes/configuration. Maintenance/subscription route switches
+  preserve all rules, filters and deadlines.
+
+Verification:
+
+- Isolated threaded/worker probes: forged XFF/X-Real-IP/X-Envoy headers rejected
+  as client identity; Host/scheme corrected; Authorization stripped; hardened
+  cookies, HSTS on errors, gzip, WebSocket 101 and upstream 8069/8072 selection.
+- 2MiB uploads accepted; 129MiB requests rejected with 413. A delayed upstream
+  response succeeded after 125 seconds, beyond the previous 120-second deadline.
+- All eight live Odoo HTTPS login pages return 200 with gzip, cookie flags/HSTS;
+  HTTP returns 301; database-manager path returns 404. Route/policy acceptance
+  verified. Public portal and Odoo URLs also return HTTPS 200 from this laptop.
+- All 38 observed existing Odoo-containing Pods (including retained job Pods)
+  retain their UIDs and container restart counts. Customer Odoo was not restarted;
+  database initialization, module upgrades and data replacement were not run.
+- Portal is healthy with zero restarts on its current Pod; all nodes Ready.
+  Registry revision 3 and GitHub installation 178586792 preserved. Limits remain
+  2 Staging/project and 12/platform; capacity/recycling/data-safety settings kept.
+- 87 Node and 27 Python tests pass (114 total), repository guard and Helm lint pass.
+  Disposable probes were removed. Raw helpers remain ignored in .local/proxy-review.
+- Revision 104 initially missed the new helper in the explicitly enumerated app
+  ConfigMap, temporarily preventing portal startup. The module was added, only
+  the portal was restarted, and corrected source was deployed as revision 105.
+  A new packaging regression check verifies all relative JS dependencies ship.
+  Customer Odoo remained available during the portal interruption.
+- Original route backups are retained on the control plane under
+  /var/lib/hmlab-operations/proxy-20261109 (root-only). Helm rollback alone does
+  not revert dynamic project routes; see the documented rollback procedure.
+
+## Completed: environment lifecycle safety and automatic branch cleanup
+
+The user chose automatic cleanup after GitHub branch deletion. Signed deleted
+push events now persist cleanup intents; a complete GitHub inventory audit once
+per minute recovers missed events. Production and the current default branch are
+protected. Staging removes Odoo, PostgreSQL, owned volumes, routes and artifacts;
+Development removes its own check artifacts only (no persistent Development Odoo
+exists currently). The portal branch Delete dialog requires the exact branch name.
+Active imports/migrations/recovery finish safely before cleanup; changed refs and
+recreated reservations cancel stale requests. Interrupted cleanup resumes.
+
+New Production projects use capacity admission and bounded workload resources,
+and wait for PostgreSQL readiness before checks. Metadata-only paginated cleanup
+avoids loading large source ConfigMaps; UID-precondition deletes are sequential.
+Snapshot jobs check both rollback-directory budget and real disk headroom, leaving
+existing recovery snapshots intact. Local PV declarations are still not quotas.
+See docs/ENVIRONMENT-LIFECYCLE.md for behavior, limits and operational details.
+
+Live verification on 2026-11-08:
+
+- Portal deletion of disposable STG-time-dedup completed and resumed safely after
+  the empty-list parser correction. No remaining environment resources.
+- Created STG-lifecycle-auto from hmlab-ee20-verify PRD, reached Ready, then deleted
+  its GitHub branch directly. Real signed webhook triggered complete cleanup;
+  durable cleanup survived a portal restart. STG-N-1 remains healthy.
+- Created private hmlab-lifecycle-check with bounded Odoo 2Gi and PostgreSQL 1Gi
+  limits. Its first build exposed the PostgreSQL readiness race; the deployed fix
+  adds that gate. A retried build passed checks/backup/upgrade and HTTPS returned
+  200. This was not a second clean first-build test after the fix.
+- Its dev-lifecycle-check push built successfully; direct GitHub branch deletion
+  removed that branch's artifacts and kept Production running.
+- With explicit user approval, deleted hmlab-lifecycle-check through the normal
+  project API (HTTP 200), removing database, claims, services and workloads while
+  keeping its GitHub repository. Disposable environments are not left running.
+- Original hmlab-ee20-verify PRD fingerprints unchanged: 7 contacts; 38 database
+  attachment payloads totaling 12,838,807 bytes; both aggregate hashes matched.
+- All nodes Ready, remaining Odoo deployments ready, portal zero restarts after
+  revision 103. Portal process RSS ~99MiB / peak ~101MiB after cleanup.
+- 85 Node tests and 25 Python tests pass; remote Helm lint with all three
+  HMLAB values files passes. Raw non-secret test helpers/evidence are ignored under
+  artifacts/lifecycle-review/; they are not needed to operate this feature.
+
+One completed cleanup description was corrected after verifying resources absent:
+an old overlapping worker had overwritten its message with a paused message.
+Completed records are now immutable and portal upgrades use Recreate.
+
+## Completed: Staging build deduplication and timing optimization
+
+The active pending task from the work laptop is **complete**. Do not reimplement
+it from the older investigation text. See docs/PENDING-STAGING-BUILD-DEDUP.md
+(completed brief) and docs/STAGING-TIMING-2026-11-08.md (measured outcome).
+
+- A reserved but unconfigured Staging branch routes verified pushes to durable
+  Staging intents, without reading an absent Deployment or creating Development
+  checks. The initial intent is saved before GitHub branch creation.
+- Duplicate deliveries and explicit fork enqueue share environment/branch/SHA IDs.
+- Interrupted provisioning retains queued work; retries accept newer descendants
+  of the reserved source and recheck the latest head. Unrelated history is refused.
+- Deferred reservations do not monopolize the global build worker, and confirmed
+  cleanup of a failed reservation remains possible. Configured/active deployments
+  retain their normal deletion/build protections.
+- Old queued Development records for newly reserved Staging are superseded before
+  checks; completed historical records remain intact. Genuine Development is preserved.
+- No database copy, neutralization, isolated validation, maintenance, safety backup,
+  bounded upgrade, rollback or HTTP readiness gate was removed.
+
+## Live verification
+
+On hmlab-ee20-verify, STG-time-dedup copied PRD at commit
+edf8a6f0cab60a516ef25546fa2fafe6eb4701de and reached Ready:
+
+- Reservation to Ready **92.825 s** (~1m33), versus **146.784 s** (~2m27) previously:
+  approximately 37% faster in this small-database comparison.
+- Exactly one Staging build, no Development duplicate. Two duplicate signed push
+  requests returned the same build ID without another pipeline.
+- Database ready after 22.845 s; checks 20 s, safety backup 4 s, upgrade 12 s.
+- PRD fingerprints unchanged. Staging has matching 7 contacts and 38 attachment
+  payloads (12,838,807 bytes), native neutralized flag and verified HTTPS 200.
+- STG-N-1 is preserved. The user authorized deletion of older test environments;
+  STG-project-phases was deleted via the portal to free one slot, keeping its
+  GitHub branch/repository. STG-time-dedup was later deleted in the lifecycle test above. Only STG-N-1 remains.
+- Cleanup exposed reproducible portal OOMKills with ~64MB retained metadata under
+  192Mi limit. After the portal-only 512Mi limit, cleanup completed in 4.13 s and
+  the new pod had zero restarts during the successful timing test.
+- 68 Node tests, 23 Python tests, repository guard and Helm lint passed.
+  Raw evidence is ignored under artifacts/staging-dedup/.
+
+## Previously completed and preserved
+
+- Branch versions/status dots, rotating progress rings and phase text:
+  docs/BRANCH-INDICATORS.md (previous portal revision 96).
+- Staging admission checks operator/source health, telemetry freshness, database
+  size, disk/memory/CPU headroom and eligible same-node storage. New environments
+  have bounded resources; builds remain serialized. See docs/STAGING-CAPACITY.md.
+- User-approved PV create/recycling uses immutable scrub/ownership receipts and
+  only cleared /var/lib/hmlab-volumes slots on k8s-w01/k8s-w02. Eight additional
+  slots were added previously; recheck live availability rather than reapply the
+  historical inventory. No filesystem quotas or physical disks were added.
+- Confirmed Staging deletion retains Production and the GitHub branch. No automatic
+  staging expiry or staging-limit increase is enabled; explicit GitHub branch
+  deletion now triggers cleanup as documented above.
+
+## Continuing from either laptop
+
+Pull first, read AGENTS.md and HANDOVER.md, inspect git status and verify the live
+Helm revision. Run scripts/setup-laptop.sh once per clone and scripts/check.sh
+before pushing. Windows uses Git Bash and its documented Python/OpenSSH setup.
+Credentials, database exports and proprietary source stay outside Git.
+
+## Store Admin running SaaS resource summary
+
+Store **38** adds a totals footer for the rows matching both the package
+and customer search filters. RAM percentage uses combined usage divided
+by combined limits when both metrics are complete. The other columns
+sum available values and mark partial totals. Chrome verified the
+combined filters, totals, and missing measurements. The rollout uses
+`registry.dev.odootec.com/odootec-store@sha256:f7477caa825446a604bc4423b3bd2dfc021c5e02a66772ea51f2c1d6006e0795`.
+The rollback point for the totals footer is Store **37**.
+
+November 14, 2026. Store Admin → **Resource usage** shows one row per
+running managed SaaS subscription, named by company and Odoo hostname.
+The table refreshes every 30 seconds. It supports package and text filters,
+sortable metric columns, and links that open the selected subscription.
+The backend uses one cached, batched Prometheus snapshot and checks for a
+ready Odoo container. Suspended, expired, retiring and deleted projects
+are excluded. Access requires Store Admin and the managed integration token.
+
+RAM and CPU cover running Odoo and PostgreSQL pods, including their
+regular sidecars. RAM percentage requires configured memory limits for
+the counted containers. Disk usage and capacity cover bound PostgreSQL
+claims, and database size is a separate metric. Missing measurements
+appear as dashes. Build scratch and backup storage stay in Infrastructure
+Monitoring. Filesystem and network availability depend on the node
+metrics exporters.
+
+Repository and Store tests passed. The Store integration test verified
+customer denial and matching resource rows to local subscriptions.
+Chrome with synthetic metrics verified sorting, filters, the RAM bar,
+unavailable values, narrow-screen scrolling and the subscription link.
+Live rollout: backend **170**, then Store **35** (image
+`registry.dev.odootec.com/odootec-store@sha256:bfe8156900e1520561178054d0824d7685ad13ef4d8533267788b0b8a511d931`).
+Rollback order is Store **34**, then backend **168**. Backend 169 was an
+intermediate version and should not be used for rollback. Manifest comparisons
+limited changes to backend app code and the Store web/worker image.
+
+The first live validation was on **Disposable isolation 58a6ec1e b**.
+The snapshot showed about 0.010 cores, 362 MiB of a 4 GiB RAM limit,
+60.8 MiB of Odoo database data, 10 GiB claim capacity and about 6.5 KiB/s
+in each network direction. The existing Usage charts matched the database
+value exactly and corroborated CPU and RAM (different CPU sampling windows).
+The initial kubelet sample was 35.5 GiB used for a 10 GiB local claim:
+it measured the shared filesystem. Backend 170 suppresses that value for
+`hmlab-project-local`, retaining database size and provisioned claim capacity.
+A per-tenant directory collector would be needed to fill that gap.
+
+Signed-in Chrome verified the **Resource usage** item below **Updates** on
+the Subscription requests screen, then found the disposable row by name
+with its metrics and an unavailable disk-used value.
+Anonymous resource API access returned 403. Portal and Store HSTS and
+Store report-only CSP still passed. Talabat and Aqary Odoo workload
+identities and generations matched before and after the rollout.
+Repository checks passed.
+
+Store **36** restyles the resource table with the Store Admin light palette
+and positions the Package filter beside Search on wide screens. On narrow
+screens the controls stack. Signed-in Chrome verified the desktop layout
+with all five running instances visible. The Store image is
+`registry.dev.odootec.com/odootec-store@sha256:ee28ceddf4bb05e36d218ca3a94147debf8096c62b93083320f40d99fd7086d8`.
+The rollback point for the styling change is Store **35**.
+
+Backend **171** fills in **Disk used** for local PostgreSQL volumes using
+allocated blocks on the exact PVC mount. Collection uses a fixed, bounded
+`du` command inside the ready CloudNativePG container and reuses existing
+backend permissions. Measurements are refreshed every five minutes while
+the dashboard is in use and may take one page refresh cycle to appear.
+Build scratch and backups are outside this metric.
+
+Disposable tenant B reported **222,998,528 bytes (212.67 MiB)** in the
+live Store integration, matching its direct volume measurement. The
+backend had disk samples for all eight eligible running managed workloads.
+Store shows the subset linked to ready subscriptions. Talabat and Aqary
+Odoo deployment identities and generations matched their pre-rollout values.
+The rollback point for the disk feature is backend **170**. The upgrade
+fit Helm's release size limit by storing the existing WebSocket bundle as
+ConfigMap text with identical mounted bytes.
+
+## SaaS resource defaults and existing volumes
+
+November 14, 2026. Backend **172** and Store **37** are live. Store uses
+`registry.dev.odootec.com/odootec-store@sha256:9f0c74068cff35e4892de54ef01313fbbfda149ed2ca3c596cd858dd15ac73cf`.
+Roll back Store to **36** before rolling back backend to **171**.
+The backend packages `github.mjs` as deterministic gzip to stay within the
+Helm release size limit. After editing that module, regenerate with
+`gzip -n -9 -c chart/app/github.mjs > chart/app/github.mjs.gz`.
+The repository check verifies the archive matches the source.
+
+Under **Store Admin → Subscription requests → New subscription defaults**,
+new reservations request **2 GiB PostgreSQL**, **2 GiB rollback backup
+staging**, and **10 days** for scheduled and manual backups and
+object-storage rollback backups. Final retirement backups are kept separately.
+The per-subscription **Resources and backup retention** section can change
+compute limits and retention. Saving compute limits may restart Odoo or
+PostgreSQL. Existing subscriptions inherit their legacy retention until
+explicitly changed. The **4 GiB RAM limit** is the sum of the two 2 GiB
+container limits. The standard scheduling request is **1.5 GiB and 0.75 vCPU**
+combined. Signed-in Store Admin and the live backend confirmed the defaults
+and verified the existing-size readout on disposable tenant C. No new live
+subscription was provisioned for this rollout.
+
+Retired the linked **Disposable isolation 58a6ec1e b** subscription
+(`3ca1702e-ec10-49d8-80ac-0c899713bc5b`). Backend and Store report Retired,
+with a SHA-256-verified final backup of 2,045,031 bytes. Both of its
+10 GiB PVCs were removed and both backing PVs returned to Available.
+
+The existing-volume change is pending. HMLAB uses static local PVs without
+volume expansion. At rollout there were no 2 GiB PVs. A 2 GiB request can
+still bind a 10 GiB slot. Kubernetes cannot shrink bound PVCs. To deliver
+actual 2 GiB capacity, establish appropriately sized and enforced storage,
+then rehearse a verified backup, restore and rollback on a disposable
+subscription. Inventory peak PostgreSQL usage including WAL and size
+rollback snapshots before planning a customer cutover. Talabat and عقارى
+were outside the retirement and sizing changes.
+
+## Tenant C 2 GiB restore rehearsal
+
+November 14, 2026. The source was disposable isolation tenant C
+(`saas-1d76ed31cc8e4879a5a39fc95`, PRD). A new manual backup in its RustFS
+prefix, `backup-saas-1d76ed31cc8e4879a5a-mwgcfc5z-3a83e4`, passed size,
+SHA-256, and ZIP integrity checks. The ZIP was 2,044,773 bytes. SHA-256:
+`ae9ea6ea6079a21a551b598b49b64d78afd39db220e8a36590365b7147c3923f`.
+
+On `k8s-w01`, two separate preallocated 2,147,483,648-byte ext4 loop
+devices back two exclusive Retain PVs in the `hmlab-c-2gi-rehearsal`
+StorageClass and namespace. Both claims bound at 2 GiB. The isolated pod
+measured 2,040,373,248 filesystem bytes on each mount after formatting.
+The backing files and mountpoints are under
+`/var/lib/hmlab-volumes/c-2gi-rehearsal`. During the initial rehearsal the
+mounts were temporary. This StorageClass is separate from the regular
+placement pool.
+
+PostgreSQL 18.6 restored the archive to the capped database volume.
+The restore contained C's marker and login, all 101 installed module
+versions, and 64 database-backed attachments totaling 305,407 bytes.
+The attachment fingerprint matched C's source. A fresh custom-format
+snapshot written to the capped rollback volume restored successfully to
+a second database and reproduced the same attachment fingerprint.
+The isolated pod was stopped after the rehearsal. At that point the source
+subscription still used both original 10 GiB claims, and the HTTPS login
+endpoints for C, Talabat and Aqary returned 200.
+
+Backend 172's build snapshot guard checks the worker disk reserve
+(20 GiB on HMLAB) with `statvfs('/backups')`. On a dedicated 2 GiB
+filesystem, this always reports insufficient space. Reproduced the
+rejection with the measured free space and current guard. Before
+cutover, use separate checks for worker backing-filesystem headroom
+and the mounted rollback volume's free space and snapshot budget.
+Verify mounts are persistent or fail closed, then test HMLAB's actual
+build and rollback on C, including Odoo startup, the same hostname,
+and data checks. Keep its original storage available for rollback.
+For each live tenant, verify PostgreSQL data and WAL peaks and rollback
+snapshot headroom before scheduling a separate migration.
+
+### Tenant C cutover and build on capped storage
+
+Backend **173** separates worker headroom from free space on the rollback
+filesystem. It reads fresh Prometheus data for the worker selected by the
+bound local PV and checks the worker reserve before maintenance. The
+snapshot job independently checks available bytes on the mounted volume and
+the configured snapshot budget. It uses the existing claim's requested size.
+Backend **172** is the code rollback point.
+
+Two systemd mount units on `k8s-w01` enable the original 2 GiB ext4 loop
+filesystems at boot. The PVs point to a directory inside each mounted
+filesystem. Stop/start tests verified that each directory disappears with
+the mount and reappears only on its expected 2 GiB device.
+
+Suspended only tenant C. After Odoo stopped, verified the new RustFS backup
+`backup-saas-1d76ed31cc8e4879a5a-mwgcvlir-263eef` (2,044,772 bytes, SHA-256
+`85b8faf474269e0f06d8ae60f1b7c38a700777572965ee443201517cf6dd887b`).
+CloudNativePG rejected shrinking the old cluster in a server dry run. The
+replacement kept the same database service names and app credential. Three
+completed build pods still referenced the old rollback claim. Saved their
+logs before releasing those pods. Reassociated the exact orphaned
+CloudNativePG services and auxiliary resources with the replacement cluster.
+
+Both live C claims now bind at **2 GiB**, to `hmlab-c-2gi-postgres` and
+`hmlab-c-2gi-rollback`. Odoo started at the original URL and C's existing
+login saw its own synthetic contact. SQL confirmed the original 101 module
+versions and 64 attachments with the same fingerprint. The scheduled
+backup CronJob resumed. The old 10 GiB PVs
+`hmlab-isolation-20261114-w01-1` and `hmlab-isolation-20261114-w01-2`
+remain Released with Retain policy and original data. They are intentionally
+reserved for recovery.
+
+The normal PRD webhook build for `c34e10c` succeeded as
+`build-3de892fde0269caf042d65249590127c` and retained its production
+snapshot on the capped rollback mount.
+The disposable-only migration at `4eb37ce` committed a test marker
+and intentionally failed on C. Build
+`build-ed6a34bec5b7febf8c45a7540d015909` restored the pre-upgrade snapshot
+on the capped volume and reached `rolled_back`. Odoo sign-in and the data
+fingerprints matched after rollback, and the test marker was absent.
+A corrective commit `be3913c` removed the failure probe and restored the
+successful source tree. Build `build-ee1470da5302ca0c34caa4f5ff165a7d`
+succeeded with the corrected revision serving. Rechecked Odoo login,
+data fingerprints, both 2 GiB claims and both live customer login URLs.
+Removed the temporary laptop backup copy. The verified RustFS backup and
+the original Retain volumes remain available.
+
+Talabat and عقارى were outside the tenant C rehearsal. Both login checks
+returned HTTPS 200 and their original claims were still bound at 10 GiB.
+
+### Talabat and Aqary 2 GiB storage migration
+
+November 14, 2026. With backend 173, checked Prometheus history available
+over the past three days and the mounted production volumes. Talabat had
+about 39 hours of workload history, and Aqary about 24 hours.
+
+| Tenant | Peak Odoo database | Peak WAL allocation | Pre-cutover PostgreSQL volume used | Retained rollback files |
+| --- | ---: | ---: | ---: | ---: |
+| Talabat | 69,367,487 B | 603,979,776 B | 698,400,768 B | 54,929,534 B across 8 files |
+| عقارى | 69,146,303 B | 335,544,320 B | 429,731,840 B | 54,621,910 B across 8 files |
+
+Both clusters had one instance, no replication slots, and no sampled
+pending WAL archive files. Both retain the existing `max_wal_size=1GB`
+and `wal_keep_size=512MB`. Peak observed usage and the existing rollback
+files fit the measured 2,040,373,248-byte filesystems. WAL size can exceed
+the checkpoint target. Keep tracking growth and free disk before increasing
+workload or backup frequency.
+
+Migrated Talabat first, then Aqary after Talabat passed. For each tenant,
+stopped Odoo writes, paused its scheduled backup, created a fresh RustFS
+archive, and verified content length, SHA-256 and ZIP integrity.
+
+| Tenant | RustFS backup ID | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Talabat | `backup-saas-786e8cecf4254b16905-mwgdk175-a97f3e` | 6,212,438 | `25c104abfdc2606a3fce90677b51f7368208050ad438c5066d56e5b9acdb3894` |
+| عقارى | `backup-saas-ff65dbe7d73943a3a8c-mwgdpjgj-112ecc` | 6,160,000 | `1f0839ed1d84ce413166afd7bc0a30404930f122f100c83b9cba8822629801cf` |
+
+Copied and checksum-verified all eight retained rollback files per tenant
+before switching claims. Used persistent systemd mounts on `k8s-w01` and
+prebound PVs in `hmlab-saas-capped-local`. The PV source directories exist
+inside their dedicated filesystems and disappear if the mounts stop.
+The new PVs use names `hmlab-talabat-2gi-{postgres,rollback}` and
+`hmlab-aqary-2gi-{postgres,rollback}`. The restored PostgreSQL clusters
+retain their original service names and credentials.
+
+Before reopening access, compared source and restored fingerprints for
+contacts, companies, users, installed module versions and attachments.
+Talabat retained 76 attachments and Aqary retained 75. Each retained
+102 installed modules. Reopened both at their existing URLs and verified
+authenticated Odoo company access. Resumed their scheduled backup CronJobs.
+Their original 10 GiB PVs remain Released with Retain policy, reserved for
+recovery. Completed build pods holding the old claims were removed after
+copying their logs to a private local directory. Retained build records and
+rollback files remain available. No production tenant Git revision changed.
+Store Admin's live integration reported both subscriptions Ready, with
+2 GiB PostgreSQL and 2 GiB rollback capacity each. Its PostgreSQL disk
+samples were 173,015,040 bytes for Talabat and 172,679,168 bytes for Aqary.
+The verified archives remain in RustFS. Removed the temporary local ZIPs.
+The post-cutover scheduled backup itself has yet to run.
+
+The capped class is outside the shared provisioning pool. The normal
+deletion path currently stops on retained storage outside the configured
+storage class. A future retirement of either migrated tenant needs an
+administrator to handle the capped volume after the verified final backup.
+
+#### First scheduled backups after the 2 GiB cutover
+
+Checked November 14 at 2:28 p.m. Cairo time. Both daily CronJobs are active
+and run at 01:00 UTC (3:00 a.m. Cairo). The November 14 scheduled jobs
+started at 01:00 UTC and completed at 01:00:07 UTC, before either cutover.
+The first post-cutover runs are due November 15 at 01:00 UTC
+(3:00 a.m. Cairo) and were pending at this check.
+
+Downloaded each latest automatic archive from its own RustFS project
+prefix. The byte lengths and SHA-256 digests matched the respective RustFS
+metadata. Both ZIPs passed CRC checks and their manifests matched the job
+ID, project, PRD branch and Odoo database.
+
+| Tenant | Latest completed daily job | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Talabat | `saas-786e8cecf4254b169051a3f96-daily-29910300` | 6,212,406 | `2e41205b17ca40694c180ba813d81de33a7a3a1621c39a99f48692ff79723fdd` |
+| عقارى | `saas-ff65dbe7d73943a3a8c09ae46-daily-29910300` | 6,159,975 | `58dd2256419c7ec9ccd3c362bf8239d6ece527f5f0647cdc83cac4408ed80ad0` |
+
+Reverified both manual cutover archives listed above through the same
+download, checksum, ZIP and manifest checks. Removed the temporary copies.
+The first post-cutover automatic jobs still need their own completion
+and archive checks after the scheduled time.
+
+## Construction restore drill 2 GiB cutover
+
+November 14, 2026. Migrated the Disposable Construction restore drill
+(`saas-b7f4a310fd824e1da9ab1aa94`) on `k8s-w02`. PostgreSQL and rollback
+claims are bound at 2 GiB each to `hmlab-restore-drill-2gi-postgres` and
+`hmlab-restore-drill-2gi-rollback`. Systemd mounts the dedicated ext4
+filesystems at boot. Each PV source directory disappears when its mount stops.
+The original 10 GiB PVs `hmlab-project-local-w02-21` and
+`hmlab-project-local-w02-01` are Released with Retain policy for recovery.
+
+Suspended Odoo and paused scheduled backups before exporting the PRD database.
+Verified the RustFS archive `backup-saas-b7f4a310fd824e1da9a-mwgfim3t-0239b3`
+(5,602,566 bytes, SHA-256
+`b3d3c28c4ac2deaab91adf31a23d9d64d3ff5b2916ef9047f3830cae26482417`)
+against its length, checksum, ZIP CRC and manifest. Copied and checksum-verified
+29 rollback files totaling 119,129,594 bytes. Saved the logs from the completed
+build pods before removing them to release the old claim.
+
+Restored the verified archive into the replacement PostgreSQL cluster.
+Fingerprints matched for 72 attachments, 102 installed modules, 5 contacts,
+1 company and 4 users. Restored PostgreSQL used 155,865,088 bytes on its
+new filesystem. Odoo served revision `de1d34c8` at the original URL with
+HTTP 200 on the login page. The Odoo registry loaded all 102 modules and a
+read-only ORM query verified the company and the restored synthetic user.
+The credential for the initial provisioning account could not sign in
+because the previously restored database contains the original synthetic
+account. The restored user fingerprint matched and no password reset was
+performed. Daily backups are enabled at 01:00 UTC (03:00 Cairo).
+
+Rechecked that Talabat and Aqary each have two bound 2 GiB volumes and their
+login pages return HTTP 200. The SaaS subscription identifies the managed
+instance. Its linked HMLAB project PRD workload serves that same database.
+The regular Construction Kit project's PRD is a separate environment.
+
+## SaaS memory limit rollout
+
+November 14, 2026. On backend 173, saved **1 GiB (1024 MiB)** each for Odoo
+and PostgreSQL under **Store Admin → Subscription requests → New subscription
+defaults**. Re-read the saved settings from the backend. The limits apply when
+a new managed SaaS subscription is reserved. Scheduling requests are 512 MiB
+for Odoo and 1 GiB for PostgreSQL. CPU limits stay at 2 cores per service.
+The new subscription volume requests remain 2 GiB each and retention remains
+10 days.
+
+Applied the same limits through the managed subscription sizing endpoint,
+starting with disposable tenant C and checking each tenant before moving
+to the next. All seven running instances, including Talabat and Aqary, had
+ready Odoo and PostgreSQL containers at 1 GiB each, zero observed restarts
+in the replacement containers and an HTTP 200 Odoo login response. At
+14:57 Cairo time the Store Admin resource feed reported 2 GiB combined
+for all seven. Existing storage and retention values were preserved.
+
+Before the change, the highest sampled 24-hour working-set peaks across the
+seven running instances were 387 MiB for Odoo and 205 MiB for PostgreSQL.
+Talabat peaked at 158/172 MiB and Aqary at 338/173 MiB (Odoo/PostgreSQL).
+Use **Store Admin → Customers → subscription → Usage** to review each
+service against its own 1 GiB limit. Recheck after the first overnight
+backups and after a week of normal activity. Check Kubernetes container
+restarts and OOM kills and the Odoo memory-limit log metric. Use **Resources
+and backup retention** on the affected subscription to restore the
+previous 2048 MiB limit for either service if needed.
+
+## Odoo CPU and Staging storage rollout
+
+November 14, 2026. Backend **174** applies the 1-core limit to new
+managed Odoo workloads and Odoo build jobs. Updated the live SaaS
+reservation default to 1000 millicores and verified all 12 managed
+Odoo deployments in `hmlab-projects` ready at one core. Checked their
+HTTPS login pages during rollout, including Talabat and Aqary. The
+runtime Odoo CPU request is 250 millicores.
+
+Migrated Construction Kit Staging and both Enterprise 20 verification
+staging environments. Each has a 2 GiB PostgreSQL claim and a 2 GiB
+rollback claim in `hmlab-staging-capped-local`. Verified each PostgreSQL
+archive and restored its own staging database. Data fingerprints
+matched and all three Odoo endpoints returned HTTP 200. Copied and
+checksum-verified eight retained rollback files. Original PVs are
+Released with Retain policy for recovery. Saved completed build pod
+logs locally before removing pods that held the old claims.
+
+New forks use the dedicated staging class and both 2 GiB sizes. Four
+2 GiB slots are Available, two per worker, so this pool has room for
+two additional forks subject to admission checks. Dedicated ext4
+mounts start through systemd and the PV directories disappear when
+unmounted. Temporary build database scratch is capped at 4 GiB.
+Repository checks, Helm lint and production/staging provisioning
+manifest checks passed. A new live fork was not created in this rollout.
+Backend 173 is the prior Helm revision. Helm rollback does not revert
+the live CPU patches or the storage cutovers.
+
+## Portal running environments resource summary
+
+November 14, 2026. Backend **175** and Portal UI **60** add a
+read-only table at **Infrastructure Monitoring → Running environments**.
+The platform owner can search and sort, filter by project type and
+Production or Staging, and pause the 30-second refresh. Each running
+environment has one row that links to the branch's historical Monitor.
+A SaaS subscription and its linked Production project use the same row.
+
+The live sampler returned all eight numeric metrics for 12 environments
+across seven SaaS Production instances, two regular Production instances
+and three regular Staging instances. Verified disk used and capacity on
+a disposable SaaS instance and on both Construction Kit environments.
+Disk measures bound PostgreSQL volumes. Browser fixture checks covered both
+project types, the Staging filter, numeric sorting, Monitor links and pause.
+Helm preflight limited rollout changes to the backend application and Portal
+static assets. The prior release revisions are backend 174 and Portal UI 59.
+
+Portal UI **61** adds a totals footer for the rows matching the current
+filters. Combined RAM percentage uses total RAM used divided by total RAM
+limit when all matching rows report both. The other metrics sum available
+samples and report missing rows when coverage is partial. Chrome verified
+all nine columns, combined filters, and missing measurements.
+
+Backend **176**, Portal UI **62**, and Store **39** add CPU requests,
+CPU limits, and RAM requests to both running resource tables and their
+filtered totals. Requests use effective Kubernetes pod requests for the
+running Odoo and PostgreSQL pods. Limits sum configured limits of regular
+containers when all provide them. The live sampler showed Construction Kit
+PRD and disposable SaaS at 0.75 CPU cores and 1.5 GiB RAM requested,
+with a 3-core combined limit. Construction Kit STG-1 showed 0.35 cores
+and 768 MiB requested, with a 2-core combined limit. Chrome verified
+the filter totals in both interfaces. Rollback points are Store **38**,
+Portal UI **61**, then backend **175**. Store **39** uses image digest
+`sha256:3f5f558e3c4d923fb70db7b525ba854fddb8ed91526a61656f08a16830205138`.
+
+## Regular and SaaS Production sizing
+
+November 14, 2026. Backend **177** makes new regular Production and default
+SaaS reservations use the capped Production storage class, with 2 GiB
+for PostgreSQL and 2 GiB for rollback. Limits are 1 Odoo core, 2 PostgreSQL
+cores, and 1 GiB RAM per container. Production requests total 0.75 CPU
+cores and 1.5 GiB RAM. Live Store defaults independently confirmed the
+same limits and 10-day SaaS retention. A subscription and its linked PRD
+project share one environment. Explicit larger SaaS reservations use the
+legacy pool when an eligible pair exists. Staging retains its own pool,
+0.35 core and 768 MiB combined requests, and a 1-core PostgreSQL limit.
+Odoo and PostgreSQL each have a 1 GiB limit in Staging.
+
+Migrated `hmlab-ee20-verify` first, then `construction-saas-kit` PRD.
+Verified each PostgreSQL archive, restored database fingerprints, copied
+and verified ten total rollback files, and restored both daily schedules.
+Preserved the four old volumes under Retain. Production's 2 GiB database
+profile targets 512 MB of WAL. All three regular Staging Odoo rollouts
+and both Production login checks passed. Talabat and Aqary workloads
+were outside the migration scope. Backend **176** is the prior release and a Helm
+rollback leaves the live storage migrations in place.
+
+November 14 fresh provisioning used the normal Portal Create Project flow
+for `sizing-regular-1114` (Odoo 20.0 Community) and Store signup and approval
+for `sizing-saas-1114` (one-seat Odoo Construction). Production placed the
+regular project on `k8s-w01` and the SaaS subscription on `k8s-w02`.
+Each bound two separate 2 GiB claims in `hmlab-production-capped-local`
+for PostgreSQL and build rollback. All four mounted backing devices
+measured 2,147,483,648 bytes each. The SaaS daily backup job was enabled with
+a 10-day retention setting.
+
+Both PRD builds succeeded and retained rollback snapshots. Both Odoo HTTPS
+login endpoints returned HTTP 200. Each had ready Odoo and PostgreSQL pods
+with zero restarts. The live pods requested 250m CPU / 512 MiB RAM for Odoo
+and 500m CPU / 1 GiB RAM for PostgreSQL, with limits of 1 core / 1 GiB
+and 2 cores / 1 GiB respectively. Store's provisioning provider reported
+the Construction subscription ready and showed both 2 GiB volumes.
+Talabat and Aqary were outside the test scope.
+
+November 14 cleanup removed `sizing-regular-1114` through the Portal and
+retired `sizing-saas-1114` through Store Admin after verification of final
+backup `final-saas-5b2bd1e95de245e6abfc90ba7-270347daa3d2`. Kubernetes had no
+remaining deployments, databases, PVCs, routes or jobs for either target.
+All four capped 2 GiB PVs were Available with no claim reference. Talabat
+and Aqary retained the same ready pods and both Odoo login endpoints returned
+HTTP 200.
+
+The post-cleanup snapshot supported **two additional default SaaS Production
+instances**, one per worker. `k8s-w01` had 3.40 unreserved CPU cores,
+9.90 GiB unreserved RAM and 160.60 GiB disk available. `k8s-w02` had 3.03
+unreserved cores, 9.17 GiB unreserved RAM and 155.52 GiB disk available.
+Both met the live placement minimum of 1.5 unreserved cores, 8 GiB of both
+unreserved and host-available RAM, and 28 GiB of free disk, including build
+scratch and disk reserve. Each worker had one eligible local PV pair, which
+set the limit for this snapshot.
+
+### Production storage pool expansion
+
+November 14, 2026. Added 18 unbound 2 GiB local volumes per worker,
+bringing the available pool to 20 volumes on `k8s-w01` and 20 on `k8s-w02`.
+The storage class is `hmlab-production-capped-local`. Pool PV names run
+from `hmlab-production-<worker>-pool-01` through `pool-20`. Each points to
+`/var/lib/hmlab-volumes/production-capped/pool-NN/data` on its worker.
+Each backing device measured 2,147,483,648 bytes and its ext4 systemd
+mount was active and enabled at boot. The 36 new backing files are fully
+allocated. Worker disks had 124.59 GiB and 119.50 GiB available after
+the expansion. All 40 PVs were Available with no claim reference,
+providing 20 storage pairs across the two workers. Existing tenant
+volumes were outside the change. Talabat and Aqary login pages both
+returned HTTP 200. Provisioning uses the existing placement checks.
+
+## Control-plane memory resize
+
+November 14, 2026, around 4:50 p.m. Cairo time. Increased Proxmox VM 201
+(`k8s-cp01`) from 8 GiB to 16 GiB with ballooning disabled. Preflight found
+no active Kubernetes Jobs or HMLAB builds in progress. The shutdown command
+timed out while the guest was shutting down. Confirmed the VM reached the
+stopped state before changing its memory and starting it again.
+
+After boot Kubernetes reported 16,377,712 KiB capacity and 16,275,312 KiB
+allocatable on `k8s-cp01`. API readiness passed including etcd, all three
+nodes reported Ready, and the API audit log received fresh events. Portal
+and Store deployments were ready. Portal, Store and both Talabat and Aqary
+login endpoints returned HTTP 200 during the restart checks. The worker
+VM allocations were outside the resize scope.
+
+## Second Proxmox host and worker migration
+
+November 14, 2026. `hmlab2` (`hmpve`) management moved to `10.0.0.70/24`
+on `vmbr0`, resolving a collision with the HMLAB gateway at `10.0.0.60`.
+The local SSH alias and the verified SSH host key work at the new address.
+The approved 16 TB Seagate drive uses GPT and ext4, mounted by UUID at
+`/mnt/pve/hmlab-16tb`. Proxmox registers it as an image store with the
+mountpoint guard enabled.
+
+Moved VM 203 (`k8s-w02`) using a stopped VMA backup with a verified SHA-256
+after transfer. Proxmox required the original `vzdump-qemu-203-*.vma.zst`
+filename. The restored 200 GiB disk and cloud-init disk are on `hmlab-16tb`.
+The guest retained IP `10.0.0.53`, its MAC address, and Kubernetes node UID.
+The destination VM has 20 vCPUs, 48 GiB RAM, and autostart enabled. The
+original VM and archive are retained on `hmlab`, with the VM powered off
+and autostart disabled. Keep only one copy running. The old disk reflects
+the cutover point and lacks writes made on the migrated VM after startup.
+
+Added `pool-21` through `pool-30` on `k8s-w02`. The ten additional 2 GiB
+backing files are fully allocated and mount at boot. At the final check,
+the worker had 30 eligible available PVs, 15.60 unreserved CPU cores,
+38.16 GiB unreserved RAM, and 99.72 GiB available guest disk. That supports
+15 more default SaaS instances under the placement rules. This is a sizing
+estimate. The move did not include provisioning or load testing 15 tenants.
+
+All three Kubernetes nodes became Ready. Registry and Prometheus recovered.
+The two Store pods in image pull backoff were replaced after registry
+recovery. Both Store deployments became ready. Portal, Store, Talabat and
+Aqary returned HTTP 200, and project databases reached their desired
+ready instance counts after the first worker move.
+
+### Remaining Proxmox VM cutovers
+
+Moved VM 204 (`hmlab-backup`) first, then VM 201 (`k8s-cp01`). Each move
+used a cold VMA archive with SHA-256 verification after transfer and retained
+the guest MAC. VM 204 kept both disks and the `HMLAB-BACKUP` data disk serial.
+RustFS health at `10.0.0.54:9000` returned HTTP 200. VM 201 kept its 16 GiB
+RAM configuration and API address at `10.0.0.51`. API readiness, all three
+node identities, and a fresh audit event were verified after startup.
+The original VMs are stopped with autostart disabled. The migrated copies
+use `hmlab-16tb` and have autostart enabled.
+
+The cutover archives for these VMs are retained under
+`/var/lib/vz/dump/hmlab-final-cutover-20261114/` on `hmlab` and
+`/mnt/pve/hmlab-16tb/hmlab-cutover-archives/` on `hmlab2`.
+
+VM 202 (`k8s-w01`) powered off after the graceful shutdown command timed
+out. The cold archive checksum matched on `hmlab2`. Proxmox continued
+flushing writes to the 16 TB disk after reporting 100% archive read.
+The VM booted with the same MAC, IP `10.0.0.52` and Kubernetes node UID.
+Kubernetes reported 16 CPUs and 39.07 GiB allocatable RAM from the VM's
+40 GiB allocation. Containerd recovered after its first startup timed out.
+All 20 capped pool mounts on this worker passed the backing-file checks.
+The original VM is stopped with autostart disabled. The migrated copy
+has autostart enabled and retains the old archive on both hosts.
+
+All four running VMs now share the `hmlab2` host and its 16 TB drive.
+The stopped Ubuntu cloud template (9000) remains on `hmlab`. Keep only
+one copy of each VM running. The source copies and archives are cutover
+snapshots and lack subsequent writes on the new host.
+
+The gateway rescheduled to `k8s-w02` during the worker outage. After
+`k8s-w01` rejoined, both tenant databases became Ready on their original
+bound volumes and their Odoo login routes returned HTTP 200. All 12
+project database clusters and both Portal database instances were Ready.
+Portal and Store returned HTTP 200 through the LAN gateway, registry `/v2/`
+returned the expected HTTP 401, and RustFS health returned HTTP 200.
+Store PostgreSQL failed over to `k8s-w02` during the cutover. Its standby
+reconnected on `k8s-w01` and finished recovery after a standard checkpoint
+advanced WAL on the primary. Both Store database instances were then Ready.
+The disposable Odoo 20 restore deployment and database also became Ready.
+
+The placement check passed on both workers with fresh telemetry. The 20
+available PVs on `k8s-w01` supply 10 additional default SaaS instances and
+the 30 available PVs on `k8s-w02` supply 15. Each instance needs two 2 GiB
+volumes on the same worker, one for PostgreSQL and one for rollback. The
+capacity estimate uses current Kubernetes requests and the Production
+admission rules. It has no multi-tenant load-test result.
+
+### Post-cutover health check
+
+November 14, 2026, around 7:45 p.m. Cairo. All four VMs ran on
+`hmlab2`. The Kubernetes API was Ready and all three nodes reported no
+memory, disk or PID pressure. All 12 project databases were healthy, and
+both Portal and Store PostgreSQL clusters had two Ready instances each.
+Portal, Store, the Talabat and عقارى Odoo login routes and RustFS returned
+HTTP 200 through the LAN checks. The registry returned its expected 401.
+
+GitHub triggered checks-only build `build-738a6d70fa7df2a98f433720244191bf`
+on the disposable Construction Kit branch `codex/post-migration-health-1114`
+at existing commit `b5dcc220`. The job ran on `k8s-w01` and passed all
+242 Odoo tests in about four minutes. Both workers stayed Ready, with no
+reported pressure. On `k8s-w01`, Prometheus sampled a peak one-minute disk
+busy rate of 88.94%, CPU I/O wait of 6.41%, and mean I/O latency of 18.64 ms
+during the build. Repeat those measurements during overlapping builds and
+backups to assess sustained capacity.
+
+Downloaded the November 14 scheduled archive for each tenant from its own
+RustFS prefix on the migrated backup VM. Both matched their recorded byte
+lengths and SHA-256 checksums and passed ZIP and manifest validation.
+Both CronJobs were enabled. The November 15 scheduled archives still need
+their [first post-cutover verification](#first-scheduled-backups-after-the-2-gib-cutover).
+
+## Proxmox host monitoring
+
+November 14, 2026: Portal backend revision **179**, UI revision **64**.
+Infrastructure Monitoring → Proxmox is available to the platform administrator.
+Choose `hmlab2` (`hmpve`) or `hmlab`, and a range from one hour to 14 days.
+Current column charts show package temperature, manufacturer thresholds
+reported by the sensors, and fan RPM. The line charts share a time cursor
+across temperature, RPM, load averages (1, 5 and 15 minutes), CPU, memory,
+disk throughput and network throughput. The core temperatures are expandable.
+Longer ranges display the highest sampled temperature per interval.
+
+Both hosts run `hmlab-proxmox-exporter.service`, bound to the LAN IP with
+access restricted to the three Kubernetes node addresses. The
+[exporter installer and scrape config](../infra/hmlab/monitoring/proxmox)
+keep the setup reproducible. Existing Prometheus scrapes every 30 seconds,
+including when the Portal is closed. Retention is configured for 14 days
+and capped at 8 GB; history starts with the rollout. There is no thermal
+alert or fan control in this change.
+
+The deployed backend returned all expected panels. `hmlab2` reported two
+CPU packages, 40 core-temperature channels and seven `hp-wmi-sensors`
+fans. `hmlab` reported one CPU package, eight core channels and no fan RPM
+through this driver. Chrome verified the columns, shared load cursor and
+host and range selectors using the deployed UI and synthetic browser data.
+The live API denied anonymous access and neither exporter answered from the
+laptop. Talabat and عقارى resources were unchanged and both login pages
+returned HTTPS 200. In one sampled comparison the packages on `hmlab2`
+were 65°C and 70°C, with high/critical thresholds of 85°C/95°C and CPU fans
+at 907/941 RPM. Review the temperature gap, fan response and sustained load
+during the overnight backups and over the next week.
+
+Helm reached the release Secret size ceiling. The Portal now uses a Node
+loader for selected compressed modules; the repository guard verifies that
+the compressed files match their source. The scoped release comparison
+confirmed the previously deployed modules are identical after decompression,
+with only the Portal application and UI asset ConfigMaps and Deployments
+changing. To revert the Portal view, use the previously deployed backend
+178 and UI 63. Removing the collectors is separate: remove
+`ScrapeConfig/proxmox-hosts` and stop/disable the two new exporter services.
+
+## Next action
+
+The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
+with the backup verification, then continue with the follow-ups below.
+
+1. **First post-cutover daily backups.** After 3:00 a.m. Cairo time on
+   November 15, verify the Talabat and عقارى CronJobs completed against
+   their migrated PRD databases. Check the job result and timestamps, then
+   download each archive from its own RustFS project prefix and verify byte
+   length, SHA-256, ZIP integrity and the job, project, branch and database
+   in the manifest. Also record the first automatic run under the
+   [Calico enforcement policy](#scheduled-backup-and-wan-follow-up). See the
+   [backup evidence](#first-scheduled-backups-after-the-2-gib-cutover) for
+   the most recent completed verification.
+2. **Post-migration monitoring.** After the overnight backups and after
+   one week of normal activity, review the [SaaS memory limits](#saas-memory-limit-rollout),
+   PostgreSQL and WAL growth, rollback volume occupancy, and worker disk
+   latency during builds and backups. Keep the original Retain PVs reserved
+   and source VMs powered off during the recovery window. The worker sizing
+   supports an estimated 10 additional default instances on `k8s-w01` and
+   15 on `k8s-w02`. Validate sustained tenant load and overlapping builds
+   and backups before relying on that density for production planning.
+
+For Store Admin monitoring, see the [live resource summary](#store-admin-running-saas-resource-summary)
+on `codex/security-job-network`.
+
+For pre-launch security work, resume the [exposure and isolation review](#public-exposure-and-saas-isolation-review).
+Use the [security checklist](SECURITY-READINESS.md#resume-the-disposable-test)
+for the remaining checks and launch criteria.
+For the header work, continue from the
+[opt-in header candidate](#opt-in-header-and-reporting-candidate) and the
+[real GitHub OAuth rehearsal](#real-github-oauth-rehearsal). Resume the
+[live rollout verification](#live-hsts-and-store-report-only-csp) and
+review aggregate Store CSP counts during the seven-day trial.
+
+For installer recovery work, start at the
+[verified external image backup](#verified-external-image-backup). Use installer
+branch `codex/hmlab-recovery-refresh` and the recorded candidate for the isolated
+registry import and digest-verified pull drill. Fresh-cluster acceptance follows
+under separate deployment authorization.
+
+For job network isolation, see [backend 167 enforcement](#namespace-wide-job-database-enforcement)
+on `codex/security-job-network`. Continue the remaining pre-launch security
+checks in the security checklist.
+
+For sizing work, use the [DigitalOcean sizing workflow](#target-saas-sizing-with-worker-failover)
+from `codex/saas-target-sizing` and check the installed Portal UI revision.
+Compare request headroom and measured build peaks for the intended migration
+scenario. The disk pilot currently covers the Construction Kit only. Confirm the [deployment progress flow](#project-deployment-progress)
+on the next normal project creation. Once Property and Fund
+Kit repositories are linked and pinned, rehearse upgrades on their
+disposable tenants before selecting any customers. The
+[scheduled rollout](#scheduled-construction-rollouts) is available for the next
+administrator-approved selection. The
+[backup addon release](#disposable-construction-backup-addon) passed the
+disposable upgrade. Store Admin showed `a1b59550` as both Installed and
+Pinned for Talabat, عقارى and the disposable Construction tenant after the
+operator's PRD rollout on November 13. For the next Construction release,
+verify the live pin, merge the reviewed `main` changes into the Kit's
+`PRD`, confirm the HMLAB Production build, then select the reviewed `PRD`
+commit in SaaS Packages. Follow the [rollout runbook](CONSTRUCTION-KIT-UPGRADES.md)
+for individual or scheduled upgrades in Store Admin. The restored disposable Construction
+subscription is available for signed-in inspection of Usage, Backups and
+Odoo logs. The retired disposable subscription shows its verified final
+backup. See the [usage checkpoint](#saas-subscription-usage-and-performance).
+
+For the separate SFTP task, resume the public SFTP upload and resume test on one selected Staging branch.
+Pull `codex/odootec-store`, verify the live cluster context and Helm revisions,
+then follow the [SFTP runbook](SFTP-BACKUP-UPLOAD.md#wan-troubleshooting-checkpoint).
+The later November 11 check already confirmed hostname resolution and the
+expected Ed25519 host key from `odootecsrv1`. Recheck the hostname and pinned
+key from that uploader before the test. Use the earlier WAN troubleshooting
+steps if the connection fails.
+
+Confirm the intended Staging branch and its SSH access policy, then verify an
+interrupted synthetic ZIP upload resumes, passes SHA-256, and reaches isolated
+validation. Stop at isolated validation. Record the branch, resume offset,
+validation outcome, and any temporary settings restored after the test.
+
+The separate PRD import still needs its
+[missing Odoo 20 addons](SFTP-BACKUP-UPLOAD.md#production-import-results).
+
+The following paragraph refers only to already completed HMLAB live work:
+
+No implementation remains pending for the approved Production PostgreSQL profile,
+resource budgets, proxy alignment or lifecycle work. Pull the latest main and
+recheck current capacity/revision before new work. Monitor memory, CPU throttling,
+query latency, connections and backup health as business traffic increases; this
+lab verification is not a peak-load benchmark. Keep the existing branch limits.
+Do not blindly reapply one-time migrations, change Staging profiles or delete
+private recovery/backup files without reviewing their retention and restore needs.

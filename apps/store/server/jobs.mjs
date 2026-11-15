@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import { enqueue, transaction } from './db.mjs';
+import { safeInstanceUrl } from './hmlab.mjs';
+import { email } from './mail.mjs';
+import { tenantAccessToken } from './tenant-access.mjs';
+
+export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
+  const lease = randomUUID();
+  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset'] : [])];
+  if (!kinds.length) return false;
+  const { rows:[job] } = await db.query(
+    `UPDATE jobs SET lease_token=$1,lease_until=now()+interval '90 seconds',attempts=attempts+1
+      WHERE id=(SELECT id FROM jobs WHERE kind=ANY($2) AND completed_at IS NULL AND available_at<=now()
+        AND (lease_until IS NULL OR lease_until<now()) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+      RETURNING *`, [lease,kinds]);
+  if (!job) return false;
+  const managed = job.kind === 'provision' && job.payload.managed === true;
+  const maxAttempts = managed ? 60 : 16;
+  let awaitingRestoreReservation = false;
+  try {
+    const { rows:[request] } = job.kind === 'reset' ? {rows:[job.payload]} : await db.query(
+      'SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
+      [job.payload.subscriptionId]);
+    if (!request) throw new Error('Subscription record unavailable.');
+    if (job.kind === 'retirement') {
+      if (request.instance_id!=='managed-'+request.id) throw Error('Invalid retirement identity.');
+      const {retirement}=await provider.retirement(request.instance_id);
+      const finished=retirement?.phase==='retired' || (retirement?.phase!=='deleting' && job.attempts>=3);
+      await transaction(db,async client=>{
+        const {rowCount}=await client.query(`UPDATE jobs SET
+          completed_at=CASE WHEN $3 THEN now() ELSE NULL END,available_at=now()+interval '30 seconds',
+          lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2`,
+          [job.id,lease,finished]);
+        if (rowCount && retirement?.phase==='retired') await client.query(
+          "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status='ready'",[request.id,request.instance_id]);
+      });
+    } else if (job.kind === 'provision') {
+      const restoring=Boolean(request.restore_source_id);
+      awaitingRestoreReservation=restoring && !request.instance_id;
+      const instance = request.instance_id ? await provider.status(request.instance_id) : restoring ?
+        await provider.restore('managed-'+request.restore_source_id,{
+          action:'start',id:request.id,backupId:request.restore_backup_id,odooSubdomain:request.odoo_subdomain,
+          company:job.payload.company,customerEmail:request.email,seats:request.seats,term:request.term
+        }) : await provider.provision({
+        id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term,
+        ...(managed && request.odoo_subdomain && {odooSubdomain:request.odoo_subdomain})
+      }, managed);
+      if (typeof instance.id !== 'string' || !/^[\w.-]{1,120}$/.test(instance.id) ||
+          (managed && instance.id !== 'managed-' + request.id) ||
+          (!managed && instance.id.startsWith('managed-')) ||
+          (request.instance_id && request.instance_id !== instance.id) ||
+          !['queued','provisioning','ready','failed'].includes(instance.status)) throw new Error('Invalid provisioning response.');
+      const url = safeInstanceUrl(instance.url);
+      if (instance.status === 'ready' && !url) throw new Error('Ready instance URL is invalid.');
+      await transaction(db, async client => {
+        const { rows } = await client.query('SELECT id FROM jobs WHERE id=$1 AND lease_token=$2 FOR UPDATE',[job.id,lease]);
+        if (!rows.length) return;
+        // A verified restore can wait indefinitely for the administrator's activation decision.
+        const pending = ['queued','provisioning'].includes(instance.status) &&
+          (job.attempts < maxAttempts || restoring);
+        const status = pending ? 'provisioning' : instance.status === 'ready' ? 'ready' : 'failed';
+        await client.query(
+          `UPDATE subscriptions SET instance_id=$2,status=$3,instance_url=$4,
+           ready_at=CASE WHEN $3='ready' THEN now() ELSE NULL END WHERE id=$1`,
+          [request.id,instance.id,status,status==='ready'?url:null]);
+        if (status==='ready') await enqueue(client,'ready','ready:'+request.id,{subscriptionId:request.id});
+        await client.query(`UPDATE jobs SET completed_at=CASE WHEN $2 THEN NULL ELSE now() END,
+           available_at=now()+interval '30 seconds',lease_token=NULL,lease_until=NULL,
+           error=CASE WHEN $3 THEN 'Provisioning did not complete' ELSE NULL END WHERE id=$1`,
+          [job.id,pending,status==='failed']);
+      });
+    } else {
+      const currentReset = job.kind !== 'reset' || (await db.query(
+        "SELECT 1 FROM password_resets WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(6)])).rowCount;
+      const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
+      if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
+      await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
+    }
+  } catch (failure) {
+    await transaction(db, async client => {
+      const terminal = job.kind!=='retirement' && ((!job.payload.restore || awaitingRestoreReservation) && job.attempts >= maxAttempts ||
+        job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status));
+      const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
+        available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
+        payload=CASE WHEN $4 AND kind='reset' THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'
+        WHERE id=$1 AND lease_token=$2`, [job.id,lease,Math.min(300,2**job.attempts),terminal]);
+      if (rowCount && terminal && job.kind==='provision') await client.query(
+        "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
+    });
+  }
+  return true;
+}

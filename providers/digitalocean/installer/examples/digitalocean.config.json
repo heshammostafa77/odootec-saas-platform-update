@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "provider": "digitalocean",
+  "context": "do-region-your-cluster",
+  "installation": "odoo-platform",
+  "platformNamespace": "odoo-platform",
+  "projectsNamespace": "odoo-projects",
+  "baseDomain": "apps.example.com",
+  "email": "admin@example.com",
+  "storageClass": "do-block-storage",
+  "productionDatabaseInstances": 3,
+  "platformDatabaseInstances": 3,
+  "stagingDatabaseInstances": 1,
+  "backup": {
+    "endpoint": "https://region.digitaloceanspaces.com",
+    "bucket": "your-platform-backups",
+    "region": "region",
+    "existingSecret": "platform-backup"
+  },
+  "registry": {
+    "destination": "registry.digitalocean.com/your-registry",
+    "pullSecret": "platform-registry-pull"
+  },
+  "github": {
+    "owner": "your-account",
+    "existingSecret": "platform-github-app"
+  },
+  "dns": {
+    "mode": "manual",
+    "existingSecret": "platform-dns"
+  },
+  "secretRefs": {
+    "bootstrap": "platform-setup-auth",
+    "connect": "project-connect"
+  },
+  "plannedProductionProjects": 1,
+  "plannedStagingEnvironments": 1
+}

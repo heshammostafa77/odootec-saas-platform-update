@@ -1,0 +1,18 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.saas_package_projects (
+    package text PRIMARY KEY CHECK (package IN ('construction', 'property', 'fund')),
+    project_uid uuid NOT NULL REFERENCES portal_catalog.records(uid) ON DELETE CASCADE,
+    revision uuid NOT NULL
+);
+REVOKE ALL ON portal_catalog.saas_package_projects FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_catalog.saas_package_projects TO portal_catalog_app;
+CREATE TABLE IF NOT EXISTS portal_catalog.saas_package_repositories (
+    package text PRIMARY KEY CHECK (package IN ('construction', 'property', 'fund')),
+    source jsonb CHECK (source IS NULL OR jsonb_typeof(source) = 'object'),
+    revision uuid NOT NULL
+);
+REVOKE ALL ON portal_catalog.saas_package_repositories FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON portal_catalog.saas_package_repositories TO portal_catalog_app;
+COMMIT;

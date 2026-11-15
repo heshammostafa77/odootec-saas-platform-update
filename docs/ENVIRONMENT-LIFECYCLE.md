@@ -1,0 +1,110 @@
+# Project, branch and storage lifecycle
+
+## Creation
+
+New HMLAB Production projects and Staging forks use live capacity admission before
+allocating resources. Checks require a healthy CNPG operator, fresh worker disk
+and memory telemetry, Ready/non-pressured nodes, CPU/memory reservations and a
+same-node database/rollback-PVC pair. New projects use a saved placement plan and
+bounded Odoo/PostgreSQL/proxy resources. Existing serving workload budgets are
+not retroactively changed. Local policy is configured through
+`environments/hmlab/values-hmlab-capacity.yaml`; another provider must supply appropriate CSI/admission
+policy instead of assuming HMLAB local-volume placement applies.
+
+New Production and Staging builds wait for their PostgreSQL cluster to be Ready
+before snapshot checks. The bounded readiness deadline begins after provisioning;
+failed readiness leaves serving data unchanged. Staging retains 2/project and
+12/platform limits. Retry-safe staging intents and duplicate-push protection remain.
+
+Trusted snapshot jobs check both remaining rollback-directory budget and actual
+filesystem headroom using current PostgreSQL database size. The estimate reserves
+at least 64MiB or twice database size, plus the configured worker disk reserve.
+Insufficient space stops the snapshot/check or takes the existing backup-failure
+recovery path; existing recovery files are never silently deleted. Production
+backups/rollback and PostgreSQL-backed sessions/attachments remain intact.
+
+## Cleanup memory and coordination
+
+Cleanup requests paged `PartialObjectMetadataList` responses from Kubernetes,
+which omit ConfigMap source bundles. Requests are bounded to 2MiB; unsupported or
+unexpected full-payload responses fail safely. Empty metadata collections may
+omit `items`, which is treated as an empty list. Deletion uses exact UID
+preconditions and a bounded sequential request stream. Whole-project cleanup
+processes environments sequentially; scrub Jobs have CPU/memory/ephemeral limits.
+
+The portal API has a general response-size cap. Its lab memory request/limit is
+128Mi/512Mi. It is a single durable worker, deployed with Recreate to avoid two
+portal workers overlapping during upgrades. A portal upgrade briefly interrupts
+the portal; independently running customer Odoo services continue. Do not scale
+portal replicas above one without adding distributed work coordination.
+
+The original volume scrub, claim ownership, immutable evidence and local slot
+recycling checks remain. Cleanup does not mark a volume reusable until successful
+scrub and ownership checks. Pending cleanup can retry after interruption. Changed
+ownership/UID, failed scrub, mounted claims or a reused slot stop unsafe deletion.
+
+## Delete branch
+
+In a project workspace, select a non-Production branch and use **Delete** in the
+branch action toolbar. Type its exact name in the popup. This queues permanent
+GitHub branch and related environment deletion; it is not a merge or promotion.
+Production requires the separate Delete Project flow. GitHub's default branch is
+also protected; change its default on GitHub first if appropriate.
+
+Signed GitHub `push` events with `deleted=true` automatically queue the same
+cleanup, as requested by the administrator. Tags, unlinked projects, wrong
+installation IDs and Production are not treated as environment deletions. No
+additional GitHub permissions or Kubernetes RBAC grants were required.
+
+A one-minute audit of complete GitHub branch inventories recovers missed deletion
+webhooks when `provisioning.branchDeletion.reconcileMissing` is enabled. Incomplete
+inventories, API failures or changed repository identities cannot authorize cleanup.
+It audits configured Staging and retained Development-build branches. GitHub's
+current default and the configured Production branch remain protected.
+
+```mermaid
+flowchart TD
+  A[Portal confirmation or verified missing GitHub branch] --> B[Durable deletion intent]
+  B --> C{Active build or import?}
+  C -->|Yes| D[Wait; cancel deleted-branch checks before live changes]
+  D --> C
+  C -->|No| E[Recheck Git ref, default branch and reservation]
+  E --> F{Staging or Development?}
+  F -->|Staging| G[Stop Odoo and PostgreSQL, scrub owned volumes]
+  G --> H[Remove services, route, database, claims and artifacts]
+  H --> I[Recycle verified-cleared local slots and remove DNS]
+  F -->|Development| J[Remove only that branch's check Jobs, pods and source artifacts]
+  I --> K[Complete; repository and PRD retained]
+  J --> K
+```
+
+Deletion state lives on the parent project's ConfigMap. An external deletion
+supersedes queued/checking/checked builds before live changes. Active migrations,
+recovery or imports must finish safely before cleanup. A changed Git head after
+portal confirmation cancels the ref deletion. Recreated branches seen before
+cleanup cancel stale requests. Once destructive cleanup has begun, wait for it
+to finish before reusing the branch name. Recreated reservations must not match a
+stale deletion fingerprint; completed cleanup cannot be reopened by a stale retry.
+
+Development currently has no persistent Odoo instance. Its cleanup is limited to
+its own build IDs; it must never delete the parent PRD database, backup PVC or
+serving workload. Staging cleanup removes its database and Odoo resources. The
+existing **Delete Staging** setting still removes only the environment while
+keeping its GitHub branch. **Delete Project** keeps the GitHub repository.
+
+## Operational limits
+
+Local PV sizes remain declarations, not filesystem quotas. These checks reduce
+risk and fail closed when measurements/budgets are insufficient; unrelated node
+writes, future database growth and custom modules can still exhaust resources.
+Monitor worker disks and restore backups regularly. Recovery snapshots and
+retained build history are not automatically pruned by this change: hitting a
+budget requires administrator review/expansion. RustFS archive retention remains
+separate; branch deletion does not delete Production backup archives.
+
+## Verification
+
+See the current checkpoint for deployed source/revision and final live results.
+Regression coverage includes metadata pagination/empty lists, UID preconditions,
+branch recreation/default/Production protection, interrupted deletion, missed
+webhooks, new-project admission, PostgreSQL readiness and snapshot headroom checks.

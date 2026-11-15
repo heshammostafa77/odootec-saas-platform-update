@@ -1,0 +1,28 @@
+export interface Project {
+  saasManaged?:boolean;
+  role?:"admin"|"developer";
+  httpWorkers:number|null;developmentModulePolicy:'all'|'selected'|'none';developmentModules:string[];
+  name:string; displayName:string; repository:string|null; ready:boolean; expired:boolean;
+  odooVersion:string; odooEdition:string; branch:string; host:string; provisioning:boolean; revision:string; message:string; expiresAt:string; connect:boolean; building:boolean; deleting:boolean; staging:Project[]; canShell:boolean; canMonitor:boolean; canDelete:boolean; canForkStaging:boolean; sftpAccessSettings?:boolean;
+}
+export interface OdooRelease {id:string;version:string;edition:string}
+export interface Catalog {odooReleases:OdooRelease[];configured:boolean;user:string|null;administrator:boolean;saasSubscriptions?:boolean;saasRuntime?:boolean;saasShell?:boolean;createEnabled:boolean;projects:Project[]}
+const object=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('The Projects API returned an unexpected response.');return x as Record<string,unknown>;};
+const text=(x:unknown,fallback='')=>typeof x==='string'?x:fallback;
+export function githubRepository(value:unknown):string|null{
+  if(typeof value!=='string')return null;
+  try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='github.com'&&!u.username&&!u.password&&!u.port&&/^\/[\w.-]+\/[\w.-]+\/?$/.test(u.pathname)&&!u.search&&!u.hash?u.href:null;}catch{return null;}
+}
+export function parseCatalog(value:unknown):Catalog {
+  const data=object(value);if(!Array.isArray(data.projects))throw Error('The Projects API returned an unexpected response.');
+  const parseProject=(value:unknown,stage=false):Project=>{
+    const p=object(value),name=text(p.name);if(!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,100}$/.test(name))throw Error('The Projects API returned an invalid project name.');
+    return {saasManaged:p.saasManaged===true,role:p.role==='developer'?'developer':p.role==='admin'?'admin':undefined,httpWorkers:typeof p.httpWorkers==='number'&&[0,2,3,4].includes(p.httpWorkers)?Number(p.httpWorkers):null,developmentModulePolicy:['all','selected','none'].includes(String(p.developmentModulePolicy))?p.developmentModulePolicy as 'all'|'selected'|'none':'all',developmentModules:Array.isArray(p.developmentModules)?p.developmentModules.filter((v):v is string=>typeof v==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(v)):[],name,displayName:text(p.displayName,name),repository:githubRepository(p.repository),ready:p.ready===true,expired:p.expired===true,odooVersion:text(p.odooVersion,'20.0'),odooEdition:text(p.odooEdition,'Community'),branch:text(p.branch,'main'),host:text(p.host),provisioning:p.provisioning===true,revision:text(p.revision),message:text(p.message),expiresAt:text(p.expiresAt),connect:p.connect===true,building:p.building===true,deleting:p.deleting===true,canShell:p.canShell===true,canMonitor:p.canMonitor===true,canDelete:p.canDelete===true,canForkStaging:p.canForkStaging===true,sftpAccessSettings:p.sftpAccessSettings===true,staging:!stage&&Array.isArray(p.staging)?p.staging.map(v=>parseProject(v,true)):[]};
+  };
+  const projects=data.projects.map(v=>parseProject(v));
+  const odooReleases=Array.isArray(data.odooReleases)?data.odooReleases.map(value=>{const r=object(value);return {id:text(r.id),version:text(r.version),edition:text(r.edition)};}).filter(r=>r.id&&r.version&&r.edition):[];
+  return {odooReleases,configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,saasSubscriptions:data.saasSubscriptions===true,saasRuntime:data.saasRuntime===true,saasShell:data.saasShell===true,createEnabled:data.createEnabled===true,projects};
+}
+export const visibleProjects=(catalog:Catalog,query:string)=>catalog.projects.filter(p=>!p.saasManaged&&p.repository&&p.displayName.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+export const projectHref=(name:string)=>'/projects?'+new URLSearchParams({project:name});
+export const projectStatus=(project:Project)=>project.expired?'Suspended':project.ready?'Ready':'Pending';

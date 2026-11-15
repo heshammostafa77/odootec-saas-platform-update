@@ -1,0 +1,190 @@
+# OdooTec SaaS Store
+
+The pilot is a separate React and Node.js app for `store.dev.odootec.com`.
+Customers choose Odoo Construction, Property Management, or Fund Management,
+then select a term and number of users. An administrator approves the request
+before a worker provisions the tenant. There is no payment step.
+
+The store owns accounts, sessions, subscription requests and its job queue in
+a dedicated PostgreSQL database. HMLAB owns the customer Odoo project, production
+instance, database, route, backups and operations. The selected term and seat
+count are passed to HMLAB. The Store does not enforce Odoo seat limits. Managed
+project expiry is applied by HMLAB; the legacy pilot keeps its original lifecycle.
+See [managed provisioning](../docs/MANAGED-SAAS-PROVISIONING.md).
+
+## Local verification
+
+With Node.js 24 or newer and a dedicated disposable PostgreSQL database:
+
+```sh
+cd store
+npm ci
+npm run build
+# Set DATABASE_URL for a disposable, empty store database first.
+npm run db:init
+npm start
+```
+
+Open http://127.0.0.1:4173. Set `STORE_ORIGIN` if changing the URL. To run the
+integration test, point `STORE_TEST_DATABASE_URL` at a separate empty disposable
+database and run `npm test`. It tests the real store API and PostgreSQL schema,
+a fake HMLAB service, captured emails and access from a second customer account.
+It creates test records, so use a fresh database for each run.
+
+## Dashboard release and rollback checklist
+
+Before publishing, review the four dashboard screens at desktop and phone
+widths. Run the Store production build and the legacy and managed integration
+tests against separate disposable PostgreSQL databases. Set
+`STORE_MANAGED_TEST_DATABASE_URL` for the managed test. Confirm that a customer
+cannot read another account’s subscription and that approval and decline act
+only on the selected request. Include a temporary provisioning failure in the
+managed test and verify the retry creates one project and one ready email.
+
+Before an authorized rollout, record the installed Helm revision, both running
+image digests, and the Store preview, signup, and provider settings. Pin the
+candidate image by digest and preserve the installed
+Secret references. The dashboard redesign uses the existing schema and APIs.
+
+After rollout, check the web and worker deployments, public HTTPS and the
+developer pilot banner. Use authorized test accounts to verify customer sign-in,
+subscription selection, Odoo launch, Instance health, backup status, and log
+filters. Check the admin queue and review screen against an existing request.
+Use the local rehearsal evidence for approval and retry unless a live test order
+has been authorized separately. Keep the rollout only if both roles can open
+their screens and the worker and existing orders remain healthy.
+
+If the dashboard blocks access, shows another account’s data, misroutes a
+decision, or affects the worker, roll the `odootec-store` release in namespace
+`odootec-store` back to the recorded known-good Helm revision. Verify both
+deployments are ready with their previous image digests, then repeat HTTPS,
+sign-in, customer isolation, and queue checks. Keep the Store database and
+existing orders in place during a dashboard rollback.
+
+## Pilot deployment
+
+The HMLAB release is deployed in namespace `odootec-store`. The pinned image
+and preview flag are in [values-hmlab.yaml](values-hmlab.yaml).
+[`infra/hmlab-database.yaml`](infra/hmlab-database.yaml) records its separate
+CloudNativePG cluster and retained local storage. The local directory
+`/var/lib/hmlab-volumes/odootec-store-db` exists on both workers. Each claim
+requests 5 GiB from the node filesystem; this is not a filesystem quota.
+The `https-dev` listener namespace selector includes `odootec-store`.
+The existing read-only registry pull Secret was provisioned in that namespace.
+
+Keep `preview: true` to display the developer pilot banner. After reserving the
+administrator account, set `acceptRequests: true` to open signup and let users
+submit requests for manual review. Signup and request submission do not create
+HMLAB jobs. Administrators can decline or delete unused requests. Approval
+requires the HMLAB provider, and a request with an instance cannot be deleted
+from the store. Public password reset and notifications also require SMTP.
+
+Build the Docker image from this directory and publish it to the private
+registry. Use a digest reference for `image` in the Helm chart. Use a dedicated
+database and login with no access to the portal catalog or Odoo databases.
+Prepare these Secret references in the store namespace:
+
+| Values key | Secret keys |
+| --- | --- |
+| `databaseSecret` | `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and optionally `PGPORT` |
+| `databaseCaSecret` | `ca.crt`, with the PostgreSQL CA |
+| `hmlabSecret` | `HMLAB_STORE_API_URL`, `HMLAB_STORE_API_TOKEN` |
+| `smtpSecret` | `SMTP_URL`, `STORE_MAIL_FROM` |
+
+Set `cnpgCluster` to use the operator's generated application login and CA
+instead of providing `databaseSecret` and `databaseCaSecret`. The Helm schema
+job initializes the database before install and upgrade. On the HMLAB Mac, use
+`bash scripts/set-store-admin-password.sh hmr@odootec.com` from the repository
+root to create the first administrator through hidden local prompts. For an
+existing administrator, append `--reset-password` to rotate the password and
+invalidate their existing sessions.
+For an HMLAB deployment, verify that the `https-dev` listener allows the store
+namespace, DNS resolves to the correct ingress, and the certificate covers the
+store hostname. The Helm chart ships a separate web Deployment, worker Deployment,
+Service and HTTPRoute. Configure SMTP and verify mail delivery before onboarding
+customers. For the pilot, verify the customer's email and entitlement
+during the manual approval step.
+
+### Google Workspace mail
+
+In Google Admin, go to **Apps → Google Workspace → Gmail → Routing → SMTP relay
+service**. Allow registered Workspace senders, authorize the actual static
+public outbound IP used by the store workers, and require TLS. Verify egress
+from both workers before relying on a single IP. Use a dedicated Workspace
+sender when available. After the relay policy is active, set `smtpSecret` to
+the name of a Kubernetes Secret in `odootec-store` containing
+`SMTP_URL=smtp://smtp-relay.gmail.com:587` and
+`STORE_MAIL_FROM=OdooTec SaaS <your-registered-sender@odootec.com>`. The mail
+worker requires STARTTLS. Verify delivery to an internal test mailbox before
+opening the pilot to customers.
+
+## HMLAB provider contract
+
+In the HMLAB portal, open **Projects → Settings → SaaS Packages**. The platform
+owner can link each package to an existing provisioned project. Links are stored
+in `portal_catalog.saas_package_projects`. Apply
+[`scripts/saas-package-projects.psql`](../scripts/saas-package-projects.psql)
+to the `platform` database before deploying the portal update.
+
+For the store integration, configure `saasPackageReaderSecret` on the portal
+with a `token` key. Set `HMLAB_PACKAGE_API_URL` to the HTTPS portal origin and
+`HMLAB_PACKAGE_READER_TOKEN` to the same token in the store's HMLAB integration
+Secret. The store reads `GET /api/saas-packages/source?package=construction`
+at approval time and records the returned `project:<uuid>` reference on the
+request. Remapping affects future approvals. A removed project cannot be
+substituted by a new project with the same name.
+
+The Construction Kit pilot uses a dedicated HTTPS API and namespaced service
+account. Its pinned release ties the source UUID to the verified database
+checksum, Odoo image, and addon bundle. It has separate single-order slots
+for the synthetic rehearsal and the designated live customer. Store signup
+and request intake remain public. An administrator can approve provisioning
+only for the designated Construction Kit test customer.
+
+For the live test, create the customer account at `/create-account` and
+submit a Construction Kit request. Sign in with the separate administrator
+account at `/admin` and approve the request. The customer sees the result at
+`/account` and receives a ready email with a 24-hour access link. The link
+requires the matching store account to reveal the initial Odoo credentials.
+The customer should change the initial password after signing in to Odoo.
+The admin portal can delete pending or declined requests that have no tenant.
+Configure the store's existing HMLAB Secret reference with
+`STORE_PILOT_EMAIL` and `STORE_TENANT_ACCESS_KEY` in addition to the provider
+and reader settings. Keep both the access signing key and provider token
+out of Git.
+
+- `POST /v1/instances`: accepts `{id, template, company, customerEmail, seats, term}`.
+  Repeated requests with the same `Idempotency-Key` must resolve to the same
+  project. Return `{id, status, url?}` and provision in the background.
+- `GET /v1/instances/:id`: returns the same shape. Status is `queued`,
+  `provisioning`, `ready`, or `failed`. Return an HTTPS Odoo URL at Ready.
+  Only report Ready when the tenant, route, and customer login setup work.
+- `GET /v1/instances/:id/details`: returns `{monitoring:{status,availability},
+  backup:{completedAt},logs:[{level,message}]}`. Provide only tenant-scoped,
+  redacted logs and operational summaries. Never return credentials or raw
+  infrastructure metadata.
+
+The pilot manifests and registration script are in [provisioner](provisioner).
+Registration runs on the HMLAB control plane and takes the path to the verified
+dump. It creates a fresh namespace, stores the checksum-pinned seed privately,
+and adds that namespace to the existing HTTPS listener. Use `smoke.mjs` with
+a disposable loopback PostgreSQL database, `PILOT_TEST_DATABASE_URL`,
+`PILOT_PROVIDER_URL`, and the pilot token supplied through stdin. The smoke
+test drives store signup, order approval, and the worker against the live API.
+It captures mail locally. Replaying the same slot in a fresh test database
+requires its UUID in `PILOT_RETRY_ORDER_ID`. The provisioner creates tenant
+credentials as a Kubernetes Secret. Tenant backup reporting and billing or
+seat enforcement are outside this rehearsal.
+
+Create one master HMLAB project per vertical. Release a tested combination of
+pinned Odoo image, pinned addon revisions and a sanitized database seed with its
+attachments. Seed a new customer PRD from that release, assign independent
+credentials and initialize production integrations. Publish a new version of
+the template for future subscriptions. Upgrade existing tenants through staging
+validation and the production backup and rollback workflow so their data remains
+in place.
+
+The storefront artwork is generated product illustration: a hosted Odoo
+workspace with a timeline and monitoring, a construction schedule with costs,
+a property occupancy and maintenance dashboard, and a fund portfolio report.
+The illustrations contain example data.

@@ -1,0 +1,44 @@
+{{- with .Values.github.provisioning }}
+{{- if (.proxy | default dict).envoyPolicy }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: project-odoo-proxy
+  namespace: {{ .namespace }}
+spec:
+  targetSelectors:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      matchExpressions:
+        - key: hmlab.io/project
+          operator: Exists
+        - key: hmlab.io/proxy-mode
+          operator: NotIn
+          values: [envoy-only]
+  timeout:
+    http:
+      streamIdleTimeout: 900s
+{{- end }}
+{{- end }}
+{{- with .Values.github.provisioning }}
+{{- if and (($.Values.gateway).enabled) ((.proxy | default dict).redirectHTTP) }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: project-https-redirect
+  namespace: {{ $.Values.gateway.namespace | default $.Release.Namespace }}
+spec:
+  hostnames: [{{ printf "*.%s" $.Values.baseDomain | quote }}]
+  parentRefs:
+    - name: {{ $.Values.gateway.name }}
+      sectionName: {{ $.Values.gateway.httpListener }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            port: 443
+            statusCode: 301
+{{- end }}
+{{- end }}

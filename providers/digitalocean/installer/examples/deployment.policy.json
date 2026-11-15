@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "accountID": "replace-with-account-uuid",
+  "portalImage": "registry.digitalocean.com/your-registry/portal-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "stateBackend": {
+    "organization": "your-organization",
+    "workspace": "odoo-platform-pilot"
+  },
+  "mode": "pilot",
+  "reviewedCosts": false,
+  "independentImagesVerified": false,
+  "reviewedPortalPermissions": false
+}

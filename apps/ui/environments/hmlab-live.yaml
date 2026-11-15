@@ -1,0 +1,4 @@
+# Authorized HMLAB live UI cutover; APIs/login remain on platform-setup.
+live:
+  enabled: true
+  serve: true

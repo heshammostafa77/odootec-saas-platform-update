@@ -1,0 +1,82 @@
+{{- with .Values.github.provisioning }}
+{{- if and .backups .backups.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: project-backup-worker
+  namespace: {{ .namespace }}
+data:
+  backup.py: |
+{{ $.Files.Get "app/backup-worker.py" | indent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-backups
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/backup-job: "true"}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - {key: cnpg.io/cluster, operator: Exists}
+      ports: [{port: 5432}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+      ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: project-import-worker
+  namespace: {{ .namespace }}
+data:
+  import.py: |
+{{ $.Files.Get "app/import-worker.py" | indent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-import-validation
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/import-job: "true"}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+      ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-import-apply
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/import-apply: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - {key: cnpg.io/cluster, operator: Exists}
+      ports: [{port: 5432}]
+{{- end }}
+{{- end }}

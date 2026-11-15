@@ -1,0 +1,31 @@
+{
+  "sourceRevision": "4422bebb59184436c6dfc8765cfc2b8cbf1d366d",
+  "binaryImagesIncluded": false,
+  "archivePreservationVerified": false,
+  "images": [
+    {
+      "id": "18-enterprise",
+      "source": "registry.cloud.odootec.com/odoo-enterprise@sha256:0ad14da5cae302bd11caff7d9262811808c72a007bfc6e45eacdcf05c01bb113",
+      "validatedPlatform": "linux/amd64",
+      "archiveStatus": "pending-home-LAN-or-server-copy"
+    },
+    {
+      "id": "19-enterprise",
+      "source": "registry.cloud.odootec.com/odoo-enterprise@sha256:788c57f1cb0f49dd2e7f7ddca2ffcaf0c4a2d2ae6ea1de513186d8aac4ed73ab",
+      "validatedPlatform": "linux/amd64",
+      "archiveStatus": "pending-home-LAN-or-server-copy"
+    },
+    {
+      "id": "20-enterprise",
+      "source": "registry.cloud.odootec.com/odoo-enterprise@sha256:0874db018c76043dc1c3bfae524fca76bdab945e2591808d492c4bcbf53245ec",
+      "validatedPlatform": "linux/amd64",
+      "archiveStatus": "pending-home-LAN-or-server-copy"
+    },
+    {
+      "id": "20-community",
+      "source": "docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c",
+      "validatedPlatform": "linux/amd64",
+      "archiveStatus": "pending-home-LAN-or-server-copy"
+    }
+  ]
+}

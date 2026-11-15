@@ -1,0 +1,338 @@
+import { openPostgresCatalog } from './project-catalog.mjs';
+import { saasPackageRoutes } from './saas-packages.mjs';
+import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
+import { subscriptions } from './subscriptions.mjs';
+import { managedSaasRoutes } from './managed-saas.mjs';
+import { registerHooks } from 'node:module';
+import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
+import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
+import { proxmoxMonitor, proxmoxScope } from "./proxmox-monitor.mjs";
+import { request } from 'node:https';
+import { createServer as httpServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+
+const asset = name => readFileSync(new URL(name, import.meta.url));
+const defaults = JSON.parse(asset('defaults.json'));
+const githubModule = new URL('./github.mjs', import.meta.url).href;
+const githubLoader = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === githubModule) return {url:githubModule, shortCircuit:true};
+    return next(specifier,context);
+  },
+  load(url, context, next) {
+    if (url === githubModule) return {format:'module',source:gunzipSync(asset('github.mjs.gz')).toString('utf8'),shortCircuit:true};
+    return next(url,context);
+  }
+});
+const {githubRoutes} = await import(githubModule);
+githubLoader.deregister();
+const index = gunzipSync(asset('index.html.gz'));
+const password = process.env.SETUP_PASSWORD;
+if (!password) throw new Error('SETUP_PASSWORD is required');
+const expected = Buffer.from('admin:' + password);
+const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
+const api = '/apis/postgresql.cnpg.io/v1';
+const clusters = api + '/namespaces/' + process.env.NAMESPACE + '/clusters';
+const cluster = clusters + '/' + defaults.clusterName;
+const key = 'setup.hmlab.io/configuration';
+const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function kubernetes(path, body, method = body ? 'POST' : 'GET', { plainText = false, metadataOnly = false, maxResponseBytes = 16*1024*1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body && JSON.stringify(body);
+    const req = request({
+      hostname: 'kubernetes.default.svc', path,
+      method,
+      ca: readFileSync(account + 'ca.crt'),
+      headers: {
+        ...(metadataOnly && {Accept:'application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1'}),
+        Authorization: 'Bearer ' + readFileSync(account + 'token', 'utf8').trim(),
+        ...(body && { 'Content-Type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json', 'Content-Length': Buffer.byteLength(payload) })
+      }
+    }, async response => {
+      try {
+        let data = '', bytes = 0;
+        response.setEncoding('utf8');
+        for await (const chunk of response) {
+          bytes += Buffer.byteLength(chunk);
+          if(bytes>maxResponseBytes){response.destroy();throw Error('Kubernetes response exceeded the bounded size limit.');}
+          data += chunk;
+          if (plainText && data.length > 300000) throw new Error('Log response exceeded the size limit.');
+        }
+        const status = response.statusCode;
+        resolve({ status, data: status === 404 ? null : plainText && status === 200 ? data : JSON.parse(data) });
+      } catch (error) { reject(error); }
+    });
+    req.setTimeout(8000, () => req.destroy(new Error('Kubernetes API timed out')));
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+async function current() {
+  const [operator, storage] = await Promise.all([
+    kubernetes(api), kubernetes('/apis/storage.k8s.io/v1/storageclasses')
+  ]);
+  if (storage.status !== 200) throw new Error('Unable to list StorageClasses');
+  if (![200, 404].includes(operator.status)) throw new Error('Unable to discover CloudNativePG');
+  const installed = operator.status === 200 && operator.data.resources.some(resource => resource.name === 'clusters');
+  const result = installed ? await kubernetes(cluster) : null;
+  if (result && ![200, 404].includes(result.status)) throw new Error('Unable to read PostgreSQL cluster');
+  const object = result?.status === 200 ? result.data : null;
+  const storageClasses = storage.data.items.map(item => item.metadata.name).sort();
+  return { installed, storageClasses, object };
+}
+
+function configuration(input, storageClasses) {
+  const baseDomain = String(input.baseDomain ?? '').trim().toLowerCase();
+  const storageClass = input.storageClass;
+  const size = input.size;
+  const instances = Number(input.instances);
+  if (baseDomain.length > 246 || !baseDomain.includes('.') || !baseDomain.split('.').every(part => dnsLabel.test(part))) {
+    throw new Error('Enter a valid base domain such as cloud.odootec.com.');
+  }
+  if (!storageClasses.includes(storageClass)) throw new Error('Select an available StorageClass.');
+  if (typeof size !== 'string' || !/^[1-9][0-9]{0,4}Gi$/.test(size)) throw new Error('Enter a volume size in Gi, such as 10Gi.');
+  if (![1, 2, 3].includes(instances)) throw new Error('Choose one, two, or three database instances.');
+  return { baseDomain, storageClass, size, instances };
+}
+
+const githubConfig = JSON.parse(asset('github.json'));
+const postgresCatalog = process.env.PORTAL_CATALOG_HOST
+  ? openPostgresCatalog(githubConfig.provisioning?.namespace) : null;
+const catalogRequest = postgresCatalog?.request ?? kubernetes;
+const projectSubscriptions = subscriptions(githubConfig, kubernetes, catalogRequest);
+const infrastructure = infrastructureMonitor(kubernetes, githubConfig, process.env.NAMESPACE, defaults.clusterName, catalogRequest);
+const runningResources = runningProjectResources(kubernetes, githubConfig, catalogRequest);
+if (projectSubscriptions) {
+  async function reconcileSubscriptions() {
+    try { await projectSubscriptions.refresh(); }
+    catch (error) { console.error(error.message); }
+    finally { setTimeout(reconcileSubscriptions, 15000).unref(); }
+  }
+  void reconcileSubscriptions();
+}
+const managedSaasEnabled = Boolean(process.env.MANAGED_SAAS_TOKEN && postgresCatalog);
+const projects = githubRoutes({
+  managedSaasEnabled,
+  readKitRelease: postgresCatalog && (async solution=> (await postgresCatalog.saasPackages.resolveRepository(solution))?.source),
+  config: githubConfig,
+  saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
+  resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
+  canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
+  projectSubscriptions,
+  credentials: {
+    clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,
+    clientSecret: process.env.GITHUB_LOGIN_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET,
+    appId: process.env.GITHUB_APP_ID,
+    privateKey: process.env.GITHUB_PRIVATE_KEY,
+    webhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
+    pilotConnectKey: process.env.PILOT_ODOO_CONNECT_KEY,
+    cloudflareDnsToken: process.env.PROJECT_CLOUDFLARE_DNS_TOKEN,
+    projectKey: process.env.PROJECT_CONNECT_KEY,
+
+    connectKey: process.env.ODOO_CONNECT_KEY,
+    sessionKey: password
+  },
+  kubernetes,
+  catalogRequest,
+  html: gunzipSync(asset('projects.html.gz'))
+});
+
+const packages = saasPackageRoutes({
+  catalog: postgresCatalog?.saasPackages,
+  isOwner: projects.isOwner,
+  resolveSource: projects.resolveSaasRepository,
+  listCommits: projects.listSaasRepositoryCommits,
+  odooReleases: projects.saasOdooReleases,
+  origin: githubConfig.origin,
+  token: process.env.SAAS_PACKAGE_READER_TOKEN
+});
+const saasSubscriptions = saasSubscriptionRoutes({
+  viewers: postgresCatalog?.saasViewers,
+  managedProjects: postgresCatalog?.saasProjects,
+  runtimeNamespace: process.env.SAAS_RUNTIME_NAMESPACE,
+  prometheusUrl: githubConfig.prometheusUrl,
+  kubernetes,
+  projects,
+  origin: githubConfig.origin,
+  storeUrl: process.env.SAAS_STORE_REPORT_URL,
+  token: process.env.SAAS_STORE_REPORT_TOKEN
+});
+
+const managedSaas = managedSaasRoutes({
+  addressAvailable: projects.saasAddressAvailable,
+  token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
+  releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
+  mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
+  mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
+  reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
+  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
+  updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
+  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults
+});
+const server=httpServer({requestTimeout:1800000},async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  const send = (status, body) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (req.url === '/healthz' && req.method === 'GET') {
+    const ok = !postgresCatalog || await postgresCatalog.ready().catch(() => false);
+    return send(ok ? 200 : 503, { ok });
+  }
+  const url = new URL(req.url, 'http://localhost');
+  if (await managedSaas(req, url, send)) return;
+  if (await packages(req, url, send)) return;
+  if (await saasSubscriptions.route(req, url, send)) return;
+  if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
+    if (projects.isSignedIn(req)) {
+      res.writeHead(303, { Location: '/projects' });
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(gunzipSync(asset('login.html.gz')));
+  }
+  if(url.pathname.startsWith('/terminal-assets/')){
+    const name=url.pathname.slice('/terminal-assets/'.length),types={'xterm.js':'text/javascript','addon-fit.js':'text/javascript','xterm.css':'text/css'};
+    if(req.method!=='GET'||!types[name]||!await projects.canUseShellAssets(req))return send(403,{error:'Terminal assets are restricted to the administrator.'});
+    res.writeHead(200,{'Content-Type':types[name],'Content-Encoding':'gzip'});return res.end(readFileSync('/terminal/'+name+'.gz'));
+  }
+  if (await projects(req, res, send)) return;
+  const header = req.headers.authorization ?? '';
+  const supplied = header.startsWith('Basic ') ? Buffer.from(header.slice(6), 'base64') : Buffer.alloc(0);
+  if (projects.configured && !projects.isOwner(req)) {
+    if (req.method === 'GET' && ['/setup', '/subscriptions', '/infrastructure'].includes(url.pathname) && !projects.isSignedIn(req)) {
+      res.writeHead(303, { Location: '/login' });
+      return res.end();
+    }
+    return send(projects.isSignedIn(req) ? 403 : 401, { error: 'Sign in with the platform owner GitHub account.' });
+  }
+  if (!projects.configured && (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))) {
+    res.setHeader('WWW-Authenticate', 'Basic realm="Platform setup", charset="UTF-8"');
+    return send(401, { error: 'Sign in as admin with the setup password.' });
+  }
+  if (url.pathname === '/infrastructure' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(gunzipSync(asset('infrastructure.html.gz')));
+  }
+  if (url.pathname === '/infrastructure.js' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    return res.end(gunzipSync(asset('infrastructure-ui.js.gz')));
+  }
+  if (url.pathname === '/api/infrastructure') {
+    if (req.method !== 'GET') return send(405, { error: 'Read-only monitoring endpoint.' });
+    try {
+      if (url.searchParams.get('view') === 'proxmox') {
+        const scope = proxmoxScope(url.searchParams);
+        if (!scope) return send(400, {error: 'Choose a Proxmox host and time range.'});
+        return send(200, await proxmoxMonitor({prometheusUrl:githubConfig.prometheusUrl, scope}));
+      }
+      if (url.searchParams.get('view') === 'running') return send(200, await runningResources());
+      const snapshot = await infrastructure();
+      if (url.searchParams.get('view') !== 'history') return send(200, snapshot);
+      const scope = historyScope(url.searchParams, snapshot.projectResources);
+      if (!scope) return send(400, {error: 'Choose an available resource and time range.'});
+      return send(200, await infrastructureHistory({prometheusUrl: githubConfig.prometheusUrl,
+        namespace: githubConfig.provisioning?.namespace || 'hmlab-projects', scope}));
+    }
+    catch (error) {
+      console.error(error.message);
+      return send(503, { error: 'Infrastructure monitoring is temporarily unavailable.' });
+    }
+  }
+  if (['/', '/setup'].includes(url.pathname) && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(index);
+  }
+  if (req.url === '/subscriptions' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(gunzipSync(asset('subscriptions.html.gz')));
+  }
+  const subscriptionUrl = new URL(req.url, 'http://localhost');
+  if (subscriptionUrl.pathname === '/api/subscriptions' && projectSubscriptions) {
+    try {
+      if (req.method === 'GET') {
+        const records = await projectSubscriptions.list();
+        return send(200, { projects: records.map(({ data }) => ({
+          name: data.name, code: data.subscriptionCode || null, expiresAt: data.expiresAt || null
+        })) });
+      }
+      if (req.method !== 'POST') return send(405, { error: 'Method not allowed.' });
+      if (req.headers.origin !== githubConfig.origin || req.headers['x-hmlab-subscription'] !== '1') {
+        return send(403, { error: 'Invalid subscription request.' });
+      }
+      if (subscriptionUrl.searchParams.get('action') === 'issue') {
+        return send(201, { code: await projectSubscriptions.issue() });
+      }
+      const result = await projectSubscriptions.renew(subscriptionUrl.searchParams.get('project'),
+        subscriptionUrl.searchParams.get('expiresAt') || null,
+        subscriptionUrl.searchParams.get('newExpiry'));
+      return send(result.status, result.body);
+    } catch (error) {
+      console.error(error.message);
+      return send(503, { error: 'Could not manage subscriptions. Try again.' });
+    }
+  }
+  if (req.url !== '/api/setup') return send(404, { error: 'Page not found.' });
+  try {
+    if (req.method === 'GET') {
+      const { installed, storageClasses, object } = await current();
+      const config = object?.metadata.annotations?.[key];
+      const ready = object?.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True') ?? false;
+      return send(200, {
+        installed, storageClasses, defaults,
+        database: object && { config: config ? JSON.parse(config) : null, ready, phase: object.status?.phase ?? 'Pending' }
+      });
+    }
+    if (req.method !== 'POST') return send(405, { error: 'Method not allowed.' });
+    if (req.headers['content-type'] !== 'application/json' || req.headers['x-platform-setup'] !== '1') {
+      return send(415, { error: 'Unsupported request.' });
+    }
+    if (projects.configured && req.headers.origin !== githubConfig.origin) {
+      return send(403, { error: 'Invalid setup request.' });
+    }
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+      if (Buffer.byteLength(raw) > 4096) return send(413, { error: 'Request is too large.' });
+    }
+    const { installed, storageClasses, object } = await current();
+    if (!installed) return send(409, { error: 'Install a compatible CloudNativePG operator before initializing.' });
+    let config;
+    try { config = configuration(JSON.parse(raw), storageClasses); }
+    catch (error) { return send(400, { error: error.message }); }
+    const serialized = JSON.stringify(config);
+    const existing = found => found.metadata.annotations?.[key] === serialized
+      ? send(200, { message: 'Initialization already requested.' })
+      : send(409, { error: 'The cluster already exists with different settings. Review it in Kubernetes.' });
+    if (object) return existing(object);
+    const result = await kubernetes(clusters, {
+      apiVersion: 'postgresql.cnpg.io/v1', kind: 'Cluster',
+      metadata: { name: defaults.clusterName, annotations: { [key]: serialized } },
+      spec: {
+        instances: config.instances,
+        ...(defaults.image && { imageName: defaults.image }),
+        enableSuperuserAccess: false,
+        affinity: { topologyKey: defaults.topologyKey, podAntiAffinityType: 'required' },
+        bootstrap: { initdb: { database: 'platform', owner: 'platform' } },
+        storage: { storageClass: config.storageClass, size: config.size }
+      }
+    });
+    if (result.status === 201) return send(201, { message: 'PostgreSQL provisioning started.' });
+    if (result.status === 409) {
+      const found = await kubernetes(cluster);
+      if (found.status === 200) return existing(found.data);
+    }
+    return send(502, { error: result.data.message ?? 'Kubernetes rejected the cluster request.' });
+  } catch (error) {
+    console.error(error.message);
+    return send(503, { error: 'Could not check Kubernetes prerequisites. See portal logs.' });
+  }
+});
+server.on('upgrade',(req,socket,head)=>{void projects.upgrade(req,socket,head).catch(()=>socket.destroy());});
+server.listen(8080);

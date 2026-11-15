@@ -1,0 +1,10 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.saas_subscription_viewers (
+    github_id bigint PRIMARY KEY CHECK (github_id > 0),
+    login text NOT NULL
+);
+REVOKE ALL ON portal_catalog.saas_subscription_viewers FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_catalog.saas_subscription_viewers TO portal_catalog_app;
+COMMIT;

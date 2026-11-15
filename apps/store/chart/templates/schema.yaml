@@ -1,0 +1,44 @@
+{{- if .Values.initializeSchema }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-schema
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecret }}
+      imagePullSecrets: [{name: {{ . | quote }}}]
+      {{- end }}
+      containers:
+        - name: schema
+          image: {{ required "Set the pinned store image" .Values.image | quote }}
+          command: ["node", "server/migrate.mjs"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            {{- include "odootec-store.databaseEnv" . | nindent 12 }}
+          {{- if not .Values.cnpgCluster }}
+          envFrom:
+            {{- include "odootec-store.databaseEnvFrom" . | nindent 12 }}
+          {{- end }}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          volumeMounts:
+            - {name: database-ca, mountPath: /database-ca, readOnly: true}
+      volumes:
+        {{- include "odootec-store.databaseVolume" . | nindent 8 }}
+{{- end }}

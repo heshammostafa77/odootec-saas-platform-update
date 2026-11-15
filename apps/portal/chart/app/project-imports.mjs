@@ -1,0 +1,284 @@
+import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
+import {randomBytes} from 'node:crypto';
+import {backupStore} from './backup-s3.mjs';
+import {buildLock} from './builds.mjs';
+import {projectSftpImports} from './project-sftp-imports.mjs';
+import {subscriptionPaused,pausedAnnotation} from './subscriptions.mjs';
+import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
+const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
+const importPhases = {
+  uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
+  ssh_uploading: ['INFO', 'Waiting for the SFTP upload.'],
+  ssh_transfer: ['INFO', 'Upload sealed. Copying to private storage and verifying the checksum.'],
+  queued: ['INFO', 'Upload complete. Isolated validation is queued.'],
+  validating: ['INFO', 'Restoring the ZIP into an isolated database for validation.'],
+  ready: ['INFO', 'Validation passed. Waiting for confirmation to replace the database.'],
+  quiescing: ['INFO', 'Replacement confirmed. Stopping application writes.'],
+  backing_up: ['INFO', 'Application stopped. Creating the safety backup.'],
+  applying: ['INFO', 'Safety backup complete. Restoring the validated database.'],
+  starting: ['INFO', 'Database restored. Checking Odoo readiness.'],
+  completed: ['INFO', 'Database import completed and Odoo is ready.'],
+  rolling_back: ['WARNING', 'Import or readiness failed. Restoring the safety backup.'],
+  recovering: ['WARNING', 'Checking readiness of the original database.'],
+  rolled_back: ['WARNING', 'Import rolled back and the original database is ready.'],
+  failed: ['ERROR', 'Database import failed. See Backups for the operation status.'],
+  recovery_required: ['ERROR', 'Recovery requires an administrator. Maintenance remains enabled.']
+};
+
+function importEvents(state) {
+  const history = Array.isArray(state.logEvents) ? state.logEvents : [];
+  return history.length ? history : [{ phase: state.phase, at: state.updatedAt || state.createdAt }];
+}
+const clone=x=>JSON.parse(JSON.stringify(x));
+const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
+export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient}) {
+  const settings=config.provisioning,storage=settings?.backups;
+  if(!storage?.enabled)return null;
+  const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
+  const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Import Kubernetes operation failed ('+r.status+')');return r.data;};
+  const path=s=>'/apis/apps/v1/namespaces/'+ns+'/deployments/'+s.environment+'-odoo';
+  const all=async()=> (await checked(maps+'?labelSelector=hmlab.io/import-record=true')).items;
+  const save=async(record,s,phase,message)=>{
+    const updatedAt = new Date().toISOString();
+    const logEvents = importEvents(s);
+    s = { ...s, phase, message, updatedAt,
+      logEvents: [...logEvents, ...(phase === s.phase ? [] : [{phase, at:updatedAt}])].slice(-24) };
+    await checked(maps+'/'+s.id,{metadata:{resourceVersion:record.metadata.resourceVersion},data:{state:JSON.stringify(s)}},'PATCH');
+  };
+  async function environment(project,branch){const p=await resolve(project,branch);if(!p||p.record.data.deleting||!p.record.data.provisioned||subscriptionPaused(p.record.data))fail('Choose an active Production or Staging environment.');return p;}
+  async function hasActive(project){return(await all()).some(r=>{const s=JSON.parse(r.data.state);return s.project===project&&!terminal.has(s.phase)&&s.phase!=='ready';});}
+  const reserving=new Set();
+  async function reserve(project,branch,fields){
+    if(reserving.has(project))fail('Another import is being prepared.');
+    reserving.add(project);
+    try {
+      const pilot=await environment(project,branch);
+      if(pilot.record.data.saasRestore && pilot.record.data.saasPhase!=='ready' && !fields.managedRestore)
+        fail('This environment is reserved for its managed restore.');
+      if(await hasBuild(project)||await hasActive(project))fail('Wait for the current build or import to finish.');
+      const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
+      if(deployment.metadata.annotations?.[buildLock]||!deployment.status?.availableReplicas)fail('Wait until this environment is Ready.');
+      const id=fields.managedRestore ? 'import-restore-'+project.slice(5) :
+        'import-'+project.slice(0,20)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
+      const prefix=storage.prefix+'-imports/'+pilot.project+'/'+id;
+      let s={id,project,branch,environment:pilot.project,host:pilot.host,staging:Boolean(pilot.parentStateName),version:pilot.record.data.odooVersion||'20.0',
+        revision:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',previous:clone(deployment.spec),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
+        prefix,sourceKey:prefix+'/source.zip',deploymentUID:deployment.metadata.uid,...fields};
+      if(fields.sftp&&!s.deploymentUID)fail('Deployment identity could not be verified.');
+      const record={apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/import-record':'true','hmlab.io/project':pilot.project}},data:{state:JSON.stringify(s)}};
+      const created=await checked(maps,record,'POST',fields.managedRestore?[201,409]:[201]);
+      return {s,created};
+    } finally {reserving.delete(project);}
+  }
+  async function assertTarget(s,pilot){
+    if(pilot.project!==s.environment)fail('The import environment changed. Start a new import.');
+    const deployment=await checked(path(s));
+    if((s.deploymentUID&&deployment.metadata.uid!==s.deploymentUID)||deployment.metadata.annotations?.[buildLock]||
+        (deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision)
+      fail('Code or deployment changed. Validate a new import against the current revision.');
+    return deployment;
+  }
+  const sftpWorkspace={...storage};
+  for(const field of ['importScratchSize','importMaxExpandedBytes','importDatabaseSize']){
+    if(storage.sftp?.[field]!==undefined)sftpWorkspace[field]=storage.sftp[field];
+  }
+  const workspace=s=>s.sftp?sftpWorkspace:storage;
+  const sftp=projectSftpImports({settings:storage.sftp,storage:sftpWorkspace,client:sftpClient,k,catalogRequest,maps,environment,reserve,state,save,all,store,assertTarget});
+  async function start(project,branch,req){
+    const length=Number(req.headers['content-length']);
+    if(req.headers['content-type']?.split(';')[0]!=='application/zip'||!Number.isSafeInteger(length)||length<=0||length>(storage.importMaxUploadBytes||2147483648))fail('Upload an Odoo ZIP within the configured size limit.',422);
+    const {s,created}=await reserve(project,branch,{phase:'uploading',message:'Uploading private import ZIP'});
+    try{
+      const uploaded=await store.upload(s.sourceKey,req,length,storage.importMaxUploadBytes||2147483648);
+      s.sourceSha256=uploaded.sha256;s.size=uploaded.size;
+      await save(created,s,'queued','Upload complete; isolated validation queued');
+      return {id:s.id,phase:'queued'};
+    }catch(error){await save(created,s,'failed',error.message);throw error;}
+  }
+  async function state(id){if(!/^import-[a-z0-9-]{1,55}$/.test(id||''))fail('Invalid import identifier.',400);return checked(maps+'/'+id);}
+  async function restoreManaged(project,branch,source) {
+    const id='import-restore-'+project.slice(5);
+    const result=await k(maps+'/'+id);
+    if(result.status===404){
+      const pilot=await environment(project,branch);
+      if(!pilot.record.data.saasRestore || pilot.project!==project) fail('Choose a new managed restore instance.');
+      await reserve(project,branch,{
+        managedRestore:true,phase:'queued',message:'Backup verification queued',
+        sourceKey:source.key,sourceSha256:source.sha256,size:source.size
+      });
+      return {phase:'queued'};
+    }
+    if(result.status!==200) throw Error('Could not check the managed restore import.');
+    const data=JSON.parse(result.data.data.state);
+    if(!data.managedRestore || data.project!==project || data.branch!==branch ||
+        data.sourceKey!==source.key || data.sourceSha256!==source.sha256) fail('The restore import identity changed.');
+    return {phase:data.phase,report:data.report};
+  }
+  async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
+    sftpEnabled:sftp?.allows(pilot)===true,
+    imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
+      .map(({id,phase,message,createdAt,report,safetyBackupId,environment})=>({id,phase,message,createdAt,report,safetyBackupId,environment}))};}
+  async function log(project, branch, environment) {
+    const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
+      record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
+      .filter(state => state.project === project && state.branch === branch && state.environment === environment &&
+        /^import-[a-z0-9-]{1,55}$/.test(state.id));
+    const lines = states.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
+      .flatMap(state => importEvents(state).slice(-24).flatMap(event => {
+        if (!Object.hasOwn(importPhases, event.phase) || !Number.isFinite(Date.parse(event.at))) return [];
+        const [level, message] = importPhases[event.phase];
+        return [{ at: new Date(event.at).toISOString(), level, message, id: state.id }];
+      })).sort((a,b)=>a.at.localeCompare(b.at))
+      .map(event => event.at + ' ' + event.level + ' [' + event.id + '] ' + event.message);
+    return { pod: null, logs: lines.join('\n'), context: 'Recent database imports',
+      ...(!lines.length && {message:'No database import activity is available for this branch.'}) };
+  }
+  async function confirm(project,branch,id,confirmation){
+    const record=await state(id),s=JSON.parse(record.data.state);
+    if(s.project!==project||s.branch!==branch||s.phase!=='ready')fail('Choose a validated import for this environment.');
+    if(confirmation!==s.environment)fail('Type the exact environment name to confirm database replacement.',422);
+    const pilot=await environment(project,branch);
+    await assertTarget(s,pilot);
+    if(await hasActive(project)||await hasBuild(project))fail('Wait for the current build or import to finish.');
+    if((await backups.list(project,pilot.parentStateName?undefined:branch)).running)fail('Wait until the current backup finishes.');
+    await save(record,s,'quiescing','Import confirmed; stopping application writes before the safety backup');
+    return {id,phase:'quiescing'};
+  }
+  const secrets=(s)=>[
+    {name:'ACCESS_KEY_ID',valueFrom:{secretKeyRef:{name:storage.existingSecret,key:storage.accessKeyIdKey||'ACCESS_KEY_ID'}}},
+    {name:'ACCESS_SECRET_KEY',valueFrom:{secretKeyRef:{name:storage.existingSecret,key:storage.secretAccessKeyKey||'ACCESS_SECRET_KEY'}}}
+  ];
+  function podBase(s,apply=false){return {restartPolicy:'Never',automountServiceAccountToken:false,
+    securityContext:{runAsUser:26,runAsGroup:26,fsGroup:26,runAsNonRoot:true,seccompProfile:{type:'RuntimeDefault'}},
+    imagePullSecrets:s.previous.template.spec.imagePullSecrets||[],
+    volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
+      ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
+  function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
+    IMPORT_SOURCE_KEY:s.sourceKey,...(s.managedRestore && {IMPORT_SOURCE_SIZE:String(s.size)}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
+    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
+    PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
+  const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
+  function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:['python3','/import-runner/import.py',mode],env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
+    resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':workspace(s).importScratchSize||'10Gi'}},
+    securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
+  async function job(s,type){
+    const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
+    const pgImage=storage.image||cluster.status?.image||settings.postgresImage;
+    const app=s.previous.template.spec.containers.find(c=>c.name==='odoo');
+    const codeVolumes=s.previous.template.spec.volumes.filter(v=>['module','custom-addon','runner','bundle','source'].includes(v.name));
+    const codeMounts=app.volumeMounts.filter(v=>['module','custom-addon','source'].includes(v.name));
+    const odooEnv=[{name:'HOST',value:'127.0.0.1'},{name:'USER',value:'odoo'},{name:'PASSWORD',value:'unused-local-trust'},
+      {name:'HMLAB_SESSION_DSN',value:'postgresql://odoo@127.0.0.1:5432/odoo'},
+      {name:'IMPORT_ADDONS_PATH',value:app.args.find(x=>x.startsWith('--addons-path='))?.slice(14)||'/mnt/extra-addons'},
+      {name:'BUILD_WEB_MODULE',value:pilot.record.data.odooEdition==='Enterprise'?'web_enterprise':'web'}];
+    const pod=podBase(s,type!=='validate');pod.volumes.push(...codeVolumes);
+    const ca=storage.caSecret?[{name:'import-ca',mountPath:'/cert',readOnly:true}]:[];
+    if(type==='validate'){
+      pod.volumes.push({name:'checkdb',emptyDir:{sizeLimit:workspace(s).importDatabaseSize||'10Gi'}});
+      const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
+      pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'download',pgImage,'download',secrets(s),[...mounts,...ca]),
+        {name:'postgres',image:pgImage,restartPolicy:'Always',command:['sh','-ec','initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB'],
+          volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})},limits:{cpu:'1',memory:'512Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})}},
+          startupProbe:{exec:{command:['pg_isready','-h','127.0.0.1','-U','odoo','-d','postgres']},periodSeconds:2,failureThreshold:60}},
+        worker(s,'restore-test',pgImage,'restore-test'),worker(s,'validate',app.image,'validate',odooEnv,[...mounts,...codeMounts])];
+      pod.containers=[worker(s,'publish',pgImage,'publish',secrets(s),[...mounts,...ca])];
+    }else{
+      const archiveKey=type==='apply'?s.prefix+'/validated.zip':s.rollbackKey;
+      const archiveSha=type==='apply'?s.report.sha256:s.rollbackSha;
+      const database=[{name:'PGHOST',value:s.environment+'-db-rw'},{name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:s.environment+'-db-app',key:'password'}}},
+        {name:'IMPORT_APPLY_KEY',value:archiveKey},{name:'IMPORT_APPLY_SHA256',value:archiveSha}];
+      const source=s.previous.template.spec.initContainers?.find(c=>c.name==='source');
+      pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'restore',pgImage,type,[...database,...secrets(s)],[...mounts,...ca])];
+      pod.containers=[worker(s,'connect',app.image,'connect',[
+        ...database,...app.env.filter(e=>['HOST','USER','PASSWORD','HMLAB_SESSION_DSN','HMLAB_CONNECT_PASSWORD'].includes(e.name)),
+        ...(s.managedRestore&&type==='apply'?['LOGIN','PASSWORD'].map(key=>({
+          name:'SAAS_'+key,valueFrom:{secretKeyRef:{name:s.environment+'-connect',key:'saas-'+key.toLowerCase()}}
+        })):[]),odooEnv.find(e=>e.name==='IMPORT_ADDONS_PATH')],[...mounts,...codeMounts])];
+    }
+    const labels={'hmlab.io/import-job':'true'};
+    if(type!=='validate'){
+      await ensureJobDatabasePolicy(k,ns,s.environment);
+      labels['hmlab.io/import-apply']='true';
+      labels[jobDatabaseLabel]=s.environment;
+    }
+    await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{name:s.id+'-'+type,labels:{'hmlab.io/project':s.environment}},spec:{backoffLimit:0,activeDeadlineSeconds:storage.importTimeoutSeconds||1800,ttlSecondsAfterFinished:3600,
+      template:{metadata:{labels},spec:pod}}},'POST',[201,409]);
+  }
+  async function jobState(id){const r=await checked(batch+'/jobs/'+id);return r.status?.succeeded?'passed':r.status?.conditions?.some(c=>c.type==='Failed'&&c.status==='True')?'failed':'running';}
+  async function jobError(id){const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('job-name='+id));const pod=pods.items[0];if(!pod)return 'Import job failed. Check Kubernetes events.';
+    const c=[...(pod.status.initContainerStatuses||[]),...(pod.status.containerStatuses||[])].find(c=>c.state?.terminated?.exitCode&&c.name!=='postgres');
+    if(!c)return 'Import job failed or timed out.';
+    const log=await k(core+'/pods/'+pod.metadata.name+'/log?container='+c.name+'&tailLines=10',undefined,'GET',{plainText:true});return String(log.data).slice(-2500);}
+  async function deployment(s,replicas,unlock=false){const d=await checked(path(s));if(d.metadata.annotations?.[buildLock]&&d.metadata.annotations[buildLock]!==s.id)fail('Another operation owns this environment');
+    await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas}},'PATCH');}
+  async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,(maintenance || s.managedRestore)?'build-maintenance':s.environment+'-odoo');}
+
+  async function healthy(s){const d=await checked(path(s));if(d.status?.observedGeneration!==d.metadata.generation||d.status?.availableReplicas!==s.previous.replicas||d.status?.updatedReplicas!==s.previous.replicas)return false;
+    try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc'+directHealthPath(d),{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
+  async function step(record){const s=JSON.parse(record.data.state);if(terminal.has(s.phase)||s.phase==='ready')return;
+    if(s.phase==='uploading'){if(Date.now()-Date.parse(s.createdAt)>1800000)await save(record,s,'failed','Upload did not complete. Retry with a new ZIP.');return;}
+    if(s.phase==='ssh_transfer'){
+      if(!sftp||s.sftp.resumeUntil<=Date.now())return save(record,s,'failed','SSH upload expired before storage transfer completed.');
+      return sftp.transfer(record,s);
+    }
+    if(s.phase==='queued'){await job(s,'validate');return save(record,s,'validating','Restoring and validating the ZIP in an isolated database');}
+    if(s.phase==='validating'){
+      const result=await jobState(s.id+'-validate');if(result==='failed')return save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
+      s.report=await store.json(s.prefix+'/report.json');
+      if(s.managedRestore){
+        await assertTarget(s,await environment(s.project,s.branch));
+        if(await hasBuild(s.project)||(await backups.list(s.project,s.branch)).running)return;
+        return save(record,s,'quiescing','Validation passed. Restoring into the new managed instance.');
+      }
+      return save(record,s,'ready','Validation passed. Review the report and confirm the environment name before replacement.');
+    }
+    if(s.phase==='quiescing'){
+      const d=await checked(path(s));if((d.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision||await hasBuild(s.project))return save(record,s,'failed','Deployment changed before import. Upload and validate again.');
+      await deployment(s,0);await route(s,true);
+      const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));
+      if(pods.items.some(p=>!p.metadata.labels['hmlab.io/build']&&p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
+      s.safetyBackupId=s.id+'-safety';await save(record,s,'backing_up','Application stopped. Creating a fresh full safety backup before replacement');return;
+    }
+    if(s.phase==='backing_up'){
+      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'manual','Before import '+s.id);
+      if(s.staging){spec.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_PREFIX').value=storage.prefix+'-import-rollback';}
+      await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...spec.metadata,name:s.safetyBackupId},spec:spec.spec},'POST',[201,409]);
+      const result=await jobState(s.safetyBackupId);if(result==='running')return;
+      if(result==='failed'){s.failure=await jobError(s.safetyBackupId);s.noDatabaseChange=true;await deployment(s,s.previous.replicas);return save(record,s,'recovering','Safety backup failed; restarting the unchanged database');}
+      const prefix=(s.staging?storage.prefix+'-import-rollback':storage.prefix)+'/'+s.environment+'/'+s.safetyBackupId;
+      const metadata=await store.json(prefix+'.json');s.rollbackKey=metadata.key;s.rollbackSha=metadata.sha256;
+      await save(record,s,'applying','Safety backup complete. Restoring the validated database');return;
+    }
+    if(s.phase==='applying'){
+      await job(s,'apply');const result=await jobState(s.id+'-apply');if(result==='running')return;
+      if(result==='failed'){s.failure=await jobError(s.id+'-apply');await save(record,s,'rolling_back','Import failed. Restoring the full safety backup');return;}
+      await deployment(s,s.previous.replicas);return save(record,s,'starting','Database restored. Checking Odoo readiness');
+    }
+    if(s.phase==='starting'){
+      if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);return save(record,s,'completed','Database imported successfully. Odoo is Ready.');}
+      if(Date.now()-Date.parse(s.updatedAt)>180000){s.failure='Imported database did not pass Odoo readiness';await deployment(s,0);return save(record,s,'rolling_back','Readiness failed. Restoring the safety backup');}return;
+    }
+    if(s.phase==='rolling_back'){
+      await deployment(s,0);const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));if(pods.items.some(p=>p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
+      await job(s,'rollback');const result=await jobState(s.id+'-rollback');if(result==='running')return;
+      if(result==='failed')return save(record,s,'recovery_required','Rollback failed. Maintenance remains enabled; administrator recovery required.');
+      await deployment(s,s.previous.replicas);return save(record,s,'recovering','Safety backup restored; checking the original Odoo database');
+    }
+    if(s.phase==='recovering'){
+      if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);return save(record,s,s.noDatabaseChange?'failed':'rolled_back',s.failure||'Original database restored');}
+      if(Date.now()-Date.parse(s.updatedAt)>180000)return save(record,s,'recovery_required','Original database failed readiness; maintenance remains enabled.');
+    }
+  }
+  let running=false;
+  async function reconcile(){if(running)return;running=true;try{
+    const records=await all();const record=records.find(r=>{const s=JSON.parse(r.data.state);return !terminal.has(s.phase)&&!['ready','uploading','ssh_uploading'].includes(s.phase);})||records.find(r=>JSON.parse(r.data.state).phase==='uploading');
+    if(record)try{await step(record);}catch(error){const s=JSON.parse(record.data.state);console.error('Import reconciliation:',s.id,error.message);if(['queued','validating'].includes(s.phase))await save(record,s,'failed',error.message);}
+    for(const record of records){const s=JSON.parse(record.data.state);
+      if(s.phase==='ssh_uploading'&&s.sftp.resumeUntil<=Date.now()){
+        await save(record,s,'failed','SSH upload expired.');
+        continue;
+      }
+      if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
+  }finally{running=false;}}
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged};
+}

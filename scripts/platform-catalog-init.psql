@@ -1,0 +1,42 @@
+\set ON_ERROR_STOP on
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+
+CREATE SCHEMA portal_catalog;
+REVOKE ALL ON SCHEMA portal_catalog FROM PUBLIC;
+CREATE SEQUENCE portal_catalog.record_revision AS bigint;
+CREATE TABLE portal_catalog.records (
+    name text PRIMARY KEY,
+    uid uuid NOT NULL UNIQUE,
+    revision bigint NOT NULL DEFAULT nextval('portal_catalog.record_revision'),
+    data jsonb NOT NULL CHECK (jsonb_typeof(data) = 'object'),
+    CHECK (
+        name = 'subscription-activation-codes'
+        OR (name ~ '^project-[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$'
+            AND data ? 'name' AND name = 'project-' || (data->>'name'))
+    )
+);
+ALTER SEQUENCE portal_catalog.record_revision OWNED BY portal_catalog.records.revision;
+REVOKE ALL ON portal_catalog.records FROM PUBLIC;
+REVOKE ALL ON SEQUENCE portal_catalog.record_revision FROM PUBLIC;
+
+-- The existing ConfigMap records must already have been frozen and backfilled.
+LOCK TABLE portal_catalog_shadow.records IN SHARE MODE;
+INSERT INTO portal_catalog.records (name, uid, data)
+SELECT name, source_uid::uuid, data FROM portal_catalog_shadow.records;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM portal_catalog.records WHERE name = 'subscription-activation-codes')
+       OR NOT EXISTS (SELECT FROM portal_catalog.records WHERE name <> 'subscription-activation-codes') THEN
+        RAISE EXCEPTION 'Expected project records and activation registry in the shadow catalog';
+    END IF;
+END;
+$$;
+
+GRANT USAGE ON SCHEMA portal_catalog TO portal_catalog_app;
+GRANT SELECT, DELETE ON portal_catalog.records TO portal_catalog_app;
+GRANT INSERT (name, uid, data), UPDATE (data, revision) ON portal_catalog.records TO portal_catalog_app;
+GRANT USAGE ON SEQUENCE portal_catalog.record_revision TO portal_catalog_app;
+COMMIT;

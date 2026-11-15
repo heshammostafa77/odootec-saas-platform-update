@@ -1,0 +1,49 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hmlab-postgres-restore-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-postgres-restore-w01
+spec:
+  capacity:
+    storage: 10Gi
+  volumeMode: Filesystem
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-postgres-restore-local
+  local:
+    path: /var/lib/hmlab-volumes/platform-db-restore
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [k8s-w01]
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: platform-db-restore
+  namespace: hmlab-restore-test
+spec:
+  instances: 1
+  bootstrap:
+    recovery:
+      source: platform-db
+  externalClusters:
+    - name: platform-db
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: hmlab-rustfs
+          serverName: platform-db
+  storage:
+    storageClass: hmlab-postgres-restore-local
+    size: 10Gi

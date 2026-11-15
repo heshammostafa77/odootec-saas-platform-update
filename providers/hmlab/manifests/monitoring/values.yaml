@@ -1,0 +1,48 @@
+alertmanager:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+grafana:
+  defaultDashboardsEnabled: false
+  rbac:
+    namespaced: true
+    useExistingRole: hmlab-grafana-configmaps
+  sidecar:
+    dashboards:
+      enabled: true
+      resource: configmap
+      searchNamespace: hmlab-monitoring
+    datasources:
+      uid: prometheus
+      resource: configmap
+      searchNamespace: hmlab-monitoring
+  grafana.ini:
+    auth.anonymous:
+      enabled: false
+kube-state-metrics:
+  collectorsExclude:
+    - secrets
+prometheus:
+  prometheusSpec:
+    retention: 14d
+    retentionSize: 8GB
+    podMonitorSelectorNilUsesHelmValues: false
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+      runAsNonRoot: true
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: hmlab-monitoring-local
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi
