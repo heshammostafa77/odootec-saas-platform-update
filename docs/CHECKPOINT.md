@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Internal API isolation (pending deployment)
+
+2026-11-15, branch `security/h1-internal-apis`. Store ↔ portal bearer-token APIs and the
+pilot provisioner move to cluster-internal ports and Services, with NetworkPolicies, so
+they are no longer reachable from the internet. Merged code does not change HMLAB until
+the staged rollout in [INTERNAL-API-ISOLATION.md](INTERNAL-API-ISOLATION.md) runs,
+followed by token rotation. Until then the APIs remain public behind their tokens.
+
 ## SaaS PostgreSQL CPU limit
 
 The live managed SaaS sizing defaults were saved and read back: PostgreSQL

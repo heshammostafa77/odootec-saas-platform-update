@@ -7,3 +7,17 @@ acceptRequests: true
 smtpSecret: odootec-store-smtp
 hmlabSecret: odootec-store-live-pilot
 reportingSecret: saas-store-report
+# Keep HMLAB API traffic inside the cluster (security finding H1).
+hmlabApi:
+  storeUrl: http://construction-provisioner.odootec-construction-pilot.svc
+  managedUrl: http://platform-setup-internal.hmlab-platform.svc:8081
+  packageUrl: http://construction-provisioner.odootec-construction-pilot.svc
+internalApi:
+  port: 4174
+  publicFallback: false
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  internalClients:
+    - namespace: hmlab-platform
+      podLabels: {app.kubernetes.io/instance: platform-setup}

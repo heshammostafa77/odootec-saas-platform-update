@@ -1,8 +1,14 @@
+// In-cluster Service names never leave the cluster network, so plain HTTP is allowed for them.
+// This matches the existing Envoy-to-backend hop, which is also plain HTTP inside the cluster.
+export const clusterServiceUrl = url => url.protocol === 'http:' && !url.username && !url.password &&
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.svc(?:\.cluster\.local)?$/.test(url.hostname);
+
 function client(env, base, token) {
   if (!base || !token) return null;
   const origin = new URL(base);
-  if (origin.protocol !== 'https:' && !(env.NODE_ENV !== 'production' && ['127.0.0.1','localhost'].includes(origin.hostname))) {
-    throw new Error('HMLAB integration requires HTTPS.');
+  if (origin.protocol !== 'https:' && !clusterServiceUrl(origin) &&
+      !(env.NODE_ENV !== 'production' && ['127.0.0.1','localhost'].includes(origin.hostname))) {
+    throw new Error('HMLAB integration requires HTTPS or an in-cluster Service URL.');
   }
   async function call(path, options = {}) {
     const response = await fetch(new URL(path, origin), {

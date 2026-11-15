@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { storeApp } from '../server/app.mjs';
+import { storeApp, storeInternalApp } from '../server/app.mjs';
 import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
@@ -59,6 +59,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const server=storeApp({db,provider,env}).listen(0,'127.0.0.1');
   t.after(()=>server.close());
   await once(server,'listening');
+  const internal=storeInternalApp({db,env}).listen(0,'127.0.0.1');
+  t.after(()=>internal.close());
+  await once(internal,'listening');
   async function call(path,{method='GET',body,cookie,origin=env.STORE_ORIGIN}={}) {
     const response=await fetch('http://127.0.0.1:'+server.address().port+'/api'+path,{
       method,headers:{'Content-Type':'application/json','X-Store-Request':'1',Origin:origin,...(cookie && {Cookie:cookie})},
@@ -81,9 +84,11 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const result=await call('/subscriptions',request);
   assert.equal(result.status,201);
   const {id}=result.body.subscription;
-  const report = async (token, query='') => fetch('http://127.0.0.1:'+server.address().port+'/api/internal/saas-subscriptions'+query, {
+  const report = async (token, query='', target=internal) => fetch('http://127.0.0.1:'+target.address().port+'/api/internal/saas-subscriptions'+query, {
     headers: token ? {Authorization:'Bearer '+token} : {}
   });
+  // The public listener never serves the internal report, even with the right token.
+  assert.equal((await report(env.STORE_REPORT_TOKEN,'',server)).status,404);
   assert.equal((await report()).status,403);
   assert.equal((await report('local-package-reader')).status,403);
   assert.deepEqual((await (await report(env.STORE_REPORT_TOKEN)).json()).subscriptions,[]);
