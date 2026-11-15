@@ -12,6 +12,8 @@ managedHmlabSecret: ""
 managedTestEmail: ""
 smtpSecret: ""
 reportingSecret: ""
+# Secret with key "key": 32 random bytes, base64. Without it, Store admin pages stay locked.
+mfaSecret: ""
 cspReportOnly: false
 gateway:
   name: hmlab-gateway

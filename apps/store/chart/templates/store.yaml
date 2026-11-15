@@ -39,6 +39,14 @@ spec:
 {{- with $values.managedTestEmail }}
             - {name: STORE_MANAGED_TEST_EMAIL, value: {{ . | quote }}}
 {{- end }}
+{{- if and (eq $component "web") $values.mfaSecret }}
+            # AES-256-GCM key for administrator authenticator secrets (finding H2).
+            - name: STORE_MFA_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.mfaSecret | quote }}
+                  key: key
+{{- end }}
 {{- if and (eq $component "web") $values.reportingSecret }}
             - name: STORE_REPORT_TOKEN
               valueFrom:

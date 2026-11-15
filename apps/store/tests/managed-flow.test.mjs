@@ -8,6 +8,7 @@ import { storeApp } from '../server/app.mjs';
 import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
+import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
 import { hashPassword } from '../server/security.mjs';
 
 const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
@@ -92,7 +93,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   await once(api,'listening');
   const apiUrl = 'http://127.0.0.1:'+api.address().port;
   const env = {HMLAB_MANAGED_API_URL:apiUrl,HMLAB_MANAGED_API_TOKEN:token,STORE_PILOT_EMAIL:'legacy@example.test',
-    STORE_MANAGED_TEST_EMAIL:'managed@example.test',STORE_TENANT_ACCESS_KEY:'managed-access-test'};
+    STORE_MANAGED_TEST_EMAIL:'managed@example.test',STORE_TENANT_ACCESS_KEY:'managed-access-test',STORE_MFA_KEY:testMfaKey};
   const provider = hmlab(env);
   const app = storeApp({db,provider,env}).listen(0,'127.0.0.1');
   t.after(()=>app.close());
@@ -112,6 +113,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.deepEqual(await availability(odooSubdomain),{available:true});
   const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain,fullName:'  أحمد منصور  '});
   const admin = await post('/session',{email:'admin@example.test',password});
+  await enrollAdmin((path,body)=>post(path,body,admin.cookie));
   assert.equal(owner.status,201);
   assert.equal(owner.body.account.company,company);
   assert.equal(admin.status,200);

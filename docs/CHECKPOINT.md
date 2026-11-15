@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store admin sign-in codes (pending deployment)
+
+2026-11-15, branch `security/h2-admin-totp` (security finding H2). Store admin pages
+and APIs require TOTP or a recovery code after the password. Deploying needs a new
+Store image, the `odootec-store-mfa` Secret (`mfaSecret`), and each administrator to
+set up an authenticator right after rollout. See the Store README, "Administrator
+sign-in codes".
+
 ## Internal API isolation (deployed)
 
 Live on 2026-11-15 in HMLAB (security finding H1). Portal Helm revision **182** and Store
