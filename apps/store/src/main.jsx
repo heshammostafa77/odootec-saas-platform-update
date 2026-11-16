@@ -308,7 +308,7 @@ function PageHead({eyebrow, title, description, actions, meta}) {
 function WorkspaceHeading({section, title, description, action}) { return <PageHead eyebrow={section} title={title} description={description} actions={action}/>; }
 
 function Empty({icon='inbox', title, children, action}) {
-  return <div className="empty"><Icon name={icon}/><strong>{title}</strong>{children && <p>{children}</p>}{action}</div>;
+  return <div className="empty-state"><Icon name={icon}/><strong>{title}</strong>{children && <p>{children}</p>}{action}</div>;
 }
 function Loading({label='Loading…', rows=4}) {
   return <div className="skeleton" role="status" aria-label={label}>{Array.from({length:rows},(_,index)=><i key={index}/>)}</div>;
@@ -653,7 +653,7 @@ function AdminResources({account}) {
         <span className="kpi-sub">{near.length ? near.map(row=>row.company).join(', ')+' above 85 %' : warm.length ? 'Nothing above 85 %' : 'All instances have headroom'}</span></button>
     </div>}
     <section className="panel flush" aria-label="Running SaaS instances">
-      <div className="toolbar">
+      <div className="data-toolbar">
         <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search instances</span>
           <input type="search" placeholder="Search company or Odoo address" value={search} onChange={e=>setSearch(e.target.value)}/></label>
         <div className="chips" role="group" aria-label="Package">
@@ -662,7 +662,7 @@ function AdminResources({account}) {
             onClick={()=>setSolution(solution===key?'':key)}>{product.name.replace('Odoo ','')} <b>{counts[key]}</b></button>)}
           {hot && <button type="button" className="chip" aria-pressed="true" onClick={()=>setHot(false)}>≥ 65 % memory ✕</button>}
         </div>
-        {data && <span className="toolbar-meta">{rows.length} of {all.length}</span>}
+        {data && <span className="data-toolbar-meta">{rows.length} of {all.length}</span>}
       </div>
       {!data && !error && <Loading label="Loading resource usage…"/>}
       {data && !rows.length && <Empty icon="activity" title={all.length?'No instances match':'No running instances'}>
@@ -1298,7 +1298,7 @@ function Customers({account}) {
     {id && <a className="back-link" href="/admin/customers"><Icon name="chevronLeft"/>All customers</a>}
     <ErrorNotice message={error}/>
     {!id && <section className="panel flush" aria-label="Customers">
-      <div className="toolbar">
+      <div className="data-toolbar">
         <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search customers</span>
           <input type="search" placeholder="Search by name, email or company" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label>
         <label className="visually-hidden" htmlFor="customer-status">Subscription status</label>
@@ -1401,14 +1401,14 @@ function Admin({account,domain}) {
           </button>)}
         </div>
         <section className="panel flush" aria-label="Requests">
-          <div className="toolbar">
+          <div className="data-toolbar">
             <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search requests</span>
               <input type="search" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/></label>
             <label className="visually-hidden" htmlFor="request-status">Request status</label>
             <select id="request-status" value={status} onChange={event=>setStatus(event.target.value)}>
               <option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
-            <span className="toolbar-meta">{filtered.length} of {rows.length}</span>
+            <span className="data-toolbar-meta">{filtered.length} of {rows.length}</span>
           </div>
           {filtered.length ? <div className="table-wrap"><table aria-label="Subscription requests"><thead><tr><th scope="col">Customer</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col" className="num">Users</th><th scope="col">Requested</th><th scope="col">Status</th><th scope="col"><span className="visually-hidden">Review</span></th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}>
             <td><div className="cell-person"><Avatar name={row.company} small/><div className="cell-main"><button className="row-link" ref={node=>{
