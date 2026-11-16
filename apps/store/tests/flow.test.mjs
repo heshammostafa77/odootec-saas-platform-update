@@ -9,6 +9,7 @@ import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
 import { hashPassword } from '../server/security.mjs';
 import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
+import { verifiedAccount } from './signup-helper.mjs';
 
 test('customer request, admin approval and provisioned instance are isolated by account', {skip:!process.env.STORE_TEST_DATABASE_URL}, async t => {
   const db=connect({DATABASE_URL:process.env.STORE_TEST_DATABASE_URL});
@@ -78,8 +79,9 @@ test('customer request, admin approval and provisioned instance are isolated by 
   const password='a-local-integration-test-password';
   const adminEmail='admin@example.test';
   await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES($1,'Store',$2,'admin')",[adminEmail,await hashPassword(password)]);
-  const owner=await call('/accounts',{method:'POST',body:{email:'one@example.test',company:'Harbor',password}});
-  const other=await call('/accounts',{method:'POST',body:{email:'two@example.test',company:'Other',password}});
+  const post=(path,body)=>call(path,{method:'POST',body});
+  const owner=await verifiedAccount(db,post,{email:'one@example.test',company:'Harbor',password});
+  const other=await verifiedAccount(db,post,{email:'two@example.test',company:'Other',password});
   const admin=await call('/session',{method:'POST',body:{email:adminEmail,password}});
   assert.equal(owner.status,201);
   assert.equal(other.status,201);

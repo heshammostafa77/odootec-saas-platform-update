@@ -218,12 +218,43 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!validEmail(email) || company.length < 2 || company.length > 100 || !validPassword(password)) {
       return error(res, 422, 'Enter a company, a valid email, and a password of 12–128 characters.');
     }
-    const { rows } = await db.query(
-      "INSERT INTO accounts(email,company,password_hash,odoo_subdomain,full_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id",
-      [email,company,await hashPassword(password),subdomain,fullName || null]);
-    if (!rows.length) return error(res, 409, 'An account already uses this email.');
-    await signIn(req, res, rows[0].id);
-    res.status(201).json({ account:{ id:rows[0].id,email,company,role:'customer' } });
+    // L5: the same work and the same answer whether or not the email has an account. The
+    // account is created only from the emailed link, with the details submitted here, so a
+    // stranger can neither learn that an email is registered nor pre-claim someone's account.
+    const passwordHash = await hashPassword(password);
+    const token = newToken(), key = digest(token);
+    await transaction(db, async client => {
+      await client.query('DELETE FROM pending_signups WHERE expires_at<=now()');
+      const existing = await client.query('SELECT 1 FROM accounts WHERE email=$1', [email]);
+      if (existing.rowCount) {
+        // At most one notice per address per hour.
+        await enqueue(client,'exists','exists:'+digest(email+':'+new Date().toISOString().slice(0,13)),{ email });
+      } else {
+        await client.query(
+          'INSERT INTO pending_signups(token_hash,email,company,full_name,odoo_subdomain,password_hash) VALUES ($1,$2,$3,$4,$5,$6)',
+          [key,email,company,fullName || null,subdomain,passwordHash]);
+        await enqueue(client,'verify','verify:'+key,{ email, token });
+      }
+    });
+    res.status(202).json({ status:'verify' });
+  });
+  app.post('/api/accounts/verify', openForRequests, limitAuth, async (req, res) => {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) return error(res, 422, 'Open the verification link from your email.');
+    const created = await transaction(db, async client => {
+      const { rows:[pending] } = await client.query(
+        'DELETE FROM pending_signups WHERE token_hash=$1 AND expires_at>now() RETURNING *', [digest(token)]);
+      if (!pending) return 'expired';
+      const { rows:[row] } = await client.query(
+        "INSERT INTO accounts(email,company,password_hash,odoo_subdomain,full_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id,email,company,role",
+        [pending.email,pending.company,pending.password_hash,pending.odoo_subdomain,pending.full_name]);
+      await client.query('DELETE FROM pending_signups WHERE email=$1', [pending.email]);
+      return row || 'exists';
+    });
+    if (created === 'expired') return error(res, 410, 'This verification link is expired or has already been used. Create your account again.');
+    if (created === 'exists') return error(res, 409, 'This email already has an account. Sign in or reset your password.');
+    await signIn(req, res, created.id);
+    res.status(201).json({ account:created });
   });
   app.post('/api/session', limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);

@@ -105,6 +105,13 @@ function Auth({mode,domain}) {
     try {
       const path=signIn?'/session':create?'/accounts':forgot?'/password/request':'/password/reset';
       const result=await api(path,{method:'POST',body:JSON.stringify({...fields,...(!signIn&&!create&&!forgot && {token:location.hash.slice(1)})})});
+      if (create) {
+        // Finish on /verify-email, possibly in another tab: remember where the order flow continues.
+        const next=location.pathname==='/request' ? location.pathname+location.search : new URLSearchParams(location.search).get('next');
+        try { if (next && /^\/request(?:\?|$)/.test(next)) localStorage.setItem('store.signup.next',next); } catch { /* optional */ }
+        setState({busy:false,error:'',done:true});
+        return;
+      }
       if (result?.account) {
         if (signIn && location.pathname==='/account') {
           location.reload();
@@ -118,7 +125,8 @@ function Auth({mode,domain}) {
   }
   return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>{title}</h1>
     {signIn && <p>Sign in to OdooTec Store.</p>}
-    {state.done ? <p role="status">If an account uses this email, a reset link will arrive shortly.</p> : <form className="form" onSubmit={submit}>
+    {state.done ? <p role="status">{create ? 'Check your email. A link to finish creating your account will arrive shortly; it is valid for 24 hours.' :
+      'If an account uses this email, a reset link will arrive shortly.'}</p> : <form className="form" onSubmit={submit}>
       {create && <label><span>Full name <span className="muted">(optional)</span></span><input name="fullName" dir="auto" autoComplete="name" maxLength="100"/></label>}
       {create && <label>Company name<input name="company" dir="auto" autoComplete="organization" minLength="2" maxLength="100" required
         onChange={e=>{if (!edited) setAddress(suggestAddress(e.target.value));}}/></label>}
@@ -129,6 +137,21 @@ function Auth({mode,domain}) {
       <ErrorNotice message={state.error}/><button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':signIn?'Sign in':create?'Create account':forgot?'Send reset link':'Set password'}</button>
     </form>}
     <a className="auth-alt" href={signIn?'/create-account'+(location.pathname==='/request'?'?next='+encodeURIComponent(location.pathname+location.search):location.search):'/sign-in'}>{signIn?'Create account':'Back to sign in'}</a>
+  </section></div>;
+}
+function VerifyEmail() {
+  const [state,setState]=useState({error:''});
+  useEffect(()=>{
+    let next=null;
+    try { next=localStorage.getItem('store.signup.next'); } catch { /* optional */ }
+    api('/accounts/verify',{method:'POST',body:JSON.stringify({token:decodeURIComponent(location.hash.slice(1))})}).then(()=>{
+      try { localStorage.removeItem('store.signup.next'); } catch { /* optional */ }
+      location.replace(next && /^\/request(?:\?|$)/.test(next) ? next : '/account');
+    }).catch(error=>setState({error:error.message}));
+  },[]);
+  return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>Confirm your email</h1>
+    {state.error ? <><ErrorNotice message={state.error}/><a className="auth-alt" href="/create-account">Create account</a><a className="auth-alt" href="/sign-in">Sign in</a></> :
+      <p role="status">Finishing your account…</p>}
   </section></div>;
 }
 function RequestForm({account,domain}) {
@@ -1182,7 +1205,7 @@ function App() {
   const mode=path.slice(1);
   const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources'].includes(path);
   let content;
-  if (acceptingRequests === false && ['/request','/create-account','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
+  if (acceptingRequests === false && ['/request','/create-account','/verify-email','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
   else if (path.startsWith('/admin') && account.role==='admin' && !data.mfa?.verified) content=<AdminMfa mfa={data.mfa || {}}/>;
@@ -1192,6 +1215,7 @@ function App() {
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (mode==='verify-email') content=<VerifyEmail/>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
   else if (path==='/') content=<Storefront/>;

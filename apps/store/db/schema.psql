@@ -98,4 +98,27 @@ CREATE INDEX IF NOT EXISTS store_admin_recovery_owner ON admin_recovery_codes (a
 -- Per-account sign-in limit (finding M2).
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS failed_logins integer NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS login_locked_until timestamptz;
+-- L5 adds the sign-up verification and existing-account notice emails.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''verify''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists'));
+  END IF;
+END;
+$$;
+-- L5: sign-up details wait here until their emailed link is used, so no unverified
+-- account ever exists and sign-up never reveals whether an email already has an account.
+CREATE TABLE IF NOT EXISTS pending_signups (
+  token_hash text PRIMARY KEY,
+  email text NOT NULL,
+  company text NOT NULL,
+  full_name text,
+  odoo_subdomain text,
+  password_hash text NOT NULL,
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
+);
+CREATE INDEX IF NOT EXISTS pending_signups_email ON pending_signups (email);
 COMMIT;
