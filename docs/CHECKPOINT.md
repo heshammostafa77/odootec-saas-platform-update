@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Registry build credential re-keyed and rotated (deployed)
+
+Live on 2026-11-16 in HMLAB (audit follow-up). Cluster-only change; no chart or code involved.
+
+- `hmlab-platform/hmlab-registry-build` was keyed to the retired `registry.cloud.odootec.com`
+  (no DNS), so every image push re-keyed a copy by hand. Only manual image pushes use it; no
+  workload references it.
+- The `hmlab-build` push password was replaced with a new random value (bcrypt `$2y$`) in both
+  `htpasswd` and `push-htpasswd` of `hmlab-registry-auth`; `hmlab-pull` is unchanged.
+  `hmlab-registry-build` now holds that login under `registry.dev.odootec.com` only. Both
+  Secrets were written with `kubectl replace`, and the `last-applied-configuration`
+  annotation, which held a base64 copy of the old login, was dropped.
+- No registry restart: the proxy reads its password files on every request, and the new files
+  reached the pod in about 20 s.
+- Verified: the new login reads the catalog and can open (then cancel) an upload; the old login
+  gets 401 for both. `hmlab-pull` still reads tenant images and cannot push. No proxy 5xx and
+  no pod in `ImagePullBackOff`. Local test copies and pre-change backups were deleted.
+- Image builds now use the Secret's `.dockerconfigjson` as `DOCKER_CONFIG` directly (mode-600
+  file, deleted after the push); no host rewriting.
+
 ## Store sign-up email verification (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding L5, PR #30 `161cd2c`); see
