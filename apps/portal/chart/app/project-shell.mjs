@@ -5,11 +5,12 @@ const WS=createRequire(import.meta.url)(existsSync('/terminal/ws.cjs')?'/termina
 import {randomBytes} from 'node:crypto';
 import {buildLock} from './builds.mjs';
 import {expired} from './subscriptions.mjs';
+import {createInputRecorder} from './shell-input.mjs';
 const {WebSocket,WebSocketServer}=WS;
 const account='/var/run/secrets/kubernetes.io/serviceaccount/';
 export const shellQuote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
 export function shellCommand({project,branch,production,version,addons}){
- const welcome=`HMLAB CLOUD\nConnected to ${production?'PRODUCTION':'STAGING'} · ${project} · ${branch}\nOdoo ${version} · Changes to this database take effect immediately.\n\nUseful commands:\n  odoo-bin shell    Open the Odoo Python shell (exit to return)\n  psql              Open PostgreSQL for this environment\n  hmlab-storage     Show database and PostgreSQL attachment sizes\n  odoo-restart      Restart Odoo in this pod (asks for confirmation)\n  hmlab-help        Show this help\n\nUse the Logs tab for live application logs. Deploy module updates through Builds.\nRepository addons are read-only; push code through GitHub.\n`;
+ const welcome=`HMLAB CLOUD\nConnected to ${production?'PRODUCTION':'STAGING'} · ${project} · ${branch}\nOdoo ${version} · Changes to this database take effect immediately.\nCommands typed in this session are recorded in its audit log.\n\nUseful commands:\n  odoo-bin shell    Open the Odoo Python shell (exit to return)\n  psql              Open PostgreSQL for this environment\n  hmlab-storage     Show database and PostgreSQL attachment sizes\n  odoo-restart      Restart Odoo in this pod (asks for confirmation)\n  hmlab-help        Show this help\n\nUse the Logs tab for live application logs. Deploy module updates through Builds.\nRepository addons are read-only; push code through GitHub.\n`;
  const rc=`export TERM=xterm-256color HISTFILE=/dev/null LANG=C.UTF-8 LC_ALL=C.UTF-8\nexport TMOUT=900\nreadonly TMOUT\nstty -echoctl 2>/dev/null || true\ncd /mnt/project-addons 2>/dev/null || cd /mnt/extra-addons\nexport PS1=${shellQuote('\\[\\e[35m\\]'+project+' ['+branch+']\\[\\e[0m\\] \\w $ ')}
 hmlab-help(){ printf '%s\\n' ${shellQuote(welcome)}; }
 odoo-bin(){ if [[ "\${1:-}" == shell ]]; then shift; /entrypoint.sh odoo shell -d odoo --no-http --workers=0 --max-cron-threads=0 ${shellQuote('--addons-path='+addons)} "$@"; else printf 'Use odoo-bin shell here; deploy updates through the portal Builds workflow.\\n'; return 1; fi; }
@@ -66,6 +67,10 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    const auditPath='/api/v1/namespaces/'+ns+'/configmaps/'+id;
    const audit=await kubernetes('/api/v1/namespaces/'+ns+'/configmaps',{apiVersion:'v1',kind:'ConfigMap',metadata:{name:id,labels:{'hmlab.io/project':selected.pilot.project,'hmlab.io/shell-session':'true'}},data:{project,branch,pod:selected.pod,owner:actor(req),startedAt:new Date().toISOString(),state:'connected'}});
    if(audit.status!==201)throw Error('Could not record shell session');
+   const recorder=createInputRecorder();
+   // Audit writes go out in order so a slow periodic save cannot overwrite the final one.
+   let writes=Promise.resolve();const record=data=>{writes=writes.then(()=>kubernetes(auditPath,{data},'PATCH')).catch(()=>{});};
+   const flush=()=>{const input=recorder.take();if(input!==null)record({input});};
    if(upstream.readyState!==WebSocket.OPEN)throw Error('Remote shell exited before the browser connected');
    server.handleUpgrade(req,socket,head,ws=>{client=ws;});
    if(!client)throw Error('WebSocket handshake failed');
@@ -75,7 +80,8 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    const stop=(reason='disconnected')=>{if(ended)return;ended=true;clearInterval(timer);sessions.delete(id);
     if(upstream.readyState===WebSocket.OPEN){upstream.send(Buffer.from([255,0]));upstream.close();}else upstream.terminate();
     if(client.readyState===WebSocket.OPEN)client.close(1000,reason.slice(0,120));
-    void kubernetes(auditPath,{data:{state:'closed',endedAt:new Date().toISOString(),reason}},'PATCH').catch(()=>{});
+    const input=recorder.take(true);
+    record({state:'closed',endedAt:new Date().toISOString(),reason,...(input!==null&&{input})});
    };
    const output=buffer=>{if(ended||client.readyState!==WebSocket.OPEN)return;if(client.bufferedAmount>1048576)return stop('Terminal output exceeded the buffer limit');
     const channel=buffer[0];if(channel===1||channel===2)client.send(buffer.subarray(1));else if(channel===3){client.send(JSON.stringify({type:'exit',message:'The remote shell has exited.'}));stop('Shell exited');}};
@@ -84,14 +90,14 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
     if(binary||raw.length>12000)throw Error('Invalid terminal input');
     if(Date.now()-trafficAt>1000){traffic=0;trafficAt=Date.now();}traffic+=raw.length;if(traffic>65536)throw Error('Input rate exceeded');
     const data=JSON.parse(raw.toString());if(upstream.readyState!==WebSocket.OPEN)return;
-    if(data.type==='input'&&typeof data.data==='string'&&data.data.length<=8192){lastInput=Date.now();upstream.send(Buffer.concat([Buffer.from([0]),Buffer.from(data.data)]));}
+    if(data.type==='input'&&typeof data.data==='string'&&data.data.length<=8192){lastInput=Date.now();recorder.feed(data.data);upstream.send(Buffer.concat([Buffer.from([0]),Buffer.from(data.data)]));}
     else if(data.type==='resize'&&Number.isInteger(data.cols)&&Number.isInteger(data.rows)&&data.cols>=20&&data.cols<=500&&data.rows>=5&&data.rows<=200){upstream.send(Buffer.concat([Buffer.from([4]),Buffer.from(JSON.stringify({Width:data.cols,Height:data.rows}))]));}
     else throw Error('Invalid terminal message');
    }catch{stop('Invalid terminal input');}});
    client.on('close',()=>stop());client.on('error',()=>stop());upstream.on('close',()=>stop('Remote shell disconnected'));upstream.on('error',()=>stop('Remote shell connection failed'));
    let checking=false,pong=true;client.on('pong',()=>{pong=true;});
    if(ended)return;
-   timer=setInterval(async()=>{if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
+   timer=setInterval(async()=>{flush();if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
     if(!pong)return stop('Browser connection inactive');pong=false;if(client.readyState===WebSocket.OPEN)client.ping();
     if(checking)return;checking=true;try{if(!await authorize(req,project,branch,scope))return stop('Project access revoked');const current=await target(project,branch,scope);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
    },15000);timer.unref();
