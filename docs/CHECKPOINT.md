@@ -5229,3 +5229,42 @@ Next: after a few days without problems, delete `unused0` (`qm disk unlink 201
 --idlist unused0 --force`). Rollback: `qm disk move 201 scsi0 hmlab-16tb`.
 Workers 202/203 (200 GB disks, tenant databases) remain on the hard drive; the
 NVMe has ~290 GB left, not enough for both.
+
+## Tenant database resources and restart time (2026-11-16)
+
+**talabat Store record** (owner-approved, name only, no address change):
+subscription `786e8cec` had no company name or Odoo subdomain; set
+`company_name = 'talabat'`, `odoo_subdomain = 'talabt'` to match the live host
+`talabt.dev.odootec.com` (guarded update; previous row in
+`/var/lib/hmlab-operations/store-talabat-786e8cec-before-2026-11-16.json`). The
+Store now reports `talabt` as taken.
+
+**SaaS PostgreSQL CPU limit 1 → 2 cores**, matching Git production projects:
+- Stored SaaS defaults (`subscription-activation-codes.saasSizingDefaults`)
+  `postgresCpuMillis` 1000 → 2000 through the portal's `sizing-defaults` API
+  (new subscriptions).
+- All four live subscriptions through the per-subscription `sizing` API.
+  CloudNativePG restarted each database pod (~3.5 min each, mostly the 180 s
+  smart-shutdown wait); failed Odoo login checks: isolation c 6 in 21 s,
+  restore drill 17 in 66 s, عقارى 4 in 13 s, talabat not measured (healthy,
+  login 200 afterwards).
+- The code default in `apps/portal/chart/app/saas-sizing.mjs` is still 1000
+  (overridden by the stored default).
+
+**Tenant PostgreSQL `smartShutdownTimeout` 180 → 15 s:**
+- Live `kubectl patch` on all 9 `hmlab-projects` CNPG clusters; the field
+  applies without restarting PostgreSQL (all instance pods unchanged).
+- Measured on `saas-1d76ed31…`: a rolling restart takes **32 s** instead of
+  ~210 s; the client-visible gap (~18 s) is the PostgreSQL stop/start itself.
+- Portal revision **195** (PR #51, `ced23e2`; dry run changed only
+  `staging-capacity.mjs` and `project-workload.mjs.gz`) creates new tenant,
+  SaaS and staging databases with it. 0 restarts, no errors, 9/9 clusters
+  healthy at 15 s.
+
+Resulting per-project limits (requests / limits):
+
+| | SaaS subscription | Git production | Git staging |
+| --- | --- | --- | --- |
+| Odoo | 0.25 CPU, 512 MiB / 1 CPU, 1 GiB | same | same |
+| PostgreSQL | 0.5 CPU, 1 GiB / 2 CPU, 1 GiB | same | 0.1 CPU, 256 MiB / 1 CPU, 1 GiB |
+| Volumes | database 2 GiB + rollback backup 2 GiB | same | same |
