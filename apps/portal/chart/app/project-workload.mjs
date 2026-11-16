@@ -2,6 +2,7 @@ import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, stagingStorage, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
+import { hardenOdooPod } from './pod-hardening.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
@@ -53,6 +54,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const add = async (path, apiVersion, kind, resourceName, fields) => {
     const object={apiVersion,kind,metadata:{name:resourceName,labels},...fields};
     if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push('--http-interface=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
+    if(kind==='Deployment')hardenOdooPod(object.spec.template.spec);
     const result = await kubernetes(path, object);
     if (result.status === 201) return;
     if (result.status === 409) {

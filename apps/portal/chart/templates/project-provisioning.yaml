@@ -198,6 +198,8 @@ data:
 ---
 {{- end }}
 {{- $nginxImage := .nginxImage }}
+{{- /* L2: the nginx pods run as uid 101 without root; the stock nginx image needs root. */}}
+{{- if not (contains "nginx-unprivileged" (required "Set github.provisioning.nginxImage" $nginxImage)) }}{{ fail "github.provisioning.nginxImage must be an nginx-unprivileged image (runs as uid 101 on port 8080)" }}{{ end }}
 {{- range $state := list "expired" "suspended" }}
 {{- $name := printf "subscription-%s" $state }}
 apiVersion: v1
@@ -239,9 +241,18 @@ spec:
       labels: {app: {{ $name }}}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: nginx
           image: {{ $nginxImage | quote }}
+          # nginxImage must be an unprivileged nginx (uid 101, port 8080), e.g. nginxinc/nginx-unprivileged.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
           ports:
             - {name: http, containerPort: 8080}
           readinessProbe:
@@ -323,9 +334,18 @@ spec:
       labels: {app: build-maintenance}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: nginx
           image: {{ .nginxImage | quote }}
+          # nginxImage must be an unprivileged nginx (uid 101, port 8080), e.g. nginxinc/nginx-unprivileged.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
           ports: [{name: web, containerPort: 8080}]
           resources:
             requests: {cpu: 10m, memory: 16Mi}

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
+import { hardenOdooPod } from './pod-hardening.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
@@ -277,7 +278,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       podLabels[jobDatabaseLabel] = state.environment;
     }
     await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
-      template: { metadata: { labels: podLabels }, spec } } }, 'batch/v1');
+      template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec) } } }, 'batch/v1');
     return name;
   }
   async function jobStatus(name) {
@@ -329,6 +330,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
+    hardenOdooPod(spec);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
       'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
     return template;
