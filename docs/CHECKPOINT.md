@@ -3,6 +3,29 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store sign-up email verification (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding L5, PR #30 `161cd2c`); see
+`docs/STORE-SIGNUP-VERIFICATION.md`. With this, every finding of the 2026-11-15 audit is closed.
+
+- Pre-migration backup `odootec-store-db-pre-l5-signup` (`20261116T131925`).
+- Store image `registry.dev.odootec.com/odootec-store@sha256:a6e775dad900805b8453ca6d91c7e37a12e14c6df9e717cc67c75881f59d3502`
+  (tag `l5-161cd2c`): `store-49`'s image plus one layer replacing `dist/`, `server/` and `db/`
+  with a fresh production build of `161cd2c` (opaque whiteouts). The flattened image was
+  identical to the build. Trivy showed the same six base-image findings.
+- Store Helm revision **50** (image only). The schema hook created `pending_signups` and
+  extended `store_job_kind_check` with `verify` and `exists`; all 10 existing accounts were intact.
+- Live probe through the gateway: an existing test account and a new `example.test` address
+  both received `202 {"status":"verify"}` with no session. Only the new address got a pending
+  sign-up, and only the existing one got a notice. The worker sent both emails and cleared their
+  tokens, and the probe's pending row was removed.
+- The owner signed up with a real inbox: the confirmation email arrived, the link created
+  the account and signed in, and a repeat sign-up gave the same answer and the notice email.
+  Afterwards: 11 accounts, no pending sign-ups, all `verify`/`exists` jobs delivered, no CSP
+  violations.
+- Rollback: `helm rollback odootec-store 49 -n odootec-store`. The extra table and constraint
+  values are unused by the older code.
+
 ## Construction pilot retired and leftovers removed (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding L4, PR #28 `b435fb5`); see
