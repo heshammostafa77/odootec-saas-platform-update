@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -54,8 +55,16 @@ test('Store provisions a managed subscription and restores active and retired ba
       return {status:200,body:section==='backups' ? {backups:[{id:retired?'final-verified':'backup-verified',type:retired?'final':'manual',restorable:true}]} :
         retired ? {pod:null,logs:'',state:'retired'} : {pod:'test-odoo',logs:'sample log'}};
     },
-    retirement:async (id,action) => {
+    retirement:async (id,action,confirmation) => {
       const project=projects.get(id);
+      if (project?.failed) {
+        if (!action) return {status:200,body:{retirement:project.retirement || null,discard:true,hostname:project.failed}};
+        if (action!=='discard') return {status:409,body:{error:'This subscription never became ready. Discard it instead.'}};
+        if (confirmation!==project.failed) return {status:409,body:{error:'Type the exact Odoo hostname to confirm.'}};
+        project.retirement={phase:'retired',discarded:true};
+        return {status:202,body:{retirement:project.retirement}};
+      }
+      if (action==='discard') return {status:409,body:{error:'Only subscriptions that failed during provisioning can be discarded.'}};
       if (action==='delete' && project.retirement?.phase!=='verified')
         return {status:409,body:{error:'Verify a final backup before deleting.'}};
       if (action) project.retirement={phase:action==='prepare'?'verified':'retired'};
@@ -265,6 +274,32 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.deepEqual(retiredRows[0].instances,[{id,company:tenantCompany,status:'retired'}]);
   const allRows=(await get(customers+'?status=all',admin.cookie)).body.customers;
   assert.ok(allRows.some(row=>row.email==='separate@example.test' && row.full_name===null && row.subscriptions===0));
+
+  // Subscriptions that failed during provisioning are discarded, not backed up.
+  const failedId=crypto.randomUUID(), localId=crypto.randomUUID();
+  await db.query(`INSERT INTO subscriptions(id,account_id,solution,term,seats,status,instance_id,odoo_subdomain)
+    SELECT $1::uuid,account_id,solution,term,seats,'failed',$4,'failed-provisioning' FROM subscriptions WHERE id=$3
+    UNION ALL SELECT $2::uuid,account_id,solution,term,seats,'failed',NULL,'never-reserved' FROM subscriptions WHERE id=$3`,[failedId,localId,id,'managed-'+failedId]);
+  projects.set(failedId,{failed:'failed-provisioning.example.test'});
+  const failedPath='/admin/subscriptions/'+failedId+'/retirement';
+  const failedView=(await get(failedPath,admin.cookie)).body;
+  assert.equal(failedView.discard,true);
+  assert.equal(failedView.hostname,'failed-provisioning.example.test');
+  assert.equal((await post(failedPath,{action:'discard',confirmation:'failed-provisioning.example.test'},owner.cookie)).status,403);
+  assert.equal((await post(failedPath,{action:'prepare',confirmation:'failed-provisioning.example.test'},admin.cookie)).status,409);
+  assert.equal((await post(failedPath,{action:'discard',confirmation:'wrong.example.test'},admin.cookie)).status,409);
+  assert.equal((await post(failedPath,{action:'discard',confirmation:'failed-provisioning.example.test'},admin.cookie)).status,202);
+  await db.query("UPDATE jobs SET available_at=now() WHERE dedupe_key=$1",['retirement:'+failedId]);
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[failedId])).rows[0].status,'retired');
+  const localPath='/admin/subscriptions/'+localId+'/retirement';
+  assert.equal((await get(localPath,admin.cookie)).body.hostname,localId);
+  assert.equal((await post(localPath,{action:'discard',confirmation:'never-reserved'},admin.cookie)).status,422);
+  assert.equal((await post(localPath,{action:'discard',confirmation:localId},admin.cookie)).status,202);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[localId])).rows[0].status,'retired');
+  // Ready subscriptions cannot be discarded.
+  const readyId=readyRows[0].instances[0].id;
+  assert.equal((await post('/admin/subscriptions/'+readyId+'/retirement',{action:'discard',confirmation:'x'},admin.cookie)).status,409);
 
 
 });

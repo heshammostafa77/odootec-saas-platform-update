@@ -182,7 +182,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
           else if (!['GET','POST'].includes(req.method)) send(405,{error:'Method not allowed.'});
           else {
             const input=req.method==='POST' ? await smallJson(req) : null;
-            if (req.method==='POST' && !['prepare','delete'].includes(input?.action)) send(422,{error:'Choose Prepare backup or Delete subscription.'});
+            if (req.method==='POST' && !['prepare','delete','discard'].includes(input?.action)) send(422,{error:'Choose Prepare backup, Delete subscription or Discard.'});
             else {
               const result=await retirement(match[2],input?.action,input?.confirmation);
               send(result.status,result.body);
