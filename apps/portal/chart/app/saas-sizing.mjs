@@ -3,7 +3,8 @@ import {productionResources} from './staging-capacity.mjs';
 export const saasSizingDefaults = {
   databaseGiB: 2, backupGiB: 2, retentionDays: 10,
   odooCpuMillis: 1000, odooMemoryMiB: 1024,
-  postgresCpuMillis: 1000, postgresMemoryMiB: 1024
+  // PostgreSQL gets 2 cores like Git production projects (productionResources.database).
+  postgresCpuMillis: 2000, postgresMemoryMiB: 1024
 };
 
 export function validSaasSizing(input, {legacyRetention = false} = {}) {
