@@ -2,6 +2,8 @@ import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
+import './console/console.css';
+import {Avatar,Icon,logoUrl} from './console/ui';
 import {isLiveUi,projectsPath} from './ui-location';
 import {ProductionSftp} from './ProductionSftp';
 import {SaasPackages} from './SaasPackages';
@@ -55,10 +57,23 @@ function App(){
  const saasPackages=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-packages';
  const saasSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-subscriptions';
  const saasId=saasSubscriptions?new URLSearchParams(location.search).get('subscription'):null;
- useEffect(()=>{document.title=(saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'Projects')+' · HMLAB';},[saasSubscriptions,saasPackages,productionSftp,infrastructure,route.project]);
+ useEffect(()=>{document.title=(saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'Projects')+' · OdooTec';},[saasSubscriptions,saasPackages,productionSftp,infrastructure,route.project]);
  const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
- return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="top"><a className="brand" href="/projects">HMLAB<small>cloud</small></a><a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||saasSubscriptions?undefined:'page'}>Projects</a>{catalog?.saasSubscriptions&&<a href={projectsPath()+'?screen=saas-subscriptions'} aria-current={saasSubscriptions?'page':undefined}>SaaS Subscriptions</a>}{catalog?.administrator&&<><a className="infrastructure-link" aria-current={infrastructure?'page':undefined} href={infrastructureHref(demo)} onClick={event=>localClick(event,()=>{history.pushState(null,'',infrastructureHref(demo));setRoute(selection(location.search));})}>Infrastructure Monitoring</a><a href="/setup">Platform setup</a><details className="project-settings"><summary>Settings</summary><div className="platform-settings-menu"><a href="/subscriptions">Subscriptions</a><a href={projectsPath()+'?screen=production-sftp'+(demo?'&demo=1':'')}>Production SFTP</a><a href={projectsPath()+'?screen=saas-packages'+(demo?'&demo=1':'')}>SaaS Packages</a></div></details></>}<span className="account">{catalog?.user}</span></header>}
- {!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&<div className="banner"/>}
+ return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
+ <nav className="site-nav" aria-label="Portal">
+ <a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||saasSubscriptions?undefined:'page'}><Icon name="grid"/>Projects</a>
+ {catalog?.saasSubscriptions&&<a href={projectsPath()+'?screen=saas-subscriptions'} aria-current={saasSubscriptions?'page':undefined}><Icon name="layers"/>SaaS Subscriptions</a>}
+ {catalog?.administrator&&<><a className="infrastructure-link" aria-current={infrastructure?'page':undefined} href={infrastructureHref(demo)} onClick={event=>localClick(event,()=>{history.pushState(null,'',infrastructureHref(demo));setRoute(selection(location.search));})}><Icon name="activity"/>Infrastructure</a>
+ <a href="/setup"><Icon name="cloud"/>Platform setup</a>
+ <details className="site-menu"><summary><Icon name="sliders"/>Settings</summary><div className="site-menu-panel">
+  <a href="/subscriptions"><Icon name="file"/>Subscriptions</a>
+  <a href={projectsPath()+'?screen=production-sftp'+(demo?'&demo=1':'')}><Icon name="database"/>Production SFTP</a>
+  <a href={projectsPath()+'?screen=saas-packages'+(demo?'&demo=1':'')}><Icon name="bag"/>SaaS Packages</a>
+ </div></details></>}
+ </nav>
+ {catalog?.user&&<span className="site-account"><Avatar name={catalog.user} small/><span>{catalog.user}</span></span>}
+ </header>}
+ 
  <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
  {!loading&&!catalog?.user&&!error&&<section className="sign-in"><h1>Your Projects</h1><p className="status">{catalog?.configured?'Sign in with GitHub to see your projects.':'A platform administrator needs to connect GitHub.'}</p>{catalog?.configured&&<a className="primary" href="/github/login" target={live?undefined:'_blank'} rel="noopener noreferrer">Sign in with GitHub{live?'':' ↗'}</a>}<button className="link" onClick={()=>void refresh()}>I’m signed in — refresh</button></section>}

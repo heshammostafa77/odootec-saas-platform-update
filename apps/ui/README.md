@@ -41,7 +41,7 @@ assets under chart/runtime. Keep package-lock.json committed. Never commit
 node_modules, generated assets, browser sessions or credentials. The separate
 chart has no RBAC, mounted service-account token, Secrets or persistent storage;
 its only ingress is Envoy on port 8080 and it has no egress. Static packaging is
-bounded to 220 KiB. Its image defaults to the existing cached Node 24 Alpine.
+bounded to 280 KiB (JS, CSS, the self-hosted Console fonts and the OdooTec logo). Its image defaults to the existing cached Node 24 Alpine.
 
 ## Intentional deployment
 

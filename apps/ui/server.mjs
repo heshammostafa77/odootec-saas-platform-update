@@ -1,5 +1,6 @@
 // xterm renders trusted dynamic theme/geometry styles. Scripts remain self-only.
-export const previewCsp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' https://avatars.githubusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+// Fonts and the logo are self-hosted build assets (OdooTec Console); nothing loads from other origins.
+export const previewCsp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https://avatars.githubusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 // Static-only preview. No API proxy, credentials, cluster client or mutation routes.
 import {createServer} from 'node:http';
 import {readFileSync,existsSync,realpathSync} from 'node:fs';
@@ -20,10 +21,10 @@ export function previewServer(root,{liveUi=false}={}){
   let part;try{part=livePath?'':decodeURIComponent(url.pathname.slice('/ui-preview/'.length));}catch{return send(400,'Invalid path');}
   if(part.includes('\\')||part.split('/').some(x=>x==='.'||x==='..')||part.includes('\0'))return send(404,'Not found');
   const file=part===''?'index.html':part;
-  if(file!=='index.html'&&!/^assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(file))return send(404,'Not found');
+  if(file!=='index.html'&&!/^assets\/[a-zA-Z0-9_.-]+\.(js|css|woff2|png)$/.test(file))return send(404,'Not found');
   const nested=resolve(root,file+'.gz'),path=existsSync(nested)?nested:resolve(root,file.replaceAll('/','__')+'.gz');if(!path.startsWith(root+sep)||!existsSync(path))return send(404,'Not found');
   const compressed=readFileSync(path),gzip=/\bgzip\b/.test(req.headers['accept-encoding']||'');
-  const type=file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
+  const type=file.endsWith('.js')?'text/javascript; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.woff2')?'font/woff2':file.endsWith('.png')?'image/png':'text/html; charset=utf-8';
   return send(200,gzip?compressed:gunzipSync(compressed),type,{'Cache-Control':file==='index.html'?'no-store':'public, max-age=31536000, immutable',Vary:'Accept-Encoding',...(gzip&&{'Content-Encoding':'gzip'})});
  });
 }
