@@ -84,3 +84,17 @@ spec:
             description: >-
               {{ $labels.namespace }}/{{ $labels.pod }} restarted after an out-of-memory kill in the last 15 minutes.
               Raise its memory limit.
+    - name: hmlab-etcd-backup
+      rules:
+        - alert: HMLABEtcdSnapshotStale
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="etcd-offhost-snapshot"}) > 36 * 3600
+              or absent(kube_cronjob_status_last_successful_time{namespace="kube-system", cronjob="etcd-offhost-snapshot"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: No successful off-host etcd snapshot in the last 36 hours.
+            description: >-
+              CronJob kube-system/etcd-offhost-snapshot has not succeeded recently. Check its Jobs and the
+              etcd-snapshot-key and hmlab-rustfs Secrets in kube-system.

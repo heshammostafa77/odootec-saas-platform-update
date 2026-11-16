@@ -1,0 +1,152 @@
+# Daily off-host etcd snapshot for k8s-cp01 (single control plane).
+#
+# Kubernetes Secrets are NOT encrypted inside etcd on this cluster (no --encryption-provider-config),
+# so a raw snapshot exposes every Secret. The job packs the snapshot together with
+# /etc/kubernetes/pki (needed to rebuild the control plane), encrypts the bundle with AES-256
+# (openssl, PBKDF2) and uploads it to RustFS: s3://hmlab-postgres/hmlab-etcd/k8s-cp01/.
+#
+# Secrets (created by hand, never in Git):
+#   kube-system/etcd-snapshot-key  key "passphrase": random; a copy MUST be kept off the cluster
+#                                  (hmlab2:/root/hmlab-etcd-snapshot.key and the owner's password manager).
+#   kube-system/hmlab-rustfs       copy of the RustFS credentials (ACCESS_KEY_ID, ACCESS_SECRET_KEY, ca.crt).
+# Apply: kubectl apply -f providers/hmlab/manifests/etcd-offhost-snapshot.yaml
+# Run now: kubectl create job -n kube-system --from=cronjob/etcd-offhost-snapshot etcd-snapshot-manual-$(date +%s)
+# Restore: see docs/CHECKPOINT.md "Off-host etcd snapshots".
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: etcd-offhost-snapshot
+      namespace: kube-system
+    data:
+      upload.py: |
+        import datetime, hashlib, json, os, subprocess, tarfile
+        import boto3
+        from botocore.config import Config
+
+        bucket, prefix = os.environ['BUCKET'], os.environ['PREFIX'].rstrip('/') + '/'
+        keep_days, keep_min = int(os.environ.get('KEEP_DAYS', '14')), int(os.environ.get('KEEP_MIN', '7'))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        stamp = now.strftime('%Y%m%dT%H%M%SZ')
+
+        def sha256(path):
+            digest = hashlib.sha256()
+            with open(path, 'rb') as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b''):
+                    digest.update(chunk)
+            return digest.hexdigest()
+
+        snapshot = '/work/etcd.db'
+        bundle, encrypted = '/work/bundle.tar.gz', '/work/bundle.tar.gz.enc'
+        with tarfile.open(bundle, 'w:gz') as archive:
+            archive.add(snapshot, arcname='etcd.db')
+            archive.add('/host-pki', arcname='pki')
+        subprocess.run(['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-salt',
+                        '-in', bundle, '-out', encrypted, '-pass', 'file:/key/passphrase'], check=True)
+        manifest = {
+            'created': now.isoformat(), 'node': os.environ.get('NODE_NAME'),
+            'snapshot_sha256': sha256(snapshot), 'snapshot_bytes': os.path.getsize(snapshot),
+            'bundle_sha256': sha256(bundle), 'encrypted_sha256': sha256(encrypted),
+            'encrypted_bytes': os.path.getsize(encrypted),
+            'cipher': 'openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt',
+            'contents': ['etcd.db', 'pki/'],
+        }
+        s3 = boto3.client('s3', endpoint_url=os.environ['ENDPOINT'], region_name=os.environ.get('REGION', 'us-east-1'),
+                          aws_access_key_id=os.environ['ACCESS_KEY_ID'], aws_secret_access_key=os.environ['ACCESS_SECRET_KEY'],
+                          verify='/cert/ca.crt',
+                          config=Config(signature_version='s3v4', s3={'addressing_style': 'path'},
+                                        connect_timeout=15, read_timeout=120, retries={'max_attempts': 4}))
+        key = prefix + stamp + '.tar.gz.enc'
+        s3.upload_file(encrypted, bucket, key, ExtraArgs={'Metadata': {'sha256': manifest['encrypted_sha256']}})
+        s3.put_object(Bucket=bucket, Key=prefix + stamp + '.json', Body=json.dumps(manifest, indent=2).encode(),
+                      ContentType='application/json')
+        head = s3.head_object(Bucket=bucket, Key=key)
+        if head['ContentLength'] != manifest['encrypted_bytes']:
+            raise SystemExit('Uploaded size does not match')
+
+        # Retention: drop bundles older than KEEP_DAYS, but always keep the KEEP_MIN newest.
+        objects = []
+        for page in s3.get_paginator('list_objects_v2').paginate(Bucket=bucket, Prefix=prefix):
+            objects += [o for o in page.get('Contents', []) if o['Key'].endswith('.tar.gz.enc')]
+        objects.sort(key=lambda o: o['LastModified'], reverse=True)
+        cutoff = now - datetime.timedelta(days=keep_days)
+        removed = 0
+        for item in objects[keep_min:]:
+            if item['LastModified'] < cutoff:
+                stem = item['Key'][:-len('.tar.gz.enc')]
+                s3.delete_objects(Bucket=bucket, Delete={'Objects': [{'Key': item['Key']}, {'Key': stem + '.json'}]})
+                removed += 1
+        print(json.dumps({'uploaded': key, 'bytes': manifest['encrypted_bytes'],
+                          'snapshot_sha256': manifest['snapshot_sha256'], 'kept': len(objects) - removed, 'removed': removed}))
+  - apiVersion: batch/v1
+    kind: CronJob
+    metadata:
+      name: etcd-offhost-snapshot
+      namespace: kube-system
+    spec:
+      schedule: "30 2 * * *"
+      timeZone: Etc/UTC
+      concurrencyPolicy: Forbid
+      successfulJobsHistoryLimit: 3
+      failedJobsHistoryLimit: 3
+      jobTemplate:
+        spec:
+          backoffLimit: 1
+          activeDeadlineSeconds: 1800
+          ttlSecondsAfterFinished: 604800
+          template:
+            metadata:
+              labels: {app.kubernetes.io/name: etcd-offhost-snapshot}
+            spec:
+              restartPolicy: Never
+              hostNetwork: true
+              nodeSelector: {kubernetes.io/hostname: k8s-cp01}
+              tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
+              automountServiceAccountToken: false
+              initContainers:
+                - name: snapshot
+                  image: registry.k8s.io/etcd:3.7.0-0
+                  command: [etcdctl, --endpoints=https://127.0.0.1:2379, --cacert=/etc/kubernetes/pki/etcd/ca.crt,
+                            --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt, --key=/etc/kubernetes/pki/etcd/healthcheck-client.key,
+                            snapshot, save, /work/etcd.db]
+                  resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 512Mi}}
+                  volumeMounts:
+                    - {name: pki, mountPath: /etc/kubernetes/pki, readOnly: true}
+                    - {name: work, mountPath: /work}
+                - name: verify
+                  image: registry.k8s.io/etcd:3.7.0-0
+                  command: [etcdutl, snapshot, status, /work/etcd.db, -w, table]
+                  resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 500m, memory: 512Mi}}
+                  volumeMounts: [{name: work, mountPath: /work}]
+              containers:
+                - name: upload
+                  image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+                  command: [python3, /script/upload.py]
+                  env:
+                    - {name: ENDPOINT, value: "https://10.0.0.54:9000"}
+                    - {name: BUCKET, value: hmlab-postgres}
+                    - {name: PREFIX, value: hmlab-etcd/k8s-cp01/}
+                    - {name: KEEP_DAYS, value: "14"}
+                    - {name: KEEP_MIN, value: "7"}
+                    - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+                    - {name: ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: hmlab-rustfs, key: ACCESS_KEY_ID}}}
+                    - {name: ACCESS_SECRET_KEY, valueFrom: {secretKeyRef: {name: hmlab-rustfs, key: ACCESS_SECRET_KEY}}}
+                  securityContext: {runAsUser: 0, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                                    capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}}
+                  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+                  volumeMounts:
+                    - {name: pki, mountPath: /host-pki, readOnly: true}
+                    - {name: work, mountPath: /work}
+                    - {name: script, mountPath: /script, readOnly: true}
+                    - {name: key, mountPath: /key, readOnly: true}
+                    - {name: rustfs-ca, mountPath: /cert, readOnly: true}
+                    - {name: tmp, mountPath: /tmp}
+              volumes:
+                - {name: pki, hostPath: {path: /etc/kubernetes/pki, type: Directory}}
+                - {name: work, emptyDir: {sizeLimit: 2Gi}}
+                - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+                - {name: script, configMap: {name: etcd-offhost-snapshot}}
+                - {name: key, secret: {secretName: etcd-snapshot-key, defaultMode: 0400}}
+                - {name: rustfs-ca, secret: {secretName: hmlab-rustfs, items: [{key: ca.crt, path: ca.crt}]}}
