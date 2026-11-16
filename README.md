@@ -41,6 +41,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `portal-185` | `084e6a1` | Portal revision 185: tenant credentials read from tenant Secrets, dedicated session key (M4) |
 | `portal-186` | `aaf4e78` | Portal revision 186: enforced CSP on portal pages (L1); Shell assets in release `hmlab-terminal-assets` |
 | `store-48` | `aaf4e78` | Store revision 48 (image unchanged from `store-45`): enforced CSP (L1) |
+| `portal-187` | `eb4765e` | Portal revision 187: declared non-root/no-capability tenant pods, unprivileged nginx (L2) |
 
 ## Checks
 
