@@ -1,0 +1,72 @@
+name: Publish images
+
+# Builds the HMLAB runtime images from main and publishes them to registry.dev.odootec.com.
+# It never deploys: a rollout still pins the published digest with a separate Helm upgrade.
+# The registry login (hmlab-ci) lives in the registry-publish environment, which only main can use.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/store/**
+      - apps/sftp-gateway/**
+      - images/portal-catalog/**
+      - .github/workflows/publish-images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images
+  cancel-in-progress: false
+
+env:
+  REGISTRY: registry.dev.odootec.com
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: registry-publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: odootec-store, context: apps/store, file: apps/store/Dockerfile }
+          - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
+          - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
+      # Stricter than CI: nothing HIGH or CRITICAL with a fix is published.
+      - name: Trivy gate (HIGH and CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+      # Push the exact image that was scanned, then record its digest for the Helm upgrade.
+      - name: Push and record digest
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
+        run: |
+          docker push "$IMAGE"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "### ${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$digest\` (commit \`${GITHUB_SHA::7}\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $digest"
