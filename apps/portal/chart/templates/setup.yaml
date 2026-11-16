@@ -446,7 +446,8 @@ spec:
 {{- end }}
         - name: terminal-assets
           configMap:
-            name: {{ $name }}-terminal-assets
+            # Installed by the separate apps/portal/terminal-chart release.
+            name: {{ required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap | quote }}
         - name: app
           configMap:
             name: {{ $name }}-app

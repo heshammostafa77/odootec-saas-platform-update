@@ -1,0 +1,2 @@
+# ConfigMap name; the portal mounts it through terminal.configMap.
+name: hmlab-terminal-assets

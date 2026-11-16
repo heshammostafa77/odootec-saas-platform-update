@@ -163,6 +163,7 @@ jobs:
       - run: |
           helm lint apps/ui/chart
           helm lint apps/store/chart
+          helm lint apps/portal/terminal-chart
           helm lint apps/sftp-gateway/chart
           helm lint providers/hmlab/registry/chart -f providers/hmlab/registry/values-hmlab.yaml
 

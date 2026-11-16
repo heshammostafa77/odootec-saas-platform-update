@@ -18,7 +18,9 @@ treat a documented pending fix as already deployed.
   Use existing Kubernetes Secret references. Never include secret contents in logs.
 - Run `scripts/setup-laptop.sh` once per clone, then `scripts/check.sh` before a push.
 - Preserve the compressed assets under `apps/portal/chart/terminal/`; they are required for the
-  administrator Shell and avoid Helm release-size limits. Do not replace with CDN assets.
+  administrator Shell. Do not replace with CDN assets. They ship in their own Helm release
+  (`apps/portal/terminal-chart`, ConfigMap `hmlab-terminal-assets`) because the portal release
+  record must stay under 1 MiB; `scripts/check.sh` checks both budgets.
 - Deployment is a separate intentional operation. Verify the cluster context and
   remote Helm revision first; preserve installed values and GitHub installation ID.
 - Do not reapply historical PV/restore manifests or register a replacement GitHub

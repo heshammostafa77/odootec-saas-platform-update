@@ -13,8 +13,8 @@ app/index.html
 app/login.html
 app/subscriptions.html
 app/project-monitor.json
-# The terminal dependency lock is retained in Git for asset maintenance.
-terminal/dependency-lock.json
+# Shell assets ship in apps/portal/terminal-chart (release size limit).
+terminal/
 
 app/builds.mjs
 app/project-workload.mjs

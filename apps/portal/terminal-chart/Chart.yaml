@@ -1,0 +1,5 @@
+apiVersion: v2
+name: hmlab-terminal-assets
+description: Self-hosted administrator Shell assets for the platform portal (xterm, ws), kept out of the portal release to stay under the Helm release size limit
+version: 0.1.0
+type: application

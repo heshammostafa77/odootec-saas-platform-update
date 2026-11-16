@@ -7,7 +7,7 @@ historical records such as `docs/CHECKPOINT.md` use the old paths.
 
 | Old path (hmlab-odoo-platform) | New path |
 | --- | --- |
-| `chart/` (portal Helm chart with `app/`, `modules/`, `terminal/`, `templates/`) | `apps/portal/chart/` |
+| `chart/` (portal Helm chart with `app/`, `modules/`, `terminal/`, `templates/`) | `apps/portal/chart/` (`terminal/` is packaged by `apps/portal/terminal-chart/`) |
 | `tests/` (portal Node and Python tests) | `apps/portal/tests/` |
 | `ui-preview/` (React portal, its chart and environments) | `apps/ui/` |
 | `store/` | `apps/store/` |

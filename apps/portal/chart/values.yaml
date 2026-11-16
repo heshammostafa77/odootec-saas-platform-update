@@ -37,6 +37,10 @@ internalApi:
 # Content-Security-Policy on the portal's HTML pages: enforce, report-only or off.
 # Violations are counted in the log as portal.csp.violation.
 contentSecurityPolicy: enforce
+# Shell assets (xterm, ws) come from the apps/portal/terminal-chart release, which keeps this
+# release under the 1 MiB Helm record limit.
+terminal:
+  configMap: hmlab-terminal-assets
 networkPolicy:
   enabled: false
   gatewayNamespace: envoy-gateway-system

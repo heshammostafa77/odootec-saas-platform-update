@@ -6,6 +6,11 @@ node --test apps/portal/tests/*.test.mjs
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
 if command -v helm >/dev/null 2>&1; then
   helm lint ./apps/portal/chart -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml
+  # Helm stores each revision in a 1 MiB Secret; keep the portal and its Shell assets under budget.
+  sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml
+  helm lint ./apps/portal/terminal-chart
+  sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/terminal-chart
   # M3: HMLAB values keep PostgreSQL ingress closed; the Store schema hook stays a database client.
   portal=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml)
