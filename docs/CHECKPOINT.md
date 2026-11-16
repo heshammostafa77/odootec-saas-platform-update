@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Content-Security-Policy and portal Shell assets release (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding L1, PR #21 `a195dc8`; release split PR #22
+`aaf4e78`); see `docs/CONTENT-SECURITY-POLICY.md`.
+
+- The first portal upgrade was refused: the revision 186 release record exceeded
+  Kubernetes' 1 MiB Secret limit (revision 185 was 1,046,104 bytes). Helm stopped before
+  changing anything. The Shell assets (xterm, ws) moved to their own release,
+  `hmlab-terminal-assets` (chart `apps/portal/terminal-chart`, ConfigMap
+  `hmlab-terminal-assets`, byte-identical to the old `platform-setup-terminal-assets`).
+  `scripts/helm-release-size.py` now guards both in `check.sh` (fail above 90%).
+- `hmlab-terminal-assets` revision **1** (390,024-byte record), then portal Helm revision
+  **186** (662,193 bytes). The portal diff against 185 was the app ConfigMap (`csp.mjs`,
+  `projects.html.gz`, `server.mjs.gz`), `PORTAL_CSP=enforce`, the terminal volume's ConfigMap
+  name, and the removal of the old in-release terminal ConfigMap.
+- Portal pages (`/`, `/login`, `/setup`, `/subscriptions`) send an enforced CSP with
+  inline scripts allowed only by SHA-256; the Connect hand-off keeps its nonce policy.
+  Setup, Subscriptions, the Shell assets, Connect and managed access (4/4 unchanged by hash)
+  were verified. `/__csp-report` answered 204 (one synthetic `enforce:img-src` test report).
+- Store Helm revision **48** with `csp=enforce` (image unchanged): only the HTTPRoute header
+  changed. Every page and asset returned 200 with the enforced policy. The running image
+  still has the report-only receiver, so Store violation counts start with the next image.
+- The owner browsed the portal (sign-in, Setup, Subscriptions, Projects, Shell) and the Store
+  (customer sign-in, account, test order, admin sign-in with TOTP); everything worked.
+- Rollback: upgrade with `contentSecurityPolicy=report-only` (portal) or `csp=report-only`
+  (Store); `helm rollback odootec-store 47 -n odootec-store`. Rolling the portal back to 185
+  would recreate the old terminal ConfigMap but needs the release size to fit, so prefer the
+  report-only setting.
+
 ## Tenant keys and portal session key (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding M4, PR #19, `084e6a1`); see `docs/PORTAL-KEYS.md`.
