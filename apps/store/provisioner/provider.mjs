@@ -118,6 +118,13 @@ async function reconcile(id, order) {
     egress:[{to:[{podSelector:{matchLabels:{'cnpg.io/cluster':db}}}],ports:[port(5432)]},
       {to:[nsMatch('kube-system')],ports:[port(53),{port:53,protocol:'UDP'}]}]
   }});
+  // PostgreSQL accepts only this kit's pods, its own instances and the CloudNativePG operator.
+  await create('NetworkPolicy', db, id, {spec:{
+    podSelector:{matchLabels:{'cnpg.io/cluster':db}},policyTypes:['Ingress'],
+    ingress:[{from:[{podSelector:{matchLabels:{'cnpg.io/cluster':db}}}]},
+      {from:[{podSelector:{matchLabels:selector}}],ports:[port(5432)]},
+      {from:[nsMatch('cnpg-system')],ports:[port(8000)]}]
+  }});
   await create('Secret',secret,id,{stringData:{password:randomBytes(32).toString('base64url')}});
   const cluster = await create('Cluster',db,id,{spec:{
     instances:1,imageName:config.postgresImage,enableSuperuserAccess:false,

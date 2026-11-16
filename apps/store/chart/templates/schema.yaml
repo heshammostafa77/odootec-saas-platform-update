@@ -10,6 +10,9 @@ spec:
   backoffLimit: 2
   activeDeadlineSeconds: 180
   template:
+    metadata:
+      # Matches the Store database NetworkPolicy client selector.
+      labels: {app.kubernetes.io/name: {{ .Release.Name }}, app.kubernetes.io/component: schema}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false

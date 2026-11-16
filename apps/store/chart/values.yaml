@@ -39,3 +39,15 @@ networkPolicy:
   gatewayNamespace: envoy-gateway-system
   # Pods allowed to reach internalApi.port, e.g. {namespace: hmlab-platform, podLabels: {app.kubernetes.io/instance: platform-setup}}
   internalClients: []
+  # Restrict ingress to the Store PostgreSQL cluster (default: {release}-db).
+  database:
+    enabled: false
+    clusterName: ""
+    operatorNamespace: cnpg-system
+    # Prometheus pods allowed to scrape port 9187; leave namespace empty when not scraped.
+    metrics:
+      namespace: ""
+      podLabels: {app.kubernetes.io/name: prometheus}
+  # Deny ingress to every pod in the release namespace that has no policy of its own.
+  # Enable only after each workload in the namespace has an ingress policy.
+  defaultDenyIngress: false

@@ -28,3 +28,6 @@ networkPolicy:
   internalClients:
     - namespace: hmlab-platform
       podLabels: {app.kubernetes.io/instance: platform-setup}
+  # M3: PostgreSQL ingress and namespace default-deny (docs/DATABASE-NETWORK-POLICIES.md).
+  database: {enabled: true, operatorNamespace: cnpg-system}
+  defaultDenyIngress: true

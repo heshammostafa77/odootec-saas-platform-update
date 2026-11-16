@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import { managedPassword } from './managed-saas.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
+import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
 
 const projectLabel = 'hmlab.io/project';
 export const projectKey = (key, pilot) =>
@@ -99,6 +100,10 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
       ]
     }
   });
+  await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+    databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
+  if (sourceProject) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+    databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
       'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
