@@ -2973,6 +2973,31 @@ writes and backups before adopting per-project PostgreSQL HA. Validate
 recovery and acknowledged-write loss separately; Odoo pod redundancy is a
 separate test.
 
+### Stuck pilot replica fixed (2026-11-16)
+
+The pilot's `odoo-pilot-db-1` replica had been 0/1 Ready since its pod
+restarted on 2026-11-14 at 17:29 UTC (kept `KubePodNotReady` firing). It was
+streaming with zero lag but never reached a consistent state:
+
+- `pg_controldata` showed "in archive recovery" with a minimum recovery
+  ending location of `0/16000028`. The startup process waited for WAL segment
+  `000000060000000000000016`.
+- The primary `odoo-pilot-db-2` was idle at `0/16000000`, slightly *before*
+  that point. With no traffic the primary wrote no WAL, so the replica could
+  never replay past its minimum recovery point and stayed closed to
+  connections (`57P03`).
+
+Fix: one `CHECKPOINT` on the primary (LSN moved to `0/160000F8`). The replica
+became Ready within 15 seconds; the cluster reported "Cluster in healthy
+state", `pg_stat_replication` showed streaming with replay equal to sent, and
+the pilot's `KubePodNotReady` alert cleared. No data, configuration or
+pod was changed.
+
+Lesson for any two-instance cluster (`platform-db`, `odootec-store-db`, future
+per-project HA): a restarted standby on an *idle* primary can wait
+indefinitely for WAL. Write activity, or a manual `CHECKPOINT` on the
+primary, unblocks it. See the operations runbook.
+
 ## HMLAB Odoo domain cutover
 
 Live portal backend revision **122** serves new Production and Staging instances
