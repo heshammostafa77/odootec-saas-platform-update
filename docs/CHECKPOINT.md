@@ -5248,8 +5248,9 @@ Store now reports `talabt` as taken.
   smart-shutdown wait); failed Odoo login checks: isolation c 6 in 21 s,
   restore drill 17 in 66 s, عقارى 4 in 13 s, talabat not measured (healthy,
   login 200 afterwards).
-- The code default in `apps/portal/chart/app/saas-sizing.mjs` is still 1000
-  (overridden by the stored default).
+- The code default in `apps/portal/chart/app/saas-sizing.mjs` was raised to
+  2000 in a follow-up change (`fix/saas-postgres-cpu-default`), so a fresh
+  install or a reset of the stored defaults also uses 2 cores.
 
 **Tenant PostgreSQL `smartShutdownTimeout` 180 → 15 s:**
 - Live `kubectl patch` on all 9 `hmlab-projects` CNPG clusters; the field
