@@ -1,0 +1,38 @@
+# Guard rails for the tenant namespace hmlab-projects (Odoo, PostgreSQL, builds, backups, imports).
+# Apply with: kubectl apply -f providers/hmlab/manifests/project-limits.yaml
+#
+# Sized on 2026-11-16 from live data: active requests 5.6 CPU / 11.3 GiB now, 9.6 CPU / 19.3 GiB
+# 7-day peak, 40 pods peak, 18 claims / 36 GiB storage; workers have 36 CPU / 86 GiB allocatable and
+# 2 x 200 GB disks. The quota caps *requests* (what reserves capacity), not limits: CPU limits are
+# overcommitted by design (52 cores at peak).
+#
+# A quota on requests makes Kubernetes reject pods without requests, so the LimitRange gives small
+# defaults to containers that declare nothing (today only the subscription-expired/suspended nginx
+# placeholders). Its max matches the largest SaaS sizing the portal accepts (16 CPU, 64 GiB).
+# Raise the quota here if the platform grows; quota rejections appear as FailedCreate events.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: LimitRange
+    metadata:
+      name: tenant-container-defaults
+      namespace: hmlab-projects
+    spec:
+      limits:
+        - type: Container
+          defaultRequest: {cpu: 25m, memory: 32Mi}
+          default: {cpu: 500m, memory: 256Mi}
+          max: {cpu: "16", memory: 64Gi}
+  - apiVersion: v1
+    kind: ResourceQuota
+    metadata:
+      name: tenant-capacity
+      namespace: hmlab-projects
+    spec:
+      hard:
+        requests.cpu: "20"
+        requests.memory: 40Gi
+        pods: "100"
+        persistentvolumeclaims: "60"
+        requests.storage: 300Gi
