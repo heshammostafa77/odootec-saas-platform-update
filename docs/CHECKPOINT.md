@@ -5270,3 +5270,21 @@ Resulting per-project limits (requests / limits):
 | Odoo | 0.25 CPU, 512 MiB / 1 CPU, 1 GiB | same | same |
 | PostgreSQL | 0.5 CPU, 1 GiB / 2 CPU, 1 GiB | same | 0.1 CPU, 256 MiB / 1 CPU, 1 GiB |
 | Volumes | database 2 GiB + rollback backup 2 GiB | same | same |
+
+## Capacity alerts for volumes and PostgreSQL memory (2026-11-16)
+
+PR #55 (`1aeb6d7`) added PrometheusRule `hmlab-monitoring/hmlab-capacity`
+(`providers/hmlab/manifests/monitoring/alerts.yaml`, applied with
+`kubectl apply`), e-mailed through Alertmanager:
+`HMLABVolumeUsageHigh` (80–90 %, warning, 15 min), `HMLABVolumeAlmostFull`
+(> 90 %, critical, 5 min), `HMLABPostgresMemoryHigh` (80–90 % of the memory
+limit, warning, 15 min), `HMLABPostgresMemoryCritical` (> 90 %, critical,
+5 min) and `HMLABPostgresOOMKilled` (critical). Prometheus loaded the rules
+40 s after apply; all five evaluate with `health=ok`, `state=inactive`
+(largest volume 38 % full, PostgreSQL at most 16 % of its limit over 24 h).
+Build-backup volumes are only mounted during builds and are not covered.
+
+CI for this PR first failed because GitHub Actions stopped all jobs: the
+account (GitHub Free) had used its $12 included Actions compute for November
+and had no budget. The owner added an Actions budget of $15/month (stop at
+the limit); the re-run passed.
