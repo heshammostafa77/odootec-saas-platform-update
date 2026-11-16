@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Construction pilot retired and leftovers removed (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding L4, PR #28 `b435fb5`); see
+`docs/LEGACY-PILOT-RETIREMENT.md`.
+
+- Store image `registry.dev.odootec.com/odootec-store@sha256:7ba5518eeee6cbf2520200bf5af054fbd7c6c2e648c5000d700cd90bae6032d3`
+  (tag `l4-b435fb5`): `store-48`'s image (`e0191d6a…`) plus one layer replacing `server/`
+  with a fresh production build of `b435fb5` (opaque whiteout). The live image and the build
+  differed only in `server/` (`app.mjs`, `hmlab.mjs`, `jobs.mjs`, and `csp-reports.mjs` from
+  L1). The flattened image was identical to the build. Trivy showed the same six base-image
+  findings.
+- Store Helm revision **49** (`--set image=… --set hmlabApi.storeUrl=null --set hmlabApi.packageUrl=null`):
+  only the image and the two pilot URL variables changed. Pages and `/api/session` returned 200,
+  and managed access was unchanged (4/4 by hash). `/__csp-report` now accepts enforced reports.
+- Portal Helm revision **189**: `saas-packages.mjs`, `server.mjs.gz`, `builds.mjs.gz` and the
+  checksum changed. `/api/saas-packages/source` returns 404 on the internal port and 401 on the
+  public port.
+- Namespace `odootec-construction-pilot` (provisioner and synthetic test kit `kit-54a52f46-…`)
+  deleted after a backup outside Git; PVs `hmlab-project-local-w01-14` and
+  `hmlab-staging-k8s-w02-20261108-4` stay `Released` (Retain). The kit host returns 404.
+- Orphans of deleted project `saas-f0c747aceabc4922864a02608` (`-odoo` NetworkPolicy, `-connect`
+  Secret) deleted. Pilot keys (`HMLAB_STORE_API_*`, `HMLAB_PACKAGE_*`, `STORE_PILOT_EMAIL`)
+  removed from `odootec-store/odootec-store-live-pilot`; `STORE_TENANT_ACCESS_KEY` kept, and
+  web and worker restarted.
+- 136 finished build Jobs patched with `ttlSecondsAfterFinished: 604800`; 13 older than 7 days were
+  removed. The five failed Jobs from Nov 13–14 age out on Nov 20–21, which clears `KubeJobFailed`.
+- `metallb-test/hmlab-gateway` (not managed in Git) listener `https-dev`: allowed namespaces
+  reduced from `metallb-test, hmlab-platform, hmlab-odoo-pilot, hmlab-odoo-addon-test,
+  hmlab-projects, odootec-store, odootec-construction-pilot` to `metallb-test, hmlab-platform,
+  hmlab-projects, odootec-store` (JSON patch with a `test` guard; owner approved). The listener
+  stayed Programmed with 28 routes, no route lost acceptance, and the portal, the Store, the
+  registry (`/v2/` 401) and all 12 tenant logins answered as before.
+- Rollback: `helm rollback odootec-store 48 -n odootec-store`, `helm rollback platform-setup 188
+  -n hmlab-platform`; reapply the saved namespace, gateway, Secret and orphan manifests if needed.
+
 ## Shell input audit (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding L3, PR #26 `d9ed772`); see `docs/SHELL-AUDIT.md`.

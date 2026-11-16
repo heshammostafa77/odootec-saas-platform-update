@@ -43,6 +43,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-48` | `aaf4e78` | Store revision 48 (image unchanged from `store-45`): enforced CSP (L1) |
 | `portal-187` | `eb4765e` | Portal revision 187: declared non-root/no-capability tenant pods, unprivileged nginx (L2) |
 | `portal-188` | `d9ed772` | Portal revision 188: typed Shell commands recorded in the session audit (L3) |
+| `store-49` | `b435fb5` | Store revision 49 (image `sha256:7ba5518e…`): managed API only, pilot path removed (L4) |
+| `portal-189` | `b435fb5` | Portal revision 189: package reader removed, 7-day build Job retention (L4) |
 
 ## Checks
 
