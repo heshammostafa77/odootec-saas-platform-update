@@ -54,3 +54,21 @@ The 24-hour and 7-day panels use Prometheus counter estimates from the time coll
 known callers of each pod (Grafana, the portal, the API server, Prometheus). Apply it with
 `kubectl apply -f network-policies.yaml`; update its node addresses if nodes change. Grafana is
 still reached with `kubectl port-forward`, which policies do not affect.
+
+## Alerting
+
+Alertmanager (one replica, `hmlab-monitor-kube-prometh-alertmanager`, enabled in `values.yaml`)
+e-mails **warning** and **critical** alerts to `hmr@odootec.com` through the Google Workspace SMTP
+relay (`smtp-relay.gmail.com:587`, STARTTLS required). The relay authorizes HMLAB's public egress IP,
+so no SMTP password is stored; the sender `saas@odootec.com` is the registered Workspace sender also
+used by the Store. If the egress IP changes, update the relay's allowed IPs in Google Admin.
+
+- Alerts are grouped by `alertname` and `namespace`, sent after 30 s, and repeated every 12 h while
+  firing; resolved notices are sent too.
+- `Watchdog`, `InfoInhibitor` and `severity=info|none` go to a `null` receiver. Critical inhibits the
+  matching warning.
+- Silences and notification state live in an `emptyDir` and are lost if the pod restarts.
+- To silence an alert, port-forward `svc/hmlab-monitor-kube-prometh-alertmanager 9093` and use the UI,
+  or add a silence through Grafana's Alertmanager datasource.
+- A test notification: post an alert to `/api/v2/alerts` through the API server proxy
+  (`kubectl get --raw` is read-only; use `kubectl port-forward` and `curl -XPOST`).
