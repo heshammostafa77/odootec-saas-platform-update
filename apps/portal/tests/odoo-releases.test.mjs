@@ -32,6 +32,8 @@ test('Enterprise production and staging use the selected image, private pull sec
     assert.equal(pod.initContainers[0].args[0].includes('neutralize_database(env.cr)'), !!source);
     const cluster = objects.find(item => item.kind === 'Cluster');
     assert.equal(cluster.spec.bootstrap.initdb.import?.source.externalCluster, source ? 'production' : undefined);
+    // Short smart-shutdown wait so restarts take ~30 s instead of ~3.5 min (production and staging).
+    assert.equal(cluster.spec.smartShutdownTimeout, 15);
   }
 });
 
