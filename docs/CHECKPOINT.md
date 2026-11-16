@@ -5249,7 +5249,8 @@ Store now reports `talabt` as taken.
   restore drill 17 in 66 s, عقارى 4 in 13 s, talabat not measured (healthy,
   login 200 afterwards).
 - The code default in `apps/portal/chart/app/saas-sizing.mjs` was raised to
-  2000 in a follow-up change (`fix/saas-postgres-cpu-default`), so a fresh
+  2000 (PR #53, `9e907a9`, portal revision **196**; dry run changed only
+  `saas-sizing.mjs`; 0 restarts, stored default still 2000), so a fresh
   install or a reset of the stored defaults also uses 2 cores.
 
 **Tenant PostgreSQL `smartShutdownTimeout` 180 → 15 s:**
