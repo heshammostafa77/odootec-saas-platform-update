@@ -36,6 +36,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-44` | `be39f91` | Store revision 44 (image `sha256:6062af6c…`): administrator sign-in codes (H2) |
 | `store-45` | `ff7ce5a` | Store revision 45 (image `sha256:e0191d6a…`): per-visitor and per-account sign-in limits (M2) |
 | `portal-183` | `a5dc7fb` | Portal backend revision 183: owner matched by GitHub account id (M1) |
+| `portal-184` | `741dc3b` | Portal revision 184: tenant, platform-db and namespace ingress policies (M3) |
+| `store-47` | `741dc3b` | Store revisions 46–47 (image unchanged from `store-45`): Store database and namespace ingress policies (M3) |
 
 ## Checks
 

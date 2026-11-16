@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Database network policies (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding M3, PR #17, `741dc3b`). Every PostgreSQL
+cluster now accepts connections only from its own clients; see
+`docs/DATABASE-NETWORK-POLICIES.md`.
+
+- Before: an unlabelled pod in `hmlab-projects` reached a tenant database on 5432.
+  `pg_stat_activity` on every primary showed only clients the new rules allow.
+- One tenant first (`hmlab-ee20-verify-stg-ae045e64479e-db`): unlabelled and other-project
+  probes blocked; project- and job-labelled probes accepted; login 200; metrics scraped.
+- All 12 tenant `<project>-db` policies applied with `scripts/database-policies.mjs`. All 12
+  tenant login pages returned 200, all 12 Prometheus targets stayed up, every cluster
+  healthy, and a probe from `hmlab-platform` was blocked.
+- Portal Helm revision **184** (`networkPolicy.database.enabled`, `defaultDenyIngress`):
+  render differed from 183 only by the two policies, `database-policy.mjs`,
+  `project-delete.mjs`, `project-workload.mjs.gz` and the app checksum. Portal 200,
+  registry 401 (auth), catalog and replica connected, Store ↔ portal internal calls work.
+- Store Helm revisions **46** and **47** (same settings, no image change). 47 was a repeat
+  upgrade to prove the labelled schema hook passes the new policy. Store 200, web and worker
+  connected.
+- Kit database `kit-54a52f46-…-db` policy applied by hand (same shape as the provisioner);
+  the provisioner code ConfigMap still runs the old code until the pilot is next updated.
+- On-demand backups `platform-db-post-m3-policies` and `odootec-store-db-post-m3-policies`
+  completed; continuous archiving is healthy on both.
+- Still to confirm: the first nightly tenant backup CronJobs under the new policies.
+- Rollback: tenants `node scripts/database-policies.mjs | kubectl delete -f -`; kit
+  `kubectl delete networkpolicy -n odootec-construction-pilot kit-54a52f46-8dd7-43e1-928f-fbfa1ecdc7b5-db`;
+  `helm rollback platform-setup 183 -n hmlab-platform`; `helm rollback odootec-store 45 -n odootec-store`.
+
 ## Portal owner by GitHub id (deployed)
 
 Live on 2026-11-15 in HMLAB (security finding M1). Portal Helm revision **183** matches the
