@@ -17,6 +17,9 @@ mfaSecret: ""
 # Proxies in front of the web pod that may set X-Forwarded-For: a hop count (1 behind one
 # Envoy) or Express addresses such as "10.0.0.0/8". Empty trusts none (every client looks like the proxy).
 trustProxy: ""
+# Content-Security-Policy at the gateway: enforce, report-only or off (empty: follow cspReportOnly).
+# Violations are counted in the web log as store.csp.<disposition>.
+csp: ""
 cspReportOnly: false
 gateway:
   name: hmlab-gateway

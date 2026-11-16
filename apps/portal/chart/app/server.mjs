@@ -12,6 +12,7 @@ import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { createCspReportReceiver, cspModes, inlineScriptHashes, portalPolicy, withPolicy } from './csp.mjs';
 
 const asset = name => readFileSync(new URL(name, import.meta.url));
 const defaults = JSON.parse(asset('defaults.json'));
@@ -210,8 +211,17 @@ if (internalPort) {
     }
   }).listen(internalPort);
 }
+// L1: enforced CSP on the portal's HTML; inline scripts allowed only by hash.
+const cspMode = process.env.PORTAL_CSP || 'enforce';
+if (!cspModes.has(cspMode)) throw new Error('PORTAL_CSP must be enforce, report-only or off');
+const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'projects', 'infrastructure', 'subscriptions']
+  .map(page => gunzipSync(asset(page + '.html.gz')).toString('utf8'))));
+const cspReports = createCspReportReceiver();
+setInterval(cspReports.flush, 300000).unref();
 const server=httpServer({requestTimeout:1800000},async (req, res) => {
   const send = headers(res);
+  withPolicy(res, csp, cspMode);
+  if (req.url === '/__csp-report' && req.method === 'POST' && cspMode !== 'off') return cspReports.receive(req, res);
   if (req.url === '/healthz' && req.method === 'GET') {
     const ok = !postgresCatalog || await postgresCatalog.ready().catch(() => false);
     return send(ok ? 200 : 503, { ok });
