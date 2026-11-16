@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SFTP gateway and portal images without npm (deployed)
+
+Live on 2026-11-16 in HMLAB (audit follow-up, PR #35 `c05e265`). Same fix as the Store.
+
+- **SFTP gateway.** The old image `localhost/hmlab-sftp-import@sha256:dd40…` existed only in
+  `k8s-w02`'s containerd (known handover issue: not in any registry). Rebuilt from the repo on
+  the pinned `node:24-alpine` without npm/npx/corepack/yarn and published as
+  `registry.dev.odootec.com/hmlab-sftp-import@sha256:c92b214358ede527e2f006d1b5bf0aaad66144c7f4c47817cee25766de4bdada`
+  (tag `nonpm-1ecf28d`). The app files matched the running pod's `/app` apart from Windows line
+  endings, and `node_modules` matched apart from npm's lock metadata. `hmlab-registry-pull` was copied into
+  `hmlab-transfer`; Helm revision **5** sets the image and `imagePullSecrets` (render diff: only
+  those two). Pod Ready on `k8s-w02` as uid 1000, Node 24.22.3, npm absent. The control
+  health check returned 200; with the portal's token, an unknown upload returned 404, and a wrong
+  token 403.
+- **Portal (portal-catalog).** `registry.dev.odootec.com/portal-catalog@sha256:f3136ec24a9903f6d68757be1d381622f8006dc2c80d6531dbd336a62a950c23`
+  (tag `nonpm-1ecf28d`): the live `03491bcc…` image plus one whiteout layer; `/opt/portal-catalog`
+  was identical, and the only differences were the eight removed paths.
+- Portal revision 190 **failed without changing anything**: the release still had
+  `saasRuntimeNamespace: odootec-construction-pilot` (an L4 leftover), so Helm could not recreate
+  its Role in the deleted namespace. Revision **191** set the new image and cleared
+  `saasRuntimeNamespace`/`saasRuntimeShell`, removing the pilot runtime Role, RoleBinding and the two
+  env variables. Afterwards: login 200, `/healthz` ok (catalog database), Connect and
+  `/api/projects` 200, managed access unchanged (4/4), and portal → SFTP control working.
+- Trivy for both images: 6 HIGH, 13 MEDIUM and 1 LOW before; one MEDIUM after (Alpine `zlib`
+  1.3.2, fixed in 1.4-r0, not yet in the base digest).
+- Rollback: `helm rollback hmlab-sftp 4 -n hmlab-transfer` (the old local image is still on
+  `k8s-w02`); `helm rollback platform-setup 189 -n hmlab-platform` would bring back the pilot runtime
+  setting and fail the same way, so roll the image back with `--set catalog.image=…03491bcc…` instead.
+
 ## Store runtime image without npm (deployed)
 
 Live on 2026-11-16 in HMLAB (audit follow-up, PR #33 `457ba6d`).
