@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Tenant keys and portal session key (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding M4, PR #19, `084e6a1`); see `docs/PORTAL-KEYS.md`.
+
+- Read-only check first: all 13 tenant `<project>-connect` signing keys equalled the values
+  the portal derived, and the 4 ready managed customers' stored `saas-password` equalled
+  what managed access returned. Switching to reading the Secrets therefore changed no
+  credential.
+- New Secret `hmlab-platform/platform-setup-session` (`session-key`, random, 64 characters).
+  Portal Helm revision **185** (`auth.sessionKeySecret=platform-setup-session`). The render
+  differed from 184 only by `tenant-secrets.mjs`, four regenerated `.gz` modules, the
+  checksum and the `PORTAL_SESSION_KEY` env reference. Everyone was signed out once.
+- `hmlab-platform/project-connect` `signing-key` replaced with a new random value and the
+  portal restarted. Only the portal reads it; no project creation was in progress (3 Store
+  orders were still in review).
+- Verified after each step: portal 200; managed access for all 4 ready customers returned
+  the same password (compared by hash); Connect tickets for `hmlab-ee20-verify`,
+  `construction-saas-kit`, Staging `STG-2` and managed `talabt` were signed with each
+  tenant's stored key; an old-format session cookie got 403; no fallback warning.
+- Not changed on purpose: existing tenants' stored passwords (two real customers still use
+  their initial password, which they can only fetch through the 24-hour link).
+- Rollback: `helm rollback platform-setup 184 -n hmlab-platform` (everyone signs out again).
+  Revisions before 185 derive Connect keys, so they also need the previous `project-connect`
+  value, which was kept outside Git only until the owner's sign-in check.
+
 ## Database network policies (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding M3, PR #17, `741dc3b`). Every PostgreSQL
