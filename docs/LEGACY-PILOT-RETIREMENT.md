@@ -21,6 +21,11 @@ provisioner and the synthetic test kit `kit-54a52f46-…` ("Construction Cycle P
 
 ## Orphans
 
+The shared gateway's `https-dev` listener (`metallb-test/hmlab-gateway`, managed outside
+Git) no longer allows routes from `odootec-construction-pilot`, `hmlab-odoo-pilot` or
+`hmlab-odoo-addon-test`.
+
+
 A deleted project (`saas-f0c747aceabc4922864a02608`) left its `-odoo` NetworkPolicy and its
 `-connect` Secret (tenant credentials) in `hmlab-projects`. Both were deleted.
 
