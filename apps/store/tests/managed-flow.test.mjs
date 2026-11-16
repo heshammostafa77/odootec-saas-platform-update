@@ -92,7 +92,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   t.after(()=>api.close());
   await once(api,'listening');
   const apiUrl = 'http://127.0.0.1:'+api.address().port;
-  const env = {HMLAB_MANAGED_API_URL:apiUrl,HMLAB_MANAGED_API_TOKEN:token,STORE_PILOT_EMAIL:'legacy@example.test',
+  const env = {HMLAB_MANAGED_API_URL:apiUrl,HMLAB_MANAGED_API_TOKEN:token,
     STORE_MANAGED_TEST_EMAIL:'managed@example.test',STORE_TENANT_ACCESS_KEY:'managed-access-test',STORE_MFA_KEY:testMfaKey};
   const provider = hmlab(env);
   const app = storeApp({db,provider,env}).listen(0,'127.0.0.1');

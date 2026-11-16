@@ -8,6 +8,11 @@ import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy
 import { hardenOdooPod } from './pod-hardening.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
+export const buildJobRetention = settings => {
+  const value = settings?.buildJobRetentionSeconds ?? 604800;
+  if (!Number.isInteger(value) || value < 3600) throw Error('buildJobRetentionSeconds must be at least 3600');
+  return value;
+};
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
 const readmeSkipMessage = 'README-only push; Odoo checks skipped';
 const clone = object => JSON.parse(JSON.stringify(object));
@@ -277,7 +282,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       await ensureJobDatabasePolicy(k, ns, state.environment);
       podLabels[jobDatabaseLabel] = state.environment;
     }
+    // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
+    // (default 7 days), so failed builds stop alerting once they age out (L4).
     await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
+      ttlSecondsAfterFinished: buildJobRetention(settings),
       template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec) } } }, 'batch/v1');
     return name;
   }

@@ -14,7 +14,7 @@ WAL archiving and backups to RustFS keep working.
 | Tenant `<project>-db` (`hmlab-projects`) | pods labelled `hmlab.io/project=<project>` (Odoo) or `hmlab.io/job-database=<project>` (build, backup, import jobs) | `cnpg-system` | Prometheus in `hmlab-monitoring` |
 | `platform-db` (`hmlab-platform`) | `platform-setup` pods (portal and catalog) | `cnpg-system` | not scraped |
 | `odootec-store-db` (`odootec-store`) | `app.kubernetes.io/name=odootec-store` (web, worker, schema hook) | `cnpg-system` | not scraped |
-| Store kit `kit-<order>-db` (`odootec-construction-pilot`) | that order's pods | `cnpg-system` | not scraped |
+| Store kit `kit-<order>-db` (`odootec-construction-pilot`, retired with the pilot in L4) | that order's pods | `cnpg-system` | not scraped |
 
 Each database also accepts all traffic from its own instances (replication and join jobs).
 A Staging fork's one-time initdb import gets its own policy, `<staging>-db-import`,
@@ -31,7 +31,7 @@ policy. Every existing workload there already has its own ingress policy.
   clusters that already exist (read-only).
 - Platform and Store: `networkPolicy.database` and `networkPolicy.defaultDenyIngress`
   in each chart (off by default, on in the HMLAB values).
-- Store kits: `apps/store/provisioner/provider.mjs`.
+- Store kits: the pilot provisioner, removed in L4 (`docs/LEGACY-PILOT-RETIREMENT.md`).
 
 ## Rollout (HMLAB)
 

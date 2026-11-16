@@ -5,6 +5,7 @@ cnpgCluster: odootec-store-db
 preview: true
 acceptRequests: true
 smtpSecret: odootec-store-smtp
+# Holds STORE_TENANT_ACCESS_KEY; its legacy pilot keys were removed with the pilot (L4).
 hmlabSecret: odootec-store-live-pilot
 reportingSecret: saas-store-report
 mfaSecret: odootec-store-mfa
@@ -16,9 +17,7 @@ gateway:
   hsts: max-age=300
 # Keep HMLAB API traffic inside the cluster (security finding H1).
 hmlabApi:
-  storeUrl: http://construction-provisioner.odootec-construction-pilot.svc
   managedUrl: http://platform-setup-internal.hmlab-platform.svc:8081
-  packageUrl: http://construction-provisioner.odootec-construction-pilot.svc
 internalApi:
   port: 4174
   publicFallback: false

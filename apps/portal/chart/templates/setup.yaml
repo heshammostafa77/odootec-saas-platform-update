@@ -272,13 +272,6 @@ spec:
             - name: MANAGED_SAAS_RELEASES
               value: {{ $.Values.managedSaasReleases | toJson | quote }}
 {{- end }}
-{{- with .Values.saasPackageReaderSecret }}
-            - name: SAAS_PACKAGE_READER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ . | quote }}
-                  key: token
-{{- end }}
 {{- if $catalog.enabled }}
             - name: PORTAL_CATALOG_HOST
               value: {{ required "Set catalog.host to the PostgreSQL read/write service DNS name" $catalog.host | quote }}

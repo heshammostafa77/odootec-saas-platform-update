@@ -29,9 +29,7 @@ gateway:
 # HMLAB API base URLs. When set they override the provider Secrets' values, so the Store
 # can call in-cluster Services (http://<service>.<namespace>.svc[:port]) instead of public hosts.
 hmlabApi:
-  storeUrl: ""
   managedUrl: ""
-  packageUrl: ""
 # Bearer-token report for the HMLAB portal, served on its own port and Service ({release}-internal).
 internalApi:
   port: 0

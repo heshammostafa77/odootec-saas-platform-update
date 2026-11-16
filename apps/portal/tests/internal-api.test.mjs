@@ -32,7 +32,8 @@ async function portal(t, env) {
   return { publicGet: path => get(ports.PORT, path), internalGet: path => get(ports.INTERNAL_PORT, path) };
 }
 
-const paths = ['/api/internal/managed-saas', '/api/internal/managed-saas/resources', '/api/saas-packages/source?package=construction'];
+const paths = ['/api/internal/managed-saas', '/api/internal/managed-saas/resources'];
+const retired = '/api/saas-packages/source?package=construction';
 
 test('internal APIs leave the public port when INTERNAL_PORT is set', async t => {
   const { publicGet, internalGet } = await portal(t, { INTERNAL_PORT: '1' });
@@ -40,6 +41,8 @@ test('internal APIs leave the public port when INTERNAL_PORT is set', async t =>
     assert.equal((await publicGet(path)).status, 404, 'public ' + path);
     assert.equal((await internalGet(path)).status, 403, 'internal ' + path);
   }
+  assert.equal((await internalGet(retired)).status, 404);
+  assert.notEqual((await publicGet(retired)).status, 200);
   assert.equal((await internalGet('/api/setup')).status, 404);
   assert.equal((await internalGet('/healthz')).status, 404);
   assert.equal((await publicGet('/healthz')).status, 200);
