@@ -29,7 +29,10 @@ const usageGroups = [
     ['logEvents','Odoo log events',1,'events / 15 min']
   ]]
 ];
-const colors = ['#08746f', '#5c49b5', '#b36b19', '#ae3945', '#45607d'];
+// Series and grid colours come from the console tokens so charts follow light and dark themes.
+const seriesTokens = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'];
+const fallback = { '--chart-1':'#9a036c', '--chart-2':'#17705f', '--chart-3':'#c76a1c', '--chart-4':'#2f5b98', '--chart-5':'#7d7a7b', '--chart-grid':'#ebe7da', '--chart-gap':'#f3f0e8' };
+const tokenColor = (node, name) => getComputedStyle(node).getPropertyValue(name).trim() || fallback[name];
 const number = new Intl.NumberFormat(undefined,{maximumSignificantDigits:3});
 const time = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const plotMargin = 12;
@@ -66,9 +69,9 @@ function MetricChart({title, divisor, unit, series, start, end}) {
       if (missingStart) {
         const gapWidth = xAt(firstSample);
         const plotHeight = height-2*plotMargin;
-        context.fillStyle = '#efede6';
+        context.fillStyle = tokenColor(node,'--chart-gap');
         context.fillRect(0,plotMargin,gapWidth,plotHeight);
-        context.strokeStyle = '#dedbd0';
+        context.strokeStyle = tokenColor(node,'--chart-grid');
         context.save();
         context.beginPath();
         context.rect(0,plotMargin,gapWidth,plotHeight);
@@ -83,14 +86,14 @@ function MetricChart({title, divisor, unit, series, start, end}) {
       }
       for (const fraction of [0, 0.5, 1]) {
         const y = plotMargin + fraction*(height-2*plotMargin);
-        context.strokeStyle = '#dfded7';
+        context.strokeStyle = tokenColor(node,'--chart-grid');
         context.beginPath();
         context.moveTo(0,y);
         context.lineTo(width,y);
         context.stroke();
       }
       lines.forEach(({points},index)=>{
-        context.strokeStyle = context.fillStyle = colors[index];
+        context.strokeStyle = context.fillStyle = tokenColor(node,seriesTokens[index % seriesTokens.length]);
         context.lineWidth = 2;
         context.beginPath();
         let previous = -Infinity;
@@ -108,8 +111,12 @@ function MetricChart({title, divisor, unit, series, start, end}) {
     }
     const observer = new ResizeObserver(draw);
     observer.observe(node);
+    const theme = new MutationObserver(draw);
+    theme.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+    scheme?.addEventListener('change', draw);
     draw();
-    return ()=>observer.disconnect();
+    return ()=>{ observer.disconnect(); theme.disconnect(); scheme?.removeEventListener('change', draw); };
   },[series,start,end,ceiling,firstSample,missingStart,sampleGap]);
   return <section className="panel monitoring-chart">
     <h3>{title}</h3>
@@ -123,7 +130,7 @@ function MetricChart({title, divisor, unit, series, start, end}) {
       </div>
       {missingStart && <p className="muted chart-gap-note">Shaded period has no samples.</p>}
       <ul className="chart-legend" aria-label="Latest readings"><li className="chart-legend-label">Latest</li>{lines.map(({name,points},index)=><li key={name}>
-        <span className="chart-dot" style={{backgroundColor:colors[index]}} aria-hidden="true"/>
+        <span className="chart-dot" data-series={index % seriesTokens.length} aria-hidden="true"/>
         {name} <strong>{format(points.at(-1)[1])}</strong>
       </li>)}</ul>
     </> : <p className="muted">No samples for this time range.</p>}

@@ -28,6 +28,17 @@ store_artwork = {
     f'apps/store/public/images/{name}.webp'
     for name in ('hero', 'construction', 'property', 'fund')
 }
+# Console brand assets shared by the Store admin and the portal: the OdooTec logo (no metadata
+# chunks) and two SIL OFL fonts from Fontsource 5.3.0. Pinned by SHA-256 so any change is reviewed.
+console_assets = {
+    'odootec-logo.png': 'a2f7c5f6eef8894729e2636a044255f8a24c2f19e163e31d21e70dcdae7a3997',
+    'fonts/cormorant-garamond-latin-600.woff2': 'ae062b6d5ae308e7edf61b28b07b9984bbb6e961b1f34d9b2c2f4389c33f21ea',
+    'fonts/plus-jakarta-sans-latin-wght.woff2': '153fc85b70298beeb1d61a5f723331649e7f23bb77302a66e61cb3e2fbdb5e79',
+}
+console_assets = {
+    f'apps/{app}/src/console/{asset}': digest
+    for app in ('store', 'ui') for asset, digest in console_assets.items()
+}
 for raw in names.split(b'\0'):
     if not raw:
         continue
@@ -64,7 +75,9 @@ for raw in names.split(b'\0'):
         admin_guide = (name == 'docs/saas-admin-operations-guide.pdf'
                        and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob)
                        and blob.rstrip().endswith(b'%%EOF'))
-        if not admin_guide and not (name in store_artwork and simple_webp):
+        import hashlib
+        console_asset = console_assets.get(name) == hashlib.sha256(blob).hexdigest()
+        if not admin_guide and not console_asset and not (name in store_artwork and simple_webp):
             errors.append((name, 'unexpected binary file; review before publishing'))
             continue
     for label, pattern in patterns.items():

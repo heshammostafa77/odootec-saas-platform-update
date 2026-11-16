@@ -1,0 +1,120 @@
+/*
+ * OdooTec Console design tokens, shared by the Store admin (apps/store) and the
+ * portal (apps/ui). Keep this file identical in both apps; a test compares them.
+ *
+ * Colours come from the company website (odootec.com) and its logo:
+ * berry #9A036C, deep berry #7A0356, greys #313131 / #5D5D5D / #706F6F,
+ * cream #FDF9EF, beige #E5E5D1, pink #FFEDF9 / #FFD1F3, mint #E5F7F5, orange #FF9B60.
+ * Fonts are the website's faces, self-hosted (SIL OFL 1.1, see fonts/).
+ *
+ * Tokens are scoped to .console so public pages keep their own styles.
+ */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('./fonts/plus-jakarta-sans-latin-wght.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('./fonts/cormorant-garamond-latin-600.woff2') format('woff2');
+}
+
+.console {
+  /* Type */
+  --font: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --text-xs: .6875rem;  /* 11 */
+  --text-sm: .75rem;    /* 12 */
+  --text-md: .8125rem;  /* 13 */
+  --text-base: .875rem; /* 14 */
+  --text-lg: 1rem;      /* 16 */
+  --text-xl: 1.25rem;   /* 20 */
+  --text-2xl: 1.75rem;  /* 28 display */
+  --text-3xl: 2.25rem;  /* 36 display */
+
+  /* Space (4 px grid), radius, elevation */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+  --sh-1: 0 1px 2px rgb(49 24 40 / .05), 0 1px 1px rgb(49 24 40 / .03);
+  --sh-2: 0 10px 30px -10px rgb(49 24 40 / .18), 0 2px 6px rgb(49 24 40 / .06);
+  --sh-3: 0 24px 60px -12px rgb(30 10 24 / .35);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* Colour: light */
+  --bg: #faf8f3;
+  --bg-tint: #fdf9ef;
+  --surface: #ffffff;
+  --surface-2: #f7f4ed;
+  --surface-3: #f0ece2;
+  --line: #ebe7da;
+  --line-strong: #d9d4c4;
+  --fg: #2b2729;
+  --fg-2: #5d5d5d;
+  --fg-3: #767474;
+  --accent: #9a036c;
+  --accent-hover: #7a0356;
+  --accent-soft: #ffedf9;
+  --accent-line: #ffd1f3;
+  --accent-fg: #ffffff;
+  --focus: rgb(154 3 108 / .28);
+  --ok: #17705f; --ok-bg: #e5f7f5; --ok-line: #bfe8e0;
+  --warn: #a14d12; --warn-bg: #fff1e6; --warn-line: #ffd2b3;
+  --bad: #b8321d; --bad-bg: #fdebe7; --bad-line: #f6c5bb;
+  --info: #2f5b98; --info-bg: #ebf1fb; --info-line: #c9d8f0;
+  --mute: #6a6969; --mute-bg: #f0eee8; --mute-line: #dedad0;
+  --track: #eeeae0;
+  --chart-1: #9a036c; --chart-2: #17705f; --chart-3: #c76a1c; --chart-4: #2f5b98; --chart-5: #7d7a7b;
+  --chart-grid: #ebe7da; --chart-gap: #f3f0e8;
+  --logo-plate: transparent;
+  --scrim: rgb(28 14 23 / .42);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .console {
+    --bg: #131015; --bg-tint: #17131a; --surface: #1c181e; --surface-2: #231e25; --surface-3: #2b252d;
+    --line: #322b34; --line-strong: #453c47;
+    --fg: #f2edf0; --fg-2: #c7bdc3; --fg-3: #9d929a;
+    --accent: #ef82c3; --accent-hover: #f6a3d4; --accent-soft: #3a1630; --accent-line: #5b2149; --accent-fg: #2a0a1f;
+    --focus: rgb(239 130 195 / .35);
+    --ok: #74d8c2; --ok-bg: #12312c; --ok-line: #1f4c44;
+    --warn: #ffb47f; --warn-bg: #3a2414; --warn-line: #5a3a20;
+    --bad: #ff8c7a; --bad-bg: #3f1a14; --bad-line: #62291f;
+    --info: #95b9f0; --info-bg: #182943; --info-line: #263f64;
+    --mute: #b3aaaf; --mute-bg: #29242b; --mute-line: #3a333c;
+    --track: #2e2830;
+    --chart-1: #ef82c3; --chart-2: #74d8c2; --chart-3: #ffb47f; --chart-4: #95b9f0; --chart-5: #b3aaaf;
+    --chart-grid: #2e2830; --chart-gap: #201b22;
+    --logo-plate: #fdf9ef;
+    --scrim: rgb(0 0 0 / .6);
+    --sh-1: 0 0 0 1px rgb(255 255 255 / .03);
+    --sh-2: 0 12px 32px -10px rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] .console {
+  --bg: #131015; --bg-tint: #17131a; --surface: #1c181e; --surface-2: #231e25; --surface-3: #2b252d;
+  --line: #322b34; --line-strong: #453c47;
+  --fg: #f2edf0; --fg-2: #c7bdc3; --fg-3: #9d929a;
+  --accent: #ef82c3; --accent-hover: #f6a3d4; --accent-soft: #3a1630; --accent-line: #5b2149; --accent-fg: #2a0a1f;
+  --focus: rgb(239 130 195 / .35);
+  --ok: #74d8c2; --ok-bg: #12312c; --ok-line: #1f4c44;
+  --warn: #ffb47f; --warn-bg: #3a2414; --warn-line: #5a3a20;
+  --bad: #ff8c7a; --bad-bg: #3f1a14; --bad-line: #62291f;
+  --info: #95b9f0; --info-bg: #182943; --info-line: #263f64;
+  --mute: #b3aaaf; --mute-bg: #29242b; --mute-line: #3a333c;
+  --track: #2e2830;
+  --chart-1: #ef82c3; --chart-2: #74d8c2; --chart-3: #ffb47f; --chart-4: #95b9f0; --chart-5: #b3aaaf;
+  --chart-grid: #2e2830; --chart-gap: #201b22;
+  --logo-plate: #fdf9ef;
+  --scrim: rgb(0 0 0 / .6);
+  --sh-1: 0 0 0 1px rgb(255 255 255 / .03);
+  --sh-2: 0 12px 32px -10px rgb(0 0 0 / .6);
+  color-scheme: dark;
+}

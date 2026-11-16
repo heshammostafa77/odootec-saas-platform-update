@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import './console/console.css';
+import logoUrl from './console/odootec-logo.png';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
 
 const products = {
@@ -51,7 +53,8 @@ function Header({account,acceptingRequests}) {
   return <header className="header"><div className="header-inner"><Brand/><nav aria-label="Store navigation"><a href="/#solutions">Solutions</a>{account && <a href="/account">My subscriptions</a>}{account?.role==='admin' && <a href="/admin">Admin</a>}</nav>
     {account ? <button className="button outline" onClick={signOut}>Sign out</button> : acceptingRequests !== false && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
 }
-function Status({value}) { return <span className={'status '+value}>{statusLabels[value] || value}</span>; }
+const statusTones = { ready:'ok', provisioning:'info', review:'warn', suspended:'warn', failed:'bad', declined:'mute', retired:'mute', expired:'mute' };
+function Status({value}) { return <span className={'status '+value} data-tone={statusTones[value] || 'mute'}>{statusLabels[value] || value}</span>; }
 function ErrorNotice({message}) { return message && <p className="error" role="alert">{message}</p>; }
 function Footer() { return <footer><div className="shell"><strong>OdooTec SaaS Platform</strong><a href="/#solutions">Solutions</a></div></footer>; }
 function Storefront() {
@@ -188,31 +191,178 @@ function Facts({items}) {
   return <dl className="dashboard-facts">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function Workspace({account, navigation, children}) {
-  return <div className="store-workspace">
-    <aside className="workspace-sidebar">
-      <a href="/" className="workspace-brand">OdooTec <span>Cloud</span></a>
-      <nav aria-label="Workspace navigation">{navigation}</nav>
+const iconPaths = {
+  inbox:['M22 12h-6l-2 3h-4l-2-3H2','M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'],
+  users:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M22 21v-2a4 4 0 0 0-3-3.87','M16 3.13a4 4 0 0 1 0 7.75'],
+  activity:['M22 12h-4l-3 9L9 3l-3 9H2'],
+  refresh:['M21 12a9 9 0 1 1-3-6.7L21 8','M21 3v5h-5'],
+  sliders:['M4 21v-7','M4 10V3','M12 21v-9','M12 8V3','M20 21v-5','M20 12V3','M1 14h6','M9 8h6','M17 16h6'],
+  layers:['m12 2 10 5-10 5L2 7z','m2 17 10 5 10-5','m2 12 10 5 10-5'],
+  plus:['M12 5v14','M5 12h14'],
+  external:['M15 3h6v6','M10 14 21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
+  logout:['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4','m16 17 5-5-5-5','M21 12H9'],
+  sun:['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M12 2v2','M12 20v2','m4.93 4.93 1.41 1.41','m17.66 17.66 1.41 1.41','M2 12h2','M20 12h2','m6.34 17.66-1.41 1.41','m19.07 4.93-1.41 1.41'],
+  moon:['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z'],
+  menu:['M4 6h16','M4 12h16','M4 18h16'],
+  search:['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z','m21 21-4.3-4.3'],
+  chevronRight:['m9 18 6-6-6-6'],
+  chevronLeft:['m15 18-6-6 6-6'],
+  arrowUp:['M12 19V5','m5 12 7-7 7 7'],
+  arrowDown:['M12 5v14','m19 12-7 7-7-7'],
+  alert:['M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z','M12 9v4','M12 17h.01'],
+  bag:['M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z','M3 6h18','M16 10a4 4 0 0 1-8 0'],
+  shield:['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
+  database:['M3 5c0 1.66 4 3 9 3s9-1.34 9-3-4-3-9-3-9 1.34-9 3','M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5','M3 12c0 1.66 4 3 9 3s9-1.34 9-3'],
+  file:['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z','M14 2v6h6','M16 13H8','M16 17H8'],
+  trash:['M3 6h18','M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6','M10 11v6','M14 11v6','M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+  grid:['M3 3h7v7H3z','M14 3h7v7h-7z','M14 14h7v7h-7z','M3 14h7v7H3z'],
+  pause:['M10 4H6v16h4z','M18 4h-4v16h4z'],
+  play:['m6 3 14 9-14 9z'],
+  check:['M20 6 9 17l-5-5'],
+  cloud:['M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z'],
+  gauge:['m12 14 4-4','M3.34 19a10 10 0 1 1 17.32 0']
+};
+function Icon({name,label}) {
+  return <svg className="icon" viewBox="0 0 24 24" aria-hidden={label?undefined:'true'} role={label?'img':undefined} aria-label={label}>
+    {(iconPaths[name] || []).map(path=><path key={path} d={path}/>)}
+  </svg>;
+}
+const initials = value => (value || '?').trim().split(/[\s@._-]+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase() || '?';
+const hue = value => [...(value || '')].reduce((sum,char)=>sum+char.charCodeAt(0),0)%4;
+function Avatar({name,small=false}) { return <span className={'avatar'+(small?' small':'')} data-hue={hue(name)} aria-hidden="true">{initials(name)}</span>; }
+
+function readTheme() { try { return localStorage.getItem('console-theme'); } catch { return null; } }
+function useTheme() {
+  const [theme,setTheme]=useState(readTheme);
+  useEffect(()=>{
+    if (theme) document.documentElement.dataset.theme=theme; else delete document.documentElement.dataset.theme;
+    try { theme ? localStorage.setItem('console-theme',theme) : localStorage.removeItem('console-theme'); } catch { /* storage unavailable */ }
+  },[theme]);
+  const dark=theme ? theme==='dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  return [dark,()=>setTheme(dark?'light':'dark')];
+}
+
+function NavItem({item}) {
+  const content=<><Icon name={item.icon}/><span>{item.label}</span>
+    {item.count>0 && <span className="console-count" data-tone={item.tone} aria-label={item.count+' '+(item.countLabel || 'waiting')}>{item.count}</span>}</>;
+  return item.href ? <a className="console-nav-item" href={item.href} aria-current={item.current?'page':undefined}>{content}</a>
+    : <button type="button" className="console-nav-item" aria-current={item.current?'page':undefined} onClick={item.onClick}>{content}</button>;
+}
+
+function Workspace({account, nav, crumbs=[], children}) {
+  const [menu,setMenu]=useState(false);
+  const [dark,toggleTheme]=useTheme();
+  const admin=location.pathname.startsWith('/admin');
+  const name=account.full_name || account.company || account.email;
+  useEffect(()=>{
+    if (!menu) return;
+    const close=event=>{ if (event.key==='Escape') setMenu(false); };
+    window.addEventListener('keydown',close);
+    return ()=>window.removeEventListener('keydown',close);
+  },[menu]);
+  return <div className="console" data-menu={menu?'open':undefined}>
+    <aside className="console-sidebar" id="console-sidebar">
+      <a href={admin?'/admin':'/account'} className="console-logo"><img src={logoUrl} alt="OdooTec" width="95" height="44"/><span>{admin?'Admin':'Cloud'}</span></a>
+      <nav className="console-nav" aria-label="Workspace navigation">
+        {nav.map(group=><div className="console-nav-group" key={group.label}>
+          <p className="console-nav-label">{group.label}</p>
+          {group.items.map(item=><NavItem key={item.label} item={item}/>)}
+        </div>)}
+      </nav>
+      <div className="console-account">
+        <Avatar name={name}/>
+        <div><strong dir="auto">{name}</strong><small dir="ltr">{account.email}</small></div>
+        <button type="button" className="icon-button" onClick={signOut} title="Sign out"><Icon name="logout" label="Sign out"/></button>
+      </div>
     </aside>
-    <div className="workspace-body">
-      <header className="workspace-bar"><a href="/">Store</a>
-        {account.role==='admin' && <a href={location.pathname==='/admin'?'/account':'/admin'}>{location.pathname==='/admin'?'My subscription':'Admin'}</a>}
-        <span>{account.company || account.email}</span><button className="row-link" onClick={signOut}>Sign out</button>
+    <div className="console-scrim" onClick={()=>setMenu(false)}/>
+    <div className="console-main">
+      <header className="console-topbar">
+        <button type="button" className="icon-button console-menu-button" aria-expanded={menu} aria-controls="console-sidebar"
+          onClick={()=>setMenu(value=>!value)}><Icon name="menu" label="Menu"/></button>
+        <div className="console-crumbs">{crumbs.map((crumb,index)=><React.Fragment key={index}>
+          {index>0 && <Icon name="chevronRight"/>}
+          {index===crumbs.length-1 ? <strong dir="auto">{crumb.label}</strong> : crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span>{crumb.label}</span>}
+        </React.Fragment>)}</div>
+        <div className="console-topbar-actions">
+          {account.role==='admin' && <a className="console-link" href={admin?'/account':'/admin'}><Icon name={admin?'layers':'shield'}/><span>{admin?'My subscription':'Administration'}</span></a>}
+          <a className="console-link" href="/"><Icon name="bag"/><span>Store</span></a>
+          <button type="button" className="icon-button" onClick={toggleTheme} title={dark?'Use light theme':'Use dark theme'}>
+            <Icon name={dark?'sun':'moon'} label={dark?'Use light theme':'Use dark theme'}/></button>
+        </div>
       </header>
-      <main className="workspace-content dashboard">{children}</main>
+      <main className="console-content">{children}</main>
     </div>
   </div>;
 }
 
-function WorkspaceHeading({section, title, description, action}) {
-  return <div className="workspace-heading">
-    <div><p className="muted">{section}</p><h1>{title}</h1><p className="muted">{description}</p></div>
-    {action}
+function PageHead({eyebrow, title, description, actions, meta}) {
+  return <div className="page-head">
+    <div>{eyebrow && <p className="page-eyebrow">{eyebrow}</p>}<h1>{title}</h1>
+      {description && <p className="page-description">{description}</p>}
+      {meta && <div className="page-meta">{meta}</div>}
+    </div>
+    {actions && <div className="page-actions">{actions}</div>}
   </div>;
+}
+function WorkspaceHeading({section, title, description, action}) { return <PageHead eyebrow={section} title={title} description={description} actions={action}/>; }
+
+function Empty({icon='inbox', title, children, action}) {
+  return <div className="empty"><Icon name={icon}/><strong>{title}</strong>{children && <p>{children}</p>}{action}</div>;
+}
+function Loading({label='Loading…', rows=4}) {
+  return <div className="skeleton" role="status" aria-label={label}>{Array.from({length:rows},(_,index)=><i key={index}/>)}</div>;
+}
+function Pagination({page, hasMore, busy=false, onChange}) {
+  if (page<=1 && !hasMore) return null;
+  return <nav className="pagination" aria-label="Pages">
+    <button type="button" className="button small" disabled={page===1 || busy} onClick={()=>onChange(page-1)}><Icon name="chevronLeft"/>Previous</button>
+    <span>Page {page}</span>
+    <button type="button" className="button small" disabled={!hasMore || busy} onClick={()=>onChange(page+1)}>Next<Icon name="chevronRight"/></button>
+  </nav>;
+}
+
+// Styled replacement for window.confirm(): resolves true when the action is confirmed.
+function useConfirm() {
+  const dialog=useRef(null);
+  const resolver=useRef(null);
+  const [options,setOptions]=useState(null);
+  useEffect(()=>{ if (options && !dialog.current?.open) dialog.current?.showModal(); },[options]);
+  const finish=value=>{ dialog.current?.close(); setOptions(null); resolver.current?.(value); resolver.current=null; };
+  const ask=next=>new Promise(resolve=>{ resolver.current=resolve; setOptions(next); });
+  const element=options && <dialog ref={dialog} className="console-dialog" data-tone={options.tone} aria-labelledby="console-dialog-title"
+    onCancel={event=>{ event.preventDefault(); finish(false); }}>
+    <form method="dialog" onSubmit={event=>{ event.preventDefault(); finish(true); }}>
+      <div className="dialog-icon"><Icon name={options.icon || 'alert'}/></div>
+      <h2 id="console-dialog-title">{options.title}</h2>
+      <p>{options.message}</p>
+      <div className="actions">
+        <button type="button" className="button ghost" onClick={()=>finish(false)}>Cancel</button>
+        <button className={'button '+(options.tone==='bad'?'danger solid':'primary')} autoFocus>{options.confirm}</button>
+      </div>
+    </form>
+  </dialog>;
+  return [element,ask];
+}
+
+function Tabs({label, tabs, value, onChange}) {
+  const refs=useRef(new Map());
+  function key(event,index) {
+    const step={ArrowRight:1,ArrowLeft:-1}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next=tabs[(index+step+tabs.length)%tabs.length];
+    onChange(next.id);
+    refs.current.get(next.id)?.focus();
+  }
+  return <div className="tabs" role="tablist" aria-label={label}>{tabs.map((tab,index)=><button key={tab.id} type="button" role="tab"
+    id={'tab-'+tab.id} aria-controls={'panel-'+tab.id} aria-selected={value===tab.id} tabIndex={value===tab.id?0:-1}
+    className={tab.danger?'danger-tab':undefined} ref={node=>{ if (node) refs.current.set(tab.id,node); else refs.current.delete(tab.id); }}
+    onClick={()=>onChange(tab.id)} onKeyDown={event=>key(event,index)}>{tab.icon && <Icon name={tab.icon}/>}{tab.label}</button>)}</div>;
 }
 
 function OdooLink({url}) {
-  return url && <a className="button primary" href={url} target="_blank" rel="noreferrer">Open Odoo ↗</a>;
+  return url && <a className="button primary" href={url} target="_blank" rel="noreferrer">Open Odoo<Icon name="external"/></a>;
 }
 
 function InstanceDetails({id}) {
@@ -224,26 +374,26 @@ function InstanceDetails({id}) {
   const visibleLogs=logs.filter(log=>level==='all' || (level==='ERROR' ? ['ERROR','CRITICAL'].includes(log.level) : log.level===level));
   const pending=!data&&!error;
   return <section className="instance-details" aria-label="Instance details">
-    <nav className="workspace-tabs" aria-label="Instance details sections">
-      {['Overview','Monitoring','Backups','Logs'].map(tab=><button key={tab} aria-pressed={tab===section} onClick={()=>setSection(tab)}>{tab}</button>)}
-    </nav>
+    <Tabs label="Instance details sections" value={section} onChange={setSection} tabs={[
+      {id:'Overview',label:'Overview',icon:'grid'},{id:'Monitoring',label:'Monitoring',icon:'activity'},
+      {id:'Backups',label:'Backups',icon:'database'},{id:'Logs',label:'Logs',icon:'file'}]}/>
     <ErrorNotice message={error}/>
-    {pending && <p role="status" className="panel muted">Loading instance details…</p>}
-    {data && <>
+    {pending && <div className="panel flush"><Loading label="Loading instance details…"/></div>}
+    {data && <div role="tabpanel" id={'panel-'+section} aria-labelledby={'tab-'+section}>
       {['Overview','Monitoring'].includes(section) && <Monitoring monitoring={details?.monitoring} expanded={section==='Monitoring'}/>}
       {['Overview','Backups'].includes(section) && <section className="panel">
-        <div className="dashboard-toolbar"><h3>Latest backup</h3>{section==='Overview' && <button className="row-link" onClick={()=>setSection('Backups')}>View backups</button>}</div>
+        <div className="dashboard-toolbar"><h3>Latest backup</h3>{section==='Overview' && <button className="link-button" onClick={()=>setSection('Backups')}>View backups</button>}</div>
         <p className={details?.backup?.completedAt?'metric':'muted'}>{details?.backup?.completedAt ? date(details.backup.completedAt) : 'No successful backup reported.'}</p>
       </section>}
       {['Overview','Logs'].includes(section) && <section className="panel dashboard-logs">
         <div className="dashboard-toolbar"><h3>Recent Odoo logs</h3>{section==='Overview'
-          ? <button className="row-link" onClick={()=>setSection('Logs')}>View all logs</button>
+          ? <button className="link-button" onClick={()=>setSection('Logs')}>View all logs</button>
           : <select aria-label="Log severity" value={level} onChange={event=>setLevel(event.target.value)}><option value="all">All levels</option><option value="WARNING">Warnings</option><option value="ERROR">Errors</option></select>}</div>
         {(section==='Overview' ? logs.slice(0,3) : visibleLogs).length
           ? <ul className="log-entries">{(section==='Overview' ? logs.slice(0,3) : visibleLogs).map((log,i)=><li key={i}><strong data-level={log.level}>{log.level}</strong><span>{log.message}</span></li>)}</ul>
           : <p className="muted">{logs.length?'No recent logs match this filter.':'No logs available.'}</p>}
       </section>}
-    </>}
+    </div>}
   </section>;
 }
 
@@ -278,15 +428,19 @@ function Account({account}) {
     ready:lifecycle.error || (currentLifecycle && !ready ? 'Odoo is starting or temporarily unavailable.' : null)
   };
   const launch=screen==='Instance health' && <OdooLink url={url}/>;
-  return <Workspace account={account} navigation={<>
-    {['My subscription','Instance health'].map(tab=><button key={tab} aria-current={screen===tab?'page':undefined} onClick={()=>setScreen(tab)}>{tab}</button>)}
-    <a href="/request">New request</a>
-  </>}>
+  return <Workspace account={account} crumbs={[{label:'OdooTec Cloud'},{label:screen}]} nav={[
+    {label:'Subscription',items:[
+      {label:'My subscription',icon:'layers',current:screen==='My subscription',onClick:()=>setScreen('My subscription')},
+      {label:'Instance health',icon:'activity',current:screen==='Instance health',onClick:()=>setScreen('Instance health')}
+    ]},
+    {label:'Get more',items:[{label:'New request',icon:'plus',href:'/request'}]}
+  ]}>
     <WorkspaceHeading section={screen==='My subscription'?'Subscription':'Instances'} title={screen}
       description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
     <ErrorNotice message={error}/>
-    {!data&&!error&&<p role="status" className="panel">Loading subscriptions…</p>}
-    {data&&!rows.length&&<div className="panel"><p>You haven’t requested a subscription yet.</p><a href="/#solutions">Explore solutions →</a></div>}
+    {!data&&!error&&<div className="panel flush"><Loading label="Loading subscriptions…"/></div>}
+    {data&&!rows.length&&<div className="panel"><Empty icon="layers" title="No subscriptions yet" action={<a className="button primary" href="/#solutions">Explore solutions</a>}>
+      Choose an Odoo solution and request your hosted workspace.</Empty></div>}
     {selected && <div className="dashboard-stack">
       <label className="workspace-picker">{screen==='My subscription'?'Subscription':'Instance'}
         <select value={selected.id} onChange={event=>setId(event.target.value)}>
@@ -361,11 +515,22 @@ function ProvisioningActivity({request}) {
     ]}/>
   </section>;
 }
-function AdminNavigation({customers=false,updates=false,resources=false}) {
-  return <><a href="/admin" aria-current={customers||updates||resources?undefined:'page'}>Subscription requests</a>
-    <a href="/admin/customers" aria-current={customers?'page':undefined}>Customers</a>
-    <a href="/admin/updates" aria-current={updates?'page':undefined}>Updates</a>
-    <a href="/admin/resources" aria-current={resources?'page':undefined}>Resource usage</a></>;
+const adminPages = {
+  requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
+  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults']
+};
+// Admin shell: grouped navigation with live counts of work waiting for an administrator.
+function AdminWorkspace({account, page, crumbs=[], children}) {
+  const {data}=useData('/admin/requests',30000);
+  const rows=data?.requests || [];
+  const review=rows.filter(row=>row.status==='review').length;
+  const failed=rows.filter(row=>row.status==='failed').length;
+  const item=key=>({label:adminPages[key][0],icon:adminPages[key][1],href:adminPages[key][2],current:page===key});
+  return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
+    {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
+    {label:'Change',items:[item('updates')]},
+    {label:'Configure',items:[item('defaults')]}
+  ]}>{children}</Workspace>;
 }
 
 const memoryPercent = row => Number.isFinite(row.memoryBytes) && Number.isFinite(row.memoryLimitBytes) && row.memoryLimitBytes>0
@@ -382,10 +547,7 @@ const resourceColumns = [
   ['memory','RAM used',row=>row.memoryBytes,resourceSize],
   ['memory-request','RAM requested',row=>row.memoryRequestBytes,resourceSize],
   ['limit','RAM limit',row=>row.memoryLimitBytes,resourceSize],
-  ['percent','RAM used %',memoryPercent,value=>Number.isFinite(value)?<div className="resource-meter">
-    <meter aria-label="RAM used" min="0" max="100" low="65" high="85" optimum="0" value={Math.min(100,value)}/>
-    <span>{formatMemoryPercent(value)}</span>
-  </div>:'—'],
+  ['percent','RAM used %',memoryPercent,value=>Number.isFinite(value)?<span className="badge" data-tone={({ok:'ok',warn:'warn',bad:'bad'})[meterLevel(value)]}>{formatMemoryPercent(value)}</span>:'—'],
   ['cpu','CPU used (cores)',row=>row.cpuCores,formatCores],
   ['cpu-request','CPU requested (cores)',row=>row.cpuRequestCores,formatCores],
   ['cpu-limit','CPU limit (cores)',row=>row.cpuLimitCores,formatCores],
@@ -407,14 +569,49 @@ function sumResource(rows,get) {
   return {value:measured ? sum : null, missing:rows.length-measured};
 }
 
+const percentOf = (used,limit) => Number.isFinite(used) && Number.isFinite(limit) && limit>0 ? 100*used/limit : null;
+const meterLevel = value => !Number.isFinite(value) ? 'none' : value>=85 ? 'bad' : value>=65 ? 'warn' : 'ok';
+// Used vs limit with a tick for the Kubernetes request; the numbers are always shown as text.
+function Meter({label, used, limit, request, format, detail}) {
+  const percent=percentOf(used,limit);
+  const style={'--v':Math.min(100,percent ?? 0)+'%',...(Number.isFinite(request) && limit>0 ? {'--r':Math.min(100,100*request/limit)+'%'} : {})};
+  return <div className="meter" data-level={meterLevel(percent)}>
+    <div className="meter-text"><b>{format(used)}</b><span>{Number.isFinite(percent) ? Math.round(percent)+'% of '+format(limit) : detail || (Number.isFinite(limit) ? 'of '+format(limit) : 'no limit')}</span></div>
+    <div className="meter-track" role="img" aria-label={label+': '+(Number.isFinite(percent)?percent.toFixed(1)+'% of limit':'limit unavailable')}>
+      <i style={style}/>{Number.isFinite(request) && limit>0 && <u style={style}/>}
+    </div>
+  </div>;
+}
+const compactColumns = [
+  ['company','Instance',row=>row.company],
+  ['memory','Memory',memoryPercent],
+  ['cpu','CPU',row=>percentOf(row.cpuCores,row.cpuLimitCores) ?? row.cpuCores],
+  ['disk','Storage',row=>row.diskUsedBytes],
+  ['rx','Network',row=>(row.receiveBytesPerSecond ?? 0)+(row.transmitBytesPerSecond ?? 0)]
+];
+
+function SortHeader({column, sort, setSort, numeric=false}) {
+  const [key,label]=column;
+  const active=sort.key===key;
+  return <th scope="col" className={numeric?'num':undefined} aria-sort={active?(sort.descending?'descending':'ascending'):undefined}>
+    <button type="button" className="sort" onClick={()=>setSort({key,descending:active?!sort.descending:key!=='company'})}>
+      {label}{active && <Icon name={sort.descending?'arrowDown':'arrowUp'}/>}
+    </button>
+  </th>;
+}
+
 function AdminResources({account}) {
   const {data,error}=useData('/admin/resources',30000);
   const [search,setSearch]=useState('');
   const [solution,setSolution]=useState('');
+  const [hot,setHot]=useState(false);
+  const [view,setView]=useState('compact');
   const [sort,setSort]=useState({key:'company',descending:false});
-  const getValue=resourceColumns.find(([key])=>key===sort.key)[2];
+  const columns=view==='compact'?compactColumns:resourceColumns;
+  const getValue=(columns.find(([key])=>key===sort.key) || columns[0])[2];
   const query=search.trim().toLocaleLowerCase();
-  const rows=(data?.instances || []).filter(row=>(!solution||row.solution===solution) &&
+  const all=data?.instances || [];
+  const rows=all.filter(row=>(!solution||row.solution===solution) && (!hot || memoryPercent(row)>=65) &&
     [row.company,hostname(row.instance_url)].some(value=>value.toLocaleLowerCase().includes(query))).sort((a,b)=>{
       const left=getValue(a),right=getValue(b);
       if (left==null || right==null) return Number(left==null)-Number(right==null);
@@ -423,48 +620,92 @@ function AdminResources({account}) {
     });
   const totals=new Map(resourceColumns.slice(1).filter(([key])=>key!=='percent')
     .map(([key,_label,get])=>[key,sumResource(rows,get)]));
+  const fleet=new Map(resourceColumns.slice(1).filter(([key])=>key!=='percent')
+    .map(([key,_label,get])=>[key,sumResource(all,get)]));
   const memory=totals.get('memory'),limit=totals.get('limit');
   const totalPercent=memory.missing || limit.missing ? null :
     memoryPercent({memoryBytes:memory.value,memoryLimitBytes:limit.value});
-  return <Workspace account={account} navigation={<AdminNavigation resources/>}>
-    <WorkspaceHeading section="Administration" title="Running SaaS instances"/>
-    <div className="dashboard-stack">
-      <ErrorNotice message={error}/>
-      <div className="resource-filters">
-        <input type="search" aria-label="Search instances" placeholder="Search by company or Odoo address" value={search} onChange={e=>setSearch(e.target.value)}/>
-        <label>Package <select value={solution} onChange={e=>setSolution(e.target.value)}>
-          <option value="">All packages</option>
-          {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
-        </select></label>
+  const near=all.filter(row=>memoryPercent(row)>=85);
+  const warm=all.filter(row=>memoryPercent(row)>=65);
+  const counts=Object.fromEntries(Object.keys(products).map(key=>[key,all.filter(row=>row.solution===key).length]));
+  const total=key=>fleet.get(key)?.value;
+  return <AdminWorkspace account={account} page="resources">
+    <PageHead eyebrow="Operate" title="Running instances"
+      meta={data ? <><span className="live">{all.length} running</span><span>Sampled {date(data.checkedAt)}</span><span>Refreshes every 30 s</span></> : null}
+      actions={<div className="segmented" role="group" aria-label="Table detail">
+        <button type="button" aria-pressed={view==='compact'} onClick={()=>{setView('compact');setSort({key:'company',descending:false});}}>Overview</button>
+        <button type="button" aria-pressed={view==='detail'} onClick={()=>{setView('detail');setSort({key:'company',descending:false});}}>All metrics</button>
+      </div>}/>
+    <ErrorNotice message={error}/>
+    {data?.partial && <p className="notice" data-tone="warn" role="status">Some metrics are temporarily unavailable.</p>}
+    {data && <div className="kpis">
+      <div className="kpi" data-tone="ok"><span className="kpi-label">Running instances</span>
+        <span className="kpi-value">{all.length}</span><span className="kpi-sub">{Object.entries(counts).filter(([,count])=>count).map(([key,count])=>count+' '+products[key].name.replace('Odoo ','')).join(' · ') || 'No instances'}</span></div>
+      <div className="kpi" data-tone="accent"><span className="kpi-label">Memory in use</span>
+        <span className="kpi-value">{resourceSize(total('memory'))}</span>
+        <Meter label="Fleet memory" used={total('memory')} limit={total('limit')} request={total('memory-request')} format={resourceSize}/></div>
+      <div className="kpi" data-tone="info"><span className="kpi-label">CPU in use</span>
+        <span className="kpi-value">{formatCores(total('cpu'))}<small>cores</small></span>
+        <Meter label="Fleet CPU" used={total('cpu')} limit={total('cpu-limit')} request={total('cpu-request')} format={value=>formatCores(value)+' cores'}/></div>
+      <button type="button" className="kpi" data-tone={near.length?'bad':warm.length?'warn':'ok'} data-alert={near.length>0} aria-pressed={hot} onClick={()=>setHot(value=>!value)}>
+        <span className="kpi-label">Memory pressure</span>
+        <span className="kpi-value">{warm.length}<small>at 65 % or more</small></span>
+        <span className="kpi-sub">{near.length ? near.map(row=>row.company).join(', ')+' above 85 %' : warm.length ? 'Nothing above 85 %' : 'All instances have headroom'}</span></button>
+    </div>}
+    <section className="panel flush" aria-label="Running SaaS instances">
+      <div className="toolbar">
+        <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search instances</span>
+          <input type="search" placeholder="Search company or Odoo address" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+        <div className="chips" role="group" aria-label="Package">
+          <button type="button" className="chip" aria-pressed={!solution} onClick={()=>setSolution('')}>All <b>{all.length}</b></button>
+          {Object.entries(products).map(([key,product])=>counts[key]>0 && <button key={key} type="button" className="chip" aria-pressed={solution===key}
+            onClick={()=>setSolution(solution===key?'':key)}>{product.name.replace('Odoo ','')} <b>{counts[key]}</b></button>)}
+          {hot && <button type="button" className="chip" aria-pressed="true" onClick={()=>setHot(false)}>≥ 65 % memory ✕</button>}
+        </div>
+        {data && <span className="toolbar-meta">{rows.length} of {all.length}</span>}
       </div>
-      {data && <p className="muted">{rows.length} of {data.instances.length} running · Sampled {date(data.checkedAt)}</p>}
-      {data?.partial && <p role="status">Some metrics are temporarily unavailable.</p>}
-      {!data&&!error && <p role="status">Loading resource usage…</p>}
-      {data&&!rows.length && <p>{data.instances.length?'No instances match these filters.':'No running managed SaaS instances.'}</p>}
-      {rows.length>0 && <div className="panel table-wrap resource-table" tabIndex="0" role="region" aria-label="Running SaaS instance resources">
-        <table aria-label="Instance resource usage"><thead><tr>{resourceColumns.map(([key,label])=><th key={key} scope="col"
-          aria-sort={sort.key===key?(sort.descending?'descending':'ascending'):undefined}>
-          <button className="resource-sort" onClick={()=>setSort({key,descending:sort.key===key?!sort.descending:key!=='company'})}>
-            {label}{sort.key===key&&<span aria-hidden="true">{sort.descending?' ↓':' ↑'}</span>}
-          </button>
-        </th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id}>
-          <th scope="row"><a href={'/admin/customers?'+new URLSearchParams({customer:row.account_id,subscription:row.id})}><bdi>{row.company}</bdi></a>
-            <small dir="ltr">{hostname(row.instance_url)}</small></th>
-          {resourceColumns.slice(1).map(([key,_label,get,format])=><td key={key}>{format(get(row))}</td>)}
-        </tr>)}</tbody><tfoot><tr>
-          <th scope="row">Total · {rows.length} {rows.length===1?'instance':'instances'}</th>
-          {resourceColumns.slice(1).map(([key,_label,_get,format])=>{
-            if (key==='percent') return <td key={key}>{formatMemoryPercent(totalPercent)}</td>;
-            const {value,missing}=totals.get(key);
-            return <td key={key}>{format(value)}
-              {value!==null && missing>0 && <small>{missing} missing</small>}
-            </td>;
-          })}
-        </tr></tfoot></table>
+      {!data && !error && <Loading label="Loading resource usage…"/>}
+      {data && !rows.length && <Empty icon="activity" title={all.length?'No instances match':'No running instances'}>
+        {all.length?'Clear the search or filters to see every instance.':'Instances appear here once a subscription is approved and provisioned.'}</Empty>}
+      {rows.length>0 && <div className="table-wrap" tabIndex="0" role="region" aria-label="Instance resource usage">
+        {view==='compact' ? <table aria-label="Instance resource usage">
+          <thead><tr>{compactColumns.map(column=><SortHeader key={column[0]} column={column} sort={sort} setSort={setSort}/>)}<th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>{rows.map(row=><tr key={row.id}>
+            <th scope="row"><div className="cell-person"><Avatar name={row.company} small/><div className="cell-main">
+              <a className="row-link" href={'/admin/customers?'+new URLSearchParams({customer:row.account_id,subscription:row.id})}><bdi>{row.company}</bdi></a>
+              <small className="mono" dir="ltr">{hostname(row.instance_url)}</small></div></div></th>
+            <td><Meter label={row.company+' memory'} used={row.memoryBytes} limit={row.memoryLimitBytes} request={row.memoryRequestBytes} format={resourceSize}/></td>
+            <td><Meter label={row.company+' CPU'} used={row.cpuCores} limit={row.cpuLimitCores} request={row.cpuRequestCores} format={value=>formatCores(value)}/></td>
+            <td><Meter label={row.company+' storage'} used={row.diskUsedBytes} limit={row.diskCapacityBytes} format={resourceSize}/>
+              <span className="cell-sub">Database {resourceSize(row.databaseBytes)}</span></td>
+            <td><div className="net"><span><i>↓</i>{resourceSize(row.receiveBytesPerSecond,true)}</span><span><i>↑</i>{resourceSize(row.transmitBytesPerSecond,true)}</span></div></td>
+            <td className="cell-actions">{row.instance_url && <a className="icon-button" href={row.instance_url} target="_blank" rel="noreferrer" title={'Open Odoo for '+row.company}><Icon name="external" label={'Open Odoo for '+row.company}/></a>}</td>
+          </tr>)}</tbody>
+          <tfoot><tr>
+            <th scope="row">Total · {rows.length} {rows.length===1?'instance':'instances'}</th>
+            <td>{resourceSize(memory.value)} / {resourceSize(limit.value)}{Number.isFinite(totalPercent) && ' · '+totalPercent.toFixed(0)+' %'}</td>
+            <td>{formatCores(totals.get('cpu').value)} / {formatCores(totals.get('cpu-limit').value)} cores</td>
+            <td>{resourceSize(totals.get('disk').value)} / {resourceSize(totals.get('capacity').value)}</td>
+            <td>↓ {resourceSize(totals.get('rx').value,true)}<br/>↑ {resourceSize(totals.get('tx').value,true)}</td><td/>
+          </tr></tfoot>
+        </table> : <table aria-label="Instance resource usage, all metrics">
+          <thead><tr>{resourceColumns.map((column,index)=><SortHeader key={column[0]} column={column} sort={sort} setSort={setSort} numeric={index>0}/>)}</tr></thead>
+          <tbody>{rows.map(row=><tr key={row.id}>
+            <th scope="row"><div className="cell-main"><a className="row-link" href={'/admin/customers?'+new URLSearchParams({customer:row.account_id,subscription:row.id})}><bdi>{row.company}</bdi></a>
+              <small className="mono" dir="ltr">{hostname(row.instance_url)}</small></div></th>
+            {resourceColumns.slice(1).map(([key,_label,get,format])=><td className="num" key={key}>{format(get(row))}</td>)}
+          </tr>)}</tbody><tfoot><tr>
+            <th scope="row">Total · {rows.length}</th>
+            {resourceColumns.slice(1).map(([key,_label,_get,format])=>{
+              if (key==='percent') return <td className="num" key={key}>{formatMemoryPercent(totalPercent)}</td>;
+              const {value,missing}=totals.get(key);
+              return <td className="num" key={key}>{format(value)}{value!==null && missing>0 && <small className="cell-sub"> · {missing} missing</small>}</td>;
+            })}
+          </tr></tfoot></table>}
       </div>}
-      {data && <p className="muted resource-note">CPU usage and network show five-minute averages. Requests show what Kubernetes reserves for the running Odoo and PostgreSQL pods, including init container requirements and pod overhead. Limits sum the regular containers' configured limits. Disk covers bound PostgreSQL volumes. A dash indicates an unavailable value or an incomplete set of limits.</p>}
-    </div>
-  </Workspace>;
+      {data && <div className="table-foot"><span>Bars show use against the limit; the tick marks the Kubernetes request. CPU and network are five-minute averages; storage covers bound PostgreSQL volumes.</span></div>}
+    </section>
+  </AdminWorkspace>;
 }
 
 function Retirement({order,onChange}) {
@@ -503,7 +744,8 @@ function Retirement({order,onChange}) {
     } catch (e) { setFailure(e.message); }
     finally { setBusy(false); }
   }
-  if (!data?.hostname && !error) return null;
+  if (!data && !error) return <Loading label="Loading retirement status…" rows={3}/>;
+  if (!data?.hostname && !error) return <Empty icon="shield" title="Nothing to delete">This subscription has no Odoo instance to retire.</Empty>;
   return <section className="subscription-retirement" aria-label={discard?'Retire failed subscription':'Delete subscription'}>
     <h3>{discard?'Retire failed subscription':'Delete subscription'}</h3>
     <ErrorNotice message={failure || error}/>
@@ -527,20 +769,6 @@ const backupTypes={automatic:'Scheduled',manual:'Manual',rollback:'Rollback',fin
 const backupStatuses={completed:'Completed',running:'Running',failed:'Failed',unavailable:'Unavailable'};
 const backupSize=new Intl.NumberFormat(undefined,{style:'unit',unit:'megabyte',maximumFractionDigits:2});
 
-function SubscriptionOperations({id,status}) {
-  const [section,setSection]=useState(null);
-  return <div className="dashboard-stack">
-    <div className="workspace-tabs" aria-label="Subscription operations">
-      <button type="button" aria-pressed={section==='usage'} onClick={()=>setSection('usage')}>Usage</button>
-      <button type="button" aria-pressed={section==='backups'} onClick={()=>setSection('backups')}>Backups</button>
-      <button type="button" aria-pressed={section==='logs'} onClick={()=>setSection('logs')}>Odoo logs</button>
-    </div>
-    {section==='usage' && <SubscriptionUsage id={id}/>}
-    {section==='backups' && <SubscriptionBackups id={id} status={status}/>}
-    {section==='logs' && <SubscriptionLogView id={id}/>}
-  </div>;
-}
-
 const usageRanges=[[1,'Last hour'],[6,'Last 6 hours'],[12,'Last 12 hours'],[24,'Last 24 hours'],
   [48,'Last 2 days'],[168,'Last 7 days']];
 
@@ -553,7 +781,7 @@ function SubscriptionUsage({id}) {
       {usageRanges.map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select></label>
     <ErrorNotice message={error}/>
-    {!current && !error && <p role="status">Loading usage…</p>}
+    {!current && !error && <Loading label="Loading usage…"/>}
     {current && (current.state==='retired' ? <p role="status">Usage graphs are unavailable after retirement.</p> : <>
       {current.state==='stopped' && <p role="status">Odoo is stopped. Graphs show available samples for the selected range.</p>}
       <MetricCharts metrics={current.metrics} usageOnly/>
@@ -632,22 +860,23 @@ function SubscriptionBackups({id,status}) {
   const [selected,setSelected]=useState(null);
   const {data:restoreData,error:restoreError,reload:reloadRestores}=useData(restorePath,10000);
   return <div className="dashboard-stack">
-      <div className="actions"><button type="button" className="button outline" onClick={reload}>Refresh backups</button></div>
+      <div className="actions" style={{justifyContent:'space-between'}}><p className="muted">Scheduled, manual, rollback and final backups for this subscription.</p>
+        <button type="button" className="button small" onClick={reload}><Icon name="refresh"/>Refresh</button></div>
       <ErrorNotice message={error}/>
-      {!data && !error && <p role="status">Loading…</p>}
-      {data && (data.backups.length ? <div className="table-wrap">
+      {!data && !error && <Loading label="Loading backups…" rows={3}/>}
+      {data && (data.backups.length ? <div className="table-wrap panel flush">
         <table aria-label="Subscription backups">
           <thead><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Size</th><th scope="col">Action</th></tr></thead>
           <tbody>{data.backups.map(backup=><tr key={backup.id}>
             <td><strong>{backupTypes[backup.type] || 'Backup'}</strong><div className="backup-id">{backup.id}</div>
               {backup.verifiedAt && <details><summary>Verification</summary><div>{date(backup.verifiedAt)}</div><code className="backup-id">{backup.sha256}</code></details>}</td>
-            <td>{date(backup.createdAt)}</td><td>{backupStatuses[backup.status] || 'Unknown'}</td>
+            <td>{date(backup.createdAt)}</td><td><span className="badge" data-tone={({completed:'ok',running:'info',failed:'bad'})[backup.status] || 'mute'}>{backupStatuses[backup.status] || 'Unknown'}</span></td>
             <td>{backup.size==null?'—':backup.size<1000000?backup.size.toLocaleString()+' bytes':backupSize.format(backup.size/1000000)}</td>
-            <td>{backup.restorable && restoreData && <button type="button" className="button outline"
+            <td className="cell-actions">{backup.restorable && restoreData && <button type="button" className="button small"
               aria-pressed={selected?.id===backup.id} onClick={()=>setSelected(backup)}>Restore to new instance</button>}</td>
           </tr>)}</tbody>
         </table>
-      </div> : <p>No backups found.</p>)}
+      </div> : <Empty icon="database" title="No backups yet">The first scheduled backup runs overnight.</Empty>)}
       {selected && restoreData && <RestoreRequest key={selected.id} path={restorePath} backup={selected}
         status={status} domain={restoreData.domain} onClose={()=>setSelected(null)}
         onStarted={()=>{setSelected(null);reloadRestores();}}/>}
@@ -673,19 +902,19 @@ function SubscriptionLogView({id}) {
   const [interval,setInterval]=useState(60000);
   const {data,error}=useData(paused ? null : '/admin/subscriptions/'+id+'/logs',interval);
   return <div className="dashboard-stack">
-    <div className="dashboard-toolbar">
-      <div className="dashboard-toolbar">
-        <label className="workspace-picker">Refresh interval <select value={interval} onChange={event=>setInterval(Number(event.target.value))}>
+    <div className="actions" style={{justifyContent:'space-between'}}>
+      <div className="actions">
+        <label className="workspace-picker">Refresh <select value={interval} onChange={event=>setInterval(Number(event.target.value))}>
           <option value="5000">5 seconds</option>
           <option value="30000">30 seconds</option>
           <option value="60000">1 minute</option>
         </select></label>
-        <button type="button" className="button outline" onClick={()=>setPaused(value=>!value)}>{paused?'Resume':'Pause'}</button>
+        <button type="button" className="button small" onClick={()=>setPaused(value=>!value)}><Icon name={paused?'play':'pause'}/>{paused?'Resume':'Pause'}</button>
       </div>
-      <span className="muted" role="status">{paused?'Auto-refresh paused':'Auto-refresh on'}</span>
+      <span className="badge" data-tone={paused?'mute':'ok'} role="status">{paused?'Auto-refresh paused':'Live'}</span>
     </div>
     <ErrorNotice message={error}/>
-    {!data && !error && !paused && <p role="status">Loading logs…</p>}
+    {!data && !error && !paused && <Loading label="Loading logs…" rows={5}/>}
     {data && <SubscriptionLogs data={data}/>}
   </div>;
 }
@@ -706,7 +935,7 @@ function SubscriptionLogs({data}) {
   if (!data.logs) return <p role="status">{data.state==='retired'?'Odoo logs are unavailable after retirement.':
     data.state==='stopped'?'Odoo is stopped.':'No recent Odoo logs are available.'}</p>;
   return <>
-    <label>Log level <select value={level} onChange={event=>{follow.current=true;setLevel(event.target.value);}}>
+    <label className="workspace-picker">Log level <select value={level} onChange={event=>{follow.current=true;setLevel(event.target.value);}}>
       <option value="all">All levels</option><option value="problems">Errors and warnings</option>
     </select></label>
     <p className="muted">{data.pod} · Up to 500 recent lines</p>
@@ -726,10 +955,14 @@ const sizingFields = [
   ['retentionDays','Backup retention (days)',1,365]
 ];
 
+const sizingGroups = [
+  ['Compute',['odooCpuMillis','odooMemoryMiB','postgresCpuMillis','postgresMemoryMiB']],
+  ['Storage',['databaseGiB','backupGiB']],
+  ['Backups',['retentionDays']]
+];
 function ResourceSizing({id}) {
   const path = id ? '/admin/subscriptions/'+id+'/sizing' : '/admin/sizing-defaults';
-  const [open,setOpen] = useState(false);
-  const {data,error,reload} = useData(open ? path : null);
+  const {data,error,reload} = useData(path);
   const [edited,setEdited] = useState({});
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState('');
@@ -746,26 +979,41 @@ function ResourceSizing({id}) {
     } catch (e) { setFailure(e.message); }
     finally { setBusy(false); }
   }
-  return <details className="resource-sizing" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>{id ? 'Resources and backup retention' : 'New subscription defaults'}</summary>
-    <p className="muted">{id ? 'Volume sizes are the requested sizes. Changing bound volumes requires a storage migration. Saving compute limits can restart Odoo or PostgreSQL.' :
-      'These settings apply when a new HMLAB subscription is reserved. CPU and memory requests stay at 0.75 vCPU and 1.5 GiB for the standard instance.'}</p>
-    <p className="muted">Retention applies to scheduled and manual backups and object-storage rollback backups. Final retirement backups are retained separately.</p>
+  const fields=Object.fromEntries(sizingFields.map(field=>[field[0],field]));
+  return <div className="dashboard-stack">
+    <p className="muted">{id ? 'Volume sizes are the requested sizes; changing a bound volume needs a storage migration. Saving compute limits can restart Odoo or PostgreSQL.' :
+      'These settings apply when a new HMLAB subscription is reserved. CPU and memory requests stay at 0.75 vCPU and 1.5 GiB for the standard instance.'}
+      {' '}Retention applies to scheduled, manual and rollback backups; final retirement backups are kept separately.</p>
     <ErrorNotice message={failure || error}/>
-    {notice && <p role="status">{notice}</p>}
-    {id && data && <p className="muted">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>}
+    {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
+    {id && data && <p className="hint">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>}
+    {!data && !error && <Loading rows={3}/>}
     {data && <form className="form" onSubmit={save}>
-      <div className="sizing-fields">{sizingFields.map(([key,label,min,max])=>{
-        const fixed = id && ['databaseGiB','backupGiB'].includes(key);
-        return <label key={key}>{label}<input type="number" min={min} max={max} step="1"
-          required={!fixed && (key!=='retentionDays' || data.values[key]!==null || key in edited)}
-          readOnly={Boolean(fixed)} placeholder={key==='retentionDays'?'Legacy policy':undefined}
-          value={edited[key] ?? data.values[key] ?? ''}
-          onChange={event=>setEdited({...edited,[key]:event.target.value})}/></label>;
-      })}</div>
-      <button className="button primary" disabled={busy || !Object.keys(edited).length}>Save {id?'settings':'defaults'}</button>
+      {sizingGroups.map(([group,keys])=><fieldset key={group} className="sizing-group" style={{border:0,margin:0,padding:0}}>
+        <legend className="visually-hidden">{group}</legend><h3 aria-hidden="true">{group}</h3>
+        <div className="sizing-fields">{keys.map(key=>{
+          const [,label,min,max]=fields[key];
+          const [,name,unit]=label.match(/^(.*) \((.*)\)$/) || [null,label,''];
+          const fixed = id && ['databaseGiB','backupGiB'].includes(key);
+          return <label key={key}>{name}<span className="input-unit"><input type="number" min={min} max={max} step="1"
+            required={!fixed && (key!=='retentionDays' || data.values[key]!==null || key in edited)}
+            readOnly={Boolean(fixed)} placeholder={key==='retentionDays'?'Legacy policy':undefined}
+            value={edited[key] ?? data.values[key] ?? ''}
+            onChange={event=>setEdited({...edited,[key]:event.target.value})}/><em>{unit}</em></span>
+            <span className="hint">{fixed ? 'Fixed after provisioning' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
+        })}</div>
+      </fieldset>)}
+      <div className="actions"><button className="button primary" disabled={busy || !Object.keys(edited).length}>{busy?'Saving…':'Save '+(id?'settings':'defaults')}</button>
+        {Object.keys(edited).length>0 && <button type="button" className="button ghost" disabled={busy} onClick={()=>setEdited({})}>Discard changes</button>}</div>
     </form>}
-  </details>;
+  </div>;
+}
+
+function AdminDefaults({account}) {
+  return <AdminWorkspace account={account} page="defaults">
+    <PageHead eyebrow="Configure" title="New subscription defaults" description="Compute limits, volume sizes and backup retention used when a new subscription is provisioned."/>
+    <section className="panel"><ResourceSizing/></section>
+  </AdminWorkspace>;
 }
 
 function AdminSubscription({order,company}) {
@@ -773,12 +1021,16 @@ function AdminSubscription({order,company}) {
   const {data,error,reload}=useData(path,5000);
   const [state,setState]=useState({busy:false,error:'',notice:''});
   const [retirement,setRetirement]=useState(null);
+  const [tab,setTab]=useState('overview');
+  const [dialog,confirm]=useConfirm();
   const lifecycle=data?.lifecycle;
+  const host=hostname(order.instance_url);
   const status=retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
   async function change(action) {
-    if (action==='suspend' && !confirm('Suspend Odoo access for this subscription? The database and backups will be kept.')) return;
+    if (action==='suspend' && !await confirm({title:'Suspend Odoo access?',icon:'pause',tone:'bad',confirm:'Suspend access',
+      message:'The customer can no longer use '+(host || 'this instance')+'. The database and backups are kept, and you can resume access at any time.'})) return;
     setState({busy:true,error:'',notice:''});
     try {
       await api(path,{method:'POST',body:JSON.stringify({action})});
@@ -786,28 +1038,53 @@ function AdminSubscription({order,company}) {
       reload();
     } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
   }
-  return <section className="panel subscription-detail">
-    <div className="request-detail-header"><h2 dir="auto">{company}</h2><Status value={status}/></div>
-    <div className="subscription-overview">
+  const operations=['ready','retired'].includes(order.status);
+  const sizing=lifecycle && !retirement && order.status==='ready';
+  const tabs=[{id:'overview',label:'Overview',icon:'grid'},
+    ...(operations?[{id:'usage',label:'Usage',icon:'activity'},{id:'backups',label:'Backups',icon:'database'},{id:'logs',label:'Logs',icon:'file'}]:[]),
+    ...(sizing?[{id:'resources',label:'Resources',icon:'sliders'}]:[]),
+    {id:'danger',label:'Danger zone',icon:'trash',danger:true}];
+  const current=tabs.some(item=>item.id===tab)?tab:'overview';
+  const panel=id=>({role:'tabpanel',id:'panel-'+id,'aria-labelledby':'tab-'+id,hidden:current!==id});
+  const approved=order.reviewed_at || ['provisioning','ready','failed','retired'].includes(order.status);
+  return <section className="panel subscription-detail dashboard-stack" aria-label={company+' subscription'}>
+    {dialog}
+    <div className="detail-head">
+      <div><div className="detail-title"><h2 dir="auto">{company}</h2><Status value={status}/></div>
+        <div className="detail-sub" dir="ltr"><span>{host || 'No Odoo address yet'}</span>{lifecycle?.project && <span>{lifecycle.project}</span>}
+          {lifecycle?.revision && <span>rev {lifecycle.revision.slice(0,8)}</span>}</div></div>
+      {!retirement && lifecycle && <div className="actions">
+        <button className={'button '+(lifecycle.suspended?'secondary':'danger')} disabled={state.busy || Boolean(error)}
+          onClick={()=>change(lifecycle.suspended?'resume':'suspend')}><Icon name={lifecycle.suspended?'play':'pause'}/>{lifecycle.suspended?'Resume access':'Suspend'}</button>
+        {lifecycle.ready && <OdooLink url={order.instance_url}/>}
+      </div>}
+    </div>
+    <ActivitySteps steps={[
+      ['Requested',date(order.requested_at),'done'],
+      ['Approved',order.reviewed_at && date(order.reviewed_at),approved?'done':order.status==='declined'?'failed':'pending'],
+      [order.status==='failed'?'Provisioning failed':'Provisioned',order.ready_at && date(order.ready_at),
+        order.status==='failed'?'failed':['ready','retired'].includes(order.status)?'done':order.status==='provisioning'?'active':'pending'],
+      ['Odoo access',lifecycle?runtime:status==='retired'?'Retired':null,status==='retired'?'done':lifecycle?.ready && !lifecycle.suspended?'done':lifecycle?.suspended||lifecycle?.expired?'failed':'pending'],
+      ['Expires',lifecycle?date(lifecycle.expiresAt):null,lifecycle?.expired?'failed':'pending']
+    ]}/>
+    <ErrorNotice message={state.error || (!retirement && error)}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+    {retirement && retirement!=='retired' && current!=='danger' && <p className="notice" data-tone="warn" role="status">
+      Retirement in progress. <button type="button" className="link-button" onClick={()=>setTab('danger')}>Open the danger zone</button></p>}
+    <Tabs label="Subscription sections" tabs={tabs} value={current} onChange={setTab}/>
+    <div {...panel('overview')}>
       <Facts items={[
         ['Solution',products[order.solution]?.name || order.solution],['Term',termLabel(order.term)],['Users',order.seats],
-        ['Requested',date(order.requested_at)],['Odoo address',hostname(order.instance_url) || '—'],
+        ['Requested',date(order.requested_at)],['Odoo address',host || '—'],
         ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
           ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
       ]}/>
-      <ErrorNotice message={state.error || (!retirement && error)}/>
-      {state.notice && <p role="status">{state.notice}</p>}
-      {!retirement && lifecycle && <div className="actions">
-        {lifecycle.ready && <OdooLink url={order.instance_url}/>}
-        <button className={'button '+(lifecycle.suspended?'primary':'danger')} disabled={state.busy || Boolean(error)}
-          onClick={()=>change(lifecycle.suspended?'resume':'suspend')}>{lifecycle.suspended?'Resume':'Suspend'}</button>
-      </div>}
     </div>
-    {['ready','retired'].includes(order.status) && <section className="subscription-operations" aria-label="Subscription operations">
-      <SubscriptionOperations key={order.id} id={order.id} status={order.status}/>
-    </section>}
-    {lifecycle && !retirement && order.status==='ready' && <ResourceSizing key={order.id} id={order.id}/>}
-    <Retirement order={order} onChange={setRetirement}/>
+    {current==='usage' && <div {...panel('usage')}><SubscriptionUsage id={order.id}/></div>}
+    {current==='backups' && <div {...panel('backups')}><SubscriptionBackups id={order.id} status={order.status}/></div>}
+    {current==='logs' && <div {...panel('logs')}><SubscriptionLogView id={order.id}/></div>}
+    {current==='resources' && sizing && <div {...panel('resources')}><ResourceSizing key={order.id} id={order.id}/></div>}
+    <div {...panel('danger')}><Retirement order={order} onChange={setRetirement}/></div>
   </section>;
 }
 
@@ -893,18 +1170,17 @@ function Updates({account}) {
     } catch (err) { setFailure(err.message); }
     finally { setBusy(false); }
   }
-  return <Workspace account={account} navigation={<AdminNavigation updates/>}>
-    <WorkspaceHeading section="Administration" title="SaaS Kit updates"/>
-    <div className="dashboard-toolbar updates-package-filter">
-      <label>SaaS package <select value={solution} onChange={changeSolution} disabled={busy}>
-        {Object.entries(products).map(([key,product])=><option key={key} value={key}>{product.name}</option>)}
-      </select></label>
+  return <AdminWorkspace account={account} page="updates">
+    <PageHead eyebrow="Change" title="SaaS Kit updates" description="Roll a pinned Kit release out to customer instances, one at a time, with a rollback snapshot before each upgrade."/>
+    <div className="chips" role="group" aria-label="SaaS package">
+      {Object.entries(products).map(([key,product])=><button key={key} type="button" className="chip" aria-pressed={solution===key} disabled={busy}
+        onClick={()=>changeSolution({target:{value:key}})}>{product.name}</button>)}
     </div>
     <ErrorNotice message={error || failure}/>
     <ErrorNotice message={rolloutQuery.error}/>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
     {rollout && <section className="panel dashboard-stack" aria-label="Latest rollout">
-      <h2>Rollout {rollout.release.slice(0,8)}</h2>
+      <div className="detail-title"><h2>Rollout <code>{rollout.release.slice(0,8)}</code></h2><span className="badge" data-tone={({scheduled:'info',running:'info',paused:'warn',succeeded:'ok',cancelled:'mute'})[rollout.phase]}>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}</span></div>
       <p>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}
         {' · '}{new Date(rollout.startAt).toLocaleString()} ({timeZone})</p>
       {rollout.phase==='paused' && <p>Remaining customers are on hold. Review the failed update before cancelling and approving a new rollout for the remaining customers.</p>}
@@ -938,8 +1214,8 @@ function Updates({account}) {
         </button></div>
       </form>}
     </section>}
-    {!data && !error && <p role="status">Loading subscriptions…</p>}
-    {data && !upgradesSupported && <p>{data.linkUnavailable ? 'Kit link status is temporarily unavailable.' :
+    {!data && !error && <div className="panel flush"><Loading label="Loading subscriptions…"/></div>}
+    {data && !upgradesSupported && <p className="notice" data-tone="warn">{data.linkUnavailable ? 'Kit link status is temporarily unavailable.' :
       'Link and pin a Kit in SaaS Packages to enable upgrades for '+products[solution].name+'.'}</p>}
     {data && (rows.length ? <div className="panel table-wrap"><table aria-label={products[solution].name+' subscriptions'}>
       <thead><tr>{upgradesSupported && <th scope="col">Select</th>}<th scope="col">Customer</th>
@@ -949,24 +1225,21 @@ function Updates({account}) {
           disabled={busy || rolloutActive || (!targets.some(target=>target.id===row.id) &&
             (!row.ready || targets.length>=50 || Boolean(release && release!==row.release)))}
           onChange={()=>toggleTarget(row)}/></td>}
-        <td><strong dir="auto">{row.company}</strong><div>{hostname(row.instance_url)}</div></td>
+        <td><div className="cell-main"><span dir="auto">{row.company}</span><small className="mono" dir="ltr">{hostname(row.instance_url)}</small></div></td>
         {upgradesSupported && <><td>{row.serving?.slice(0,8) || '—'}</td>
         <td title={row.installedRelease || undefined}>{row.installedRelease?.slice(0,8) || 'Unknown'}</td>
         <td title={row.release || undefined}>{row.release?.slice(0,8) || '—'}</td>
-        <td>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}
+        <td><span className="badge" data-tone={row.ready?'info':row.reason?'warn':row.available?'warn':'ok'}>{row.ready?'Update available':row.reason || (row.available?'Review needed':'Current')}</span>
           {row.update && <details><summary>{updateLabels[row.update.phase] || row.update.phase}</summary>
             {row.update.message && <p>{row.update.message}</p>}
             {row.update.build && <p className="backup-id">Build {row.update.build}</p>}
             {row.update.backup && <p>Rollback snapshot retained</p>}
           </details>}</td>
-        <td>{row.ready && <button className="button outline" disabled={busy || ['running','paused'].includes(rollout?.phase)} onClick={()=>{
+        <td className="cell-actions">{row.ready && <button className="button small" disabled={busy || ['running','paused'].includes(rollout?.phase)} onClick={()=>{
           setConfirmation('');setFailure('');setSelected(row.id);
         }}>Review update</button>}</td></>}
-      </tr>)}</tbody></table></div> : <p>No managed subscriptions for {products[solution].name}.</p>)}
-    {(page>1 || data?.hasMore) && <div className="actions">
-      <button disabled={page===1 || busy} onClick={()=>{setSelected(null);setPage(page-1);}}>Previous</button>
-      <span>Page {page}</span><button disabled={!data?.hasMore || busy} onClick={()=>{setSelected(null);setPage(page+1);}}>Next</button>
-    </div>}
+      </tr>)}</tbody></table></div> : <div className="panel"><Empty icon="refresh" title="No managed subscriptions">{products[solution].name} has no managed subscriptions yet.</Empty></div>)}
+    <Pagination page={page} hasMore={data?.hasMore} busy={busy} onChange={next=>{setSelected(null);setPage(next);}}/>
     {current?.ready && <form className="panel dashboard-stack" onSubmit={promote}>
       <h2>Upgrade {current.company}</h2>
       <p>HMLAB runs isolated checks, stops Odoo for the backup and upgrade, and restores the previous database and code if the upgrade fails.</p>
@@ -975,7 +1248,7 @@ function Updates({account}) {
       <div className="actions"><button className="button primary" disabled={busy || ['running','paused'].includes(rollout?.phase) || confirmation!==current.host}>Upgrade subscription</button>
         <button type="button" className="button outline" disabled={busy} onClick={()=>setSelected(null)}>Cancel</button></div>
     </form>}
-  </Workspace>;
+  </AdminWorkspace>;
 }
 
 function CustomerNameForm({customer,reload}) {
@@ -1002,7 +1275,7 @@ function CustomerNameForm({customer,reload}) {
     <div className="actions"><button className="button primary" disabled={busy}>Save name</button>
       <button type="button" className="button outline" disabled={busy} onClick={()=>{setError('');setEditing(false);}}>Cancel</button></div>
     <ErrorNotice message={error}/>
-  </form> : <button type="button" className="row-link" onClick={()=>setEditing(true)}>Edit full name</button>;
+  </form> : <button type="button" className="button small" onClick={()=>setEditing(true)}>Edit name</button>;
 }
 
 function Customers({account}) {
@@ -1015,54 +1288,63 @@ function Customers({account}) {
     '/admin/customers?'+new URLSearchParams({q:search,status,page:String(page)});
   const result=useData(path,id?10000:0);
   const {data,error}=result.path===path ? result : {};
-  const order=data?.subscriptions?.find(item=>item.id===selected);
-  return <Workspace account={account} navigation={<AdminNavigation customers/>}>
-    <WorkspaceHeading section="Administration" title={data?.customer ? <bdi>{data.customer.full_name || data.customer.email}</bdi> : 'Customers'}/>
+  const subscriptions=data?.subscriptions || [];
+  const order=subscriptions.find(item=>item.id===selected) || (subscriptions.length===1 ? subscriptions[0] : null);
+  const customer=data?.customer;
+  const name=customer && (customer.full_name || customer.email);
+  const companyOf=item=>item.company_name?.trim() || customer.company;
+  return <AdminWorkspace account={account} page="customers" crumbs={customer?[{label:name}]:[]}>
+    {!id && <PageHead eyebrow="Operate" title="Customers" description="Accounts that requested OdooTec Cloud subscriptions and the instances they own."/>}
+    {id && <a className="back-link" href="/admin/customers"><Icon name="chevronLeft"/>All customers</a>}
     <ErrorNotice message={error}/>
-    {!data && !error && <p role="status">Loading customers…</p>}
-    {!id && <>
-      <div className="customers-toolbar">
-        <label>Search<input type="search" placeholder="Search by name, email or company"
-          value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label>
-        <label>Subscription status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>
+    {!id && <section className="panel flush" aria-label="Customers">
+      <div className="toolbar">
+        <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search customers</span>
+          <input type="search" placeholder="Search by name, email or company" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label>
+        <label className="visually-hidden" htmlFor="customer-status">Subscription status</label>
+        <select id="customer-status" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>
           <option value="all">All statuses</option>
           {['ready','review','provisioning','failed','declined','retired'].map(value=>
             <option key={value} value={value}>{statusLabels[value]}</option>)}
-        </select></label>
+        </select>
       </div>
-      {data?.customers?.length ? <div className="panel table-wrap customers-table"><table aria-label="Customers">
-        <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col">Shown</th></tr></thead>
-        <tbody>{data.customers.map(customer=><tr key={customer.id}>
-          <th scope="row"><a className="row-link" href={'/admin/customers?customer='+customer.id}>
-            <bdi>{customer.full_name || customer.email}</bdi></a>
-            {customer.full_name && <small dir="ltr">{customer.email}</small>}</th>
-          <td>{customer.instances?.length ? <ul className="customer-companies">
-            {customer.instances.map(instance=><li key={instance.id}>
-              <a href={'/admin/customers?'+new URLSearchParams({customer:customer.id,subscription:instance.id})}>
-                <bdi>{instance.company}</bdi></a>
-              <Status value={instance.status}/>
+      {!data && !error && <Loading label="Loading customers…"/>}
+      {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers">
+        <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col" className="num">Subscriptions</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
+        <tbody>{data.customers.map(item=><tr key={item.id}>
+          <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
+            <a className="row-link" href={'/admin/customers?customer='+item.id}><bdi>{item.full_name || item.email}</bdi></a>
+            {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
+          <td>{item.instances?.length ? <ul className="customer-companies">
+            {item.instances.map(instance=><li key={instance.id}>
+              <a href={'/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id})}>
+                <bdi>{instance.company}</bdi><Status value={instance.status}/></a>
             </li>)}
           </ul> : <span className="muted">No subscriptions</span>}</td>
-          <td className="customer-count">{customer.subscriptions}</td>
+          <td className="num"><strong>{item.subscriptions}</strong></td>
+          <td className="cell-actions"><a className="icon-button" href={'/admin/customers?customer='+item.id} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td>
         </tr>)}</tbody></table></div>
-        : data && <p className="panel customers-empty">{status==='ready' ? 'No matching customers with Ready instances.' : 'No matching customers.'}</p>}
-      {(page>1 || data?.hasMore) && <div className="actions"><button disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
-        <span>Page {page}</span><button disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button></div>}
+        : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : 'Try a different search or status.'}</Empty>}
+      <div className="table-foot">{(page>1 || data?.hasMore) && <Pagination page={page} hasMore={data?.hasMore} onChange={setPage}/>}</div>
+    </section>}
+    {id && !data && !error && <div className="panel flush"><Loading label="Loading customer…"/></div>}
+    {customer && <>
+      <div className="panel"><div className="detail-head">
+        <div className="cell-person"><Avatar name={name}/><div className="cell-main">
+          <h1 style={{fontSize:'var(--text-2xl)'}}><bdi>{name}</bdi></h1>
+          <small dir="ltr">{customer.email} · {subscriptions.length} {subscriptions.length===1?'subscription':'subscriptions'}</small></div></div>
+        <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
+      </div></div>
+      {subscriptions.length ? <div className="sub-list" role="group" aria-label="Customer subscriptions">
+        {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>
+          <span className="cell-main"><span dir="auto">{companyOf(item)}</span>
+            <small>{products[item.solution]?.name || item.solution} · {termLabel(item.term)} · requested {date(item.requested_at)}</small></span>
+          <Status value={item.status}/>
+        </button>)}
+      </div> : <div className="panel"><Empty icon="layers" title="No subscriptions yet">This customer has an account but has not requested a subscription.</Empty></div>}
+      {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)}/>}
     </>}
-    {data?.customer && <div className="dashboard-stack customer-detail">
-      <a className="row-link" href="/admin/customers">← Customers</a>
-      <div className="panel customer-account">
-        {data.customer.full_name && <span dir="ltr" className="muted">{data.customer.email}</span>}
-        <CustomerNameForm key={data.customer.id} customer={data.customer} reload={result.reload}/>
-      </div>
-      {data.subscriptions.length ? <div className="panel table-wrap"><table aria-label="Customer subscriptions"><thead><tr><th scope="col">Company</th><th scope="col">Package</th><th scope="col">Requested</th><th scope="col">Status</th></tr></thead>
-        <tbody>{data.subscriptions.map(item=><tr key={item.id} className={selected===item.id?'selected':undefined}><td><button className="row-link" aria-pressed={selected===item.id} dir="auto"
-          onClick={()=>setSelected(item.id)}>{item.company_name?.trim() || data.customer.company}</button></td>
-          <td>{products[item.solution]?.name || item.solution}</td><td>{date(item.requested_at)}</td><td><Status value={item.status}/></td></tr>)}</tbody></table></div>
-        : <p>No subscriptions yet.</p>}
-      {order && <AdminSubscription key={order.id} order={order} company={order.company_name?.trim() || data.customer.company}/>}
-    </div>}
-  </Workspace>;
+  </AdminWorkspace>;
 }
 
 function Admin({account,domain}) {
@@ -1071,6 +1353,7 @@ function Admin({account,domain}) {
   const [search,setSearch]=useState('');
   const [status,setStatus]=useState('all');
   const [state,setState]=useState({busy:false,error:'',id:null});
+  const [dialog,confirm]=useConfirm();
   const rows=data?.requests || [];
   const query=search.trim().toLowerCase();
   const filtered=rows.filter(row=>(status==='all'||row.status===status) &&
@@ -1087,7 +1370,8 @@ function Admin({account,domain}) {
 
   async function updateRequest(decision) {
     const {id,company}=current;
-    if (decision==='delete' && !confirm('Delete the subscription request for '+company+'?')) return;
+    if (decision==='delete' && !await confirm({title:'Delete this request?',icon:'trash',tone:'bad',confirm:'Delete request',
+      message:'The subscription request from '+company+' is removed permanently. The customer account stays.'})) return;
     setSelected(id);
     setState({busy:true,error:'',id});
     try {
@@ -1100,57 +1384,70 @@ function Admin({account,domain}) {
     } catch(error) { setState({busy:false,error:error.message,id}); }
   }
 
-  return <Workspace account={account} navigation={<AdminNavigation/>}>
+  const tiles=[['review','Awaiting review','warn'],['provisioning','Provisioning','info'],['ready','Ready','ok'],['failed','Needs attention','bad']];
+  return <AdminWorkspace account={account} page="requests" crumbs={selected?[{label:current?.company || 'Request'}]:[]}>
+    {dialog}
     <ErrorNotice message={error}/>
     {!selected ? <>
-      <WorkspaceHeading section="Subscriptions" title="Subscription requests" description="Review and approve subscription requests for OdooTec Cloud."/>
-      <ResourceSizing/>
-      {!data&&!error&&<p className="panel" role="status">Loading requests…</p>}
+      <PageHead eyebrow="Operate" title="Subscription requests" description="Review new requests, approve provisioning and follow each instance until it is ready."
+        meta={data ? <span className="live">Updated every 10 s</span> : null}/>
+      {!data&&!error&&<div className="panel flush"><Loading label="Loading requests…"/></div>}
       {data && <>
-        <div className="request-counts" aria-label="Recent request counts">
-          {['review','provisioning','ready','failed'].map(value=><button key={value} type="button" data-status={value} aria-pressed={status===value} onClick={()=>setStatus(status===value?'all':value)}>
-            <span>{statusLabels[value]}</span><strong>{rows.filter(row=>row.status===value).length}</strong>
+        <div className="kpis" role="group" aria-label="Filter by status">
+          {tiles.map(([value,label,tone])=><button key={value} type="button" className="kpi" data-tone={tone}
+            data-alert={value==='failed' && rows.some(row=>row.status==='failed')} aria-pressed={status===value} onClick={()=>setStatus(status===value?'all':value)}>
+            <span className="kpi-label">{label}</span><span className="kpi-value">{rows.filter(row=>row.status===value).length}</span>
+            <span className="kpi-sub">{status===value?'Showing only these · click to clear':'Click to filter'}</span>
           </button>)}
         </div>
-        <div className="dashboard-stack">
-          <div className="dashboard-toolbar">
-            <input type="search" aria-label="Search requests" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/>
-            <select aria-label="Request status" value={status} onChange={event=>setStatus(event.target.value)}>
+        <section className="panel flush" aria-label="Requests">
+          <div className="toolbar">
+            <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search requests</span>
+              <input type="search" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/></label>
+            <label className="visually-hidden" htmlFor="request-status">Request status</label>
+            <select id="request-status" value={status} onChange={event=>setStatus(event.target.value)}>
               <option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
+            <span className="toolbar-meta">{filtered.length} of {rows.length}</span>
           </div>
-          {filtered.length ? <div className="panel table-wrap"><table aria-label="Subscription requests"><thead><tr><th scope="col">Customer</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col">Users</th><th scope="col">Status</th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}>
-            <td><button className="row-link" ref={node=>{
+          {filtered.length ? <div className="table-wrap"><table aria-label="Subscription requests"><thead><tr><th scope="col">Customer</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col" className="num">Users</th><th scope="col">Requested</th><th scope="col">Status</th><th scope="col"><span className="visually-hidden">Review</span></th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}>
+            <td><div className="cell-person"><Avatar name={row.company} small/><div className="cell-main"><button className="row-link" ref={node=>{
               if (node) requestButtons.current.set(row.id,node);
               else requestButtons.current.delete(row.id);
-            }} onClick={()=>setSelected(row.id)}>{row.company} <span aria-hidden="true">›</span></button></td><td>{products[row.solution]?.name || row.solution}</td><td className="term-cell">{row.term} mo.</td><td>{row.seats}</td><td><Status value={row.status}/></td>
-          </tr>)}</tbody></table></div> : <p className="panel" role="status">{rows.length?'No requests match your search and filters.':'There are no subscription requests yet.'}</p>}
-        </div>
+            }} onClick={()=>setSelected(row.id)} dir="auto">{row.company}</button><small dir="ltr">{row.email}</small></div></div></td>
+            <td>{products[row.solution]?.name || row.solution}</td><td className="term-cell">{termLabel(row.term)}</td><td className="num">{row.seats}</td>
+            <td className="muted">{date(row.requested_at)}</td><td><Status value={row.status}/></td>
+            <td className="cell-actions"><button type="button" className="icon-button" tabIndex={-1} aria-hidden="true" onClick={()=>setSelected(row.id)}><Icon name="chevronRight"/></button></td>
+          </tr>)}</tbody></table></div> : <Empty icon="inbox" title={rows.length?'No requests match':'No requests yet'}>
+            {rows.length?'Clear the search or status filter to see all requests.':'New subscription requests from the Store appear here for review.'}</Empty>}
+        </section>
       </>}
     </> : <>
-      <button ref={reviewBack} className="row-link workspace-back" disabled={state.busy} onClick={()=>setSelected(null)}>← Subscription requests</button>
-      <WorkspaceHeading section="Subscriptions" title="Review request" description="Review this subscription and its provisioning activity."/>
-      {!current && <p className="panel" role="status">This request is no longer available.</p>}
-        {current && <section className="panel request-detail" aria-label="Selected request">
-          <div className="request-detail-header"><h2>{current.company}</h2><Status value={current.status}/></div><p className="muted">{current.email}</p>
-          <Facts items={[
-            ['Solution',products[current.solution]?.name || current.solution],['Term',termLabel(current.term)],['Users',current.seats],['Requested',date(current.requested_at)],
-            ...(domain && current.odoo_subdomain ? [['Requested Odoo address',current.odoo_subdomain+'.'+domain]] : [])
-          ]}/>
-          {state.id===current.id && <ErrorNotice message={state.error}/>}
-          <ProvisioningActivity key={current.id} request={current}/>
-          {current.status==='review' && <p className="note">{current.approvalAvailable ? 'Approval queues provisioning for this subscription.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
+      <button ref={reviewBack} type="button" className="back-link" disabled={state.busy} onClick={()=>setSelected(null)}><Icon name="chevronLeft"/>All requests</button>
+      {!current && <div className="panel"><Empty icon="inbox" title="Request no longer available">It may have been deleted by another administrator.</Empty></div>}
+      {current && <section className="panel request-detail dashboard-stack" aria-label="Selected request">
+        <div className="detail-head">
+          <div><div className="detail-title"><h2 dir="auto">{current.company}</h2><Status value={current.status}/></div>
+            <div className="detail-sub" dir="ltr"><span>{current.email}</span><span>{current.id}</span></div></div>
           <div className="actions">
-            {current.status==='ready' && current.instance_url && <a className="button secondary" href={current.instance_url} target="_blank" rel="noreferrer">Open Odoo ↗</a>}
+            {current.status==='ready' && current.instance_url && <a className="button" href={current.instance_url} target="_blank" rel="noreferrer">Open Odoo<Icon name="external"/></a>}
+            {['review','declined'].includes(current.status) && <button className="button danger" disabled={state.busy} onClick={()=>updateRequest('delete')}><Icon name="trash"/>Delete</button>}
             {current.status==='review' && <>
-              <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>updateRequest('approve')}>Approve request</button>
-              <button className="button secondary" disabled={state.busy} onClick={()=>updateRequest('decline')}>Decline</button>
+              <button className="button" disabled={state.busy} onClick={()=>updateRequest('decline')}>Decline</button>
+              <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>updateRequest('approve')}><Icon name="check"/>Approve request</button>
             </>}
-            {['review','declined'].includes(current.status) && <button className="button danger" disabled={state.busy} onClick={()=>updateRequest('delete')}>Delete request</button>}
           </div>
-        </section>}
+        </div>
+        <Facts items={[
+          ['Solution',products[current.solution]?.name || current.solution],['Term',termLabel(current.term)],['Users',current.seats],['Requested',date(current.requested_at)],
+          ...(domain && current.odoo_subdomain ? [['Requested Odoo address',current.odoo_subdomain+'.'+domain]] : [])
+        ]}/>
+        {state.id===current.id && <ErrorNotice message={state.error}/>}
+        {current.status==='review' && <p className={current.approvalAvailable?'note':'notice'} data-tone={current.approvalAvailable?undefined:'warn'}>{current.approvalAvailable ? 'Approval queues provisioning for this subscription. The customer receives an access email when Odoo is ready.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
+        <ProvisioningActivity key={current.id} request={current}/>
+      </section>}
     </>}
-  </Workspace>;
+  </AdminWorkspace>;
 }
 
 // Administrator second factor: set up an authenticator app (TOTP) or verify this sign-in.
@@ -1209,7 +1506,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources'].includes(path);
+  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults'].includes(path);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/verify-email','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
@@ -1220,6 +1517,7 @@ function App() {
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/defaults') content=account.role==='admin'?<AdminDefaults account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (mode==='verify-email') content=<VerifyEmail/>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
