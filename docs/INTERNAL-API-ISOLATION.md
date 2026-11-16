@@ -12,7 +12,7 @@ hostnames, so those APIs are reachable from the internet behind a single token:
 | Store → portal managed SaaS (`/api/internal/managed-saas`) | `https://portal.dev.odootec.com` | Create, restore, suspend, delete instances; read customer Odoo admin passwords |
 | Store → portal package source (`/api/saas-packages/source`) | public portal port | Read release references |
 | Portal → Store report (`/api/internal/saas-subscriptions`) | `https://store.dev.odootec.com` | Read subscription list and instance URLs |
-| Store → pilot provisioner (`/v1/instances`, `/api/saas-packages/source`) | `https://provisioner.dev.odootec.com` | Pilot instance lifecycle and credentials |
+| Store → pilot provisioner (`/v1/instances`, `/api/saas-packages/source`) — retired in L4 | `https://provisioner.dev.odootec.com` | Pilot instance lifecycle and credentials |
 
 ## Change
 
@@ -25,7 +25,7 @@ hostnames, so those APIs are reachable from the internet behind a single token:
   accepts `http://<service>.<namespace>.svc[.cluster.local]` URLs for its HMLAB API
   calls; anything else still needs HTTPS. The `hmlabApi.*` chart values override the
   URLs in the provider Secrets.
-- **Pilot provisioner** (`apps/store/provisioner/pilot.yaml`): the HTTPRoute is removed
+- **Pilot provisioner** (`apps/store/provisioner/pilot.yaml`, removed in L4; see `docs/LEGACY-PILOT-RETIREMENT.md`): the HTTPRoute is removed
   and ingress is limited to Store pods.
 - **NetworkPolicies** (`networkPolicy.enabled`): the portal accepts the gateway on 8080
   and Store pods on 8081. The Store web pod accepts the gateway on 4173 and the portal

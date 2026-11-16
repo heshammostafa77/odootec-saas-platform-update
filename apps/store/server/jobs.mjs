@@ -35,6 +35,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
           "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status='ready'",[request.id,request.instance_id]);
       });
     } else if (job.kind === 'provision') {
+      if (!managed) throw new Error('The legacy pilot provider has been retired.');
       const restoring=Boolean(request.restore_source_id);
       awaitingRestoreReservation=restoring && !request.instance_id;
       const instance = request.instance_id ? await provider.status(request.instance_id) : restoring ?
@@ -44,7 +45,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         }) : await provider.provision({
         id:request.id, template:request.template, company:request.company, customerEmail:request.email, seats:request.seats, term:request.term,
         ...(managed && request.odoo_subdomain && {odooSubdomain:request.odoo_subdomain})
-      }, managed);
+      });
       if (typeof instance.id !== 'string' || !/^[\w.-]{1,120}$/.test(instance.id) ||
           (managed && instance.id !== 'managed-' + request.id) ||
           (!managed && instance.id.startsWith('managed-')) ||

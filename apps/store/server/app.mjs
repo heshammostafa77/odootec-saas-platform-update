@@ -95,9 +95,8 @@ export function storeApp({ db, provider, env = process.env }) {
     ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
   const origin = new URL(env.STORE_ORIGIN || 'http://127.0.0.1:4173');
   const managed = provider?.managed === true;
-  const pilotEmail = managed ? null : env.STORE_PILOT_EMAIL;
-  const canApprove = row => managed ? !env.STORE_MANAGED_TEST_EMAIL || row.email === env.STORE_MANAGED_TEST_EMAIL :
-    !pilotEmail || row.solution === 'construction' && row.email === pilotEmail;
+  // Only the managed HMLAB API provisions (the construction pilot was retired, L4).
+  const canApprove = row => managed && (!env.STORE_MANAGED_TEST_EMAIL || row.email === env.STORE_MANAGED_TEST_EMAIL);
   if (env.NODE_ENV === 'production' && origin.protocol !== 'https:') throw new Error('Set an HTTPS STORE_ORIGIN in production.');
   const cookie = origin.protocol === 'https:' ? '__Host-odootec-store' : 'odootec-store';
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' };
@@ -388,9 +387,7 @@ export function storeApp({ db, provider, env = process.env }) {
        LEFT JOIN jobs n ON n.dedupe_key='ready:'||s.id
        ORDER BY s.requested_at DESC LIMIT 100`);
     const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
-    const occupied = pilotEmail && (await db.query(
-      "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail])).rowCount;
-    res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && !occupied && canApprove(row)})) });
+    res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && canApprove(row)})) });
   });
   app.get('/api/admin/resources', account, admin, async (_req,res) => {
     if (!provider?.resources) return error(res,503,'Instance resource monitoring is unavailable.');
@@ -545,7 +542,7 @@ export function storeApp({ db, provider, env = process.env }) {
        JOIN accounts a ON a.id=s.account_id WHERE s.id=$1`,[req.params.id]);
     if (!source || source.instance_id!=='managed-'+source.id || !['ready','retired'].includes(source.status))
       return error(res,404,'This subscription has no managed backup source.');
-    if (!canApprove(source)) return error(res,403,'This customer is outside the provisioning pilot.');
+    if (!canApprove(source)) return error(res,403,'This customer cannot be provisioned yet.');
     async function existing() {
       const {rows:[row]}=await db.query(
         `SELECT id FROM subscriptions WHERE restore_source_id=$1 AND restore_backup_id=$2
@@ -591,7 +588,7 @@ export function storeApp({ db, provider, env = process.env }) {
       [req.params.target,req.params.id]);
     if (!target || target.instance_id!=='managed-'+target.id || !['provisioning','ready'].includes(target.status))
       return error(res,404,'Restore unavailable.');
-    if (!canApprove(target)) return error(res,403,'This customer is outside the provisioning pilot.');
+    if (!canApprove(target)) return error(res,403,'This customer cannot be provisioned yet.');
     if (confirmation!==target.odoo_subdomain+'.'+(env.STORE_ODOO_DOMAIN || 'dev.odootec.com'))
       return error(res,422,'Type the exact new Odoo hostname to activate this instance.');
     try {
@@ -731,23 +728,16 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!current || current.status !== 'review') return error(res,409,'This request has already been reviewed.');
     let template = null;
     if (approved) {
-      if (!canApprove(current)) return error(res,403,'Only the selected pilot customer can be provisioned.');
+      if (!canApprove(current)) return error(res,403,'This customer cannot be provisioned yet.');
       try {
         if (current.odoo_subdomain && !await addressAvailable(current.odoo_subdomain))
           return error(res,409,'This Odoo address is no longer available.');
         template = await provider?.resolveTemplate(current.solution);
       }
       catch { return error(res,503,'The source project could not be checked. Try again shortly.'); }
-      if (!template) return error(res,503,managed ? 'This package has no approved HMLAB release.' :
-        'Link a source project to this package in HMLAB before approving.');
+      if (!template) return error(res,503,'This package has no approved HMLAB release.');
     }
     const result = await transaction(db, async client => {
-      if (approved && pilotEmail) {
-        await client.query('SELECT pg_advisory_xact_lock(2420617)');
-        const occupied = await client.query(
-          "SELECT 1 FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.email=$1 AND s.solution='construction' AND s.status IN ('provisioning','ready','failed') LIMIT 1",[pilotEmail]);
-        if (occupied.rowCount) return null;
-      }
       const { rows:[row] } = await client.query(
         "UPDATE subscriptions SET status=$2,template=$3,reviewed_by=$4,reviewed_at=now() WHERE id=$1 AND status='review' RETURNING "+projection,
         [req.params.id,approved?'provisioning':'declined',template,req.account.id]);

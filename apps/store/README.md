@@ -9,7 +9,7 @@ The store owns accounts, sessions, subscription requests and its job queue in
 a dedicated PostgreSQL database. HMLAB owns the customer Odoo project, production
 instance, database, route, backups and operations. The selected term and seat
 count are passed to HMLAB. The Store does not enforce Odoo seat limits. Managed
-project expiry is applied by HMLAB; the legacy pilot keeps its original lifecycle.
+project expiry is applied by HMLAB.
 See [managed provisioning](../docs/MANAGED-SAAS-PROVISIONING.md).
 
 ## Local verification
@@ -106,7 +106,7 @@ Prepare these Secret references in the store namespace:
 | --- | --- |
 | `databaseSecret` | `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and optionally `PGPORT` |
 | `databaseCaSecret` | `ca.crt`, with the PostgreSQL CA |
-| `hmlabSecret` | `HMLAB_STORE_API_URL`, `HMLAB_STORE_API_TOKEN` |
+| `hmlabSecret` | `STORE_TENANT_ACCESS_KEY` (signs the 24-hour access links) |
 | `smtpSecret` | `SMTP_URL`, `STORE_MAIL_FROM` |
 | `mfaSecret` | `key` → `STORE_MFA_KEY` (web): 32 random bytes, base64 |
 
@@ -174,55 +174,19 @@ in `portal_catalog.saas_package_projects`. Apply
 [`scripts/saas-package-projects.psql`](../scripts/saas-package-projects.psql)
 to the `platform` database before deploying the portal update.
 
-For the store integration, configure `saasPackageReaderSecret` on the portal
-with a `token` key. Set `HMLAB_PACKAGE_API_URL` to the HTTPS portal origin and
-`HMLAB_PACKAGE_READER_TOKEN` to the same token in the store's HMLAB integration
-Secret. The store reads `GET /api/saas-packages/source?package=construction`
-at approval time and records the returned `project:<uuid>` reference on the
-request. Remapping affects future approvals. A removed project cannot be
-substituted by a new project with the same name.
+The store provisions only through the portal's managed HMLAB API
+(`HMLAB_MANAGED_API_URL`, `HMLAB_MANAGED_API_TOKEN`). At approval time it reads
+`GET /api/internal/managed-saas/source?package=<package>` and records the returned
+release reference on the request. The legacy Construction Kit pilot provisioner
+(`/v1/instances`) and the package reader (`/api/saas-packages/source`) were retired
+(security finding L4); subscriptions they created keep their records.
 
-The Construction Kit pilot uses a dedicated HTTPS API and namespaced service
-account. Its pinned release ties the source UUID to the verified database
-checksum, Odoo image, and addon bundle. It has separate single-order slots
-for the synthetic rehearsal and the designated live customer. Store signup
-and request intake remain public. An administrator can approve provisioning
-only for the designated Construction Kit test customer.
-
-For the live test, create the customer account at `/create-account` and
-submit a Construction Kit request. Sign in with the separate administrator
-account at `/admin` and approve the request. The customer sees the result at
-`/account` and receives a ready email with a 24-hour access link. The link
-requires the matching store account to reveal the initial Odoo credentials.
-The customer should change the initial password after signing in to Odoo.
-The admin portal can delete pending or declined requests that have no tenant.
-Configure the store's existing HMLAB Secret reference with
-`STORE_PILOT_EMAIL` and `STORE_TENANT_ACCESS_KEY` in addition to the provider
-and reader settings. Keep both the access signing key and provider token
-out of Git.
-
-- `POST /v1/instances`: accepts `{id, template, company, customerEmail, seats, term}`.
-  Repeated requests with the same `Idempotency-Key` must resolve to the same
-  project. Return `{id, status, url?}` and provision in the background.
-- `GET /v1/instances/:id`: returns the same shape. Status is `queued`,
-  `provisioning`, `ready`, or `failed`. Return an HTTPS Odoo URL at Ready.
-  Only report Ready when the tenant, route, and customer login setup work.
-- `GET /v1/instances/:id/details`: returns `{monitoring:{status,availability},
-  backup:{completedAt},logs:[{level,message}]}`. Provide only tenant-scoped,
-  redacted logs and operational summaries. Never return credentials or raw
-  infrastructure metadata.
-
-The pilot manifests and registration script are in [provisioner](provisioner).
-Registration runs on the HMLAB control plane and takes the path to the verified
-dump. It creates a fresh namespace, stores the checksum-pinned seed privately,
-and adds that namespace to the existing HTTPS listener. Use `smoke.mjs` with
-a disposable loopback PostgreSQL database, `PILOT_TEST_DATABASE_URL`,
-`PILOT_PROVIDER_URL`, and the pilot token supplied through stdin. The smoke
-test drives store signup, order approval, and the worker against the live API.
-It captures mail locally. Replaying the same slot in a fresh test database
-requires its UUID in `PILOT_RETRY_ORDER_ID`. The provisioner creates tenant
-credentials as a Kubernetes Secret. Tenant backup reporting and billing or
-seat enforcement are outside this rehearsal.
+An administrator approves requests at `/admin`. With `STORE_MANAGED_TEST_EMAIL` set,
+only that customer can be approved. The customer sees the result at `/account` and
+receives a ready email with a 24-hour access link. The link requires the matching store
+account to reveal the initial Odoo credentials; the customer should change that password
+after signing in. `STORE_TENANT_ACCESS_KEY` in the `hmlabSecret` Secret signs those links.
+Keep the access signing key and the provider token out of Git.
 
 Create one master HMLAB project per vertical. Release a tested combination of
 pinned Odoo image, pinned addon revisions and a sanitized database seed with its

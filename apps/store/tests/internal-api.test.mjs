@@ -27,7 +27,7 @@ test('internal report is served only by the internal listener unless the transit
 });
 
 test('HMLAB client accepts HTTPS or in-cluster Service URLs only', () => {
-  for (const value of ['http://platform-setup.hmlab-platform.svc:8081', 'http://construction-provisioner.odootec-construction-pilot.svc.cluster.local'])
+  for (const value of ['http://platform-setup.hmlab-platform.svc:8081', 'http://odootec-store-internal.odootec-store.svc.cluster.local:4174'])
     assert.equal(clusterServiceUrl(new URL(value)), true, value);
   for (const value of ['http://portal.dev.odootec.com', 'http://evil.svc.example.com', 'https://a.b.svc', 'http://a.svc'])
     assert.equal(clusterServiceUrl(new URL(value)), false, value);

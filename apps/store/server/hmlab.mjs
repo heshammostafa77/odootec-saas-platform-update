@@ -24,32 +24,27 @@ function client(env, base, token) {
   return call;
 }
 
+// The managed HMLAB API is the only provisioning provider. The legacy construction pilot
+// provisioner (/v1/instances) and its package reader were retired (security finding L4);
+// subscriptions it created keep their records but have no live instance.
 export function hmlab(env) {
-  const call = client(env, env.HMLAB_STORE_API_URL, env.HMLAB_STORE_API_TOKEN);
   const managed = client(env, env.HMLAB_MANAGED_API_URL, env.HMLAB_MANAGED_API_TOKEN);
-  if (!call && !managed) return null;
-  const readPackage = client(env, env.HMLAB_PACKAGE_API_URL, env.HMLAB_PACKAGE_READER_TOKEN);
+  if (!managed) return null;
   const managedPath = '/api/internal/managed-saas';
   function instance(id, suffix = '', options) {
-    const isManaged = id.startsWith('managed-');
-    const request = isManaged ? managed : call;
-    if (!request) throw Error('The original provisioning provider is unavailable.');
-    return request((isManaged ? managedPath : '/v1/instances') + '/' + encodeURIComponent(id) + suffix, options);
+    if (!id.startsWith('managed-')) throw Error('The legacy pilot provider has been retired.');
+    return managed(managedPath + '/' + encodeURIComponent(id) + suffix, options);
   }
   return {
-    managed: Boolean(managed),
+    managed: true,
     async addressAvailable(label) {
-      if (!managed) return false;
       const result = await managed(managedPath + '/address?' + new URLSearchParams({name:label}));
       return result.available === true;
     },
     async resolveTemplate(solution) {
-      const source = managed || readPackage;
-      if (!source) return null;
       try {
-        const result = await source((managed ? managedPath + '/source?' : '/api/saas-packages/source?') + new URLSearchParams({ package: solution }));
-        const reference = managed ? /^(?:project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|package:(?:construction|property|fund))@[0-9a-f]{64}$/ :
-          /^project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+        const result = await managed(managedPath + '/source?' + new URLSearchParams({ package: solution }));
+        const reference = /^(?:project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|package:(?:construction|property|fund))@[0-9a-f]{64}$/;
         if (!reference.test(result?.template)) {
           throw new Error('Invalid SaaS source reference.');
         }
@@ -59,10 +54,8 @@ export function hmlab(env) {
         throw error;
       }
     },
-    provision(request, useManaged = false) {
-      const send = useManaged ? managed : call;
-      if (!send) throw Error('The original provisioning provider is unavailable.');
-      return send(useManaged ? managedPath : '/v1/instances', {
+    provision(request) {
+      return managed(managedPath, {
         method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':request.id}, body:JSON.stringify(request)
       });
     },
@@ -71,7 +64,7 @@ export function hmlab(env) {
     lifecycle: (id, action) => instance(id, '/lifecycle', action && {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action})
     }),
-    restore: managed && ((id,input) => instance(id,'/restore',input && {
+    restore: ((id,input) => instance(id,'/restore',input && {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     })),
     retirement: (id,input) => instance(id,'/retirement',input && {
@@ -80,13 +73,13 @@ export function hmlab(env) {
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
     usage: (id,hours) => instance(id,'/usage?'+new URLSearchParams({hours})),
-    sizingDefaults: managed && (input => managed(managedPath+'/sizing-defaults', input && {
+    sizingDefaults: (input => managed(managedPath+'/sizing-defaults', input && {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     })),
-    sizing: managed && ((id,input) => instance(id,'/sizing',input && {
+    sizing: ((id,input) => instance(id,'/sizing',input && {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     })),
-    resources: managed && (()=>managed(managedPath+'/resources')),
+    resources: () => managed(managedPath+'/resources'),
     rollout: (input,solution='construction') => managed(managedPath+'/rollout?'+new URLSearchParams({solution}),input ? {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     } : undefined),

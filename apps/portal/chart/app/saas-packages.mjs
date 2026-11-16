@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { smallJson } from './import-sftp.mjs';
 
 const packages = new Map([
@@ -96,15 +96,15 @@ export function saasPackageCatalog(query) {
   };
 }
 
-const hash = value => createHash('sha256').update(value).digest();
 
-export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSource, listCommits, odooReleases }) {
+// Owner-only package administration. The bearer-token package reader
+// (/api/saas-packages/source) served only the retired construction pilot (L4).
+export function saasPackageRoutes({ catalog, isOwner, origin, resolveSource, listCommits, odooReleases }) {
   return async (req, url, send) => {
     const commits = url.pathname === '/api/admin/saas-packages/commits';
     const admin = commits || url.pathname === '/api/admin/saas-packages';
-    if (!admin && url.pathname !== '/api/saas-packages/source') return false;
-    if (admin ? !isOwner(req) : !token ||
-        !timingSafeEqual(hash(req.headers.authorization ?? ''), hash('Bearer ' + token))) {
+    if (!admin) return false;
+    if (!isOwner(req)) {
       send(403, { error: 'SaaS package access denied.' });
       return true;
     }
@@ -124,12 +124,9 @@ export function saasPackageRoutes({ catalog, isOwner, origin, token, resolveSour
             send(422,{error:'Enter a GitHub repository and branch or commit.'});
           } else send(200,await listCommits({repository,ref,page}));
         }
-      } else if (!admin && req.method === 'GET') {
-        const template = packages.has(id) ? await catalog.resolve(id) : null;
-        send(template ? 200 : 404, template ? { template } : { error: 'No source project is linked to this package.' });
-      } else if (admin && req.method === 'GET') {
+      } else if (req.method === 'GET') {
         send(200, { packages: await catalog.repositorySettings(), releases: odooReleases() });
-      } else if (admin && req.method === 'PATCH') {
+      } else if (req.method === 'PATCH') {
         if (req.headers.origin !== origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid package settings request.' });
         } else {

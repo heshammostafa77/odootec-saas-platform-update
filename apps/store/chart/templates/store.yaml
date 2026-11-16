@@ -68,7 +68,7 @@ spec:
             - {name: STORE_INTERNAL_PUBLIC, value: "true"}
 {{- end }}
 {{- /* Explicit env wins over the provider Secret's envFrom, so these move calls in-cluster. */}}
-{{- range $key, $env := dict "storeUrl" "HMLAB_STORE_API_URL" "managedUrl" "HMLAB_MANAGED_API_URL" "packageUrl" "HMLAB_PACKAGE_API_URL" }}
+{{- range $key, $env := dict "managedUrl" "HMLAB_MANAGED_API_URL" }}
 {{- with index $values.hmlabApi $key }}
             - {name: {{ $env }}, value: {{ . | quote }}}
 {{- end }}

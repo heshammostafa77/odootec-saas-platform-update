@@ -93,12 +93,12 @@ test('SaaS mappings require platform ownership and the resolver uses its own rea
     resolve: async () => 'project:example',
     save: async () => assert.fail('Unauthorized mutation')
   };
-  const handle = saasPackageRoutes({ catalog, isOwner: req => req.owner, origin, token: 'test-reader', odooReleases: () => [],
+  const handle = saasPackageRoutes({ catalog, isOwner: req => req.owner, origin, odooReleases: () => [],
     listCommits: async args => ({args,commits:[],hasMore:false}) });
   async function request(path, { method = 'GET', owner = false, headers = {} } = {}) {
     let result;
-    await handle({ method, owner, headers }, new URL(path, origin), (status, body) => { result = { status, body }; });
-    return result;
+    const handled = await handle({ method, owner, headers }, new URL(path, origin), (status, body) => { result = { status, body }; });
+    return handled === false ? 'unhandled' : result;
   }
   const admin = '/api/admin/saas-packages';
   const source = '/api/saas-packages/source?package=construction';
@@ -112,9 +112,9 @@ test('SaaS mappings require platform ownership and the resolver uses its own rea
 
   assert.equal((await request(admin, { owner: true })).status, 200);
   assert.equal((await request(admin, { owner: true, method: 'PATCH' })).status, 403);
-  assert.equal((await request(source, { owner: true })).status, 403);
-  assert.deepEqual(await request(source, { headers: reader }), { status: 200, body: { template: 'project:example' } });
-  assert.equal((await request(source, { headers: reader, method: 'PATCH' })).status, 405);
+  // The bearer-token package reader was retired with the construction pilot (L4).
+  assert.equal(await request(source, { headers: reader }), 'unhandled');
+  assert.equal(await request(source, { owner: true }), 'unhandled');
 });
 
 test('PostgreSQL mappings reject stale edits, stop resolving during deletion, and never follow a reused project name',

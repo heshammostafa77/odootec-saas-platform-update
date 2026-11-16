@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPipeline } from '../chart/app/builds.mjs';
+import { buildJobRetention, buildPipeline } from '../chart/app/builds.mjs';
 const sha = 'a'.repeat(40);
 const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
   { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [] }
@@ -104,8 +104,11 @@ test('first Production build creates an isolated check with no platform volume m
     resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',
     apiRequest:async()=>({commit:{sha}})});
   await pipeline.step(f.record);
-  const pod=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template;
+  const job=f.writes.find(write=>write.path.endsWith('/jobs')).body;
+  assert.equal(job.spec.ttlSecondsAfterFinished,604800);
+  const pod=job.spec.template;
   assert.deepEqual(pod.spec.containers[0].volumeMounts.map(mount=>mount.name),['runner','bundle','source']);
+  assert.equal(pod.spec.containers[0].securityContext.runAsNonRoot,true);
   assert.equal(pod.metadata.labels['hmlab.io/job-database'],'sample');
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
 });
@@ -297,4 +300,10 @@ test('manual checks on a skipped Development commit queue a full build of the sa
   assert.equal(queued.sha, f.state.sha);
   assert.equal(queued.phase, 'queued');
   assert.equal(queued.before, undefined);
+});
+
+test('build Job retention defaults to 7 days and rejects unsafe values',()=>{
+  assert.equal(buildJobRetention({}),604800);
+  assert.equal(buildJobRetention({buildJobRetentionSeconds:2592000}),2592000);
+  for(const value of [0,60,'604800',1.5]) assert.throws(()=>buildJobRetention({buildJobRetentionSeconds:value}),/at least 3600/);
 });

@@ -15,45 +15,46 @@ test('customer request, admin approval and provisioned instance are isolated by 
   t.after(()=>db.end());
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
   const provisioning=[];
-  const template='project:12cf4d37-b33b-42dd-830a-67cf5f384f66';
+  const template='package:construction@'+'c'.repeat(64);
   let source=null;
+  // Emulates the portal's managed HMLAB API, the Store's only provisioning provider.
+  const base='/api/internal/managed-saas';
+  let instanceId=null;
   const fixture=createServer(async (req,res)=>{
     res.setHeader('Content-Type','application/json');
-    if (req.url==='/api/saas-packages/source?package=construction') {
-      assert.equal(req.headers.authorization,'Bearer local-package-reader');
-      res.statusCode=source?200:404;
-      return res.end(JSON.stringify({template:source}));
-    }
     assert.equal(req.headers.authorization,'Bearer local-test-token');
-    if (req.method==='POST' && req.url==='/v1/instances') {
+    if (req.url===base+'/source?package=construction') {
+      res.statusCode=source?200:404;
+      return res.end(JSON.stringify(source ? {template:source} : {error:'No release.'}));
+    }
+    if (req.method==='POST' && req.url===base) {
       let body='';
       for await (const chunk of req) body+=chunk;
       const request=JSON.parse(body);
       assert.equal(req.headers['idempotency-key'],request.id);
       provisioning.push(request);
-      res.end(JSON.stringify({id:'harbor-demo',status:'provisioning'}));
-    } else if (req.url==='/v1/instances/harbor-demo/details') {
+      instanceId='managed-'+request.id;
+      res.end(JSON.stringify({id:instanceId,status:'provisioning'}));
+    } else if (req.url===base+'/'+instanceId+'/details') {
       res.end(JSON.stringify({monitoring:{status:'Operational',readiness:{coverage:.5,observedPercent:98},
         metrics:{start:100,end:86500,panels:[
           {title:'CPU usage',series:[{name:'Odoo',points:[[100,.2],[101,null],[86501,1]]},{name:'internal-pod',points:[[100,1]]}]},
           {title:'Private metrics',series:[{name:'Odoo',points:[[100,1]]}]}
         ]}},logs:[{level:'INFO',message:'Odoo ready',internal:'hidden'}],internal:'hidden'}));
-    } else if (req.url==='/v1/instances/harbor-demo/access') {
+    } else if (req.url===base+'/'+instanceId+'/access') {
       res.end(JSON.stringify({login:'one@example.test',password:'a'.repeat(43)}));
     } else {
-      assert.equal(req.url,'/v1/instances/harbor-demo');
-      res.end(JSON.stringify({id:'harbor-demo',status:'ready',url:'https://example.com/odoo'}));
+      assert.equal(req.url,base+'/'+instanceId);
+      res.end(JSON.stringify({id:instanceId,status:'ready',url:'https://example.com/odoo'}));
     }
   }).listen(0,'127.0.0.1');
   t.after(()=>fixture.close());
   await once(fixture,'listening');
   const env={
-    HMLAB_STORE_API_URL:'http://127.0.0.1:'+fixture.address().port,
-    HMLAB_STORE_API_TOKEN:'local-test-token',
-    HMLAB_PACKAGE_API_URL:'http://127.0.0.1:'+fixture.address().port,
-    HMLAB_PACKAGE_READER_TOKEN:'local-package-reader',
+    HMLAB_MANAGED_API_URL:'http://127.0.0.1:'+fixture.address().port,
+    HMLAB_MANAGED_API_TOKEN:'local-test-token',
     STORE_ORIGIN:'http://127.0.0.1:4173', STORE_PREVIEW:'true', STORE_ACCEPT_REQUESTS:'true',
-    STORE_PILOT_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key',
+    STORE_MANAGED_TEST_EMAIL:'one@example.test', STORE_TENANT_ACCESS_KEY:'local-test-access-key',
     STORE_REPORT_TOKEN:'local-test-report-token', STORE_MFA_KEY:testMfaKey,
     // Separate rate-limit buckets per request (X-Forwarded-For from loopback is trusted).
     STORE_TRUST_PROXY:'loopback'
@@ -97,7 +98,7 @@ test('customer request, admin approval and provisioned instance are isolated by 
   // The public listener never serves the internal report, even with the right token.
   assert.equal((await report(env.STORE_REPORT_TOKEN,'',server)).status,404);
   assert.equal((await report()).status,403);
-  assert.equal((await report('local-package-reader')).status,403);
+  assert.equal((await report('local-test-token')).status,403);
   assert.deepEqual((await (await report(env.STORE_REPORT_TOKEN)).json()).subscriptions,[]);
   assert.equal((await report(env.STORE_REPORT_TOKEN,'?id='+id)).status,404);
   const unused=await call('/subscriptions',request);

@@ -153,8 +153,7 @@ const packages = saasPackageRoutes({
   resolveSource: projects.resolveSaasRepository,
   listCommits: projects.listSaasRepositoryCommits,
   odooReleases: projects.saasOdooReleases,
-  origin: githubConfig.origin,
-  token: process.env.SAAS_PACKAGE_READER_TOKEN
+  origin: githubConfig.origin
 });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,
@@ -184,8 +183,7 @@ const managedSaas = managedSaasRoutes({
 // MANAGED_SAAS_PUBLIC=true keeps them on the public port too while callers move over.
 const internalPort = Number(process.env.INTERNAL_PORT || 0);
 const internalOnPublic = !internalPort || process.env.MANAGED_SAAS_PUBLIC === 'true';
-const internalApiPath = pathname => pathname === '/api/internal' || pathname.startsWith('/api/internal/') ||
-  pathname === '/api/saas-packages/source';
+const internalApiPath = pathname => pathname === '/api/internal' || pathname.startsWith('/api/internal/');
 const headers = res => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -196,8 +194,7 @@ const headers = res => {
   };
 };
 async function internalApi(req, url, send) {
-  if (await managedSaas(req, url, send)) return true;
-  return url.pathname === '/api/saas-packages/source' && await packages(req, url, send);
+  return managedSaas(req, url, send);
 }
 if (internalPort) {
   httpServer({requestTimeout:120000}, async (req, res) => {
