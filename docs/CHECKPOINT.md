@@ -5031,3 +5031,40 @@ query latency, connections and backup health as business traffic increases; this
 lab verification is not a peak-load benchmark. Keep the existing branch limits.
 Do not blindly reapply one-time migrations, change Staging profiles or delete
 private recovery/backup files without reviewing their retention and restore needs.
+
+## Alertmanager e-mail alerts (2026-11-16)
+
+PR #41 (`cf6e9f5`) enabled Alertmanager in `hmlab-monitor` (kube-prometheus-stack
+92.18.0, Helm revision 2 → **3**, 17:30 UTC). One Alertmanager v0.34.2 pod
+(`alertmanager-hmlab-monitor-kube-prometh-alertmanager-0`) e-mails warning and
+critical alerts to `hmr@odootec.com` from `HMLAB Alerts <saas@odootec.com>`
+through the Google Workspace relay (`smtp-relay.gmail.com:587`, STARTTLS
+required, IP-authorized, no stored password). Watchdog and info alerts are
+muted; repeat interval 12 h. The `alertmanager` NetworkPolicy was applied
+before the upgrade. Details: `providers/hmlab/manifests/monitoring/README.md`.
+
+Verification:
+- Server dry run against the live release added only the Alertmanager
+  resources and the Prometheus `alerting.alertmanagers` block.
+- Prometheus lists the Alertmanager as active; Alertmanager loaded the config
+  (`owner-email` and `null` receivers).
+- `PrometheusNotConnectedToAlertmanagers` cleared. The five known
+  `KubeJobFailed` warnings in `hmlab-projects` (age out 2026-11-20/21) were
+  routed to `owner-email`; the relay accepted the first e-mail
+  (`alertmanager_notifications_total{integration="email"} 1`, 0 failed).
+
+Rollback: set `alertmanager.enabled: false` and run the same `helm upgrade`
+(or `helm rollback hmlab-monitor 2 -n hmlab-monitoring`). Silences live in an
+emptyDir and are lost if the pod restarts.
+
+### Readable alert e-mails (2026-11-16)
+
+PR #43 (`9b2fd63`) added `alertmanager.templateFiles.hmlab-email.tmpl` after
+the owner found the default e-mail hard to read. `hmlab-monitor` Helm revision
+3 → **4** (17:39 UTC); only the Alertmanager config Secret changed (server dry
+run). The template was rendered first with `amtool template render` in the live
+pod against the real `KubeJobFailed` alerts. After the reload, a test alert
+`HMLABTestEmail` (warning, `hmlab-monitoring`, ends after 5 minutes) was sent
+through the relay without failures (e-mail notifications 2 → 3, 0 failed); it
+produces one firing and one resolved e-mail. Rollback:
+`helm rollback hmlab-monitor 3 -n hmlab-monitoring`.
