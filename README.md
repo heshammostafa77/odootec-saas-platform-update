@@ -46,6 +46,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-49` | `b435fb5` | Store revision 49 (image `sha256:7ba5518e…`): managed API only, pilot path removed (L4) |
 | `portal-189` | `b435fb5` | Portal revision 189: package reader removed, 7-day build Job retention (L4) |
 | `store-50` | `161cd2c` | Store revision 50 (image `sha256:a6e775da…`): sign-up email verification (L5) |
+| `store-51` | `457ba6d` | Store revision 51 (image `sha256:d5a0b978…`): runtime without npm, corepack and yarn; 0 HIGH findings |
 
 ## Checks
 

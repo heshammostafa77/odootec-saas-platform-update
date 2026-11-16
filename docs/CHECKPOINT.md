@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store runtime image without npm (deployed)
+
+Live on 2026-11-16 in HMLAB (audit follow-up, PR #33 `457ba6d`).
+
+- The six HIGH findings carried by every Store image (brace-expansion 5.0.9, undici 6.28.0)
+  came from the npm bundled in `node:24-alpine`. The current `node:24-alpine` (24.22.3) and
+  `node:26-alpine` (26.13.1) bundle the same versions, so a base bump would not clear them.
+- The Dockerfile's runtime stage now deletes npm, npx, corepack and yarn, and both stages pin
+  `node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5`
+  (amd64 `sha256:d8d97e47…`, the layers the live image already used).
+- Image `registry.dev.odootec.com/odootec-store@sha256:d5a0b97809e1adfb2beab76933d498071c35b46347136505965fa59bc2c91ff1`
+  (tag `nonpm-161cd2c`): `store-50`'s image plus one whiteout layer for the same eight paths.
+  `/store` was identical to `store-50`, and the only filesystem differences were the removed paths.
+  Trivy: 0 HIGH/CRITICAL, one MEDIUM (Alpine `zlib` 1.3.2, fixed in 1.4-r0, not yet in the
+  base digest).
+- Store Helm revision **51** (image only). Web and worker run without restarts on Node 24.22.3
+  with npm absent; the schema hook completed; pages, assets and `/api/session` returned 200;
+  managed access was unchanged (4/4 by hash); no errors were logged.
+- Rollback: `helm rollback odootec-store 50 -n odootec-store`.
+
 ## Registry build credential re-keyed and rotated (deployed)
 
 Live on 2026-11-16 in HMLAB (audit follow-up). Cluster-only change; no chart or code involved.
