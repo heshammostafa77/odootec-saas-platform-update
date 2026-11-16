@@ -5193,3 +5193,39 @@ talabat (no destructive call was made against a live subscription); Store
 pods on the new digest, `store.dev.odootec.com` serves the new bundle, no
 errors in web or worker logs. The discard flow itself is covered by the new
 portal and Store tests; no failed subscription exists to exercise it live.
+
+## k8s-cp01 disk moved to NVMe (2026-11-16)
+
+Fixes the control-plane disk wait diagnosed earlier the same day. Proxmox
+host `hmlab2` (`10.0.0.70`, reports itself as `hmpve`, PVE 9.2.26) has a
+Samsung PM981a 512 GB NVMe whose `local-lvm` thin pool (`pve/data`,
+372 GB) was empty; all VMs were on the 16 TB hard drive (`hmlab-16tb`).
+
+- Before: etcd snapshot `etcd-pre-ssd-move-2026-11-16.db` (SHA-256
+  `18ab71aa…c79944`) in `/var/lib/hmlab-operations/` on cp01 and
+  `/mnt/pve/hmlab-16tb/hmlab-cutover-archives/` on hmlab2.
+- `qm disk move 201 scsi0 local-lvm` ran online as systemd unit
+  `cp01-disk-move-202611162131` on hmlab2 (Result=success). VM 201 kept
+  running; `scsi0` is now `local-lvm:vm-201-disk-0` (`discard=on`,
+  `iothread=1`, cache none; 21 % of 80 GB used). The previous image is kept as
+  `unused0: hmlab-16tb:201/vm-201-disk-0.raw`.
+
+Same 2-minute measurement before and after:
+
+| | Before (HDD) | After (NVMe) |
+| --- | --- | --- |
+| etcd WAL fsync avg | 30.1 ms | **2.8 ms** |
+| fsyncs ≤ 8 ms / ≤ 32 ms | 25 % / 64 % | 86 % / 100 % |
+| etcd backend commit avg | 38.8 ms | **2.7 ms** |
+| slow applies in window | 22 | 0 |
+| cp01 disk write latency | 8.7 ms | 0.9 ms |
+| cp01 iowait | 32 % | 2 % |
+
+Health after the move: 3/3 nodes Ready, `/readyz` ok, no control-plane
+restarts, 41/41 Deployments ready, all CNPG clusters healthy, only the known
+alerts (5 `KubeJobFailed` until Nov 20–21, Watchdog).
+
+Next: after a few days without problems, delete `unused0` (`qm disk unlink 201
+--idlist unused0 --force`). Rollback: `qm disk move 201 scsi0 hmlab-16tb`.
+Workers 202/203 (200 GB disks, tenant databases) remain on the hard drive; the
+NVMe has ~290 GB left, not enough for both.
