@@ -3,6 +3,10 @@ portalHost: ""
 image: node:24-alpine
 auth:
   existingSecret: ""
+  # Secret holding a random portal session signing key (at least 32 characters).
+  # Replacing the value signs everyone out. Without it, sessions use the setup password.
+  sessionKeySecret: ""
+  sessionKeyKey: session-key
 gateway:
   enabled: false
   name: ""

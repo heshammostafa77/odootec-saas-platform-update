@@ -59,6 +59,8 @@ data:
 {{ .Files.Get "app/job-database-policy.mjs" | indent 4 }}
   database-policy.mjs: |
 {{ .Files.Get "app/database-policy.mjs" | indent 4 }}
+  tenant-secrets.mjs: |
+{{ .Files.Get "app/tenant-secrets.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
@@ -290,6 +292,13 @@ spec:
                 secretKeyRef:
                   name: {{ required "Set auth.existingSecret to a Secret with a password key" .Values.auth.existingSecret }}
                   key: password
+{{- with .Values.auth.sessionKeySecret }}
+            - name: PORTAL_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $.Values.auth.sessionKeyKey | default "session-key" | quote }}
+{{- end }}
 {{- with .Values.internalApi.port }}
             - name: INTERNAL_PORT
               value: {{ . | quote }}

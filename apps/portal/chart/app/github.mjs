@@ -18,7 +18,8 @@ import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
 import { expired, extendMonth, pausedAnnotation, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
-import { projectKey, provisionProject } from './project-workload.mjs';
+import { provisionProject } from './project-workload.mjs';
+import { readTenantSecret } from './tenant-secrets.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -26,7 +27,7 @@ const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 const token = () => randomBytes(32).toString('base64url');
 
-import { managedOrderFingerprint, managedPassword, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
+import { managedOrderFingerprint, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
 
 let ownerIdWarned = false;
 export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false }) {
@@ -42,7 +43,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     ...config, ...config.addonPilot, stateName: config.stateName + '-addon', linkExistingRepository: true, addon: true
   }] : [])];
   const callback = config.origin + '/github/callback';
-  const signature = value => createHmac('sha256', credentials.sessionKey).update(value).digest('base64url');
+  // Cookies are signed with a dedicated session key (M4); the purpose prefix keeps them
+  // distinct from any other use of the same key, and a new key signs everyone out.
+  const signature = value => createHmac('sha256', credentials.sessionKey).update('portal-session-v2:' + value).digest('base64url');
   const pack = data => {
     const value = Buffer.from(JSON.stringify(data)).toString('base64url');
     return value + '.' + signature(value);
@@ -920,7 +923,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting ||
         subscriptionPaused(record.data) || !(await describePilot(dynamicPilot(record))).ready)
       return {status:404,body:{error:'Managed project access unavailable.'}};
-    return {status:200,body:{login:record.data.saasEmail,password:managedPassword(credentials.projectKey,id)}};
+    const password = await readTenantSecret(kubernetes, config.provisioning.namespace, record.data.name, 'saas-password');
+    if (!password) return {status:404,body:{error:'Managed project access unavailable.'}};
+    return {status:200,body:{login:record.data.saasEmail,password}};
   }
 
   async function managedLifecycle(id, action) {
@@ -1333,7 +1338,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return [200, { host }];
   }
 
-  const connectKey = pilot => pilot.dynamic ? credentials.projectKey && projectKey(credentials.projectKey, pilot) :
+  // Dynamic projects sign with the key stored in their own Secret, which Odoo also reads.
+  const connectAvailable = pilot => pilot.dynamic ? true : Boolean(pilot.addon ? credentials.connectKey : credentials.pilotConnectKey);
+  const connectKey = async pilot => pilot.dynamic ?
+    readTenantSecret(kubernetes, pilot.workloadNamespace, pilot.project, 'signing-key') :
     pilot.addon ? credentials.connectKey : credentials.pilotConnectKey;
 
   async function describePilot(pilot, canMonitor) {
@@ -1367,7 +1375,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       expiresAt: state?.data.expiresAt || null,
       expired: expired(state?.data),
       provisioning: Boolean(pilot.dynamic && !state.data.provisioned),
-      connect: Boolean(pilot.host && connectKey(pilot)),
+      connect: Boolean(pilot.host && connectAvailable(pilot)),
       ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !subscriptionPaused(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
         deployment.status.observedGeneration === deployment.metadata.generation)
     };
@@ -1730,14 +1738,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             .find(item => item.configured && (item.branch === branch || (branch === 'staging' && item.legacy)));
           pilot = stage ? stagingPilot(pilot, stage) : null;
         }
-        if (!pilot?.host || !connectKey(pilot) || !(await describePilot(pilot)).ready) {
+        const signingKey = pilot?.host && await connectKey(pilot);
+        if (!signingKey || !(await describePilot(pilot)).ready) {
           send(409, { error: 'The test deployment is unavailable.' });
           return true;
         }
         const payload = Buffer.from(JSON.stringify({
           purpose:'odoo-connect-v2', db:'odoo', aud: pilot.host, sub: session.login.toLowerCase(), exp: Math.floor(Date.now() / 1000) + 30, nonce: token()
         })).toString('base64url');
-        const mac = createHmac('sha256', connectKey(pilot)).update(payload).digest('base64url');
+        const mac = createHmac('sha256', signingKey).update(payload).digest('base64url');
         const scriptNonce = token();
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',

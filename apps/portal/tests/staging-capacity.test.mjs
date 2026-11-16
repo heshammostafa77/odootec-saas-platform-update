@@ -82,7 +82,7 @@ test('staging deletion refuses unauthorized requests, production and missing typ
  };
  const handler=githubRoutes({config,credentials,kubernetes:k,projectSubscriptions:{}});
  const value=Buffer.from(JSON.stringify({login:'admin',exp:Date.now()+60000})).toString('base64url');
- const cookie='hmlab_session='+value+'.'+createHmac('sha256','test').update(value).digest('base64url');
+ const cookie='hmlab_session='+value+'.'+createHmac('sha256','test').update('portal-session-v2:'+value).digest('base64url');
  async function call(branch,headers){let result;await handler({url:'/api/staging-environment?project=sample&branch='+branch,method:'DELETE',headers},{},(status,body)=>{result={status,body};});return result;}
  assert.equal((await call('STG',{})).status,403);
  const headers={cookie,origin:config.origin,'x-hmlab-project':'1'};
