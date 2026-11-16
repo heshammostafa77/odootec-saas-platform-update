@@ -23,7 +23,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `providers/digitalocean/installer/` | Portable installer for DigitalOcean (offline; cloud creation disabled) |
 | `images/` | Odoo Enterprise and portal-catalog image recipes |
 | `scripts/` | Checks, migrations and operational helpers |
-| `docs/` | Runbooks; [handover pack](docs/handover/00-index.md); [old-to-new path map](docs/REPOSITORY-LAYOUT.md) |
+| `docs/` | Runbooks; [handover pack](docs/handover/00-index.md); [old-to-new path map](docs/REPOSITORY-LAYOUT.md); [post-audit work log 2026-11-16](docs/POST-AUDIT-WORK-2026-11-16.md) |
 
 ## Deployed versions
 
