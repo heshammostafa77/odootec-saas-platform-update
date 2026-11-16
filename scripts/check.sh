@@ -6,6 +6,18 @@ node --test apps/portal/tests/*.test.mjs
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
 if command -v helm >/dev/null 2>&1; then
   helm lint ./apps/portal/chart -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml
+  # M3: HMLAB values keep PostgreSQL ingress closed; the Store schema hook stays a database client.
+  portal=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml)
+  store=$(helm template odootec-store ./apps/store/chart -n odootec-store -f apps/store/values-hmlab.yaml)
+  for expected in 'name: platform-setup-database' 'name: platform-setup-default-deny-ingress'; do
+    printf '%s\n' "$portal" | grep -qx "  $expected" || { echo "Portal chart is missing $expected"; exit 1; }
+  done
+  for expected in 'name: odootec-store-database' 'name: odootec-store-default-deny-ingress'; do
+    printf '%s\n' "$store" | grep -qx "  $expected" || { echo "Store chart is missing $expected"; exit 1; }
+  done
+  printf '%s\n' "$store" | grep -q 'labels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: schema}' ||
+    { echo 'Store schema hook must carry the database client label'; exit 1; }
 else
   echo 'Helm not installed locally; run Helm lint on the control-plane host before deploying.'
 fi

@@ -1,0 +1,70 @@
+# Database network policies (security finding M3)
+
+Before this change no NetworkPolicy selected any PostgreSQL pod, so any pod in the
+cluster (registry, Grafana, nginx, another tenant's job) could open a connection to
+every database port. Passwords still applied; the network layer did not.
+
+## What is allowed
+
+Every CloudNativePG cluster gets an ingress-only policy. Egress is unchanged, so
+WAL archiving and backups to RustFS keep working.
+
+| Database | 5432 from | 8000 (instance manager) | 9187 (metrics) |
+| --- | --- | --- | --- |
+| Tenant `<project>-db` (`hmlab-projects`) | pods labelled `hmlab.io/project=<project>` (Odoo) or `hmlab.io/job-database=<project>` (build, backup, import jobs) | `cnpg-system` | Prometheus in `hmlab-monitoring` |
+| `platform-db` (`hmlab-platform`) | `platform-setup` pods (portal and catalog) | `cnpg-system` | not scraped |
+| `odootec-store-db` (`odootec-store`) | `app.kubernetes.io/name=odootec-store` (web, worker, schema hook) | `cnpg-system` | not scraped |
+| Store kit `kit-<order>-db` (`odootec-construction-pilot`) | that order's pods | `cnpg-system` | not scraped |
+
+Each database also accepts all traffic from its own instances (replication and join jobs).
+A Staging fork's one-time initdb import gets its own policy, `<staging>-db-import`,
+letting only that fork's cluster pods read its Production database.
+
+`hmlab-platform` and `odootec-store` also get a namespace-wide default-deny ingress
+policy. Every existing workload there already has its own ingress policy.
+
+## Where it lives
+
+- Tenants: `apps/portal/chart/app/database-policy.mjs`. `provisionProject` creates the
+  policy before the Cluster; project deletion removes it after the Cluster is gone.
+- Existing tenants: `scripts/database-policies.mjs` prints the same policies for the
+  clusters that already exist (read-only).
+- Platform and Store: `networkPolicy.database` and `networkPolicy.defaultDenyIngress`
+  in each chart (off by default, on in the HMLAB values).
+- Store kits: `apps/store/provisioner/provider.mjs`.
+
+## Rollout (HMLAB)
+
+1. One tenant first (pick a Staging environment):
+   `node scripts/database-policies.mjs --only <project> | kubectl apply --dry-run=server -f -`,
+   then apply. Check the Odoo login page, `cnpg` cluster status, the Prometheus target
+   `up{job="hmlab-monitoring/odoo-postgres",cnpg_cluster="<project>-db"}`, and that a
+   pod without the project label times out on `<project>-db-rw:5432`.
+2. All tenants: run the script without `--only`, dry-run, apply, and repeat the checks
+   across the board (`count(up{job="hmlab-monitoring/odoo-postgres"} == 1)`).
+3. Portal chart (`helm upgrade --reset-then-reuse-values --set networkPolicy.database.enabled=true
+   --set networkPolicy.defaultDenyIngress=true`): new tenant code and the platform-db policy.
+   Check portal sign-in and the project list.
+4. Store chart with the same two settings. Check the Store sign-in and that the
+   schema hook Job succeeded.
+5. Kit database: apply the policy by hand (same shape as the provisioner's), then
+   refresh the provisioner code ConfigMap when the pilot is next updated.
+6. Verify an on-demand CNPG backup still completes for `platform-db` and `odootec-store-db`.
+
+## Rollback
+
+Delete the policies; nothing else changed.
+
+- Tenants: `kubectl delete networkpolicy -n hmlab-projects <project>-db`
+  (or all: `node scripts/database-policies.mjs | kubectl delete -f -`).
+- Platform and Store: `helm rollback` to the previous revision, or upgrade with both
+  settings `false`.
+
+## Not covered
+
+- Egress from database pods stays open.
+- `hmlab-monitoring` workloads (Grafana, Prometheus, operator webhook) have no ingress
+  policies yet. They can no longer reach PostgreSQL, but they remain reachable from
+  inside the cluster.
+- Lab-only namespaces (`hmlab-failover-pilot`, `hmlab-odoov20-restore`,
+  `hmlab-restore-test`) are not covered.

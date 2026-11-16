@@ -155,6 +155,54 @@ spec:
   podSelector:
     matchLabels: {app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/component: worker}
   policyTypes: [Ingress]
+{{- with $values.networkPolicy.database }}
+{{- if .enabled }}
+{{- $cluster := default (printf "%s-db" $name) .clusterName }}
+---
+# Store PostgreSQL: web and worker, its own replicas and the CloudNativePG operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-database
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: {{ $cluster | quote }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: {{ $cluster | quote }}}
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: {{ $name }}}
+      ports: [{port: 5432, protocol: TCP}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ required "Set networkPolicy.database.operatorNamespace" .operatorNamespace | quote }}}
+      ports: [{port: 8000, protocol: TCP}]
+{{- with .metrics }}
+{{- if .namespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}
+          podSelector:
+            matchLabels: {{ toJson .podLabels }}
+      ports: [{port: 9187, protocol: TCP}]
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $values.networkPolicy.defaultDenyIngress }}
+---
+# Pods in this namespace without their own policy accept no traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+{{- end }}
 {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1

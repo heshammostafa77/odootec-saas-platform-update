@@ -57,6 +57,8 @@ data:
 {{ .Files.Get "app/project-dns.mjs" | indent 4 }}
   job-database-policy.mjs: |
 {{ .Files.Get "app/job-database-policy.mjs" | indent 4 }}
+  database-policy.mjs: |
+{{ .Files.Get "app/database-policy.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
@@ -510,6 +512,61 @@ spec:
 {{- end }}
       ports:
         - {port: {{ .Values.internalApi.port }}, protocol: TCP}
+{{- end }}
+{{- with .Values.networkPolicy.database }}
+{{- if .enabled }}
+---
+# Platform PostgreSQL: the portal, its own replicas and the CloudNativePG operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-database
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ $.Values.postgres.clusterName | quote }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $.Values.postgres.clusterName | quote }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $name }}
+      ports:
+        - {port: 5432, protocol: TCP}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "Set networkPolicy.database.operatorNamespace" .operatorNamespace | quote }}
+      ports:
+        - {port: 8000, protocol: TCP}
+{{- with .metrics }}
+{{- if .namespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels: {{ toJson .podLabels }}
+      ports:
+        - {port: 9187, protocol: TCP}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.defaultDenyIngress }}
+---
+# Pods in this namespace without their own policy accept no traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
 {{- end }}
 {{- end }}
 {{- if .Values.gateway.enabled }}

@@ -35,6 +35,17 @@ networkPolicy:
   gatewayNamespace: envoy-gateway-system
   # Pods allowed to reach internalApi.port, e.g. {namespace: odootec-store, podLabels: {app.kubernetes.io/name: odootec-store}}
   internalClients: []
+  # Restrict ingress to the platform PostgreSQL cluster (postgres.clusterName).
+  database:
+    enabled: false
+    operatorNamespace: cnpg-system
+    # Prometheus pods allowed to scrape port 9187; leave namespace empty when not scraped.
+    metrics:
+      namespace: ""
+      podLabels: {app.kubernetes.io/name: prometheus}
+  # Deny ingress to every pod in the release namespace that has no policy of its own.
+  # Enable only after each workload in the namespace has an ingress policy.
+  defaultDenyIngress: false
 saasRuntimeShell: false
 catalog:
   enabled: false

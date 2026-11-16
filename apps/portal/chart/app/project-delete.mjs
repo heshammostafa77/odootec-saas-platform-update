@@ -2,6 +2,7 @@ import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
+import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
 
 export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
@@ -72,6 +73,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-build-health',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + name + '-odoo',
     group('networking.k8s.io/v1', 'networkpolicies') + '/' + jobDatabasePolicyName(name),
+    group('networking.k8s.io/v1', 'networkpolicies') + '/' + databaseImportPolicyName(name),
     core + '/secrets/' + name + '-connect',
     ...(settings.backups?.enabled ? [group('batch/v1', 'cronjobs') + '/' + name + '-daily'] : [])
   ];
@@ -161,6 +163,10 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   }
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
+  // Keep PostgreSQL ingress closed until its pods are gone.
+  const databasePolicy = group('networking.k8s.io/v1', 'networkpolicies') + '/' + databasePolicyName(name);
+  const policy = await owned(databasePolicy);
+  if (policy) await remove(databasePolicy, policy);
   for (const claim of (await projectClaims())) {
     if (claimUids.has(claim.metadata.uid)) await remove(claimsPath + '/' + claim.metadata.name, claim);
   }
