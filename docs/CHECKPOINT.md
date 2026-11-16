@@ -5123,3 +5123,44 @@ and sources without a record are kept (`pruneSources()` in
   0 deletions (nothing was prunable after the manual cleanup). Each rollout
   changed only `builds.mjs.gz` and the pod checksum (server dry run); no build
   was active.
+
+## SaaS subscription reconciliation and orphan retirement (2026-11-16)
+
+The Store "Running SaaS instances" (4), portal "Running Odoo environments"
+(7 SaaS) and "SaaS Subscriptions" (5) pages disagreed. Read-only comparison of
+the Store `subscriptions` table, portal `portal_catalog.records` and the
+`saas-*-odoo` Deployments in `hmlab-projects` found:
+
+- Three running disposable test projects with no Store subscription (their
+  `saasOrderId` was not in the Store): `44c960b7` "Disposable backup restore B",
+  `86a2c6e4` "Disposable backup restore C", `e8856d72` "HMLAB managed
+  provisioning smoke test". They used uncapped 10 Gi `hmlab-project-local`
+  volumes, hence "Disk used —".
+- `f0c747ac` "Disposable isolation 58a6ec1e a": provisioning failed on Nov 14
+  (21 attempts); Store `failed`, portal `saasPhase: failed`, nothing in the
+  cluster, but it kept showing "Needs attention" and reserved its address.
+- "7 of 12 running" means 7 SaaS of 12 running Odoo environments (UI wording).
+
+Actions (owner-approved). Pre-change copies of the four portal records and the
+Store row: `/var/lib/hmlab-operations/saas-retire-*-2026-11-16.json`.
+
+- The three orphans were retired through the portal's managed retirement
+  (`POST /api/internal/managed-saas/managed-<order>/retirement`, called inside
+  the portal pod): `prepare` → verified final backups
+  (`final-saas-<project>-<id>`) → `delete` confirmed with each hostname. All
+  reached `retired` by 18:50 UTC; their workloads, databases, routes and
+  secrets are gone and their six volumes are `Available`.
+- `f0c747ac`: there is no supported path to retire a failed subscription
+  (Store retirement needs `ready`; request deletion needs `review`/`declined`
+  without an instance; portal retirement needs `ready`). It was edited
+  directly: Store `status` `failed` → `retired`; portal record patched with
+  the catalog's own optimistic update (revision 184 → 311) to `deleting: true`
+  and `saasRetirement.phase: retired` (`manual: true`), which the retirement
+  controller ignores. DNS is a wildcard, so no record to remove.
+
+Result: Store ready = portal active SaaS projects = running `saas-*`
+Deployments = 4 (talabat, عقارى, Construction restore drill, isolation c).
+
+Open: a supported "retire failed subscription" action; talabat's Store record
+has no company name or Odoo subdomain (host `talabt.dev.odootec.com`); five
+earlier retired records remain in the portal catalog with `deleting: true`.
