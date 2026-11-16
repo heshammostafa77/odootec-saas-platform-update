@@ -67,6 +67,11 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   firing; resolved notices are sent too.
 - `Watchdog`, `InfoInhibitor` and `severity=info|none` go to a `null` receiver. Critical inhibits the
   matching warning.
+- Capacity alerts (`alerts.yaml`, PrometheusRule `hmlab-capacity`, apply with `kubectl apply -f`):
+  `HMLABVolumeUsageHigh` (volume 80–90 % full, warning), `HMLABVolumeAlmostFull` (> 90 %, critical),
+  `HMLABPostgresMemoryHigh` (80–90 % of the PostgreSQL memory limit, warning),
+  `HMLABPostgresMemoryCritical` (> 90 %, critical) and `HMLABPostgresOOMKilled` (critical). Volumes
+  only mounted during builds (`*-build-backups`) report no usage and are not covered.
 - Silences and notification state live in an `emptyDir` and are lost if the pod restarts.
 - To silence an alert, port-forward `svc/hmlab-monitor-kube-prometh-alertmanager 9093` and use the UI,
   or add a silence through Grafana's Alertmanager datasource.
