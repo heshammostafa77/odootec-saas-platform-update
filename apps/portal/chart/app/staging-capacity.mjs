@@ -17,6 +17,10 @@ export const productionResources = {
   ...stagingResources,
   database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'1Gi'}}
 };
+// Tenant PostgreSQL waits at most this long for clients (Odoo keeps connections open) before a
+// fast shutdown. CloudNativePG's default of 180 s made every resize, upgrade or drain take ~3.5 min;
+// with 15 s a restart takes ~30 s. Changing it on a running cluster does not restart PostgreSQL.
+export const tenantSmartShutdownSeconds = 15;
 export const productionPostgresParameters = {
   shared_buffers:'512MB', effective_cache_size:'1GB', work_mem:'4MB',
   maintenance_work_mem:'64MB', max_connections:'100'

@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { stagingResources, stagingStorage, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
+import { stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
@@ -116,6 +116,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances: settings.databaseInstances,
+    smartShutdownTimeout: tenantSmartShutdownSeconds,
     ...(!sourceProject && budgets && {postgresql:{parameters:{
       ...productionPostgresParameters,
       ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
