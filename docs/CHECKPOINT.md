@@ -5288,3 +5288,25 @@ CI for this PR first failed because GitHub Actions stopped all jobs: the
 account (GitHub Free) had used its $12 included Actions compute for November
 and had no budget. The owner added an Actions budget of $15/month (stop at
 the limit); the re-run passed.
+
+## LimitRange and ResourceQuota for hmlab-projects (2026-11-16)
+
+PR #57 (`d314c51`) added `providers/hmlab/manifests/project-limits.yaml`,
+applied with `kubectl apply`:
+
+- ResourceQuota `tenant-capacity`: requests.cpu 20, requests.memory 40Gi,
+  pods 100, persistentvolumeclaims 60, requests.storage 300Gi (about twice the
+  7-day peak of 9.6 CPU / 19.3 GiB / 40 pods; workers have 36 CPU / 86 GiB).
+  Usage at apply: 5.56 CPU, 11.3 GiB, 21 pods, 18 claims, 36 GiB.
+- LimitRange `tenant-container-defaults`: containers without values get
+  requests 25m/32Mi and limits 500m/256Mi; one container may use at most
+  16 CPU / 64 GiB (the SaaS sizing maximum).
+
+Before applying, a pod from every distinct pod spec in the namespace (11
+resource shapes) was dry-run in a temporary namespace with the same objects:
+all admitted; a 21-CPU container was rejected. After applying: 12/12
+Deployments ready, all CNPG clusters healthy, dry-run pods in the real
+namespace admitted (Odoo keeps its own resources; the subscription
+placeholder gets the defaults), no quota `FailedCreate` events. Existing pods
+were not changed. If the quota is reached, new pods are refused with
+"exceeded quota" events; raise the values in the manifest.
