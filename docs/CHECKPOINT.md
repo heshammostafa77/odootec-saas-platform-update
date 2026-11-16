@@ -5068,3 +5068,58 @@ pod against the real `KubeJobFailed` alerts. After the reload, a test alert
 through the relay without failures (e-mail notifications 2 → 3, 0 failed); it
 produces one firing and one resolved e-mail. Rollback:
 `helm rollback hmlab-monitor 3 -n hmlab-monitoring`.
+
+## Control-plane disk wait and etcd build-source cleanup (2026-11-16)
+
+Diagnosis (read-only): `k8s-cp01` (2-core KVM VM, one 80 GB disk) averaged
+~0.4 cores of iowait; the disk did ~72 small writes/s at ~9.5 ms (40 % busy),
+almost all from etcd and the apiserver audit log. API writes were only ~12/s
+(mostly leader-election lease renewals). etcd reported WAL fsync avg 29.5 ms
+(p99 ≤ 128 ms; guidance < 10 ms), backend commit p99 ≤ 256 ms and 93,882 slow
+applies. All four VMs sit on Proxmox host `hmlab2` (`10.0.0.70`, storage
+`hmlab-16tb`), which itself shows ~0.9 cores of iowait: the storage is slow for
+etcd. **Open:** move cp01's disk (or `/var/lib/etcd`) to SSD storage.
+
+etcd also held **647 MB** (default quota 2 GiB, no `--quota-backend-bytes`), of
+which ~555 MB were build source ConfigMaps in `hmlab-projects`
+(`build-<id>-src-N`, `build-<id>-runner`). The portal never deletes them (no
+owner references; L4 only expires the Jobs), and a busy day (29 builds on
+Nov 13) adds ~300 MB. Reaching the quota would trigger etcd's NOSPACE alarm and
+stop all cluster writes.
+
+Cleanup (owner-approved):
+- Kept every build whose sources are mounted by a Deployment, a ReplicaSet with
+  replicas, a running pod, or referenced by a non-terminal build (none were
+  active): 12 builds, 182 MB.
+- Deleted 765 ConfigMaps of 38 finished builds (32 succeeded, 4 rolled back,
+  2 failed; 372 MB). Build records (history in the portal) were kept. Manifest
+  with project, branch and commit SHA per build:
+  `/var/lib/hmlab-operations/build-source-cleanup-2026-11-16.json` on
+  `k8s-cp01`; sources can be re-fetched from GitHub at those SHAs.
+- After compaction, saved an etcd snapshot
+  (`/var/lib/hmlab-operations/etcd-pre-defrag-2026-11-16.db`, 647 MB, mode 600;
+  delete after a week) and ran `etcdctl defrag` (2.95 s). DB 647 MB → **181 MB**.
+
+Verification: no etcd alarms, `/readyz` ok, 44/44 Deployments ready, 17/17
+CNPG clusters healthy, all 375 ConfigMap mounts of project Deployments resolve,
+no new failing pods or control-plane restarts. Cluster-wide ConfigMaps
+1,301 (555 MB) → 536 (184 MB).
+
+Automatic pruning (portal revisions 192–193): the build worker now deletes,
+while the queue is idle (at most every 10 minutes, 200 ConfigMaps per pass),
+the sources of builds finished for at least 15 minutes that the project's
+`<environment>-odoo` Deployment and running pods do not mount; build records
+and sources without a record are kept (`pruneSources()` in
+`apps/portal/chart/app/builds.mjs`).
+
+- Revision 192 (PR #45, `211db76`, 18:25 UTC): the first pass failed safely
+  with "Kubernetes response exceeded the bounded size limit": it listed the
+  sources with their data (~180 MB) against the client's 16 MiB cap. Nothing
+  was deleted.
+- Revision 193 (PR #46, `bb40353`, 18:34 UTC): records come from the
+  existing records query; sources are listed as PartialObjectMetadata (238 KB
+  for 369 sources, measured from the portal pod). The audit log shows the
+  first pass's source listing (200) 3 s after start, with no error line and
+  0 deletions (nothing was prunable after the manual cleanup). Each rollout
+  changed only `builds.mjs.gz` and the pod checksum (server dry run); no build
+  was active.
