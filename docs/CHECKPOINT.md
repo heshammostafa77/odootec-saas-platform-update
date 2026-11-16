@@ -5105,5 +5105,21 @@ CNPG clusters healthy, all 375 ConfigMap mounts of project Deployments resolve,
 no new failing pods or control-plane restarts. Cluster-wide ConfigMaps
 1,301 (555 MB) → 536 (184 MB).
 
-**Open:** the portal must delete a build's sources once no Deployment or active
-build references them, or etcd fills up again.
+Automatic pruning (portal revisions 192–193): the build worker now deletes,
+while the queue is idle (at most every 10 minutes, 200 ConfigMaps per pass),
+the sources of builds finished for at least 15 minutes that the project's
+`<environment>-odoo` Deployment and running pods do not mount; build records
+and sources without a record are kept (`pruneSources()` in
+`apps/portal/chart/app/builds.mjs`).
+
+- Revision 192 (PR #45, `211db76`, 18:25 UTC): the first pass failed safely
+  with "Kubernetes response exceeded the bounded size limit": it listed the
+  sources with their data (~180 MB) against the client's 16 MiB cap. Nothing
+  was deleted.
+- Revision 193 (PR #46, `bb40353`, 18:34 UTC): records come from the
+  existing records query; sources are listed as PartialObjectMetadata (238 KB
+  for 369 sources, measured from the portal pod). The audit log shows the
+  first pass's source listing (200) 3 s after start, with no error line and
+  0 deletions (nothing was prunable after the manual cleanup). Each rollout
+  changed only `builds.mjs.gz` and the pod checksum (server dry run); no build
+  was active.

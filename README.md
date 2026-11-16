@@ -49,6 +49,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-51` | `457ba6d` | Store revision 51 (image `sha256:d5a0b978…`): runtime without npm, corepack and yarn; 0 HIGH findings |
 | `portal-191` | `c05e265` | Portal revision 191 (image `portal-catalog@sha256:f3136ec2…`): runtime without npm; pilot runtime access removed |
 | `sftp-5` | `c05e265` | SFTP gateway revision 5 (image `hmlab-sftp-import@sha256:c92b2143…`, first registry-published build): runtime without npm |
+| `portal-193` | `bb40353` | Portal revisions 192–193: finished, unmounted build sources pruned from etcd (metadata-only listing) |
 
 ## Checks
 
