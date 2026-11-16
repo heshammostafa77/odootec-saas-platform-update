@@ -317,14 +317,20 @@ function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
     for (const name of [b.id + '-src-0', b.id + '-src-1', b.id + '-runner'])
       items.push({ metadata: { name, labels: { 'hmlab.io/build': 'true', 'hmlab.io/project': b.environment } } });
   }
-  const k = async (path, body, method = body ? 'POST' : 'GET') => {
+  const k = async (path, body, method = body ? 'POST' : 'GET', options = {}) => {
     if (method === 'DELETE') {
       const name = path.split('/').at(-1); deletes.push(name);
       items.splice(items.findIndex(item => item.metadata.name === name), 1);
       return { status: 200, data: {} };
     }
     reads.push(path);
-    if (path.includes('/configmaps?labelSelector=')) { assert.match(path, /hmlab\.io%2Fbuild%3Dtrue/); return { status: 200, data: { items } }; }
+    const selector = decodeURIComponent(path.split('labelSelector=')[1] || '');
+    if (selector === 'hmlab.io/build-record=true') return { status: 200, data: { items: items.filter(item => item.metadata.labels['hmlab.io/build-record']) } };
+    if (selector === 'hmlab.io/build=true,!hmlab.io/build-record') {
+      // The source listing must never download the archives (the real client caps responses at 16 MiB).
+      assert.equal(options.metadataOnly, true);
+      return { status: 200, data: { items: items.filter(item => !item.metadata.labels['hmlab.io/build-record']).map(({ metadata }) => ({ metadata })) } };
+    }
     const deployment = /\/deployments\/(.+)-odoo$/.exec(path);
     if (deployment) return deployments[deployment[1]] ? { status: 200, data: { spec: { template: { spec: deployments[deployment[1]] } } } } : { status: 404, data: {} };
     if (path.endsWith('/pods')) return { status: 200, data: { items: pods } };
