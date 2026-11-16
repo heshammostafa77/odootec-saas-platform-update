@@ -5056,3 +5056,15 @@ Verification:
 Rollback: set `alertmanager.enabled: false` and run the same `helm upgrade`
 (or `helm rollback hmlab-monitor 2 -n hmlab-monitoring`). Silences live in an
 emptyDir and are lost if the pod restarts.
+
+### Readable alert e-mails (2026-11-16)
+
+PR #43 (`9b2fd63`) added `alertmanager.templateFiles.hmlab-email.tmpl` after
+the owner found the default e-mail hard to read. `hmlab-monitor` Helm revision
+3 → **4** (17:39 UTC); only the Alertmanager config Secret changed (server dry
+run). The template was rendered first with `amtool template render` in the live
+pod against the real `KubeJobFailed` alerts. After the reload, a test alert
+`HMLABTestEmail` (warning, `hmlab-monitoring`, ends after 5 minutes) was sent
+through the relay without failures (e-mail notifications 2 → 3, 0 failed); it
+produces one firing and one resolved e-mail. Rollback:
+`helm rollback hmlab-monitor 3 -n hmlab-monitoring`.
