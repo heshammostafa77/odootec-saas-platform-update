@@ -561,10 +561,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function pruneSources(now = Date.now()) {
     if (now - lastSourcePrune < sourcePruneIntervalMs) return 0;
     lastSourcePrune = now;
-    const items = (await checked(maps + '?labelSelector=' + encodeURIComponent('hmlab.io/build=true'))).items;
-    const records = new Map(), sources = new Map();
-    for (const item of items) {
-      if (item.metadata.labels?.['hmlab.io/build-record'] === 'true') { records.set(item.metadata.name, JSON.parse(item.data.state)); continue; }
+    const records = new Map((await all()).map(item => [item.metadata.name, JSON.parse(item.data.state)]));
+    // Sources hold the source archives (~0.5 MB each): list names only, never their data.
+    const listing = await k(maps + '?labelSelector=' + encodeURIComponent('hmlab.io/build=true,!hmlab.io/build-record'), undefined, 'GET', { metadataOnly: true });
+    if (listing.status !== 200) throw Error('Could not list build sources (' + listing.status + ')');
+    const sources = new Map();
+    for (const item of listing.data.items ?? []) {
       const match = sourceConfigMap.exec(item.metadata.name);
       if (match) sources.set(match[1], [...(sources.get(match[1]) ?? []), item.metadata.name]);
     }
