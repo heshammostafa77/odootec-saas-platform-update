@@ -5031,3 +5031,28 @@ query latency, connections and backup health as business traffic increases; this
 lab verification is not a peak-load benchmark. Keep the existing branch limits.
 Do not blindly reapply one-time migrations, change Staging profiles or delete
 private recovery/backup files without reviewing their retention and restore needs.
+
+## Alertmanager e-mail alerts (2026-11-16)
+
+PR #41 (`cf6e9f5`) enabled Alertmanager in `hmlab-monitor` (kube-prometheus-stack
+92.18.0, Helm revision 2 → **3**, 17:30 UTC). One Alertmanager v0.34.2 pod
+(`alertmanager-hmlab-monitor-kube-prometh-alertmanager-0`) e-mails warning and
+critical alerts to `hmr@odootec.com` from `HMLAB Alerts <saas@odootec.com>`
+through the Google Workspace relay (`smtp-relay.gmail.com:587`, STARTTLS
+required, IP-authorized, no stored password). Watchdog and info alerts are
+muted; repeat interval 12 h. The `alertmanager` NetworkPolicy was applied
+before the upgrade. Details: `providers/hmlab/manifests/monitoring/README.md`.
+
+Verification:
+- Server dry run against the live release added only the Alertmanager
+  resources and the Prometheus `alerting.alertmanagers` block.
+- Prometheus lists the Alertmanager as active; Alertmanager loaded the config
+  (`owner-email` and `null` receivers).
+- `PrometheusNotConnectedToAlertmanagers` cleared. The five known
+  `KubeJobFailed` warnings in `hmlab-projects` (age out 2026-11-20/21) were
+  routed to `owner-email`; the relay accepted the first e-mail
+  (`alertmanager_notifications_total{integration="email"} 1`, 0 failed).
+
+Rollback: set `alertmanager.enabled: false` and run the same `helm upgrade`
+(or `helm rollback hmlab-monitor 2 -n hmlab-monitoring`). Silences live in an
+emptyDir and are lost if the pod restarts.
