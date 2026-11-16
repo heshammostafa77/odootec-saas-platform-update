@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Shell input audit (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding L3, PR #26 `d9ed772`); see `docs/SHELL-AUDIT.md`.
+
+- Portal Helm revision **188**. The render differed from 187 only by `project-shell.mjs`,
+  the new `shell-input.mjs` and the checksum.
+- Live check: a real Shell session on Staging `STG-2` (`hmlab-ee20-verify-stg-ec12e1cc1a2e`)
+  opened through the gateway as the owner. The banner showed the recording notice, and audit
+  record `shell-9d75b055c22b23817ce7e562` held the session fields plus
+  `+3s $ echo l3-check-one`, `+4s $ hostname` (typed with a Backspace correction),
+  `+5s $ sleep 30^C`, `+5s ~ ` (history recall) and `+8s $ typed but not sent [not submitted]`.
+- Rollback: `helm rollback platform-setup 187 -n hmlab-platform`.
+
 ## Tenant pod hardening (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding L2, PR #24 `eb4765e`); see
