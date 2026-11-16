@@ -418,4 +418,6 @@ Helpers: `odoo-bin shell`, `psql`, `hmlab-storage`, `hmlab-help`, and
 `odoo-restart` (confirmation required, restarts Odoo in the connected pod only).
 Live application logs remain available in the Logs tab. Terminal dependencies are
 vendored under `apps/portal/chart/terminal` with versions and licenses, so customer browsers
-do not load terminal code from a public CDN.
+do not load terminal code from a public CDN. They are installed as their own Helm release
+(`helm upgrade --install hmlab-terminal-assets apps/portal/terminal-chart -n <portal namespace>`)
+before the portal, which mounts ConfigMap `hmlab-terminal-assets`.

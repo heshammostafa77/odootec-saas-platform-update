@@ -1,0 +1,14 @@
+# The files live in apps/portal/chart/terminal (symlinked here) so the portal's tests
+# and local fallback paths keep working; only this release packages them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ required "Set name" .Values.name }}
+data:
+  ws.cjs: {{ required "terminal/ws.cjs is missing" (.Files.Get "terminal/ws.cjs") | toJson }}
+binaryData:
+{{- range $path, $_ := .Files.Glob "terminal/*" }}
+  {{- if ne $path "terminal/ws.cjs" }}
+  {{ base $path }}: {{ $.Files.Get $path | b64enc | quote }}
+  {{- end }}
+{{- end }}

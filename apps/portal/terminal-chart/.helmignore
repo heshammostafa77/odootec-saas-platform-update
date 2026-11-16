@@ -1,0 +1,2 @@
+# The dependency lock stays in Git for asset maintenance.
+terminal/dependency-lock.json
