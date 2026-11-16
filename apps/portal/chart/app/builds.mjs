@@ -15,6 +15,21 @@ export const buildJobRetention = settings => {
 };
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
 const readmeSkipMessage = 'README-only push; Odoo checks skipped';
+// Build sources (`<build>-src-N`, `<build>-runner`) live in etcd. Once a build is finished and no
+// project Deployment or running pod mounts them, they are pruned so etcd does not fill up.
+const sourceConfigMap = /^(build-[a-f0-9]{32})-(?:src-\d+|runner)$/;
+const sourcePruneGraceMs = 15 * 60 * 1000;
+const sourcePruneIntervalMs = 10 * 60 * 1000;
+const sourcePruneBatch = 200;
+function mountedBuilds(spec, into) {
+  for (const volume of spec?.volumes ?? []) {
+    for (const name of [volume.configMap?.name, ...(volume.projected?.sources ?? []).map(source => source.configMap?.name)]) {
+      const match = /^(build-[a-f0-9]{32})-/.exec(name || '');
+      if (match) into.add(match[1]);
+    }
+  }
+  return into;
+}
 const clone = object => JSON.parse(JSON.stringify(object));
 const hash = value => createHash('sha256').update(value).digest('hex');
 const snapshotGuard=readFileSync(new URL('./snapshot-guard.py',import.meta.url),'utf8');
@@ -542,6 +557,40 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       return save(record, state, state.noDatabaseChange ? 'failed' : 'rolled_back', state.failureMessage || 'Previous database and code restored after an unsuccessful rollout');
     }
   }
+  let lastSourcePrune = 0;
+  async function pruneSources(now = Date.now()) {
+    if (now - lastSourcePrune < sourcePruneIntervalMs) return 0;
+    lastSourcePrune = now;
+    const items = (await checked(maps + '?labelSelector=' + encodeURIComponent('hmlab.io/build=true'))).items;
+    const records = new Map(), sources = new Map();
+    for (const item of items) {
+      if (item.metadata.labels?.['hmlab.io/build-record'] === 'true') { records.set(item.metadata.name, JSON.parse(item.data.state)); continue; }
+      const match = sourceConfigMap.exec(item.metadata.name);
+      if (match) sources.set(match[1], [...(sources.get(match[1]) ?? []), item.metadata.name]);
+    }
+    // Only while the queue is idle: active builds and rollbacks still need their sources.
+    if (!sources.size || [...records.values()].some(state => !terminal.has(state.phase))) return 0;
+    const keep = new Set();
+    for (const environment of new Set([...records.values()].map(state => state.environment).filter(Boolean))) {
+      const live = await checked(deployments + '/' + environment + '-odoo', undefined, 'GET', [200, 404]);
+      mountedBuilds(live?.spec?.template?.spec, keep);
+    }
+    for (const pod of (await checked(core + '/pods')).items)
+      if (!['Succeeded', 'Failed'].includes(pod.status?.phase)) mountedBuilds(pod.spec, keep);
+    let deleted = 0;
+    for (const [id, names] of sources) {
+      const state = records.get(id);
+      // Sources without a build record are left alone; only finished, settled builds are pruned.
+      if (!state || keep.has(id) || !terminal.has(state.phase) || !(now - Date.parse(state.updatedAt || state.createdAt) > sourcePruneGraceMs)) continue;
+      for (const name of names) {
+        if (deleted >= sourcePruneBatch) break;
+        await checked(maps + '/' + name, undefined, 'DELETE', [200, 202, 404]);
+        deleted++;
+      }
+    }
+    if (deleted) console.log('Build sources pruned:', deleted, 'ConfigMaps');
+    return deleted;
+  }
   async function refresh() {
     if (running) return;
     running = true;
@@ -549,7 +598,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const records = (await all()).filter(r => !terminal.has(JSON.parse(r.data.state).phase))
         .sort((a, b) => JSON.parse(a.data.state).createdAt.localeCompare(JSON.parse(b.data.state).createdAt));
       // One durable worker limits lab load and serializes all database migrations.
-      if (!records.length) return;
+      if (!records.length) {
+        try { await pruneSources(); } catch (error) { console.error('Build source pruning:', error.message); }
+        return;
+      }
       for (const record of records) {
         try {
           // Incomplete provisioning cannot monopolize the global build queue.
@@ -647,5 +699,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, refresh, hasActive, step, sourceSpec, candidate, developmentBranches };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches };
 }
