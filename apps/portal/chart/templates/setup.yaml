@@ -79,6 +79,8 @@ data:
 {{ .Files.Get "app/import-multipart.mjs" | indent 4 }}
   project-shell.mjs: |
 {{ .Files.Get "app/project-shell.mjs" | indent 4 }}
+  shell-input.mjs: |
+{{ .Files.Get "app/shell-input.mjs" | indent 4 }}
   project-status.mjs: |
 {{ .Files.Get "app/project-status.mjs" | indent 4 }}
   project-backups.mjs: |
