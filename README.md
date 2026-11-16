@@ -38,6 +38,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `portal-183` | `a5dc7fb` | Portal backend revision 183: owner matched by GitHub account id (M1) |
 | `portal-184` | `741dc3b` | Portal revision 184: tenant, platform-db and namespace ingress policies (M3) |
 | `store-47` | `741dc3b` | Store revisions 46–47 (image unchanged from `store-45`): Store database and namespace ingress policies (M3) |
+| `portal-185` | `084e6a1` | Portal revision 185: tenant credentials read from tenant Secrets, dedicated session key (M4) |
 
 ## Checks
 
