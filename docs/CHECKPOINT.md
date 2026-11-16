@@ -5310,3 +5310,40 @@ namespace admitted (Odoo keeps its own resources; the subscription
 placeholder gets the defaults), no quota `FailedCreate` events. Existing pods
 were not changed. If the quota is reached, new pods are refused with
 "exceeded quota" events; raise the values in the manifest.
+
+## Off-host etcd snapshots (2026-11-16)
+
+CronJob `kube-system/etcd-offhost-snapshot`
+(`providers/hmlab/manifests/etcd-offhost-snapshot.yaml`) runs daily at 02:30
+UTC on `k8s-cp01`: `etcdctl snapshot save` → `etcdutl snapshot status` → tar.gz
+of `etcd.db` + `/etc/kubernetes/pki` → `openssl enc -aes-256-cbc -pbkdf2 -iter
+600000` → `s3://hmlab-postgres/hmlab-etcd/k8s-cp01/<UTC>.tar.gz.enc` plus a
+`<UTC>.json` manifest (SHA-256 of snapshot, bundle and ciphertext). Retention 14
+days, at least the 7 newest. Encryption is required: Secrets are not encrypted
+at rest in etcd on this cluster. Alert `HMLABEtcdSnapshotStale` (warning) fires
+after 36 h without a successful run.
+
+Secrets (created by the owner, not in Git): `kube-system/etcd-snapshot-key`
+(`passphrase`; off-cluster copies in `hmlab2:/root/hmlab-etcd-snapshot.key`,
+root 600, and the owner's password manager) and `kube-system/hmlab-rustfs`
+(copy of the RustFS credentials).
+
+First run and restore check (2026-11-16 21:11 UTC): snapshot 214 MB, 2,619
+keys, revision 11593446, uploaded as `20261116T211123Z.tar.gz.enc` (158 MB). A
+separate Job downloaded it, verified the ciphertext, bundle and snapshot
+SHA-256 against the manifest, decrypted it, unpacked 21 pki files and ran
+`etcdutl snapshot status` on the result: same hash `31e363f`, revision and key
+count as the original.
+
+Restore (cp01 lost; run on a rebuilt control-plane VM with the same address):
+1. Download the newest `.tar.gz.enc` and `.json` from
+   `hmlab-postgres/hmlab-etcd/k8s-cp01/` (RustFS `https://10.0.0.54:9000`).
+2. `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in <file>.tar.gz.enc
+   -out bundle.tar.gz -pass file:hmlab-etcd-snapshot.key`, then compare
+   `sha256sum` with the manifest and `tar xzf bundle.tar.gz`.
+3. Restore `pki/` to `/etc/kubernetes/pki`, run
+   `etcdutl snapshot restore etcd.db --data-dir /var/lib/etcd` (with the
+   member name and peer URL of `k8s-cp01`), then `kubeadm init phase` for the
+   control-plane static pods, or restore `/etc/kubernetes` from the VM backup.
+4. Check `kubectl get nodes` and the workloads; workers re-join with the
+   restored CA.
