@@ -307,3 +307,72 @@ test('build Job retention defaults to 7 days and rejects unsafe values',()=>{
   assert.equal(buildJobRetention({buildJobRetentionSeconds:2592000}),2592000);
   for(const value of [0,60,'604800',1.5]) assert.throws(()=>buildJobRetention({buildJobRetentionSeconds:value}),/at least 3600/);
 });
+
+function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
+  const deletes = [], reads = [];
+  const items = [];
+  for (const b of builds) {
+    if (b.record !== false) items.push({ metadata: { name: b.id, labels: { 'hmlab.io/build': 'true', 'hmlab.io/build-record': 'true' } },
+      data: { state: JSON.stringify({ id: b.id, environment: b.environment, phase: b.phase, createdAt: b.at, updatedAt: b.at }) } });
+    for (const name of [b.id + '-src-0', b.id + '-src-1', b.id + '-runner'])
+      items.push({ metadata: { name, labels: { 'hmlab.io/build': 'true', 'hmlab.io/project': b.environment } } });
+  }
+  const k = async (path, body, method = body ? 'POST' : 'GET') => {
+    if (method === 'DELETE') {
+      const name = path.split('/').at(-1); deletes.push(name);
+      items.splice(items.findIndex(item => item.metadata.name === name), 1);
+      return { status: 200, data: {} };
+    }
+    reads.push(path);
+    if (path.includes('/configmaps?labelSelector=')) { assert.match(path, /hmlab\.io%2Fbuild%3Dtrue/); return { status: 200, data: { items } }; }
+    const deployment = /\/deployments\/(.+)-odoo$/.exec(path);
+    if (deployment) return deployments[deployment[1]] ? { status: 200, data: { spec: { template: { spec: deployments[deployment[1]] } } } } : { status: 404, data: {} };
+    if (path.endsWith('/pods')) return { status: 200, data: { items: pods } };
+    throw Error('Unexpected read ' + path);
+  };
+  const pipeline = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'test' } }, resolveEnvironment: async () => null,
+    installationToken: async () => '', apiRequest: async () => ({}) });
+  return { pipeline, deletes, reads };
+}
+const buildId = c => 'build-' + c.repeat(32);
+const sourceMount = id => ({ volumes: [{ name: 'runner', configMap: { name: id + '-runner' } },
+  { name: 'bundle', projected: { sources: [{ configMap: { name: id + '-src-0' } }, { configMap: { name: id + '-src-1' } }] } }] });
+const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+
+test('finished build sources are pruned unless a Deployment or running pod mounts them', async () => {
+  const [old, live, running, recent, orphan, gone] = ['a', 'b', 'c', 'd', 'e', 'f'].map(buildId);
+  const f = sourcePruneFixture([
+    { id: old, environment: 'shop', phase: 'succeeded', at: hourAgo },
+    { id: live, environment: 'shop', phase: 'succeeded', at: hourAgo },
+    { id: running, environment: 'shop-stg', phase: 'failed', at: hourAgo },
+    { id: recent, environment: 'shop', phase: 'rolled_back', at: new Date().toISOString() },
+    { id: orphan, environment: 'shop', phase: 'succeeded', at: hourAgo, record: false },
+    { id: gone, environment: 'deleted-project', phase: 'superseded', at: hourAgo }
+  ], { deployments: { shop: sourceMount(live) },
+    pods: [{ status: { phase: 'Running' }, spec: sourceMount(running) }, { status: { phase: 'Succeeded' }, spec: sourceMount(old) }] });
+  assert.equal(await f.pipeline.pruneSources(), 6);
+  assert.deepEqual(f.deletes.sort(), [old + '-runner', old + '-src-0', old + '-src-1', gone + '-runner', gone + '-src-0', gone + '-src-1'].sort());
+  // Build records (portal history) are never deleted.
+  assert.ok(f.deletes.every(name => /-(src-\d+|runner)$/.test(name)));
+  // Throttled: a second pass within the interval does nothing.
+  const reads = f.reads.length;
+  assert.equal(await f.pipeline.pruneSources(), 0);
+  assert.equal(f.reads.length, reads);
+});
+
+test('build sources are not pruned while any build is active', async () => {
+  const f = sourcePruneFixture([
+    { id: buildId('a'), environment: 'shop', phase: 'succeeded', at: hourAgo },
+    { id: buildId('b'), environment: 'shop', phase: 'upgrading', at: hourAgo }
+  ]);
+  assert.equal(await f.pipeline.pruneSources(), 0);
+  assert.deepEqual(f.deletes, []);
+  assert.ok(!f.reads.some(path => path.includes('/deployments/')));
+});
+
+test('source pruning deletes at most one batch per pass', async () => {
+  const builds = Array.from({ length: 70 }, (_, i) => ({ id: 'build-' + i.toString(16).padStart(32, '0'), environment: 'shop', phase: 'succeeded', at: hourAgo }));
+  const f = sourcePruneFixture(builds);
+  assert.equal(await f.pipeline.pruneSources(), 200);
+  assert.equal(await f.pipeline.pruneSources(Date.now() + 11 * 60e3), 10);
+});
