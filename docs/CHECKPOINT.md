@@ -3,6 +3,30 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Tenant pod hardening (deployed)
+
+Live on 2026-11-16 in HMLAB (security finding L2, PR #24 `eb4765e`); see
+`docs/TENANT-POD-HARDENING.md`.
+
+- Before: all 5 Odoo release images (and the live `odoo-enterprise` image) were checked to run
+  as `uid=100(odoo) gid=101(odoo)`. `nginx-unprivileged` was tested with the live
+  `build-maintenance` config and the new security context (uid 101, CapEff 0, NoNewPrivs,
+  seccomp; `/healthz` 200).
+- Portal Helm revision **187** with `github.provisioning.nginxImage` =
+  `docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4…` (the chart now refuses a
+  stock nginx image). The render differed from 186 only by the app ConfigMap
+  (`pod-hardening.mjs`, `builds.mjs.gz`, `project-workload.mjs.gz`, `github.json`), the
+  checksum and the three nginx Deployments. `build-maintenance`, `subscription-expired` and
+  `subscription-suspended` run as uid 101 and return 503, 410 and 403 as designed.
+- All 12 tenant Odoo Deployments were patched one at a time with `scripts/odoo-pod-hardening.mjs`
+  (Staging first, the two real customers last): each was down 9–14 s, then ran as uid 100
+  with CapEff 0, NoNewPrivs 1 and seccomp, and its login page returned 200. Afterwards no running pod in
+  `hmlab-projects` lacked `runAsNonRoot` and `drop: [ALL]`, the script reported 0 of 12 left,
+  and managed access was unchanged (4/4 by hash).
+- Rollback: the pre-change Deployments were saved outside Git; reapply a Deployment's previous
+  `securityContext` values, or `helm rollback platform-setup 186 -n hmlab-platform` for the
+  nginx pods. No data or volumes are involved.
+
 ## Content-Security-Policy and portal Shell assets release (deployed)
 
 Live on 2026-11-16 in HMLAB (security finding L1, PR #21 `a195dc8`; release split PR #22
