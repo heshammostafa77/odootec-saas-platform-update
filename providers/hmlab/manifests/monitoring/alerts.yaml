@@ -1,0 +1,86 @@
+# HMLAB capacity alerts, e-mailed through Alertmanager (see README.md "Alerting").
+# Apply with: kubectl apply -f providers/hmlab/manifests/monitoring/alerts.yaml
+# Prometheus loads PrometheusRules labelled release=hmlab-monitor from any namespace.
+#
+# Tenant volumes are hard-capped (2 GiB by default); a full database volume stops that tenant's
+# Odoo. The kube-prometheus-stack KubePersistentVolumeFillingUp alert only fires below 3 % free,
+# too late for small volumes. Warning and critical use non-overlapping bands with distinct names,
+# so a critical alert never inhibits a warning for another volume in the same namespace.
+# Gap: volumes that are only mounted during builds (`*-build-backups`) report no kubelet stats.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hmlab-capacity
+  namespace: hmlab-monitoring
+  labels:
+    release: hmlab-monitor
+spec:
+  groups:
+    - name: hmlab-volumes
+      rules:
+        - alert: HMLABVolumeUsageHigh
+          expr: |
+            (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.80)
+              and (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes <= 0.90)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Volume is more than 80 % full.
+            description: >-
+              {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full.
+              Plan more space (SaaS: resize the subscription; Git projects: storage migration) before it reaches 90 %.
+        - alert: HMLABVolumeAlmostFull
+          expr: kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.90
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Volume is more than 90 % full.
+            description: >-
+              {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full.
+              A full PostgreSQL volume stops the database; act now.
+    - name: hmlab-postgres-memory
+      rules:
+        - alert: HMLABPostgresMemoryHigh
+          expr: |
+            (max by (namespace, pod) (container_memory_working_set_bytes{container="postgres", image!=""})
+              / on (namespace, pod) max by (namespace, pod) (kube_pod_container_resource_limits{container="postgres", resource="memory"})
+              > 0.80)
+            and
+            (max by (namespace, pod) (container_memory_working_set_bytes{container="postgres", image!=""})
+              / on (namespace, pod) max by (namespace, pod) (kube_pod_container_resource_limits{container="postgres", resource="memory"})
+              <= 0.90)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: PostgreSQL is using more than 80 % of its memory limit.
+            description: >-
+              {{ $labels.namespace }}/{{ $labels.pod }} uses {{ $value | humanizePercentage }} of its memory limit.
+              Consider raising the limit before it is killed for running out of memory.
+        - alert: HMLABPostgresMemoryCritical
+          expr: |
+            max by (namespace, pod) (container_memory_working_set_bytes{container="postgres", image!=""})
+              / on (namespace, pod) max by (namespace, pod) (kube_pod_container_resource_limits{container="postgres", resource="memory"})
+              > 0.90
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: PostgreSQL is using more than 90 % of its memory limit.
+            description: >-
+              {{ $labels.namespace }}/{{ $labels.pod }} uses {{ $value | humanizePercentage }} of its memory limit
+              and may be killed for running out of memory. Raise the limit or reduce load.
+        - alert: HMLABPostgresOOMKilled
+          expr: |
+            (increase(kube_pod_container_status_restarts_total{container="postgres"}[15m]) > 0)
+              and on (namespace, pod, container)
+            (kube_pod_container_status_last_terminated_reason{container="postgres", reason="OOMKilled"} == 1)
+          labels:
+            severity: critical
+          annotations:
+            summary: PostgreSQL was killed for running out of memory.
+            description: >-
+              {{ $labels.namespace }}/{{ $labels.pod }} restarted after an out-of-memory kill in the last 15 minutes.
+              Raise its memory limit.
