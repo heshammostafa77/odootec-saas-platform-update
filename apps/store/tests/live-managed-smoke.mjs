@@ -9,6 +9,7 @@ import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
 import { hashPassword } from '../server/security.mjs';
+import { verifiedAccount } from './signup-helper.mjs';
 
 const database = new URL(process.env.STORE_MANAGED_SMOKE_DATABASE_URL);
 assert.equal(database.hostname,'127.0.0.1');
@@ -41,7 +42,7 @@ try {
   const password = randomBytes(32).toString('hex');
   await db.query("INSERT INTO accounts(email,company,password_hash,role) VALUES('operator@example.test','Test Store',$1,'admin')",[await hashPassword(password)]);
   const email = 'managed-'+randomBytes(4).toString('hex')+'@example.test';
-  const account = await post('/accounts',{email,company:'HMLAB managed provisioning smoke test',password});
+  const account = await verifiedAccount(db,post,{email,company:'HMLAB managed provisioning smoke test',password});
   const admin = await post('/session',{email:'operator@example.test',password});
   assert.equal(account.status,201);
   assert.equal(admin.status,200);

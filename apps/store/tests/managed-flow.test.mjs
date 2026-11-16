@@ -9,6 +9,7 @@ import { connect } from '../server/db.mjs';
 import { hmlab } from '../server/hmlab.mjs';
 import { workOnce } from '../server/jobs.mjs';
 import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
+import { verifiedAccount } from './signup-helper.mjs';
 import { hashPassword } from '../server/security.mjs';
 
 const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
@@ -111,7 +112,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const availability = async name => (await fetch(origin+'/api/odoo-address?'+new URLSearchParams({name}))).json();
   assert.deepEqual(await availability('taken-name'),{available:false});
   assert.deepEqual(await availability(odooSubdomain),{available:true});
-  const owner = await post('/accounts',{email:'managed@example.test',company,password,odooSubdomain,fullName:'  أحمد منصور  '});
+  const owner = await verifiedAccount(db,post,{email:'managed@example.test',company,password,odooSubdomain,fullName:'  أحمد منصور  '});
   const admin = await post('/session',{email:'admin@example.test',password});
   await enrollAdmin((path,body)=>post(path,body,admin.cookie));
   assert.equal(owner.status,201);
@@ -182,13 +183,13 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await post(adminPath,{action:'pause'},admin.cookie)).status,422);
   assert.equal((await post(adminPath,{action:'suspend'},admin.cookie)).status,202);
   assert.deepEqual((await get(customerPath,owner.cookie)).body.lifecycle,{suspended:true,expired:false,ready:false});
-  const other = await post('/accounts',{email:'separate@example.test',company:'Separate',password});
+  const other = await verifiedAccount(db,post,{email:'separate@example.test',company:'Separate',password});
   assert.equal((await get(customerPath,other.cookie)).status,404);
   assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
   assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
 
-  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
-  assert.equal(await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])}),true);
+  // Used verification links are skipped, not mailed; the request emails go out.
+  while (await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])})) {}
   assert.equal(delivered.length,2);
   assert.ok(delivered.every(([email])=>email==='managed@example.test'));
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);

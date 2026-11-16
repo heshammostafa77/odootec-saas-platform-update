@@ -181,6 +181,10 @@ release reference on the request. The legacy Construction Kit pilot provisioner
 (`/v1/instances`) and the package reader (`/api/saas-packages/source`) were retired
 (security finding L4); subscriptions they created keep their records.
 
+New customers confirm their email before the account exists (see
+[sign-up verification](../docs/STORE-SIGNUP-VERIFICATION.md)); sign-up answers the same way
+for new and existing addresses.
+
 An administrator approves requests at `/admin`. With `STORE_MANAGED_TEST_EMAIL` set,
 only that customer can be approved. The customer sees the result at `/account` and
 receives a ready email with a 24-hour access link. The link requires the matching store

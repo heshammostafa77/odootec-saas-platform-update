@@ -16,6 +16,16 @@ export function email(kind, data, origin) {
       body:data.company+' is ready to use.'+(access?' Sign in to the customer portal to view your Odoo login. The access link is valid for 24 hours.':''),
       link:access || data.instance_url, action:access?'Get Odoo access':'Open Odoo', secondary:dashboard
     },
+    verify: {
+      title:'Confirm your OdooTec Store account',
+      body:'Use this link within 24 hours to finish creating your account. If you did not sign up, ignore this email.',
+      link:new URL('/verify-email#'+encodeURIComponent(data.token || ''),origin).href, action:'Confirm email'
+    },
+    exists: {
+      title:'Someone tried to create an OdooTec Store account with your email',
+      body:'Your email already has an account, so nothing was created. If this was you, sign in or reset your password. If not, you can ignore this email.',
+      link:new URL('/forgot-password',origin).href, action:'Reset password', secondary:new URL('/sign-in',origin).href, secondaryLabel:'Sign in'
+    },
     reset: {
       title:'Reset your OdooTec Store password',
       body:'Use this link within 30 minutes to choose a new password.',
@@ -24,8 +34,8 @@ export function email(kind, data, origin) {
   }[kind];
   return {
     subject:content.title,
-    text:content.title+'\n\n'+content.body+'\n\n'+content.action+' '+content.link+(content.secondary?'\nView instance details '+content.secondary:''),
-    html:`<!doctype html><html lang="en"><body style="margin:0;background:#f6f4ee;font-family:Arial,sans-serif;color:#101b2c"><table role="presentation" style="margin:32px auto;width:100%;max-width:600px;border:1px solid #d8ddd8;border-collapse:collapse;background:white"><tr><td style="background:#101b2c;color:#fff;padding:24px 32px;font-size:20px"><strong>OdooTec</strong> Store</td></tr><tr><td style="padding:32px"><h1 style="font-family:Georgia,serif;font-size:32px;margin:0 0 20px">${escape(content.title)}</h1><p style="font-size:16px;line-height:1.55;margin:0 0 24px">${escape(content.body)}</p><a href="${escape(content.link)}" style="display:inline-block;padding:13px 20px;background:#17685e;border-radius:6px;color:#fff;text-decoration:none;font-weight:bold">${escape(content.action)}</a>${content.secondary?`<p><a style="color:#17685e" href="${escape(content.secondary)}">View instance details</a></p>`:''}</td></tr></table></body></html>`
+    text:content.title+'\n\n'+content.body+'\n\n'+content.action+' '+content.link+(content.secondary?'\n'+(content.secondaryLabel||'View instance details')+' '+content.secondary:''),
+    html:`<!doctype html><html lang="en"><body style="margin:0;background:#f6f4ee;font-family:Arial,sans-serif;color:#101b2c"><table role="presentation" style="margin:32px auto;width:100%;max-width:600px;border:1px solid #d8ddd8;border-collapse:collapse;background:white"><tr><td style="background:#101b2c;color:#fff;padding:24px 32px;font-size:20px"><strong>OdooTec</strong> Store</td></tr><tr><td style="padding:32px"><h1 style="font-family:Georgia,serif;font-size:32px;margin:0 0 20px">${escape(content.title)}</h1><p style="font-size:16px;line-height:1.55;margin:0 0 24px">${escape(content.body)}</p><a href="${escape(content.link)}" style="display:inline-block;padding:13px 20px;background:#17685e;border-radius:6px;color:#fff;text-decoration:none;font-weight:bold">${escape(content.action)}</a>${content.secondary?`<p><a style="color:#17685e" href="${escape(content.secondary)}">${escape(content.secondaryLabel||'View instance details')}</a></p>`:''}</td></tr></table></body></html>`
   };
 }
 
