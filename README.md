@@ -39,6 +39,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `portal-184` | `741dc3b` | Portal revision 184: tenant, platform-db and namespace ingress policies (M3) |
 | `store-47` | `741dc3b` | Store revisions 46–47 (image unchanged from `store-45`): Store database and namespace ingress policies (M3) |
 | `portal-185` | `084e6a1` | Portal revision 185: tenant credentials read from tenant Secrets, dedicated session key (M4) |
+| `portal-186` | `aaf4e78` | Portal revision 186: enforced CSP on portal pages (L1); Shell assets in release `hmlab-terminal-assets` |
+| `store-48` | `aaf4e78` | Store revision 48 (image unchanged from `store-45`): enforced CSP (L1) |
 
 ## Checks
 
