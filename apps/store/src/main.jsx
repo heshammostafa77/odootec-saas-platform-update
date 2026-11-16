@@ -476,9 +476,14 @@ function Retirement({order,onChange}) {
   const state=data?.retirement;
   const phase=state?.phase;
   useEffect(()=>{onChange(phase || null);},[phase,onChange]);
-  const canPrepare=!phase || phase==='backup_failed';
-  const canDelete=phase==='verified';
-  const messages={
+  const discard=Boolean(data?.discard);
+  const canDiscard=discard && !phase;
+  const canPrepare=!discard && (!phase || phase==='backup_failed');
+  const canDelete=!discard && phase==='verified';
+  const messages=discard ? {
+    discarding:'Removing what the failed provisioning left behind.',
+    retired:'Subscription retired. It never became ready, so there was no data to back up.'
+  } : {
     quiescing:'Stopping Odoo before taking the final backup.',
     backing_up:'Creating and verifying the final backup.',
     backup_failed:'The final backup could not be verified. The database is intact. You can retry the backup.',
@@ -488,7 +493,7 @@ function Retirement({order,onChange}) {
   };
   async function submit(event) {
     event.preventDefault();
-    const action=canDelete?'delete':'prepare';
+    const action=canDiscard?'discard':canDelete?'delete':'prepare';
     setBusy(true);
     setFailure('');
     try {
@@ -499,19 +504,20 @@ function Retirement({order,onChange}) {
     finally { setBusy(false); }
   }
   if (!data?.hostname && !error) return null;
-  return <section className="subscription-retirement" aria-label="Delete subscription">
-    <h3>Delete subscription</h3>
+  return <section className="subscription-retirement" aria-label={discard?'Retire failed subscription':'Delete subscription'}>
+    <h3>{discard?'Retire failed subscription':'Delete subscription'}</h3>
     <ErrorNotice message={failure || error}/>
     {messages[phase] && <p role="status">{messages[phase]}</p>}
     {state?.backup && <Facts items={[
       ['Final backup ID',state.backup.id],['Verified',date(state.verifiedAt)],['SHA-256',state.backup.sha256]
     ]}/>}
-    {(canPrepare || canDelete) && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
-      <p>{canPrepare?'Preparing the final backup suspends Odoo access.':'This permanently removes the Odoo database and runtime.'}</p>
+    {(canDiscard || canPrepare || canDelete) && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
+      <p>{canDiscard?'Provisioning failed, so this subscription never served the customer. Retiring it removes any partial resources and frees its Odoo address. No final backup is taken.':
+        canPrepare?'Preparing the final backup suspends Odoo access.':'This permanently removes the Odoo database and runtime.'}</p>
       <label>Type {data.hostname}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
         autoComplete="off" spellCheck={false}/></label>
       <button className="button danger" disabled={busy || Boolean(error) || confirmation!==data.hostname}>
-        {canDelete?'Permanently delete subscription':phase==='backup_failed'?'Retry final backup':'Prepare final backup'}
+        {canDiscard?'Retire failed subscription':canDelete?'Permanently delete subscription':phase==='backup_failed'?'Retry final backup':'Prepare final backup'}
       </button>
     </form>}
   </section>;
@@ -768,7 +774,7 @@ function AdminSubscription({order,company}) {
   const [state,setState]=useState({busy:false,error:'',notice:''});
   const [retirement,setRetirement]=useState(null);
   const lifecycle=data?.lifecycle;
-  const status=retirement==='retired'?'retired':retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
+  const status=retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
   async function change(action) {

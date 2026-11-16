@@ -19,6 +19,12 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
   async function action(id,command,confirmation) {
     const operation=async () => {
       const record=await managedRecord(id);
+      // A subscription that failed during provisioning never served a customer (`failed` is only
+      // set while queued or provisioning), so it is discarded without a final backup.
+      if (!record && command==='discard') return [200,view({phase:'retired',discarded:true,missing:true})];
+      if (record?.data.saasOrderId===id && (record.data.saasPhase==='failed' || read(record)?.discarded))
+        return discard(record,command,confirmation);
+      if (command==='discard') return conflict('Only subscriptions that failed during provisioning can be discarded.');
       if (!backups || record?.data.saasOrderId!==id || record.data.saasPhase!=='ready')
         return [404,{error:'Managed subscription retirement unavailable.'}];
       const state=read(record), pilot=pilotFor(record);
@@ -47,15 +53,41 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
     return {status,body};
   }
 
+  async function discard(record,command,confirmation) {
+    const state=read(record), pilot=pilotFor(record);
+    const hostname=record.data.host || record.data.retiredHost || record.data.name || null;
+    if (!command) return [200,{...view(state),discard:true,hostname}];
+    if (command!=='discard') return conflict('This subscription never became ready. Discard it instead.');
+    if (state) return [202,view(state)];
+    if (!hostname || confirmation!==hostname) return conflict('Type the exact Odoo hostname to confirm.');
+    if (stagingEnvironments(record.data).length) return conflict('Remove Staging environments before retiring this subscription.');
+    if (record.data.deleting || await hasWork(pilot)) return conflict('Wait for builds and imports to finish.');
+    const live=await k(database(pilot));
+    if (![200,404].includes(live.status)) return conflict('The subscription database state is unavailable.');
+    if (live.status===200 && live.data.metadata.labels?.['hmlab.io/project']!==pilot.project)
+      return conflict('The subscription database is not owned by this subscription.');
+    const next={phase:'discarding',discarded:true,databaseUid:live.status===200 ? live.data.metadata.uid : null,
+      requestedAt:new Date().toISOString()};
+    await save(record,next,{deleting:'true'});
+    return [202,view(next)];
+  }
+
   async function reconcile(record) {
     const state=read(record);
     const pilot=pilotFor(record);
-    if (!state || !['quiescing','backing_up','deleting'].includes(state.phase)) return;
+    if (!state || !['quiescing','backing_up','deleting','discarding'].includes(state.phase)) return;
     if (await hasWork(pilot) || stagingEnvironments(record.data).length) return;
     const live=await k(database(pilot));
-    if (live.status!==200 && !(state.phase==='deleting' && live.status===404)) throw Error('The original database could not be verified.');
+    if (live.status!==200 && !(['deleting','discarding'].includes(state.phase) && live.status===404)) throw Error('The original database could not be verified.');
     if (live.status===200 && (live.data.metadata.uid!==state.databaseUid ||
         live.data.metadata.labels?.['hmlab.io/project']!==pilot.project)) throw Error('Database identity changed.');
+    if (state.phase==='discarding') {
+      // Removes whatever the failed provisioning created (workload, database, volumes, routes, DNS).
+      await cleanup(pilot,state.databaseUid || undefined);
+      await save(record,{...state,phase:'retired',retiredAt:new Date().toISOString()},
+        {provisioned:null,host:null,retiredHost:record.data.host || record.data.retiredHost});
+      return;
+    }
     if (state.phase==='quiescing') {
       const ns=pilot.workloadNamespace;
       const [deployment,pods,routes]=await Promise.all([

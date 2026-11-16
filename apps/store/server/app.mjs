@@ -700,9 +700,39 @@ export function storeApp({ db, provider, env = process.env }) {
       error(res,502,'HMLAB could not queue the subscription update.');
     }
   });
+  // Subscriptions that failed during provisioning never served a customer: they are discarded
+  // (HMLAB removes any partial resources) instead of retired through a final backup.
+  async function failedRetirement(req,res,row,input) {
+    const id=req.params.id;
+    if (!row.instance_id) {
+      // HMLAB never reserved an instance: nothing to clean up outside the Store.
+      if (!input) return res.json({retirement:null,discard:true,hostname:id});
+      if (input.action!=='discard') return error(res,409,'This subscription never became ready. Retire it instead.');
+      if (input.confirmation!==id) return error(res,422,'Type the exact subscription ID to confirm.');
+      await db.query("UPDATE subscriptions SET status='retired' WHERE id=$1 AND status='failed' AND instance_id IS NULL",[id]);
+      return res.status(202).json({retirement:{phase:'retired',discarded:true},discard:true,hostname:id});
+    }
+    if (row.instance_id!=='managed-'+id || !provider?.retirement) {
+      if (input) return error(res,409,'Retirement requires a provisioned HMLAB subscription.');
+      return res.json({retirement:null,hostname:null});
+    }
+    try {
+      if (input && input.action!=='discard') return error(res,409,'This subscription never became ready. Retire it instead.');
+      if (input) await db.query(`INSERT INTO jobs(kind,dedupe_key,payload,available_at) VALUES('retirement',$1,$2,now()+interval '15 seconds')
+          ON CONFLICT(dedupe_key) DO UPDATE SET available_at=excluded.available_at,completed_at=NULL,attempts=0
+          WHERE jobs.completed_at IS NOT NULL`,['retirement:'+id,{subscriptionId:id}]);
+      const result=await provider.retirement(row.instance_id,input);
+      res.status(input ? 202 : 200).json({retirement:result.retirement ?? null,discard:true,hostname:result.hostname ?? null});
+    } catch (failure) {
+      if (failure.status===409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
+      error(res,502,'HMLAB could not complete the retirement request.');
+    }
+  }
   async function adminRetirement(req,res,input) {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
     const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (row?.status==='failed') return failedRetirement(req,res,row,input);
+    if (input?.action==='discard') return error(res,409,'Only subscriptions that failed during provisioning can be discarded.');
     if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.retirement) {
       if (input) return error(res,409,'Retirement requires a provisioned HMLAB subscription.');
       return res.json({retirement:null,hostname:null});
@@ -726,7 +756,7 @@ export function storeApp({ db, provider, env = process.env }) {
   app.get('/api/admin/subscriptions/:id/retirement',account,admin,(req,res)=>adminRetirement(req,res));
   app.post('/api/admin/subscriptions/:id/retirement',account,admin,async(req,res)=>{
     const {action,confirmation}=req.body || {};
-    if (!['prepare','delete'].includes(action) || typeof confirmation!=='string')
+    if (!['prepare','delete','discard'].includes(action) || typeof confirmation!=='string')
       return error(res,422,'Choose an action and type the exact Odoo hostname.');
     await adminRetirement(req,res,{action,confirmation});
   });

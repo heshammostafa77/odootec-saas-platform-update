@@ -25,14 +25,14 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
     if (job.kind === 'retirement') {
       if (request.instance_id!=='managed-'+request.id) throw Error('Invalid retirement identity.');
       const {retirement}=await provider.retirement(request.instance_id);
-      const finished=retirement?.phase==='retired' || (retirement?.phase!=='deleting' && job.attempts>=3);
+      const finished=retirement?.phase==='retired' || (!['deleting','discarding'].includes(retirement?.phase) && job.attempts>=3);
       await transaction(db,async client=>{
         const {rowCount}=await client.query(`UPDATE jobs SET
           completed_at=CASE WHEN $3 THEN now() ELSE NULL END,available_at=now()+interval '30 seconds',
           lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2`,
           [job.id,lease,finished]);
         if (rowCount && retirement?.phase==='retired') await client.query(
-          "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status='ready'",[request.id,request.instance_id]);
+          "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status IN ('ready','failed')",[request.id,request.instance_id]);
       });
     } else if (job.kind === 'provision') {
       if (!managed) throw new Error('The legacy pilot provider has been retired.');
