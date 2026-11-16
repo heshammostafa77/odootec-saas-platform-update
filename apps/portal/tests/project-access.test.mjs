@@ -22,13 +22,15 @@ function fixture(extra={}){
   const record=[...records,...builds].find(r=>path.endsWith('/'+r.metadata.name));if(record)return {status:200,data:clone(record)};
   if(path.includes('/deployments/'))return {status:200,data:{metadata:{generation:1,annotations:{}},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'PRODUCTION-SECRET'}},spec:{containers:[]}}},status:{availableReplicas:1,updatedReplicas:1,observedGeneration:1}}};
   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+  const tenant=/\/secrets\/(.+)-connect$/.exec(path);
+  if(tenant)return {status:200,data:{metadata:{labels:{'hmlab.io/project':tenant[1]}},data:{'signing-key':Buffer.from('stored-key-'+tenant[1]).toString('base64')}}};
   return {status:404};
  };
  const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:'',...extra};
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:''});
  async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
-  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update(session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
+  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
   let result;const headersOut={};const res={setHeader(k,v){headersOut[k]=v;},writeHead(status,h){result={status,headers:{...headersOut,...h}};},end(body){if(result)result.body=body;}};await handler(req,res,(status,body)=>{result={status,body};});return result;
  }
  return {parent,other,writes,reads,call,handler,config};
@@ -80,7 +82,7 @@ test('search and grant creation verify GitHub account ID, role changes remain pr
  assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'PATCH',{...body,version:'2',role:'admin'})).status,200);assert.equal((await f.call('/api/project-collaborators?project=sample',added)).status,200);
 });
 test('Developer Shell rejects Production and foreign projects before resolving any Pod',async()=>{
- const f=fixture(),s=Buffer.from(JSON.stringify({login:'developer',id:20,exp:Date.now()+60000})).toString('base64url'),cookie='hmlab_session='+s+'.'+createHmac('sha256',key).update(s).digest('base64url');
+ const f=fixture(),s=Buffer.from(JSON.stringify({login:'developer',id:20,exp:Date.now()+60000})).toString('base64url'),cookie='hmlab_session='+s+'.'+createHmac('sha256',key).update('portal-session-v2:'+s).digest('base64url');
  for(const [project,branch] of [['sample','PRD'],['other','STG-one']]){let response='';const socket={destroyed:false,end(v){response=v;}};const before=f.reads.filter(p=>p.includes('/pods')).length;await f.handler.upgrade({url:'/api/project-shell/socket?'+new URLSearchParams({project,branch}),headers:{origin:f.config.origin,cookie}},socket,Buffer.alloc(0));assert.match(response,/403/);assert.equal(f.reads.filter(p=>p.includes('/pods')).length,before);}
 });
 
@@ -88,7 +90,7 @@ test('OAuth accepts only owner or a granted immutable GitHub ID and includes ID 
  const f=fixture();let user={id:20,login:'new-developer-name'};
  t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
  const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
- const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update(raw).digest('base64url');
+ const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
  const session=r.headers['Set-Cookie'].find(c=>c.startsWith('hmlab_session=')).split('=')[1].split('.')[0];assert.equal(JSON.parse(Buffer.from(session,'base64url')).id,20);
  user={id:99,login:'developer'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403);
@@ -107,6 +109,10 @@ test('removing another admin and invalid role updates use compare-and-swap; owne
 test('authorized Staging Connect asserts the portal actor and a purpose/database without a password',async()=>{
  const f=fixture(),r=await f.call('/github/connect?project=sample&environment=STG-one');assert.equal(r.status,200);
  const encoded=/name="ticket" value="([A-Za-z0-9_.-]+)"/.exec(r.body)[1].split('.')[0];
+ const [payload,mac]=/name="ticket" value="([A-Za-z0-9_.-]+)"/.exec(r.body)[1].split('.');
+ const stage=/\/secrets\/(.+)-connect$/.exec(f.reads.find(p=>p.includes('/secrets/')))[1];
+ assert.notEqual(stage,'sample');
+ assert.equal(mac,createHmac('sha256','stored-key-'+stage).update(payload).digest('base64url'));
  const c=JSON.parse(Buffer.from(encoded,'base64url'));assert.equal(c.purpose,'odoo-connect-v2');assert.equal(c.db,'odoo');assert.equal(c.sub,'developer');assert.equal(c.aud,'stage.example.com');assert.equal(c.password,undefined);
 });
 
@@ -162,4 +168,12 @@ test('owner is matched by GitHub account id when ownerId is set, so a re-registe
  assert.equal((await fixture().call('/api/projects',{login:'owner',id:999})).body.administrator,true);
  assert.throws(()=>fixture({ownerId:'heshammostafa77'}),/numeric GitHub account id/);
  assert.throws(()=>fixture({ownerId:-5}),/numeric GitHub account id/);
+});
+
+test('sessions signed the pre-M4 way (no purpose prefix) are rejected',async()=>{
+ const f=fixture(),session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
+ const legacy='hmlab_session='+session+'.'+createHmac('sha256',key).update(session).digest('base64url');
+ const path='/github/connect?project=sample&environment=STG-one';
+ assert.equal((await f.call(path,{login:'owner',id:1})).status,200);
+ assert.notEqual((await f.call(path,{login:'owner',id:1},'GET',undefined,{cookie:legacy})).status,200);
 });

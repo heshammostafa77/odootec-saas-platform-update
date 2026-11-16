@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,6 @@ const orderId = new RegExp('^' + uuid + '$');
 const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
-export const managedPassword = (key, id) => createHmac('sha256', key).update('managed-saas-password:' + id).digest('base64url');
 
 export function managedRelease(releases, template) {
   if (!new RegExp('^project:' + uuid + '$').test(template ?? '') || !Object.hasOwn(releases, template.slice(8))) return null;

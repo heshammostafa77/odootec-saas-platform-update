@@ -32,6 +32,11 @@ const index = gunzipSync(asset('index.html.gz'));
 const password = process.env.SETUP_PASSWORD;
 if (!password) throw new Error('SETUP_PASSWORD is required');
 const expected = Buffer.from('admin:' + password);
+// Portal sessions use a dedicated random key (M4). Without one they fall back to the setup
+// password, which cannot be rotated without changing the administrator password.
+const sessionKey = process.env.PORTAL_SESSION_KEY || password;
+if (process.env.PORTAL_SESSION_KEY && process.env.PORTAL_SESSION_KEY.length < 32) throw new Error('PORTAL_SESSION_KEY must be at least 32 characters');
+if (!process.env.PORTAL_SESSION_KEY) console.warn('PORTAL_SESSION_KEY is not set; portal sessions are signed with SETUP_PASSWORD.');
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
 const api = '/apis/postgresql.cnpg.io/v1';
 const clusters = api + '/namespaces/' + process.env.NAMESPACE + '/clusters';
@@ -134,7 +139,7 @@ const projects = githubRoutes({
     projectKey: process.env.PROJECT_CONNECT_KEY,
 
     connectKey: process.env.ODOO_CONNECT_KEY,
-    sessionKey: password
+    sessionKey
   },
   kubernetes,
   catalogRequest,

@@ -1,15 +1,12 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, stagingStorage, productionResources, productionPostgresParameters } from './staging-capacity.mjs';
-import { createHmac } from 'node:crypto';
-import { managedPassword } from './managed-saas.mjs';
+import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
 
 const projectLabel = 'hmlab.io/project';
-export const projectKey = (key, pilot) =>
-  createHmac('sha256', key).update('project-connect:' + pilot.stateName).digest('hex');
 
 // Native Odoo scripts scrub supported integrations and enable web.neutralize_banner.
 // Remove only Odoo's own dummy SMTP sink so repeated neutralization stays idempotent.
@@ -20,7 +17,8 @@ neutralize_database(env.cr)
 env.invalidate_all()
 `;
 
-export async function provisionProject(kubernetes, config, pilot, key, sourceProject, capacityPlan) {
+// `_key` (PROJECT_CONNECT_KEY) no longer derives tenant credentials; kept for call compatibility.
+export async function provisionProject(kubernetes, config, pilot, _key, sourceProject, capacityPlan) {
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
@@ -64,7 +62,7 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
     console.error('Provisioning failed for', kind, resourceName, result.status, result.data?.reason);
     throw new Error('Could not provision ' + kind + '. Retry from Create Project.');
   };
-  const secret = name + '-connect';
+  const secret = tenantSecretName(name);
   const database = name + '-db';
   const postgres = database + '-rw';
   const service = name + '-odoo';
@@ -107,10 +105,11 @@ export async function provisionProject(kubernetes, config, pilot, key, sourcePro
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
       'saas-login':pilot.record.data.saasEmail, 'saas-company':pilot.record.data.displayName,
-      'saas-password':managedPassword(key,pilot.record.data.saasOrderId)
+      'saas-password':newTenantCredential()
     }),
-    'signing-key': projectKey(key, pilot),
-    'odoo-password': createHmac('sha256', key).update('project-password:' + pilot.stateName).digest('hex')
+    // Independent per project (M4): an existing Secret is kept as created.
+    'signing-key': newTenantCredential(),
+    'odoo-password': newTenantCredential()
   } });
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),

@@ -5,6 +5,8 @@ github:
     httpsListener: https-dev
 auth:
   existingSecret: platform-setup-auth
+  # M4: random session key (docs/PORTAL-KEYS.md).
+  sessionKeySecret: platform-setup-session
 gateway:
   enabled: true
   name: hmlab-gateway
