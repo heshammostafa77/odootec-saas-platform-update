@@ -53,6 +53,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `portal-194` | `233f234` | Portal revision 194: `discard` retirement for subscriptions that failed during provisioning |
 | `store-52` | `233f234` | Store revision 52 (image `sha256:60a0a9e1…`): admin "Retire failed subscription" |
 | `portal-195` | `ced23e2` | Portal revision 195: tenant PostgreSQL `smartShutdownTimeout` 15 s |
+| `portal-196` | `9e907a9` | Portal revision 196: code default SaaS PostgreSQL CPU limit 2 cores |
 
 ## Checks
 
