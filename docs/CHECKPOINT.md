@@ -5164,3 +5164,32 @@ Deployments = 4 (talabat, عقارى, Construction restore drill, isolation c).
 Open: a supported "retire failed subscription" action; talabat's Store record
 has no company name or Odoo subdomain (host `talabt.dev.odootec.com`); five
 earlier retired records remain in the portal catalog with `deleting: true`.
+
+## Retire failed subscriptions (2026-11-16)
+
+PR #48 (`233f234`) added a supported retirement for subscriptions that failed
+during provisioning, replacing the database edit used earlier the same day.
+`saasPhase: failed` is set only while queued or provisioning, so such a
+subscription never served the customer and is discarded without a final
+backup.
+
+- Portal revision **194** (dry run changed only
+  `saas-retirement.mjs` and `managed-saas.mjs.gz`): retirement action
+  `discard` (exact hostname, no active builds/imports, no Staging, partial
+  database UID recorded) → `discarding` → existing `deleteEnvironment`
+  cleanup → `retired`. `prepare`/`delete` refuse failed subscriptions and
+  `discard` refuses ready ones.
+- Store revision **52** (image
+  `registry.dev.odootec.com/odootec-store@sha256:60a0a9e18b20b3407198d768091724db5c64337246c9d21733eb78a06060c93a`
+  from publish-images; dry run changed only the web and worker image): admin
+  "Retire failed subscription" panel; the retirement job marks `ready` or
+  `failed` rows retired; a failed subscription without an instance is retired
+  in the Store, confirmed by its ID.
+
+Verification: no active builds, provisioning or retirements before either
+rollout; portal 0 restarts, clean logs; read-only status calls returned the
+discard view for the manually retired `f0c747ac` and the normal view for
+talabat (no destructive call was made against a live subscription); Store
+pods on the new digest, `store.dev.odootec.com` serves the new bundle, no
+errors in web or worker logs. The discard flow itself is covered by the new
+portal and Store tests; no failed subscription exists to exercise it live.
