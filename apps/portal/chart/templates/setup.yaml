@@ -61,6 +61,8 @@ data:
 {{ .Files.Get "app/database-policy.mjs" | indent 4 }}
   tenant-secrets.mjs: |
 {{ .Files.Get "app/tenant-secrets.mjs" | indent 4 }}
+  csp.mjs: |
+{{ .Files.Get "app/csp.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
@@ -292,6 +294,8 @@ spec:
                 secretKeyRef:
                   name: {{ required "Set auth.existingSecret to a Secret with a password key" .Values.auth.existingSecret }}
                   key: password
+            - name: PORTAL_CSP
+              value: {{ .Values.contentSecurityPolicy | default "enforce" | quote }}
 {{- with .Values.auth.sessionKeySecret }}
             - name: PORTAL_SESSION_KEY
               valueFrom:

@@ -10,7 +10,7 @@ reportingSecret: saas-store-report
 mfaSecret: odootec-store-mfa
 trustProxy: 1
 managedHmlabSecret: hmlab-managed-saas-provider
-cspReportOnly: true
+csp: enforce
 initializeSchema: true
 gateway:
   hsts: max-age=300

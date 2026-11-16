@@ -1,5 +1,8 @@
 {{- $name := .Release.Name }}
 {{- $values := .Values }}
+{{- /* L1: csp is enforce, report-only or off; cspReportOnly: true is the older spelling of report-only. */}}
+{{- $csp := $values.csp | default (ternary "report-only" "off" (eq (toString $values.cspReportOnly) "true")) }}
+{{- if not (has $csp (list "enforce" "report-only" "off")) }}{{ fail "csp must be enforce, report-only or off" }}{{ end }}
 {{- range $component, $script := dict "web" "server/index.mjs" "worker" "server/worker.mjs" }}
 apiVersion: apps/v1
 kind: Deployment
@@ -33,7 +36,7 @@ spec:
             - {name: STORE_ORIGIN, value: {{ printf "https://%s" $values.host | quote }}}
             - {name: STORE_PREVIEW, value: {{ $values.preview | toString | quote }}}
             - {name: STORE_ACCEPT_REQUESTS, value: {{ $values.acceptRequests | toString | quote }}}
-{{- if and (eq $component "web") $values.cspReportOnly }}
+{{- if and (eq $component "web") (ne $csp "off") }}
             - {name: STORE_CSP_REPORTS, value: "true"}
 {{- end }}
 {{- with $values.managedTestEmail }}
@@ -217,7 +220,7 @@ spec:
       sectionName: {{ $values.gateway.listener | quote }}
   rules:
     - backendRefs: [{name: {{ $name }}, port: 80}]
-{{- if or $values.gateway.hsts $values.cspReportOnly }}
+{{- if or $values.gateway.hsts (ne $csp "off") }}
       filters:
         - type: ResponseHeaderModifier
           responseHeaderModifier:
@@ -226,8 +229,8 @@ spec:
               - name: Strict-Transport-Security
                 value: {{ . | quote }}
 {{- end }}
-{{- if $values.cspReportOnly }}
-              - name: Content-Security-Policy-Report-Only
+{{- if ne $csp "off" }}
+              - name: {{ ternary "Content-Security-Policy" "Content-Security-Policy-Report-Only" (eq $csp "enforce") }}
                 value: "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; report-uri /__csp-report"
 {{- end }}
 {{- end }}

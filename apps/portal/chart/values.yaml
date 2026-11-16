@@ -34,6 +34,9 @@ internalApi:
   port: 0
   # Transition only: also keep them on the public port until callers use the internal URL.
   publicFallback: false
+# Content-Security-Policy on the portal's HTML pages: enforce, report-only or off.
+# Violations are counted in the log as portal.csp.violation.
+contentSecurityPolicy: enforce
 networkPolicy:
   enabled: false
   gatewayNamespace: envoy-gateway-system
