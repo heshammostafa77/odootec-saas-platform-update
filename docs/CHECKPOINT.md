@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Monitoring namespace network policies (deployed)
+
+Live on 2026-11-16 in HMLAB (audit follow-up to M3). `providers/hmlab/manifests/monitoring/network-policies.yaml`,
+applied with `kubectl apply` (the monitoring stack is not one of this repo's charts).
+
+- `hmlab-monitoring` denies ingress by default. Explicit rules: Prometheus 9090 from Grafana,
+  itself, the portal (`platform-setup`) and the nodes (API server proxy); reloader 8080 from
+  Prometheus. Operator 10250 from Prometheus and the nodes (admission webhook). Grafana 3000,
+  kube-state-metrics 8080/8081 and Alloy 12345 only from Prometheus. Node addresses are the three
+  LAN IPs plus each node's Calico VXLAN tunnel address. Node exporters use the host network and
+  `construction-disk` keeps its own policy.
+- Applied in four stages with checks after each: all 37 Prometheus targets stayed up (10 in the
+  namespace). Grafana through `kubectl port-forward` answered `/api/health`, and its Prometheus data
+  source passed its health check. The operator webhook still rejected an invalid PrometheusRule
+  with its own parse error (its failure policy is Ignore, so only a rejection proves it is reached).
+  The portal still queries Prometheus. A Store pod, which could reach Prometheus before, is now blocked.
+- Rollback: `kubectl delete -f providers/hmlab/manifests/monitoring/network-policies.yaml`.
+
 ## SFTP gateway and portal images without npm (deployed)
 
 Live on 2026-11-16 in HMLAB (audit follow-up, PR #35 `c05e265`). Same fix as the Store.

@@ -47,3 +47,10 @@ python3 providers/hmlab/manifests/monitoring/events.py | helm upgrade --install 
 Alloy reads the Odoo container logs in the project namespace and exposes counters and route timing histograms to Prometheus. It has no raw-log destination. Mail panels report Odoo routing, SMTP acceptance and bounce events. A message that matches several inbound aliases can produce several routing events. These panels show only events emitted by Odoo.
 
 The 24-hour and 7-day panels use Prometheus counter estimates from the time collection began. Metrics can have gaps during collector restarts, and a first event before the first scrape may not be reflected in an increase. Route timing is the 95th percentile of Odoo application time excluding SQL, for fixed route groups. The dashboard never exports raw URLs or recipient details.
+
+## Network policies
+
+`network-policies.yaml` denies ingress to `hmlab-monitoring` by default and allows only the
+known callers of each pod (Grafana, the portal, the API server, Prometheus). Apply it with
+`kubectl apply -f network-policies.yaml`; update its node addresses if nodes change. Grafana is
+still reached with `kubectl port-forward`, which policies do not affect.
