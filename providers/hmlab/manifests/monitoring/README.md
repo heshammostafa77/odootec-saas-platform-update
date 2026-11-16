@@ -70,5 +70,9 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
 - Silences and notification state live in an `emptyDir` and are lost if the pod restarts.
 - To silence an alert, port-forward `svc/hmlab-monitor-kube-prometh-alertmanager 9093` and use the UI,
   or add a silence through Grafana's Alertmanager datasource.
+- The e-mail layout is `alertmanager.templateFiles.hmlab-email.tmpl` (Cairo times, scrape labels hidden,
+  one "How to fix" link). Preview before deploying: copy the template and a JSON alert payload into
+  `/alertmanager/` in the pod and run `amtool template render --template.glob=... --template.data=...
+  --template.text='{{ template "hmlab.email.html" . }}'`.
 - A test notification: post an alert to `/api/v2/alerts` through the API server proxy
   (`kubectl get --raw` is read-only; use `kubectl port-forward` and `curl -XPOST`).

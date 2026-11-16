@@ -45,8 +45,73 @@ alertmanager:
         email_configs:
           - to: hmr@odootec.com
             send_resolved: true
+            html: '{{ template "hmlab.email.html" . }}'
+            text: '{{ template "hmlab.email.text" . }}'
             headers:
-              Subject: '[HMLAB {{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}{{ with .CommonLabels.namespace }} ({{ . }}){{ end }}'
+              Subject: '{{ template "hmlab.email.subject" . }}'
+  # Readable e-mail layout (mounted at /etc/alertmanager/config/hmlab-email.tmpl). Preview changes
+  # with `amtool template render` inside the Alertmanager pod; see README.md "Alerting".
+  templateFiles:
+    hmlab-email.tmpl: |
+      {{/* HMLAB alert e-mail. Times in Cairo. Labels that only describe the scrape are hidden. */}}
+      {{ define "hmlab.target" }}{{ with .Labels.job_name }}Job {{ . }}{{ else }}{{ with .Labels.deployment }}Deployment {{ . }}{{ else }}{{ with .Labels.statefulset }}StatefulSet {{ . }}{{ else }}{{ with .Labels.daemonset }}DaemonSet {{ . }}{{ else }}{{ with .Labels.persistentvolumeclaim }}Volume claim {{ . }}{{ else }}{{ with .Labels.pod }}Pod {{ . }}{{ else }}{{ with .Labels.node }}Node {{ . }}{{ else }}{{ with .Labels.instance }}{{ . }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}
+      {{ define "hmlab.time" }}{{ . | tz "Africa/Cairo" | date "Mon 2 Jan, 15:04" }} Cairo{{ end }}
+      {{ define "hmlab.sev" }}{{ if eq .Status "resolved" }}resolved{{ else }}{{ or .CommonLabels.severity "alert" }}{{ end }}{{ end }}
+
+      {{ define "hmlab.email.subject" }}[HMLAB] {{ if eq .Status "firing" }}{{ or .CommonLabels.severity "alert" | toUpper }}{{ else }}RESOLVED{{ end }}: {{ .CommonLabels.alertname }}{{ if eq .Status "firing" }}{{ if gt (len .Alerts.Firing) 1 }} ×{{ len .Alerts.Firing }}{{ end }}{{ end }}{{ with .CommonLabels.namespace }} in {{ . }}{{ end }}{{ end }}
+
+      {{ define "hmlab.alert.html" }}
+      <tr><td style="padding:14px 24px;border-top:1px solid #eaecf0;">
+        <div style="font-size:15px;font-weight:600;color:#101828;word-break:break-all;">{{ template "hmlab.target" . }}</div>
+        {{ with .Annotations.description }}<div style="font-size:14px;line-height:20px;color:#344054;margin-top:4px;">{{ reReplaceAll " on cluster *\\." "." . }}</div>{{ else }}{{ with .Annotations.message }}<div style="font-size:14px;line-height:20px;color:#344054;margin-top:4px;">{{ . }}</div>{{ end }}{{ end }}
+        <div style="font-size:13px;color:#667085;margin-top:6px;">
+          {{ if eq .Status "resolved" }}Resolved {{ template "hmlab.time" .EndsAt }} · started {{ template "hmlab.time" .StartsAt }}{{ else }}Since {{ template "hmlab.time" .StartsAt }}{{ end }}
+        </div>
+        {{ $extra := "" }}{{ range .Labels.SortedPairs }}{{ if not (match "^(alertname|severity|namespace|prometheus|job|endpoint|service|instance|condition|container|uid|metrics_path)$" .Name) }}{{ if not (and (eq .Name "pod") (match "^hmlab-monitor-kube-state-metrics" .Value)) }}{{ if not (eq .Name "job_name" "deployment" "statefulset" "daemonset" "persistentvolumeclaim" "node") }}{{ $extra = printf "%s%s=%s  " $extra .Name .Value }}{{ end }}{{ end }}{{ end }}{{ end }}
+        {{ with $extra }}<div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#98a2b3;margin-top:6px;word-break:break-all;">{{ . }}</div>{{ end }}
+      </td></tr>
+      {{ end }}
+
+      {{ define "hmlab.email.html" }}
+      {{ $color := "#b54708" }}{{ if eq .Status "resolved" }}{{ $color = "#067647" }}{{ else if eq .CommonLabels.severity "critical" }}{{ $color = "#b42318" }}{{ end }}
+      <!doctype html><html><body style="margin:0;padding:0;background:#f2f4f7;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f7;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #eaecf0;">
+        <tr><td style="background:{{ $color }};height:6px;font-size:0;line-height:0;">&nbsp;</td></tr>
+        <tr><td style="padding:20px 24px 6px;">
+          <div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{{ $color }};">{{ template "hmlab.sev" . }}{{ with .CommonLabels.namespace }} · {{ . }}{{ end }}</div>
+          <div style="font-size:22px;line-height:28px;font-weight:700;color:#101828;margin-top:4px;">{{ .CommonLabels.alertname }}</div>
+          {{ with .CommonAnnotations.summary }}<div style="font-size:15px;color:#475467;margin-top:2px;">{{ . }}</div>{{ end }}
+          <div style="font-size:13px;color:#667085;margin-top:8px;">{{ len .Alerts.Firing }} firing{{ with .Alerts.Resolved }} · {{ len . }} resolved{{ end }}{{ with .CommonAnnotations.runbook_url }} · <a href="{{ . }}" style="color:#1849a9;font-weight:600;">How to fix</a>{{ end }}</div>
+        </td></tr>
+        <tr><td style="padding:8px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          {{ range .Alerts.Firing }}{{ template "hmlab.alert.html" . }}{{ if not $.CommonAnnotations.runbook_url }}{{ with .Annotations.runbook_url }}<tr><td style="padding:0 24px 12px;font-size:13px;"><a href="{{ . }}" style="color:#1849a9;">How to fix</a></td></tr>{{ end }}{{ end }}{{ end }}
+          {{ if .Alerts.Resolved }}<tr><td style="padding:14px 24px 0;border-top:1px solid #eaecf0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#067647;">Resolved</td></tr>{{ range .Alerts.Resolved }}{{ template "hmlab.alert.html" . }}{{ end }}{{ end }}
+        </table></td></tr>
+        <tr><td style="padding:16px 24px 20px;border-top:1px solid #eaecf0;font-size:12px;line-height:18px;color:#98a2b3;">
+          HMLAB Alertmanager. Repeats every 12 h while firing; you also get a notice when it resolves.
+          To silence: <span style="font-family:ui-monospace,Menlo,Consolas,monospace;">kubectl -n hmlab-monitoring port-forward svc/hmlab-monitor-kube-prometh-alertmanager 9093</span>, then open http://127.0.0.1:9093.
+        </td></tr>
+      </table>
+      </td></tr></table>
+      </body></html>
+      {{ end }}
+
+      {{ define "hmlab.email.text" }}{{ template "hmlab.email.subject" . }}
+      {{ with .CommonAnnotations.summary }}{{ . }}
+      {{ end }}{{ with .CommonAnnotations.runbook_url }}How to fix: {{ . }}
+      {{ end }}
+      {{ range .Alerts.Firing }}- {{ template "hmlab.target" . }}
+        {{ or .Annotations.description .Annotations.message | reReplaceAll " on cluster *\\." "." }}
+        Since {{ template "hmlab.time" .StartsAt }}{{ if not $.CommonAnnotations.runbook_url }}{{ with .Annotations.runbook_url }}
+        How to fix: {{ . }}{{ end }}{{ end }}
+      {{ end }}{{ if .Alerts.Resolved }}
+      Resolved:
+      {{ range .Alerts.Resolved }}- {{ template "hmlab.target" . }} (resolved {{ template "hmlab.time" .EndsAt }})
+      {{ end }}{{ end }}
+      Repeats every 12 h while firing.
+      {{ end }}
 kubeControllerManager:
   enabled: false
 kubeScheduler:
