@@ -10,6 +10,14 @@ import ssh2 from 'ssh2';
 import {gateway} from '../server.mjs';
 
 const {Client,utils}=ssh2;
+// ssh2 1.17.0 drops a leading zero byte from about 1 in 256 generated ed25519 keys,
+// producing a 31-byte public key that parseKey (and the gateway) rightly reject.
+const keyPair=()=>{
+  for(;;){
+    const pair=utils.generateKeyPairSync('ed25519');
+    if(![pair.public,pair.private].some(key=>utils.parseKey(key) instanceof Error))return pair;
+  }
+};
 const call=(sftp,method,...args)=>new Promise((resolve,reject)=>sftp[method](...args,(e,value)=>e?reject(e):resolve(value)));
 
 test('SFTP key isolation, append-only resume, sealing and revocation over the real protocol',{timeout:25000},async()=>{
@@ -18,7 +26,7 @@ test('SFTP key isolation, append-only resume, sealing and revocation over the re
   execFileSync(process.env.SFTP_TEST_OPENSSL||'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,
     '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-days','1'],{stdio:'ignore'});
   const tls={key:readFileSync(key),cert:readFileSync(cert)};
-  const host=utils.generateKeyPairSync('ed25519'),user=utils.generateKeyPairSync('ed25519'),wrong=utils.generateKeyPairSync('ed25519');
+  const host=keyPair(),user=keyPair(),wrong=keyPair();
   let now=Date.now();
   const token='x'.repeat(43);
   const service=gateway({root:join(root,'spool'),hostKey:host.private,tls,token,capacityBytes:1024,requireClientIPs:true,now:()=>now});
