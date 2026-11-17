@@ -39,9 +39,12 @@ note and that action preserve deployment and verification history.
   it; HMLAB stays on `volume` (render: app code and checksum only).
 - **Phase 6a, snapshot cleanup** (merged, PR #103 `62d3ba5`): deleting an environment removes its object-stored build
   snapshots. HMLAB: no effect (volume mode).
-- **Phase 6b, permissions** (in review): the audit found the portal's Roles already scoped to what it
-  needs. csi installs now refuse the legacy HMLAB pilot settings. Next: 6c versioned archives, 6d Proxmox
-  view/DNS provider, then phase 7 (installer switch-over).
+- **Phase 6b, permissions** (merged, PR #104): the audit found the portal's Roles already scoped to what it
+  needs. csi installs now refuse the legacy HMLAB pilot settings.
+- **Phase 6c, backup bucket versions** (in review): installer Terraform only. The versioned Spaces bucket
+  expires old versions after 30 days and incomplete uploads after 7; plan review enforces both. No portal
+  change: archive reads are already SHA-256/size verified. Next: 6d Proxmox view/DNS provider, then
+  phase 7 (installer switch-over).
 
 ## Monitoring namespace network policies (deployed)
 

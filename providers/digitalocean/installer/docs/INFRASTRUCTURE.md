@@ -33,7 +33,8 @@ an existing output directory, protecting state/configuration from silent resets.
 - A private VPC and a DOKS cluster with HA control plane, at least three workers,
   fixed node count, API firewall allowlist, surge upgrades and exact version slug.
 - Optional private registry, or reference an existing external registry.
-- Optional private versioned DigitalOcean Spaces bucket for FUTURE cloud backups,
+- Optional private versioned DigitalOcean Spaces bucket for FUTURE cloud backups. Old object
+  versions expire after 30 days and incomplete uploads after 7, so retention still frees storage;
   or reference an existing external bucket. No existing Odoo data is being copied.
 - Terraform prevent_destroy on managed resources, no bucket force_destroy and no
   cluster cascading destruction. No automatic version upgrades/downgrades.
