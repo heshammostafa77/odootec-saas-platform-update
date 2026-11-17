@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds } from './staging-capacity.mjs';
+import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
@@ -30,6 +30,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);
   const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
+  // Production uses databaseInstances (2+ = primary and standbys on distinct workers); Staging copies default to one.
+  const instances = databaseInstances(settings, !sourceProject);
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
   if (sourceProject && settings.buildsEnabled) {
@@ -120,12 +122,17 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   } });
   await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
-    instances: settings.databaseInstances,
+    instances,
     smartShutdownTimeout: tenantSmartShutdownSeconds,
-    ...(!sourceProject && budgets && {postgresql:{parameters:{
-      ...productionPostgresParameters,
-      ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
-    }}}),
+    ...((!sourceProject && budgets || instances > 1) && {postgresql:{
+      ...(!sourceProject && budgets && {parameters:{
+        ...productionPostgresParameters,
+        ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
+      }}),
+      // HA (docs/PORTAL-PROVIDERS.md, phase 4): a commit waits for one standby, so a failover loses
+      // no committed transaction; 'preferred' keeps writes going while no standby is available.
+      ...(instances > 1 && {synchronous:{method:'any', number:1, dataDurability:'preferred'}})
+    }}),
     ...(settings.postgresImage && { imageName: settings.postgresImage }),
     enableSuperuserAccess: false,
     monitoring: { customQueriesConfigMap: [{ name: 'project-odoo-storage-metrics', key: 'queries' }] },

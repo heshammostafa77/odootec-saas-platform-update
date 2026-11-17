@@ -2,7 +2,7 @@ import { productionResources, productionPostgresParameters } from '../chart/app/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {assertStorageSettings,chooseCsiPlacement,choosePlacement,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
+import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
 import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources} from '../chart/app/saas-sizing.mjs';
@@ -236,4 +236,24 @@ test('csi admission keeps Staging limits and readiness, checks worker capacity a
  const missing=stagingAdmission(async path=>path.endsWith('/storageclasses')?{status:200,data:{items:[]}}:k(path),config,metrics);
  stagingReady=true;
  await assert.rejects(missing({project:'p',stages:[],projects}),/Storage class do-block-storage is missing/);
+});
+test('HA Production databases replicate synchronously; Staging copies stay single-instance',async()=>{
+ for(const [source,instances,expected] of [[undefined,2,2],['production',2,1],[undefined,1,1]]){
+  const objects=[];
+  await provisionProject(async(path,o)=>{
+   if(path.endsWith('/deployments/production-odoo'))return{status:200,data:{spec:{template:{spec:{
+    containers:[{name:'odoo',image:'image',args:['--addons-path=/mnt/extra-addons']}],
+    volumes:[{name:'module',configMap:{name:'project-shared-state-v2'}}]
+   }}}}};
+   objects.push(o);return{status:201};
+  },{owner:'admin',provisioning:{odooImage:'image',databaseInstances:instances,buildsEnabled:true,stagingCapacity:{enabled:true},projectCapacity:{enabled:true}}},
+   {project:'sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{}}},'test',source);
+  const db=objects.find(o=>o.kind==='Cluster').spec;
+  assert.equal(db.instances,expected);
+  assert.deepEqual(db.postgresql?.synchronous,expected>1?{method:'any',number:1,dataDurability:'preferred'}:undefined);
+  assert.equal(db.affinity.podAntiAffinityType,'required');
+  if(!source)assert.equal(db.postgresql.parameters.shared_buffers,'512MB');
+ }
+ assert.equal(databaseInstances({databaseInstances:3,stagingCapacity:{databaseInstances:2}},false),2);
+ assert.throws(()=>databaseInstances({databaseInstances:0},true),/positive whole number/);
 });

@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–2 merged (#95, #96). Phase 3 is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–3 merged (#95, #96, #98). Phase 4 is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -81,10 +81,18 @@ in any order; phase 7 needs all of them.
    `volumeattachments` read access only in csi mode. Not ported from `cloud-capacity.mjs`:
    ResourceQuota/LimitRange pre-evaluation (the API server still enforces `tenant-capacity`),
    ephemeral-storage and the durable reservation journal.
-4. **Production database HA.** `databaseInstances` splits into `production` and `staging`
-   (old single number still accepted). Instances spread across nodes. Build, backup and import
-   Jobs pin to the current primary and stop if it changes. Ports `cloud-primary.mjs` and
-   `primary_guard.py`.
+4. **Production database HA.** `databaseInstances` is the Production count; Staging copies use
+   `stagingCapacity.databaseInstances` (default 1). With 2+ instances the CloudNativePG cluster keeps
+   its required anti-affinity (distinct workers) and replicates synchronously
+   (`method: any, number: 1, dataDurability: preferred`): a commit waits for one standby, so a
+   failover loses no committed transaction, and writes continue while no standby is available.
+   Builds on an HA database record the primary (`currentPrimary` and timeline) before the rollback
+   snapshot. A switchover before the snapshot starts, or a failover during it, restarts the unchanged
+   previous revision; a failover during the upgrade restores the pre-upgrade snapshot on the new
+   primary. Jobs keep connecting through the `-rw` service, so a failover breaks their connection
+   and they fail through the existing failure paths. This replaces the installer's per-process
+   primary fencing (`cloud-primary.mjs`, `primary_guard.py`). Single-instance settings never read
+   the cluster, so HMLAB builds are unchanged.
 5. **Build backups in object storage.** `buildBackups.target: volume | objectStore`. Object mode
    writes version-pinned snapshots to the backup bucket and drops the `-build-backups` PVC.
    Usable on HMLAB with RustFS. Ports `cloud-build-snapshots.mjs` and `build_snapshot.py`.

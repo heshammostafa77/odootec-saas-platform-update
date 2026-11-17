@@ -5,6 +5,13 @@ export const stagingResources = {
   database: {requests:{cpu:'100m',memory:'256Mi'},limits:{cpu:'1',memory:'1Gi'}},
   gateway: {requests:{cpu:'25m',memory:'16Mi'},limits:{cpu:'250m',memory:'128Mi'}}
 };
+// Production databases use databaseInstances; Staging copies use stagingCapacity.databaseInstances
+// (default 1), since they can be recreated from Production (docs/PORTAL-PROVIDERS.md, phase 4).
+export function databaseInstances(settings, production) {
+  const count = production ? settings.databaseInstances ?? 1 : settings.stagingCapacity?.databaseInstances ?? 1;
+  if (!Number.isInteger(count) || count < 1) throw Error('Database instances must be a positive whole number.');
+  return count;
+}
 export function stagingStorage(settings) {
   const {storageClass,storageSize,buildBackupSize}=settings.stagingCapacity || {};
   return {
@@ -120,7 +127,7 @@ const terminalPhases=new Set(['Succeeded','Failed']);
 const pressure=['DiskPressure','MemoryPressure','PIDPressure'];
 export function csiDemands(settings,production) {
   const profile=production ? productionResources : stagingResources;
-  const instances=production ? settings.databaseInstances||1 : 1;
+  const instances=databaseInstances(settings,production);
   const need=r=>({cpu:quantity(r.requests.cpu),memory:quantity(r.requests.memory),pods:1});
   return [{id:'odoo',...need(profile.odoo),volumes:0},
     ...Array.from({length:instances},(_,i)=>({id:'database-'+(i+1),...need(profile.database),volumes:1,distinct:true})),
