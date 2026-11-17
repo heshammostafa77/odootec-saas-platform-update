@@ -5400,23 +5400,36 @@ the gateway rendered the landing page with no console errors.
 
 Rollback: `helm rollback platform-ui-preview 66 -n hmlab-platform`.
 
-## Pre-update backup to RustFS (code ready, not deployed)
+## Pre-update backup to RustFS live (2026-11-17)
 
-Branch `feat/pre-update-backup` (2026-11-17), from the 2026-11-17
-build pipeline review (Odoo.sh alignment, finding F4). Production rollouts now
-also write an off-node backup of type `update` ("Before update", Job
-`update-<build hash>`) while Odoo is stopped, and the upgrade waits for it.
-Local rollback dumps are pruned to the newest `buildLocalSnapshots` (default 2)
-and check dumps are deleted. Details: [environment lifecycle](ENVIRONMENT-LIFECYCLE.md#pre-update-backup-odoosh-style).
+PR #66 (merge `0711d9f`), from the 2026-11-17 build pipeline review
+(Odoo.sh alignment, finding F4). Production rollouts of an existing database
+now also write an off-node backup of type `update` ("Before update", Job
+`update-<build hash>`, comment `Before update to <sha>`) to the project's
+RustFS prefix while Odoo is stopped; the upgrade waits for it and for the local
+rollback dump. Local rollback dumps are pruned to the newest
+`buildLocalSnapshots` (default 2) and check pods delete their PRD dump.
+Details: [environment lifecycle](ENVIRONMENT-LIFECYCLE.md#pre-update-backup-odoosh-style).
 
-Not deployed. Deployment needs a portal Helm upgrade (`platform-setup`, chart
-files `builds.mjs`, `github.mjs`, `project-backups.mjs`, `backup-worker.py`,
-`snapshot-guard.py`, `projects.html`) and a React UI release for the
-"Before update" label. Verify after deploying: the next Production rollout shows
-`update-…` in the project's backups with type `update`, its ZIP SHA-256 matches
-the record, maintenance grows by about the backup duration, and the rollback
-volume keeps at most two `-production.dump` files. The DigitalOcean installer's
-vendored chart copy is not updated by this change.
+- `platform-setup` revision 196 → **197** (03:33 UTC), `--reuse-values` from a
+  clean export of `0711d9f`. Render diff against live: only `builds.mjs.gz`,
+  `github.mjs.gz`, `projects.html.gz`, `project-backups.mjs`,
+  `snapshot-guard.py`, `backup-worker.py` and the app checksum. No build was
+  active. Portal pod Ready, 0 restarts, no errors logged; `/healthz`,
+  `/projects`, `/api/projects` 200; the ConfigMaps carry the new code.
+- `platform-ui-preview` revision 67 → **68** (03:35 UTC). Render diff: only the
+  JS bundle and `index.html`; the source diff since revision 67 is the
+  "Before update" label. `/projects`, `/ui-preview/` 200; new bundle 200 and
+  contains the label; CSP unchanged.
 
-Rollback: `helm rollback platform-setup <previous revision> -n hmlab-platform`,
-or set `provisioning.backups.preUpdateBackup: false`.
+**Not yet exercised:** no Production rollout has run since the upgrade. On the
+next one, confirm `update-…` appears in that project's backups with type
+`update`, its ZIP SHA-256 matches the record, maintenance grows by about the
+backup duration (~10–15 s), and its `-build-backups` volume keeps at most two
+`-production.dump` files. The DigitalOcean installer's vendored chart copy is
+not updated.
+
+Rollback: `helm rollback platform-setup 196 -n hmlab-platform` and
+`helm rollback platform-ui-preview 67 -n hmlab-platform`, or set
+`provisioning.backups.preUpdateBackup: false` (keeps the code, restores the old
+behaviour).
