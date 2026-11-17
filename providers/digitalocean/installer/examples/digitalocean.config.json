@@ -5,6 +5,8 @@
   "installation": "odoo-platform",
   "platformNamespace": "odoo-platform",
   "projectsNamespace": "odoo-projects",
+  "storeNamespace": "odoo-store",
+  "transferNamespace": "odoo-transfer",
   "baseDomain": "apps.example.com",
   "email": "admin@example.com",
   "storageClass": "do-block-storage",

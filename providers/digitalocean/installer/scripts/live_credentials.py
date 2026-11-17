@@ -7,7 +7,7 @@ def apply(bundle,api,journal,grant,*,kind,bootstrap_state,values=None,collect=No
  c=bundle['config'];refs=references(bundle);artifact=digest(refs)
  authorization(grant,bundle_sha=bundle['bundleSHA256'],phase='credentials',account_id=bundle['deploymentPolicy']['accountID'],cluster_uid=api.cluster_uid,artifact_sha=artifact)
  credentials=load('credentials')
- custom=kind in ['tls','backup-ca']
+ custom=kind in ['tls','backup-ca','sftp-host-key','sftp-tls','sftp-ca']
  if not custom and kind not in credentials.FIELDS:raise Refused('Unsupported credential kind')
  selected=[r for r in refs if r['kind']==kind]
  if not selected:raise Refused('Credential kind is not referenced by this bundle')
@@ -38,12 +38,19 @@ def apply(bundle,api,journal,grant,*,kind,bootstrap_state,values=None,collect=No
      certificate=next(iter(values.values())).encode()
      if hashlib.sha256(certificate).hexdigest()!=selected[0]['expectedSHA256']:raise Refused('CA bytes differ from selected trust hash')
      command(['openssl','x509','-noout'],input_data=certificate)
+    elif kind=='sftp-ca':command(['openssl','x509','-noout'],input_data=values['ca.crt'].encode())
+    elif kind=='sftp-host-key':
+     key=values['ssh_host_ed25519_key']
+     if len(key)>4096:raise Refused('An OpenSSH Ed25519 host private key is required')
+     # ssh-keygen parses the key (any other format fails) and derives its public half.
+     public=command(['ssh-keygen','-y','-f','/dev/stdin'],input_data=key.encode())
+     if not public.startswith(b'ssh-ed25519 '):raise Refused('The SFTP host key must be Ed25519')
     else:
      cert=command(['openssl','x509','-noout','-pubkey'],input_data=values['tls.crt'].encode())
      public=command(['openssl','pkey','-pubout'],input_data=values['tls.key'].encode())
      if cert.strip()!=public.strip():raise Refused('TLS certificate/key differ')
     source={k:base64.b64encode(v.encode()).decode() for k,v in values.items()}
-   payloads=[{'apiVersion':'v1','kind':'Secret','metadata':{'name':name,'namespace':ns,'labels':{LABEL:c['installation']}},'type':'kubernetes.io/tls' if kind=='tls' else 'Opaque','data':source} for ns in namespaces if ns not in existing]
+   payloads=[{'apiVersion':'v1','kind':'Secret','metadata':{'name':name,'namespace':ns,'labels':{LABEL:c['installation']}},'type':'kubernetes.io/tls' if kind in ['tls','sftp-tls'] else 'Opaque','data':source} for ns in namespaces if ns not in existing]
    prepared=credentials.SecretPlan([],payloads)
   else:prepared=credentials.prepare(c,kind,existing=existing,values=values)
   for payload in prepared.payloads_for_secure_transport():

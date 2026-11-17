@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Render a bootstrap preview offline. Never invokes kubectl, Helm install or APIs."""
-import argparse,hashlib,importlib.util,json,re,shutil,sys
+import argparse,copy,hashlib,importlib.util,json,re,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+STORE_DATABASE='odootec-store-db'  # apps/store/chart default for the release odootec-store
 spec=importlib.util.spec_from_file_location('platform_config',Path(__file__).with_name('platform.py'))
 configmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(configmod)
 
@@ -20,14 +21,15 @@ def objects(c):
         if namespace:result['metadata']['namespace']=namespace
         if specification is not None:result['spec']=specification
         return result
-    items=[obj('v1','Namespace',ns),obj('v1','Namespace',c['projectsNamespace'])]
+    items=[obj('v1','Namespace',ns),obj('v1','Namespace',c['projectsNamespace']),obj('v1','Namespace',c['storeNamespace']),obj('v1','Namespace',c['transferNamespace'])]
+    items[2]['metadata']['labels']['pod-security.kubernetes.io/enforce']='restricted'
     journal=obj('v1','ConfigMap',install+'-cloud-reservations',c['projectsNamespace'])
     journal['data']={'journal':json.dumps({'schemaVersion':1,'active':None,'entries':{}})}
     items.append(journal)  # initial state only; future updates must preserve installed data/UID
     items.append(obj('gateway.networking.k8s.io/v1','GatewayClass',install+'-envoy',specification={'controllerName':'gateway.envoyproxy.io/gatewayclass-controller'}))
     items.append(obj('gateway.networking.k8s.io/v1','Gateway',install+'-gateway',ns,{'gatewayClassName':install+'-envoy','listeners':[
         {'name':'http','protocol':'HTTP','port':80,'allowedRoutes':{'namespaces':{'from':'Same'}}},
-        {'name':'https','hostname':'*.'+c['baseDomain'],'protocol':'HTTPS','port':443,'tls':{'mode':'Terminate','certificateRefs':[{'name':install+'-wildcard-tls'}]},'allowedRoutes':{'namespaces':{'from':'Selector','selector':{'matchExpressions':[{'key':'kubernetes.io/metadata.name','operator':'In','values':[ns,c['projectsNamespace']]}]}}}}]}))
+        {'name':'https','hostname':'*.'+c['baseDomain'],'protocol':'HTTPS','port':443,'tls':{'mode':'Terminate','certificateRefs':[{'name':install+'-wildcard-tls'}]},'allowedRoutes':{'namespaces':{'from':'Selector','selector':{'matchExpressions':[{'key':'kubernetes.io/metadata.name','operator':'In','values':[ns,c['projectsNamespace'],c['storeNamespace']]}]}}}}]}))
     store={'configuration':{'destinationPath':'s3://'+c['backup']['bucket']+'/'+install+'/postgres','endpointURL':c['backup']['endpoint'],
         's3Credentials':{'accessKeyId':{'name':c['backup']['existingSecret'],'key':'ACCESS_KEY_ID'},'secretAccessKey':{'name':c['backup']['existingSecret'],'key':'ACCESS_SECRET_KEY'}},'wal':{'compression':'gzip'},'data':{'compression':'gzip'}},'retentionPolicy':'30d','instanceSidecarConfiguration':{'resources':{'requests':{'cpu':'100m','memory':'128Mi','ephemeral-storage':'256Mi'},'limits':{'cpu':'500m','memory':'256Mi','ephemeral-storage':'1Gi'}}}}
     items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-backup',ns,store))
@@ -39,6 +41,18 @@ def objects(c):
         'bootstrap':{'initdb':{'database':'platform','owner':'platform'}},'storage':{'storageClass':c['storageClass'],'size':'10Gi'},
         'plugins':[{'name':'barman-cloud.cloudnative-pg.io','isWALArchiver':True,'parameters':{'barmanObjectName':install+'-backup'}}]}))
     items.append(obj('postgresql.cnpg.io/v1','ScheduledBackup',install+'-daily',ns,{'schedule':'0 0 1 * * *','backupOwnerReference':'self','cluster':{'name':'platform-db'},'method':'plugin','pluginConfiguration':{'name':'barman-cloud.cloudnative-pg.io'}}))
+    # Store database: the same HA and backup design as on HMLAB (apps/store/infra), with WAL and daily
+    # base backups in the installation's Spaces bucket.
+    store_ns=c['storeNamespace'];store_backup=copy.deepcopy(store)
+    store_backup['configuration']['destinationPath']='s3://'+c['backup']['bucket']+'/'+install+'/store-postgres'
+    items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-store-backup',store_ns,store_backup))
+    items.append(obj('postgresql.cnpg.io/v1','Cluster',STORE_DATABASE,store_ns,{
+        'instances':2,'imageName':postgres_image(),'enableSuperuserAccess':False,
+        'resources':{'requests':{'cpu':'100m','memory':'256Mi','ephemeral-storage':'256Mi'},'limits':{'memory':'1Gi','ephemeral-storage':'1Gi'}},
+        'affinity':{'topologyKey':'kubernetes.io/hostname','podAntiAffinityType':'required'},
+        'bootstrap':{'initdb':{'database':'odootec_store','owner':'odootec_store'}},'storage':{'storageClass':c['storageClass'],'size':'5Gi'},
+        'plugins':[{'name':'barman-cloud.cloudnative-pg.io','isWALArchiver':True,'parameters':{'barmanObjectName':install+'-store-backup'}}]}))
+    items.append(obj('postgresql.cnpg.io/v1','ScheduledBackup',install+'-store-daily',store_ns,{'schedule':'0 30 1 * * *','backupOwnerReference':'self','cluster':{'name':STORE_DATABASE},'method':'plugin','pluginConfiguration':{'name':'barman-cloud.cloudnative-pg.io'}}))
     return items
 
 

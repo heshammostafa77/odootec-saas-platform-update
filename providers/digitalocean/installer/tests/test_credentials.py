@@ -30,7 +30,7 @@ class CredentialTests(unittest.TestCase):
   with self.assertRaises(ValueError):m.prepare(c,'connect',existing={a:existing[a]},values={'signing-key':'new'*20})
  def test_registry_is_host_bound_and_no_extra_source_keys_replicate(self):
   c=config();host=c['registry']['destination'].split('/')[0];value=json.dumps({'auths':{host:{'auth':base64.b64encode(b'synthetic-user:synthetic-pass').decode()}}})
-  plan=m.prepare(c,'registry',values={'.dockerconfigjson':value});self.assertEqual(len(plan.payloads_for_secure_transport()),2)
+  plan=m.prepare(c,'registry',values={'.dockerconfigjson':value});self.assertEqual(len(plan.payloads_for_secure_transport()),4)
   c['registry']['destination']='other.invalid/project'
   with self.assertRaises(ValueError):m.prepare(c,'registry',values={'.dockerconfigjson':value})
  def test_github_key_validation_uses_stdin_not_argument_or_output(self):

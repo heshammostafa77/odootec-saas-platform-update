@@ -103,6 +103,15 @@ def main():
       if a.kind=='backup-ca':
        if not a.ca_file:raise Refused('Custom trust requires a local public CA file')
        values={b['installerPolicy']['backupTrust']['caKey']:Path(a.ca_file).read_text()}
+      if a.kind=='sftp-tls':
+       if not a.cert_file or not a.key_file:raise Refused('The SFTP API certificate needs local cert/key file paths')
+       values={'tls.crt':Path(a.cert_file).read_text(),'tls.key':Path(a.key_file).read_text()}
+      if a.kind=='sftp-ca':
+       if not a.ca_file:raise Refused('The SFTP API CA needs a local public CA file')
+       values={'ca.crt':Path(a.ca_file).read_text()}
+      if a.kind=='sftp-host-key':
+       if not a.key_file:raise Refused('The SFTP host key needs a local private key file path')
+       values={'ssh_host_ed25519_key':Path(a.key_file).read_text()}
       result=load('live_credentials').apply(b,api,engine.Journal(a.credential_journal),grant(a),kind=a.kind,bootstrap_state=journal.read(),values=values)
      else:
       plan=b['bootstrapPlan']

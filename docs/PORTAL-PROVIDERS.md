@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–5 and 6a–6c merged (#95, #96, #98, #100, #101, #103, #104, #105). Phase 7 is in review; 6d is open. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–7 merged (#95, #96, #98, #100, #101, #103, #104, #105, #107). The Store and SFTP gateway in the installer are in review; 6d is open. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -129,7 +129,7 @@ in any order; phase 7 needs all of them.
    - **6d:** the infrastructure page hides the Proxmox view when no Proxmox host is configured
      (needs a React UI release), and `dns.provider: cloudflare | digitalocean` once the domain plan
      is decided. Cloudflare DNS already works from DigitalOcean unchanged.
-7. **Installer switch-over (this PR).** The user chose to install the portal with Helm and retire
+7. **Installer switch-over (merged, #107).** The user chose to install the portal with Helm and retire
    the installer's runtime. `scripts/portal_release.py` renders `apps/portal/terminal-chart`,
    `apps/portal/chart` and `apps/ui/chart` with `environments/digitalocean/values-digitalocean.yaml`
    plus installation values compiled by `scripts/portal_config.py` (CSI storage, HA instances,
@@ -168,4 +168,10 @@ it only with the user's go-ahead.
 
 - Whether project DNS moves to DigitalOcean DNS or stays on Cloudflare (domain plan, Phase B).
 - 6d: the Proxmox view (React UI release) and the DNS provider (domain plan).
-- The Store (`apps/store`) and SFTP gateway are not yet part of the installer's portal plan.
+- Store and SFTP gateway in the installer (in review): the bootstrap creates Store and transfer
+  namespaces and the Store database (2 instances, WAL and daily backups to Spaces); the credentials
+  stage creates their Secrets; `portal-plan` adds the `odootec-store` and SFTP gateway releases wired
+  to the portal (internal APIs, SaaS report, managed SaaS token, SFTP API with its own CA). The
+  gateway gets its own load balancer (about $12 a month more than the cost report). Not yet covered:
+  the portal catalog (`catalog.enabled` on HMLAB) and the managed SaaS release definitions
+  (`managedSaasReleases`), which are configured after install.
