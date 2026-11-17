@@ -366,4 +366,68 @@ metadata:
 spec:
   selector: {app: build-maintenance}
   ports: [{port: 80, targetPort: web}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: staging-stopped
+  namespace: {{ .namespace }}
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location = /healthz { return 200 "ok"; }
+      location / {
+        default_type "text/html; charset=utf-8";
+        add_header Cache-Control "no-store" always;
+        return 503 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Staging stopped</title><body style="font:16px system-ui;max-width:40rem;margin:15vh auto;padding:2rem"><h1>This Staging environment is stopped</h1><p>It was stopped automatically after {{ .stagingIdleDays | default 90 }} days without a new build. Its database and files are kept.</p><p>To start it again, push a commit to its branch or open the project in the OdooTec portal and choose <strong>Resume</strong>.</p></body></html>';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: staging-stopped
+  namespace: {{ .namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: staging-stopped}
+  template:
+    metadata:
+      labels: {app: staging-stopped}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: {{ .nginxImage | quote }}
+          # nginxImage must be an unprivileged nginx (uid 101, port 8080), e.g. nginxinc/nginx-unprivileged.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports: [{name: web, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: web}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: staging-stopped}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: staging-stopped
+  namespace: {{ .namespace }}
+spec:
+  selector: {app: staging-stopped}
+  ports: [{port: 80, targetPort: web}]
 {{- end }}

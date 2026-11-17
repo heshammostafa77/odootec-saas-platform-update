@@ -20,6 +20,7 @@ import { expired, extendMonth, pausedAnnotation, stagingEnvironments, subscripti
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
 import { provisionProject } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
+import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -1361,6 +1362,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       developmentModulePolicy: state?.data.developmentModulePolicy || 'all',
       developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
       developmentDemoData: state?.data.developmentDemoData !== 'false',
+      ...(pilot.parentStateName && !pilot.stagingPending ? idleStatus(deployment, (await latestBuilds()).get(pilot.project), idleDays) : {}),
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
       branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
@@ -1488,6 +1490,24 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       finally { setTimeout(reconcile, 3000).unref(); }
     };
     void reconcile();
+  }
+
+  // Staging idle stop (Odoo.sh-style): see staging-idle.mjs. stagingIdleDays 0 turns it off.
+  const idleDays = Number(config.provisioning?.stagingIdleDays ?? 90);
+  let latestCache = { at: 0, value: null };
+  const latestBuilds = async () => {
+    if (!builds) return new Map();
+    if (!latestCache.value || Date.now() - latestCache.at > 30000) latestCache = { at: Date.now(), value: await builds.latestByEnvironment() };
+    return latestCache.value;
+  };
+  const stagingStops = config.provisioning?.namespace && stagingIdle({ kubernetes, catalogRequest,
+    namespace: config.provisioning.namespace, days: idleDays, latestBuilds });
+  if (stagingStops && builds && config.provisioning.buildsEnabled) {
+    const reconcileIdle = async () => {
+      try { await stagingStops.refresh(); } catch (error) { console.error('Staging idle stop:', error.message); }
+      finally { setTimeout(reconcileIdle, 60000).unref(); }
+    };
+    void reconcileIdle();
   }
 
   if (managedSaasEnabled && configured && projectMaps && builds && backups && credentials.projectKey) {
@@ -1909,6 +1929,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         else{
           const pilot=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project'));
           try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
+        }
+      } else if (path === '/api/staging-environment' && req.method === 'POST' && url.searchParams.get('action') === 'resume') {
+        if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Invalid Resume request.' }); return true;
+        }
+        const parent = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        const stage = parent && !parent.record.data.deleting &&
+          stagingEnvironments(parent.record.data).find(s => s.configured && !s.deleting && s.branch === url.searchParams.get('branch'));
+        if (!stage || !stagingStops) send(404, { error: 'Staging environment unavailable.' });
+        else if (subscriptionPaused(parent.record.data)) send(409, { error: 'The project subscription is paused.' });
+        else {
+          try {
+            const resumed = await stagingStops.resume(stage.name);
+            send(200, { message: resumed ? 'Starting Staging…' : 'Staging is already running.' });
+          } catch (error) { send(409, { error: error.message }); }
         }
       } else if (path === '/api/staging-environment' && req.method === 'DELETE') {
         if(!session||!projectAdministrator||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
