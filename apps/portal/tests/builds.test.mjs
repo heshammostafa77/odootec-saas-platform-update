@@ -740,3 +740,18 @@ test('a live rollout that never becomes ready returns to the previous revision w
  assert.equal(state.phase,'recovering');
  assert.ok(!f.writes.some(w=>w.path.endsWith('/jobs')));
 });
+
+test('a rolling update is not finished while the previous pod still runs beside an unready new one', async t=>{
+ // Live 2026-11-17: available (old pod) and updated (new pod) both matched mid-rollout; switching back to Recreate then cut 3 s.
+ t.mock.method(globalThis,'fetch',async()=>({status:200}));
+ for (const [status, done] of [[{observedGeneration:1,availableReplicas:1,updatedReplicas:1,replicas:2},false],[{observedGeneration:1,availableReplicas:1,updatedReplicas:1,replicas:1},true]]) {
+  const f=fixture('deploying',{state:{live:true,enteredAt:new Date().toISOString()},read:async path=>{
+   if(path.includes('/deployments/'))return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:{...previous,replicas:1},status}};
+   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+   throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  assert.equal(f.writes.some(w=>w.path.includes('/deployments/')),done);
+  if(done)assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'succeeded');
+ }
+});
