@@ -60,6 +60,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `ui-67` | `be8f3f7` | React UI revision 67: OdooTec Cloud Platform landing page for signed-out visitors (PR #65) |
 | `portal-199` | `f3e93d7` | Portal revision 199: `POST /github/logout` sign out (PR #70); includes revision 198 (PR #69) |
 | `ui-69` | `f3e93d7` | React UI revision 69: account menu and Sign out (PR #70); includes revision 68 (PR #66) |
+| `store-54` | `4f34e8c` | Store revision 54 (image `sha256:aed731af…`): public Store, kit pages, pricing and subscription wizard in the odootec.com brand (PR #75) |
 
 ## Checks
 
