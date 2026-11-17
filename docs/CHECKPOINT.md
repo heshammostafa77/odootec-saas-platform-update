@@ -5584,3 +5584,22 @@ then the strategy returns to `Recreate`. Deployed Odoo pods drain 5 s
 
 Rollback: `helm rollback platform-setup 202 -n hmlab-platform` (full path for
 every build), or set `provisioning.buildLiveRollouts: false`.
+
+## Install warnings live (2026-11-17)
+
+PR #84 (merge `f2045b4`), finding 2 of the end-to-end build test. Production
+and Staging checks try to install repository addons that are not installed yet
+on the check copy; a failure keeps the build passing but yellow with the cause.
+Setting `provisioning.buildInstallCheck` (default `true`).
+
+- **platform-setup** 205 → **206** (12:28 UTC) and **platform-ui-preview** 70 →
+  **71** (12:29 UTC), clean export of `f2045b4`; portal render diff only
+  `build-runner.py`, `builds.mjs.gz` and the checksum; UI diff only the JS/CSS
+  bundle and `index.html`. No build active; `/healthz` 200.
+- Live check on `build-e2e-test`: pushing an addon with an Odoo 19-style
+  `ir.model.access.csv` deployed without downtime and recorded
+  `Cannot install e2e_extra: KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv`;
+  removing it gave a green build with no warnings.
+
+Rollback: `helm rollback platform-ui-preview 70 -n hmlab-platform`, then
+`helm rollback platform-setup 205 -n hmlab-platform`.

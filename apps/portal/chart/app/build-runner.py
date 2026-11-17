@@ -285,7 +285,6 @@ def _execute(check):
     # Preserve icons/assets made while upgrading; initialize forked databases' Connect identity.
     setup = '''
 import os
-import re
 env['ir.module.module'].sudo().update_list()
 p = env['ir.config_parameter'].sudo()
 get = getattr(p, 'get_str', None) or p.get_param
