@@ -20,12 +20,15 @@ note and that action preserve deployment and verification history.
   has the 7-phase plan. Phase 1 adds `environments/digitalocean/values-digitalocean.yaml` (placeholders,
   no secrets) and lints/renders it in `scripts/check.sh`. HMLAB render unchanged (no chart change).
   Phase 1 merged as PR #95 (`9330460`).
-- **Phase 2, storage mode** (in review): `github.provisioning.storage.mode: local | csi`, default
+- **Phase 2, storage mode** (merged, PR #96 `b139f4d`): `github.provisioning.storage.mode: local | csi`, default
   `local`. `csi` refuses node-local settings in the chart and at portal start-up, and Staging
   admission keeps its limits and readiness checks without node-local placement. The DigitalOcean
   profile now uses `csi` and the Staging limits (2 per project, 12 in total). HMLAB render: only the
   new code and the app checksum change (portal restart on the next rollout); behaviour unchanged.
-  Next: phase 3 (CSI node-capacity admission).
+- **Phase 3, CSI admission** (in review): in csi mode a new Staging or Production environment must
+  fit in node allocatable minus pod requests, a per-node reserve and the CSI attach slots, with each
+  database instance on its own worker; no node pinning. HMLAB render: app code and checksum only.
+  Next: phase 4 (Production database HA with primary-pinned Jobs).
 
 ## Monitoring namespace network policies (deployed)
 

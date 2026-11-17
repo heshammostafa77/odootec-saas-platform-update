@@ -1,4 +1,4 @@
-import { choosePlacement, placementBudget, podRequest, quantity } from './staging-capacity.mjs';
+import { choosePlacement, placementBudget, podRequest, quantity, storageMode } from './staging-capacity.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
 import { projectResourceSnapshot } from './project-monitor.mjs';
 import { localPostgresDiskUsage } from './pvc-disk-usage.mjs';
@@ -318,7 +318,8 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         storageClass: object.spec.storageClassName || '', accessModes: object.spec.accessModes || []
     }));
     const settings = config.provisioning;
-    const budget = settings?.projectCapacity?.enabled && measure(() => placementBudget(settings,true));
+    // Local placement only; csi workers are admitted by chooseCsiPlacement (docs/PORTAL-PROVIDERS.md).
+    const budget = settings?.projectCapacity?.enabled && storageMode(settings)==='local' && measure(() => placementBudget(settings,true));
     const asVector = samples => samples.filter(sample=>Number.isFinite(sample.value)).map(({labels,value})=>({metric:labels,value:[0,value]}));
     const capacity = budget ? {
       budget,

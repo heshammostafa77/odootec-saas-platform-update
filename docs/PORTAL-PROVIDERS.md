@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phase 1 merged (#95). Phase 2 is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–2 merged (#95, #96). Phase 3 is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -71,10 +71,16 @@ in any order; phase 7 needs all of them.
    Deletion needs no change: volumes with the `Delete` reclaim policy go with their claims, and
    `Retain` volumes still stop for administrator cleanup. The installer's UID/resourceVersion
    cleanup receipts (`cloud-storage.mjs`) are left for the phase 7 decision on the pilot journal.
-3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission uses
-   node allocatable CPU/memory and the per-node volume attach limit
-   (`capacity.volumesPerNode`, DigitalOcean 15). Ports `cloud-capacity.mjs` behind the existing
-   `stagingAdmission` interface.
+3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission
+   (`chooseCsiPlacement` in `staging-capacity.mjs`) reserves the new environment's Odoo pod, each
+   database instance on a distinct worker, and its build-backup volume against node allocatable
+   minus current pod requests, a per-node reserve (`nodeReserve`, default 100m CPU / 512Mi) and the
+   CSI attach slots that each `CSINode` reports for the storage class's driver (DigitalOcean: 15).
+   It refuses while any pod is unscheduled, reads no local PVs or Prometheus metrics, and leaves
+   placement to the scheduler (no node pinning). The chart grants `csinodes` and
+   `volumeattachments` read access only in csi mode. Not ported from `cloud-capacity.mjs`:
+   ResourceQuota/LimitRange pre-evaluation (the API server still enforces `tenant-capacity`),
+   ephemeral-storage and the durable reservation journal.
 4. **Production database HA.** `databaseInstances` splits into `production` and `staging`
    (old single number still accepted). Instances spread across nodes. Build, backup and import
    Jobs pin to the current primary and stop if it changes. Ports `cloud-primary.mjs` and

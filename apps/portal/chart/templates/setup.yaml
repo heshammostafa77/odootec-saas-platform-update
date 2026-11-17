@@ -181,6 +181,12 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumes"]
     verbs: ["get", "list"]
+{{- if eq (dig "storage" "mode" "local" .Values.github.provisioning) "csi" }}
+  # CSI admission reads per-node attach slots (docs/PORTAL-PROVIDERS.md, phase 3).
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["csinodes", "volumeattachments"]
+    verbs: ["get", "list"]
+{{- end }}
 {{- if .Values.github.provisioning.checkLocalCapacity }}
   - apiGroups: [""]
     resources: ["persistentvolumes"]

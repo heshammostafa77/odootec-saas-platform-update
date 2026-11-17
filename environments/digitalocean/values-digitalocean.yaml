@@ -77,9 +77,15 @@ github:
     nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     odooImage: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
     reservedNames: [app, registry, sftp]
-    # Staging limits apply in csi mode too; node placement is left to the scheduler.
+    # csi admission (phase 3): each new environment must fit in node allocatable minus pod requests,
+    # this per-node reserve and the CSI attach slots; database instances on distinct workers.
+    projectCapacity:
+      enabled: true
     stagingCapacity:
       enabled: true
+      nodeReserve:
+        cpu: 100m
+        memory: 512Mi
       storageClass: do-block-storage
       storageSize: 2Gi
       buildBackupSize: 2Gi
