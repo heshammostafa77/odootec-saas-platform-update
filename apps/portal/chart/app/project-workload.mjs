@@ -3,6 +3,7 @@ import { projectProxyRules } from './project-proxy.mjs';
 import { stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
+import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
@@ -25,6 +26,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
   const settings = sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
     : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning;
+  // Validated before any resource exists. Staging forks never run crons or send mail.
+  const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);
   const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
@@ -102,6 +105,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   });
   await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
+  if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+    smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
   if (sourceProject) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
@@ -207,7 +212,7 @@ PY
       }] }),
       containers: [
         { ...odoo, name: 'odoo', args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
-          '--max-cron-threads=0', '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
+          '--max-cron-threads=' + runtime.cronThreads, '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
           readinessProbe: { tcpSocket: { port: 8069 }, periodSeconds: 5 } },
         { name: 'gateway', ...(budgets && {resources:budgets.gateway}), image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],
           startupProbe: { httpGet: { path: '/healthz', port: 'web' }, periodSeconds: 5, failureThreshold: 60 },

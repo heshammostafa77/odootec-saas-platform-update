@@ -65,6 +65,8 @@ data:
 {{ .Files.Get "app/csp.mjs" | indent 4 }}
   pod-hardening.mjs: |
 {{ .Files.Get "app/pod-hardening.mjs" | indent 4 }}
+  production-runtime.mjs: |
+{{ .Files.Get "app/production-runtime.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
