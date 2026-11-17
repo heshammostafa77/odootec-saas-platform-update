@@ -1,3 +1,4 @@
+import { buildSnapshotPrefix } from './backup-s3.mjs';
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { databaseInstances, operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
 import { saasProvisioningOverrides } from './saas-sizing.mjs';
@@ -311,7 +312,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const secret = key => ({ valueFrom: { secretKeyRef: { name: backups.existingSecret, key } } });
     const env = [{ name: 'SNAPSHOT_STORE', value: snapshotStore }, { name: 'BACKUP_ENDPOINT', value: backups.endpoint },
       { name: 'BACKUP_BUCKET', value: backups.bucket }, { name: 'BACKUP_REGION', value: backups.region || 'us-east-1' },
-      { name: 'SNAPSHOT_PREFIX', value: (backups.prefix || '').replace(/^\/+|\/+$/g, '') + '/build-snapshots/' + state.environment + '/' },
+      { name: 'SNAPSHOT_PREFIX', value: buildSnapshotPrefix(backups, state.environment) },
       { name: 'AWS_EC2_METADATA_DISABLED', value: 'true' },
       { name: 'ACCESS_KEY_ID', ...secret(backups.accessKeyIdKey || 'ACCESS_KEY_ID') },
       { name: 'ACCESS_SECRET_KEY', ...secret(backups.secretAccessKeyKey || 'ACCESS_SECRET_KEY') }];

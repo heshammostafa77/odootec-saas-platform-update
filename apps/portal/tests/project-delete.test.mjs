@@ -41,3 +41,19 @@ for(const orphan of [false,'owner-reference','labels']) test('resumed deletion r
   assert.ok(policyDeletion>podDeletion&&policyDeletion<pvcDeletion);
   assert.ok(volumeGone&&claimGone);
 });
+test('deleting an environment removes its object-stored build snapshots only',async()=>{
+  const k=async(path,body,method=body?'POST':'GET')=>{
+    if(method==='DELETE')return {status:200,data:{}};
+    if(/\/(persistentvolumes|persistentvolumeclaims|jobs|pods|configmaps)(\?|$)/.test(path))return {status:200,data:{items:[]}};
+    return {status:404,data:null};
+  };
+  const removed=[],listed=[];
+  const store={keys:async prefix=>{listed.push(prefix);return [prefix+'build-1-production.dump',prefix+'build-2-source.dump'];},remove:async key=>{removed.push(key);}};
+  const settings={storage:{mode:'csi'},storageClass:'do-block-storage',buildBackups:{target:'objectStore'},backups:{enabled:true,prefix:'/portal-project-backups/'}};
+  await deleteEnvironment(k,settings,'',{project:'shop-stg',workloadNamespace:'test',workloadDeployment:'shop-stg-odoo',host:'shop-stg.example.com'},undefined,{store});
+  assert.deepEqual(listed,['portal-project-backups/build-snapshots/shop-stg/']);
+  assert.deepEqual(removed,['portal-project-backups/build-snapshots/shop-stg/build-1-production.dump','portal-project-backups/build-snapshots/shop-stg/build-2-source.dump']);
+  // Volume-stored snapshots never touch object storage.
+  await deleteEnvironment(k,{...settings,buildBackups:undefined},'',{project:'shop',workloadNamespace:'test',workloadDeployment:'shop-odoo',host:'shop.example.com'},undefined,{store});
+  assert.equal(listed.length,1);
+});

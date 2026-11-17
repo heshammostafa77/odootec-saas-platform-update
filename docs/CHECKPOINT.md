@@ -33,12 +33,13 @@ note and that action preserve deployment and verification history.
   primary before the rollback snapshot, and on a failover keep the database unchanged (snapshot) or
   restore it (upgrade). The DigitalOcean profile uses 2 instances. HMLAB (1 instance): app code and
   checksum only.
-- **Phase 5, build backups in object storage** (in review): `buildBackups.target: objectStore` keeps
+- **Phase 5, build backups in object storage** (merged, PR #101 `b274395`): `buildBackups.target: objectStore` keeps
   rollback snapshots and fresh Staging copies in the backup bucket (`build-snapshots/<environment>/`)
   instead of a `-build-backups` volume per environment, as in cost estimate B. The DigitalOcean profile uses
-  it; HMLAB stays on `volume` (render: app code and checksum only). Open: project deletion does not yet
-  remove the snapshot objects. Next: phase 6 (versioned archives, DNS provider, RBAC profile,
-  infrastructure page, snapshot cleanup on delete).
+  it; HMLAB stays on `volume` (render: app code and checksum only).
+- **Phase 6a, snapshot cleanup** (in review): deleting an environment removes its object-stored build
+  snapshots. HMLAB: no effect (volume mode). Next: 6b least-privilege RBAC profile, 6c versioned
+  archives, 6d Proxmox view/DNS provider, then phase 7 (installer switch-over).
 
 ## Monitoring namespace network policies (deployed)
 
