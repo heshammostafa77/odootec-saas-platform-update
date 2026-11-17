@@ -69,10 +69,16 @@ export function buildDiagnostics(logs) {
   return results.slice(-200);
 }
 
-export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment }) {
+// Production rollouts also write an off-node "update" backup (like Odoo.sh's pre-update backup) to the
+// project's backup storage while Odoo is stopped. The local dump stays the fast rollback source.
+export const updateBackupName = state => 'update-' + state.id.slice('build-'.length);
+export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment, backupTemplate }) {
   const settings = config.provisioning;
   if (!settings) return null;
   const ns = settings.namespace;
+  // Validated at startup so a bad value can never stop a rollout that is already in maintenance.
+  const localSnapshots = settings.buildLocalSnapshots ?? 2;
+  if (!Number.isInteger(localSnapshots) || localSnapshots < 1 || localSnapshots > 10) throw Error('buildLocalSnapshots must be between 1 and 10');
   const core = '/api/v1/namespaces/' + ns;
   const maps = core + '/configmaps';
   const jobs = '/apis/batch/v1/namespaces/' + ns + '/jobs';
@@ -207,7 +213,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
     const guarded=production&&command.includes('pg_dump');
-    const guard=guarded?snapshotGuard+"\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+")\n":'';
+    // With an off-node pre-update backup, the rollback volume keeps only recent dumps (buildLocalSnapshots, default 2).
+    const prune=guarded&&command.includes('-production.tmp')&&settings.backups?.enabled&&settings.backups.preUpdateBackup!==false?"print('Pruned rollback files:',prune('/backups',"+localSnapshots+"))\n":'';
+    const guard=guarded?snapshotGuard+"\n"+prune+"cur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+")\n":'';
     const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\n"+(locked?"c.cursor().execute('SELECT pg_advisory_lock(704821914241)')\n":'')+guard+"try: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
     return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
       securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
@@ -217,6 +225,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '512Mi' } },
       volumeMounts: [{ name: 'backups', mountPath: '/backups' }] };
   }
+  const updateBackupRequired = state => Boolean(backupTemplate && settings.backups?.enabled && settings.backups.preUpdateBackup !== false &&
+    !state.development && !state.fresh && state.environment === state.project);
   function extraction(state) {
     const spec = sourceSpec(state);
     return { name: 'source', image: state.image, command: ['python3', '/runner/runner.py', 'extract'], volumeMounts: spec.mounts,
@@ -274,8 +284,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         spec.initContainers.push({ ...postgres, name: 'postgres', restartPolicy: 'Always',
           volumeMounts: [{ name: 'checkdb', mountPath: '/checkdb' }],
           startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
+        // The check dump is only needed to seed this pod's database; never leave it on the rollback volume.
         const restore = state.development ? 'createdb odoo' :
-          'createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/' + state.id + '-check.dump';
+          "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/" + state.id + '-check.dump';
         spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
       }
       spec.containers = [odoo(state, type === 'check' ? 'check' : 'upgrade')];
@@ -495,17 +506,37 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       await setDeployment(state, { replicas: 0 });
       if (!await stopped(state)) return;
       await job(state, 'backup');
-      return save(record, state, 'backing_up', 'Taking a fresh rollback snapshot with application writes stopped');
+      if (updateBackupRequired(state)) {
+        try {
+          const template = await backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
+          if (!template) throw Error('backup storage is not configured');
+          // Backup-job labels (not build labels): it is listed with the project's backups and kept by their retention.
+          await checked(jobs, { apiVersion: 'batch/v1', kind: 'Job', metadata: { ...template.metadata, name: updateBackupName(state) }, spec: template.spec }, 'POST', [201, 409]);
+        } catch (error) {
+          // Do not stay in maintenance: restart the unchanged revision and report why.
+          state.noDatabaseChange = true;
+          state.failureMessage = 'Could not start the pre-update backup; previous code retained. ' + error.message;
+          await setDeployment(state, { replicas: inactive ? 0 : state.previous.replicas });
+          return save(record, state, 'recovering', 'Pre-update backup could not start; restarting the unchanged previous revision');
+        }
+        state.updateBackup = updateBackupName(state);
+      }
+      return save(record, state, 'backing_up', state.updateBackup ? 'Taking a rollback snapshot and an off-site pre-update backup with application writes stopped' :
+        'Taking a fresh rollback snapshot with application writes stopped');
     }
     if (state.phase === 'backing_up') {
-      const status = await jobStatus(state.id + '-backup');
-      if (status === 'failed') {
+      const backups = [[state.id + '-backup', 'Backup failed'], ...(state.updateBackup ? [[state.updateBackup, 'Pre-update backup to backup storage failed']] : [])];
+      const statuses = await Promise.all(backups.map(([name]) => jobStatus(name)));
+      const failed = backups.find((_, index) => statuses[index] === 'failed');
+      if (failed) {
+        // Never upgrade without both backups: keep the running database unchanged.
+        if (statuses.includes('running')) return;
         state.noDatabaseChange = true;
-        state.failureMessage = 'Backup failed; previous code retained. ' + await jobError(state.id + '-backup');
+        state.failureMessage = failed[1] + '; previous code retained. ' + await jobError(failed[0]);
         await setDeployment(state, { replicas: inactive ? 0 : state.previous.replicas });
-        return save(record, state, 'recovering', 'Backup failed; restarting the unchanged previous revision');
+        return save(record, state, 'recovering', failed[1] + '; restarting the unchanged previous revision');
       }
-      if (status !== 'passed') return;
+      if (statuses.some(status => status !== 'passed')) return;
       state.backup = state.id + '-production.dump';
       await job(state, 'upgrade');
       return save(record, state, 'upgrading', 'Backup complete; applying the tested addon upgrade');

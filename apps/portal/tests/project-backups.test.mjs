@@ -71,6 +71,15 @@ test('retired subscription lists verified final backup without querying runtime 
  assert.equal((await f.service.subscriptionList(pilot,receipt)).backups[0].status,'unavailable');
 });
 
+test('pre-update backups are listed as restorable like other portal backups',async()=>{
+ const f=fixture();
+ f.entries.push({id:'update-'+'c'.repeat(32),project:'sample',branch:'PRD',database:'odoo',version:'20.0',format:'odoo-sql-zip',
+  revision:'a'.repeat(40),sha256:'b'.repeat(64),key:'portal/sample/update-'+'c'.repeat(32)+'.zip',size:1024,type:'update',createdAt:'2026-11-09T10:00:00Z'});
+ const [row]=(await f.service.subscriptionList(pilot,null)).backups;
+ assert.equal(row.type,'update');
+ assert.equal(row.restorable,true);
+});
+
 test('managed restores require the original scoped archive and a matching final receipt',async()=>{
  const f=fixture();
  const entry={id:'backup-test',project:'sample',branch:'PRD',database:'odoo',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildJobRetention, buildPipeline } from '../chart/app/builds.mjs';
+import { buildJobRetention, buildPipeline, updateBackupName } from '../chart/app/builds.mjs';
 const sha = 'a'.repeat(40);
 const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
   { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [] }
@@ -21,7 +21,7 @@ function fixture(phase, options = {}) {
   };
   const env = {record:{data:{name:'sample', ...(options.expired && {expiresAt:'2000-01-01'})}}};
   const pipeline = buildPipeline({kubernetes:k,config:{prometheusUrl:'http://prometheus.test',provisioning:{namespace:'test',postgresImage:'postgres',...options.settings}},
-    resolveEnvironment:async()=>env,installationToken:async()=>'test-token',
+    resolveEnvironment:async()=>env,installationToken:async()=>'test-token',backupTemplate:options.backupTemplate,
     apiRequest:async()=>({commit:{sha:options.head || sha}})});
   return {pipeline,record,state,writes};
 }
@@ -381,4 +381,88 @@ test('source pruning deletes at most one batch per pass', async () => {
   const f = sourcePruneFixture(builds);
   assert.equal(await f.pipeline.pruneSources(), 200);
   assert.equal(await f.pipeline.pruneSources(Date.now() + 11 * 60e3), 10);
+});
+
+const backupSettings={backups:{enabled:true}};
+const updateTemplate=calls=>async(pilot,type,comment)=>{calls.push({pilot,type,comment});
+  return {metadata:{labels:{'hmlab.io/project':'sample','hmlab.io/backup-job':'true'}},spec:{template:{spec:{containers:[{name:'backup',env:[{name:'BACKUP_TYPE',value:type}]}]}}}};};
+const jobReader=statuses=>async path=>{
+  if (path.includes('/deployments/')) return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:previous,status:{observedGeneration:1,availableReplicas:2,updatedReplicas:2}}};
+  if (path.includes('/pods?')) return {status:200,data:{items:[]}};
+  if (path.includes('/httproutes/')) { const name=path.split('/httproutes/')[1]; return {status:200,data:{metadata:{name,labels:{}},spec:{rules:[{backendRefs:[{name,port:80}]}]}}}; }
+  const name=path.split('/jobs/')[1];
+  if (name && name in statuses) return {status:200,data:statuses[name]==='passed'?{status:{succeeded:1}}:statuses[name]==='failed'?{status:{conditions:[{type:'Failed',status:'True'}]}}:{status:{active:1}}};
+  throw Error('Unexpected read '+path);
+};
+test('production maintenance starts the local rollback dump and an off-node update backup together',async()=>{
+  const calls=[];const f=fixture('quiescing',{settings:backupSettings,backupTemplate:updateTemplate(calls),read:jobReader({})});
+  await f.pipeline.step(f.record);
+  const jobs=f.writes.filter(w=>w.path.endsWith('/jobs'));
+  assert.deepEqual(jobs.map(w=>w.body.metadata.name),[f.state.id+'-backup',updateBackupName(f.state)]);
+  assert.match(updateBackupName(f.state),/^update-[a-f0-9]{32}$/);
+  const update=jobs[1].body;
+  assert.equal(update.metadata.labels['hmlab.io/backup-job'],'true');
+  assert.equal(update.metadata.labels['hmlab.io/build'],undefined);
+  assert.deepEqual(calls.map(c=>[c.type,c.comment]),[['update','Before update to '+sha.slice(0,8)]]);
+  const state=JSON.parse(f.writes.at(-1).body.data.state);
+  assert.equal(state.phase,'backing_up');
+  assert.equal(state.updateBackup,updateBackupName(f.state));
+});
+test('staging, first builds and disabled backups keep only the local rollback dump',async()=>{
+  for (const [settings,state] of [[backupSettings,{environment:'sample-stg-1'}],[backupSettings,{fresh:true}],[{backups:{enabled:true,preUpdateBackup:false}},{}],[{},{}]]) {
+    const calls=[];const f=fixture('quiescing',{settings,state,backupTemplate:updateTemplate(calls),read:jobReader({})});
+    await f.pipeline.step(f.record);
+    assert.deepEqual(f.writes.filter(w=>w.path.endsWith('/jobs')).map(w=>w.body.metadata.name),[f.state.id+'-backup']);
+    assert.equal(calls.length,0);
+    assert.equal(JSON.parse(f.writes.at(-1).body.data.state).updateBackup,undefined);
+  }
+});
+test('a pre-update backup that cannot start restarts the unchanged revision',async()=>{
+  const f=fixture('quiescing',{settings:backupSettings,backupTemplate:async()=>{throw Error('cluster unavailable');},read:jobReader({})});
+  await f.pipeline.step(f.record);
+  const state=JSON.parse(f.writes.at(-1).body.data.state);
+  assert.equal(state.phase,'recovering');
+  assert.equal(state.noDatabaseChange,true);
+  assert.match(state.failureMessage,/pre-update backup.*cluster unavailable/);
+  assert.equal(f.writes.filter(w=>w.path.includes('/deployments/')).at(-1).body.spec.replicas,previous.replicas);
+});
+test('the upgrade waits for both backups and never runs after a failed update backup',async()=>{
+  const id='build-'+'b'.repeat(32),update=updateBackupName({id});
+  for (const [statuses,phase] of [
+    [{[id+'-backup']:'passed',[update]:'running'},null],
+    [{[id+'-backup']:'running',[update]:'failed'},null],
+    [{[id+'-backup']:'passed',[update]:'failed'},'recovering'],
+    [{[id+'-backup']:'passed',[update]:'passed'},'upgrading']
+  ]) {
+    const f=fixture('backing_up',{settings:backupSettings,state:{updateBackup:update},read:jobReader(statuses)});
+    await f.pipeline.step(f.record);
+    const saved=f.writes.filter(w=>w.path.includes('/configmaps/'));
+    assert.equal(saved.length?JSON.parse(saved.at(-1).body.data.state).phase:null,phase);
+    const upgrade=f.writes.some(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===id+'-upgrade');
+    assert.equal(upgrade,phase==='upgrading');
+    if (phase==='recovering') assert.match(JSON.parse(saved.at(-1).body.data.state).failureMessage,/^Pre-update backup to backup storage failed; previous code retained/);
+  }
+});
+test('the backup prunes old rollback files only when off-node update backups are on',async()=>{
+  const spec=async settings=>{
+    const f=fixture('quiescing',{settings,read:jobReader({})});await f.pipeline.step(f.record);
+    return f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].command.join(' ');
+  };
+  assert.match(await spec({...backupSettings,buildLocalSnapshots:3}),/print\('Pruned rollback files:',prune\('\/backups',3\)\)/);
+  assert.match(await spec(backupSettings),/prune\('\/backups',2\)\)/);
+  assert.doesNotMatch(await spec({backups:{enabled:true,preUpdateBackup:false}}),/Pruned rollback files/);
+  assert.doesNotMatch(await spec({}),/Pruned rollback files/);
+  assert.throws(()=>fixture('queued',{settings:{buildLocalSnapshots:0}}),/buildLocalSnapshots/);
+});
+test('the PRD check pod always deletes its copy of the production dump',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  const f=fixture('queued',{state:{previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+    if (path.includes('/deployments/')) return {status:200,data:{metadata:{annotations:{}},spec:previous}};
+    if (path.includes('/clusters/')) return {status:200,data:{status:{image:'postgres'},spec:{}}};
+    throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
+  const restore=check.initContainers.find(c=>c.name==='restore').command.at(-1);
+  assert.match(restore,new RegExp("^trap 'rm -f /backups/"+f.state.id+"-check.dump' EXIT; createdb odoo; pg_restore "));
 });

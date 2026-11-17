@@ -1448,7 +1448,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
 
-  const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest, resolveEnvironment: async state => {
+  // `backups` is created below; the pre-update backup only runs after startup, once both exist.
+  const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest,
+    backupTemplate: async (pilot, type, comment) => backups ? backups.template(pilot, type, comment) : null,
+    resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
     if (!parent || parent.record.data.deleting) return null;
     const deleted=branchDeleted(parent.record.data,state.branch);
