@@ -177,3 +177,12 @@ test('sessions signed the pre-M4 way (no purpose prefix) are rejected',async()=>
  assert.equal((await f.call(path,{login:'owner',id:1})).status,200);
  assert.notEqual((await f.call(path,{login:'owner',id:1},'GET',undefined,{cookie:legacy})).status,200);
 });
+test('Sign out clears the session cookie for same-origin POST only',async()=>{
+ const f=fixture();
+ const out=await f.call('/github/logout',undefined,'POST');
+ assert.equal(out.status,303);assert.equal(out.headers.Location,'/projects');assert.equal(out.headers['Cache-Control'],'no-store');
+ const cookies=out.headers['Set-Cookie'];assert.ok(cookies.some(c=>/^hmlab_session=; .*Max-Age=0$/.test(c)));assert.ok(cookies.some(c=>c.startsWith('hmlab_oauth=;')));
+ const foreign=await f.call('/github/logout',undefined,'POST',undefined,{origin:'https://attacker.example'});
+ assert.equal(foreign.status,403);
+ assert.notEqual((await f.call('/github/logout',undefined,'GET'))?.status,303);
+});
