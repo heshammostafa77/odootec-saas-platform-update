@@ -5433,3 +5433,21 @@ Rollback: `helm rollback platform-setup 196 -n hmlab-platform` and
 `helm rollback platform-ui-preview 67 -n hmlab-platform`, or set
 `provisioning.backups.preUpdateBackup: false` (keeps the code, restores the old
 behaviour).
+
+## Production crons and outgoing mail (code ready, not enabled)
+
+Branch `feat/prd-crons-mail` (2026-11-17), Odoo.sh parity item 1 from the build
+pipeline review. Adds `provisioning.productionRuntime` (`cronThreads`,
+`smtpEgress`, both off by default) for new Production projects and
+`scripts/production-runtime.mjs` for existing ones. Details:
+[environment lifecycle](ENVIRONMENT-LIFECYCLE.md#production-runtime-scheduled-actions-and-outgoing-mail).
+
+Read-only plans on 2026-11-17 (`--cron-threads 1 --smtp-egress on`): every
+Production database has **no active outgoing mail server** and no queued e-mail.
+The four SaaS tenants each have 37 overdue active scheduled actions,
+`construction-saas-kit` and `hmlab-ee20-verify` 2. Staging is refused.
+
+Not deployed and not enabled anywhere. Enabling SMTP needs a decision on the
+outgoing server: customers configure their own in Odoo, or the platform
+provides a default relay (not implemented). Rollback for an enabled project:
+rerun the script with `--cron-threads 0 --smtp-egress off --apply`.

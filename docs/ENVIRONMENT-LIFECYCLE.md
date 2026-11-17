@@ -49,7 +49,35 @@ temporary files. The check pod deletes its own copy of the Production dump when
 it ends. Set `provisioning.backups.preUpdateBackup: false` to turn the off-node
 backup off; local dumps are then never pruned, as before.
 
-## Cleanup memory and coordination
+## Production runtime: scheduled actions and outgoing mail
+
+Like Odoo.sh, Production can run scheduled actions and send e-mail; Staging and
+Development never do (their data is neutralized and their Odoo always runs with
+`--max-cron-threads=0` and no SMTP egress). Both are off by default.
+
+- **New projects** follow `provisioning.productionRuntime`: `cronThreads` (0–4)
+  sets `--max-cron-threads` on the Production Odoo container, and
+  `smtpEgress: true` creates NetworkPolicy `<project>-smtp-egress`. That policy
+  selects the serving Odoo pods only (not build Jobs) and allows TCP 25, 465, 587
+  and 2525 to public addresses; private, cluster, CGNAT, loopback and
+  link-local ranges stay blocked.
+- **Existing projects**, one at a time:
+  `node scripts/production-runtime.mjs --project NAME --cron-threads 1 --smtp-egress on`
+  prints a read-only plan: current and target settings, overdue scheduled
+  actions, queued outgoing e-mails and configured outgoing mail servers. Add
+  `--apply --context <kubectl context>` to create or remove the policy and patch the
+  Odoo arguments; patching the arguments restarts Odoo (Recreate, a short outage). The
+  script refuses Staging, a held rollout lock, active builds or imports, and
+  queued e-mails that would be sent at once (`--allow-queued-mail` overrides).
+  Build rollouts keep the Deployment's arguments, so the setting survives later
+  builds.
+- SMTP egress only opens the network. Odoo still needs an outgoing mail server
+  (Settings > Technical > Outgoing Mail Servers); without one, mail fails and is
+  marked as an exception. No platform default relay is configured.
+- When crons are first enabled, overdue scheduled actions run shortly after the
+  restart (once each).
+
+
 
 Cleanup requests paged `PartialObjectMetadataList` responses from Kubernetes,
 which omit ConfigMap source bundles. Requests are bounded to 2MiB; unsupported or
