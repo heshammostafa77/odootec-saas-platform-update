@@ -91,7 +91,11 @@ def plan(c,p,dependencies=None):
  for kind in credentials.FIELDS:
   if kind=='dns' and c['dns']['mode']!='cloudflare':continue
   for n in credentials.REPLICAS[kind]:refs.append({'kind':kind,'name':credentials.reference(c,kind),'namespace':c[n],'keys':sorted(credentials.FIELDS[kind])})
- if p['backupTrust']['mode']=='secretCA':refs.append({'kind':'backup-ca','name':p['backupTrust']['caSecret'],'namespace':ns,'keys':[p['backupTrust']['caKey']],'expectedSHA256':p['backupTrust']['caSHA256']})
+ if p['backupTrust']['mode']=='secretCA':
+  for target in [ns,c['storeNamespace']]:refs.append({'kind':'backup-ca','name':p['backupTrust']['caSecret'],'namespace':target,'keys':[p['backupTrust']['caKey']],'expectedSHA256':p['backupTrust']['caSHA256']})
+ # SFTP gateway files supplied by the operator: SSH host key, internal API TLS and the CA the portal trusts.
+ for kind,target,keys in [('sftp-host-key',c['transferNamespace'],['ssh_host_ed25519_key']),('sftp-tls',c['transferNamespace'],['tls.crt','tls.key']),('sftp-ca',ns,['ca.crt'])]:
+  refs.append({'kind':kind,'name':install+'-'+kind,'namespace':target,'keys':keys})
  add('secrets',['namespaces'],references=refs,ready={'type':'owned-secret-references-ready'})
  tls=[]
  if p['tls']['mode']=='acmeCloudflare':
@@ -108,7 +112,7 @@ def plan(c,p,dependencies=None):
  for obj in database:
   if obj['kind']=='Cluster':obj['spec'].setdefault('inheritedMetadata',{})['labels']={LABEL:install,'odoo-platform.io/component':'database'}
   if obj['kind']=='ObjectStore' and p['backupTrust']['mode']=='secretCA':obj['spec']['configuration']['endpointCA']={'name':p['backupTrust']['caSecret'],'key':p['backupTrust']['caKey']}
- add('database',['barman-cloud','secrets','network'],database,ready={'type':'cnpg-ready-and-three-distinct-workers'})
+ add('database',['barman-cloud','secrets','network'],database,ready={'type':'cnpg-ready-on-distinct-workers'})
  add('backup-schedule',['database'],[stamp(x,c,'backup') for x in base if x['kind']=='ScheduledBackup'])
  # The portal is not part of bootstrap: deploy.py portal-plan/portal-install apply the shared charts with Helm.
  blockers=['Cloud creation/live deployment disabled','Real CSI, network, DNS/TLS, S3/restore and failover acceptance required','Independent Odoo images and published snapshot worker still need destination pull verification']

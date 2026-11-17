@@ -143,7 +143,8 @@ reservation ConfigMap's runtime data is never overwritten on repeat runs.
 
 At the owned Secret-reference gate, authorize credentials separately, then invoke
 for each referenced kind (bootstrap/connect/monitoring/alertmanager/github/backup/
-registry, and DNS if configured). Generated keys stay in Kubernetes and never print:
+registry, DNS if configured, and the Store and SFTP gateway kinds below). Generated keys
+stay in Kubernetes and never print:
 
 ```sh
 python scripts/deploy.py authorize --bundle build/deployment-review-v1 --phase credentials --cluster-uid CLUSTER_UID --output state/credential-grant.json
@@ -156,6 +157,29 @@ PRIVATE_LOCAL_KEY_PATH`; only file paths go on argv. For custom backup trust use
 Standard inputs use a real no-echo terminal and have no argv/stdin value fallback.
 Existing credentials are preserved by identity/version; rotation is separate.
 
+Store and SFTP gateway credentials:
+
+| Kind | Input | Namespaces |
+|---|---|---|
+| `store-tenant`, `saas-report`, `managed-saas`, `sftp-token`, `store-mfa` | generated, never shown | Store and/or platform, transfer |
+| `store-smtp` | typed without echo: `SMTP_URL` (`smtp://` or `smtps://`) and `STORE_MAIL_FROM` | Store |
+| `sftp-host-key` | `--key-file`: an OpenSSH Ed25519 private key | transfer |
+| `sftp-tls` | `--cert-file`, `--key-file`: the gateway's internal API certificate | transfer |
+| `sftp-ca` | `--ca-file`: the CA that signed `sftp-tls`, trusted by the portal | platform |
+
+Create the gateway files on the management machine and keep them private:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C sftp-host -f state/sftp/host
+ssh-keygen -lf state/sftp/host.pub          # SHA256 fingerprint for the portal values below
+openssl req -x509 -newkey ed25519 -nodes -days 3650 -subj /CN=sftp-ca -keyout state/sftp/ca.key -out state/sftp/ca.crt
+openssl req -newkey ed25519 -nodes -subj /CN=INSTALLATION-sftp -keyout state/sftp/tls.key -out state/sftp/tls.csr
+openssl x509 -req -in state/sftp/tls.csr -CA state/sftp/ca.crt -CAkey state/sftp/ca.key -days 825 \
+  -extfile <(printf 'subjectAltName=DNS:INSTALLATION-sftp.TRANSFER_NAMESPACE.svc') -out state/sftp/tls.crt
+```
+
+Replace `INSTALLATION` and `TRANSFER_NAMESPACE` with the configured values.
+
 DNS-01 certificate issuance uses the selected cert-manager/Cloudflare references.
 **A/AAAA routing records are not automatically changed by this executor.** At the
 DNS wait, explicitly create/verify the new pilot wildcard/portal records against the
@@ -164,8 +188,8 @@ for this initial direct-Gateway profile. Do not modify HMLAB records. Native run
 checks DNS/Gateway/TLS coverage when creating projects; the shared wildcard stays.
 
 Readiness checks CRD/controller generations, certificate SAN/expiry, Gateway address,
-DNS match, three Ready CNPG instances on distinct workers, Secret references and
-Secret references. They are readiness probes, not restore/failover certification.
+DNS match, every configured CNPG instance Ready on its own worker, and Secret
+references. They are readiness probes, not restore/failover certification.
 A timed-out run stays paused until an explicit `--resume-timeout` with a fresh
 matching grant. Eligible completed-run updates use `--new-attempt`; database/image/
 bootstrap/storage, CRD and other protected migrations are refused.
@@ -182,11 +206,25 @@ python scripts/deploy.py authorize --bundle build/deployment-review-v1 --phase p
 python scripts/deploy.py portal-install --bundle build/deployment-review-v1 --authorization state/portal-grant.json --endpoint TARGET_ENDPOINT --cluster-id CLUSTER_ID --cluster-uid CLUSTER_UID --journal state/bootstrap.json --portal-plan state/portal-plan [--values state/portal.private.yaml]
 ```
 
+The plan holds five releases: Shell assets, portal, Store (`odootec-store` in the Store
+namespace, using the bootstrap's `odootec-store-db`), SFTP gateway (its own DigitalOcean load
+balancer on port 2222, open only to `sftpSourceCIDRs` from the deployment policy, about $12 a
+month) and React UI. The portal's private values file must set the gateway's host key
+fingerprint (from `ssh-keygen -lf`):
+
+```yaml
+github:
+  provisioning:
+    backups:
+      sftp:
+        hostFingerprint: SHA256:...
+```
+
 Review `state/portal-plan/*.yaml` (the exact manifests) and `*.values.json` first. The install
 refuses if the git revision, the DigitalOcean profile, the private values file or any rendered
 manifest changed since the plan, if the bootstrap journal is incomplete or bound to another
 bundle or cluster, or if the cluster identity does not match. It installs the Shell assets, the
-portal and the React UI in that order, each with `--atomic --wait`. Later portal updates follow
+portal, Store, SFTP gateway and React UI in that order, each with `--atomic --wait`. Later portal updates follow
 the HMLAB workflow: merge to `main`, then a new plan, grant and install.
 
 ## State, interruption and acceptance

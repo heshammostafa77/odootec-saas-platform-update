@@ -124,10 +124,11 @@ def readiness(step,api):
   for ref in step.get('secretReferences',[]):
    o=api.read(('v1','Secret',ref['namespace'],ref['name']));owned(o,api.installation)
    if sorted(o.get('data',{}))!=sorted(ref['keys']):raise Refused('Credential keys differ from the reviewed references')
- if kind=='cnpg-ready-and-three-distinct-workers':
+ if kind=='cnpg-ready-on-distinct-workers':
   for wanted in [o for o in step['objects'] if o['kind']=='Cluster']:
    pods=api.list('v1','Pod',wanted['metadata']['namespace'],'cnpg.io/cluster='+wanted['metadata']['name']);uid=api.read(wanted)['metadata']['uid']
-   if len(pods)!=3 or len({p.get('spec',{}).get('nodeName') for p in pods})!=3 or any(not condition(p,'Ready') or not any(r.get('uid')==uid for r in p['metadata'].get('ownerReferences',[])) for p in pods):return False
+   n=wanted['spec']['instances']
+   if len(pods)!=n or len({p.get('spec',{}).get('nodeName') for p in pods})!=n or any(not condition(p,'Ready') or not any(r.get('uid')==uid for r in p['metadata'].get('ownerReferences',[])) for p in pods):return False
  if kind=='tls-secret-san-and-expiry':
   import base64
   from deployment_common import command

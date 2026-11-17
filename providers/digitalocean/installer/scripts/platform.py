@@ -27,13 +27,13 @@ def dns_name(value):
 
 
 def validate(config):
-    expected={'schemaVersion','provider','context','installation','platformNamespace','projectsNamespace','baseDomain','email','storageClass','productionDatabaseInstances','platformDatabaseInstances','stagingDatabaseInstances','plannedProductionProjects','plannedStagingEnvironments','backup','registry','github','dns','secretRefs'}
+    expected={'schemaVersion','provider','context','installation','platformNamespace','projectsNamespace','storeNamespace','transferNamespace','baseDomain','email','storageClass','productionDatabaseInstances','platformDatabaseInstances','stagingDatabaseInstances','plannedProductionProjects','plannedStagingEnvironments','backup','registry','github','dns','secretRefs'}
     if set(config)!=expected:raise ValueError('Unknown or missing configuration fields; credentials do not belong in this file')
     if config['schemaVersion']!=1 or config['provider'] not in ['digitalocean','generic']:raise ValueError('Unknown schema/provider')
     if not isinstance(config['context'],str) or not re.fullmatch(r'[A-Za-z0-9_.:@/-]{1,253}',config['context']):raise ValueError('An explicit kubeconfig context is required')
-    for key in ['installation','platformNamespace','projectsNamespace','storageClass']:
+    for key in ['installation','platformNamespace','projectsNamespace','storeNamespace','transferNamespace','storageClass']:
         if not re.fullmatch(r'[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?',config[key]):raise ValueError('Invalid Kubernetes name: '+key)
-    if config['platformNamespace']==config['projectsNamespace']:raise ValueError('Use separate platform and project namespaces')
+    if len({config[k] for k in ['platformNamespace','projectsNamespace','storeNamespace','transferNamespace']})!=4:raise ValueError('Use separate platform, project, Store and transfer namespaces')
     dns_name(config['baseDomain'])
     if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',config['email']):raise ValueError('A certificate notification email is required')
     # HA: a primary plus one or two standbys on distinct workers (docs/PORTAL-PROVIDERS.md, phase 4).
@@ -69,7 +69,8 @@ def configure(path):
     print('Enter non-secret values only. No password, token, kubeconfig or private key will be requested.')
     c={'schemaVersion':1,'provider':ask('Provider','digitalocean'),'context':ask('Target/future kubeconfig context (cluster may not exist yet)'),
        'installation':ask('Installation/release name','odoo-platform'),'platformNamespace':ask('Platform namespace','odoo-platform'),
-       'projectsNamespace':ask('Projects namespace','odoo-projects'),'baseDomain':ask('Base domain (example: apps.example.com)'),
+       'projectsNamespace':ask('Projects namespace','odoo-projects'),'storeNamespace':ask('Store namespace','odoo-store'),
+       'transferNamespace':ask('SFTP transfer namespace','odoo-transfer'),'baseDomain':ask('Base domain (example: apps.example.com)'),
        'email':ask('Certificate email'),'storageClass':ask('Existing CSI StorageClass name'),
        'productionDatabaseInstances':3,'platformDatabaseInstances':3,'stagingDatabaseInstances':1,
        'plannedProductionProjects':int(ask('Expected Production project count','1')),

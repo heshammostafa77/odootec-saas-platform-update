@@ -116,7 +116,7 @@ class CredentialTransportTests(unittest.TestCase):
  setUp=LiveDeploymentTests.setUp
  def inputs(self):
   c=json.loads((ROOT/'examples/digitalocean.config.json').read_text());self.fixture.api.installation=c['installation'];refs=[];receipts={}
-  for field in ['platformNamespace','projectsNamespace']:
+  for field in ['platformNamespace','projectsNamespace','storeNamespace']:
    ns=c[field];o={'apiVersion':'v1','kind':'Namespace','metadata':{'name':ns,'uid':'namespace-'+ns,'resourceVersion':'1','labels':{B.LABEL:c['installation']}}};self.fixture.objects['/api/v1/namespaces/'+ns]=o;receipts['v1|Namespace||'+ns]={'uid':o['metadata']['uid']}
    refs.append({'kind':'backup','namespace':ns,'name':c['backup']['existingSecret'],'keys':['ACCESS_KEY_ID','ACCESS_SECRET_KEY']})
   bundle={'config':c,'bundleSHA256':'a'*64,'deploymentPolicy':{'accountID':'account-123456'},'bootstrapPlan':{'steps':[{'id':'secrets','secretReferences':refs}]}}
@@ -126,7 +126,7 @@ class CredentialTransportTests(unittest.TestCase):
   values={'ACCESS_KEY_ID':'synthetic-credential-id','ACCESS_SECRET_KEY':'synthetic-credential-value'}
   with self.assertRaises(ValueError):S.apply(b,self.fixture.api,self.j,g,kind='backup',bootstrap_state=state,values=values)
   result=S.apply(b,self.fixture.api,self.j,g,kind='backup',bootstrap_state=state,collect=lambda *_:self.fail('Must preserve existing credential bytes'))
-  self.assertEqual(result['createdOrPreserved'],2);self.assertNotIn('synthetic-credential',self.j.path.read_text());self.assertEqual(len([c for c in self.fixture.calls if c[0]=='POST' and '?' not in c[1]]),2)
+  self.assertEqual(result['createdOrPreserved'],3);self.assertNotIn('synthetic-credential',self.j.path.read_text());self.assertEqual(len([c for c in self.fixture.calls if c[0]=='POST' and '?' not in c[1]]),3)
   self.assertEqual(S.apply(b,self.fixture.api,self.j,g,kind='backup',bootstrap_state=state)['values'],'REDACTED')
  def test_secret_content_rotation_or_namespace_replacement_is_not_adopted(self):
   b,state,g=self.inputs();values={'ACCESS_KEY_ID':'synthetic-id','ACCESS_SECRET_KEY':'synthetic-value'};S.apply(b,self.fixture.api,self.j,g,kind='backup',bootstrap_state=state,values=values)

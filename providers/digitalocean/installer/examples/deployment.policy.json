@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "accountID": "replace-with-account-uuid",
   "portalImage": "registry.digitalocean.com/your-registry/portal-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "storeImage": "registry.digitalocean.com/your-registry/odootec-store@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "sftpImage": "registry.digitalocean.com/your-registry/sftp-gateway@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "sftpSourceCIDRs": [
+    "198.51.100.10/32"
+  ],
   "stateBackend": {
     "organization": "your-organization",
     "workspace": "odoo-platform-pilot"

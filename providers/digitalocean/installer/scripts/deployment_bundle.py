@@ -4,8 +4,15 @@ from pathlib import Path
 from deployment_common import ROOT,Refused,digest,file_digest,load,private_write
 
 def validate_policy(p,c):
- if set(p)!={'schemaVersion','accountID','portalImage','stateBackend','mode','reviewedCosts','independentImagesVerified','reviewedPortalPermissions'} or p['schemaVersion']!=1 or p['mode']!='pilot' or not isinstance(p['accountID'],str) or not re.fullmatch('[A-Za-z0-9-]{8,100}',p['accountID']) or type(p['reviewedCosts']) is not bool or type(p['independentImagesVerified']) is not bool or type(p['reviewedPortalPermissions']) is not bool:raise Refused('Explicit non-secret pilot deployment policy required')
- if not re.fullmatch(re.escape(c['registry']['destination'])+r'/[a-z0-9/-]+@sha256:[a-f0-9]{64}',p['portalImage']):raise Refused('Portal image must be pinned in the selected private registry')
+ if set(p)!={'schemaVersion','accountID','portalImage','storeImage','sftpImage','sftpSourceCIDRs','stateBackend','mode','reviewedCosts','independentImagesVerified','reviewedPortalPermissions'} or p['schemaVersion']!=1 or p['mode']!='pilot' or not isinstance(p['accountID'],str) or not re.fullmatch('[A-Za-z0-9-]{8,100}',p['accountID']) or type(p['reviewedCosts']) is not bool or type(p['independentImagesVerified']) is not bool or type(p['reviewedPortalPermissions']) is not bool:raise Refused('Explicit non-secret pilot deployment policy required')
+ for key in ['portalImage','storeImage','sftpImage']:
+  if not re.fullmatch(re.escape(c['registry']['destination'])+r'/[a-z0-9/-]+@sha256:[a-f0-9]{64}',p[key]):raise Refused('Portal, Store and SFTP images must be pinned in the selected private registry')
+ # SFTP clients connect directly to the gateway's load balancer; only listed source networks may.
+ import ipaddress
+ if not isinstance(p['sftpSourceCIDRs'],list) or not p['sftpSourceCIDRs']:raise Refused('List the networks allowed to upload over SFTP')
+ for item in p['sftpSourceCIDRs']:
+  n=ipaddress.ip_network(item,strict=True)
+  if n.prefixlen<(16 if n.version==4 else 48):raise Refused('SFTP source networks are too broad')
  load('live_terraform').backend(p['stateBackend'])
 
 def execution_sources():
@@ -59,7 +66,7 @@ def assert_live(value):
  p=value['deploymentPolicy'];network=value['installerPolicy']['network'];c=value['config']
  if not p['reviewedCosts'] or not p['independentImagesVerified'] or not network['reviewedForLive']:raise Refused('Costs, independent images and network must be reviewed before future execution')
  if c['baseDomain']=='cloud.odootec.com' or c['baseDomain'].endswith('.example.com') or c['github']['owner']=='your-account' or any(x in p['accountID'] for x in ['replace','your-']):raise Refused('Example or existing HMLAB operational identity refused')
- if any('@sha256:'+'0'*64 in x for x in [p['portalImage'],value['portalPolicy']['images']['nginx']]):raise Refused('Placeholder image digests cannot be deployed')
+ if any('@sha256:'+'0'*64 in x for x in [p['portalImage'],p['storeImage'],p['sftpImage'],value['portalPolicy']['images']['nginx']]):raise Refused('Placeholder image digests cannot be deployed')
  from urllib.parse import urlsplit
  monitoring=urlsplit(value['descriptor']['config']['prometheusUrl'])
  services=[o for step in value['bootstrapPlan']['steps'] if step['id']=='monitoring' for o in step['objects'] if o['kind']=='Service']
@@ -67,6 +74,6 @@ def assert_live(value):
  if value['installerPolicy']['tls']['mode']=='acmeCloudflare' and 'staging' in value['installerPolicy']['tls']['acmeDirectory']:raise Refused('A publicly trusted certificate issuer is required for live pilot HTTPS')
  import ipaddress
  docs=[ipaddress.ip_network(x) for x in ['192.0.2.0/24','198.51.100.0/24','203.0.113.0/24','2001:db8::/32']]
- for group in ['httpsCIDRs','apiServerCIDRs','webhookSourceCIDRs']:
-  if any(any(ipaddress.ip_network(x).version==d.version and ipaddress.ip_network(x).overlaps(d) for d in docs) for x in network[group]):raise Refused('Documentation/example network ranges cannot authorize deployment')
+ for group,values in [*[(g,network[g]) for g in ['httpsCIDRs','apiServerCIDRs','webhookSourceCIDRs']],('sftpSourceCIDRs',p['sftpSourceCIDRs'])]:
+  if any(any(ipaddress.ip_network(x).version==d.version and ipaddress.ip_network(x).overlaps(d) for d in docs) for x in values):raise Refused('Documentation/example network ranges cannot authorize deployment')
  return value

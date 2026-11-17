@@ -44,11 +44,15 @@ note and that action preserve deployment and verification history.
 - **Phase 6c, backup bucket versions** (merged, PR #105 `4605593`): installer Terraform only. The versioned Spaces bucket
   expires old versions after 30 days and incomplete uploads after 7; plan review enforces both. No portal
   change: archive reads are already SHA-256/size verified.
-- **Phase 7, installer switch-over** (in review): user chose Helm install, runtime retired. The installer
+- **Phase 7, installer switch-over** (merged, PR #107 `3ed4bea`): user chose Helm install, runtime retired. The installer
   installs `apps/portal` and `apps/ui` with Helm (`portal-plan` / `portal-install`, exact grant, re-render
-  check). The frozen portal copy, overlays, cloud runtime, workers and pilot activation are removed. Installer
-  checks: 109 unit tests and a Helm render of the shared portal. Still open: 6d (Proxmox view, DNS provider),
-  and the Store/SFTP gateway in the installer. No DigitalOcean resource exists.
+  check). The frozen portal copy, overlays, cloud runtime, workers and pilot activation are removed.
+- **Store and SFTP gateway in the installer** (in review): bootstrap adds Store and transfer namespaces and the
+  Store database (2 instances, WAL/daily backups to Spaces); new credential kinds (Store SMTP/MFA/tenant key,
+  SaaS report, managed SaaS token, SFTP token, host key, API TLS and CA); `portal-plan` installs five releases
+  (Shell assets, portal, Store, SFTP gateway, React UI). The bootstrap's database readiness now checks each
+  cluster's own instance count (it assumed 3). Still open: 6d, the portal catalog and managed SaaS release
+  definitions on DigitalOcean. No DigitalOcean resource exists.
 
 ## Monitoring namespace network policies (deployed)
 
