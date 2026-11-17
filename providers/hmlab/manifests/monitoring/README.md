@@ -72,6 +72,12 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   `HMLABPostgresMemoryHigh` (80–90 % of the PostgreSQL memory limit, warning),
   `HMLABPostgresMemoryCritical` (> 90 %, critical) and `HMLABPostgresOOMKilled` (critical). Volumes
   only mounted during builds (`*-build-backups`) report no usage and are not covered.
+- `KubeJobFailed` is the HMLAB version in `alerts.yaml` (group `hmlab-jobs`); the chart's own rule is
+  disabled in `values.yaml` (`defaultRules.disabled`). It leaves out portal build steps
+  `build-<id>-copy|check|backup|refresh|upgrade`: the portal keeps the serving environment unchanged or
+  rolls it back and the build card names the cause. Failed build `-restore` Jobs (recovery required),
+  off-site backup Jobs and all other Jobs still alert. Apply `alerts.yaml` before the Helm upgrade so
+  there is no gap.
 - Silences and notification state live in an `emptyDir` and are lost if the pod restarts.
 - To silence an alert, port-forward `svc/hmlab-monitor-kube-prometh-alertmanager 9093` and use the UI,
   or add a silence through Grafana's Alertmanager datasource.

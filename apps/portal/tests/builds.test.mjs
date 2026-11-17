@@ -581,3 +581,70 @@ test("stagingFreshData 'always' marks every configured Staging push for a fresh 
   await pipeline.enqueue({project:'sample',stateName:'s',record:{data:{name:'sample',fullName:'o/sample'}}},{after:sha,ref:'refs/heads/feature',commits:[]},undefined,true);
   assert.equal(JSON.parse(writes[0].data.state).freshData,undefined);
 });
+
+// Failure reasons (2026-11-17 end-to-end test): the card shows the first message line, so it must name the cause.
+const odooLog = (level, logger, text) => '2026-11-17 08:51:16,288 15 ' + level + ' odoo ' + logger + ': ' + text;
+const runnerWrapper = ['Traceback (most recent call last):', '  File "/runner/runner.py", line 249, in _execute', '    subprocess.run(command, check=True)',
+  "subprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo']' returned non-zero exit status 1."];
+test('failure reasons name failed tests, the real exception and its file, not the runner wrapper', async()=>{
+ const {failureReason}=await import('../chart/app/builds.mjs');
+ assert.equal(failureReason([odooLog('ERROR','odoo.addons.e2e_probe.tests.test_probe','FAIL: TestProbe.test_release_record'),
+   'Traceback (most recent call last):','  File "/work/addons/e2e_probe/tests/test_probe.py", line 7, in test_release_record','AssertionError: False is not true',
+   odooLog('ERROR','odoo.tests.result',"1 failed, 0 error(s) of 1 tests when loading database 'odoo'"),...runnerWrapper].join('\n')),
+  'Tests failed (1 failed, 0 error(s) of 1 tests): TestProbe.test_release_record (e2e_probe): AssertionError: False is not true');
+ assert.equal(failureReason([odooLog('INFO','odoo.modules.loading','loading e2e_extra/security/ir.model.access.csv'),
+   odooLog('ERROR','odoo.registry','Failed to load registry'),'Traceback (most recent call last):','  File "/usr/lib/python3/dist-packages/odoo/tools/convert.py", line 771',
+   "KeyError: 'ir.model.access'",...runnerWrapper].join('\n')), "KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv");
+ assert.equal(failureReason(['Traceback (most recent call last):','  File "/work/addons/e2e_probe/models/probe.py", line 11','    def broken(self)','                    ^',
+   "SyntaxError: expected ':'"].join('\n')), "SyntaxError: expected ':' in e2e_probe/models/probe.py line 11");
+ assert.equal(failureReason(['Traceback (most recent call last):','  File "/work/addons/e2e_probe/migrations/20.0.1.0.2/pre-migrate.py", line 8, in migrate',
+   'RuntimeError: drill',...runnerWrapper].join('\n')), 'RuntimeError: drill in e2e_probe/migrations/20.0.1.0.2/pre-migrate.py line 8');
+ assert.equal(failureReason(odooLog('CRITICAL','odoo.service.server','Failed to initialize database `odoo`.')+'\n   ^^^^^^^^\n'), 'Failed to initialize database `odoo`.');
+ assert.equal(failureReason('ERROR: password authentication failed for user "odoo"\n'), '');
+});
+
+test('a failed check leads with the reason and keeps a redacted log excerpt in the record', async()=>{
+ const id='build-'+'b'.repeat(32);
+ const log=[odooLog('ERROR','odoo.addons.demo.tests.test_x','FAIL: TestX.test_y'),'AssertionError: 1 != 2','PGPASSWORD=hunter2 leaked line',...runnerWrapper].join('\n');
+ const f=fixture('checking',{read:async path=>{
+  if(path.includes('/jobs/'+id+'-check'))return {status:200,data:{status:{failed:1,conditions:[{type:'Failed',status:'True'}]}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[{metadata:{name:'check-pod'},status:{containerStatuses:[{name:'odoo',state:{terminated:{exitCode:1,reason:'Error'}}}]}}]}};
+  if(path.includes('/check-pod/log'))return {status:200,data:log};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'failed');
+ assert.equal(state.message.split('\n')[0],'Checks failed: Tests failed: TestX.test_y (demo): AssertionError: 1 != 2');
+ assert.match(state.failureLogs.check,/FAIL: TestX.test_y/);
+ assert.doesNotMatch(JSON.stringify(state),/hunter2/);
+});
+
+test('a rollback keeps the upgrade failure as its first message line', async()=>{
+ const f=fixture('recovering',{state:{failureReason:'RuntimeError: drill in demo/migrations/1.0/pre-migrate.py line 8'}}),writes=[];
+ const routes=(await import('../chart/app/project-envoy.mjs')).envoyResources({gatewayName:'edge',httpsListener:'https'},{project:'sample',workloadNamespace:'test',host:'test.example.com'},true).slice(0,2);
+ for(const r of routes)Object.assign(r.metadata,{uid:r.metadata.name,resourceVersion:'1'});
+ const k=async(path,body,method)=>{
+  if(body){writes.push({path,body,method});return{status:200,data:body};}
+  if(path.includes('/deployments/'))return{status:200,data:{metadata:{generation:1,resourceVersion:'1',labels:{'hmlab.io/proxy-mode':'envoy-only'}},spec:previous,status:{observedGeneration:1,availableReplicas:2,updatedReplicas:2}}};
+  if(path.includes('/httproutes/'))return{status:200,data:routes.find(r=>path.endsWith('/'+r.metadata.name))};
+  throw Error('Unexpected '+path);
+ };
+ const saved=globalThis.fetch;globalThis.fetch=async()=>({status:200});
+ try{await buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>({record:{data:{}}})}).step(f.record);}finally{globalThis.fetch=saved;}
+ const state=JSON.parse(writes.at(-1).body.data.state);
+ assert.equal(state.phase,'rolled_back');
+ assert.equal(state.message,'Rolled back: RuntimeError: drill in demo/migrations/1.0/pre-migrate.py line 8\nPrevious database and code restored');
+});
+
+test('build logs fall back to the saved excerpt once the failed pod is gone', async()=>{
+ const id='build-'+'e'.repeat(32);
+ const k=async path=>{
+  if(path.endsWith('/configmaps/'+id))return {status:200,data:{metadata:{labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({phase:'failed',jobType:'check',failureLogs:{check:'[odoo]\nKeyError: x'}})}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+  throw Error('Unexpected '+path);
+ };
+ const result=await buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null}).logs(id);
+ assert.match(result.logs,/\[check \/ saved when the step failed\]\n\[odoo\]\nKeyError: x/);
+ assert.ok(result.diagnostics.some(row=>/KeyError/.test(row.message)));
+});
