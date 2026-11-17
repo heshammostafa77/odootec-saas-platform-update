@@ -5463,6 +5463,30 @@ default relay. Before enabling a project, tell its owner to add one, otherwise
 mail is marked as failed. Rollback for an enabled project:
 rerun the script with `--cron-threads 0 --smtp-egress off --apply`.
 
+## Portal sign out live (2026-11-17)
+
+PR #70 (merge `f3e93d7`) adds sign out: `POST /github/logout` in
+`apps/portal/chart/app/github.mjs` (same-origin `Origin` only, clears
+`hmlab_session` and `hmlab_oauth`, `no-store`, 303 to `/projects`), and in the
+React UI an account menu (avatar → "Signed in with GitHub as …" → Sign out)
+plus a sign-out icon in the project and SaaS workspace headers.
+
+- **platform-setup** 198 → **199** (03:49 UTC). Revision 198 (PR #69, another
+  session) was being rolled out at the same moment; this upgrade waited for it
+  and was rebuilt from `f3e93d7` so the render diff against 198 was only
+  `github.mjs.gz` (+ app checksum). Live checks: same-origin POST → 303
+  `/projects` with both cookies `Max-Age=0`; cross-origin POST → 403;
+  `/projects`, `/api/projects`, `/setup`, `/github/login` unchanged; no errors
+  in the pod log.
+- **platform-ui-preview** 68 → **69** (03:50 UTC). Render diff: JS/CSS bundle
+  only; bundle contains the sign-out form and the revision 68 backup text.
+
+Sessions stay stateless signed cookies: sign out ends the session in that
+browser; a copied cookie remains valid until it expires (8 h).
+
+Rollback: `helm rollback platform-ui-preview 68 -n hmlab-platform`, then
+`helm rollback platform-setup 198 -n hmlab-platform`.
+
 ## Staging fresh copy and Rebuild (code ready, not deployed)
 
 Branch `feat/staging-fresh-rebuild` (2026-11-17), Odoo.sh parity item 3 from the
