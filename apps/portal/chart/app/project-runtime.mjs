@@ -6,9 +6,12 @@ import { createRequire } from 'node:module';
 import { runtimePlan, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
 
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
-const factsQuery = "SELECT (SELECT count(*) FROM ir_cron WHERE active AND nextcall < now() at time zone 'utc'), " +
+// mail_mail exists only with Odoo's mail app. PostgreSQL rejects a plain reference to a missing table even
+// inside an unused CASE branch, so the count runs as dynamic SQL (query_to_xml) only when the table exists.
+export const factsQuery = "SELECT (SELECT count(*) FROM ir_cron WHERE active AND nextcall < now() at time zone 'utc'), " +
   "(SELECT count(*) FROM ir_mail_server WHERE active), " +
-  "(CASE WHEN to_regclass('public.mail_mail') IS NULL THEN 0 ELSE (SELECT count(*) FROM mail_mail WHERE state='outgoing') END)";
+  "(CASE WHEN to_regclass('public.mail_mail') IS NULL THEN 0 ELSE " +
+  "(xpath('/row/c/text()', query_to_xml('SELECT count(*) AS c FROM mail_mail WHERE state=''outgoing''', false, true, '')))[1]::text::int END)";
 
 // Read-only psql in the project's PostgreSQL primary, the same exec channel as the volume usage probe.
 export function postgresFacts(namespace, pod) {
