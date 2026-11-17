@@ -105,3 +105,21 @@ test('months are added on the calendar', () => {
   assert.equal(addMonths(new Date('2026-01-31T00:00:00Z'), 1).toISOString(), '2026-02-28T00:00:00.000Z');
   assert.equal(addMonths(new Date('2026-11-17T20:00:00Z'), 12).toISOString(), '2027-11-17T20:00:00.000Z');
 });
+
+test('an unarchived repository is checked again hourly, so a hand-archived one is recorded', async () => {
+  let now = at, archived = false, calls = 0;
+  const h = harness({ stored, clock: () => now, archive: async () => { calls++; if (!archived) throw Error('GitHub request failed (403).'); return true; } });
+  await h.retirement.action('order-1', 'purge', 'x.example');
+  await h.retirement.reconcile(h.record());
+  assert.equal(h.state().purge.repositoryArchived, false);
+  now = new Date(at.getTime() + 30 * 60000);
+  await h.retirement.reconcile(h.record());
+  assert.equal(calls, 1, 'not before an hour');
+  archived = true;
+  now = new Date(at.getTime() + 61 * 60000);
+  await h.retirement.reconcile(h.record());
+  assert.equal(h.state().purge.repositoryArchived, true);
+  now = new Date(at.getTime() + 200 * 60000);
+  await h.retirement.reconcile(h.record());
+  assert.equal(calls, 2, 'no more checks once archived');
+});

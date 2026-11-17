@@ -473,7 +473,9 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
     const {rows:[customer]} = await db.query("SELECT id,company,email,full_name FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
     if (!customer) return error(res,404,'Customer unavailable.');
-    const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC,id',[customer.id]);
+    // Deleted subscriptions appear only when opened from the Deleted filter (?deleted=1).
+    const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 AND (deleted_at IS NULL OR $2) ORDER BY requested_at DESC,id',
+      [customer.id,req.query.deleted==='1']);
     res.json({customer,subscriptions:rows});
   });
   app.patch('/api/admin/customers/:id', account, admin, async (req,res) => {
@@ -771,7 +773,7 @@ export function storeApp({ db, provider, env = process.env }) {
           WHERE jobs.completed_at IS NOT NULL`,['deletion:'+req.params.id,{subscriptionId:req.params.id,purge:true,adminId:req.account.id}]);
       }
       const result=await provider.retirement(row.instance_id,input);
-      if (result?.retirement?.purge?.phase==='done' && !row.deleted_at) await markDeleted(req.params.id,null);
+      if (result?.retirement?.purge?.phase==='done' && !row.deleted_at) await markDeleted(req.params.id,req.account.id);
       res.status(input ? 202 : 200).json({...result,hostname,deleted_at:row.deleted_at});
     } catch (failure) {
       if (failure.status===409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');

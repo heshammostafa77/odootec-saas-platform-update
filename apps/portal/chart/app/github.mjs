@@ -1552,7 +1552,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     // Deleting a retired subscription makes its repository read-only (reversible on GitHub).
     archiveRepository:async fullName=>{
       if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(fullName)) return false;
-      const result=await apiRequest('/repos/'+fullName,await installationToken(),'PATCH',{archived:true});
+      const access=await installationToken();
+      // Also confirms a repository an administrator archived by hand.
+      if ((await apiRequest('/repos/'+fullName,access))?.archived===true) return true;
+      const result=await apiRequest('/repos/'+fullName,access,'PATCH',{archived:true});
       return result?.archived===true;
     }
   });
