@@ -5535,3 +5535,52 @@ hook ran. `/`, the three kit pages, `/request`, `/sign-in`, `/create-account`,
 gateway: no console errors or CSP reports, no horizontal overflow at 390 px.
 
 Rollback: `helm rollback odootec-store 53 -n odootec-store` (image `sha256:b207bd08…`).
+
+## Build failure reasons and KubeJobFailed scope live (2026-11-17)
+
+PR #79 (merge `bf8c178`), findings 3 and 4 of the end-to-end build test.
+
+- **platform-setup** 201 → **202** (11:29 UTC), `--reuse-values` from a clean
+  export of `bf8c178`; render diff only `builds.mjs.gz` and the app checksum;
+  no build active; `/healthz` 200, no errors logged. Live check: a failing test
+  pushed to `build-e2e-test` `dev-feature` shows the card line
+  `Checks failed: Tests failed (1 failed, 0 error(s) of 3 tests): TestProbe.test_release_record (e2e_probe): AssertionError: False is not true`
+  and the record keeps `failureLogs.check` (about 10 KB).
+- **Monitoring**: `kubectl apply -f providers/hmlab/manifests/monitoring/alerts.yaml`
+  (new group `hmlab-jobs`, HMLAB `KubeJobFailed`), then `hmlab-monitor` 4 → **5**
+  (kube-prometheus-stack 92.18.0, `-f values.yaml`, `defaultRules.disabled.KubeJobFailed`).
+  Before: repository values equal to live values; server-side dry run changed
+  only the stock rule. After: 14 failed portal build Jobs in the cluster, 0
+  `KubeJobFailed` alerts. Restore Jobs, backups and other Jobs still alert.
+
+Rollback: `helm rollback hmlab-monitor 4 -n hmlab-monitoring` (restores the stock
+rule; the `hmlab-jobs` group can stay or be removed from `hmlab-capacity`), and
+`helm rollback platform-setup 201 -n hmlab-platform`.
+
+## No-downtime code rollouts live (2026-11-17)
+
+PRs #81 (merge `d1645c9`), #82 (`8a0867c`) and #83 (`53be28b`), finding 6 of
+the end-to-end build test. When the check finds nothing to install or upgrade,
+Production and Staging skip maintenance and both backups; the `upgrade` Job runs
+while Odoo serves (`BUILD_REQUIRE_NO_CHANGES` refuses if the live plan changed);
+the new revision rolls out with `RollingUpdate` (surge 1, none unavailable),
+then the strategy returns to `Recreate`. Deployed Odoo pods drain 5 s
+(`preStop.sleep`) before stopping. Setting: `provisioning.buildLiveRollouts`
+(default `true`).
+
+- **platform-setup** 202 → **203** (11:44, #81), → **204** (11:55, #82: a
+  rollout is done only when `status.replicas == spec.replicas`), → **205**
+  (12:14, #83: 5 s drain). Each from a clean export, render diff only
+  `builds.mjs.gz` and the checksum, no build active, `/healthz` 200.
+- Live checks on `build-e2e-test` with a 1-second probe of `/web/login`:
+
+  | Push | Path | Probe errors |
+  |---|---|---|
+  | L1 code-only (203) | live | 3 — readiness finished early (fixed by #82) |
+  | L2 code-only (204) | live | 1 — old pod stopped while still in endpoints (fixed by #83) |
+  | L3 version bump 1.0.3 | full: maintenance, rollback dump and `update-` backup | ~32 s maintenance, as designed |
+  | L4b serving pod cannot load | live → returned to previous revision after 3 min | old pod never restarted; `rolled_back` with cause |
+  | L6 code-only (205) | live | **0** of 296 |
+
+Rollback: `helm rollback platform-setup 202 -n hmlab-platform` (full path for
+every build), or set `provisioning.buildLiveRollouts: false`.
