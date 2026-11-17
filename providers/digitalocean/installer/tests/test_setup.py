@@ -15,6 +15,7 @@ class InfrastructureTests(unittest.TestCase):
   self.assertEqual(doc['provider']['digitalocean'],{})
   self.assertNotIn('kube_config',json.dumps(doc['output']))
   bucket=r['digitalocean_spaces_bucket']['backup'];self.assertEqual(bucket['acl'],'private');self.assertFalse(bucket['force_destroy']);self.assertTrue(bucket['versioning'][0]['enabled'])
+  self.assertEqual(bucket['lifecycle_rule'],[{'id':'expire-noncurrent-versions','enabled':True,'abort_incomplete_multipart_upload_days':7,'noncurrent_version_expiration':[{'days':30}]}])
   for group in r.values():
    for obj in group.values():self.assertTrue(obj['lifecycle']['prevent_destroy'])
  def test_reuse_modes_do_not_declare_registry_or_spaces_creation(self):
@@ -36,6 +37,16 @@ class InfrastructureTests(unittest.TestCase):
   change=doc['resource_changes'][0]['change'];change['actions']=['delete','create'];self.assertFalse(infra.review_plan(doc)['reviewPassed'])
   change['actions']=['update'];change['before']={'version':'1.37.0-do.0','ha':True};change['after']['kube_config']='sensitive-placeholder'
   result=infra.review_plan(doc);self.assertFalse(result['reviewPassed']);self.assertNotIn('sensitive-placeholder',json.dumps(result))
+ def test_plan_review_requires_a_versioned_bucket_that_expires_old_versions(self):
+  bucket=infra.terraform(self.c)['resource']['digitalocean_spaces_bucket']['backup']
+  after={k:v for k,v in bucket.items() if k!='lifecycle'}
+  doc={'format_version':'1.2','terraform_version':'1.17.1','planned_values':{},'resource_changes':[{'mode':'managed','type':'digitalocean_spaces_bucket','address':'digitalocean_spaces_bucket.backup','change':{'actions':['create'],'after':after}}]}
+  self.assertTrue(infra.review_plan(doc)['reviewPassed'])
+  for edit,reason in [(lambda a:a.update(lifecycle_rule=[]),'expire old object versions'),(lambda a:a.update(versioning=[{'enabled':False}]),'versioning enabled'),
+                      (lambda a:a['lifecycle_rule'][0].update(noncurrent_version_expiration=[{'days':0}]),'expire old object versions')]:
+   changed=copy.deepcopy(doc);edit(changed['resource_changes'][0]['change']['after'])
+   result=infra.review_plan(changed);self.assertFalse(result['reviewPassed'])
+   self.assertTrue(any(reason in r for r in result['resources'][0]['reasons']))
 
 class BootstrapTests(unittest.TestCase):
  def setUp(self):self.c=json.loads((ROOT/'examples/digitalocean.config.json').read_text(encoding='utf-8-sig'))

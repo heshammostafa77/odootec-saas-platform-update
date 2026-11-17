@@ -5,6 +5,8 @@ No command invokes doctl, Terraform, or a cloud API. No apply/destroy subcommand
 import argparse,hashlib,ipaddress,json,re,sys
 from pathlib import Path
 PROVIDER_VERSION='2.107.0'
+NONCURRENT_VERSION_DAYS=30
+NONCURRENT_ABORT_DAYS=7
 REQUIRED={'schemaVersion','clusterName','region','kubernetesVersion','nodeSize','nodeCount','vpcCidr','apiAllowedCidrs','registry','spaces'}
 
 
@@ -45,7 +47,11 @@ def terraform(c):
         resources['digitalocean_container_registry']={'platform':{'name':c['registry']['name'],'subscription_tier_slug':c['registry']['tier'],'region':c['region'],'lifecycle':protect}}
         outputs['registry_endpoint']={'value':'${digitalocean_container_registry.platform.endpoint}'}
     if c['spaces']['mode']=='create':
-        resources['digitalocean_spaces_bucket']={'backup':{'name':c['spaces']['name'],'region':c['spaces']['region'],'acl':'private','force_destroy':False,'versioning':[{'enabled':True}],'lifecycle':protect}}
+        resources['digitalocean_spaces_bucket']={'backup':{'name':c['spaces']['name'],'region':c['spaces']['region'],'acl':'private','force_destroy':False,'versioning':[{'enabled':True}],
+            # Versioning keeps replaced/deleted backups recoverable; expire those old versions so retention
+            # still bounds storage cost (docs/PORTAL-PROVIDERS.md, phase 6c).
+            'lifecycle_rule':[{'id':'expire-noncurrent-versions','enabled':True,'abort_incomplete_multipart_upload_days':NONCURRENT_ABORT_DAYS,
+                'noncurrent_version_expiration':[{'days':NONCURRENT_VERSION_DAYS}]}],'lifecycle':protect}}
         outputs['backup_endpoint']={'value':'${digitalocean_spaces_bucket.backup.endpoint}'}
     return {'terraform':{'required_version':'>= 1.6.0, < 2.0.0','required_providers':{'digitalocean':{'source':'digitalocean/digitalocean','version':'= '+PROVIDER_VERSION}}},'provider':{'digitalocean':{}},'data':{'digitalocean_kubernetes_versions':{'available':{}}},'resource':resources,'output':outputs}
 
@@ -86,6 +92,11 @@ def review_plan(document):
             pools=after.get('node_pool') or []
             if len(pools)!=1 or pools[0].get('auto_scale') or pools[0].get('node_count',0)<3:reasons.append('Reviewed profile requires a fixed pool of at least three workers')
         if item.get('type')=='digitalocean_spaces_bucket' and (after.get('force_destroy') or after.get('acl')!='private'):reasons.append('Backup bucket must stay private and protected')
+        if item.get('type')=='digitalocean_spaces_bucket':
+            rules=after.get('lifecycle_rule') or []
+            if not any((v.get('enabled') for v in after.get('versioning') or [])):reasons.append('Backup bucket must keep versioning enabled')
+            if not any(r.get('enabled') and any(0<(x.get('days') or 0)<=365 for x in r.get('noncurrent_version_expiration') or []) for r in rules):
+                reasons.append('Backup bucket must expire old object versions (1-365 days)')
         result.append({'address':item.get('address'),'actions':actions,'blocked':bool(reasons),'reasons':reasons})
     return {'executed':False,'cloudMutationsEnabled':False,'reviewPassed':bool(result) and not any(x['blocked'] for x in result),'resources':result,'note':'An offline policy review is not account validation, approval to apply, or proof of provider compatibility.'}
 

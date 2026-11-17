@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–5 and 6a merged (#95, #96, #98, #100, #101, #103). Phase 6b is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–5, 6a and 6b merged (#95, #96, #98, #100, #101, #103, #104). Phase 6c is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -109,7 +109,7 @@ in any order; phase 7 needs all of them.
    - **6a (merged, #103):** deleting a project or Staging environment removes its object-stored build
      snapshots (`build-snapshots/<environment>/`) after its workloads, Jobs and database are gone.
      Off-site project backups keep their own retention.
-   - **6b (this PR):** permissions audit and guard. Rendered with the DigitalOcean profile, the
+   - **6b (merged, #104):** permissions audit and guard. Rendered with the DigitalOcean profile, the
      portal holds three scopes, all needed. In its own namespace it can create its database and
      records and read its database by name. In the projects namespace one Role covers
      provisioning, builds, backups and the Shell; Secrets can be read by name and never listed.
@@ -118,8 +118,14 @@ in any order; phase 7 needs all of them.
      Roles belonged to a preview with provisioning disabled. The only lab-only Roles are the
      legacy pilot ones, so `storage.mode: csi` now refuses `github.workloadNamespace`,
      `workloadDeployment` and `addonPilot` (chart guard and portal start-up).
-   - **6c:** `backups.versioned: true` with exact-version read-back for manual backups and imports
-     (`manual_archive.py`).
+   - **6c (this PR):** backup bucket versions. No portal change is needed. Every read of a backup or
+     import archive (final backups, restores, imports) already checks the recorded SHA-256 and size,
+     so a replaced object fails instead of being used, and the installer's exact-version pinning
+     (`manual_archive.py`) adds nothing to that. Versioning on the Spaces bucket (already in the
+     installer's Terraform) keeps a replaced or deleted object recoverable. The gap was cost: old
+     versions were never removed, so retention deletes never freed storage. The bucket now expires
+     noncurrent versions after 30 days and aborts incomplete multipart uploads after 7. The plan
+     review refuses a bucket without versioning or without that expiry.
    - **6d:** the infrastructure page hides the Proxmox view when no Proxmox host is configured
      (needs a React UI release), and `dns.provider: cloudflare | digitalocean` once the domain plan
      is decided. Cloudflare DNS already works from DigitalOcean unchanged.
