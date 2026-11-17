@@ -156,6 +156,37 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     if(size!==entry.size || digest.digest('hex')!==entry.sha256) throw Error('Final backup checksum did not match.');
     return {id,createdAt:entry.createdAt,size,sha256:entry.sha256};
   }
+  // Retired-subscription deletion (saas-retirement.mjs): read, verify and prune a project's stored backups.
+  const entries=project=>s3.list(project);
+  async function verifyEntry(project,entry) {
+    const prefix=settings.prefix.replace(/\/$/,'')+'/'+project+'/';
+    if(!entry || entry.project!==project || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.key!==prefix+entry.id+'.zip' ||
+       !Number.isSafeInteger(entry.size) || entry.size<=0 || !/^[a-f0-9]{64}$/.test(entry.sha256))
+      throw Error('Backup metadata is incomplete.');
+    const remote=await s3.get(entry.key);
+    if(remote.statusCode!==200){remote.destroy();throw Error('Backup archive '+entry.id+' is unavailable.');}
+    const digest=createHash('sha256');
+    let size=0;
+    for await(const block of remote){
+      size+=block.length;
+      if(size>entry.size) throw Error('Backup archive '+entry.id+' size changed.');
+      digest.update(block);
+    }
+    if(size!==entry.size || digest.digest('hex')!==entry.sha256) throw Error('Backup archive '+entry.id+' checksum did not match.');
+    return {id:entry.id,type:entry.type,createdAt:entry.createdAt,size,sha256:entry.sha256};
+  }
+  // Removes every stored object of the project except the listed backup IDs (archives, metadata and orphans).
+  async function removeExcept(project,keepIds) {
+    const prefix=settings.prefix.replace(/\/$/,'')+'/'+project+'/';
+    const removed=new Set();
+    for(const key of await s3.keys(prefix)){
+      const id=key.slice(prefix.length).replace(/\.(zip|json)$/,'');
+      if(keepIds.includes(id)) continue;
+      await s3.remove(key);
+      removed.add(id);
+    }
+    return removed.size;
+  }
   async function download(project,branch,id,res) {
     await pilotFor(project,branch);
     if(!/^[a-z0-9-]{1,63}$/.test(id||''))fail('Invalid backup identifier.',400);
@@ -188,5 +219,5 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       }
     } finally {running=false;}
   }
-  return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
+  return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,entries,verifyEntry,removeExcept,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

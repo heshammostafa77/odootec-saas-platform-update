@@ -2,8 +2,22 @@ import {randomBytes} from 'node:crypto';
 import {environmentRoutes} from './project-envoy.mjs';
 import {stagingEnvironments} from './subscriptions.mjs';
 
+// Deleting a retired subscription keeps its final backup plus the newest `keepOthers` other backups,
+// removes every other stored backup, archives its GitHub repository and expires the kept backups after
+// `retentionMonths` (deleting them too).
+export const purgeDefaults = { keepOthers: 2, retentionMonths: 12 };
+export const addMonths = (date, months) => {
+  const next = new Date(date);
+  const day = next.getUTCDate();
+  next.setUTCDate(1);
+  next.setUTCMonth(next.getUTCMonth() + months);
+  next.setUTCDate(Math.min(day, new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate()));
+  return next;
+};
+
 export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, managedRecord, pilotFor, backups,
-  hasWork, provisionOne, cleanup}) {
+  hasWork, provisionOne, cleanup, archiveRepository, keepOthers = purgeDefaults.keepOthers,
+  retentionMonths = purgeDefaults.retentionMonths, now = () => new Date()}) {
   const view = state => ({retirement:state});
   const conflict = error => [409,{error}];
   const read = record => JSON.parse(record.data.saasRetirement || 'null');
@@ -30,6 +44,14 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
       const state=read(record), pilot=pilotFor(record);
       if (!command) return [200,view(state)];
       if (confirmation!==(record.data.host || record.data.retiredHost)) return conflict('Type the exact Odoo hostname to confirm.');
+      if (command==='purge') {
+        if (!state || state.phase!=='retired' || state.discarded || !state.backup)
+          return conflict('Only a retired subscription with a verified final backup can be deleted.');
+        if (state.purge && state.purge.phase!=='failed') return [202,view(state)];
+        const next={...state,purge:{phase:'queued',requestedAt:now().toISOString()}};
+        await save(record,next);
+        return [202,view(next)];
+      }
       if (command==='prepare') {
         if (stagingEnvironments(record.data).length) return conflict('Remove Staging environments before retiring this subscription.');
         if (state && state.phase!=='backup_failed') return [202,view(state)];
@@ -75,6 +97,7 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
   async function reconcile(record) {
     const state=read(record);
     const pilot=pilotFor(record);
+    if (state?.phase==='retired' && state.purge) return purge(record,state,pilot);
     if (!state || !['quiescing','backing_up','deleting','discarding'].includes(state.phase)) return;
     if (await hasWork(pilot) || stagingEnvironments(record.data).length) return;
     const live=await k(database(pilot));
@@ -121,6 +144,33 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
     // Keep the order-bound tombstone and backup evidence across retries and restarts.
     await save(record,{...state,phase:'retired',retiredAt:new Date().toISOString()},
       {provisioned:null,host:null,retiredHost:record.data.host});
+  }
+
+  async function purge(record,state,pilot) {
+    const job=state.purge;
+    const at=now();
+    if (job.phase==='queued') {
+      const fail=error=>save(record,{...state,purge:{...job,phase:'failed',error,failedAt:at.toISOString()}});
+      const stored=await backups.entries(pilot.project);
+      const final=stored.find(entry=>entry.type==='final' && entry.id===state.backup.id);
+      if (!final) return fail('The final backup is missing. Nothing was deleted.');
+      const others=stored.filter(entry=>entry.type!=='final').slice(0,keepOthers);
+      const kept=[];
+      try { for (const entry of [final,...others]) kept.push(await backups.verifyEntry(pilot.project,entry)); }
+      catch (error) { return fail(error.message+' Nothing was deleted.'); }
+      if (kept[0].sha256!==state.backup.sha256 || kept[0].size!==state.backup.size)
+        return fail('The final backup changed after retirement. Nothing was deleted.');
+      const removed=await backups.removeExcept(pilot.project,kept.map(entry=>entry.id));
+      let repositoryArchived=false;
+      try { repositoryArchived=Boolean(record.data.fullName && await archiveRepository?.(record.data.fullName)); }
+      catch (error) { console.error('Archive repository:',record.data.fullName,error.message); }
+      return save(record,{...state,purge:{phase:'done',requestedAt:job.requestedAt,completedAt:at.toISOString(),
+        kept,removed,repositoryArchived,expiresAt:addMonths(at,retentionMonths).toISOString()}});
+    }
+    if (job.phase==='done' && !job.expired && Date.parse(job.expiresAt)<=at.getTime()) {
+      const removed=await backups.removeExcept(pilot.project,[]);
+      return save(record,{...state,purge:{...job,expired:true,expiredAt:at.toISOString(),removedAtExpiry:removed}});
+    }
   }
 
   return {action,reconcile};

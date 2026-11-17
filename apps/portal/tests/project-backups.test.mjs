@@ -101,3 +101,18 @@ test('managed restores require the original scoped archive and a matching final 
  assert.equal((await f.service.subscriptionList(pilot,retirement)).backups[0].restorable,true);
  assert.equal((await f.service.restoreSource(pilot,retirement,entry.id)).key,entry.key);
 });
+test('retired-subscription deletion verifies kept archives and removes every other stored object',async()=>{
+ const {createHash}=await import('node:crypto');
+ const body='ZIPDATA',sha=createHash('sha256').update(body).digest('hex');
+ const removed=[];
+ const keys=['portal/sample/final-a.zip','portal/sample/final-a.json','portal/sample/auto-1.zip','portal/sample/auto-1.json','portal/sample/orphan.zip'];
+ const store={keys:async prefix=>keys.filter(k=>k.startsWith(prefix)),remove:async key=>removed.push(key),
+  get:async()=>{const r=Readable.from([body]);r.statusCode=200;return r;}};
+ const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[pilot],hasBuild:async()=>false,store});
+ const good={id:'final-a',project:'sample',key:'portal/sample/final-a.zip',size:body.length,sha256:sha,type:'final',createdAt:'2026-11-10T00:00:00Z'};
+ assert.deepEqual(await service.verifyEntry('sample',good),{id:'final-a',type:'final',createdAt:good.createdAt,size:body.length,sha256:sha});
+ await assert.rejects(service.verifyEntry('sample',{...good,sha256:'0'.repeat(64)}),/checksum did not match/);
+ await assert.rejects(service.verifyEntry('sample',{...good,key:'portal/other/final-a.zip'}),/metadata is incomplete/);
+ assert.equal(await service.removeExcept('sample',['final-a']),2);
+ assert.deepEqual(removed,['portal/sample/auto-1.zip','portal/sample/auto-1.json','portal/sample/orphan.zip']);
+});

@@ -99,3 +99,30 @@ existing orders that still need status and access. After the first live managed
 order, roll back only to a version that understands managed instance IDs. Wait
 for pending managed orders to finish before removing a release. Use the normal managed project deletion workflow for a
 disposable test project; it preserves the GitHub repository.
+
+## Delete a retired subscription
+
+**Store Admin → subscription → danger zone → Delete retired subscription** (type the
+Odoo hostname). Only subscriptions in *Retired* state qualify; ready ones are
+refused.
+
+1. HMLAB verifies (size and SHA-256) the **final backup and the two newest other
+   backups** of that tenant. If any check fails, nothing is deleted and the reason
+   is shown; the action can be retried.
+2. Every other stored backup of the tenant (archives, metadata and orphans) is
+   removed, and the tenant's GitHub repository is **archived** (read-only,
+   reversible on GitHub). If the GitHub App lacks permission, the deletion still
+   completes and shows "Not archived".
+3. The Store then hides the subscription from the customer (`deleted_at`).
+   Administrators see it under the **Deleted** filter with its history.
+4. The kept backups expire **12 months** after deletion and are then removed by
+   the portal's retirement controller. Restore from the final backup works until
+   then.
+
+Retired orders of the earlier provider (no HMLAB instance, no backups) are
+deleted the same way by typing the subscription ID; only the Store view changes.
+
+Backup retention before deletion (unchanged): daily backups keep 7 daily, 4
+weekly and 3 monthly points; manual and pre-update backups 7 days (a tenant's
+SaaS sizing may set a fixed number of days instead). Retirement keeps the final
+backup, and pruning stops at retirement, which is why deletion prunes.
