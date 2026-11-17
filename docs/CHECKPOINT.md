@@ -5556,3 +5556,31 @@ PR #79 (merge `bf8c178`), findings 3 and 4 of the end-to-end build test.
 Rollback: `helm rollback hmlab-monitor 4 -n hmlab-monitoring` (restores the stock
 rule; the `hmlab-jobs` group can stay or be removed from `hmlab-capacity`), and
 `helm rollback platform-setup 201 -n hmlab-platform`.
+
+## No-downtime code rollouts live (2026-11-17)
+
+PRs #81 (merge `d1645c9`), #82 (`8a0867c`) and #83 (`53be28b`), finding 6 of
+the end-to-end build test. When the check finds nothing to install or upgrade,
+Production and Staging skip maintenance and both backups; the `upgrade` Job runs
+while Odoo serves (`BUILD_REQUIRE_NO_CHANGES` refuses if the live plan changed);
+the new revision rolls out with `RollingUpdate` (surge 1, none unavailable),
+then the strategy returns to `Recreate`. Deployed Odoo pods drain 5 s
+(`preStop.sleep`) before stopping. Setting: `provisioning.buildLiveRollouts`
+(default `true`).
+
+- **platform-setup** 202 → **203** (11:44, #81), → **204** (11:55, #82: a
+  rollout is done only when `status.replicas == spec.replicas`), → **205**
+  (12:14, #83: 5 s drain). Each from a clean export, render diff only
+  `builds.mjs.gz` and the checksum, no build active, `/healthz` 200.
+- Live checks on `build-e2e-test` with a 1-second probe of `/web/login`:
+
+  | Push | Path | Probe errors |
+  |---|---|---|
+  | L1 code-only (203) | live | 3 — readiness finished early (fixed by #82) |
+  | L2 code-only (204) | live | 1 — old pod stopped while still in endpoints (fixed by #83) |
+  | L3 version bump 1.0.3 | full: maintenance, rollback dump and `update-` backup | ~32 s maintenance, as designed |
+  | L4b serving pod cannot load | live → returned to previous revision after 3 min | old pod never restarted; `rolled_back` with cause |
+  | L6 code-only (205) | live | **0** of 296 |
+
+Rollback: `helm rollback platform-setup 202 -n hmlab-platform` (full path for
+every build), or set `provisioning.buildLiveRollouts: false`.
