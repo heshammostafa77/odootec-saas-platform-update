@@ -1,0 +1,9 @@
+[
+  {
+    "advisory": "GHSA-fc5q-39xc-vjpf",
+    "package": "picomatch",
+    "reason": "ReDoS in glob matching. No patched release (affects <= 4.0.7). Reached only through Vite build tooling; not in the deployed portal or Store. npm audit --omit=dev is clean.",
+    "added": "2026-11-17",
+    "review": "Remove when picomatch publishes a fixed version."
+  }
+]
