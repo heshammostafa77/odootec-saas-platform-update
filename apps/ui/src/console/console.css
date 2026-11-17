@@ -1,0 +1,185 @@
+/*
+ * OdooTec Console for the portal: odootec.com brand on top of the legacy portal styles.
+ * Imported after styles.css. The portal stays light (index.html sets data-theme="light")
+ * until its legacy CSS no longer hard-codes colours.
+ */
+@import './tokens.css';
+@import './components.css';
+
+/* Legacy portal variables mapped to the brand tokens. */
+body.console {
+  --plum: var(--accent);
+  --plum-dark: var(--accent-hover);
+  --teal: var(--accent);
+  --muted: var(--fg-3);
+  --paper: var(--surface);
+  --green: var(--ok);
+  --dark: var(--fg);
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 var(--text-base)/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+body.console a { color: var(--accent); }
+body.console a:hover { color: var(--accent-hover); }
+body.console :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.console :is(h1, h2, h3) { color: var(--fg); letter-spacing: -.01em; text-wrap: balance; }
+body.console :is(.toolbar h1, .infra-page > h1, .sign-in h1, .page-head h1) { font: 600 var(--text-3xl)/1.05 var(--display); letter-spacing: -.005em; margin: 0; }
+body.console code { font-family: var(--mono); }
+
+/* ---------- Site header (replaces the plum bar and banner) ---------- */
+.site-header {
+  position: sticky; top: 0; z-index: 40;
+  display: flex; align-items: center; gap: var(--s6);
+  min-height: 64px; padding: 0 clamp(16px, 3vw, 40px);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.site-logo { display: flex; align-items: flex-end; gap: var(--s2); text-decoration: none; flex: none; }
+.site-logo img { display: block; height: 40px; width: auto; }
+.site-logo span { font-size: var(--text-xs); font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--fg-3); padding-bottom: 5px; }
+.site-nav { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+body.console .site-nav > a, .site-menu > summary {
+  display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 var(--s3);
+  border-radius: var(--r-sm); color: var(--fg-2); font-weight: 600; font-size: var(--text-md);
+  text-decoration: none; white-space: nowrap; cursor: pointer; list-style: none;
+}
+.site-menu > summary::-webkit-details-marker { display: none; }
+body.console .site-nav > a:hover, .site-menu > summary:hover { background: var(--surface-2); color: var(--fg); }
+body.console .site-nav > a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.site-nav .icon { width: 16px; height: 16px; }
+.site-menu { position: relative; }
+.site-menu[open] > summary { background: var(--surface-2); color: var(--fg); }
+.site-menu-panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; display: grid; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-2); }
+body.console .site-menu-panel a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-size: var(--text-md); font-weight: 550; text-decoration: none; }
+body.console .site-menu-panel a:hover { background: var(--accent-soft); color: var(--accent); }
+.site-account { display: flex; align-items: center; gap: var(--s2); margin-left: auto; color: var(--fg-2); font-size: var(--text-md); font-weight: 600; min-width: 0; }
+.site-account span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+@media (max-width: 900px) {
+  .site-header { flex-wrap: wrap; gap: var(--s2) var(--s4); padding-block: var(--s2); }
+  .site-nav { order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+  .site-account span:last-child { display: none; }
+}
+
+/* ---------- Page frame ---------- */
+body.console main:not([class]) { max-width: 1280px; margin: 36px auto 72px; padding: 0 clamp(16px, 3vw, 40px); }
+body.console .infrastructure-container, body.console .sftp-admin-container { max-width: 1320px; }
+body.console .toolbar { border-bottom: 0; margin-bottom: var(--s6); padding-bottom: 0; align-items: flex-end; flex-wrap: wrap; }
+body.console .preview-note { border-radius: var(--r-md); border-color: var(--line); background: var(--surface); }
+body.console .search, body.console .infra-controls :is(input, select), body.console :is(.sftp-admin, .create-project) :is(input, select, textarea) {
+  min-height: 38px; padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--fg); font: 400 var(--text-base)/1.4 var(--font);
+}
+body.console .search:focus, body.console .infra-controls :is(input, select):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+body.console :is(.refresh, .infra-controls button, .infra-tabs button) {
+  min-height: 36px; padding: 0 var(--s4); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--fg); font: 600 var(--text-md)/1 var(--font); cursor: pointer;
+}
+body.console :is(.refresh, .infra-controls button, .infra-tabs button):hover { background: var(--surface-2); }
+body.console .infra-tabs { border-bottom: 1px solid var(--line); gap: 2px; padding-bottom: 0; }
+body.console .infra-tabs button { border: 0; border-radius: 0; background: none; color: var(--fg-2); height: 42px; position: relative; }
+body.console .infra-tabs button[aria-current="page"] { background: none; color: var(--accent); }
+body.console .infra-tabs button[aria-current="page"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+body.console :is(.primary, a.primary) { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 var(--s4); border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--accent); color: var(--accent-fg); font-weight: 650; text-decoration: none; }
+body.console .primary:hover { background: var(--accent-hover); color: var(--accent-fg); }
+body.console .link { color: var(--accent); font-weight: 600; }
+body.console .status.error, body.console [role="alert"].status { color: var(--bad); }
+body.console .infra-warning { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); border-radius: var(--r-md); }
+body.console .infra-note { color: var(--fg-3); font-size: var(--text-sm); }
+
+/* ---------- Project cards ---------- */
+body.console .grid { gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+body.console :is(.card, .new) { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; transition: border-color .15s var(--ease), box-shadow .15s var(--ease), transform .15s var(--ease); }
+body.console .card:hover { border-color: var(--line-strong); box-shadow: var(--sh-2); transform: translateY(-1px); }
+body.console .card h2 { padding: var(--s4) var(--s4) var(--s3); font-size: var(--text-lg); font-weight: 650; }
+body.console .card dl div { border-top-color: var(--line); padding: 8px var(--s4); font-size: var(--text-md); }
+body.console .card dt { color: var(--fg-3); }
+body.console .card dd { font-weight: 600; }
+body.console .card footer { border-top-color: var(--line); padding: var(--s3) var(--s4); background: var(--surface-2); }
+body.console .card footer a { color: var(--accent); }
+body.console .new { border: 1.5px dashed var(--accent-line); background: var(--accent-soft); color: var(--accent); font-weight: 650; box-shadow: none; }
+body.console .new strong { color: var(--accent); }
+body.console .new:hover { border-color: var(--accent); }
+body.console .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-bg); }
+body.console .dot.ready { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+body.console .refresh-note, body.console .empty { color: var(--fg-3); }
+
+/* ---------- Infrastructure sections ---------- */
+body.console .infra-section { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--sh-1); padding: var(--s5); }
+body.console .infra-section h2 { font-size: var(--text-lg); font-weight: 650; }
+body.console .infra-section :is(th, td) { border-bottom-color: var(--line); }
+body.console .infra-section th { background: var(--surface-2); color: var(--fg-3); font-size: var(--text-xs); letter-spacing: .08em; text-transform: uppercase; }
+body.console .infra-section tbody th { text-transform: none; letter-spacing: 0; font-size: var(--text-md); background: transparent; color: var(--fg); }
+body.console .infra-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 7px; border-radius: var(--r-pill); font-size: var(--text-sm); font-weight: 650; background: var(--mute-bg); color: var(--mute); }
+body.console .infra-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+body.console .infra-badge.infra-good { background: var(--ok-bg); color: var(--ok); }
+body.console .infra-badge.infra-bad { background: var(--bad-bg); color: var(--bad); }
+body.console .infra-badge.infra-warning { background: var(--warn-bg); color: var(--warn); border: 0; padding: 0 9px 0 7px; margin: 0; }
+
+/* ---------- Project and SaaS workspaces: light chrome ---------- */
+body.console .workspace { border-color: var(--line); background: var(--surface); }
+body.console .workspace-head, body.console .workspace-compact .workspace-head { background: var(--surface); color: var(--fg); border-bottom: 1px solid var(--line); min-height: 56px; padding: 0 var(--s4); gap: var(--s3); }
+body.console .workspace-head a { color: var(--fg-2); }
+body.console .workspace-brand img { display: block; height: 32px; width: auto; }
+body.console .workspace-head .menu-item { border-radius: var(--r-sm); padding: 8px 12px; font-weight: 600; font-size: var(--text-md); color: var(--fg-2); }
+body.console .workspace-head .menu-item:hover { background: var(--surface-2); color: var(--fg); }
+body.console .workspace-head .menu-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+body.console .workspace-head .project-identity { font-weight: 650; color: var(--fg); }
+body.console .branches { background: var(--surface-2); color: var(--fg); border-right: 1px solid var(--line); }
+body.console .branches h2 { color: var(--fg-3); font-size: var(--text-xs); letter-spacing: .12em; text-transform: uppercase; }
+body.console .branches p { color: var(--fg-3); }
+body.console .branches > .link { color: var(--accent); }
+body.console .branch-button { color: var(--fg); border-radius: var(--r-sm); font-weight: 600; }
+body.console .branch-button:hover { background: var(--surface-3); }
+body.console .branch-button:is([aria-current="page"], [aria-current="true"]) { background: var(--surface); color: var(--accent); box-shadow: var(--sh-1); }
+body.console .branch-tabs { background: var(--surface); color: var(--fg-2); border-bottom: 1px solid var(--line); padding: 0 var(--s3); }
+body.console .branch-tabs .menu-item { position: relative; padding: 12px; font-weight: 600; font-size: var(--text-md); }
+body.console .branch-tabs .menu-item:hover { color: var(--fg); background: none; }
+body.console .branch-tabs .menu-item[aria-current="page"] { color: var(--accent); background: none; border-bottom: 0; }
+body.console .branch-tabs .menu-item[aria-current="page"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+body.console .menu-item.unavailable { color: var(--fg-3); opacity: .55; }
+body.console .connect { display: inline-flex; align-items: center; min-height: 34px; padding: 0 var(--s4); border-radius: var(--r-sm); background: var(--accent); color: var(--accent-fg); }
+body.console .connect:hover { background: var(--accent-hover); color: var(--accent-fg); }
+
+/* ---------- SaaS subscriptions ---------- */
+.saas-list-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; margin-bottom: var(--s5); }
+.saas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s4); padding: var(--s4); }
+.saas-card { display: grid; gap: var(--s3); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+.saas-card:hover { border-color: var(--line-strong); box-shadow: var(--sh-2); }
+.saas-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.saas-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin: 0; }
+.saas-card dt { font-size: var(--text-xs); color: var(--fg-3); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.saas-card dd { margin: 0; font-weight: 600; font-size: var(--text-md); }
+.saas-card footer { display: flex; justify-content: space-between; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.expiry-soon { color: var(--warn); font-weight: 650; }
+.running-resources .kpis { margin: var(--s4) 0; }
+/* Running environments: neutralise the legacy right-aligned, zebra-striped table. */
+body.console .running-resources .data-table :is(th, td) { text-align: left; }
+body.console .running-resources .data-table :is(th, td).num { text-align: right; }
+body.console .running-resources .data-table tbody tr:nth-child(n) { background: transparent; }
+body.console .running-resources .data-table tbody tr:hover { background: var(--bg-tint); }
+
+/* Project workspace: light branch heading, filter, toolbar and pagination. */
+body.console .workspace-account { color: var(--fg-3); font-size: var(--text-sm); font-weight: 600; }
+body.console .branch-heading { background: var(--surface); color: var(--fg); border-bottom: 1px solid var(--line); padding: var(--s4) var(--s5); }
+body.console .branch-heading h2 { font: 600 var(--text-2xl)/1.1 var(--display); color: var(--fg); }
+body.console .branch-filter { background: var(--surface); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r-sm); min-height: 36px; }
+body.console .branch-filter::placeholder { color: var(--fg-3); }
+body.console .branch-filter:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+body.console .branch-toolbar { background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--fg-2); }
+body.console .branch-tabs .menu-item { text-transform: none; letter-spacing: 0; }
+body.console .history-pagination { gap: var(--s2); }
+body.console .history-pagination :is(button, span) { border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); min-height: 32px; font-weight: 600; font-size: var(--text-sm); }
+body.console .history-pagination span { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+body.console .history-pagination button:disabled { background: var(--surface-2); color: var(--fg-3); }
+body.console .branch-version { color: var(--fg-3); }
+body.console .workspace-compact .clone-toolbar { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+body.console .workspace-compact .clone-toolbar .menu-item { color: var(--fg-2); }
+body.console .workspace-compact .clone-toolbar .menu-item:hover:not(:disabled) { background: var(--surface-3); color: var(--fg); }
+body.console .workspace-compact .clone-toolbar .menu-item.clone-active { background: var(--surface); color: var(--accent); }
+body.console .workspace-compact .branch-button[aria-current="page"] { border-left-color: var(--accent); background: var(--surface); }
+body.console .branch-grip:focus-visible { outline-color: var(--accent); }
+body.console .branch-drop-target { outline-color: var(--accent); background: var(--accent-soft); }
+body.console .branch-drag-label { background: var(--surface); color: var(--fg); border-color: var(--accent); box-shadow: var(--sh-2); }

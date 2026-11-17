@@ -1,3 +1,4 @@
+import {Avatar,EmptyState,Icon,Loading,PageHead,StatusBadge,logoUrl} from './console/ui';
 import {useEffect, useState} from 'react';
 import {Monitor} from './Monitor';
 import {OdooLogs} from './OdooLogs';
@@ -99,24 +100,32 @@ function managedProjectHref(item: Subscription) {
 function SubscriptionCard({item, administrator}: {item: Subscription; administrator: boolean}) {
   const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
   const workspace = administrator && managedProjectHref(item) || subscriptionHref(item.id);
-  return <article className="card saas-subscription-card">
-    <h2>{item.company}</h2>
+  return <article className="saas-card">
+    <header><div className="cell-person"><Avatar name={item.company}/><div className="cell-main"><span dir="auto">{item.company}</span>
+      <small>{solutions[item.solution] || item.solution}</small></div></div>
+      <StatusBadge status={item.status} label={statuses[item.status] || item.status}/></header>
     <dl>
-      <div><dt>Status</dt><dd><span aria-hidden="true" className={'dot'+(item.status==='ready'?' ready':'')}/>{statuses[item.status] || item.status}</dd></div>
-      <div><dt>Solution</dt><dd>{solutions[item.solution] || item.solution}</dd></div>
       <div><dt>Term</dt><dd>{item.term} {item.term===1?'month':'months'}</dd></div>
       <div><dt>Users</dt><dd>{item.seats}</dd></div>
-      <div><dt>Approved</dt><dd>{displayDate(item.reviewed_at)}</dd></div>
-      {item.ready_at && <div><dt>Ready since</dt><dd>{displayDate(item.ready_at)}</dd></div>}
+      <div><dt>{item.ready_at?'Ready since':'Approved'}</dt><dd>{shortDate(item.ready_at || item.reviewed_at)}</dd></div>
     </dl>
-    <footer>{href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo ↗</a>}<a href={workspace} aria-label={'Open workspace for '+item.company}>Open ›</a></footer>
+    <footer>{href ? <a className="btn small" href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company}>Open Odoo<Icon name="external"/></a> : <span/>}
+      <a className="btn small primary" href={workspace} aria-label={'Open workspace for '+item.company}>Workspace<Icon name="chevronRight"/></a></footer>
   </article>;
 }
+const short = new Intl.DateTimeFormat(undefined, {dateStyle:'medium'});
+function shortDate(value: string | null) {
+  const timestamp = value ? Date.parse(value) : NaN;
+  return Number.isFinite(timestamp) ? short.format(timestamp) : '—';
+}
+function readView(): 'list' | 'cards' { try { return localStorage.getItem('saas-subscriptions-view') === 'cards' ? 'cards' : 'list'; } catch { return 'list'; } }
 
 export function SaasSubscriptions({administrator}: {administrator: boolean}) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const [view, setView] = useState<'list' | 'cards'>(readView);
   useEffect(() => {
     const term = query.trim();
     if (term === search) return;
@@ -126,26 +135,68 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
     }, 250);
     return () => clearTimeout(timer);
   }, [query, search]);
+  useEffect(() => { try { localStorage.setItem('saas-subscriptions-view', view); } catch { /* storage unavailable */ } }, [view]);
   const params = new URLSearchParams({page: String(page)});
   if (search) params.set('q', search);
   const remote = useRemote(subscriptionsEndpoint + '?' + params, parseSubscriptions, 15000, false, '', true, 12000);
   const data = remote.error ? undefined : remote.data;
-  return <section aria-labelledby="saas-subscription-heading">
-    <div className="toolbar">
-      <h1 id="saas-subscription-heading">SaaS Subscriptions</h1>
-      <input className="search" type="search" placeholder="Search customer or solution" aria-label="Search SaaS subscriptions" value={query} maxLength={120} onChange={event=>setQuery(event.target.value)}/>
+  const all = data?.subscriptions ?? [];
+  const order: Record<string, number> = {failed: 0, provisioning: 1, ready: 2};
+  const shown = all.filter(item => !status || item.status === status)
+    .sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || a.company.localeCompare(b.company));
+  const countOf = (value: string) => all.filter(item => item.status === value).length;
+  return <section aria-labelledby="saas-subscription-heading" className="saas-subscriptions">
+    <div className="saas-list-head">
+      <PageHead eyebrow="Customers" title={<span id="saas-subscription-heading">SaaS Subscriptions</span>}
+        description="Approved OdooTec Cloud subscriptions and their managed Odoo instances."
+        meta={data ? <><span className="live">{countOf('ready')} running</span><span>Refreshes every 15 s</span></> : undefined}/>
+      <div className="segmented" role="group" aria-label="Layout">
+        <button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button>
+        <button type="button" aria-pressed={view==='cards'} onClick={()=>setView('cards')}>Cards</button>
+      </div>
     </div>
-    {remote.loading && !data && <p role="status">Loading SaaS subscriptions…</p>}
-    {remote.error && <p role="alert" className="status error">{remote.error}</p>}
-    {data?.subscriptions.length === 0 && <p className="empty">{search?'No SaaS subscriptions match your search.':'No approved SaaS subscriptions on this page.'}</p>}
-    {Boolean(data?.subscriptions.length) && <div className="grid saas-subscription-grid" aria-label="Customer instances">
-      {data?.subscriptions.map(item=><SubscriptionCard key={item.id} item={item} administrator={administrator}/>)}
-    </div>}
-    {(page > 1 || data?.hasMore) && <nav className="saas-subscription-pagination" aria-label="SaaS subscription pages">
-      <button className="refresh" disabled={page === 1} onClick={()=>setPage(page-1)}>Previous</button>
-      <span>Page {page}</span>
-      <button className="refresh" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next</button>
-    </nav>}
+    <div className="card-surface flush">
+      <div className="data-toolbar">
+        <label className="search-field"><Icon name="search"/><span className="visually-hidden">Search SaaS subscriptions</span>
+          <input type="search" placeholder="Search customer or solution" value={query} maxLength={120} onChange={event=>setQuery(event.target.value)}/></label>
+        <div className="chips" role="group" aria-label="Status">
+          <button type="button" className="chip" aria-pressed={!status} onClick={()=>setStatus('')}>All <b>{all.length}</b></button>
+          {(['ready','provisioning','failed'] as const).map(value=>countOf(value)>0 && <button key={value} type="button" className="chip" aria-pressed={status===value}
+            onClick={()=>setStatus(status===value?'':value)}>{statuses[value]} <b>{countOf(value)}</b></button>)}
+        </div>
+      </div>
+      {remote.loading && !data && <Loading label="Loading SaaS subscriptions…"/>}
+      {remote.error && <p role="alert" className="infra-warning" style={{margin:16}}>{remote.error}</p>}
+      {data && shown.length === 0 && <EmptyState icon="layers" title={search || status ? 'No subscriptions match' : 'No approved subscriptions'}>
+        {search || status ? 'Clear the search or status filter to see every subscription.' : 'Subscriptions appear here once they are approved in the Store.'}</EmptyState>}
+      {shown.length > 0 && view === 'list' && <div className="data-wrap" role="region" aria-label="Customer instances" tabIndex={0}><table className="data-table">
+        <thead><tr><th scope="col">Customer</th><th scope="col">Status</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col" className="num">Users</th><th scope="col">Ready since</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{shown.map(item=>{
+          const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+          const workspace = administrator && managedProjectHref(item) || subscriptionHref(item.id);
+          return <tr key={item.id}>
+            <th scope="row"><div className="cell-person"><Avatar name={item.company} small/><div className="cell-main">
+              <a href={workspace} dir="auto">{item.company}</a>
+              <small className="mono" dir="ltr">{href ? new URL(href).hostname : 'No Odoo address yet'}</small></div></div></th>
+            <td><StatusBadge status={item.status} label={statuses[item.status] || item.status}/></td>
+            <td>{solutions[item.solution] || item.solution}</td>
+            <td>{item.term} {item.term===1?'month':'months'}</td>
+            <td className="num">{item.seats}</td>
+            <td className="cell-sub">{item.ready_at ? shortDate(item.ready_at) : 'Approved ' + shortDate(item.reviewed_at)}</td>
+            <td className="cell-actions"><span className="row-actions">{href && <a className="icon-button" href={href} target="_blank" rel="noopener noreferrer" aria-label={'Open Odoo for '+item.company} title="Open Odoo"><Icon name="external"/></a>}
+              <a className="icon-button" href={workspace} aria-label={'Open workspace for '+item.company} title="Open workspace"><Icon name="chevronRight"/></a></span></td>
+          </tr>;
+        })}</tbody></table></div>}
+      {shown.length > 0 && view === 'cards' && <div className="saas-cards" aria-label="Customer instances">
+        {shown.map(item=><SubscriptionCard key={item.id} item={item} administrator={administrator}/>)}
+      </div>}
+      {(page > 1 || data?.hasMore) && <div className="table-foot"><span>{status ? 'Status filter applies to this page.' : ''}</span>
+        <nav className="pagination" aria-label="SaaS subscription pages">
+          <button className="btn small" disabled={page === 1} onClick={()=>setPage(page-1)}><Icon name="chevronLeft"/>Previous</button>
+          <span>Page {page}</span>
+          <button className="btn small" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Next<Icon name="chevronRight"/></button>
+        </nav></div>}
+    </div>
     {administrator && <div className="sftp-admin saas-viewer-access"><ViewerAccess/></div>}
   </section>;
 }
@@ -219,7 +270,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
   const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;
   return <section className="workspace workspace-compact saas-workspace" aria-label={item ? item.company + ' workspace' : 'SaaS workspace'}>
     <div className="workspace-head">
-      <a className="workspace-brand" href={subscriptionHref()} aria-label="HMLAB cloud — SaaS Subscriptions">HMLAB<small>cloud</small></a>
+      <a className="workspace-brand" href={subscriptionHref()} aria-label="OdooTec — SaaS Subscriptions"><img src={logoUrl} alt="" width="69" height="32"/></a>
       <nav className="project-nav" aria-label="SaaS workspace navigation">
         <a className="menu-item" href={subscriptionHref()}>SaaS Subscriptions</a>
         <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>Production</a>
