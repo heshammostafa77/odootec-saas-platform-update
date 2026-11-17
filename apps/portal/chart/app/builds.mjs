@@ -342,6 +342,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
+        { name: 'BUILD_DEMO_DATA', value: state.development && state.fresh && state.developmentDemoData ? 'true' : 'false' },
         ...(mode === 'upgrade' && state.live ? [{ name: 'BUILD_REQUIRE_NO_CHANGES', value: 'true' }] : []),
         { name: 'BUILD_INSTALL_CHECK', value: installCheck ? 'true' : 'false' },
         { name: 'BUILD_WEB_MODULE', value: state.webModule },
@@ -548,6 +549,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         previousModules: state.development ? [] : ['hmlab_build_probe'],
         developmentModulePolicy: environment.record.data.developmentModulePolicy || 'all',
         developmentModules: JSON.parse(environment.record.data.developmentModules || '[]'),
+        // Odoo.sh-style demo data on Development builds; on unless the project switched it off.
+        developmentDemoData: environment.record.data.developmentDemoData !== 'false',
         addonsPath: (app.args.find(a => a.startsWith('--addons-path='))?.split('=')[1] || '/mnt/extra-addons')
           .split(',').filter(p => p !== '/mnt/project-addons').join(','),
         webModule: environment.record.data.odooEdition === 'Enterprise' ? 'web_enterprise' : 'web' };
