@@ -91,6 +91,19 @@ rebuilds always take a fresh copy. Production is never rebuilt; retry a failed
 build or push a commit. API: `POST /api/project-builds?rebuild=<build>` (same-origin,
 `X-HMLAB-Project: 1`).
 
+## Database restore speed
+
+Build restores (the check copy, Staging refresh, and the rollback restore of a
+failed Production or Staging upgrade) run `pg_restore --single-transaction`. On
+HMLAB volumes every commit waits for a disk flush, so restoring an Odoo dump
+object by object was the slow part. Measured on 2026-11-17: a 1.4 MB dump went
+from 86 s to 1 s, and a 6.6 MB dump (1,184 relations) from 183 s to 3.3 s. A
+transaction larger than PostgreSQL's lock table (`max_locks_per_transaction` ×
+connections, about 6,400 objects by default; the largest tenant has 2,238) rolls
+back completely. The target is then emptied and the restore retries object by
+object, with the message "Single-transaction restore failed; retrying object by
+object".
+
 ## Code-only rollouts without downtime (Odoo.sh-style)
 
 Odoo updates a module's data and views only when its version increases, which

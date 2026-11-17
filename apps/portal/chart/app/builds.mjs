@@ -292,10 +292,19 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       env: [{ name: 'PGHOST', value: state.project + '-db-rw' }, { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
         secretEnv('PGPASSWORD', state.project + '-db-app', 'password')] };
   }
+  // One transaction instead of one commit per object: on HMLAB volumes every commit waits for a disk flush,
+  // so an Odoo dump (thousands of tables, indexes and constraints) restored in 86-183 s object by object and in
+  // 1-3 s as one transaction (measured 2026-11-17). A transaction that exceeds PostgreSQL's lock table
+  // (very large databases) rolls back completely; `reset` empties the target again and the restore retries
+  // object by object.
+  const restoreCommand = (options, file, reset) =>
+    '{ pg_restore --exit-on-error --single-transaction ' + options + ' ' + file + ' || { echo "Single-transaction restore failed; retrying object by object" >&2; ' +
+    reset + '; pg_restore --exit-on-error ' + options + ' ' + file + '; }; }';
+  const resetPublic = 'psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"';
   // Replace the public schema from a custom-format dump and restore the metrics grants.
   const restoreFrom = (state, file, after = '') =>
     'test -s ' + file + '; pg_restore --list ' + file + " | sed '/ SCHEMA - public /d' > /backups/" + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
-    'pg_restore --exit-on-error --no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo ' + file + '; ' +
+    restoreCommand('--no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo', file, resetPublic) + '; ' +
     "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
     "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
     "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;' " +
@@ -368,8 +377,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
         // The check dump is only needed to seed this pod's database; never leave it on the rollback volume.
         const restore = state.development || state.emptyDatabase ? 'createdb odoo' : state.freshData ?
-          'createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo ' + sourceDump(state) :
-          "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/" + state.id + '-check.dump';
+          'createdb odoo; ' + restoreCommand('--no-owner --no-acl --dbname=odoo', sourceDump(state), 'dropdb odoo; createdb odoo') :
+          "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; " + restoreCommand('--no-owner --no-acl --dbname=odoo', '/backups/' + state.id + '-check.dump', 'dropdb odoo; createdb odoo');
         spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
       }
       spec.containers = [odoo(state, type === 'check' ? 'check' : 'upgrade')];

@@ -464,7 +464,7 @@ test('the PRD check pod always deletes its copy of the production dump',async t=
   await f.pipeline.step(f.record);
   const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
   const restore=check.initContainers.find(c=>c.name==='restore').command.at(-1);
-  assert.match(restore,new RegExp("^trap 'rm -f /backups/"+f.state.id+"-check.dump' EXIT; createdb odoo; pg_restore "));
+  assert.match(restore,new RegExp("^trap 'rm -f /backups/"+f.state.id+"-check.dump' EXIT; createdb odoo; \\{ pg_restore --exit-on-error --single-transaction "));
 });
 
 const stagingState={environment:'sample-stg-1',project:'sample',freshData:true};
@@ -510,7 +510,7 @@ test('the check uses the Production copy, and the rollout refreshes Staging afte
   await f.pipeline.step(f.record);
   const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
   assert.deepEqual(check.initContainers.map(c=>c.name),['source','postgres','restore']);
-  assert.match(check.initContainers.at(-1).command.at(-1),new RegExp('pg_restore .*'+id+'-source.dump$'));
+  assert.match(check.initContainers.at(-1).command.at(-1),new RegExp('pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/'+id+'-source.dump; \\}; \\}$'));
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
   f=fixture('copying',{state:stagingState,read:jobReader({[id+'-copy']:'failed'})});
   await f.pipeline.step(f.record);
@@ -804,4 +804,16 @@ test('after an early first check the rollout waits for PostgreSQL, then proceeds
  let state=await run(false,60000); assert.equal(state.phase,'checked'); assert.match(state.message,/waiting for PostgreSQL readiness/);
  state=await run(false,301000); assert.equal(state.phase,'failed');
  state=await run(true,60000); assert.equal(state.phase,'quiescing');
+});
+
+// Finding 7 (2026-11-17): object-by-object restores took 86-183 s on HMLAB volumes; one transaction takes 1-3 s.
+test('database restores run as one transaction and fall back to object by object', async()=>{
+ const f=fixture('upgrading');await f.pipeline.step(f.record);
+ const command=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].command[2];
+ const single=command.indexOf('pg_restore --exit-on-error --single-transaction --no-owner --no-acl --use-list=');
+ const fallback=command.indexOf('Single-transaction restore failed; retrying object by object');
+ const reset=command.indexOf('DROP SCHEMA public CASCADE', fallback);
+ const plain=command.indexOf('pg_restore --exit-on-error --no-owner --no-acl --use-list=', reset);
+ assert.ok(single>0 && fallback>single && reset>fallback && plain>reset, command);
+ assert.doesNotMatch(command,/\$\$/);
 });
