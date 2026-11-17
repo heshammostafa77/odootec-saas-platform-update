@@ -86,6 +86,32 @@ rebuilds always take a fresh copy. Production is never rebuilt; retry a failed
 build or push a commit. API: `POST /api/project-builds?rebuild=<build>` (same-origin,
 `X-HMLAB-Project: 1`).
 
+## Code-only rollouts without downtime (Odoo.sh-style)
+
+Odoo updates a module's data and views only when its version increases, which
+matches Odoo.sh. When the check finds nothing to install or upgrade, the rollout cannot change the
+database. This covers a Python fix, a README edit, or a new addon that is not
+installed yet. Such a Production or Staging build therefore skips the maintenance
+window:
+
+1. no maintenance page, no Odoo stop, no rollback dump and no pre-update backup;
+2. the `upgrade` Job runs while Odoo keeps serving. It refreshes the Apps list
+   and storage settings, and it re-checks the module plan against the live
+   database. If modules changed since the check (for example someone installed
+   one), it fails with "Modules changed since the check …", Production keeps the
+   previous revision, and a retry takes the full path;
+3. the new revision rolls out with `RollingUpdate` (one extra Odoo pod, none
+   unavailable). The previous pod serves until the new one passes the HTTP
+   readiness check, and the strategy is then set back to `Recreate`;
+4. if the new revision is not ready within 3 minutes, the Deployment returns to
+   the previous revision, which never stopped. No database restore is needed.
+   If there is no room for the extra pod for 30 seconds, the rollout becomes an
+   in-place restart (a short interruption) instead of failing.
+
+Version bumps, new installs, first builds, fresh Staging copies and SaaS seeds
+keep the full path with maintenance, both backups and rollback. Set
+`provisioning.buildLiveRollouts: false` to always use the full path.
+
 ## Build failure reasons
 
 A failed or rolled-back build's message starts with its cause, which is the line the
