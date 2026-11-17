@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectRuntime } from '../chart/app/project-runtime.mjs';
+import { factsQuery, projectRuntime } from '../chart/app/project-runtime.mjs';
 
 function cluster({ threads = 0, policy = false, counts = { overdueCrons: 0, mailServers: 1, queuedMail: 0 }, active = [], lock = false } = {}) {
   const writes = [];
@@ -70,4 +70,10 @@ test('review warns when mail is allowed without an Odoo mail server, and changes
   const result = await c.runtime.review('shop', { cronThreads: 1, smtpEgress: true });
   assert.ok(result.body.warnings.some(w => /No active outgoing mail server/.test(w)));
   assert.deepEqual(c.writes, []);
+});
+
+test('the database query reads mail_mail only through dynamic SQL (the table is missing without the mail app)', () => {
+  assert.equal((factsQuery.match(/FROM mail_mail/g) || []).length, 1);
+  assert.match(factsQuery, /query_to_xml\('SELECT count\(\*\) AS c FROM mail_mail/);
+  assert.match(factsQuery, /to_regclass\('public\.mail_mail'\) IS NULL THEN 0/);
 });
