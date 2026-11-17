@@ -5715,5 +5715,5 @@ Open: timing a new project's first build (finding 5), syncing the DigitalOcean
 installer.
 
 Rollback: `helm rollback platform-setup 210 -n hmlab-platform` and
-`helm rollback platform-ui-preview 72 -n hmlab-platform`; then delete the
-`staging-stopped` Deployment, Service and ConfigMap only if no route points to it.
+`helm rollback platform-ui-preview 72 -n hmlab-platform`. Resume any stopped
+Staging first: the rollback removes the `staging-stopped` page its route points to.
