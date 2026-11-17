@@ -5735,9 +5735,22 @@ again. Wording in `docs/ENVIRONMENT-LIFECYCLE.md`.
 - Before deploy the oldest Staging was 9 days old; after the first idle checks no
   Staging was stopped and the portal logged no idle-stop errors.
 
-Open: timing a new project's first build (finding 5), syncing the DigitalOcean
-installer.
+Open: syncing the DigitalOcean installer (now replaced by moving cloud settings
+into apps/portal, PR #95).
 
 Rollback: `helm rollback platform-setup 210 -n hmlab-platform` and
 `helm rollback platform-ui-preview 72 -n hmlab-platform`. Resume any stopped
 Staging first: the rollback removes the `staging-stopped` page its route points to.
+
+## New project first build verified (finding 5) (2026-11-17)
+
+Created `build-e2e-test2` (20.0 Community, HMLAB) in the portal and timed each
+step from the Deploy click (UTC): repository +5 s, project record +11 s, Deployment
+and PostgreSQL cluster +12 s, checks on the empty local database +16 s,
+PostgreSQL Ready +39 s, checks passed +55 s, rollout +62 s, first revision +98 s,
+Odoo ready and `/web/login` 200 at **+105 s** (about 150 s for `build-e2e-test`
+in the morning). A push of `e2e_probe` at the repository root (no `addons/`)
+then deployed live in 64 s; the install check passed and the module appeared
+as available in Apps. The project was deleted through the portal (15 resources
+removed, no PersistentVolumes left); the GitHub repository is kept.
+
