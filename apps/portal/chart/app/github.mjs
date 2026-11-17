@@ -1548,7 +1548,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (![200,404].includes(live.status)) throw Error('Could not verify Odoo workload state.');
       return Boolean(live.data?.metadata?.annotations?.[buildLock]);
     },
-    cleanup:(pilot,uid)=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot,uid)
+    cleanup:(pilot,uid)=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot,uid),
+    // Deleting a retired subscription makes its repository read-only (reversible on GitHub).
+    archiveRepository:async fullName=>{
+      if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(fullName)) return false;
+      const result=await apiRequest('/repos/'+fullName,await installationToken(),'PATCH',{archived:true});
+      return result?.archived===true;
+    }
   });
   if(managedSaasEnabled && backups && projectMaps) {
     const tick=async()=>{

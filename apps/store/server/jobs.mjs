@@ -25,14 +25,20 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
     if (job.kind === 'retirement') {
       if (request.instance_id!=='managed-'+request.id) throw Error('Invalid retirement identity.');
       const {retirement}=await provider.retirement(request.instance_id);
-      const finished=retirement?.phase==='retired' || (!['deleting','discarding'].includes(retirement?.phase) && job.attempts>=3);
+      // A deletion job (payload.purge) waits for HMLAB to finish pruning backups before hiding the subscription.
+      const purge=job.payload.purge ? retirement?.purge : null;
+      const finished=job.payload.purge ? ['done','failed'].includes(purge?.phase) || (!purge && job.attempts>=3) :
+        retirement?.phase==='retired' || (!['deleting','discarding'].includes(retirement?.phase) && job.attempts>=3);
       await transaction(db,async client=>{
         const {rowCount}=await client.query(`UPDATE jobs SET
           completed_at=CASE WHEN $3 THEN now() ELSE NULL END,available_at=now()+interval '30 seconds',
           lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2`,
           [job.id,lease,finished]);
-        if (rowCount && retirement?.phase==='retired') await client.query(
+        if (rowCount && !job.payload.purge && retirement?.phase==='retired') await client.query(
           "UPDATE subscriptions SET status='retired' WHERE id=$1 AND instance_id=$2 AND status IN ('ready','failed')",[request.id,request.instance_id]);
+        if (rowCount && purge?.phase==='done') await client.query(
+          "UPDATE subscriptions SET deleted_at=now(),deleted_by=$3 WHERE id=$1 AND instance_id=$2 AND status='retired' AND deleted_at IS NULL",
+          [request.id,request.instance_id,job.payload.adminId || null]);
       });
     } else if (job.kind === 'provision') {
       if (!managed) throw new Error('The legacy pilot provider has been retired.');

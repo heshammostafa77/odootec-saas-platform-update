@@ -67,6 +67,12 @@ test('Store provisions a managed subscription and restores active and retired ba
       if (action==='discard') return {status:409,body:{error:'Only subscriptions that failed during provisioning can be discarded.'}};
       if (action==='delete' && project.retirement?.phase!=='verified')
         return {status:409,body:{error:'Verify a final backup before deleting.'}};
+      if (action==='purge') {
+        if (project.retirement?.phase!=='retired') return {status:409,body:{error:'Only a retired subscription with a verified final backup can be deleted.'}};
+        project.retirement={...project.retirement,purge:{phase:'done',kept:[{id:'final-verified',type:'final',createdAt:'2026-11-14T10:00:00Z'}],
+          removed:3,repositoryArchived:true,expiresAt:'2027-11-14T10:00:00.000Z'}};
+        return {status:202,body:{retirement:project.retirement}};
+      }
       if (action) project.retirement={phase:action==='prepare'?'verified':'retired'};
       return {status:action?202:200,body:{retirement:project.retirement || null}};
     },
@@ -300,6 +306,25 @@ test('Store provisions a managed subscription and restores active and retired ba
   // Ready subscriptions cannot be discarded.
   const readyId=readyRows[0].instances[0].id;
   assert.equal((await post('/admin/subscriptions/'+readyId+'/retirement',{action:'discard',confirmation:'x'},admin.cookie)).status,409);
+
+  // Deleting retired subscriptions: managed ones wait for HMLAB to prune backups; legacy ones are hidden at once.
+  assert.equal((await post('/admin/subscriptions/'+readyId+'/retirement',{action:'purge',confirmation:'x'},admin.cookie)).status,409);
+  assert.equal((await post(retirement,{action:'purge',confirmation:hostname},owner.cookie)).status,403);
+  assert.equal((await post(retirement,{action:'purge',confirmation:'wrong.example.test'},admin.cookie)).status,422);
+  assert.equal((await post(retirement,{action:'purge',confirmation:hostname},admin.cookie)).status,202);
+  await db.query("UPDATE jobs SET available_at=now() WHERE dedupe_key=$1",['deletion:'+id]);
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT completed_at IS NOT NULL AS done FROM jobs WHERE dedupe_key=$1',['deletion:'+id])).rows[0].done,true);
+  assert.ok((await db.query('SELECT deleted_at FROM subscriptions WHERE id=$1',[id])).rows[0].deleted_at);
+  assert.ok(!(await get('/subscriptions',owner.cookie)).body.subscriptions.some(item=>item.id===id));
+  assert.ok(!(await get(customers+'?status=retired',admin.cookie)).body.customers.some(row=>row.instances?.some(item=>item.id===id)));
+  const deletedRows=(await get(customers+'?status=deleted',admin.cookie)).body.customers;
+  assert.ok(deletedRows.some(row=>row.instances.some(item=>item.id===id && item.status==='deleted')));
+  assert.equal((await get(retirement,admin.cookie)).body.retirement.purge.phase,'done');
+  assert.equal((await get(localPath,admin.cookie)).body.legacy,true);
+  assert.equal((await post(localPath,{action:'purge',confirmation:'wrong'},admin.cookie)).status,422);
+  assert.equal((await post(localPath,{action:'purge',confirmation:localId},admin.cookie)).status,202);
+  assert.ok((await db.query('SELECT deleted_at FROM subscriptions WHERE id=$1',[localId])).rows[0].deleted_at);
 
 
 });

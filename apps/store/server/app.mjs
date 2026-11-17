@@ -12,7 +12,7 @@ import { registerAdminMfa } from './admin-mfa.mjs';
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain, company_name';
+const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain, company_name, deleted_at';
 const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
   && !/^(?:saas-|xn--)/.test(value)
   && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
@@ -319,12 +319,12 @@ export function storeApp({ db, provider, env = process.env }) {
   });
 
   app.get('/api/subscriptions', account, signedIn, async (req, res) => {
-    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents FROM subscriptions WHERE account_id=$1 ORDER BY requested_at DESC', [req.account.id]);
+    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents FROM subscriptions WHERE account_id=$1 AND deleted_at IS NULL ORDER BY requested_at DESC', [req.account.id]);
     res.json({ subscriptions:rows });
   });
   app.get('/api/subscriptions/:id/lifecycle', account, signedIn, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
-    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1 AND account_id=$2',
+    const {rows:[row]} = await db.query('SELECT status,instance_id FROM subscriptions WHERE id=$1 AND account_id=$2 AND deleted_at IS NULL',
       [req.params.id,req.account.id]);
     if (!row) return error(res,404,'Subscription unavailable.');
     if (row.status !== 'ready' || row.instance_id !== 'managed-'+req.params.id || !provider?.lifecycle)
@@ -362,7 +362,7 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   app.get('/api/subscriptions/:id/details', account, signedIn, async (req, res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
-    const { rows:[row] } = await db.query('SELECT instance_id,status FROM subscriptions WHERE id=$1 AND account_id=$2',
+    const { rows:[row] } = await db.query('SELECT instance_id,status FROM subscriptions WHERE id=$1 AND account_id=$2 AND deleted_at IS NULL',
       [req.params.id,req.account.id]);
     if (!row) return error(res,404,'Subscription unavailable.');
     if (row.status !== 'ready' || !row.instance_id || !provider) return res.json({ details:null });
@@ -416,6 +416,7 @@ export function storeApp({ db, provider, env = process.env }) {
        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
        LEFT JOIN jobs p ON p.dedupe_key='provision:'||s.id
        LEFT JOIN jobs n ON n.dedupe_key='ready:'||s.id
+       WHERE s.deleted_at IS NULL
        ORDER BY s.requested_at DESC LIMIT 100`);
     const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
     res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && canApprove(row)})) });
@@ -443,7 +444,7 @@ export function storeApp({ db, provider, env = process.env }) {
     const page = Number(req.query.page ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
     const status = req.query.status ?? 'all';
-    if (!['all','ready','review','provisioning','failed','declined','retired'].includes(status))
+    if (!['all','ready','review','provisioning','failed','declined','retired','deleted'].includes(status))
       return error(res,422,'Choose a valid subscription status.');
     const {rows} = await db.query(`
       SELECT a.id,a.company,a.email,a.full_name,linked.subscriptions,linked.companies,linked.instances
@@ -454,8 +455,11 @@ export function storeApp({ db, provider, env = process.env }) {
           json_agg(json_build_object('id',id,'company',company,'status',status)
             ORDER BY company,requested_at DESC,id) AS instances
         FROM (
-          SELECT id,coalesce(nullif(btrim(company_name),''),a.company) AS company,status,requested_at
-          FROM subscriptions WHERE account_id=a.id AND ($3='all' OR status=$3)
+          SELECT id,coalesce(nullif(btrim(company_name),''),a.company) AS company,
+            CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE status END AS status,requested_at
+          FROM subscriptions WHERE account_id=a.id AND CASE
+            WHEN $3='deleted' THEN deleted_at IS NOT NULL
+            ELSE deleted_at IS NULL AND ($3='all' OR status=$3) END
         ) shown
       ) linked
       WHERE a.role='customer' AND ($3='all' OR linked.subscriptions>0)
@@ -728,9 +732,24 @@ export function storeApp({ db, provider, env = process.env }) {
       error(res,502,'HMLAB could not complete the retirement request.');
     }
   }
+  // Deleting a retired subscription: HMLAB keeps the final and two newest other backups for 12 months,
+  // removes the rest and archives the repository; the Store then hides the subscription from the customer.
+  async function markDeleted(id,adminId) {
+    await db.query("UPDATE subscriptions SET deleted_at=now(),deleted_by=$2 WHERE id=$1 AND status='retired' AND deleted_at IS NULL",[id,adminId]);
+  }
+  async function legacyRetiredDeletion(req,res,row,input) {
+    // Retired orders of the earlier provider have no HMLAB backups; deletion only hides them.
+    if (!input) return res.json({retirement:{phase:'retired',legacy:true},legacy:true,hostname:req.params.id,deleted_at:row.deleted_at});
+    if (input.action!=='purge') return error(res,409,'This retired subscription can only be deleted.');
+    if (input.confirmation!==req.params.id) return error(res,422,'Type the exact subscription ID to confirm.');
+    await markDeleted(req.params.id,req.account.id);
+    res.status(202).json({retirement:{phase:'retired',legacy:true},legacy:true,hostname:req.params.id,deleted:true});
+  }
   async function adminRetirement(req,res,input) {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
-    const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url FROM subscriptions WHERE id=$1',[req.params.id]);
+    const {rows:[row]} = await db.query('SELECT status,instance_id,instance_url,deleted_at FROM subscriptions WHERE id=$1',[req.params.id]);
+    if (row?.status==='retired' && row.instance_id!=='managed-'+req.params.id) return legacyRetiredDeletion(req,res,row,input);
+    if (input?.action==='purge' && row?.status!=='retired') return error(res,409,'Only retired subscriptions can be deleted.');
     if (row?.status==='failed') return failedRetirement(req,res,row,input);
     if (input?.action==='discard') return error(res,409,'Only subscriptions that failed during provisioning can be discarded.');
     if (!row || row.instance_id!=='managed-'+req.params.id || !['ready','retired'].includes(row.status) || !provider?.retirement) {
@@ -746,8 +765,14 @@ export function storeApp({ db, provider, env = process.env }) {
           ON CONFLICT(dedupe_key) DO UPDATE SET available_at=excluded.available_at,completed_at=NULL,attempts=0
           WHERE jobs.completed_at IS NOT NULL`,['retirement:'+req.params.id,{subscriptionId:req.params.id}]);
       }
+      if (input?.action==='purge') {
+        await db.query(`INSERT INTO jobs(kind,dedupe_key,payload,available_at) VALUES('retirement',$1,$2,now()+interval '15 seconds')
+          ON CONFLICT(dedupe_key) DO UPDATE SET available_at=excluded.available_at,completed_at=NULL,attempts=0,payload=excluded.payload
+          WHERE jobs.completed_at IS NOT NULL`,['deletion:'+req.params.id,{subscriptionId:req.params.id,purge:true,adminId:req.account.id}]);
+      }
       const result=await provider.retirement(row.instance_id,input);
-      res.status(input ? 202 : 200).json({...result,hostname});
+      if (result?.retirement?.purge?.phase==='done' && !row.deleted_at) await markDeleted(req.params.id,null);
+      res.status(input ? 202 : 200).json({...result,hostname,deleted_at:row.deleted_at});
     } catch (failure) {
       if (failure.status===409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
       error(res,502,'HMLAB could not complete the retirement request.');
@@ -756,7 +781,7 @@ export function storeApp({ db, provider, env = process.env }) {
   app.get('/api/admin/subscriptions/:id/retirement',account,admin,(req,res)=>adminRetirement(req,res));
   app.post('/api/admin/subscriptions/:id/retirement',account,admin,async(req,res)=>{
     const {action,confirmation}=req.body || {};
-    if (!['prepare','delete','discard'].includes(action) || typeof confirmation!=='string')
+    if (!['prepare','delete','discard','purge'].includes(action) || typeof confirmation!=='string')
       return error(res,422,'Choose an action and type the exact Odoo hostname.');
     await adminRetirement(req,res,{action,confirmation});
   });

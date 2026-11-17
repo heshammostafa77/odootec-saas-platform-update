@@ -13,7 +13,7 @@ const products = {
   property:{ name:'Odoo Property Management Kit', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
   fund:{ name:'Odoo Fund Management Kit', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
-const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', suspended:'Suspended', expired:'Expired' };
+const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', deleted:'Deleted', suspended:'Suspended', expired:'Expired' };
 const moneylessTerms = [1,3,6,12,24];
 const hostname = value => {
   try { return new URL(value).hostname; }
@@ -44,7 +44,7 @@ function useData(path, interval=0) {
 }
 
 async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
-const statusTones = { ready:'ok', provisioning:'info', review:'warn', suspended:'warn', failed:'bad', declined:'mute', retired:'mute', expired:'mute' };
+const statusTones = { ready:'ok', provisioning:'info', review:'warn', suspended:'warn', failed:'bad', declined:'mute', retired:'mute', deleted:'mute', expired:'mute' };
 function Status({value}) { return <span className={'status '+value} data-tone={statusTones[value] || 'mute'}>{statusLabels[value] || value}</span>; }
 function ErrorNotice({message}) { return message && <p className="error" role="alert">{message}</p>; }
 function Auth({mode,domain}) {
@@ -598,6 +598,11 @@ function Retirement({order,onChange}) {
   const canDiscard=discard && !phase;
   const canPrepare=!discard && (!phase || phase==='backup_failed');
   const canDelete=!discard && phase==='verified';
+  const legacy=Boolean(data?.legacy);
+  const purge=state?.purge;
+  const deleted=Boolean(data?.deleted_at) || purge?.phase==='done';
+  const canPurge=(legacy || (!discard && phase==='retired' && state?.backup)) && !deleted &&
+    (!purge || purge.phase==='failed');
   const messages=discard ? {
     discarding:'Removing what the failed provisioning left behind.',
     retired:'Subscription retired. It never became ready, so there was no data to back up.'
@@ -611,7 +616,7 @@ function Retirement({order,onChange}) {
   };
   async function submit(event) {
     event.preventDefault();
-    const action=canDiscard?'discard':canDelete?'delete':'prepare';
+    const action=canPurge?'purge':canDiscard?'discard':canDelete?'delete':'prepare';
     setBusy(true);
     setFailure('');
     try {
@@ -630,7 +635,26 @@ function Retirement({order,onChange}) {
     {state?.backup && <Facts items={[
       ['Final backup ID',state.backup.id],['Verified',date(state.verifiedAt)],['SHA-256',state.backup.sha256]
     ]}/>}
-    {(canDiscard || canPrepare || canDelete) && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
+    {(phase==='retired' || legacy) && !discard && <div className="subscription-retirement-delete">
+      <h4>Delete retired subscription</h4>
+      {legacy ? <p>This order belongs to the earlier provider and has no stored backups. Deleting it removes it from the customer's view; administrators keep its history.</p> :
+        <p>Keeps the final backup and the two newest other backups for 12 months, then deletes them. All older backups are deleted now, the GitHub repository is archived (read-only, reversible) and the subscription disappears from the customer's view. Restore from the final backup stays available until the backups expire.</p>}
+      {purge?.phase==='queued' && <p role="status">Verifying the kept backups and deleting the others…</p>}
+      {purge?.phase==='failed' && <p className="notice" data-tone="bad" role="alert">{purge.error}</p>}
+      {deleted && <p role="status">Deleted{purge?.completedAt?' '+date(purge.completedAt):data?.deleted_at?' '+date(data.deleted_at):''}.</p>}
+      {purge?.phase==='done' && <Facts items={[
+        ['Kept backups',purge.kept.map(item=>(backupTypes[item.type]||item.type)+' '+date(item.createdAt)).join(', ')],
+        ['Removed backups',String(purge.removed)],
+        ['Kept until',purge.expired?'Expired '+date(purge.expiredAt):date(purge.expiresAt)],
+        ['GitHub repository',purge.repositoryArchived?'Archived':'Not archived (archive it on GitHub)']
+      ]}/>}
+    </div>}
+    {canPurge && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
+      <label>Type {data.hostname}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
+        autoComplete="off" spellCheck={false}/></label>
+      <button className="button danger" disabled={busy || Boolean(error) || confirmation!==data.hostname}>Delete retired subscription</button>
+    </form>}
+    {!canPurge && (canDiscard || canPrepare || canDelete) && data?.hostname && <form className="subscription-retirement-form" onSubmit={submit}>
       <p>{canDiscard?'Provisioning failed, so this subscription never served the customer. Retiring it removes any partial resources and frees its Odoo address. No final backup is taken.':
         canPrepare?'Preparing the final backup suspends Odoo access.':'This permanently removes the Odoo database and runtime.'}</p>
       <label>Type {data.hostname}<input value={confirmation} onChange={event=>setConfirmation(event.target.value)}
@@ -902,7 +926,7 @@ function AdminSubscription({order,company}) {
   const [dialog,confirm]=useConfirm();
   const lifecycle=data?.lifecycle;
   const host=hostname(order.instance_url);
-  const status=retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
+  const status=order.deleted_at?'deleted':retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
   async function change(action) {
@@ -1181,7 +1205,7 @@ function Customers({account}) {
         <label className="visually-hidden" htmlFor="customer-status">Subscription status</label>
         <select id="customer-status" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>
           <option value="all">All statuses</option>
-          {['ready','review','provisioning','failed','declined','retired'].map(value=>
+          {['ready','review','provisioning','failed','declined','retired','deleted'].map(value=>
             <option key={value} value={value}>{statusLabels[value]}</option>)}
         </select>
       </div>
