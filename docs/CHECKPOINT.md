@@ -5347,3 +5347,26 @@ Restore (cp01 lost; run on a rebuilt control-plane VM with the same address):
    control-plane static pods, or restore `/etc/kubernetes` from the VM backup.
 4. Check `kubectl get nodes` and the workloads; workers re-join with the
    restored CA.
+
+## OdooTec Console admin redesign live (2026-11-17)
+
+PR #61 (merge `b776d65`, CI and Publish images green on `main`) restyles the
+Store admin and the React portal UI in the odootec.com brand (berry `#9A036C`,
+Plus Jakarta Sans + Cormorant Garamond self-hosted, OdooTec logo). No server,
+schema or chart template changes in the Store; the public Store pages are
+unchanged.
+
+- **React UI** `platform-ui-preview` revision 64 → **65** (01:57 UTC). Render
+  diff against live: only `server.mjs` (CSP adds `font-src 'self'`; serves
+  `woff2`/`png` assets) and the packaged bundle (213 KB; stale `._*` files
+  dropped). `/projects` and `/ui-preview/` 200, JS/CSS/fonts/logo 200 with
+  correct types, CSP header includes `font-src 'self'`.
+- **Store** revision 52 → **53** (01:58 UTC), image
+  `registry.dev.odootec.com/odootec-store@sha256:b207bd08ba93e2d13fbb3df54f90ee2cdbea1d5c10876553f5dfd54c42cc82b7`
+  (CI build of `b776d65`, Trivy gate passed). Render diff: image only; schema
+  hook Job ran. `/`, `/admin`, `/account` 200, `/api/health` ok, new
+  JS/CSS/fonts/logo 200; web and worker Running, no errors in logs.
+- Not checked by a signed-in administrator yet (admin needs MFA).
+
+Rollback: `helm rollback platform-ui-preview 64 -n hmlab-platform` and
+`helm rollback odootec-store 52 -n odootec-store` (image `sha256:60a0a9e1…`).
