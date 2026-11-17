@@ -5,7 +5,36 @@ note and that action preserve deployment and verification history.
 
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
-2026-11-17. No DigitalOcean resource exists; nothing was deployed to HMLAB.
+2026-11-17. No DigitalOcean resource exists.
+
+**Status: parked.** The user has not decided when to move to DigitalOcean, so the remaining
+DigitalOcean work is pending until they pick a start date. Do not create resources, run Terraform
+against an account, copy images or change DNS. When work resumes:
+
+1. **Decisions (user):** starting size (for example estimate B, 10 portal projects + 10 SaaS
+   instances), region, domain and DNS provider.
+2. **Prerequisites (user, never pasted into chat):** DigitalOcean account, scoped API token and
+   Spaces keys as environment variables, a Terraform remote-state workspace, `doctl`, Terraform,
+   Helm and kubectl on the management machine, a new GitHub App installation, SMTP relay settings.
+3. **Code still to do before a first install** (none of it touches HMLAB):
+   - HMLAB parity: capacity alert rules, Alertmanager mail through the relay, Grafana dashboards and
+     the event collector (`providers/hmlab/manifests/monitoring`); the installer's Alertmanager
+     default discards alerts. The `tenant-capacity` ResourceQuota and LimitRange
+     (`providers/hmlab/manifests/project-limits.yaml`).
+   - Portal catalog (`catalog.enabled` on HMLAB) and the managed SaaS release definitions
+     (`managedSaasReleases`).
+   - 6d: hide the Proxmox view when no Proxmox host is configured (React UI release); DNS provider
+     once the domain plan is decided.
+   - Copying the Odoo images into the new registry (the installer only prints a plan:
+     `platform.py image-plan`).
+4. **Deployment**, one approved step and grant at a time (`providers/digitalocean/installer/docs/LIVE-DEPLOYMENT.md`):
+   Terraform plan (show cost) → apply → bootstrap → credentials → images → `portal-plan` →
+   `portal-install` → smoke tests on disposable projects → any tenant move, decided per tenant.
+   The installer has passed offline tests and Helm renders but has never run against a real account.
+
+**HMLAB:** portal Helm revision 213 (deployed 2026-11-17 21:18) already runs phases 2–5. Phases 6a
+(#103) and 6b (#104) merged afterwards and are not live yet; neither changes HMLAB behaviour (they act
+only in `objectStore`/`csi` mode), so they can ride along with the next normal portal rollout.
 
 - **Cost report** [digitalocean-cost-report.pdf](digitalocean-cost-report.pdf): portal projects
   (Production + 2 Staging + development branches) and SaaS instances at 10–50 units, with the
@@ -47,7 +76,7 @@ note and that action preserve deployment and verification history.
 - **Phase 7, installer switch-over** (merged, PR #107 `3ed4bea`): user chose Helm install, runtime retired. The installer
   installs `apps/portal` and `apps/ui` with Helm (`portal-plan` / `portal-install`, exact grant, re-render
   check). The frozen portal copy, overlays, cloud runtime, workers and pilot activation are removed.
-- **Store and SFTP gateway in the installer** (in review): bootstrap adds Store and transfer namespaces and the
+- **Store and SFTP gateway in the installer** (merged, PR #109 `29eec06`): bootstrap adds Store and transfer namespaces and the
   Store database (2 instances, WAL/daily backups to Spaces); new credential kinds (Store SMTP/MFA/tenant key,
   SaaS report, managed SaaS token, SFTP token, host key, API TLS and CA); `portal-plan` installs five releases
   (Shell assets, portal, Store, SFTP gateway, React UI). The bootstrap's database readiness now checks each
@@ -4992,6 +5021,10 @@ changing. To revert the Portal view, use the previously deployed backend
 `ScrapeConfig/proxmox-hosts` and stop/disable the two new exporter services.
 
 ## Next action
+
+DigitalOcean is parked until the user picks a start date; see
+[DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
+for the pending list. The items below are HMLAB work.
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
 with the backup verification, then continue with the follow-ups below.
