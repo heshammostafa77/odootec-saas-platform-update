@@ -5694,8 +5694,26 @@ check, Production-only failure and never-ready revision rolled back.
 `e2e_probe` is now 20.0.1.0.5 on Production and Staging; the SaaS tenant is back
 on its starting code.
 
-Open: Staging inactivity stop (PR #93, not deployed), timing a new project's
-first build (finding 5), syncing the DigitalOcean installer.
-
 Rollback: `helm rollback platform-setup 209 -n hmlab-platform` and
 `helm rollback platform-ui-preview 71 -n hmlab-platform`.
+
+## Staging inactivity stop live (2026-11-17)
+
+PR #93 (merge `e0ffa71`): a Staging environment with no push or build for 90 days
+(`stagingIdleDays`) is routed to the new `staging-stopped` page and scaled to zero;
+data is kept. A push or **Resume** (Branch Settings → Inactivity Stop) starts it
+again. Wording in `docs/ENVIRONMENT-LIFECYCLE.md`.
+
+- **platform-setup** 210 → **211**, **platform-ui-preview** 72 → **73**, clean
+  export of `e0ffa71`; render diff only the new module, the `staging-stopped`
+  ConfigMap/Deployment/Service, app checksum and UI assets; no build active;
+  `/healthz` 200. `staging-stopped` 1/1 and returns 503 with the stopped page.
+- Before deploy the oldest Staging was 9 days old; after the first idle checks no
+  Staging was stopped and the portal logged no idle-stop errors.
+
+Open: timing a new project's first build (finding 5), syncing the DigitalOcean
+installer.
+
+Rollback: `helm rollback platform-setup 210 -n hmlab-platform` and
+`helm rollback platform-ui-preview 72 -n hmlab-platform`; then delete the
+`staging-stopped` Deployment, Service and ConfigMap only if no route points to it.
