@@ -19,6 +19,8 @@ export function signedS3(settings,key='',query={},date=new Date(),method='GET',p
   headers.Authorization='AWS4-HMAC-SHA256 Credential='+settings.accessKey+'/'+scope+', SignedHeaders='+names.join(';')+', Signature='+createHmac('sha256',signing).update('AWS4-HMAC-SHA256\n'+time+'\n'+scope+'\n'+sha(canonical)).digest('hex');
   return {url:new URL(path+(search?'?'+search:''),url.origin),headers};
 }
+// Object-stored build snapshots of one environment (docs/PORTAL-PROVIDERS.md, phase 5).
+export const buildSnapshotPrefix=(backups,environment)=>[(backups?.prefix||'').replace(/^\/+|\/+$/g,''),'build-snapshots',environment].filter(Boolean).join('/')+'/';
 export function backupStore(settings) {
   const auth={...settings,accessKey:process.env.BACKUP_ACCESS_KEY_ID,secretKey:process.env.BACKUP_ACCESS_SECRET_KEY};
   const ca=settings.caSecret?readFileSync('/backup-ca/ca.crt'):undefined;
@@ -85,9 +87,19 @@ export function backupStore(settings) {
     };
     return uploadImportMultipart(send,source,length,checksum);
   }
+  async function keys(prefix) {
+    let token,found=[];
+    do {
+      const body=await small('',{'list-type':2,prefix,'max-keys':1000,...(token?{'continuation-token':token}:{})});
+      found.push(...[...body.matchAll(/<Key>([\s\S]*?)<\/Key>/g)].map(m=>xml(m[1])).filter(k=>k.startsWith(prefix)));
+      token=body.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/)?.[1];if(token)token=xml(token);
+      if(found.length>10000)throw Error('Too many stored objects to clean up; administrator maintenance is required');
+    }while(token);
+    return found;
+  }
   async function remove(key) {
     const signed=signedS3(auth,key,{},new Date(),'DELETE');
-    await new Promise((resolve,reject)=>{const req=request(signed.url,{method:'DELETE',headers:signed.headers,ca},res=>{res.resume();[200,204,404].includes(res.statusCode)?resolve():reject(Error('Temporary import cleanup failed'));});req.on('error',reject);req.end();});
+    await new Promise((resolve,reject)=>{const req=request(signed.url,{method:'DELETE',headers:signed.headers,ca},res=>{res.resume();[200,204,404].includes(res.statusCode)?resolve():reject(Error('Backup storage cleanup failed ('+res.statusCode+')'));});req.on('error',reject);req.end();});
   }
-  return {list,get,upload,uploadMultipart,remove,json:async key=>JSON.parse(await small(key))};
+  return {list,keys,get,upload,uploadMultipart,remove,json:async key=>JSON.parse(await small(key))};
 }

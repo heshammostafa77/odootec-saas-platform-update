@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–4 merged (#95, #96, #98, #100). Phase 5 is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–5 merged (#95, #96, #98, #100, #101). Phase 6a is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -104,12 +104,18 @@ in any order; phase 7 needs all of them.
    CloudNativePG system image (it ships barman-cloud). Those pods get the label
    `hmlab.io/build-snapshot` and a NetworkPolicy allowing DNS and the backup endpoint only. CSI
    admission drops the build-backup volume slot, and SaaS sizing uses the scratch size in place of
-   the claim. **Open:** deleting a project does not yet remove its `build-snapshots/` objects
-   (phase 6, with versioned retention).
-6. **Versioned archives, DNS provider, least-privilege RBAC, infrastructure page.**
-   `backups.versioned: true` adds exact-version read-back (`manual_archive.py`);
-   `dns.provider: cloudflare | digitalocean`; `rbac.profile: lab | restricted`; the
-   infrastructure page hides Proxmox when it is not configured and lists CSI volumes.
+   the claim. Deleting an environment removes its `build-snapshots/` objects (phase 6a).
+6. **Cleanup and the remaining provider differences**, split into reviewable parts:
+   - **6a (this PR):** deleting a project or Staging environment removes its object-stored build
+     snapshots (`build-snapshots/<environment>/`) after its workloads, Jobs and database are gone.
+     Off-site project backups keep their own retention.
+   - **6b:** `rbac.profile: lab | restricted` (least-privilege Roles, refuse lab-only settings, as
+     the installer's `000-cloud-guards.yaml` did).
+   - **6c:** `backups.versioned: true` with exact-version read-back for manual backups and imports
+     (`manual_archive.py`).
+   - **6d:** the infrastructure page hides the Proxmox view when no Proxmox host is configured
+     (needs a React UI release), and `dns.provider: cloudflare | digitalocean` once the domain plan
+     is decided. Cloudflare DNS already works from DigitalOcean unchanged.
 7. **Installer switch-over.** The installer renders `apps/portal/chart` with
    `environments/digitalocean/` values. Remove `vendor/hmlab`, `overlays/`, the replaced
    `runtime/cloud-*.mjs` and their tests; keep the pilot coordinator only where it still adds a

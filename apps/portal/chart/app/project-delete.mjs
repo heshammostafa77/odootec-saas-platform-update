@@ -1,3 +1,4 @@
+import { backupStore, buildSnapshotPrefix } from './backup-s3.mjs';
 import { metadataList, removeMetadata } from './kube-list.mjs';
 import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
@@ -5,7 +6,7 @@ import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
 import { stagingStorage } from './staging-capacity.mjs';
 
-export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid) {
+export async function deleteEnvironment(kubernetes, settings, token, pilot, expectedDatabaseUid, { store } = {}) {
   const stagingClass = pilot.parentStateName && stagingStorage(settings).storageClass;
   const storageClasses = [settings.storageClass, settings.legacyProjectStorageClass, stagingClass].filter(Boolean);
   const recycling = localVolumeRecycler(kubernetes, settings, pilot, storageClasses);
@@ -183,6 +184,12 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
   await recycling.restore();
   for (const resource of [group('batch/v1', 'jobs'), core + '/configmaps']) {
     await removeMetadata(kubernetes,resource,'hmlab.io/project='+name);
+  }
+  // Object-stored rollback snapshots and Staging copies go with their environment (phase 5); its
+  // off-site project backups are kept by their own retention.
+  if (settings.buildBackups?.target === 'objectStore') {
+    const snapshots = store || backupStore(settings.backups);
+    for (const key of await snapshots.keys(buildSnapshotPrefix(settings.backups, name))) await snapshots.remove(key);
   }
   await deleteProjectDns(settings.cloudflareDns, token, host);
 }
