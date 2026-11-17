@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {parseBuilds,previewHref,selection} from '../src/branch-history.ts';
-import {buildEnvironment,buildElapsed,filterBuilds,retryChecks,RetryUncertain} from '../src/project-builds.ts';
+import {buildEnvironment,buildElapsed,filterBuilds,rebuildable,rebuildBuild,retryChecks,RetryUncertain} from '../src/project-builds.ts';
 import {demoWorkspace} from '../src/demo-workspace.ts';
 const builds=parseBuilds(demoWorkspace('/api/project-builds')),failed=builds.find(b=>b.phase==='failed'&&b.branch==='PRD');
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
@@ -17,4 +17,21 @@ test('skipped Development builds show a fixed duration and can run full checks',
  assert.equal(buildElapsed(skipped),'0m 3s');
  const id='build-'+'f'.repeat(32);
  assert.equal(await retryChecks(skipped,async()=>json({build:id},202)),id);
+});
+
+test('Rebuild is offered only for the newest finished Development or Staging build of a branch',async()=>{
+ const id=n=>'build-'+String(n).repeat(32);
+ const base={sha:'a'.repeat(40),message:'',commitMessage:'',author:'',updatedAt:'2026-11-17T01:00:00Z'};
+ const stg={...base,id:id(1),environment:'p-stg-1',branch:'STG',phase:'succeeded',environmentType:'staging',createdAt:'2026-11-17T01:00:00Z'};
+ const older={...stg,id:id(2),createdAt:'2026-11-16T01:00:00Z'};
+ const dev={...base,id:id(3),environment:'p',branch:'feature',phase:'succeeded',development:true,environmentType:'development',createdAt:'2026-11-17T01:00:00Z'};
+ const prd={...base,id:id(4),environment:'p',branch:'PRD',phase:'succeeded',environmentType:'production',createdAt:'2026-11-17T01:00:00Z'};
+ const all=[stg,older,dev,prd];
+ assert.equal(rebuildable(stg,all,'p'),true);assert.equal(rebuildable(dev,all,'p'),true);
+ assert.equal(rebuildable(older,all,'p'),false);assert.equal(rebuildable(prd,all,'p'),false);
+ assert.equal(rebuildable(stg,[...all,{...stg,id:id(5),phase:'checking',createdAt:'2026-11-17T00:00:00Z'}],'p'),false);
+ let calls=0;const next=await rebuildBuild(stg,async(url,init)=>{calls++;assert.equal(url,'/api/project-builds?rebuild='+stg.id);assert.equal(init.method,'POST');assert.equal(init.headers['X-HMLAB-Project'],'1');return json({build:id(6),freshData:true},202);});
+ assert.equal(next,id(6));assert.equal(calls,1);
+ await assert.rejects(rebuildBuild(stg,async()=>json({error:'A build for this branch is still running.'},409)),/still running/);
+ await assert.rejects(rebuildBuild(stg,async()=>json({})),RetryUncertain);
 });

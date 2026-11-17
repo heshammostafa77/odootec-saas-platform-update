@@ -1655,7 +1655,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if(scoped){
         if(!session){send(403,{error:'Sign in with GitHub.'});return true;}
         let name=url.searchParams.get('project');
-        const buildId=url.searchParams.get('build')||url.searchParams.get('retry');
+        const buildId=url.searchParams.get('build')||url.searchParams.get('retry')||url.searchParams.get('rebuild');
         if(path==='/api/project-builds'&&buildId){
           const identity=await builds.identity(buildId);
           if(name&&identity.project!==name){send(403,{error:'Project access denied.'});return true;}
@@ -1724,6 +1724,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
           else if (accessPilot?.record.data.saasRetirement) send(409,{error:'Subscription retirement is in progress.'});
           else send(202, await builds.retry(url.searchParams.get('retry')));
+        } else if (req.method === 'POST' && url.searchParams.has('rebuild') && builds) {
+          if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
+          else if (!projectAdministrator) send(403, { error: 'Only project administrators can rebuild branches.' });
+          else if (accessPilot?.record.data.saasRetirement) send(409,{error:'Subscription retirement is in progress.'});
+          else { try { send(202, await builds.rebuild(url.searchParams.get('rebuild'))); } catch (error) { if (!error.status) throw error; send(error.status, { error: error.message }); } }
         } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
         else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
         else {const rows=builds?await builds.list(url.searchParams.get('project'),url.searchParams.get('branch')):[];send(200,{builds:role==='developer'?rows.filter(b=>b.environmentType==='staging'&&stagingAccess(accessPilot.record.data,b.branch,stagingEnvironments)).map(({backup,...b})=>b):rows});}

@@ -14,3 +14,18 @@ export async function retryChecks(build:Build,fetcher:Fetcher=fetch):Promise<str
  if(!data||typeof data!=='object'||!('build' in data)||typeof data.build!=='string'||!/^build-[a-f0-9]{32}$/.test(data.build))throw new RetryUncertain('Retry could not be confirmed. Check the newest builds before retrying.');
  return data.build;
 }
+// Odoo.sh "Rebuild": only the newest Development or Staging build of a branch, once nothing runs for it.
+export function rebuildable(build:Build,builds:Build[],project:string){
+ const type=buildEnvironment(build,project);
+ if(type==='production'||!terminalPhases.has(build.phase)||!/^build-[a-f0-9]{32}$/.test(build.id))return false;
+ const same=builds.filter(b=>b.environment===build.environment&&b.branch===build.branch&&Boolean(b.development)===Boolean(build.development));
+ return !same.some(b=>!terminalPhases.has(b.phase))&&same.every(b=>b.id===build.id||b.createdAt<build.createdAt);
+}
+export async function rebuildBuild(build:Build,fetcher:Fetcher=fetch):Promise<string>{
+ if(!/^build-[a-f0-9]{32}$/.test(build.id))throw Error('This build cannot be rebuilt.');
+ let response:Response,data:unknown;
+ try{response=await fetcher('/api/project-builds?'+new URLSearchParams({rebuild:build.id}),{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json'}});data=await response.json();}catch{throw new RetryUncertain('Rebuild could not be confirmed. Check the newest builds before trying again.');}
+ if(!response.ok)throw Error(data&&typeof data==='object'&&'error' in data&&typeof data.error==='string'?data.error:'Could not rebuild.');
+ if(!data||typeof data!=='object'||!('build' in data)||typeof data.build!=='string'||!/^build-[a-f0-9]{32}$/.test(data.build))throw new RetryUncertain('Rebuild could not be confirmed. Check the newest builds before trying again.');
+ return data.build;
+}

@@ -367,7 +367,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       databases, backups, schedules, stores, services, gateways, routes, certificates,
       projectResources: {
         environments: usage.environments.map(row => ({...row, ...names.get(row.name)})),
-        jobs: usage.jobs.map(row => ({...row, ...names.get(row.environment), ...builds.get(row.name.replace(/-(check|backup|upgrade|restore)$/, ''))}))
+        jobs: usage.jobs.map(row => ({...row, ...names.get(row.environment), ...builds.get(row.name.replace(/-(copy|check|backup|refresh|upgrade|restore)$/, ''))}))
       },
       events: events.filter(event => event.type === 'Warning').sort((a, b) =>
         b.timestamp.localeCompare(a.timestamp)).slice(0, 200),

@@ -5486,3 +5486,19 @@ browser; a copied cookie remains valid until it expires (8 h).
 
 Rollback: `helm rollback platform-ui-preview 68 -n hmlab-platform`, then
 `helm rollback platform-setup 198 -n hmlab-platform`.
+
+## Staging fresh copy and Rebuild (code ready, not deployed)
+
+Branch `feat/staging-fresh-rebuild` (2026-11-17), Odoo.sh parity item 3 from the
+build pipeline review. Staging builds can run on a fresh, neutralized copy of
+Production (new build phases `copying` and `refreshing`, Jobs `<build>-copy` and
+`<build>-refresh`), and Builds gets **Rebuild** for the newest Development or
+Staging build (Staging rebuilds always copy). Default
+`provisioning.stagingFreshData: rebuild` keeps Staging data across pushes.
+Details: [environment lifecycle](ENVIRONMENT-LIFECYCLE.md#staging-fresh-copy-and-rebuild-odoosh-style).
+
+Not deployed. It needs `platform-setup` (portal) and `platform-ui-preview`
+(Rebuild button and phase labels). After deploying, verify with one Staging
+Rebuild: the `-copy` Job reaches Production's database, the check and refresh
+succeed, Staging shows Production records with mail servers and crons
+neutralized and Connect working, and the Staging volume keeps no `-source.dump`.

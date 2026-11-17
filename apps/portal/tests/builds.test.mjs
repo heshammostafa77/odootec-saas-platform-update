@@ -466,3 +466,115 @@ test('the PRD check pod always deletes its copy of the production dump',async t=
   const restore=check.initContainers.find(c=>c.name==='restore').command.at(-1);
   assert.match(restore,new RegExp("^trap 'rm -f /backups/"+f.state.id+"-check.dump' EXIT; createdb odoo; pg_restore "));
 });
+
+const stagingState={environment:'sample-stg-1',project:'sample',freshData:true};
+test('a fresh Staging build copies Production first, through a Job scoped to the Production database',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  const f=fixture('queued',{state:{...stagingState,previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+    if (path.includes('/deployments/')) return {status:200,data:{metadata:{annotations:{}},spec:{...previous,template:{...previous.template,metadata:{annotations:{'hmlab.io/git-revision':'f'.repeat(40)}}}}}};
+    if (path.includes('/clusters/')) return {status:200,data:{status:{image:'postgres',conditions:[{type:'Ready',status:'True'}]},spec:{}}};
+    throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  const jobs=f.writes.filter(w=>w.path.endsWith('/jobs'));
+  assert.deepEqual(jobs.map(w=>w.body.metadata.name),[f.state.id+'-copy']);
+  const pod=jobs[0].body.spec.template;
+  assert.equal(pod.metadata.labels['hmlab.io/job-database'],'sample');
+  assert.equal(pod.metadata.labels['hmlab.io/project'],'sample-stg-1');
+  const env=Object.fromEntries(pod.spec.containers[0].env.map(e=>[e.name,e.value??e.valueFrom.secretKeyRef.name]));
+  assert.deepEqual(env,{PGHOST:'sample-db-rw',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'sample-db-app'});
+  const script=pod.spec.containers[0].command[2];
+  assert.match(script,/pg_advisory_lock_shared\(704821914241\)/);
+  assert.match(script,/check_space\('\/backups'/);
+  assert.match(script,new RegExp(f.state.id+'-source.dump'));
+  assert.equal(pod.spec.volumes.find(v=>v.name==='backups').persistentVolumeClaim.claimName,'sample-stg-1-build-backups');
+  assert.ok(f.writes.some(w=>w.path.endsWith('/networkpolicies')&&w.body.metadata.name==='sample-job-db'));
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'copying');
+});
+test('the first Staging build and Production never take a fresh copy',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  for (const state of [{...stagingState},{freshData:true}]) {
+    const f=fixture('queued',{state:{...state,previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+      if (path.includes('/deployments/')) return {status:200,data:{metadata:{annotations:{}},spec:previous}};
+      if (path.includes('/clusters/')) return {status:200,data:{status:{image:'postgres'},spec:{}}};
+      throw Error('Unexpected read '+path);
+    }});
+    await f.pipeline.step(f.record);
+    assert.deepEqual(f.writes.filter(w=>w.path.endsWith('/jobs')).map(w=>w.body.metadata.name),[f.state.id+'-check']);
+    assert.equal(JSON.parse(f.writes.at(-1).body.data.state).freshData,undefined);
+  }
+});
+test('the check uses the Production copy, and the rollout refreshes Staging after its rollback backup',async()=>{
+  const id='build-'+'b'.repeat(32);
+  let f=fixture('copying',{state:stagingState,read:jobReader({[id+'-copy']:'passed'})});
+  await f.pipeline.step(f.record);
+  const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
+  assert.deepEqual(check.initContainers.map(c=>c.name),['source','postgres','restore']);
+  assert.match(check.initContainers.at(-1).command.at(-1),new RegExp('pg_restore .*'+id+'-source.dump$'));
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
+  f=fixture('copying',{state:stagingState,read:jobReader({[id+'-copy']:'failed'})});
+  await f.pipeline.step(f.record);
+  assert.match(JSON.parse(f.writes.at(-1).body.data.state).message,/Could not copy the Production database; Staging was not changed/);
+  f=fixture('backing_up',{state:stagingState,read:jobReader({[id+'-backup']:'passed'})});
+  await f.pipeline.step(f.record);
+  const refresh=f.writes.find(w=>w.path.endsWith('/jobs')).body;
+  assert.equal(refresh.metadata.name,id+'-refresh');
+  assert.equal(refresh.spec.template.metadata.labels['hmlab.io/job-database'],'sample-stg-1');
+  const command=refresh.spec.template.spec.containers[0].command.at(-1);
+  assert.match(command,/DROP SCHEMA public CASCADE/);
+  assert.match(command,new RegExp("trap 'rm -f /backups/"+id+"-source.dump' EXIT"));
+  assert.match(command,/TRUNCATE hmlab_http_session/);
+  assert.match(command,/DELETE FROM ir_config_parameter WHERE key IN \('hmlab.connect_initialized', 'web.base.url'\)/);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'refreshing');
+});
+test('a failed refresh restores the previous Staging database; a passed one upgrades',async()=>{
+  const id='build-'+'b'.repeat(32);
+  for (const [status,job,phase] of [['failed','restore','restoring'],['passed','upgrade','upgrading']]) {
+    const f=fixture('refreshing',{state:stagingState,read:jobReader({[id+'-refresh']:status})});
+    await f.pipeline.step(f.record);
+    assert.equal(f.writes.find(w=>w.path.endsWith('/jobs')).body.metadata.name,id+'-'+job);
+    assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,phase);
+  }
+});
+test('Rebuild reruns the latest Development or Staging build; Staging rebuilds take fresh data',async()=>{
+  const records=[];const writes=[];
+  const record=(id,state)=>({metadata:{name:id,labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id,project:'sample',sha,...state})}});
+  const k=async(path,body,method)=>{
+    if (body) { writes.push(body); return {status:201,data:body}; }
+    if (path.includes('labelSelector=hmlab.io%2Fbuild-record')) return {status:200,data:{items:records}};
+    const found=records.find(r=>path.endsWith('/'+r.metadata.name));
+    return found?{status:200,data:found}:{status:404};
+  };
+  const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null,installationToken:async()=>'',apiRequest:async()=>({})});
+  const id=n=>'build-'+String(n).repeat(32);
+  records.push(record(id(1),{environment:'sample-stg-1',branch:'STG',phase:'succeeded',environmentType:'staging',createdAt:'2026-11-17T01:00:00Z',jobType:'upgrade',backup:'x'}),
+    record(id(2),{environment:'sample-stg-1',branch:'STG',phase:'failed',environmentType:'staging',createdAt:'2026-11-16T01:00:00Z'}),
+    record(id(3),{environment:'sample',branch:'feature',phase:'succeeded',development:true,environmentType:'development',createdAt:'2026-11-17T01:00:00Z',before:'c'.repeat(40)}),
+    record(id(4),{environment:'sample',branch:'PRD',phase:'succeeded',environmentType:'production',createdAt:'2026-11-17T01:00:00Z'}));
+  const staging=await pipeline.rebuild(id(1));
+  assert.equal(staging.freshData,true);
+  const queued=JSON.parse(writes.at(-1).data.state);
+  assert.equal(queued.phase,'queued');assert.equal(queued.sha,sha);assert.equal(queued.freshData,true);
+  assert.equal(queued.jobType,undefined);assert.equal(queued.backup,undefined);
+  const development=await pipeline.rebuild(id(3));
+  assert.equal(development.freshData,false);
+  assert.equal(JSON.parse(writes.at(-1).data.state).before,undefined);
+  await assert.rejects(pipeline.rebuild(id(2)),/Only the latest build/);
+  await assert.rejects(pipeline.rebuild(id(4)),/Production cannot be rebuilt/);
+  records.push(record(id(5),{environment:'sample-stg-1',branch:'STG',phase:'checking',environmentType:'staging',createdAt:'2026-11-17T02:00:00Z'}));
+  await assert.rejects(pipeline.rebuild(id(1)),/still running/);
+  assert.throws(()=>buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',stagingFreshData:'sometimes'}}}),/stagingFreshData/);
+});
+test("stagingFreshData 'always' marks every configured Staging push for a fresh copy",async()=>{
+  for (const [setting,pilot,expected] of [['always',{parentStateName:'project-sample'},true],['rebuild',{parentStateName:'project-sample'},undefined],
+    ['always',{},undefined],['always',{parentStateName:'project-sample',stagingPending:true},undefined]]) {
+    const writes=[];
+    const pipeline=buildPipeline({kubernetes:async(path,body)=>{writes.push(body);return {status:201};},config:{provisioning:{namespace:'test',stagingFreshData:setting}}});
+    await pipeline.enqueue({project:'sample-stg-1',stateName:'s',record:{data:{name:'sample',fullName:'o/sample'}},...pilot},{after:sha,ref:'refs/heads/STG',commits:[]});
+    assert.equal(JSON.parse(writes[0].data.state).freshData,expected);
+  }
+  const writes=[];
+  const pipeline=buildPipeline({kubernetes:async(path,body)=>{writes.push(body);return {status:201};},config:{provisioning:{namespace:'test'}}});
+  await pipeline.enqueue({project:'sample',stateName:'s',record:{data:{name:'sample',fullName:'o/sample'}}},{after:sha,ref:'refs/heads/feature',commits:[]},undefined,true);
+  assert.equal(JSON.parse(writes[0].data.state).freshData,undefined);
+});

@@ -312,8 +312,8 @@ function historyBuildStatus(build) {
   const failed = ['failed', 'rolled_back', 'recovery_required'].includes(build.phase);
   const active = !['succeeded','failed','rolled_back','recovery_required','superseded','skipped'].includes(build.phase);
   const labels = {
-    queued:'Build queued…',checking:'Running checks…',checked:'Preparing deployment…',
-    quiescing:'Preparing upgrade…',backing_up:'Taking backup…',upgrading:'Updating modules…',
+    queued:'Build queued…',copying:'Copying Production data…',checking:'Running checks…',checked:'Preparing deployment…',
+    quiescing:'Preparing upgrade…',backing_up:'Taking backup…',refreshing:'Loading fresh Production data…',upgrading:'Updating modules…',
     deploying:'Starting instance…',rollback_stopping:'Preparing recovery…',
     restoring:'Restoring database…',recovering:'Restarting previous revision…',
     failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',
