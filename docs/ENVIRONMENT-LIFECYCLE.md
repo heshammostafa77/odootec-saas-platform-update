@@ -12,7 +12,12 @@ not retroactively changed. Local policy is configured through
 policy instead of assuming HMLAB local-volume placement applies.
 
 New Production and Staging builds wait for their PostgreSQL cluster to be Ready
-before snapshot checks. The bounded readiness deadline begins after provisioning;
+before snapshot checks. Exception: the first build of a new portal project (no
+revision deployed, not a SaaS seed or restore) whose cluster is still being
+created has an empty database, so its check runs at once on an empty local
+database (no snapshot), in parallel with PostgreSQL creation. The rollout then
+waits in `checked` ("waiting for PostgreSQL readiness before the first rollout")
+under the same five-minute limit. A project creation is about 30 s shorter. The bounded readiness deadline begins after provisioning;
 failed readiness leaves serving data unchanged. Staging retains 2/project and
 12/platform limits. Retry-safe staging intents and duplicate-push protection remain.
 

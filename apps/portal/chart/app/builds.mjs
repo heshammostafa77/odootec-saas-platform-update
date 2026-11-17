@@ -359,7 +359,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       ))}});
       spec.initContainers = [extraction(state)];
       if (type === 'check') {
-        if (!state.development && !state.freshData) spec.initContainers.push({ ...pg(state,
+        if (!state.development && !state.freshData && !state.emptyDatabase) spec.initContainers.push({ ...pg(state,
           'until pg_isready -h "$PGHOST" -U odoo -d odoo; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
         spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: settings.buildTestDatabaseSize || '4Gi' } });
         const postgres = pg(state, 'if ! test -s /checkdb/data/PG_VERSION; then initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB -c max_connections=50');
@@ -367,7 +367,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           volumeMounts: [{ name: 'checkdb', mountPath: '/checkdb' }],
           startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
         // The check dump is only needed to seed this pod's database; never leave it on the rollback volume.
-        const restore = state.development ? 'createdb odoo' : state.freshData ?
+        const restore = state.development || state.emptyDatabase ? 'createdb odoo' : state.freshData ?
           'createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo ' + sourceDump(state) :
           "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/" + state.id + '-check.dump';
         spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
@@ -520,7 +520,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       state.postgresImage = database.status?.image || database.spec.imageName || settings.postgresImage;
       if (!state.development && (state.environment !== state.project ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled)) {
         await operatorReady(k,settings.stagingCapacity);
-        if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
+        // A brand-new Production project (no revision deployed, not a SaaS seed or restore) whose cluster is still
+        // being created has an empty database: run the check on an empty local database now, in parallel with
+        // PostgreSQL creation, and wait for readiness only before the real rollout.
+        const firstEmpty = state.environment === state.project && !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'] &&
+          !environment.record.data.saasOrderId && !environment.record.data.saasRestore;
+        if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True') && firstEmpty) {
+          state.emptyDatabase = true;
+          state.databaseWaitStartedAt = state.databaseWaitStartedAt || new Date().toISOString();
+        } else if (!database.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True')) {
           if(state.databaseWaitStartedAt && Date.now()-Date.parse(state.databaseWaitStartedAt)>300000) return save(record,state,'failed','PostgreSQL did not become ready within five minutes. Check database health and volume availability, then retry.');
           return save(record,{...state,databaseWaitStartedAt:state.databaseWaitStartedAt || new Date().toISOString()},'queued','Waiting for PostgreSQL readiness before starting checks');
         }
@@ -635,6 +643,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (state.phase === 'checked') {
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
+      if (state.emptyDatabase) {
+        const database = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
+        if (!database.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True')) {
+          if (Date.now() - Date.parse(state.databaseWaitStartedAt || state.updatedAt) > 300000)
+            return save(record, state, 'failed', 'PostgreSQL did not become ready within five minutes. Check database health and volume availability, then retry.');
+          const waiting = 'Checks passed; waiting for PostgreSQL readiness before the first rollout';
+          return state.message === waiting ? undefined : save(record, state, 'checked', waiting);
+        }
+      }
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
       if (liveRollout(state)) {
@@ -916,7 +933,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings']) delete state[key];
+    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
@@ -937,7 +954,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
       ...(type === 'staging' && { freshData: true }) };
-    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }

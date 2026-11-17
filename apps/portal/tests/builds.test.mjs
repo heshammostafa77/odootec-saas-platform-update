@@ -177,7 +177,7 @@ test('deleted branch cancels pre-rollout checks without changing the live databa
  }
 });
 
-test('fresh Production waits for PostgreSQL readiness before fetching source or starting snapshot checks',async()=>{
+test('a SaaS first build and existing projects wait for PostgreSQL readiness before fetching source or starting snapshot checks',async()=>{
  const f=fixture('queued');const writes=[];
  const k=async(path,body)=>{
   if(body){writes.push({path,body});return{status:200,data:body};}
@@ -186,7 +186,7 @@ test('fresh Production waits for PostgreSQL readiness before fetching source or 
   if(path.includes('/deployments/'))return{status:200,data:{metadata:{annotations:{}},spec:previous}};
   throw Error('Unexpected '+path);
  };
- const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',projectCapacity:{enabled:true}}},resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',apiRequest:async()=>({commit:{sha}})});
+ const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',projectCapacity:{enabled:true}}},resolveEnvironment:async()=>({record:{data:{saasOrderId:'order-1'}}}),installationToken:async()=>'synthetic',apiRequest:async()=>({commit:{sha}})});
  await pipeline.step(f.record);const saved=JSON.parse(writes.at(-1).body.data.state);assert.equal(saved.phase,'queued');assert.match(saved.message,/PostgreSQL readiness/);assert.ok(saved.databaseWaitStartedAt);assert.ok(writes.every(w=>w.path.includes('/configmaps/')));
 });
 
@@ -780,4 +780,28 @@ test('install warnings from the check are kept on the build and listed, never fa
 });
 test('the install check can be switched off and is validated', ()=>{
  assert.throws(()=>fixture('checked',{settings:{buildInstallCheck:'no'}}),/buildInstallCheck/);
+});
+
+// Finding 5 (2026-11-17): a new project's first check no longer waits ~45 s for PostgreSQL creation.
+test('the first check of a new project runs on an empty local database without a snapshot', async()=>{
+ const f=fixture('copying',{state:{emptyDatabase:true,fresh:true},read:jobReader({['build-'+'b'.repeat(32)+'-copy']:'passed'})});
+ await f.pipeline.step(f.record);
+ const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
+ assert.ok(!check.initContainers.some(c=>c.name==='snapshot'));
+ assert.equal(check.initContainers.find(c=>c.name==='restore').command.at(-1),'createdb odoo');
+});
+test('after an early first check the rollout waits for PostgreSQL, then proceeds, and gives up after five minutes', async()=>{
+ const run=async(ready,startedAgo)=>{
+  const f=fixture('checked',{state:{emptyDatabase:true,fresh:true,databaseWaitStartedAt:new Date(Date.now()-startedAgo).toISOString()},read:async path=>{
+   if(path.includes('/clusters/'))return {status:200,data:{status:{conditions:[{type:'Ready',status:ready?'True':'False'}]}}};
+   if(path.includes('/deployments/'))return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:previous,status:{}}};
+   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+   throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  return JSON.parse(f.writes.at(-1).body.data.state);
+ };
+ let state=await run(false,60000); assert.equal(state.phase,'checked'); assert.match(state.message,/waiting for PostgreSQL readiness/);
+ state=await run(false,301000); assert.equal(state.phase,'failed');
+ state=await run(true,60000); assert.equal(state.phase,'quiescing');
 });
