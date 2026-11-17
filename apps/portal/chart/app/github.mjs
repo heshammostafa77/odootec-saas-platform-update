@@ -1627,7 +1627,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2104,6 +2104,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           client_id: credentials.clientId, redirect_uri: callback, state,
           code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
         }));
+      } else if (path === '/github/logout' && req.method === 'POST') {
+        // Sign out: the session is a signed cookie, so clearing it ends the session in this
+        // browser. Same-origin POST only, so another site cannot sign a user out.
+        if (req.headers.origin !== config.origin) { send(403, { error: 'Invalid sign-out request.' }); return true; }
+        res.setHeader('Set-Cookie', [cookie('hmlab_session', '', 0), cookie('hmlab_oauth', '', 0)]);
+        res.setHeader('Cache-Control', 'no-store');
+        redirect('/projects');
       } else if (path === '/github/callback' && req.method === 'GET' && configured) {
         const state = unpack(req, 'hmlab_oauth');
         res.setHeader('Set-Cookie', cookie('hmlab_oauth', '', 0));

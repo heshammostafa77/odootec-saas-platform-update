@@ -32,6 +32,19 @@ export function ThemeToggle() {
   const label = dark ? 'Use light theme' : 'Use dark theme';
   return <button type="button" className="icon-button theme-toggle" onClick={toggle} title={label}><Icon name={dark ? 'sun' : 'moon'} label={label}/></button>;
 }
+// Sign out: same-origin POST to the portal, which clears the session cookie and returns to /projects.
+export function SignOutForm({compact = false}: {compact?: boolean}) {
+  return <form className="sign-out-form" method="post" action="/github/logout">
+    <button type="submit" className={compact ? 'icon-button sign-out-button' : 'sign-out-button'} title="Sign out">
+      <Icon name="logout" label={compact ? 'Sign out' : undefined}/>{compact ? null : 'Sign out'}</button>
+  </form>;
+}
+export function AccountMenu({user}: {user: string}) {
+  return <details className="site-menu account-menu"><summary aria-label={'Account: ' + user}><Avatar name={user} small/><span className="account-name">{user}</span></summary>
+    <div className="site-menu-panel"><p className="account-menu-who">Signed in with GitHub as <strong>{user}</strong></p><SignOutForm/></div>
+  </details>;
+}
+
 const iconPaths: Record<string, string[]> = {
   inbox:['M22 12h-6l-2 3h-4l-2-3H2','M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'],
   users:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M22 21v-2a4 4 0 0 0-3-3.87','M16 3.13a4 4 0 0 1 0 7.75'],

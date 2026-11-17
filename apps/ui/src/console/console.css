@@ -57,11 +57,11 @@ body.console .site-nav > a[aria-current="page"] { background: var(--accent-soft)
 body.console .site-menu-panel a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--fg); font-size: var(--text-md); font-weight: 550; text-decoration: none; }
 body.console .site-menu-panel a:hover { background: var(--accent-soft); color: var(--accent); }
 .site-account { display: flex; align-items: center; gap: var(--s2); margin-left: auto; color: var(--fg-2); font-size: var(--text-md); font-weight: 600; min-width: 0; }
-.site-account span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.site-account .account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
 @media (max-width: 900px) {
   .site-header { flex-wrap: wrap; gap: var(--s2) var(--s4); padding-block: var(--s2); }
   .site-nav { order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
-  .site-account span:last-child { display: none; }
+  .site-account .account-name { display: none; }
 }
 
 /* ---------- Page frame ---------- */
@@ -196,3 +196,14 @@ body.console .build-pending .build-card { background: color-mix(in srgb, var(--w
 body.console :where(dialog) { background: var(--surface); color: var(--fg); border-color: var(--line); }
 body.console .workspace-head .theme-toggle { color: var(--fg-2); margin: 0; }
 body.console .workspace-head .theme-toggle:hover { color: var(--fg); }
+
+/* Account menu and sign out. */
+.account-menu > summary { gap: var(--s2); padding-left: 6px; }
+.account-menu .site-menu-panel { left: auto; right: 0; min-width: 240px; }
+.account-menu-who { margin: 0; padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; color: var(--fg-3); font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
+.account-menu-who strong { color: var(--fg); }
+.sign-out-form { margin: 0; display: contents; }
+body.console .site-menu-panel .sign-out-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: var(--text-md); font-weight: 550; cursor: pointer; text-align: left; }
+body.console .site-menu-panel .sign-out-button:hover { background: var(--bad-bg); color: var(--bad); }
+body.console .workspace-head .sign-out-button { color: var(--fg-2); margin: 0; }
+body.console .workspace-head .sign-out-button:hover { color: var(--bad); }
