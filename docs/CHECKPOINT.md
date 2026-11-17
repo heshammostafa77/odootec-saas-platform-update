@@ -5828,3 +5828,33 @@ backups; broken code stopped at the check; the Production-only failure rolled ba
 with the database unchanged; the older-code warning showed on S3. `e2e_probe` is
 now 20.0.1.0.7 on Production and Staging; the SaaS tenant is back on its starting
 code.
+
+## Construction Kit release path tested end to end (2026-11-17)
+
+`construction-saas-kit` is the Kit development project (repository
+`heshammostafa77/construction-saas-kit`). Until now it had none of the Kit modules
+installed (23 base modules vs 102 in each tenant), so its builds could not test Kit
+upgrades. With owner approval, `initial_database` and its dependencies were
+installed once on its Production (`odoo -i initial_database --stop-after-init`,
+69 s, 101 modules) and its `STG-1` Staging was rebuilt with fresh data. Kit
+changes now get a real upgrade test there before any customer.
+
+Test release (version bump only, no functional change): `base_account_budget`
+20.0.1.0.0 → 20.0.1.0.1 on Kit `STG-1` (`b618f99`, Staging upgrade passed), merged
+into Kit `PRD` in the portal (`dacb85a`, full upgrade with backups). The owner
+pinned `b618f99` (same tree as `dacb85a`) in **SaaS Packages**, then rolled it out
+from **Store Admin → SaaS Kit updates** one tenant at a time:
+
+| Tenant | Time | Result |
+|---|---|---|
+| Disposable Construction restore drill | 121 s | promoted as `8da9755`, both backups, module 20.0.1.0.1 |
+| Disposable isolation c | 138 s | promoted as `4b7569f` on top of the tenant's own commits; its own `mdx_backup_lite` change kept |
+
+Each rollout had a maintenance window of about 40 s (module upgrade). talabat and
+عقارى were left on `a1b5955` by owner decision; the pinned test release shows as
+available for them until a newer release is pinned.
+
+Open: the owner's Store account (`hesham.mostafa@gmail.com`, a customer account)
+owns the talabat and عقارى subscriptions and a retired legacy order; planned fix:
+separate customer accounts and a Store Admin "transfer subscription" action,
+pending the customers' contact emails.
