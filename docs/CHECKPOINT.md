@@ -5675,3 +5675,27 @@ Six pushes to `PRD` of **Disposable isolation c** (`saas-1d76ed31…`,
 Any tenant whose pod predates portal 206 shows one blip on its first live
 rollout; later rollouts are clean. The disposable tenant now carries
 `mdx_backup_lite` 20.0.1.0.1 (one ahead of the Kit) and test commits on `PRD`.
+
+## Demo data on Development builds live; build regression script (2026-11-17)
+
+PR #92 (merge `bf6af75`): Development builds create their test database with
+Odoo demo data (`--with-demo`) unless the project turns off **Load demo data**
+(Project Settings → Development Branches). Never applied to Production, Staging or
+existing databases.
+
+- **platform-setup** 209 → **210**, **platform-ui-preview** 71 → **72**, clean
+  export of `bf6af75`; render diffs only the runner, `builds.mjs.gz`,
+  `github.mjs.gz`, the checksum and the UI assets; no build active; `/healthz` 200.
+
+`scripts/build-regression.py` (this PR) ran all 14 cases green before the deploy
+(build-e2e-test P1–P5, S1–S4, M1; SaaS isolation c T1–T4): no-downtime rollouts
+with 0 failed requests, full upgrades with backups, broken code stopped at the
+check, Production-only failure and never-ready revision rolled back.
+`e2e_probe` is now 20.0.1.0.5 on Production and Staging; the SaaS tenant is back
+on its starting code.
+
+Open: Staging inactivity stop (PR #93, not deployed), timing a new project's
+first build (finding 5), syncing the DigitalOcean installer.
+
+Rollback: `helm rollback platform-setup 209 -n hmlab-platform` and
+`helm rollback platform-ui-preview 71 -n hmlab-platform`.
