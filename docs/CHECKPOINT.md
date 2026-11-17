@@ -5386,6 +5386,20 @@ request old bundle names and get 404 until reload.
 
 Rollback: `helm rollback platform-ui-preview 65 -n hmlab-platform`.
 
+## Portal landing page live (2026-11-17)
+
+PR #65 (merge `be8f3f7`) replaces the signed-out "Your Projects / Sign in"
+screen with a landing page (`apps/ui/src/Landing.tsx`, `landing.css`): dark
+CSS-drawn hero, release flow, GitHub sign-in, CSS-only product preview,
+features, how it works and FAQ. No pricing, buy or documentation links.
+
+`platform-ui-preview` revision 66 → **67** (02:51 UTC). Render diff against
+live: only the JS/CSS bundle; server, CSP and chart unchanged. `/projects`,
+`/ui-preview/`, `/api/projects` 200; new bundle 200; headless Chromium against
+the gateway rendered the landing page with no console errors.
+
+Rollback: `helm rollback platform-ui-preview 66 -n hmlab-platform`.
+
 ## Pre-update backup to RustFS (code ready, not deployed)
 
 Branch `feat/pre-update-backup` (2026-11-17), from the 2026-11-17

@@ -11,6 +11,7 @@ import {SaasSubscriptions,SaasSubscriptionWorkspace} from './SaasSubscriptions';
 import {Infrastructure} from './Infrastructure';
 import {infrastructureHref} from './infrastructure-data';
 import {CreateProject} from './CreateProject';
+import {Landing} from './Landing';
 import {ProjectDeployment} from './ProjectDeployment';
 import {Workspace,localClick,type Navigate} from './Workspace';
 import {previewHref,selection} from './branch-history';
@@ -59,6 +60,7 @@ function App(){
  const saasId=saasSubscriptions?new URLSearchParams(location.search).get('subscription'):null;
  useEffect(()=>{document.title=(saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'Projects')+' · OdooTec';},[saasSubscriptions,saasPackages,productionSftp,infrastructure,route.project]);
  const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
+ if(!loading&&!catalog?.user&&!error)return <Landing configured={Boolean(catalog?.configured)} live={live} onRefresh={()=>void refresh()}/>;
  return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
  <nav className="site-nav" aria-label="Portal">
  <a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||saasSubscriptions?undefined:'page'}><Icon name="grid"/>Projects</a>
@@ -76,7 +78,6 @@ function App(){
  
  <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
- {!loading&&!catalog?.user&&!error&&<section className="sign-in"><h1>Your Projects</h1><p className="status">{catalog?.configured?'Sign in with GitHub to see your projects.':'A platform administrator needs to connect GitHub.'}</p>{catalog?.configured&&<a className="primary" href="/github/login" target={live?undefined:'_blank'} rel="noopener noreferrer">Sign in with GitHub{live?'':' ↗'}</a>}<button className="link" onClick={()=>void refresh()}>I’m signed in — refresh</button></section>}
  {catalog?.user&&route.project&&(trackingDeployment?<ProjectDeployment
   key={route.project} name={route.project} project={activeProject} demo={demo} onReady={finishDeployment}
   onReturn={()=>navigate()} onBuilds={()=>navigate(route.project,activeProject?.branch,1,'builds')}/>:activeProject?<Workspace key={activeProject.name+':'+(activeProject.role||'admin')} project={activeProject} route={route} demo={demo} navigate={navigate} canManage={catalog.createEnabled||activeProject.role==='admin'} administrator={catalog.administrator} onChanged={()=>void refresh()} account={catalog.user||''}/>:<section className="missing-project"><p role="status">This project is unavailable.</p><button className="link" onClick={()=>navigate()}>Return to Projects</button></section>)}
