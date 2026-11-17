@@ -5628,3 +5628,50 @@ Measured on cluster scratch databases: 1.4 MB dump 85.6 s → 1.0 s; 6.6 MB
 flagged after a fresh copy (STG-1 ran e2e_probe 1.0.2 code on a 1.0.3 database).
 
 Rollback: `helm rollback platform-setup 206 -n hmlab-platform`.
+
+## Older-code warning live (2026-11-17)
+
+PR #89 (merge `4a31ff6`). Production and Staging checks add a yellow build
+warning for every installed module whose version in the commit is lower than in
+the database (Odoo cannot downgrade), e.g. a Staging branch behind Production
+after **Rebuild with fresh data**. The build is not failed.
+
+- **platform-setup** 208 → **209** (14:12 UTC), clean export of `4a31ff6`;
+  render diff only `build-runner.py`, `builds.mjs.gz` and the checksum; no build
+  active; `/healthz` 200.
+- Live check on `build-e2e-test` Staging `STG-1` (database 1.0.3 from the fresh
+  copy, branch code 1.0.2): a push deployed yellow with
+  `e2e_probe: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this branch.`;
+  after merging `PRD` into `STG-1` the build was green with no warnings. Both
+  rolled out without downtime.
+
+State of `build-e2e-test` after the test day: Production and Staging on
+`e2e_probe` 20.0.1.0.3 at the repository root, both healthy. Open: timing a new
+project's first build (finding 5) and
+syncing the DigitalOcean installer's vendored chart.
+
+Rollback: `helm rollback platform-setup 208 -n hmlab-platform`.
+
+## Build pipeline verified on a disposable SaaS tenant (2026-11-17)
+
+No code change. A SaaS subscription is its own `saas-<order>` portal project
+(`saasOrderId` links it to the Store order) with its own repository, database and
+Deployment; Kit updates push to its `PRD` and run the normal `builds.mjs`
+pipeline, so every fix from today applies. `construction-saas-kit` is only the
+template. No `kit-<order>` legacy Deployments and no manual pilot links remain.
+
+Six pushes to `PRD` of **Disposable isolation c** (`saas-1d76ed31…`,
+`isolation-58a6ec1e-c`), login probed every 0.5 s; talabat and عقارى untouched:
+
+| Push | Result | Probe errors |
+|---|---|---|
+| New root module, code only | live rollout, 91 s | 1 (old pod predated `preStop`) |
+| Second code-only change | live rollout, 86 s | 0 / 139 |
+| `mdx_backup_lite` version bump | full path with both backups, 127 s | maintenance only |
+| Broken XML data file | failed at check, exact parse error on the card | 0 |
+| Upgrade failing only in the Production Job | rolled back, restore ~16 s, previous DB and code | maintenance only |
+| Cleanup to the tested release | live rollout, 80 s | 0 / 132 |
+
+Any tenant whose pod predates portal 206 shows one blip on its first live
+rollout; later rollouts are clean. The disposable tenant now carries
+`mdx_backup_lite` 20.0.1.0.1 (one ahead of the Kit) and test commits on `PRD`.
