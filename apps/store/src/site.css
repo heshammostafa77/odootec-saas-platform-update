@@ -46,7 +46,7 @@
 .hero-chip strong { display: block; font-size: 14px; color: var(--fg); } .hero-chip small { color: var(--fg-3); font-size: 12.5px; }
 .chip-a { left: -22px; bottom: 28px; } .chip-b { right: -12px; top: -18px; } .chip-b > .icon { background: var(--accent-soft); color: var(--accent); }
 .kit-hero .site-hero-grid { padding-block: 48px 72px; }
-.back-link { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 18px; color: var(--fg-3) !important; text-decoration: none; font-weight: 600; font-size: 14px; }
+.back-link { display: flex; width: fit-content; align-items: center; gap: 4px; margin-bottom: 18px; color: var(--fg-3) !important; text-decoration: none; font-weight: 600; font-size: 14px; }
 .back-link .icon { width: 16px; height: 16px; }
 .kit-from { margin: 22px 0 0; color: var(--fg-3); font-size: 14px; } .kit-from strong { color: var(--fg); }
 
