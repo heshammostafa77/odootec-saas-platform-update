@@ -14,6 +14,11 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
+  # storage.mode csi must refuse node-local settings (phase 2).
+  for local in checkLocalCapacity=true localVolumeRecycling.enabled=true legacyProjectStorageClass=hmlab-project-local; do
+    if helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml \
+      --set "github.provisioning.$local" >/dev/null 2>&1; then echo "storage.mode csi accepted $local"; exit 1; fi
+  done
   helm lint ./apps/portal/terminal-chart
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/terminal-chart
   # M3: HMLAB values keep PostgreSQL ingress closed; the Store schema hook stays a database client.

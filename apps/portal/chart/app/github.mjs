@@ -5,7 +5,7 @@ import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './proje
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
-import { quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
+import { assertStorageSettings, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
@@ -38,6 +38,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const configured = Boolean(config.enabled && credentials.clientId && credentials.clientSecret &&
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
+  assertStorageSettings(config.provisioning);
   const namespace = process.env.NAMESPACE;
   const configMaps = '/api/v1/namespaces/' + namespace + '/configmaps';
   const pilots = [...(config.project && config.workloadNamespace && config.workloadDeployment ? [config] : []), ...(config.addonPilot ? [{

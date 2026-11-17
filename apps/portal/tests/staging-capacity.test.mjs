@@ -2,7 +2,7 @@ import { productionResources, productionPostgresParameters } from '../chart/app/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {choosePlacement,podRequest,quantity,stagingAdmission,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
+import {assertStorageSettings,choosePlacement,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
 import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources} from '../chart/app/saas-sizing.mjs';
@@ -154,4 +154,42 @@ test('default SaaS limits match Git production projects and larger reservations 
  assert.deepEqual(saasProvisioningOverrides(saasSizingDefaults,settings),{storageSize:'2Gi',buildBackupSize:'2Gi'});
  assert.deepEqual(saasProvisioningOverrides({...saasSizingDefaults,backupGiB:10},settings),
   {storageSize:'2Gi',buildBackupSize:'10Gi',storageClass:'legacy'});
+});
+test('storage mode defaults to local and rejects unknown modes',()=>{
+ assert.equal(storageMode({}),'local');
+ assert.equal(storageMode({storage:{mode:'csi'}}),'csi');
+ assert.throws(()=>storageMode({storage:{mode:'nfs'}}),/Unknown storage mode/);
+ assert.doesNotThrow(()=>assertStorageSettings({checkLocalCapacity:true,localVolumeRecycling:{enabled:true},legacyProjectStorageClass:'old'}));
+});
+test('csi storage refuses node-local settings and needs a storage class',()=>{
+ const csi={storage:{mode:'csi'},storageClass:'do-block-storage'};
+ assert.doesNotThrow(()=>assertStorageSettings(csi));
+ assert.throws(()=>assertStorageSettings({...csi,checkLocalCapacity:true}),/checkLocalCapacity/);
+ assert.throws(()=>assertStorageSettings({...csi,localVolumeRecycling:{enabled:true}}),/localVolumeRecycling/);
+ assert.throws(()=>assertStorageSettings({...csi,legacyProjectStorageClass:'hmlab-project-local'}),/legacyProjectStorageClass/);
+ assert.throws(()=>assertStorageSettings({storage:{mode:'csi'}}),/needs github.provisioning.storageClass/);
+ assert.throws(()=>githubRoutes({config:{provisioning:{...csi,checkLocalCapacity:true}},credentials:{}}),/node-local storage settings/);
+});
+test('csi admission keeps Staging limits and readiness but never reads nodes, volumes or metrics',async()=>{
+ const paths=[];
+ const ready={type:'Ready',status:'True'};
+ let stagingReady=true;
+ const k=async(path,body)=>{
+  assert.equal(body,undefined);paths.push(path);
+  if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  if(path.endsWith('/clusters'))return{status:200,data:{items:[{metadata:{name:'p-db'},status:{conditions:[ready]}},{metadata:{name:'a-db'},status:{conditions:stagingReady?[ready]:[]}}]}};
+  if(path.endsWith('/deployments'))return{status:200,data:{items:[{metadata:{name:'a-odoo',generation:1},status:{availableReplicas:1,observedGeneration:1}}]}};
+  throw Error('csi admission must not read '+path);
+ };
+ const metrics=()=>{throw Error('csi admission must not query metrics');};
+ const config={provisioning:{namespace:'test',storage:{mode:'csi'},storageClass:'do-block-storage',databaseInstances:2,
+   stagingCapacity:{enabled:true,maxPerProject:2,maxTotal:3},projectCapacity:{enabled:true}}};
+ const admit=stagingAdmission(k,config,metrics);
+ const projects=[{record:{data:{stagingEnvironments:'[{"name":"a"}]'}}}];
+ assert.equal(await admit({project:'p',stages:[],projects}),null);
+ assert.equal(await admit({project:'q',production:true,projects}),null);
+ assert.ok(paths.every(path=>/cnpg-controller-manager|\/clusters$|\/deployments$/.test(path)));
+ await assert.rejects(admit({project:'p',stages:[{},{}],projects}),/project has reached/);
+ stagingReady=false;
+ await assert.rejects(admit({project:'p',stages:[],projects}),/Another Staging database/);
 });

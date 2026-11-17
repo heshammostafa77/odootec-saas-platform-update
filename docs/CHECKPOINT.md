@@ -19,7 +19,13 @@ note and that action preserve deployment and verification history.
   chose to move the cloud differences into `apps/portal` as settings: [PORTAL-PROVIDERS.md](PORTAL-PROVIDERS.md)
   has the 7-phase plan. Phase 1 adds `environments/digitalocean/values-digitalocean.yaml` (placeholders,
   no secrets) and lints/renders it in `scripts/check.sh`. HMLAB render unchanged (no chart change).
-  Next: phase 2 (storage mode `local | csi`).
+  Phase 1 merged as PR #95 (`9330460`).
+- **Phase 2, storage mode** (in review): `github.provisioning.storage.mode: local | csi`, default
+  `local`. `csi` refuses node-local settings in the chart and at portal start-up, and Staging
+  admission keeps its limits and readiness checks without node-local placement. The DigitalOcean
+  profile now uses `csi` and the Staging limits (2 per project, 12 in total). HMLAB render: only the
+  new code and the app checksum change (portal restart on the next rollout); behaviour unchanged.
+  Next: phase 3 (CSI node-capacity admission).
 
 ## Monitoring namespace network policies (deployed)
 

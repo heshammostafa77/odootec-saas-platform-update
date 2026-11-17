@@ -96,6 +96,22 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
   if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
   throw Error('Worker memory or CPU capacity is insufficient for another '+(production?'Production':'Staging')+' environment while preserving Production headroom.');
 }
+// Where tenant volumes live (docs/PORTAL-PROVIDERS.md). 'local': node-local PersistentVolumes chosen
+// by this module (HMLAB). 'csi': dynamically provisioned volumes (e.g. DigitalOcean Block Storage);
+// the scheduler places pods, so node-local placement, disk telemetry and volume recycling are off.
+export const storageModes=['local','csi'];
+export function storageMode(settings) {
+  const mode=settings?.storage?.mode||'local';
+  if(!storageModes.includes(mode))throw Error('Unknown storage mode "'+mode+'". Use local or csi.');
+  return mode;
+}
+export function assertStorageSettings(settings) {
+  if(!settings||storageMode(settings)!=='csi')return;
+  const local=[settings.checkLocalCapacity&&'checkLocalCapacity',settings.localVolumeRecycling?.enabled&&'localVolumeRecycling',
+    settings.legacyProjectStorageClass&&'legacyProjectStorageClass'].filter(Boolean);
+  if(local.length)throw Error('storage.mode csi cannot be combined with node-local storage settings: '+local.join(', ')+'.');
+  if(!settings.storageClass)throw Error('storage.mode csi needs github.provisioning.storageClass.');
+}
 export function stagingAdmission(k,config,metricFetch=fetch) {
   const settings=config.provisioning,policy=settings.stagingCapacity||{};
   const ns=settings.namespace;
@@ -111,14 +127,16 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
   }
   return async ({project,stages=[],projects,production=false,overrides})=>{
     if(production ? !settings.projectCapacity?.enabled : !policy?.enabled)return null;
-    if(settings.databaseInstances!==1)throw Error('This local Staging capacity policy requires a single-instance database. Configure a multi-node placement policy before enabling replicas.');
+    const csi=storageMode(settings)==='csi';
+    if(!csi&&settings.databaseInstances!==1)throw Error('This local Staging capacity policy requires a single-instance database. Configure a multi-node placement policy before enabling replicas.');
     if(!production && stages.length>=(policy.maxPerProject||2))throw Error('This project has reached its limit of '+(policy.maxPerProject||2)+' Staging environments. Delete an unused environment before creating another.');
     const allStages=projects.flatMap(p=>JSON.parse(p.record.data.stagingEnvironments||'[]').concat(p.record.data.stagingName?[{name:p.record.data.stagingName}]:[]));
     if(!production && allStages.length>=(policy.maxTotal||12))throw Error('The platform Staging environment limit has been reached. Delete an unused environment before creating another.');
     await operatorReady(k,policy);
+    const none=Promise.resolve([]);
     const [nodes,pods,volumes,claims,clusters,deployments]=await Promise.all([
-      list('/api/v1/nodes'),list('/api/v1/pods'),list('/api/v1/persistentvolumes'),
-      list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
+      csi?none:list('/api/v1/nodes'),csi?none:list('/api/v1/pods'),csi?none:list('/api/v1/persistentvolumes'),
+      csi?none:list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
       list('/apis/apps/v1/namespaces/'+ns+'/deployments')]);
     const source=clusters.find(c=>c.metadata.name===project+'-db');
     if(!production && (!source||!ready(source)))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
@@ -126,6 +144,8 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
     if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
       throw Error('Another Staging deployment is still starting or needs recovery. Finish or remove it before creating another.');
+    // CSI: limits and readiness only; the scheduler places pods (node-capacity admission: phase 3).
+    if(csi)return null;
     const fresh=q=>'('+q+') and (time() - timestamp('+q+') < 120)';
     const host=q=>'('+fresh(q)+') * on(instance) group_left(nodename) node_uname_info';
     const [disk,memory,sourceSize]=await Promise.all([

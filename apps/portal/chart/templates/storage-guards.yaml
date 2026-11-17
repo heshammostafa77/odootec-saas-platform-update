@@ -1,0 +1,19 @@
+{{- /* Storage mode guard (docs/PORTAL-PROVIDERS.md, phase 2). Renders nothing. */ -}}
+{{- $p := .Values.github.provisioning | default dict }}
+{{- $mode := ($p.storage | default dict).mode | default "local" }}
+{{- if not (has $mode (list "local" "csi")) }}
+{{- fail (printf "github.provisioning.storage.mode must be local or csi, not %s" $mode) }}
+{{- end }}
+{{- if eq $mode "csi" }}
+{{- range $key := list "checkLocalCapacity" "legacyProjectStorageClass" }}
+{{- if index $p $key }}
+{{- fail (printf "storage.mode csi cannot use the node-local setting github.provisioning.%s" $key) }}
+{{- end }}
+{{- end }}
+{{- if ($p.localVolumeRecycling | default dict).enabled }}
+{{- fail "storage.mode csi cannot use github.provisioning.localVolumeRecycling" }}
+{{- end }}
+{{- if not $p.storageClass }}
+{{- fail "storage.mode csi needs github.provisioning.storageClass" }}
+{{- end }}
+{{- end }}
