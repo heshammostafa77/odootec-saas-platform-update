@@ -15,9 +15,10 @@ if command -v helm >/dev/null 2>&1; then
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
   # storage.mode csi must refuse node-local settings (phase 2).
-  for local in checkLocalCapacity=true localVolumeRecycling.enabled=true legacyProjectStorageClass=hmlab-project-local; do
+  for local in provisioning.checkLocalCapacity=true provisioning.localVolumeRecycling.enabled=true \
+    provisioning.legacyProjectStorageClass=hmlab-project-local workloadNamespace=legacy addonPilot.workloadNamespace=legacy; do
     if helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml \
-      --set "github.provisioning.$local" >/dev/null 2>&1; then echo "storage.mode csi accepted $local"; exit 1; fi
+      --set "github.$local" >/dev/null 2>&1; then echo "storage.mode csi accepted github.$local"; exit 1; fi
   done
   helm lint ./apps/portal/terminal-chart
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/terminal-chart

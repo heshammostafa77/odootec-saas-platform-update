@@ -261,3 +261,8 @@ test('object-stored build snapshots need no build-backup volume slot',()=>{
  assert.ok(csiDemands({},false).some(d=>d.id==='build-backups'));
  assert.ok(!csiDemands({buildBackups:{target:'objectStore'}},false).some(d=>d.id==='build-backups'));
 });
+test('csi installs refuse the legacy HMLAB pilot settings',()=>{
+ const provisioning={storage:{mode:'csi'},storageClass:'do-block-storage'};
+ for(const legacy of [{workloadNamespace:'odoo'},{workloadDeployment:'odoo'},{addonPilot:{workloadNamespace:'odoo'}}])
+  assert.throws(()=>githubRoutes({config:{provisioning,...legacy},credentials:{}}),/legacy HMLAB pilot settings/);
+});

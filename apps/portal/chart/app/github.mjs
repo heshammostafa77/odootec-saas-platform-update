@@ -40,6 +40,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
   assertStorageSettings(config.provisioning);
+  if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
+    throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
   const configMaps = '/api/v1/namespaces/' + namespace + '/configmaps';
   const pilots = [...(config.project && config.workloadNamespace && config.workloadDeployment ? [config] : []), ...(config.addonPilot ? [{

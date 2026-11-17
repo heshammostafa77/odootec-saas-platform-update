@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–5 merged (#95, #96, #98, #100, #101). Phase 6a is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–5 and 6a merged (#95, #96, #98, #100, #101, #103). Phase 6b is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -106,11 +106,18 @@ in any order; phase 7 needs all of them.
    admission drops the build-backup volume slot, and SaaS sizing uses the scratch size in place of
    the claim. Deleting an environment removes its `build-snapshots/` objects (phase 6a).
 6. **Cleanup and the remaining provider differences**, split into reviewable parts:
-   - **6a (this PR):** deleting a project or Staging environment removes its object-stored build
+   - **6a (merged, #103):** deleting a project or Staging environment removes its object-stored build
      snapshots (`build-snapshots/<environment>/`) after its workloads, Jobs and database are gone.
      Off-site project backups keep their own retention.
-   - **6b:** `rbac.profile: lab | restricted` (least-privilege Roles, refuse lab-only settings, as
-     the installer's `000-cloud-guards.yaml` did).
+   - **6b (this PR):** permissions audit and guard. Rendered with the DigitalOcean profile, the
+     portal holds three scopes, all needed. In its own namespace it can create its database and
+     records and read its database by name. In the projects namespace one Role covers
+     provisioning, builds, backups and the Shell; Secrets can be read by name and never listed.
+     Cluster-wide it has read-only node/pod/storage inventory, which CSI admission needs to count
+     every pod's requests per worker. No separate `rbac.profile` is needed: the installer's cloud
+     Roles belonged to a preview with provisioning disabled. The only lab-only Roles are the
+     legacy pilot ones, so `storage.mode: csi` now refuses `github.workloadNamespace`,
+     `workloadDeployment` and `addonPilot` (chart guard and portal start-up).
    - **6c:** `backups.versioned: true` with exact-version read-back for manual backups and imports
      (`manual_archive.py`).
    - **6d:** the infrastructure page hides the Proxmox view when no Proxmox host is configured
