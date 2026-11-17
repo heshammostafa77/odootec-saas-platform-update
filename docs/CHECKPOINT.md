@@ -5603,3 +5603,28 @@ Setting `provisioning.buildInstallCheck` (default `true`).
 
 Rollback: `helm rollback platform-ui-preview 70 -n hmlab-platform`, then
 `helm rollback platform-setup 205 -n hmlab-platform`.
+
+## Faster first builds and single-transaction restores live (2026-11-17)
+
+- **platform-setup** 206 → **207** (12:43 UTC): PR #85 (runner cleanup, records)
+  and PR #86, finding 5: a new portal project's first check runs on an empty
+  local database while its PostgreSQL cluster is created; only the rollout waits
+  for readiness. Not yet timed on a new project.
+- **platform-setup** 207 → **208** (13:09 UTC): PR #87, finding 7: check copy,
+  Staging refresh and rollback restore use `pg_restore --single-transaction`,
+  falling back to object by object. Clean export, render diff only
+  `builds.mjs.gz` and the checksum, no build active, `/healthz` 200.
+
+Live checks on `build-e2e-test`:
+
+| Check | Before | After |
+|---|---|---|
+| Rollback drill (version bump, migration fails on the real DB) | ~3.5 min maintenance (P6) | 37 s maintenance, restore 3 s (R2) |
+| Staging Rebuild with fresh data | 219 s (refresh 88 s, check restore 43 s) | 83 s (refresh 2 s, check restore 1 s) |
+| Root addon layout (`e2e_probe/` at the repository root) | — | detected, no-downtime rollout, served from `/mnt/project-addons` |
+
+Measured on cluster scratch databases: 1.4 MB dump 85.6 s → 1.0 s; 6.6 MB
+(1,184 relations) 183 s → 3.3 s. Open: Staging code older than Production is not
+flagged after a fresh copy (STG-1 ran e2e_probe 1.0.2 code on a 1.0.3 database).
+
+Rollback: `helm rollback platform-setup 206 -n hmlab-platform`.
