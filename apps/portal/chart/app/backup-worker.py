@@ -42,7 +42,7 @@ def expired_backups(records, now, days=None):
     keep = retained_automatic([r for r in records if r.get('type') == 'automatic']) if days is None else set()
     for record in records:
         kind = record.get('type')
-        if kind not in ('automatic', 'manual', 'rollback'):
+        if kind not in ('automatic', 'manual', 'rollback', 'update'):
             continue
         if days is None and kind == 'automatic':
             if record['id'] not in keep:

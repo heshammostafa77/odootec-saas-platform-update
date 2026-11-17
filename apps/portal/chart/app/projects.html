@@ -715,7 +715,7 @@ function renderBackups(project) {
       for(const entry of data.backups){
         const row=create('tr');
         for(const text of [new Date(entry.createdAt).toISOString().replace('T',' ').slice(0,19),entry.database||'odoo',entry.branch||project.branch,entry.version||project.odooVersion])row.append(create('td',text));
-        const comment=create('td'),note=create('span',entry.comment==='Automatic daily backup'?'':entry.comment||'','backup-comment');note.title=entry.comment||'';comment.append(create('span',entry.type==='manual'?'Manual':'Automatic daily','backup-badge'),note);row.append(comment);
+        const comment=create('td'),note=create('span',entry.comment==='Automatic daily backup'?'':entry.comment||'','backup-comment');note.title=entry.comment||'';comment.append(create('span',entry.type==='manual'?'Manual':entry.type==='update'?'Before update':'Automatic daily','backup-badge'),note);row.append(comment);
         const revision=create('td');if(entry.revision&&project.repository)revision.append(link(entry.revision.slice(0,8),project.repository+'/commit/'+entry.revision));else revision.textContent='—';row.append(revision);
         row.append(create('td',entry.size?((entry.size/1024/1024).toFixed(2)+' MiB'):'—'),create('td',entry.status==='completed'?'Ready':entry.status==='failed'?'Failed':'In progress'));
         const action=create('td');if(entry.status==='completed'){

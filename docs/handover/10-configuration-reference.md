@@ -262,6 +262,8 @@
 | **[code]** `backups.enabled` | `c59af69:chart/app/builds.mjs:187`, `c59af69:chart/app/builds.mjs:219`, `c59af69:chart/app/project-delete.mjs:76` |
 | **[code]** `branchDeletion.reconcileMissing` | `c59af69:chart/app/branch-delete.mjs:79` |
 | **[code]** `bucket` | `767d0c0:runtime/cloud-live-io.mjs:72`, `c59af69:chart/app/backup-s3.mjs:12`, `c59af69:chart/app/project-backups.mjs:35`, `c59af69:chart/app/project-backups.mjs:8` |
+| **[code]** `backups.preUpdateBackup` (default on; `false` disables the off-node pre-update backup and local dump pruning) | `chart/app/builds.mjs` `updateBackupRequired` |
+| **[code]** `buildLocalSnapshots` (default 2, 1-10; Production rollback dumps kept on the local volume) | `chart/app/builds.mjs` `localSnapshots` |
 | **[code]** `buildBackupSize` | `c59af69:chart/app/builds.mjs:189`, `c59af69:chart/app/project-workload.mjs:143`, `c59af69:chart/app/staging-capacity.mjs:13`, `c59af69:chart/app/staging-capacity.mjs:50` |
 | **[code]** `buildsEnabled` | `767d0c0:runtime/cloud-workloads.mjs:40`, `c59af69:chart/app/github.mjs:217`, `c59af69:chart/app/project-workload.mjs:140`, `c59af69:chart/app/project-workload.mjs:32`, `c59af69:chart/app/project-workload.mjs:81` |
 | **[code]** `buildSnapshots` | `767d0c0:runtime/cloud-build-snapshots.mjs:35`, `767d0c0:runtime/cloud-build-snapshots.mjs:43`, `767d0c0:runtime/cloud-build-snapshots.mjs:67`, `767d0c0:runtime/cloud-build-snapshots.mjs:9` |

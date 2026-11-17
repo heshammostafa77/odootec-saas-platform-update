@@ -20,8 +20,34 @@ Trusted snapshot jobs check both remaining rollback-directory budget and actual
 filesystem headroom using current PostgreSQL database size. The estimate reserves
 at least 64MiB or twice database size, plus the configured worker disk reserve.
 Insufficient space stops the snapshot/check or takes the existing backup-failure
-recovery path; existing recovery files are never silently deleted. Production
-backups/rollback and PostgreSQL-backed sessions/attachments remain intact.
+recovery path. Production backups/rollback and PostgreSQL-backed
+sessions/attachments remain intact.
+
+## Pre-update backup (Odoo.sh-style)
+
+When portal backups are enabled, every Production rollout of an existing
+database writes two backups while Odoo is stopped, before the upgrade:
+
+- the local rollback dump on `<env>-build-backups` (fast restore when the
+  upgrade or readiness check fails), and
+- an off-node **pre-update backup**: Job `update-<build hash>`, type `update`,
+  comment `Before update to <sha>`, uploaded to the project's RustFS prefix like
+  a manual backup. It is listed as "Before update", downloadable and
+  restorable, and expires after 7 days (or the SaaS retention period).
+
+The upgrade starts only after both succeed. If either fails, or the backup Job
+cannot be created, the unchanged previous revision is restarted and the build
+fails with the reason. Staging, Development and first builds keep only the local
+dump. The two Jobs share the backup advisory lock, so they run one after the
+other; the pre-update backup adds roughly its own duration (~10–15 s for current
+databases) to the maintenance window.
+
+Local recovery files are pruned only under this policy: each Production backup
+Job keeps the newest `buildLocalSnapshots - 1` (default 1) earlier
+`-production.dump` files plus the new one, and removes leftover check dumps and
+temporary files. The check pod deletes its own copy of the Production dump when
+it ends. Set `provisioning.backups.preUpdateBackup: false` to turn the off-node
+backup off; local dumps are then never pruned, as before.
 
 ## Cleanup memory and coordination
 
