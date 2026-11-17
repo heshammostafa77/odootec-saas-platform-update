@@ -2,7 +2,7 @@ import { productionResources, productionPostgresParameters } from '../chart/app/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {assertStorageSettings,choosePlacement,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
+import {assertStorageSettings,chooseCsiPlacement,choosePlacement,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
 import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources} from '../chart/app/saas-sizing.mjs';
@@ -170,15 +170,53 @@ test('csi storage refuses node-local settings and needs a storage class',()=>{
  assert.throws(()=>assertStorageSettings({storage:{mode:'csi'}}),/needs github.provisioning.storageClass/);
  assert.throws(()=>githubRoutes({config:{provisioning:{...csi,checkLocalCapacity:true}},credentials:{}}),/node-local storage settings/);
 });
-test('csi admission keeps Staging limits and readiness but never reads nodes, volumes or metrics',async()=>{
+const driver='dobs.csi.digitalocean.com';
+function csiWorker(name,{memory='8Gi',cpu='4',slots=15,ready=true,taint=false}={}){
+ return {node:{metadata:{name},spec:taint?{taints:[{key:'x',effect:'NoSchedule'}]}:{},status:{allocatable:{cpu,memory,pods:'110'},conditions:[{type:'Ready',status:ready?'True':'False'}]}},
+   csiNode:{metadata:{name},spec:{drivers:[{name:driver,allocatable:{count:slots}}]}}};
+}
+const pod=(node,cpu,memory,phase='Running')=>({metadata:{name:node+cpu+memory},spec:{nodeName:node,containers:[{resources:{requests:{cpu,memory}}}]},status:{phase}});
+const attachment=node=>({spec:{nodeName:node,attacher:driver}});
+function csiCluster(workers){return {nodes:workers.map(w=>w.node),csiNodes:workers.map(w=>w.csiNode),pods:[],attachments:[],driver};}
+test('csi placement reserves memory, CPU, attach slots and distinct workers for database instances',()=>{
+ const c=csiCluster([csiWorker('w1'),csiWorker('w2'),csiWorker('w3')]);
+ const production=chooseCsiPlacement({...c,demands:csiDemands({databaseInstances:2},true)});
+ const db=production.filter(p=>p.id.startsWith('database-')).map(p=>p.node);
+ assert.equal(db.length,2);assert.notEqual(db[0],db[1]);
+ assert.deepEqual(production.map(p=>p.id).sort(),['build-backups','database-1','database-2','odoo']);
+ assert.equal(csiDemands({databaseInstances:2},false).filter(d=>d.id.startsWith('database-')).length,1);
+ // Two workers: the second database instance has nowhere distinct to go once one worker is full.
+ const full=csiCluster([csiWorker('w1'),csiWorker('w2',{memory:'1Gi'})]);
+ assert.throws(()=>chooseCsiPlacement({...full,demands:csiDemands({databaseInstances:2},true)}),/each database instance on its own worker/);
+});
+test('csi placement counts existing requests, attachments, reserves, taints and unscheduled pods',()=>{
+ const c=csiCluster([csiWorker('w1',{memory:'2Gi'})]);
+ const staging=csiDemands({},false);
+ assert.ok(chooseCsiPlacement({...c,demands:staging}));
+ assert.throws(()=>chooseCsiPlacement({...c,pods:[pod('w1','100m','1Gi')],demands:staging}),/enough free memory/);
+ assert.ok(chooseCsiPlacement({...c,pods:[pod('w1','100m','1Gi','Succeeded')],demands:staging}));
+ assert.throws(()=>chooseCsiPlacement({...c,demands:staging,reserve:{memory:'1536Mi'}}),/enough free memory/);
+ assert.throws(()=>chooseCsiPlacement({...c,attachments:Array.from({length:14},()=>attachment('w1')),demands:staging}),/volume slots/);
+ assert.throws(()=>chooseCsiPlacement({...c,pods:[{metadata:{name:'p'},spec:{containers:[]},status:{phase:'Pending'}}],demands:staging}),/waiting for a worker/);
+ assert.throws(()=>chooseCsiPlacement({...csiCluster([csiWorker('w1',{taint:true}),csiWorker('w2',{ready:false})]),demands:staging}),/No ready worker/);
+ assert.throws(()=>chooseCsiPlacement({...c,driver:'other.csi',demands:staging}),/No ready worker reports other.csi/);
+});
+test('csi admission keeps Staging limits and readiness, checks worker capacity and reads no local volumes or metrics',async()=>{
  const paths=[];
  const ready={type:'Ready',status:'True'};
- let stagingReady=true;
+ let stagingReady=true,memory='8Gi';
  const k=async(path,body)=>{
   assert.equal(body,undefined);paths.push(path);
+  const items=x=>({status:200,data:{items:x}});
   if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
-  if(path.endsWith('/clusters'))return{status:200,data:{items:[{metadata:{name:'p-db'},status:{conditions:[ready]}},{metadata:{name:'a-db'},status:{conditions:stagingReady?[ready]:[]}}]}};
-  if(path.endsWith('/deployments'))return{status:200,data:{items:[{metadata:{name:'a-odoo',generation:1},status:{availableReplicas:1,observedGeneration:1}}]}};
+  if(path.endsWith('/clusters'))return items([{metadata:{name:'p-db'},status:{conditions:[ready]}},{metadata:{name:'a-db'},status:{conditions:stagingReady?[ready]:[]}}]);
+  if(path.endsWith('/deployments'))return items([{metadata:{name:'a-odoo',generation:1},status:{availableReplicas:1,observedGeneration:1}}]);
+  const workers=['w1','w2'].map(n=>csiWorker(n,{memory}));
+  if(path==='/api/v1/nodes')return items(workers.map(w=>w.node));
+  if(path==='/api/v1/pods')return items([]);
+  if(path.endsWith('/storageclasses'))return items([{metadata:{name:'do-block-storage'},provisioner:driver}]);
+  if(path.endsWith('/csinodes'))return items(workers.map(w=>w.csiNode));
+  if(path.endsWith('/volumeattachments'))return items([]);
   throw Error('csi admission must not read '+path);
  };
  const metrics=()=>{throw Error('csi admission must not query metrics');};
@@ -188,8 +226,14 @@ test('csi admission keeps Staging limits and readiness but never reads nodes, vo
  const projects=[{record:{data:{stagingEnvironments:'[{"name":"a"}]'}}}];
  assert.equal(await admit({project:'p',stages:[],projects}),null);
  assert.equal(await admit({project:'q',production:true,projects}),null);
- assert.ok(paths.every(path=>/cnpg-controller-manager|\/clusters$|\/deployments$/.test(path)));
+ assert.ok(!paths.some(path=>/persistentvolume/.test(path)));
+ memory='1Gi';
+ await assert.rejects(admit({project:'q',production:true,projects}),/enough free memory/);
+ memory='8Gi';
  await assert.rejects(admit({project:'p',stages:[{},{}],projects}),/project has reached/);
  stagingReady=false;
  await assert.rejects(admit({project:'p',stages:[],projects}),/Another Staging database/);
+ const missing=stagingAdmission(async path=>path.endsWith('/storageclasses')?{status:200,data:{items:[]}}:k(path),config,metrics);
+ stagingReady=true;
+ await assert.rejects(missing({project:'p',stages:[],projects}),/Storage class do-block-storage is missing/);
 });

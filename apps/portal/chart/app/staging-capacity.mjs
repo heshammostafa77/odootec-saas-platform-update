@@ -112,6 +112,47 @@ export function assertStorageSettings(settings) {
   if(local.length)throw Error('storage.mode csi cannot be combined with node-local storage settings: '+local.join(', ')+'.');
   if(!settings.storageClass)throw Error('storage.mode csi needs github.provisioning.storageClass.');
 }
+// CSI node-capacity admission (docs/PORTAL-PROVIDERS.md, phase 3). Conservative and read-only: an
+// environment is admitted only if its Odoo pod, each database instance (on distinct workers) and its
+// build-backup volume fit in node allocatable minus current pod requests, a per-node reserve and the
+// CSI attach slots (DigitalOcean: 15 volumes per node). The scheduler still places the pods.
+const terminalPhases=new Set(['Succeeded','Failed']);
+const pressure=['DiskPressure','MemoryPressure','PIDPressure'];
+export function csiDemands(settings,production) {
+  const profile=production ? productionResources : stagingResources;
+  const instances=production ? settings.databaseInstances||1 : 1;
+  const need=r=>({cpu:quantity(r.requests.cpu),memory:quantity(r.requests.memory),pods:1});
+  return [{id:'odoo',...need(profile.odoo),volumes:0},
+    ...Array.from({length:instances},(_,i)=>({id:'database-'+(i+1),...need(profile.database),volumes:1,distinct:true})),
+    {id:'build-backups',cpu:0,memory:0,pods:0,volumes:1}];
+}
+export function chooseCsiPlacement({nodes,pods,csiNodes,attachments,driver,demands,reserve={}}) {
+  const waiting=pods.filter(p=>!p.spec?.nodeName&&!terminalPhases.has(p.status?.phase));
+  if(waiting.length)throw Error(waiting.length+' pod(s) are still waiting for a worker. Wait for them to start or add a worker before creating another environment.');
+  const keep={cpu:quantity(reserve.cpu||'100m'),memory:quantity(reserve.memory||'512Mi')};
+  const workers=nodes.filter(node=>ready(node)&&!node.metadata.deletionTimestamp&&!node.spec?.unschedulable&&
+    !node.spec?.taints?.some(t=>['NoSchedule','NoExecute'].includes(t.effect))&&
+    !node.status.conditions.some(c=>pressure.includes(c.type)&&c.status==='True')).flatMap(node=>{
+    const name=node.metadata.name,count=csiNodes.find(c=>c.metadata.name===name)?.spec?.drivers?.find(d=>d.name===driver)?.allocatable?.count;
+    if(!Number.isInteger(count))return [];
+    const assigned=pods.filter(p=>p.spec?.nodeName===name&&!terminalPhases.has(p.status?.phase));
+    const free=r=>quantity(node.status.allocatable?.[r]||'0')-assigned.reduce((sum,p)=>sum+podRequest(p,r),0)-keep[r];
+    return [{name,cpu:free('cpu'),memory:free('memory'),pods:quantity(node.status.allocatable?.pods||'0')-assigned.length,
+      slots:count-attachments.filter(a=>a.spec?.nodeName===name&&a.spec?.attacher===driver).length,distinct:false}];
+  });
+  if(!workers.length)throw Error('No ready worker reports '+driver+' volume capacity. Check the workers before creating environments.');
+  const placements=[];
+  for(const d of [...demands].sort((a,b)=>b.memory-a.memory||b.volumes-a.volumes||a.id.localeCompare(b.id))) {
+    const fits=workers.filter(w=>w.cpu>=d.cpu&&w.memory>=d.memory&&w.pods>=d.pods&&w.slots>=d.volumes&&!(d.distinct&&w.distinct));
+    const node=fits.sort((a,b)=>b.memory-a.memory||b.slots-a.slots)[0];
+    if(!node)throw Error('Workers do not have enough free '+(d.memory?'memory, CPU or volume slots':'volume slots')+' for the new environment ('+d.id+
+      (d.distinct?', each database instance on its own worker':'')+'). Add a worker or free capacity, then retry.');
+    node.cpu-=d.cpu;node.memory-=d.memory;node.pods-=d.pods;node.slots-=d.volumes;
+    if(d.distinct)node.distinct=true;
+    placements.push({id:d.id,node:node.name});
+  }
+  return placements;
+}
 export function stagingAdmission(k,config,metricFetch=fetch) {
   const settings=config.provisioning,policy=settings.stagingCapacity||{};
   const ns=settings.namespace;
@@ -135,7 +176,7 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
     await operatorReady(k,policy);
     const none=Promise.resolve([]);
     const [nodes,pods,volumes,claims,clusters,deployments]=await Promise.all([
-      csi?none:list('/api/v1/nodes'),csi?none:list('/api/v1/pods'),csi?none:list('/api/v1/persistentvolumes'),
+      list('/api/v1/nodes'),list('/api/v1/pods'),csi?none:list('/api/v1/persistentvolumes'),
       csi?none:list('/api/v1/namespaces/'+ns+'/persistentvolumeclaims'),list('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters'),
       list('/apis/apps/v1/namespaces/'+ns+'/deployments')]);
     const source=clusters.find(c=>c.metadata.name===project+'-db');
@@ -144,8 +185,18 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
     if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
       throw Error('Another Staging deployment is still starting or needs recovery. Finish or remove it before creating another.');
-    // CSI: limits and readiness only; the scheduler places pods (node-capacity admission: phase 3).
-    if(csi)return null;
+    if(csi) {
+      // CSI: reserve on node allocatable and attach slots; the scheduler still places the pods.
+      const [classes,csiNodes,attachments]=await Promise.all([list('/apis/storage.k8s.io/v1/storageclasses'),
+        list('/apis/storage.k8s.io/v1/csinodes'),list('/apis/storage.k8s.io/v1/volumeattachments')]);
+      const storageClass=(!production&&stagingStorage(settings).storageClass)||settings.storageClass;
+      const driver=classes.find(c=>c.metadata.name===storageClass)?.provisioner;
+      if(!driver)throw Error('Storage class '+storageClass+' is missing. The administrator must restore it before creating environments.');
+      const capacity={...settings,...overrides};
+      chooseCsiPlacement({nodes,pods,csiNodes,attachments,driver,demands:csiDemands(capacity,production),
+        reserve:{...policy,...(production?settings.projectCapacity:{})}.nodeReserve});
+      return null;
+    }
     const fresh=q=>'('+q+') and (time() - timestamp('+q+') < 120)';
     const host=q=>'('+fresh(q)+') * on(instance) group_left(nodename) node_uname_info';
     const [disk,memory,sourceSize]=await Promise.all([
