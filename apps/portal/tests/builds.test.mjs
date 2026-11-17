@@ -846,3 +846,18 @@ test('demo data reaches only Development check Jobs on a new database', async()=
  assert.equal(await demoFlag({developmentDemoData:true}),'false');
  assert.equal(await demoFlag({development:true,developmentDemoData:true,fresh:false}),'false');
 });
+
+test('a push to a Staging stopped for inactivity starts it again before the checks', async()=>{
+ const stopped={'hmlab.io/staging-idle-stopped':'2027-02-15T12:00:00.000Z','hmlab.io/staging-resume-replicas':'1'};
+ const f=fixture('queued',{state:{environment:'sample-stg',branch:'STG',fullName:'owner/sample'},read:async path=>{
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:stopped},spec:{...previous,replicas:0},status:{}}};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const resume=f.writes.find(w=>w.path.endsWith('/deployments/sample-stg-odoo'));
+ assert.equal(resume.body.spec.replicas,1);
+ assert.equal(resume.body.metadata.annotations['hmlab.io/staging-idle-stopped'],null);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'queued');
+ assert.equal(state.message,'Starting the stopped Staging environment, then running checks');
+});

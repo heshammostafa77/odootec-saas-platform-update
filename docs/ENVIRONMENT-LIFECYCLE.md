@@ -161,6 +161,31 @@ Demo data is never added to Production or Staging: the portal sets
 and the runner refuses the flag anywhere else. Odoo decides demo data when `base`
 is installed, so existing databases are unaffected either way.
 
+## Staging inactivity stop (Odoo.sh-style)
+
+A Staging environment with no push or build for **90 days** (`stagingIdleDays`,
+`0` turns it off) is stopped: its address first switches to the
+`staging-stopped` page, then Odoo is scaled to zero. The database, volumes and
+GitHub branch are kept. Visitors see:
+
+> **This Staging environment is stopped.** It was stopped automatically after 90
+> days without a new build. Its database and files are kept. To start it again,
+> push a commit to its branch or open the project in the OdooTec portal and choose
+> **Resume**.
+
+The portal shows **Stops on <date> if there are no new builds** while it runs,
+**Stopped: no builds for 90 days (since <date>). Data is kept.** with a **Resume**
+button (Branch Settings → Inactivity Stop) once stopped, then **Starting Staging…**.
+A push to a stopped Staging starts it again first (build message *Starting the
+stopped Staging environment, then running checks*). Either way the count restarts,
+and the address returns to Odoo once it is ready.
+
+The count starts from the newest of the fork, the last Resume and the latest
+Production/Staging build record for that environment. Staging under a build lock
+or a paused subscription is never stopped. The check runs every minute in the
+portal (`staging-idle.mjs`); state is kept as annotations on the Staging
+Deployment (`hmlab.io/staging-idle-stopped`, `hmlab.io/staging-activity`).
+
 ## Build failure reasons
 
 A failed or rolled-back build's message starts with its cause, which is the line the
