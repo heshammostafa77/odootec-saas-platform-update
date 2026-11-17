@@ -5810,3 +5810,21 @@ Runtime**, with the safety checks of `scripts/production-runtime.mjs` (shared as
 
 Rollback: `helm rollback platform-setup 211 -n hmlab-platform` and
 `helm rollback platform-ui-preview 73 -n hmlab-platform`.
+
+## Regression project recreated; full suite green on portal 213 (2026-11-17)
+
+The owner deleted `build-e2e-test`; it was recreated from the kept repository
+(portal, existing repository, 20.0 Community; Ready 101 s after Deploy). Setup for
+`scripts/build-regression.py`: `e2e_probe` installed once on Production with
+`odoo -i e2e_probe --stop-after-init` in the Odoo pod, `STG-1` fast-forwarded to
+`PRD` (a fork accepts only a branch at or ahead of Production) and forked as
+Staging. The script now derives the Staging name the way `forkStaging` does
+(`<project>-stg-<sha256(branch)[:12]>`) instead of hard-coding it.
+
+Full run on portal 213 (with the DigitalOcean provider PRDs inactive on HMLAB):
+**14/14 passed**. Live rollouts had 0 failed requests (P1, P5, S3, S4, T1, T4; T3
+0/446 while the never-ready revision was rolled back); full upgrades kept their
+backups; broken code stopped at the check; the Production-only failure rolled back
+with the database unchanged; the older-code warning showed on S3. `e2e_probe` is
+now 20.0.1.0.7 on Production and Staging; the SaaS tenant is back on its starting
+code.
