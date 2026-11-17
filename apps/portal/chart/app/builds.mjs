@@ -123,6 +123,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const stagingFreshData = settings.stagingFreshData ?? 'rebuild';
   // Odoo.sh-style code-only rollouts: when the check finds nothing to install or upgrade, Odoo keeps serving
   // (no maintenance window, no backups: the database does not change) and the new revision rolls out pod by pod.
+  // Odoo.sh-style yellow builds: the check also tries to install addons that are not installed yet (on its copy).
+  const installCheck = settings.buildInstallCheck ?? true;
+  if (typeof installCheck !== 'boolean') throw Error('buildInstallCheck must be true or false');
   const liveRollouts = settings.buildLiveRollouts ?? true;
   if (typeof liveRollouts !== 'boolean') throw Error('buildLiveRollouts must be true or false');
   if (!['rebuild', 'always'].includes(stagingFreshData)) throw Error("stagingFreshData must be 'rebuild' or 'always'");
@@ -153,8 +156,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData }) =>
-        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData),
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings }) =>
+        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
@@ -331,6 +334,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
         ...(mode === 'upgrade' && state.live ? [{ name: 'BUILD_REQUIRE_NO_CHANGES', value: 'true' }] : []),
+        { name: 'BUILD_INSTALL_CHECK', value: installCheck ? 'true' : 'false' },
         { name: 'BUILD_WEB_MODULE', value: state.webModule },
         ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256}] : []),
         ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
@@ -618,6 +622,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           const line = String(head.data || '').split('\n').find(entry => entry.startsWith('BUILD_MODULE_PLAN:'));
           if (head.status === 200 && line) { const plan = JSON.parse(line.slice(18)); state.modulePlan = { install: plan.install, upgrade: plan.upgrade }; }
         } catch { /* keep the full path */ }
+        try {
+          const tail = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=odoo&tailLines=40', undefined, 'GET', { plainText: true });
+          const warnings = String(tail.data || '').split('\n').filter(entry => entry.startsWith('BUILD_INSTALL_WARNING:'))
+            .map(entry => JSON.parse(entry.slice(22))).filter(entry => Array.isArray(entry.modules) && typeof entry.reason === 'string')
+            .map(entry => 'Cannot install ' + entry.modules.join(', ') + ': ' + redactLog(entry.reason).slice(0, 500));
+          if (warnings.length) state.warnings = warnings.slice(0, 5);
+        } catch { /* warnings are advisory */ }
       }
       if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
@@ -905,7 +916,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace']) delete state[key];
+    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
@@ -926,7 +937,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
       ...(type === 'staging' && { freshData: true }) };
-    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }
