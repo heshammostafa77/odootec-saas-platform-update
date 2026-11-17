@@ -1,6 +1,11 @@
 # Alertmanager e-mails warning and critical alerts through the Google Workspace SMTP relay, which
 # authorizes HMLAB's public egress IP (no password). The sender must be a registered Workspace
 # address. Watchdog and info-level alerts are muted. See README.md "Alerting".
+# KubeJobFailed is replaced by an HMLAB version in alerts.yaml that leaves out portal build steps the
+# portal handles itself (apply alerts.yaml before upgrading with this setting).
+defaultRules:
+  disabled:
+    KubeJobFailed: true
 alertmanager:
   enabled: true
   alertmanagerSpec:

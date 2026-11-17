@@ -45,6 +45,47 @@ function requirementsOutcome(output) {
   return /^HMLAB_REQUIREMENTS:(blocked|empty|absent)\s*$/m.exec(output)?.[1];
 }
 
+// One readable line for the build card: failed test names, else the real exception (not the runner's
+// CalledProcessError wrapper), else the last Odoo ERROR line. Secrets never reach build records.
+const secretLine = /password|passwd|secret|token|PGPASSWORD|BEGIN [A-Z ]*PRIVATE KEY/i;
+export const redactLog = text => String(text || '').split('\n').filter(line => !secretLine.test(line)).join('\n');
+export function failureReason(log) {
+  const lines = redactLog(log).split('\n').map(line => line.trimEnd());
+  const odooLine = /^\d{4}-\d{2}-\d{2}[ T][\d:,.]+\s+\d+\s+(ERROR|CRITICAL|WARNING|INFO)\s+\S+\s+([\w.]+):\s?(.*)$/;
+  const tests = [];
+  let summary = '';
+  for (const [index, line] of lines.entries()) {
+    const entry = odooLine.exec(line);
+    if (!entry) continue;
+    const test = /^(FAIL|ERROR): (\S+)/.exec(entry[3]);
+    if (entry[1] === 'ERROR' && test && /\.tests?\b/.test(entry[2])) {
+      const module = /odoo\.addons\.(\w+)\./.exec(entry[2])?.[1];
+      const detail = lines.slice(index + 1, index + 40).find(next => /^[\w.]*(Error|Exception)\b/.test(next));
+      tests.push(test[2] + (module ? ' (' + module + ')' : '') + (detail ? ': ' + detail : ''));
+    }
+    if (entry[2] === 'odoo.tests.result' && /failed|error/.test(entry[3])) summary = entry[3].replace(/ when loading database.*$/, '');
+  }
+  if (tests.length) return ('Tests failed' + (summary ? ' (' + summary + ')' : '') + ': ' + tests.slice(0, 3).join('; ') + (tests.length > 3 ? '; …' : '')).slice(0, 600);
+  const wrapper = /^(subprocess\.)?CalledProcessError\b|^SystemExit\b/;
+  let exceptionAt = -1;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    if (/^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Warning)\b(:|$)/.test(lines[index]) && !wrapper.test(lines[index])) { exceptionAt = index; break; }
+  }
+  if (exceptionAt >= 0) {
+    let reason = lines[exceptionAt];
+    const before = lines.slice(Math.max(0, exceptionAt - 40), exceptionAt);
+    const file = [...before].reverse().find(line => /^\s*File "\/work\/addons\/[^"]+", line \d+/.test(line));
+    const loading = [...lines.slice(0, exceptionAt)].reverse().map(line => /odoo\.modules\.loading: loading (\S+)/.exec(line)?.[1]).find(Boolean);
+    if (file && /^SyntaxError|^IndentationError/.test(reason)) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
+    else if (loading && /\//.test(loading)) reason += ' while loading ' + loading;
+    else if (file) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
+    return reason.slice(0, 600);
+  }
+  const error = [...lines].reverse().map(line => odooLine.exec(line)).find(entry => entry && ['ERROR', 'CRITICAL'].includes(entry[1]));
+  if (error) return (error[3] || error[2]).slice(0, 600);
+  return lines.filter(line => line.trim() && !/^\s*[\^~]+\s*$/.test(line)).slice(-1)[0]?.slice(0, 600) || '';
+}
+
 export function buildDiagnostics(logs) {
   const results = []; let type = 'build', active = null, traceback = [];
   for (const line of logs.split('\n')) {
@@ -352,7 +393,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (result.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True')) return 'failed';
     return 'running';
   }
-  async function jobError(name) {
+  async function jobError(name, excerpt) {
     const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + name));
     const pod = pods.items[0];
     if (!pod) {
@@ -365,8 +406,21 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
     const failed = statuses.find(c => c.state?.terminated?.exitCode && c.name !== 'postgres');
     if (!failed) return 'Build job failed or timed out. Check its Kubernetes events.';
-    const log = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + failed.name + '&tailLines=15', undefined, 'GET', { plainText: true });
-    return (String(log.data || '').split('\n').filter(Boolean).slice(-6).join('\n') || failed.state.terminated.reason).slice(0, 2000);
+    const log = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + failed.name + '&tailLines=400', undefined, 'GET', { plainText: true });
+    const text = redactLog(log.data);
+    const tail = text.split('\n').filter(Boolean).slice(-6).join('\n');
+    if (excerpt) excerpt.log = ('[' + failed.name + ']\n' + text.split('\n').slice(-80).join('\n')).slice(-12000);
+    const reason = failureReason(text) || failed.state.terminated.reason;
+    return (reason + (tail && !tail.includes(reason) ? '\n' + tail : '')).slice(0, 2000);
+  }
+  // Same as jobError, and keeps the failed step's log in the build record: pods can disappear before the
+  // Job's retention ends, and the reason must outlive a rollback's final message.
+  async function explain(state, phase) {
+    const excerpt = {};
+    const message = await jobError(state.id + '-' + phase, excerpt);
+    if (excerpt.log) state.failureLogs = { ...(state.failureLogs || {}), [phase]: excerpt.log };
+    state.failureReason = message.split('\n')[0];
+    return message;
   }
   async function route(state, maintenance, suspended = false) {
     const target = suspended ? 'subscription-expired' : (maintenance || state.restoreBootstrap) ? 'build-maintenance' : state.environment + '-odoo';
@@ -523,14 +577,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (state.phase === 'copying') {
       const status = await jobStatus(state.id + '-copy');
-      if (status === 'failed') return save(record, state, 'failed', 'Could not copy the Production database; Staging was not changed. ' + await jobError(state.id + '-copy'));
+      if (status === 'failed') return save(record, state, 'failed', 'Could not copy the Production database; Staging was not changed. ' + await explain(state, 'copy'));
       if (status !== 'passed') return;
       await job(state, 'check');
       return save(record, state, 'checking', 'Checking syntax, modules and tests against a neutralized copy of Production');
     }
     if (state.phase === 'checking') {
       const status = await jobStatus(state.id + '-check');
-      if (status === 'failed') return save(record, state, 'failed', await jobError(state.id + '-check'));
+      if (status === 'failed') return save(record, state, 'failed', 'Checks failed: ' + await explain(state, 'check'));
       if (status !== 'passed') return;
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + state.id + '-check'));
       const log = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=source&tailLines=5', undefined, 'GET', { plainText: true });
@@ -598,7 +652,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const status = await jobStatus(state.id + '-refresh');
       if (status === 'failed') {
         await job(state, 'restore');
-        return save(record, state, 'restoring', 'Copying Production data failed; restoring the previous Staging database. ' + await jobError(state.id + '-refresh'));
+        return save(record, state, 'restoring', 'Loading the fresh Production copy failed; restoring the previous Staging database. ' + await explain(state, 'refresh'));
       }
       if (status !== 'passed') return;
       await job(state, 'upgrade');
@@ -608,7 +662,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const status = await jobStatus(state.id + '-upgrade');
       if (status === 'failed') {
         await job(state, 'restore');
-        return save(record, state, 'restoring', 'Upgrade failed; restoring the pre-upgrade database. ' + await jobError(state.id + '-upgrade'));
+        return save(record, state, 'restoring', 'Upgrade failed; restoring the pre-upgrade database. ' + await explain(state, 'upgrade'));
       }
       if (status !== 'passed') return;
       await setDeployment(state, { replicas: inactive ? 0 : Math.max(1, state.previous.replicas || 1), template: candidate(state) });
@@ -618,6 +672,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (!inactive && !await healthy(state)) {
         if (Date.now() - Date.parse(state.enteredAt || state.updatedAt) < 180000) return;
         await setDeployment(state, { replicas: 0 });
+        state.failureReason = 'The new revision did not pass the HTTP readiness check within 3 minutes';
         return save(record, state, 'rollback_stopping', 'New revision failed readiness; stopping it before database restore');
       }
       await route(state, false, inactive);
@@ -632,7 +687,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (state.phase === 'restoring') {
       const status = await jobStatus(state.id + '-restore');
-      if (status === 'failed') return save(record, state, 'recovery_required', 'Database restore failed; maintenance remains enabled. ' + await jobError(state.id + '-restore'));
+      if (status === 'failed') return save(record, state, 'recovery_required', 'Database restore failed; maintenance remains enabled. ' + await explain(state, 'restore'));
       if (status !== 'passed') return;
       await setDeployment(state, { ...state.previous, replicas: inactive ? 0 : state.previous.replicas });
       return save(record, state, 'recovering', 'Previous database restored; checking the previous code');
@@ -640,7 +695,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (state.phase === 'recovering') {
       if (!state.previous.replicas && !state.previous.template.metadata.annotations?.['hmlab.io/git-revision']) {
         await setDeployment(state, {}, null, inactive);
-        return save(record, state, 'failed', state.failureMessage || 'Initial deployment failed; database snapshot restored. Push a corrected commit or retry checks.');
+        return save(record, state, 'failed', state.failureMessage || ((state.failureReason ? 'Initial deployment failed: ' + state.failureReason + '\n' : 'Initial deployment failed; ') + 'database snapshot restored. Push a corrected commit or retry checks.'));
       }
       if (!inactive && !await healthy(state)) {
         if (Date.now() - Date.parse(state.enteredAt || state.updatedAt) > 180000) return save(record, state, 'recovery_required', 'Previous revision failed readiness; maintenance remains enabled');
@@ -648,7 +703,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       await route(state, false, inactive);
       await setDeployment(state, {}, null, inactive);
-      return save(record, state, state.noDatabaseChange ? 'failed' : 'rolled_back', state.failureMessage || 'Previous database and code restored after an unsuccessful rollout');
+      return save(record, state, state.noDatabaseChange ? 'failed' : 'rolled_back', state.failureMessage ||
+        ('Rolled back: ' + (state.failureReason || 'unsuccessful rollout') + '\nPrevious database and code restored'));
     }
   }
   let lastSourcePrune = 0;
@@ -755,7 +811,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const sections = [], diagnostics = [];
     for (const phase of phases.slice(0, last + 1)) {
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + id + '-' + phase));
-      if (!pods.items.length) continue;
+      if (!pods.items.length) {
+        const saved = state.failureLogs?.[phase];
+        if (saved) { const prefix = '[' + phase + ' / saved when the step failed]\n'; diagnostics.push(...buildDiagnostics(prefix + saved)); sections.push(prefix + saved); }
+        continue;
+      }
       const pod = pods.items[0];
       const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
       for (const status of statuses.filter(s => s.name !== 'postgres' && !s.state.waiting)) {
@@ -779,7 +839,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    delete state.before;
+    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
@@ -800,7 +860,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
       ...(type === 'staging' && { freshData: true }) };
-    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }

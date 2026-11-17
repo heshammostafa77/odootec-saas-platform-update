@@ -86,6 +86,24 @@ rebuilds always take a fresh copy. Production is never rebuilt; retry a failed
 build or push a commit. API: `POST /api/project-builds?rebuild=<build>` (same-origin,
 `X-HMLAB-Project: 1`).
 
+## Build failure reasons
+
+A failed or rolled-back build's message starts with its cause, which is the line the
+Builds card shows:
+
+- failed Odoo tests by name, with module and assertion
+  (`Checks failed: Tests failed (1 failed, …): TestProbe.test_release_record (e2e_probe): AssertionError: …`);
+- otherwise the real exception, not the runner's `CalledProcessError` wrapper,
+  with the addon file or the data file being loaded
+  (`KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv`);
+- a rollback keeps it: `Rolled back: <cause>` and then `Previous database and code restored`.
+
+The last 80 lines of the failed step's container log are saved in the build record
+(`failureLogs`, lines that mention passwords, secrets, tokens or private keys are
+dropped). **Build logs** shows them once the Job's pod is gone. Retry and Rebuild
+start without them. Expected build-step failures do not e-mail `KubeJobFailed`; see
+the monitoring README.
+
 ## Production runtime: scheduled actions and outgoing mail
 
 Like Odoo.sh, Production can run scheduled actions and send e-mail; Staging and

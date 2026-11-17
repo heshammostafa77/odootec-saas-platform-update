@@ -98,3 +98,22 @@ spec:
             description: >-
               CronJob kube-system/etcd-offhost-snapshot has not succeeded recently. Check its Jobs and the
               etcd-snapshot-key and hmlab-rustfs Secrets in kube-system.
+    # Replaces the kube-prometheus-stack KubeJobFailed rule (disabled in values.yaml). Portal build steps
+    # that fail on purpose-built safety gates (check, copy, backup, refresh, upgrade) are handled by the
+    # portal: the serving environment is unchanged or rolled back and the build card names the cause, so
+    # they no longer e-mail for the 7 days their Jobs are kept. A failed build *restore* Job (the
+    # environment stays in maintenance: recovery required), off-site backups and every other Job still alert.
+    - name: hmlab-jobs
+      rules:
+        - alert: KubeJobFailed
+          expr: |
+            kube_job_failed{job="kube-state-metrics", job_name!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)"} > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Job failed to complete.
+            description: >-
+              Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete.
+              Removing failed job after investigation should clear this alert.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
