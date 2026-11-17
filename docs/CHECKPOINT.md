@@ -5647,7 +5647,31 @@ after **Rebuild with fresh data**. The build is not failed.
 
 State of `build-e2e-test` after the test day: Production and Staging on
 `e2e_probe` 20.0.1.0.3 at the repository root, both healthy. Open: timing a new
-project's first build (finding 5), an update on a disposable SaaS tenant, and
+project's first build (finding 5) and
 syncing the DigitalOcean installer's vendored chart.
 
 Rollback: `helm rollback platform-setup 208 -n hmlab-platform`.
+
+## Build pipeline verified on a disposable SaaS tenant (2026-11-17)
+
+No code change. A SaaS subscription is its own `saas-<order>` portal project
+(`saasOrderId` links it to the Store order) with its own repository, database and
+Deployment; Kit updates push to its `PRD` and run the normal `builds.mjs`
+pipeline, so every fix from today applies. `construction-saas-kit` is only the
+template. No `kit-<order>` legacy Deployments and no manual pilot links remain.
+
+Six pushes to `PRD` of **Disposable isolation c** (`saas-1d76ed31…`,
+`isolation-58a6ec1e-c`), login probed every 0.5 s; talabat and عقارى untouched:
+
+| Push | Result | Probe errors |
+|---|---|---|
+| New root module, code only | live rollout, 91 s | 1 (old pod predated `preStop`) |
+| Second code-only change | live rollout, 86 s | 0 / 139 |
+| `mdx_backup_lite` version bump | full path with both backups, 127 s | maintenance only |
+| Broken XML data file | failed at check, exact parse error on the card | 0 |
+| Upgrade failing only in the Production Job | rolled back, restore ~16 s, previous DB and code | maintenance only |
+| Cleanup to the tested release | live rollout, 80 s | 0 / 132 |
+
+Any tenant whose pod predates portal 206 shows one blip on its first live
+rollout; later rollouts are clean. The disposable tenant now carries
+`mdx_backup_lite` 20.0.1.0.1 (one ahead of the Kit) and test commits on `PRD`.
