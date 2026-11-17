@@ -1,4 +1,4 @@
-{{- /* Storage mode guard (docs/PORTAL-PROVIDERS.md, phase 2). Renders nothing. */ -}}
+{{- /* Provider guards (docs/PORTAL-PROVIDERS.md, phases 2 and 6b). Render nothing. */ -}}
 {{- $p := .Values.github.provisioning | default dict }}
 {{- $mode := ($p.storage | default dict).mode | default "local" }}
 {{- if not (has $mode (list "local" "csi")) }}
@@ -15,5 +15,9 @@
 {{- end }}
 {{- if not $p.storageClass }}
 {{- fail "storage.mode csi needs github.provisioning.storageClass" }}
+{{- end }}
+{{- /* Legacy HMLAB pilots get their own Roles in a fixed namespace; a csi (cloud) install has none. */ -}}
+{{- if or .Values.github.workloadNamespace .Values.github.workloadDeployment .Values.github.addonPilot }}
+{{- fail "storage.mode csi cannot use the legacy HMLAB pilot settings github.workloadNamespace, workloadDeployment or addonPilot" }}
 {{- end }}
 {{- end }}
