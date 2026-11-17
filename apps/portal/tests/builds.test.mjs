@@ -762,3 +762,22 @@ test('deployed Odoo pods drain for 5 s before stopping, so a rolling update drop
  const odoo=deploymentWrites(f).at(-1).body.spec.template.spec.containers.find(c=>c.name==='odoo');
  assert.deepEqual(odoo.lifecycle.preStop,{sleep:{seconds:5}});
 });
+
+test('install warnings from the check are kept on the build and listed, never failing it', async()=>{
+ const id='build-'+'b'.repeat(32);
+ const f=fixture('checking',{read:async path=>{
+  if(path.includes('/jobs/'+id+'-check'))return {status:200,data:{status:{succeeded:1,conditions:[{type:'Complete',status:'True'}]}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[{metadata:{name:'check-pod'},status:{}}]}};
+  if(path.includes('container=source'))return {status:200,data:'BUILD_MODULES:["demo","extra"]'};
+  if(path.includes('container=odoo&limitBytes'))return {status:200,data:'BUILD_MODULE_PLAN:{"available": ["extra"], "install": [], "upgrade": []}'};
+  if(path.includes('container=odoo&tailLines'))return {status:200,data:'odoo output\nBUILD_INSTALL_WARNING:{"modules": ["extra"], "reason": "KeyError: \'ir.model.access\' while loading extra/security/ir.model.access.csv"}\nBUILD_CHECK_PASSED'};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'checked');
+ assert.deepEqual(state.warnings,["Cannot install extra: KeyError: 'ir.model.access' while loading extra/security/ir.model.access.csv"]);
+});
+test('the install check can be switched off and is validated', ()=>{
+ assert.throws(()=>fixture('checked',{settings:{buildInstallCheck:'no'}}),/buildInstallCheck/);
+});

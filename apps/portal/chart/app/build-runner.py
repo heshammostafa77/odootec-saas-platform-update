@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -203,6 +204,34 @@ def restore_saas_seed():
         raise ValueError('The SaaS seed does not contain an initialized Odoo database')
 
 
+INSTALL_WRAPPER = re.compile(r'^(subprocess\.)?CalledProcessError\b|^SystemExit\b')
+INSTALL_EXCEPTION = re.compile(r'^[A-Za-z_][\w.]*(Error|Exception|Warning)\b(:|$)')
+
+
+def install_failure_reason(output):
+    """The real exception (not the runner's wrapper) and the data file being loaded, for a warning line."""
+    lines = [line.rstrip() for line in output.splitlines() if not re.search(r'password|secret|token', line, re.I)]
+    reason = next((line for line in reversed(lines) if INSTALL_EXCEPTION.match(line) and not INSTALL_WRAPPER.match(line)), '')
+    if not reason:
+        reason = next((line.split(': ', 1)[-1] for line in reversed(lines) if re.search(r'\s(ERROR|CRITICAL)\s', line)), 'Odoo exited with an error')
+    loading = next((m.group(1) for line in reversed(lines) for m in [re.search(r'odoo\.modules\.loading: loading (\S+/\S+)', line)] if m), '')
+    return (reason + (' while loading ' + loading if loading and 'loading' not in reason else ''))[:500]
+
+
+def install_trial(modules, addons):
+    """Odoo.sh-style warning: try installing repository addons that are not installed yet on the check copy.
+    The check database is thrown away; a failure never fails the build, it is reported as a warning."""
+    command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init',
+               '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=' + addons,
+               '-i', ','.join(sorted(modules)), '--http-interface=127.0.0.1']
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(result.stdout, end='', flush=True)
+    if result.returncode:
+        print('BUILD_INSTALL_WARNING:' + json.dumps({'modules': sorted(modules), 'reason': install_failure_reason(result.stdout)}), flush=True)
+    else:
+        print('BUILD_INSTALL_CHECKED:' + json.dumps(sorted(modules)), flush=True)
+
+
 def _execute(check):
     validate_storage()
     seeded = bool(os.environ.get('SAAS_SEED_SHA256'))
@@ -256,6 +285,7 @@ def _execute(check):
     # Preserve icons/assets made while upgrading; initialize forked databases' Connect identity.
     setup = '''
 import os
+import re
 env['ir.module.module'].sudo().update_list()
 p = env['ir.config_parameter'].sudo()
 get = getattr(p, 'get_str', None) or p.get_param
@@ -301,6 +331,8 @@ env.cr.commit()
     # New/updated modules can introduce integrations: reapply their native SQL.
     if neutralized:
         neutralize(addons)
+    if check and os.environ.get('BUILD_DEVELOPMENT') != 'true' and plan['available'] and os.environ.get('BUILD_INSTALL_CHECK', 'true') == 'true':
+        install_trial(plan['available'], addons)
     print('BUILD_CHECK_PASSED' if check else 'BUILD_UPGRADE_PASSED', flush=True)
 
 

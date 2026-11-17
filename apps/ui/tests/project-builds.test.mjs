@@ -35,3 +35,12 @@ test('Rebuild is offered only for the newest finished Development or Staging bui
  await assert.rejects(rebuildBuild(stg,async()=>json({error:'A build for this branch is still running.'},409)),/still running/);
  await assert.rejects(rebuildBuild(stg,async()=>json({})),RetryUncertain);
 });
+
+test('a passed build with install warnings is shown yellow with its warning lines', async()=>{
+  const {parseBuilds,buildStatus}=await import('../src/branch-history.ts');
+  const [build]=parseBuilds({builds:[{id:'build-'+'a'.repeat(32),sha:'a'.repeat(40),branch:'PRD',phase:'succeeded',message:'Checks passed',createdAt:'2026-11-17T10:00:00Z',
+    warnings:["Cannot install e2e_extra: KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv",42]}]});
+  assert.deepEqual(build.warnings,["Cannot install e2e_extra: KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv"]);
+  assert.equal(buildStatus(build).tone,'warning');
+  assert.equal(buildStatus({...build,warnings:[]}).tone,'passed');
+});

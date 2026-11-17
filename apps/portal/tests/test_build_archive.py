@@ -158,3 +158,33 @@ class LiveRolloutGuard(unittest.TestCase):
         command = run.call_args_list[0].args[0]
         self.assertNotIn('-u', command)
         self.assertNotIn('-i', command)
+
+
+class InstallTrial(unittest.TestCase):
+    def run_check(self, env, returncode=0, output=''):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'modules.json').write_text('["demo", "extra"]')
+            (root/'versions.json').write_text('{"demo": "1.0", "extra": "1.0"}')
+            result = MagicMock(returncode=returncode, stdout=output)
+            with patch.object(runner, 'WORK', root), patch.object(runner, 'validate_storage'), patch.object(runner, 'database_modules', return_value={'demo': '1.0'}), \
+                    patch.object(runner, 'canonical_version', side_effect=lambda v: v), patch.object(runner, 'neutralize'), \
+                    patch.object(runner.subprocess, 'run', return_value=result) as run, patch('builtins.print') as printed, \
+                    patch.dict(os.environ, {'BUILD_ADDONS_PATH': '/addons', 'FRESH_DATABASE': 'false', **env}):
+                runner.execute(True)
+                return run, [str(call.args[0]) for call in printed.call_args_list if call.args]
+
+    def test_check_tries_to_install_available_addons_and_warns_without_failing(self):
+        output = "2026-11-17 1 INFO odoo odoo.modules.loading: loading extra/security/ir.model.access.csv\nTraceback\nKeyError: 'ir.model.access'\nPASSWORD=x\n"
+        run, printed = self.run_check({}, returncode=1, output=output)
+        trial = [call.args[0] for call in run.call_args_list if '-i' in call.args[0] and 'extra' in call.args[0]]
+        self.assertEqual(len(trial), 1)
+        warning = next(line for line in printed if line.startswith('BUILD_INSTALL_WARNING:'))
+        self.assertEqual(json.loads(warning[22:]), {'modules': ['extra'], 'reason': "KeyError: 'ir.model.access' while loading extra/security/ir.model.access.csv"})
+        self.assertIn('BUILD_CHECK_PASSED', printed)
+
+    def test_no_trial_for_development_or_when_switched_off(self):
+        for env in ({'BUILD_DEVELOPMENT': 'true', 'DEVELOPMENT_MODULE_POLICY': 'none'}, {'BUILD_INSTALL_CHECK': 'false'}):
+            with self.subTest(env=env):
+                run, printed = self.run_check(env)
+                self.assertFalse([c for c in run.call_args_list if '-i' in c.args[0] and 'extra' in c.args[0]])

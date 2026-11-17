@@ -112,6 +112,18 @@ Version bumps, new installs, first builds, fresh Staging copies and SaaS seeds
 keep the full path with maintenance, both backups and rollback. Set
 `provisioning.buildLiveRollouts: false` to always use the full path.
 
+## Install warnings (Odoo.sh-style yellow builds)
+
+Production and Staging builds update only installed modules. After the tests
+pass, the check also tries to install the repository addons that are not
+installed yet, on its throwaway copy of the database. If Odoo cannot install them, the
+build still passes, and Builds shows it yellow with a warning line such as
+`Cannot install e2e_extra: KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv`.
+Users learn about the problem before someone clicks Install in Odoo Apps on the
+live database. Development builds install every addon and fail instead.
+`provisioning.buildInstallCheck: false` turns the trial off. It adds one Odoo
+install run to checks of repositories that keep uninstalled addons.
+
 ## Build failure reasons
 
 A failed or rolled-back build's message starts with its cause, which is the line the
