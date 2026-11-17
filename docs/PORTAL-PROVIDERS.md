@@ -86,6 +86,27 @@ in any order; phase 7 needs all of them.
    gate the portal does not have. Update the installer README, checkpoint and
    `docs/REPOSITORY-LAYOUT.md`.
 
+## Build-pipeline behaviour to keep intact
+
+Every provider setting must leave these working in both environments (main at `7aafbe2`,
+PRs #77–#94). They are covered by `apps/portal/tests/builds.test.mjs`, `test_build_archive.py`
+and `staging-idle.test.mjs`.
+
+- Live (no-downtime) code-only rollouts, with the Recreate fallback when the surge pod cannot be
+  scheduled (`surgeUnschedulable`).
+- Single-transaction restore (`restoreCommand`) with its fallback.
+- The empty-database first build of a new project (`emptyDatabase`).
+- Demo data (`BUILD_DEMO_DATA`) only for fresh Development databases.
+- Resuming an idle-stopped Staging from the queued phase (`staging-idle.mjs`), and
+  `staging-stopped` in the `project-envoy.mjs` backend list.
+
+`builds.mjs` and `github.mjs` ship with gzip copies: regenerate them with
+`gzip -n -9 -c builds.mjs > builds.mjs.gz` (same for `github.mjs`). `scripts/check.sh` checks
+them and the 1 MiB release budget (66% on 2026-11-17). After a portal change is deployed on
+HMLAB, `scripts/build-regression.py` re-runs 14 live cases (about 22 minutes) on the disposable
+`build-e2e-test` project and SaaS tenant. It pushes commits to those test repositories, so run
+it only with the user's go-ahead.
+
 ## Not decided yet
 
 - Whether project DNS moves to DigitalOcean DNS or stays on Cloudflare (domain plan, Phase B).
