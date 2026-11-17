@@ -165,5 +165,5 @@ class EngineTests(unittest.TestCase):
         for step in self.p['steps']:
             for ref in step['secretReferences']:
                 self.c.secret_receipts[ref['namespace']+'/'+ref['name']]={'uid':'fake-'+ref['name'],'resourceVersion':'1','installation':c['installation'],'keys':ref['keys']}
-        state=self.finish();self.assertEqual(len(state['steps']),16)
+        state=self.finish();self.assertEqual(len(state['steps']),15)
         self.assertFalse(self.p['providerAcceptance']);self.assertFalse(self.p['applyEnabled'])

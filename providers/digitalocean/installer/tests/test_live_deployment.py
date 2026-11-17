@@ -162,8 +162,8 @@ class TerraformExecutionTests(unittest.TestCase):
     with self.assertRaises(ValueError):T.apply(c,backend,path,g,bundle_sha='a'*64,account_id='account-123456')
     self.assertEqual(len([c for c in calls.call_args_list if c.args[0][1]=='apply']),1)
 
-class EnvoyExecutionSourceTests(unittest.TestCase):
- def test_saved_bundle_binds_nested_envoy_helper_and_its_provenance(self):
+class ExecutionSourceTests(unittest.TestCase):
+ def test_saved_bundle_binds_the_portal_release_code_not_a_portal_copy(self):
   sources=C.load('deployment_bundle').execution_sources()
-  for name in ['overlays/envoy/project-envoy.mjs','overlays/envoy/UPSTREAM.json','overlays/envoy_patches.py','runtime/cloud-envoy.mjs']:
-   self.assertEqual(sources[name],C.file_digest(ROOT/name))
+  self.assertEqual(sources['scripts/portal_release.py'],C.file_digest(ROOT/'scripts/portal_release.py'))
+  self.assertFalse(any(name.startswith(('overlays/','runtime/','vendor/')) for name in sources))

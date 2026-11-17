@@ -1,8 +1,0 @@
-import test from 'node:test';import assert from 'node:assert/strict';
-import {parseStatus,percent,serviceState} from '../src/status-data.ts';
-import {selection,previewHref} from '../src/branch-history.ts';
-import {demoWorkspace} from '../src/demo-workspace.ts';
-const sample=()=>structuredClone(demoWorkspace('/api/project-status?project=example-enterprise'));
-test('Status deep link preserves project and branch through reload',()=>{assert.deepEqual(selection(new URL(previewHref('example','STG-1',1,false,'status'),'https://local.invalid').search),{project:'example',branch:'STG-1',page:1,tab:'status'});});
-test('availability preserves measured uptime and shows missing history without inventing zero or 100%',()=>{const data=parseStatus(sample());assert.equal(data.operational,true);assert.equal(percent(data.averages[0]),'99.98%');assert.equal(percent(data.averages[2]),'—');assert.ok(data.services[3].history.every(w=>w.percent===null));assert.equal(serviceState(null),'Unknown');assert.equal(serviceState(false),'Offline');});
-test('malformed and incomplete telemetry cannot appear healthy or provide a fabricated percentage',()=>{const data=sample();data.services[0].online='true';data.operational=true;data.averages=[{percent:100,coverage:0.94},{percent:Infinity,coverage:1},{percent:-1,coverage:1}];const result=parseStatus(data);assert.equal(result.operational,false);assert.equal(result.services[0].online,null);assert.ok(result.averages.every(w=>w.percent===null));data.averages=[];assert.throws(()=>parseStatus(data),/history/);assert.throws(()=>parseStatus({services:[]}),/unavailable/);});

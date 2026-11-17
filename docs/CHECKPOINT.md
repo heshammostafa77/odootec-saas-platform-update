@@ -41,10 +41,14 @@ note and that action preserve deployment and verification history.
   snapshots. HMLAB: no effect (volume mode).
 - **Phase 6b, permissions** (merged, PR #104): the audit found the portal's Roles already scoped to what it
   needs. csi installs now refuse the legacy HMLAB pilot settings.
-- **Phase 6c, backup bucket versions** (in review): installer Terraform only. The versioned Spaces bucket
+- **Phase 6c, backup bucket versions** (merged, PR #105 `4605593`): installer Terraform only. The versioned Spaces bucket
   expires old versions after 30 days and incomplete uploads after 7; plan review enforces both. No portal
-  change: archive reads are already SHA-256/size verified. Next: 6d Proxmox view/DNS provider, then
-  phase 7 (installer switch-over).
+  change: archive reads are already SHA-256/size verified.
+- **Phase 7, installer switch-over** (in review): user chose Helm install, runtime retired. The installer
+  installs `apps/portal` and `apps/ui` with Helm (`portal-plan` / `portal-install`, exact grant, re-render
+  check). The frozen portal copy, overlays, cloud runtime, workers and pilot activation are removed. Installer
+  checks: 109 unit tests and a Helm render of the shared portal. Still open: 6d (Proxmox view, DNS provider),
+  and the Store/SFTP gateway in the installer. No DigitalOcean resource exists.
 
 ## Monitoring namespace network policies (deployed)
 

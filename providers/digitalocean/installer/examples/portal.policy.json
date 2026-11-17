@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "github": {"installationId": "1", "personal": true, "allowedUsers": ["your-account"]},
-  "images": {"nginx": "registry.digitalocean.com/your-registry/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000"},
+  "images": {"nginx": "registry.digitalocean.com/your-registry/nginx-unprivileged@sha256:0000000000000000000000000000000000000000000000000000000000000000"},
   "capacity": {"maxStagingPerProject": 2, "maxStagingTotal": 12, "maxAgeSeconds": 120, "reserve": {"cpu": "500m", "memory": "1Gi", "ephemeral-storage": "4Gi"}},
   "database": {"size": "10Gi", "checkSize": "4Gi"},
   "snapshots": {"scratchSize": "10Gi", "maxArchiveBytes": 4294967296},

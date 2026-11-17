@@ -1,5 +1,12 @@
 # Current checkpoint
 
+**2026-11-17: superseded by the shared portal.** The installer installs `apps/portal` and `apps/ui`
+from this repository with Helm (`scripts/portal_release.py`, `deploy.py portal-plan` /
+`portal-install`). The frozen portal copy, overlays, cloud runtime, workers and pilot activation
+described below were removed. The live status is in the repository root `docs/CHECKPOINT.md`;
+the design is in `docs/PORTAL-PROVIDERS.md`. No DigitalOcean resource exists.
+
+
 Date: 2026-11-10. **20/20 source packages complete, including prepared pilot execution.**
 Next action: **wait for the user's decision to start DigitalOcean services**.
 Do not create resources, transfer images, change DNS or deploy to HMLAB.

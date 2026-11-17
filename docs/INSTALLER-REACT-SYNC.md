@@ -1,5 +1,9 @@
 # Handover and installer React synchronization
 
+> **Superseded 2026-11-17.** The installer no longer keeps its own React or portal copy; it
+> installs `apps/ui` and `apps/portal` from this repository with Helm (docs/PORTAL-PROVIDERS.md,
+> phase 7). This page is kept as history.
+
 2026-11-10. HMLAB and the portable deployment installer remain separate repositories.
 Source publication does not deploy either repository.
 

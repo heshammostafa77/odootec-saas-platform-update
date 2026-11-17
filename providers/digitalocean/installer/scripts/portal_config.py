@@ -21,23 +21,30 @@ def compile_config(c,installer,p):
  if set(p['monitoring'])!={'prometheusUrl'}:raise ValueError('Explicit monitoring origin required')
  u=urlsplit(p['monitoring']['prometheusUrl'])
  if u.scheme not in ['http','https'] or u.username or u.password or u.query or u.fragment or u.path not in ['', '/'] or not u.hostname or not u.hostname.endswith('.'+c['platformNamespace']+'.svc'):raise ValueError('Monitoring endpoint must be in the selected platform namespace')
- boot=module('bootstrap');refs=boot.image_references(c);worker=json.loads((ROOT/'workers/image.lock.json').read_text())
+ boot=module('bootstrap');refs=boot.image_references(c)
  images={x['id']:x['target'] for x in refs}
  releases=[{'id':str(v)+'-enterprise','version':str(v)+'.0','edition':'Enterprise','image':images[str(v)+'-enterprise'],'imagePullSecret':c['registry']['pullSecret'],'addonsPath':'/opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons','sharedStateConfigMap':'project-shared-state'+('-'+str(v) if v in [18,19] else '')} for v in [18,19,20]]
- backup={**c['backup'],'enabled':True,'prefix':c['installation']+'/projects','image':c['registry']['destination']+'/snapshot-worker@'+worker['manifestDigest'],'schedule':'0 1 * * *','scratchSize':snap['scratchSize'],'importScratchSize':snap['scratchSize'],'importDatabaseSize':p['database']['checkSize']}
+ # Manual backups, imports and object-stored build snapshots share the installation's bucket.
+ backup={**c['backup'],'enabled':True,'prefix':c['installation']+'/projects','schedule':'0 1 * * *','scratchSize':snap['scratchSize'],'importScratchSize':snap['scratchSize'],'importDatabaseSize':p['database']['checkSize']}
  trust=installer['backupTrust']
- if trust['mode']=='secretCA':backup.update(caSecret=trust['caSecret'],caKey=trust['caKey'],caSHA256=trust['caSHA256'])
- settings={'namespace':c['projectsNamespace'],'baseDomain':c['baseDomain'],'storageClass':c['storageClass'],'storageSize':p['database']['size'],'buildTestDatabaseSize':p['database']['checkSize'],'buildsEnabled':True,'databaseInstances':3,'proxy':{'mode':'envoy-only','maxUploadMiB':128},
-   'gatewayNamespace':c['platformNamespace'],'gatewayName':c['installation']+'-gateway','httpsListener':'https','odooImage':images['20-community'],'nginxImage':p['images']['nginx'],'postgresImage':boot.postgres_image(),'odooReleases':releases,'imagePullSecret':c['registry']['pullSecret'],'shellEnabled':True,'backups':backup,
-   'cloudNetwork':copy.deepcopy(installer['network']),'buildSnapshots':{'endpoint':c['backup']['endpoint'],'bucket':c['backup']['bucket'],'region':c['backup']['region'],'prefix':c['installation']+'/builds','existingSecret':c['backup']['existingSecret'],'workerImage':backup['image'],**snap}}
- if trust['mode']=='secretCA':settings['buildSnapshots'].update(caSecret=trust['caSecret'],caKey=trust['caKey'],caSHA256=trust['caSHA256'])
- config={'installation':c['installation'],'platformNamespace':c['platformNamespace'],'origin':'https://portal.'+c['baseDomain'],'owner':c['github']['owner'],**g,'prometheusUrl':p['monitoring']['prometheusUrl'],'provisioning':settings}
+ if trust['mode']=='secretCA':backup.update(caSecret=trust['caSecret'],caKey=trust['caKey'])
+ # github.provisioning of apps/portal/chart (docs/PORTAL-PROVIDERS.md): CSI storage and admission,
+ # HA Production databases, build backups in object storage.
+ settings={'namespace':c['projectsNamespace'],'storage':{'mode':'csi'},'storageClass':c['storageClass'],'storageSize':p['database']['size'],
+   'buildTestDatabaseSize':p['database']['checkSize'],'buildBackupSize':snap['scratchSize'],'buildBackups':{'target':'objectStore'},'buildsEnabled':True,
+   'checkLocalCapacity':False,'databaseInstances':c['productionDatabaseInstances'],
+   'stagingCapacity':{'enabled':True,'storageClass':c['storageClass'],'databaseInstances':c['stagingDatabaseInstances'],
+     'maxPerProject':cap['maxStagingPerProject'],'maxTotal':cap['maxStagingTotal'],'nodeReserve':{'cpu':cap['reserve']['cpu'],'memory':cap['reserve']['memory']}},
+   'projectCapacity':{'enabled':True},'proxy':{'mode':'envoy-only','maxUploadMiB':128,'envoyPolicy':True,'redirectHTTP':True},
+   'httpsListener':'https','gatewayDataPlaneNamespace':c['platformNamespace'],
+   'odooImage':images['20-community'],'nginxImage':p['images']['nginx'],'postgresImage':boot.postgres_image(),'odooReleases':releases,'shellEnabled':True,'backups':backup}
+ config={'owner':c['github']['owner'],**g,'prometheusUrl':p['monitoring']['prometheusUrl'],'provisioning':settings}
  module('operator_contracts').verify_saved()
  contracts={name:json.loads((ROOT/'dependencies/operator-contracts'/f'{name}.json').read_text()) for name in ['production','staging']}
  return {'schemaVersion':1,'context':c['context'],'config':config,'contracts':contracts,'capacity':copy.deepcopy(cap),
    'secretReferences':{'github':c['github']['existingSecret'],'connect':c['secretRefs']['connect'],'registry':c['registry']['pullSecret'],'backup':c['backup']['existingSecret'],'bootstrap':c['secretRefs']['bootstrap']},
    'dns':{'mode':c['dns']['mode'],'gatewayNamespace':c['platformNamespace'],'gatewayName':c['installation']+'-gateway','zone':installer['tls']['dnsZone']},
-   'productionTransportEnabled':False,'providerAcceptance':False,'destinationImagesVerified':False}
+   'providerAcceptance':False,'destinationImagesVerified':False}
 
 if __name__=='__main__':
  q=argparse.ArgumentParser(description=__doc__)

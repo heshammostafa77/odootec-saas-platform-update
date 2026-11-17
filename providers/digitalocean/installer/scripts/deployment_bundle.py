@@ -9,8 +9,8 @@ def validate_policy(p,c):
  load('live_terraform').backend(p['stateBackend'])
 
 def execution_sources():
- paths=[*ROOT.glob('scripts/live_*.py'),*ROOT.glob('scripts/deployment*.py'),ROOT/'scripts/deploy.py',ROOT/'scripts/pilot_activation.py',ROOT/'scripts/credentials.py',ROOT/'scripts/install_engine.py',ROOT/'scripts/install_plan.py',ROOT/'scripts/cloud_overlay.py',*ROOT.glob('runtime/*.mjs'),*[p for p in (ROOT/'overlays').rglob('*') if p.is_file() and p.suffix in ['.py','.mjs','.json']]]
- paths.extend([ROOT/'scripts/react_ui.py',*[p for p in (ROOT/'overlays/react-ui').rglob('*') if p.is_file()]])
+ # The portal itself is pinned by the portal plan's git revision (scripts/portal_release.py).
+ paths=[*ROOT.glob('scripts/live_*.py'),*ROOT.glob('scripts/deployment*.py'),ROOT/'scripts/deploy.py',ROOT/'scripts/portal_release.py',ROOT/'scripts/credentials.py',ROOT/'scripts/install_engine.py',ROOT/'scripts/install_plan.py']
  return {str(p.relative_to(ROOT)):file_digest(p) for p in sorted(set(paths))}
 
 def prepare(infra,c,installer,portal,policy,cache,output):
@@ -43,21 +43,6 @@ def prepare(infra,c,installer,portal,policy,cache,output):
   for o in step['objects']:
    if o['kind']=='Certificate':o['spec']['secretTemplate']={'labels':{'odoo-platform.io/installation':c['installation']}}
    if o['kind']=='Namespace' and o['metadata']['name']==c['projectsNamespace']:o['metadata']['labels']['pod-security.kubernetes.io/enforce']='baseline'
- # Bootstrap stays read-only until the separate runtime activation stage.
- for step in plan['steps']:
-  if step['id']!='portal':continue
-  for obj in step['objects']:
-   if obj['kind']=='Deployment':
-    pod=obj['spec']['template']['spec'];pod['imagePullSecrets']=[{'name':c['registry']['pullSecret']}];pod['containers'][0]['image']=policy['portalImage']
-   if obj['kind']=='ConfigMap' and 'server.mjs' in obj.get('data',{}):
-    old="if (req.url === '/healthz' && req.method === 'GET') return send(200, { ok: true });"
-    new="""if (req.url === '/healthz' && req.method === 'GET') {
-    try { const target=await kubernetes('/api/v1/namespaces/kube-system');
-      return send(target.status===200?200:503,{ok:target.status===200,clusterUID:target.data?.metadata?.uid,installation:process.env.PORTAL_DEPLOYMENT,mode:'bootstrap'});
-    } catch { return send(503,{ok:false}); }
-  }"""
-    if obj['data']['server.mjs'].count(old)!=1:raise Refused('Bootstrap health source anchor changed')
-    obj['data']['server.mjs']=obj['data']['server.mjs'].replace(old,new)
  metadata={'schemaVersion':1,'infrastructure':infra,'config':c,'installerPolicy':installer,'portalPolicy':portal,'deploymentPolicy':policy,'descriptor':descriptor,'bootstrapPlan':plan,'executionSources':execution_sources(),'sourceRevision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'artifactsSHA256':file_digest(ROOT/'dependencies/artifacts.lock.json'),'resourcesCreated':False,'deployed':False}
  metadata['bundleSHA256']=digest(metadata);out.mkdir(parents=True)
  private_write(out/'deployment.json',metadata)

@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–5, 6a and 6b merged (#95, #96, #98, #100, #101, #103, #104). Phase 6c is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–5 and 6a–6c merged (#95, #96, #98, #100, #101, #103, #104, #105). Phase 7 is in review; 6d is open. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -118,7 +118,7 @@ in any order; phase 7 needs all of them.
      Roles belonged to a preview with provisioning disabled. The only lab-only Roles are the
      legacy pilot ones, so `storage.mode: csi` now refuses `github.workloadNamespace`,
      `workloadDeployment` and `addonPilot` (chart guard and portal start-up).
-   - **6c (this PR):** backup bucket versions. No portal change is needed. Every read of a backup or
+   - **6c (merged, #105):** backup bucket versions. No portal change is needed. Every read of a backup or
      import archive (final backups, restores, imports) already checks the recorded SHA-256 and size,
      so a replaced object fails instead of being used, and the installer's exact-version pinning
      (`manual_archive.py`) adds nothing to that. Versioning on the Spaces bucket (already in the
@@ -129,11 +129,19 @@ in any order; phase 7 needs all of them.
    - **6d:** the infrastructure page hides the Proxmox view when no Proxmox host is configured
      (needs a React UI release), and `dns.provider: cloudflare | digitalocean` once the domain plan
      is decided. Cloudflare DNS already works from DigitalOcean unchanged.
-7. **Installer switch-over.** The installer renders `apps/portal/chart` with
-   `environments/digitalocean/` values. Remove `vendor/hmlab`, `overlays/`, the replaced
-   `runtime/cloud-*.mjs` and their tests; keep the pilot coordinator only where it still adds a
-   gate the portal does not have. Update the installer README, checkpoint and
-   `docs/REPOSITORY-LAYOUT.md`.
+7. **Installer switch-over (this PR).** The user chose to install the portal with Helm and retire
+   the installer's runtime. `scripts/portal_release.py` renders `apps/portal/terminal-chart`,
+   `apps/portal/chart` and `apps/ui/chart` with `environments/digitalocean/values-digitalocean.yaml`
+   plus installation values compiled by `scripts/portal_config.py` (CSI storage, HA instances,
+   object-stored build backups, Staging limits, release images, backup bucket). `deploy.py
+   portal-plan` records the git revision and a digest. `portal-install` needs a `portal` grant
+   for that digest and a completed, bound bootstrap, re-renders, refuses any difference, and runs
+   `helm upgrade --install --atomic`. Removed: `vendor/hmlab`, `overlays/`, `runtime/`, `workers/`,
+   `cloud_overlay`, `cloud_audit`, `cloud-policy`, `portal_package`, `portal_parity`, `react_ui`,
+   `release_candidate`, `portal_permissions`, `worker_artifact`, the pilot activation path and their
+   tests. Kept: Terraform, bootstrap (operators, platform database, gateway, DNS, TLS), credentials,
+   preflight, dependencies and the grant workflow. The bootstrap plan no longer has a portal step.
+   Production and platform databases may use 2 or 3 instances.
 
 ## Build-pipeline behaviour to keep intact
 
@@ -159,5 +167,5 @@ it only with the user's go-ahead.
 ## Not decided yet
 
 - Whether project DNS moves to DigitalOcean DNS or stays on Cloudflare (domain plan, Phase B).
-- Whether the cloud pilot coordinator's per-operation journal stays as a separate safety layer
-  or is retired once phases 2–6 carry the same gates in the portal.
+- 6d: the Proxmox view (React UI release) and the DNS provider (domain plan).
+- The Store (`apps/store`) and SFTP gateway are not yet part of the installer's portal plan.
