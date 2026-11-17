@@ -54,6 +54,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-52` | `233f234` | Store revision 52 (image `sha256:60a0a9e1…`): admin "Retire failed subscription" |
 | `portal-195` | `ced23e2` | Portal revision 195: tenant PostgreSQL `smartShutdownTimeout` 15 s |
 | `portal-196` | `9e907a9` | Portal revision 196: code default SaaS PostgreSQL CPU limit 2 cores |
+| `store-53` | `b776d65` | Store revision 53 (image `sha256:b207bd08…`): OdooTec Console admin redesign (PR #61) |
+| `ui-65` | `b776d65` | React UI (`platform-ui-preview`) revision 65: OdooTec Console header, lists and fonts (PR #61) |
 
 ## Checks
 
