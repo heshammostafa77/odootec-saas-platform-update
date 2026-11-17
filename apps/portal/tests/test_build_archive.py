@@ -212,3 +212,20 @@ class OlderModuleWarning(unittest.TestCase):
                 if expected:
                     self.assertEqual(json.loads(lines[0][14:]), 'demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). '
                                      'Odoo does not downgrade modules; merge Production into this branch.')
+
+
+class DevelopmentDemoData(unittest.TestCase):
+    def test_demo_data_only_on_a_new_development_database(self):
+        cases = [({}, True, '--without-demo=all'),
+                 ({'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'true'}, True, '--with-demo'),
+                 ({'BUILD_DEMO_DATA': 'false', 'BUILD_DEVELOPMENT': 'true'}, True, '--without-demo=all')]
+        for env, fresh, expected in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                self.assertEqual(runner.demo_option(fresh), expected)
+
+    def test_demo_data_is_refused_for_production_staging_or_existing_databases(self):
+        for env, fresh in [({'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'false'}, True),
+                           ({'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'true'}, False)]:
+            with self.subTest(env=env, fresh=fresh), patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(ValueError):
+                    runner.demo_option(fresh)

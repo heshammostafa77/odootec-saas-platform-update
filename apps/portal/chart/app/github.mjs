@@ -1360,6 +1360,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           ?.args?.find(arg => arg.startsWith('--workers='))?.split('=')[1] ?? 0) : null,
       developmentModulePolicy: state?.data.developmentModulePolicy || 'all',
       developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
+      developmentDemoData: state?.data.developmentDemoData !== 'false',
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
       branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
@@ -1809,19 +1810,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (url.searchParams.has('developmentModulePolicy')) {
           const policy = url.searchParams.get('developmentModulePolicy');
           const modules = [...new Set((url.searchParams.get('developmentModules') || '').split(',').map(x => x.trim()).filter(Boolean))];
+          const demoData = url.searchParams.get('developmentDemoData') ?? 'true';
           const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
           if (!['all', 'selected', 'none'].includes(policy) || modules.length > 100 ||
-              modules.some(name => !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) || (policy === 'selected' && !modules.length)) {
+              modules.some(name => !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) || (policy === 'selected' && !modules.length) ||
+              !['true', 'false'].includes(demoData)) {
             send(422, { error: 'Choose a valid Development installation policy and module technical names.' });
           } else if (!pilot || pilot.record.data.deleting) {
             send(404, { error: 'Project unavailable.' });
           } else {
             const result = await catalogRequest(projectMaps + '/' + pilot.record.metadata.name, {
               metadata: { resourceVersion: pilot.record.metadata.resourceVersion },
-              data: { developmentModulePolicy: policy, developmentModules: JSON.stringify(modules) }
+              data: { developmentModulePolicy: policy, developmentModules: JSON.stringify(modules), developmentDemoData: demoData }
             }, 'PATCH');
             send(result.status === 200 ? 200 : 409, result.status === 200
-              ? { developmentModulePolicy: policy, developmentModules: modules }
+              ? { developmentModulePolicy: policy, developmentModules: modules, developmentDemoData: demoData === 'true' }
               : { error: 'Project settings changed. Refresh and retry.' });
           }
           return true;
