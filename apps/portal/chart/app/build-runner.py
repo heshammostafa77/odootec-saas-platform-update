@@ -241,6 +241,16 @@ def install_trial(modules, addons):
         print('BUILD_INSTALL_CHECKED:' + json.dumps(sorted(modules)), flush=True)
 
 
+def demo_option(fresh):
+    """Odoo.sh-style demo data, only for a Development build's new database.
+    Odoo decides demo data when base is installed, so it never reaches existing Production or Staging data."""
+    if os.environ.get('BUILD_DEMO_DATA') != 'true':
+        return '--without-demo=all'
+    if os.environ.get('BUILD_DEVELOPMENT') != 'true' or not fresh:
+        raise ValueError('Demo data is only allowed on a new Development database')
+    return '--with-demo'
+
+
 def _execute(check):
     validate_storage()
     seeded = bool(os.environ.get('SAAS_SEED_SHA256'))
@@ -275,7 +285,7 @@ def _execute(check):
         raise ValueError('Modules changed since the check (install: ' + (', '.join(plan['install']) or 'none') +
                          '; upgrade: ' + (', '.join(plan['upgrade']) or 'none') + '); retry the build for a full upgrade with backups')
     command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
-               '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state',
+               '--stop-after-init', demo_option(fresh), '--load=base,web,hmlab_shared_state',
                '--addons-path=' + addons]
     install = plan['install'][:]
     if fresh:

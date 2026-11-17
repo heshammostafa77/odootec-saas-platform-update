@@ -833,3 +833,16 @@ test('an older module version than the database is kept as a build warning', asy
  assert.equal(state.phase,'checked');
  assert.deepEqual(state.warnings,['demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this branch.']);
 });
+
+// Odoo.sh-style demo data: only a Development build's new database, and only while the project allows it.
+test('demo data reaches only Development check Jobs on a new database', async()=>{
+ const demoFlag=async state=>{
+  const f=fixture('copying',{state:{fresh:true,...state},read:jobReader({['build-'+'b'.repeat(32)+'-copy']:'passed'})});
+  await f.pipeline.step(f.record);
+  return f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].env.find(e=>e.name==='BUILD_DEMO_DATA')?.value;
+ };
+ assert.equal(await demoFlag({development:true,developmentDemoData:true}),'true');
+ assert.equal(await demoFlag({development:true,developmentDemoData:false}),'false');
+ assert.equal(await demoFlag({developmentDemoData:true}),'false');
+ assert.equal(await demoFlag({development:true,developmentDemoData:true,fresh:false}),'false');
+});

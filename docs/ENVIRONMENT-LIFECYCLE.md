@@ -148,6 +148,19 @@ branch.` The build is not failed. Development builds install every addon and fai
 `provisioning.buildInstallCheck: false` turns the trial off. It adds one Odoo
 install run to checks of repositories that keep uninstalled addons.
 
+## Demo data on Development builds (Odoo.sh-style)
+
+Development builds create a new test database for every push, like Odoo.sh. By
+default that database is created with Odoo demo data (`--with-demo`), so module
+tests that rely on demo records run as they would on Odoo.sh. Turn it off per
+project in **Project Settings → Development Branches → Load demo data** (stored
+as `developmentDemoData` on the project record; missing means on).
+
+Demo data is never added to Production or Staging: the portal sets
+`BUILD_DEMO_DATA=true` only on a Development build's check with a new database,
+and the runner refuses the flag anywhere else. Odoo decides demo data when `base`
+is installed, so existing databases are unaffected either way.
+
 ## Build failure reasons
 
 A failed or rolled-back build's message starts with its cause, which is the line the
