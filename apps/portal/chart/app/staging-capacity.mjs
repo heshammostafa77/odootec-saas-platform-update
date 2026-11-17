@@ -131,7 +131,7 @@ export function csiDemands(settings,production) {
   const need=r=>({cpu:quantity(r.requests.cpu),memory:quantity(r.requests.memory),pods:1});
   return [{id:'odoo',...need(profile.odoo),volumes:0},
     ...Array.from({length:instances},(_,i)=>({id:'database-'+(i+1),...need(profile.database),volumes:1,distinct:true})),
-    {id:'build-backups',cpu:0,memory:0,pods:0,volumes:1}];
+    ...(settings.buildBackups?.target==='objectStore' ? [] : [{id:'build-backups',cpu:0,memory:0,pods:0,volumes:1}])];
 }
 export function chooseCsiPlacement({nodes,pods,csiNodes,attachments,driver,demands,reserve={}}) {
   const waiting=pods.filter(p=>!p.spec?.nodeName&&!terminalPhases.has(p.status?.phase));

@@ -895,3 +895,49 @@ test('a failover during the snapshot keeps the database unchanged; during the up
     if (next==='recovering') assert.match(state.failureMessage,/primary changed during the rollback snapshot/);
   }
 });
+const objectStore={buildBackups:{target:'objectStore'},buildBackupSize:'3Gi',
+  backups:{enabled:true,endpoint:'https://fra1.digitaloceanspaces.com',bucket:'platform-backups',prefix:'/portal-project-backups/',existingSecret:'spaces',caSecret:'spaces-ca'}};
+const createdJob=f=>f.writes.find(w=>w.path.endsWith('/jobs')).body;
+test('object-stored build snapshots need configured backup storage',()=>{
+  assert.throws(()=>fixture('queued',{settings:{buildBackups:{target:'objectStore'}}}),/needs backups.enabled/);
+  assert.throws(()=>fixture('queued',{settings:{buildBackups:{target:'nfs'}}}),/must be 'volume' or 'objectStore'/);
+});
+test('object-stored rollback snapshots upload after the dump and download before a restore',async()=>{
+  let f=fixture('quiescing',{settings:objectStore,read:jobReader({})});await f.pipeline.step(f.record);
+  const backup=createdJob(f),pod=backup.spec.template.spec,id=f.state.id;
+  assert.deepEqual(pod.volumes.find(v=>v.name==='backups'),{name:'backups',emptyDir:{sizeLimit:'3Gi'}});
+  assert.ok(pod.volumes.some(v=>v.name==='snapshot-ca'&&v.secret.secretName==='spaces-ca'));
+  assert.equal(backup.spec.template.metadata.labels['hmlab.io/build-snapshot'],'true');
+  const db=pod.containers[0],env=Object.fromEntries(db.env.filter(e=>e.value!==undefined).map(e=>[e.name,e.value]));
+  assert.equal(env.SNAPSHOT_PREFIX,'portal-project-backups/build-snapshots/sample/');
+  assert.equal(env.BACKUP_BUCKET,'platform-backups');
+  assert.deepEqual(db.env.find(e=>e.name==='ACCESS_KEY_ID').valueFrom.secretKeyRef,{name:'spaces',key:'ACCESS_KEY_ID'});
+  const script=db.command.at(-1);
+  assert.match(script,new RegExp('mv /backups/'+id+'-production.tmp /backups/'+id+'-production.dump; python3 -c \\\\"\\$SNAPSHOT_STORE\\\\" put /backups/'+id+'-production.dump '+id+'-production.dump; python3 -c \\\\"\\$SNAPSHOT_STORE\\\\" prune -production.dump 2'));
+  // The transfer helper must be valid Python.
+  const {spawnSync}=await import('node:child_process');
+  const parsed=spawnSync('python3',['-c','import ast,sys; ast.parse(sys.stdin.read())'],{input:env.SNAPSHOT_STORE});
+  assert.equal(parsed.status,0,String(parsed.stderr));
+  f=fixture('upgrading',{settings:objectStore,state:{backup:id+'-production.dump'},read:jobReader({[id+'-upgrade']:'failed'})});
+  await f.pipeline.step(f.record);
+  const restore=f.writes.find(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===id+'-restore').body.spec.template.spec.containers[0];
+  assert.ok(restore.command.at(-1).includes('python3 -c \\"$SNAPSHOT_STORE\\" get '+id+'-production.dump /backups/'+id+'-production.dump; test -s /backups/'+id+'-production.dump'));
+});
+test('volume-stored build snapshots keep the claim and never load the snapshot transfer',async()=>{
+  const f=fixture('quiescing',{settings:backupSettings,read:jobReader({})});await f.pipeline.step(f.record);
+  const pod=createdJob(f).spec.template.spec;
+  assert.deepEqual(pod.volumes.find(v=>v.name==='backups').persistentVolumeClaim,{claimName:'sample-build-backups'});
+  assert.ok(!pod.containers[0].env.some(e=>e.name==='SNAPSHOT_STORE'));
+  assert.doesNotMatch(pod.containers[0].command.join(' '),/SNAPSHOT_STORE/);
+  assert.equal(createdJob(f).spec.template.metadata.labels['hmlab.io/build-snapshot'],undefined);
+});
+test('object-stored fresh Staging copies are downloaded for the refresh and deleted afterwards',async()=>{
+  const id='build-'+'b'.repeat(32);
+  const f=fixture('backing_up',{settings:objectStore,state:{environment:'sample-stg',freshData:true},read:jobReader({[id+'-backup']:'passed'})});
+  await f.pipeline.step(f.record);
+  const refresh=f.writes.find(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===id+'-refresh').body.spec.template.spec.containers[0];
+  const script=refresh.command.at(-1);
+  assert.ok(script.includes("trap 'rm -f /backups/"+id+'-source.dump; python3 -c \\"$SNAPSHOT_STORE\\" delete '+id+"-source.dump' EXIT; "+
+    'python3 -c \\"$SNAPSHOT_STORE\\" get '+id+'-source.dump /backups/'+id+'-source.dump; '));
+  assert.equal(Object.fromEntries(refresh.env.filter(e=>e.value).map(e=>[e.name,e.value])).SNAPSHOT_PREFIX,'portal-project-backups/build-snapshots/sample-stg/');
+});

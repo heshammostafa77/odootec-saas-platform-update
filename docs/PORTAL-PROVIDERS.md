@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–3 merged (#95, #96, #98). Phase 4 is in review. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–4 merged (#95, #96, #98, #100). Phase 5 is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -93,9 +93,19 @@ in any order; phase 7 needs all of them.
    and they fail through the existing failure paths. This replaces the installer's per-process
    primary fencing (`cloud-primary.mjs`, `primary_guard.py`). Single-instance settings never read
    the cluster, so HMLAB builds are unchanged.
-5. **Build backups in object storage.** `buildBackups.target: volume | objectStore`. Object mode
-   writes version-pinned snapshots to the backup bucket and drops the `-build-backups` PVC.
-   Usable on HMLAB with RustFS. Ports `cloud-build-snapshots.mjs` and `build_snapshot.py`.
+5. **Build backups in object storage.** `buildBackups.target: volume | objectStore` (default
+   `volume`). With `objectStore` (needs `backups.enabled` with endpoint, bucket and Secret), no
+   `-build-backups` claim is created: each build Job gets a scratch `emptyDir` sized by
+   `buildBackupSize`, and dumps that must outlive their Job go to
+   `<backups.prefix>/build-snapshots/<environment>/` in the backup bucket. The rollback snapshot is
+   uploaded after the dump (size-verified, newest `buildLocalSnapshots` kept) and downloaded before a
+   restore. The fresh Staging copy is uploaded by the copy Job (newest one kept), downloaded by the
+   check and the refresh, and deleted after the refresh. Transfers use python3/boto3 from the
+   CloudNativePG system image (it ships barman-cloud). Those pods get the label
+   `hmlab.io/build-snapshot` and a NetworkPolicy allowing DNS and the backup endpoint only. CSI
+   admission drops the build-backup volume slot, and SaaS sizing uses the scratch size in place of
+   the claim. **Open:** deleting a project does not yet remove its `build-snapshots/` objects
+   (phase 6, with versioned retention).
 6. **Versioned archives, DNS provider, least-privilege RBAC, infrastructure page.**
    `backups.versioned: true` adds exact-version read-back (`manual_archive.py`);
    `dns.provider: cloudflare | digitalocean`; `rbac.profile: lab | restricted`; the

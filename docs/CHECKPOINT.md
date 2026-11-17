@@ -28,11 +28,17 @@ note and that action preserve deployment and verification history.
 - **Phase 3, CSI admission** (merged, PR #98 `6b277bc`): in csi mode a new Staging or Production environment must
   fit in node allocatable minus pod requests, a per-node reserve and the CSI attach slots, with each
   database instance on its own worker; no node pinning. HMLAB render: app code and checksum only.
-- **Phase 4, Production database HA** (in review): Staging copies default to one instance;
+- **Phase 4, Production database HA** (merged, PR #100 `d2b0a7a`): Staging copies default to one instance;
   Production with 2+ instances replicates synchronously ('preferred' durability). Builds record the
   primary before the rollback snapshot, and on a failover keep the database unchanged (snapshot) or
   restore it (upgrade). The DigitalOcean profile uses 2 instances. HMLAB (1 instance): app code and
-  checksum only. Next: phase 5 (build backups in object storage).
+  checksum only.
+- **Phase 5, build backups in object storage** (in review): `buildBackups.target: objectStore` keeps
+  rollback snapshots and fresh Staging copies in the backup bucket (`build-snapshots/<environment>/`)
+  instead of a `-build-backups` volume per environment, as in cost estimate B. The DigitalOcean profile uses
+  it; HMLAB stays on `volume` (render: app code and checksum only). Open: project deletion does not yet
+  remove the snapshot objects. Next: phase 6 (versioned archives, DNS provider, RBAC profile,
+  infrastructure page, snapshot cleanup on delete).
 
 ## Monitoring namespace network policies (deployed)
 

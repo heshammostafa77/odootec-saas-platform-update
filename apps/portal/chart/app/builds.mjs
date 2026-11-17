@@ -131,6 +131,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   if (typeof liveRollouts !== 'boolean') throw Error('buildLiveRollouts must be true or false');
   if (!['rebuild', 'always'].includes(stagingFreshData)) throw Error("stagingFreshData must be 'rebuild' or 'always'");
   if (!Number.isInteger(localSnapshots) || localSnapshots < 1 || localSnapshots > 10) throw Error('buildLocalSnapshots must be between 1 and 10');
+  // Where rollback snapshots and fresh Staging copies live between build Jobs (docs/PORTAL-PROVIDERS.md, phase 5):
+  // 'volume' (default) on each environment's -build-backups claim; 'objectStore' in the backup bucket under
+  // <backups.prefix>/build-snapshots/<environment>/, with only a scratch emptyDir in each Job.
+  const snapshotTarget = settings.buildBackups?.target ?? 'volume';
+  if (!['volume', 'objectStore'].includes(snapshotTarget)) throw Error("buildBackups.target must be 'volume' or 'objectStore'");
+  const objectSnapshots = snapshotTarget === 'objectStore';
+  if (objectSnapshots && !(settings.backups?.enabled && settings.backups.endpoint && settings.backups.bucket && settings.backups.existingSecret))
+    throw Error('buildBackups.target objectStore needs backups.enabled with endpoint, bucket and existingSecret');
   const core = '/api/v1/namespaces/' + ns;
   const maps = core + '/configmaps';
   const jobs = '/apis/batch/v1/namespaces/' + ns + '/jobs';
@@ -279,6 +287,42 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (Math.min(...samples) < quantity(policy.diskReserve || '20Gi'))
       throw Error('Worker disk headroom is below the required reserve.');
   }
+  // Build snapshot transfer, run with the PostgreSQL image's python3/boto3 (CloudNativePG system images ship
+  // barman-cloud and boto3). An upload is verified by size before the local copy may be removed.
+  const snapshotStore = "import os,sys,boto3\nfrom botocore.config import Config\n" +
+    "s3=boto3.client('s3',endpoint_url=os.environ['BACKUP_ENDPOINT'],region_name=os.environ.get('BACKUP_REGION','us-east-1')," +
+    "aws_access_key_id=os.environ['ACCESS_KEY_ID'],aws_secret_access_key=os.environ['ACCESS_SECRET_KEY']," +
+    "verify='/cert/ca.crt' if os.path.exists('/cert/ca.crt') else True," +
+    "config=Config(signature_version='s3v4',s3={'addressing_style':'path'},connect_timeout=15,read_timeout=300,retries={'max_attempts':4}))\n" +
+    "b,p=os.environ['BACKUP_BUCKET'],os.environ['SNAPSHOT_PREFIX']\nop,a=sys.argv[1],sys.argv[2:]\n" +
+    "if op=='put':\n s3.upload_file(a[0],b,p+a[1])\n if s3.head_object(Bucket=b,Key=p+a[1])['ContentLength']!=os.path.getsize(a[0]): sys.exit('Snapshot upload size mismatch')\n" +
+    "elif op=='get': s3.download_file(b,p+a[0],a[1])\n" +
+    "elif op=='delete': s3.delete_object(Bucket=b,Key=p+a[0])\n" +
+    "elif op=='prune':\n" +
+    " found=sorted((o for page in s3.get_paginator('list_objects_v2').paginate(Bucket=b,Prefix=p) for o in page.get('Contents',[]) if o['Key'].endswith(a[0])),key=lambda o:o['LastModified'])\n" +
+    " old=found[:max(0,len(found)-int(a[1]))]\n for o in old: s3.delete_object(Bucket=b,Key=o['Key'])\n print('Pruned build snapshots:',len(old))\n" +
+    "else: sys.exit('Unknown snapshot operation')";
+  const store = (...args) => 'python3 -c "$SNAPSHOT_STORE" ' + args.join(' ');
+  const keep = (state, file, after = '') => objectSnapshots && !state.development ? '; ' + store('put', '/backups/' + file, file) + after : '';
+  const fetch_ = (state, file) => objectSnapshots && !state.development ? store('get', file, '/backups/' + file) + '; ' : '';
+  function withSnapshotStore(spec, state) {
+    if (!objectSnapshots || state.development) return spec;
+    const backups = settings.backups;
+    const secret = key => ({ valueFrom: { secretKeyRef: { name: backups.existingSecret, key } } });
+    const env = [{ name: 'SNAPSHOT_STORE', value: snapshotStore }, { name: 'BACKUP_ENDPOINT', value: backups.endpoint },
+      { name: 'BACKUP_BUCKET', value: backups.bucket }, { name: 'BACKUP_REGION', value: backups.region || 'us-east-1' },
+      { name: 'SNAPSHOT_PREFIX', value: (backups.prefix || '').replace(/^\/+|\/+$/g, '') + '/build-snapshots/' + state.environment + '/' },
+      { name: 'AWS_EC2_METADATA_DISABLED', value: 'true' },
+      { name: 'ACCESS_KEY_ID', ...secret(backups.accessKeyIdKey || 'ACCESS_KEY_ID') },
+      { name: 'ACCESS_SECRET_KEY', ...secret(backups.secretAccessKeyKey || 'ACCESS_SECRET_KEY') }];
+    for (const c of [...(spec.initContainers || []), ...spec.containers])
+      if (c.volumeMounts?.some(m => m.name === 'backups')) {
+        c.env = [...(c.env || []), ...env];
+        if (backups.caSecret) c.volumeMounts = [...c.volumeMounts, { name: 'snapshot-ca', mountPath: '/cert', readOnly: true }];
+      }
+    if (backups.caSecret) spec.volumes.push({ name: 'snapshot-ca', secret: { secretName: backups.caSecret, items: [{ key: backups.caKey || 'ca.crt', path: 'ca.crt' }] } });
+    return spec;
+  }
   function pg(state, command, production = false) {
     const locked = production && settings.backups?.enabled;
     const guarded=production&&command.includes('pg_dump');
@@ -301,7 +345,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   function copySource(state) {
     // Shared backup lock: waits for a running Production upgrade, never blocks daily backups.
     const command = "find /backups -maxdepth 1 -name '*-source.dump' ! -name '" + state.id + "-source.dump' -delete; " +
-      'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-source.tmp; mv /backups/' + state.id + '-source.tmp ' + sourceDump(state);
+      'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-source.tmp; mv /backups/' + state.id + '-source.tmp ' + sourceDump(state) +
+      keep(state, state.id + '-source.dump', '; ' + store('prune', '-source.dump', 1));
     const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\nc.cursor().execute('SELECT pg_advisory_lock_shared(704821914241)')\n" +
       snapshotGuard + "\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0]," +
       quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi') + ")\ntry: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
@@ -377,6 +422,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       securityContext: { fsGroup: 26, seccompProfile: { type: 'RuntimeDefault' } },
       imagePullSecrets: state.previous.template.spec.imagePullSecrets || [],
       volumes: [{ name: 'backups', ...(state.development ? { emptyDir: { sizeLimit: '2Gi' } } :
+        objectSnapshots ? { emptyDir: { sizeLimit: state.backupVolumeSize || settings.buildBackupSize || '10Gi' } } :
         { persistentVolumeClaim: { claimName: state.environment + '-build-backups' } }) }] };
     if (type === 'check' || type === 'upgrade') {
       const platformVolumes = (state.previous.template.spec.volumes ?? []).filter(v => !['custom-addon', 'runner', 'bundle', 'source'].includes(v.name));
@@ -395,7 +441,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
         // The check dump is only needed to seed this pod's database; never leave it on the rollback volume.
         const restore = state.development || state.emptyDatabase ? 'createdb odoo' : state.freshData ?
-          'createdb odoo; ' + restoreCommand('--no-owner --no-acl --dbname=odoo', sourceDump(state), 'dropdb odoo; createdb odoo') :
+          fetch_(state, state.id + '-source.dump') + 'createdb odoo; ' + restoreCommand('--no-owner --no-acl --dbname=odoo', sourceDump(state), 'dropdb odoo; createdb odoo') :
           "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; " + restoreCommand('--no-owner --no-acl --dbname=odoo', '/backups/' + state.id + '-check.dump', 'dropdb odoo; createdb odoo');
         spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
       }
@@ -403,13 +449,17 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     } else if (type === 'copy') {
       spec.containers = [copySource(state)];
     } else {
-      let command = 'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-production.tmp; mv /backups/' + state.id + '-production.tmp /backups/' + state.id + '-production.dump';
-      if (type === 'restore') command = restoreFrom(state, '/backups/' + state.id + '-production.dump');
+      let command = 'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-production.tmp; mv /backups/' + state.id + '-production.tmp /backups/' + state.id + '-production.dump' +
+        keep(state, state.id + '-production.dump', '; ' + store('prune', '-production.dump', localSnapshots));
+      if (type === 'restore') command = fetch_(state, state.id + '-production.dump') + restoreFrom(state, '/backups/' + state.id + '-production.dump');
       // The Production dump is only needed for this restore; the rollback dump stays for recovery.
-      if (type === 'refresh') command = "trap 'rm -f " + sourceDump(state) + "' EXIT; " + restoreFrom(state, sourceDump(state), stagingImportSql);
+      if (type === 'refresh') command = "trap 'rm -f " + sourceDump(state) + (objectSnapshots ? '; ' + store('delete', state.id + '-source.dump') : '') + "' EXIT; " +
+        fetch_(state, state.id + '-source.dump') + restoreFrom(state, sourceDump(state), stagingImportSql);
       spec.containers = [pg(state, command, true)];
     }
     const podLabels = labels(state);
+    spec = withSnapshotStore(spec, state);
+    if (objectSnapshots && !state.development) podLabels['hmlab.io/build-snapshot'] = 'true';
     if (!state.development) {
       // The copy Job reads Production only; every other Job uses its own environment's database.
       const database = type === 'copy' ? state.project : state.environment;
@@ -629,7 +679,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(deployment)==='envoy-only'?8069:8080 }]
         }] }
       }, 'networking.k8s.io/v1');
-      if (!state.development) {
+      if (!state.development && !objectSnapshots) {
         await create(core + '/persistentvolumeclaims', 'PersistentVolumeClaim', state.environment + '-build-backups', state, {
           spec: { accessModes: ['ReadWriteOnce'], storageClassName: storage.storageClass,
             resources: { requests: { storage: state.backupVolumeSize || storage.buildBackupSize || '10Gi' } } }
