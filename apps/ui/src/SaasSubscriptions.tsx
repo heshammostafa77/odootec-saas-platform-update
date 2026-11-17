@@ -1,4 +1,4 @@
-import {Avatar,EmptyState,Icon,Loading,PageHead,StatusBadge,logoUrl} from './console/ui';
+import {Avatar,EmptyState,Icon,Loading,PageHead,StatusBadge,ThemeToggle,logoUrl} from './console/ui';
 import {useEffect, useState} from 'react';
 import {Monitor} from './Monitor';
 import {OdooLogs} from './OdooLogs';
@@ -279,7 +279,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
         {managed && <a className="menu-item" href={managed}>Managed project ↗</a>}
       </nav>
       <strong className="project-identity">{item?.company}</strong>
-      <span className="workspace-account">{account}</span>
+      <span className="workspace-account"><ThemeToggle/>{account}</span>
     </div>
     <div className="workspace-body">
       <aside className="branches" aria-label="SaaS environments">

@@ -1,7 +1,8 @@
 /*
  * OdooTec Console for the portal: odootec.com brand on top of the legacy portal styles.
- * Imported after styles.css. The portal stays light (index.html sets data-theme="light")
- * until its legacy CSS no longer hard-codes colours.
+ * Imported after styles.css. Light and dark follow the system setting or the moon/sun button
+ * (ThemeToggle sets data-theme on <html>). Legacy colours in styles.css use the tokens; the
+ * log, shell and monitor panes stay dark in both themes.
  */
 @import './tokens.css';
 @import './components.css';
@@ -38,7 +39,7 @@ body.console code { font-family: var(--mono); }
   border-bottom: 1px solid var(--line);
 }
 .site-logo { display: flex; align-items: flex-end; gap: var(--s2); text-decoration: none; flex: none; }
-.site-logo img { display: block; height: 40px; width: auto; }
+.site-logo img { display: block; height: 40px; width: auto; border-radius: 8px; background: var(--logo-plate); padding: 2px 4px; }
 .site-logo span { font-size: var(--text-xs); font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--fg-3); padding-bottom: 5px; }
 .site-nav { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
 body.console .site-nav > a, .site-menu > summary {
@@ -122,7 +123,7 @@ body.console .infra-badge.infra-warning { background: var(--warn-bg); color: var
 body.console .workspace { border-color: var(--line); background: var(--surface); }
 body.console .workspace-head, body.console .workspace-compact .workspace-head { background: var(--surface); color: var(--fg); border-bottom: 1px solid var(--line); min-height: 56px; padding: 0 var(--s4); gap: var(--s3); }
 body.console .workspace-head a { color: var(--fg-2); }
-body.console .workspace-brand img { display: block; height: 32px; width: auto; }
+body.console .workspace-brand img { display: block; height: 32px; width: auto; border-radius: 6px; background: var(--logo-plate); padding: 1px 3px; }
 body.console .workspace-head .menu-item { border-radius: var(--r-sm); padding: 8px 12px; font-weight: 600; font-size: var(--text-md); color: var(--fg-2); }
 body.console .workspace-head .menu-item:hover { background: var(--surface-2); color: var(--fg); }
 body.console .workspace-head .menu-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
@@ -162,7 +163,7 @@ body.console .running-resources .data-table tbody tr:nth-child(n) { background: 
 body.console .running-resources .data-table tbody tr:hover { background: var(--bg-tint); }
 
 /* Project workspace: light branch heading, filter, toolbar and pagination. */
-body.console .workspace-account { color: var(--fg-3); font-size: var(--text-sm); font-weight: 600; }
+body.console .workspace-account { display: inline-flex; align-items: center; gap: var(--s2); color: var(--fg-3); font-size: var(--text-sm); font-weight: 600; }
 body.console .branch-heading { background: var(--surface); color: var(--fg); border-bottom: 1px solid var(--line); padding: var(--s4) var(--s5); }
 body.console .branch-heading h2 { font: 600 var(--text-2xl)/1.1 var(--display); color: var(--fg); }
 body.console .branch-filter { background: var(--surface); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r-sm); min-height: 36px; }
@@ -183,3 +184,15 @@ body.console .workspace-compact .branch-button[aria-current="page"] { border-lef
 body.console .branch-grip:focus-visible { outline-color: var(--accent); }
 body.console .branch-drop-target { outline-color: var(--accent); background: var(--accent-soft); }
 body.console .branch-drag-label { background: var(--surface); color: var(--fg); border-color: var(--accent); box-shadow: var(--sh-2); }
+
+/* Page chrome (scrollbars, overscroll) follows the theme too. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; background: #131015; } }
+:root[data-theme="dark"] { color-scheme: dark; background: #131015; }
+
+/* Dark-theme touch-ups for legacy pieces. */
+body.console .build-pending .build-card { background: color-mix(in srgb, var(--warn-bg) 45%, var(--surface)); }
+:root[data-theme="dark"] body.console .status-art svg { opacity: .82; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body.console .status-art svg { opacity: .82; } }
+body.console :where(dialog) { background: var(--surface); color: var(--fg); border-color: var(--line); }
+body.console .workspace-head .theme-toggle { color: var(--fg-2); margin: 0; }
+body.console .workspace-head .theme-toggle:hover { color: var(--fg); }

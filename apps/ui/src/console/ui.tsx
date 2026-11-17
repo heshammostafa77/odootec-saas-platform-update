@@ -1,8 +1,37 @@
 // OdooTec Console building blocks for the portal (same look as the Store admin).
-import type {CSSProperties, ReactNode} from 'react';
+import {useEffect, useState, type CSSProperties, type ReactNode} from 'react';
 import logoUrl from './odootec-logo.png';
 
 export {logoUrl};
+
+// Theme: follows the system setting until the user picks light or dark with the moon/sun button;
+// the choice is kept per browser. Applied at import time so the first paint uses it.
+const themeKey = 'console-theme';
+const storedTheme = (): 'light' | 'dark' | '' => {
+  try { const value = localStorage.getItem(themeKey); return value === 'light' || value === 'dark' ? value : ''; } catch { return ''; }
+};
+const systemDark = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+if (typeof document !== 'undefined') { const theme = storedTheme(); if (theme) document.documentElement.dataset.theme = theme; }
+
+export function ThemeToggle() {
+  const [theme, setTheme] = useState(storedTheme);
+  const [system, setSystem] = useState(systemDark);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(prefers-color-scheme: dark)'), update = () => setSystem(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const dark = theme ? theme === 'dark' : system;
+  const toggle = () => {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem(themeKey, next); } catch { /* storage unavailable: applies to this page only */ }
+    setTheme(next);
+  };
+  const label = dark ? 'Use light theme' : 'Use dark theme';
+  return <button type="button" className="icon-button theme-toggle" onClick={toggle} title={label}><Icon name={dark ? 'sun' : 'moon'} label={label}/></button>;
+}
 const iconPaths: Record<string, string[]> = {
   inbox:['M22 12h-6l-2 3h-4l-2-3H2','M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'],
   users:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M22 21v-2a4 4 0 0 0-3-3.87','M16 3.13a4 4 0 0 1 0 7.75'],
