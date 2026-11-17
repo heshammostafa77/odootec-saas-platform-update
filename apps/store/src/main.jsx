@@ -4,11 +4,13 @@ import './style.css';
 import './console/console.css';
 import logoUrl from './console/odootec-logo.png';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
+import { api, Icon, useTheme } from './ui.jsx';
+import { AuthShell, Home, OdooAddress, RequestWizard, SiteHeader, SolutionPage, kits, planPrice, money, suggestAddress } from './site.jsx';
 
 const products = {
-  construction:{ name:'Odoo Construction', summary:'Manage construction projects in one hosted Odoo workspace.', workflow:'Project planning and cost tracking' },
-  property:{ name:'Odoo Property Management', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
-  fund:{ name:'Odoo Fund Management', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
+  construction:{ name:'Odoo Construction SaaS Kit', summary:'Manage construction projects in one hosted Odoo workspace.', workflow:'Project planning and cost tracking' },
+  property:{ name:'Odoo Property Management Kit', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
+  fund:{ name:'Odoo Fund Management Kit', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
 const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', suspended:'Suspended', expired:'Expired' };
 const moneylessTerms = [1,3,6,12,24];
@@ -18,13 +20,6 @@ const hostname = value => {
 };
 const date = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
 
-async function api(path, options = {}) {
-  const response = await fetch('/api'+path,{...options,headers:{'X-Store-Request':'1',...(options.body && {'Content-Type':'application/json'}),...options.headers}});
-  if (response.status === 204 || response.status === 202) return null;
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request unavailable.');
-  return data;
-}
 
 function useData(path, interval=0) {
   const [state,setState] = useState({ data:null,error:'' });
@@ -47,54 +42,10 @@ function useData(path, interval=0) {
   return {...state,reload:()=>reload(value=>value+1)};
 }
 
-function Brand() { return <a href="/" className="brand"><span className="mark" aria-hidden="true"><i/><i/></span><strong>OdooTec</strong> Store</a>; }
 async function signOut() { try { await api('/session',{method:'DELETE'}); location.assign('/'); } catch { alert('Could not sign out. Try again.'); } }
-function Header({account,acceptingRequests}) {
-  return <header className="header"><div className="header-inner"><Brand/><nav aria-label="Store navigation"><a href="/#solutions">Solutions</a>{account && <a href="/account">My subscriptions</a>}{account?.role==='admin' && <a href="/admin">Admin</a>}</nav>
-    {account ? <button className="button outline" onClick={signOut}>Sign out</button> : acceptingRequests !== false && <a className="button outline" href="/sign-in">Sign in</a>}</div></header>;
-}
 const statusTones = { ready:'ok', provisioning:'info', review:'warn', suspended:'warn', failed:'bad', declined:'mute', retired:'mute', expired:'mute' };
 function Status({value}) { return <span className={'status '+value} data-tone={statusTones[value] || 'mute'}>{statusLabels[value] || value}</span>; }
 function ErrorNotice({message}) { return message && <p className="error" role="alert">{message}</p>; }
-function Footer() { return <footer><div className="shell"><strong>OdooTec SaaS Platform</strong><a href="/#solutions">Solutions</a></div></footer>; }
-function Storefront() {
-  return <><section className="hero"><div className="hero-inner shell"><div><h1>OdooTec SaaS<br/>Platform</h1><p>Hosted Odoo for construction, property and fund management.</p><a className="button primary" href="#solutions">Explore solutions <span aria-hidden="true">→</span></a></div><img className="hero-image" src="/images/hero.webp" alt="Illustration of an Odoo workspace with dashboards, project schedules and cloud monitoring"/></div></section>
-    <section className="solutions shell" id="solutions"><h2>Find your Odoo solution</h2><div className="product-grid">{Object.entries(products).map(([key,product])=><article className="product" key={key}><img src={'/images/'+key+'.webp'} alt="" loading="lazy"/><div><h3>{product.name}</h3><p>{product.workflow}</p><a className="button secondary" href={'/solutions/'+key}>View solution <span aria-hidden="true">→</span></a></div></article>)}</div></section><Footer/></>;
-}
-function Solution({id}) {
-  const p = products[id];
-  return <><section className="hero"><div className="hero-inner shell"><div><p className="context">OdooTec SaaS Platform</p><h1>{p.name}</h1><p>{p.summary}</p><a className="button primary" href={'/request?solution='+id}>Request subscription →</a></div><img className="hero-image solution-image" src={'/images/'+id+'.webp'} alt={'Illustrative '+p.workflow.toLowerCase()+' workspace'}/></div></section>
-    <section className="shell solutions"><h2>What’s included</h2><ul className="includes"><li>Hosted Odoo instance</li><li>Instance monitoring</li><li>Backup status</li></ul></section><Footer/></>;
-}
-function OdooAddress({domain,value,onChange}) {
-  const [check,setCheck]=useState(null);
-  async function checkAddress() {
-    const name=value;
-    setCheck({name,busy:true});
-    try {
-      const {available}=await api('/odoo-address?'+new URLSearchParams({name}));
-      setCheck({name,message:available?'Available now. The address is reserved at approval.':'Unavailable. Try a different address.'});
-    } catch(error) { setCheck({name,message:error.message}); }
-  }
-  const result=check?.name===value?check:null;
-  return <div className="odoo-address">
-    <label htmlFor="odoo-subdomain">Odoo login address</label>
-    <div className="odoo-address-row">
-      <input id="odoo-subdomain" name="odooSubdomain" dir="ltr" value={value} onChange={e=>onChange(e.target.value.toLowerCase())}
-        pattern="[a-z0-9][a-z0-9\x2d]{1,28}[a-z0-9]" minLength="3" maxLength="30"
-        autoCapitalize="none" spellCheck={false} placeholder="your-company" required/>
-      <button type="button" className="button secondary" onClick={checkAddress}
-        disabled={Boolean(result?.busy)||!(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/).test(value)}>Check availability</button>
-    </div>
-    <small dir="ltr">https://{value || 'your-company'}.{domain}</small>
-    <small>Use 3–30 lowercase letters, digits, or hyphens. You can enter your company name in Arabic and choose a Latin spelling here.</small>
-    <small role="status">{result?.busy?'Checking…':result?.message}</small>
-  </div>;
-}
-function suggestAddress(company) {
-  return company.normalize('NFKD').replace(/\p{Mark}/gu,'').toLowerCase()
-    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,30).replace(/-+$/,'');
-}
 function Auth({mode,domain}) {
   const [state,setState] = useState({busy:false,error:'',done:false});
   const signIn = mode==='sign-in', create=mode==='create-account', forgot=mode==='forgot-password';
@@ -126,8 +77,7 @@ function Auth({mode,domain}) {
       else setState({busy:false,error:'',done:true});
     } catch (error) { setState({busy:false,error:error.message,done:false}); }
   }
-  return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>{title}</h1>
-    {signIn && <p>Sign in to OdooTec Store.</p>}
+  return <AuthShell title={title} subtitle={signIn?'Sign in to manage your Odoo subscriptions.':create?'One account for all your OdooTec subscriptions.':forgot?'We will email you a link to choose a new password.':'Choose a strong password of at least 12 characters.'}>
     {state.done ? <p role="status">{create ? 'Check your email. A link to finish creating your account will arrive shortly; it is valid for 24 hours.' :
       'If an account uses this email, a reset link will arrive shortly.'}</p> : <form className="form" onSubmit={submit}>
       {create && <label><span>Full name <span className="muted">(optional)</span></span><input name="fullName" dir="auto" autoComplete="name" maxLength="100"/></label>}
@@ -136,11 +86,10 @@ function Auth({mode,domain}) {
       {create && domain && <OdooAddress domain={domain} value={address} onChange={value=>{setEdited(true);setAddress(value);}}/>}
       {(signIn||create||forgot) && <label>Email address<input name="email" type="email" maxLength="254" autoComplete="email" required/></label>}
       {!forgot && <label>Password<input name="password" type="password" autoComplete={signIn?'current-password':'new-password'} minLength={signIn?undefined:12} maxLength="128" required/></label>}
-      {signIn && <a href="/forgot-password">Forgot password?</a>}
       <ErrorNotice message={state.error}/><button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':signIn?'Sign in':create?'Create account':forgot?'Send reset link':'Set password'}</button>
     </form>}
-    <a className="auth-alt" href={signIn?'/create-account'+(location.pathname==='/request'?'?next='+encodeURIComponent(location.pathname+location.search):location.search):'/sign-in'}>{signIn?'Create account':'Back to sign in'}</a>
-  </section></div>;
+    <p className="auth-links">{signIn && <a href="/forgot-password">Forgot password?</a>}<a href={signIn?'/create-account'+(location.pathname==='/request'?'?next='+encodeURIComponent(location.pathname+location.search):location.search):'/sign-in'}>{signIn?'New here? Create an account':'Back to sign in'}</a></p>
+  </AuthShell>;
 }
 function VerifyEmail() {
   const [state,setState]=useState({error:''});
@@ -152,38 +101,10 @@ function VerifyEmail() {
       location.replace(next && /^\/request(?:\?|$)/.test(next) ? next : '/account');
     }).catch(error=>setState({error:error.message}));
   },[]);
-  return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div><section className="auth-panel"><h1>Confirm your email</h1>
+  return <AuthShell title="Confirm your email">
     {state.error ? <><ErrorNotice message={state.error}/><a className="auth-alt" href="/create-account">Create account</a><a className="auth-alt" href="/sign-in">Sign in</a></> :
       <p role="status">Finishing your account…</p>}
-  </section></div>;
-}
-function RequestForm({account,domain}) {
-  const initial=new URLSearchParams(location.search).get('solution');
-  const [solution,setSolution]=useState(Object.hasOwn(products,initial)?initial:'construction');
-  const [term,setTerm]=useState(12);
-  const [seats,setSeats]=useState('20');
-  const [companyName,setCompanyName]=useState(account.company || '');
-  const [address,setAddress]=useState(account.odoo_subdomain || suggestAddress(account.company || ''));
-  const [state,setState]=useState({busy:false,error:''});
-  async function submit(event) {
-    event.preventDefault(); setState({busy:true,error:''});
-    try {
-      const {subscription}=await api('/subscriptions',{method:'POST',body:JSON.stringify({solution,term,seats:Number(seats),...(domain&&{odooSubdomain:address,companyName})})});
-      location.assign('/account?subscription='+subscription.id);
-    } catch(error) { setState({busy:false,error:error.message}); }
-  }
-  return <main className="shell page"><h1>Configure your subscription</h1><div className="split">
-    <form className="panel form" onSubmit={submit}>
-      <label>Odoo solution<select value={solution} onChange={e=>setSolution(e.target.value)}>{Object.entries(products).map(([id,p])=><option value={id} key={id}>{p.name}</option>)}</select></label>
-      <label>Subscription term<select value={term} onChange={e=>setTerm(Number(e.target.value))}>{moneylessTerms.map(m=><option value={m} key={m}>{m} {m===1?'month':'months'}</option>)}</select></label>
-      <label>Number of users<input type="number" min="1" max="1000" step="1" required value={seats} onChange={e=>setSeats(e.target.value)}/></label>
-      {domain && <><label>Company name<input dir="auto" value={companyName} onChange={e=>setCompanyName(e.target.value)} minLength="2" maxLength="100" required/></label>
-        <OdooAddress domain={domain} value={address} onChange={setAddress}/></>}
-      <p className="muted">Your request will be reviewed before your instance is provisioned.</p><ErrorNotice message={state.error}/>
-      <button className="button primary" disabled={state.busy}>{state.busy?'Submitting…':'Submit request'}</button>
-    </form>
-    <section className="panel summary"><h2>Request summary</h2><dl><div><dt>Odoo solution</dt><dd>{products[solution].name}</dd></div><div><dt>Subscription term</dt><dd>{term} {term===1?'month':'months'}</dd></div><div><dt>Number of users</dt><dd>{seats || '—'}</dd></div></dl></section>
-  </div></main>;
+  </AuthShell>;
 }
 const termLabel = months => months + (months === 1 ? ' month' : ' months');
 
@@ -191,56 +112,10 @@ function Facts({items}) {
   return <dl className="dashboard-facts">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-const iconPaths = {
-  inbox:['M22 12h-6l-2 3h-4l-2-3H2','M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'],
-  users:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M22 21v-2a4 4 0 0 0-3-3.87','M16 3.13a4 4 0 0 1 0 7.75'],
-  activity:['M22 12h-4l-3 9L9 3l-3 9H2'],
-  refresh:['M21 12a9 9 0 1 1-3-6.7L21 8','M21 3v5h-5'],
-  sliders:['M4 21v-7','M4 10V3','M12 21v-9','M12 8V3','M20 21v-5','M20 12V3','M1 14h6','M9 8h6','M17 16h6'],
-  layers:['m12 2 10 5-10 5L2 7z','m2 17 10 5 10-5','m2 12 10 5 10-5'],
-  plus:['M12 5v14','M5 12h14'],
-  external:['M15 3h6v6','M10 14 21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
-  logout:['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4','m16 17 5-5-5-5','M21 12H9'],
-  sun:['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z','M12 2v2','M12 20v2','m4.93 4.93 1.41 1.41','m17.66 17.66 1.41 1.41','M2 12h2','M20 12h2','m6.34 17.66-1.41 1.41','m19.07 4.93-1.41 1.41'],
-  moon:['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z'],
-  menu:['M4 6h16','M4 12h16','M4 18h16'],
-  search:['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z','m21 21-4.3-4.3'],
-  chevronRight:['m9 18 6-6-6-6'],
-  chevronLeft:['m15 18-6-6 6-6'],
-  arrowUp:['M12 19V5','m5 12 7-7 7 7'],
-  arrowDown:['M12 5v14','m19 12-7 7-7-7'],
-  alert:['M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z','M12 9v4','M12 17h.01'],
-  bag:['M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z','M3 6h18','M16 10a4 4 0 0 1-8 0'],
-  shield:['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
-  database:['M3 5c0 1.66 4 3 9 3s9-1.34 9-3-4-3-9-3-9 1.34-9 3','M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5','M3 12c0 1.66 4 3 9 3s9-1.34 9-3'],
-  file:['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z','M14 2v6h6','M16 13H8','M16 17H8'],
-  trash:['M3 6h18','M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6','M10 11v6','M14 11v6','M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
-  grid:['M3 3h7v7H3z','M14 3h7v7h-7z','M14 14h7v7h-7z','M3 14h7v7H3z'],
-  pause:['M10 4H6v16h4z','M18 4h-4v16h4z'],
-  play:['m6 3 14 9-14 9z'],
-  check:['M20 6 9 17l-5-5'],
-  cloud:['M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z'],
-  gauge:['m12 14 4-4','M3.34 19a10 10 0 1 1 17.32 0']
-};
-function Icon({name,label}) {
-  return <svg className="icon" viewBox="0 0 24 24" aria-hidden={label?undefined:'true'} role={label?'img':undefined} aria-label={label}>
-    {(iconPaths[name] || []).map(path=><path key={path} d={path}/>)}
-  </svg>;
-}
 const initials = value => (value || '?').trim().split(/[\s@._-]+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase() || '?';
 const hue = value => [...(value || '')].reduce((sum,char)=>sum+char.charCodeAt(0),0)%4;
 function Avatar({name,small=false}) { return <span className={'avatar'+(small?' small':'')} data-hue={hue(name)} aria-hidden="true">{initials(name)}</span>; }
 
-function readTheme() { try { return localStorage.getItem('console-theme'); } catch { return null; } }
-function useTheme() {
-  const [theme,setTheme]=useState(readTheme);
-  useEffect(()=>{
-    if (theme) document.documentElement.dataset.theme=theme; else delete document.documentElement.dataset.theme;
-    try { theme ? localStorage.setItem('console-theme',theme) : localStorage.removeItem('console-theme'); } catch { /* storage unavailable */ }
-  },[theme]);
-  const dark=theme ? theme==='dark' : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  return [dark,()=>setTheme(dark?'light':'dark')];
-}
 
 function NavItem({item}) {
   const content=<><Icon name={item.icon}/><span>{item.label}</span>
@@ -433,14 +308,14 @@ function Account({account}) {
       {label:'My subscription',icon:'layers',current:screen==='My subscription',onClick:()=>setScreen('My subscription')},
       {label:'Instance health',icon:'activity',current:screen==='Instance health',onClick:()=>setScreen('Instance health')}
     ]},
-    {label:'Get more',items:[{label:'New request',icon:'plus',href:'/request'}]}
+    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]}
   ]}>
     <WorkspaceHeading section={screen==='My subscription'?'Subscription':'Instances'} title={screen}
       description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
     <ErrorNotice message={error}/>
     {!data&&!error&&<div className="panel flush"><Loading label="Loading subscriptions…"/></div>}
-    {data&&!rows.length&&<div className="panel"><Empty icon="layers" title="No subscriptions yet" action={<a className="button primary" href="/#solutions">Explore solutions</a>}>
-      Choose an Odoo solution and request your hosted workspace.</Empty></div>}
+    {data&&!rows.length&&<div className="panel"><Empty icon="layers" title="No subscriptions yet" action={<a className="button primary" href="/request">Start a subscription</a>}>
+      Choose an Odoo kit, your users and period, and we set up your hosted Odoo.</Empty></div>}
     {selected && <div className="dashboard-stack">
       <label className="workspace-picker">{screen==='My subscription'?'Subscription':'Instance'}
         <select value={selected.id} onChange={event=>setId(event.target.value)}>
@@ -448,9 +323,10 @@ function Account({account}) {
         </select>
       </label>
       {screen==='My subscription' ? <>
-        <section className="panel"><div className="instance"><div><h2>{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
+        <section className="panel plan-card"><div className="instance"><img className="plan-thumb" src={'/images/'+selected.solution+'.webp'} alt=""/><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
             ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
+            ...(kits[selected.solution] ? [['Plan price',money(planPrice(selected.solution,selected.seats,selected.term).monthly)+' / month (demo)']] : []),
             ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : []),
             ...(selected.restore_monthly_usd_cents ? [['Monthly charge',restoreCharge.format(selected.restore_monthly_usd_cents/100)]] : [])
           ]}/>
@@ -1493,9 +1369,8 @@ function AdminMfa({mfa}) {
     <button className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
       {state.recovery?'Use the authenticator app instead':'Use a recovery code'}</button>
   </>;
-  return <div className="auth-layout"><div className="auth-image"><img src="/images/hero.webp" alt="OdooTec SaaS software workspace"/></div>
-    <section className="auth-panel"><h1>{mfa.enrolled?'Verify it’s you':'Secure your admin account'}</h1>{body}
-      <button className="auth-alt row-link" onClick={signOut}>Sign out</button></section></div>;
+  return <AuthShell title={mfa.enrolled?'Verify it’s you':'Secure your admin account'}>{body}
+      <p className="auth-links"><button className="link-button" onClick={signOut}>Sign out</button></p></AuthShell>;
 }
 
 function App() {
@@ -1512,7 +1387,7 @@ function App() {
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
   else if (path.startsWith('/admin') && account.role==='admin' && !data.mfa?.verified) content=<AdminMfa mfa={data.mfa || {}}/>;
-  else if (path==='/request') content=<RequestForm account={account} domain={data.odooDomain}/>;
+  else if (path==='/request') content=<RequestWizard account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
@@ -1521,11 +1396,12 @@ function App() {
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (mode==='verify-email') content=<VerifyEmail/>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
-  else if (Object.hasOwn(products,solution)) content=<Solution id={solution}/>;
-  else if (path==='/') content=<Storefront/>;
+  else if (Object.hasOwn(kits,solution)) content=<SolutionPage id={solution}/>;
+  else if (path==='/') content=<Home/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
   const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin' && data.mfa?.verified));
-  return <>{!workspace && <Header account={account} acceptingRequests={acceptingRequests}/>} {preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests require manual approval. No payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</>;
+  if (workspace) return content;
+  return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests are reviewed by OdooTec. Prices are demo prices; no payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

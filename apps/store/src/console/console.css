@@ -290,3 +290,10 @@
 .console .log-entries strong[data-level="WARNING"] { color: var(--warn); }
 .console .log-entries strong:is([data-level="ERROR"], [data-level="CRITICAL"]) { color: var(--bad); }
 .console .term-cell { white-space: nowrap; }
+
+/* Customer plan card (My subscription) */
+.console .plan-card .instance { flex-wrap: nowrap; align-items: center; }
+.console .plan-card .instance > div { flex: 1; min-width: 0; }
+.console .plan-thumb { width: 112px; height: 80px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); flex: none; }
+.console .plan-kit { margin: 0 0 2px !important; color: var(--accent); font-size: var(--text-sm); font-weight: 700; letter-spacing: .02em; }
+@media (max-width: 640px) { .console .plan-card .instance { flex-wrap: wrap; } .console .plan-thumb { width: 100%; height: 120px; } }
