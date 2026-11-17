@@ -73,7 +73,9 @@ Development never do (their data is neutralized and their Odoo always runs with
   builds.
 - SMTP egress only opens the network. Odoo still needs an outgoing mail server
   (Settings > Technical > Outgoing Mail Servers); without one, mail fails and is
-  marked as an exception. No platform default relay is configured.
+  marked as an exception. Decision (2026-11-17): customers configure their own
+  outgoing server (for example Google Workspace or Microsoft 365 SMTP); the
+  platform provides no default relay.
 - When crons are first enabled, overdue scheduled actions run shortly after the
   restart (once each).
 

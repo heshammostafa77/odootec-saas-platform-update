@@ -5447,7 +5447,8 @@ Production database has **no active outgoing mail server** and no queued e-mail.
 The four SaaS tenants each have 37 overdue active scheduled actions,
 `construction-saas-kit` and `hmlab-ee20-verify` 2. Staging is refused.
 
-Not deployed and not enabled anywhere. Enabling SMTP needs a decision on the
-outgoing server: customers configure their own in Odoo, or the platform
-provides a default relay (not implemented). Rollback for an enabled project:
+Not deployed and not enabled anywhere. Decision (2026-11-17): customers
+configure their own outgoing mail server in Odoo; the platform provides no
+default relay. Before enabling a project, tell its owner to add one, otherwise
+mail is marked as failed. Rollback for an enabled project:
 rerun the script with `--cron-threads 0 --smtp-egress off --apply`.
