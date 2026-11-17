@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OdooTec Portal Project Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">OdooTec Platform · HMLAB portal</div>
+  <div>
+    <h1>Portal Project Guide</h1>
+    <p class="subtitle">Create an Odoo project from GitHub, work with Production, Staging and Development branches, read builds, merge safely, and manage backups, logs and settings at <strong>portal.dev.odootec.com</strong>.</p>
+  </div>
+  <div class="meta">
+    <div>Audience: project owners and developers</div>
+    <div>Example project: build-e2e-test (Odoo 20.0 Community), a disposable test project</div>
+    <div>Screenshots: November 2026. Account names are shown as “owner”.</div>
+  </div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#create">Create a project</a>
+      <ol><li>Your Projects</li><li>New repository</li><li>Existing repository</li><li>Repository layout</li></ol></li>
+    <li><a href="#branches">Branches: Production, Staging, Development</a></li>
+    <li><a href="#builds">Builds and their statuses</a>
+      <ol><li>Project builds</li><li>Failures and rollbacks</li><li>Yellow warnings</li><li>Errors and warnings</li><li>Code-only rollouts vs full upgrades</li></ol></li>
+    <li><a href="#staging">Staging and merging</a>
+      <ol><li>Create a Staging branch from Production</li><li>Rebuild with fresh data</li><li>Merge into PRD</li></ol></li>
+    <li><a href="#backups">Backups</a></li>
+    <li><a href="#tools">Shell, Logs and Monitor</a></li>
+    <li><a href="#settings">Project Settings</a>
+      <ol><li>Name and collaborators</li><li>SSH access</li><li>Production Runtime, workers and Development branches</li><li>Activation and deleting a project</li></ol></li>
+    <li><a href="#branch-settings">Branch Settings and Inactivity Stop</a></li>
+  </ol>
+</nav>
+
+<section class="part" id="create">
+  <h2>1. Create a project</h2>
+
+  <div class="step">
+    <h3><span class="n">1.1</span>Your Projects</h3>
+    <p>Sign in at <strong>https://portal.dev.odootec.com</strong> with GitHub. <strong>Your Projects</strong> shows each project's status, Odoo version, location and Production branch. <strong>Open ›</strong> opens the project; <strong>GitHub ↗</strong> opens its repository. Select <strong>Create New</strong> to start a project.</p>
+    <figure><img src="images/portal/01-projects.jpg" alt=""><figcaption>Your Projects.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.2</span>New repository</h3>
+    <p>Choose <strong>New repository</strong> and enter a <strong>New private repository name</strong>; the portal creates it on GitHub. Enter your <strong>Subscription code</strong> (<span class="mono">SUB-…</span>, single use; the one-month period starts when the project is activated). Choose the <strong>Odoo version</strong> (Enterprise needs your own Odoo Enterprise licence) and <strong>Hosting location</strong>. The Production address appears below, for example <span class="mono">https://example-odoo.dev.odootec.com</span>. Select <strong>Deploy</strong>.</p>
+    <figure><img src="images/portal/02-create-new-repo.jpg" alt=""><figcaption>Create a project with a new repository.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.3</span>Existing repository</h3>
+    <p>Choose <strong>Use existing repository</strong> and pick it under <strong>GitHub repository</strong>. Repositories already assigned to a project or not eligible are marked. If yours is missing, use <strong>Manage repository access on GitHub ↗</strong> to grant the OdooTec GitHub App access, then <strong>Refresh list</strong>. Enter the subscription code, version and location as above and select <strong>Deploy</strong>.</p>
+    <figure><img src="images/portal/03-create-existing-repo.jpg" alt=""><figcaption>Create a project from an existing repository.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.4</span>Repository layout</h3>
+    <p>Put each Odoo module directly at the <strong>repository root</strong>, one folder per module with its <span class="mono">__manifest__.py</span>. Do not use an <span class="mono">addons/</span> folder. HMLAB installs its own platform modules automatically.</p>
+    <table class="ref">
+      <tr><th>Correct</th><th>Not supported</th></tr>
+      <tr><td><span class="mono">my_module/__manifest__.py</span><br><span class="mono">my_other_module/__manifest__.py</span></td><td><span class="mono">addons/my_module/__manifest__.py</span></td></tr>
+    </table>
+    <div class="note"><strong>First build.</strong> Production deploys from the <span class="mono">PRD</span> branch, which is created from <span class="mono">main</span> when needed; <span class="mono">main</span> stays under Development.</div>
+  </div>
+</section>
+
+<section class="part" id="branches">
+  <h2>2. Branches: Production, Staging, Development</h2>
+  <p class="intro">Open a project to see its branches on the left, grouped by stage. Each branch has tabs: History, Shell, Monitor, Logs, Backups and Settings. The toolbar offers Clone (copy the <span class="mono">git clone</span> command), Fork, Merge and Delete.</p>
+  <table class="ref">
+    <tr><th style="width:18%">Stage</th><th>Database</th><th>What a push does</th></tr>
+    <tr><td><strong>Production</strong> (<span class="mono">PRD</span>)</td><td>The live database. Runs scheduled actions and mail only if enabled in Production Runtime.</td><td>Checks a copy, then deploys: a no-downtime rollout for code-only changes, or a full upgrade with backups and a short maintenance window.</td></tr>
+    <tr><td><strong>Staging</strong> (for example <span class="mono">STG-1</span>)</td><td>A neutralized copy of Production data. Never sends mail or runs scheduled actions.</td><td>Checks and deploys to the Staging address. Stops after 90 days without builds.</td></tr>
+    <tr><td><strong>Development</strong> (for example <span class="mono">main</span>, <span class="mono">dev-feature</span>)</td><td>A new test database for each build, with demo data if enabled. Never sends mail.</td><td>Runs isolated checks only (install and tests); nothing is deployed.</td></tr>
+  </table>
+
+  <div class="step">
+    <h3><span class="n">2.1</span>Branch History</h3>
+    <p><strong>History</strong> lists the pushes to a branch by date, with their commits. The right side shows the result: <strong>Checks passed</strong>, <strong>Build failed</strong> or <strong>Rolled back</strong>, <strong>Errors / warnings</strong>, and <strong>Connect ↗</strong> with <em>Deployment ready</em> on the serving deployment. Drag a branch's ≡ handle to Production, or click it, to review a merge.</p>
+    <figure><img src="images/portal/04-branches-staging.jpg" alt=""><figcaption>The STG-1 Staging branch History.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="builds">
+  <h2>3. Builds and their statuses</h2>
+
+  <div class="step">
+    <h3><span class="n">3.1</span>Project builds</h3>
+    <p>The top <strong>Builds</strong> page lists builds for all branches, grouped by Production, Staging and Development. Filter by environment or by branch, commit or message. Each card shows the commit, elapsed time, a one-line result and badges such as <strong>succeeded</strong>, <strong>failed</strong> or <strong>rolled back</strong>, with <strong>Errors / warnings</strong> and <strong>Build logs</strong>. Green bar: passed; red: failed or rolled back; yellow: passed with a warning.</p>
+    <figure><img src="images/portal/07-builds.jpg" alt=""><figcaption>Project builds. The second card is a no-downtime rollout.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.2</span>Failures and rollbacks</h3>
+    <p>The card's first line is the cause:</p>
+    <ul>
+      <li><strong>Checks failed: …</strong> the check on a database copy failed (failed tests by name, or the real exception with the file being loaded). Production was not touched. Fix the code and push again; <strong>Retry checks</strong> reruns the same commit.</li>
+      <li><strong>Rolled back: …</strong> the live upgrade failed, and HMLAB restored the previous database and code automatically.</li>
+    </ul>
+    <figure><img src="images/portal/08-builds-failed.jpg" alt=""><figcaption>A rolled-back Production upgrade and a failed check, with their reasons.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.3</span>Yellow warnings</h3>
+    <p>A yellow card passed but needs attention. Two common warnings:</p>
+    <ul>
+      <li><strong>Cannot install &lt;module&gt;: …</strong> a module in the repository that is not installed yet would fail to install. Fix it before anyone clicks Install in Odoo Apps.</li>
+      <li><strong>Older code</strong>: <em>“the database has 20.0.1.0.7 but this commit has 20.0.1.0.6 (older). Odoo does not downgrade modules; merge Production into this branch.”</em></li>
+    </ul>
+    <figure><img src="images/portal/09-builds-warning.jpg" alt=""><figcaption>A yellow Staging build with an older-code warning, and Rebuild with fresh data on the card above.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.4</span>Errors and warnings</h3>
+    <p><strong>Errors / warnings</strong> opens the log lines of that build with level WARNING or above, with date, level and source. Use the selector to show all lines. <strong>Build logs</strong> shows the full log, including the last lines of a failed step.</p>
+    <figure><img src="images/portal/06-errors-warnings.jpg" alt=""><figcaption>Errors and warnings of one build.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.5</span>Code-only rollouts vs full upgrades</h3>
+    <table class="ref">
+      <tr><th style="width:24%"></th><th>Code-only rollout</th><th>Full upgrade</th></tr>
+      <tr><td>When</td><td>The check finds no module to install or upgrade (for example a Python fix, a README edit, or a new module not installed yet).</td><td>A manifest version bump, a new install, a first build, a fresh Staging copy.</td></tr>
+      <tr><td>Downtime</td><td>None. The new pod starts next to the old one and takes over when ready.</td><td>A short maintenance window: maintenance page, Odoo stopped.</td></tr>
+      <tr><td>Backups</td><td>None needed (the database is not changed).</td><td>Local rollback snapshot, plus an off-node <em>Before update</em> backup in Production.</td></tr>
+      <tr><td>If it fails</td><td>The previous revision, which never stopped, keeps serving.</td><td>The previous database and code are restored automatically (<em>Rolled back</em>).</td></tr>
+      <tr><td>Card text</td><td><em>deployed without downtime (no module changes, no maintenance)</em></td><td><em>revision deployed; rollback snapshot retained</em></td></tr>
+    </table>
+    <div class="note"><strong>Tip.</strong> Odoo updates a module's data and views only when its manifest version increases. Bump the version when you change XML, data or models.</div>
+  </div>
+</section>
+
+<section class="part" id="staging">
+  <h2>4. Staging and merging</h2>
+
+  <div class="step">
+    <h3><span class="n">4.1</span>Create a Staging branch from Production</h3>
+    <p>Select <strong>+</strong> next to <em>STAGING</em> (Create Staging branch). The dialog copies code and Production data from <span class="mono">PRD</span> into an isolated, neutralized Staging environment. Enter the new branch name under <strong>To</strong> and select <strong>Create branch</strong>. Platform capacity and Staging limits apply.</p>
+    <figure><img src="images/portal/10-create-staging.jpg" alt=""><figcaption>Create Staging branch (cancelled in this example).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.2</span>Rebuild with fresh data</h3>
+    <p>On a Staging build card, <strong>Rebuild with fresh data</strong> runs that commit again on a fresh, neutralized copy of Production. The current Staging data is replaced; its rollback snapshot is kept. Use it when Staging data is stale or after a yellow older-code warning once you have merged Production into the branch (see step 3.3 screenshot).</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.3</span>Merge into PRD</h3>
+    <p>On a Staging or Development branch choose <strong>Merge</strong> (or drag its ≡ to Production). The dialog shows the commits and changed files that will reach <span class="mono">PRD</span>. Only code is merged: Production keeps its database, records, attachments and sessions, and Staging data is never copied back. Select <strong>Merge into PRD</strong>; the normal Production build then runs with its checks, backup, maintenance and rollback safeguards.</p>
+    <figure><img src="images/portal/11-merge-dialog.jpg" alt=""><figcaption>Merge into Production review (no new code in this example; cancelled).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="backups">
+  <h2>5. Backups</h2>
+  <div class="step">
+    <h3><span class="n">5.1</span>Backups tab</h3>
+    <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>) backups are kept 7 days. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
+    <figure><img src="images/portal/12-backups.jpg" alt=""><figcaption>Production backups with Download links.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="tools">
+  <h2>6. Shell, Logs and Monitor</h2>
+
+  <div class="step">
+    <h3><span class="n">6.1</span>Shell</h3>
+    <p><strong>Shell</strong> → <strong>Connect terminal</strong> opens a terminal in the branch's Odoo container. Commands can change that environment's data, so prefer Staging for experiments. Sessions expire after 15 minutes without input; <strong>+</strong> opens another terminal.</p>
+    <figure><img src="images/portal/13-shell.jpg" alt=""><figcaption>Shell tab before connecting.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.2</span>Logs</h3>
+    <p><strong>Logs</strong> shows the latest 500 lines of <span class="mono">odoo.log</span> and refreshes every 5 seconds. Search, filter by level, or <strong>Pause</strong> to read. Client IP addresses are redacted.</p>
+    <figure><img src="images/portal/15-logs.jpg" alt=""><figcaption>Live Odoo logs.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.3</span>Monitor</h3>
+    <p><strong>Monitor</strong> charts memory, CPU, disk operations and throughput for Odoo and PostgreSQL over the chosen period (for example the last 6 hours), refreshing every 30 seconds.</p>
+    <figure><img src="images/portal/14-monitor.jpg" alt=""><figcaption>Monitor for Production.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="settings">
+  <h2>7. Project Settings</h2>
+  <p class="intro">The top <strong>Settings</strong> page holds project-wide settings. Production address and worker changes apply to Production only.</p>
+
+  <div class="step">
+    <h3><span class="n">7.1</span>Project name and collaborators</h3>
+    <ul>
+      <li><strong>Project Name</strong> changes the Production HTTPS address. DNS, routing and certificates are checked before saving; Odoo restarts. Staging URLs and the GitHub repository do not change.</li>
+      <li><strong>Collaborators</strong>: type a GitHub username to grant access. Admins manage the whole project; Developers see Staging only, Production is hidden from them. GitHub repository permissions are managed on GitHub.</li>
+    </ul>
+    <figure><img src="images/portal/16-settings-name-collab.jpg" alt=""><figcaption>Project overview, name and collaborators.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">7.2</span>SSH access</h3>
+    <p>List the <strong>Allowed source IPv4 addresses</strong> (one per line) and tick the branches that accept SFTP backup uploads under <strong>Backup upload access</strong>. Uploaders also need a registered SSH public key. Select <strong>Save SSH access</strong>.</p>
+    <figure><img src="images/portal/17-settings-ssh.jpg" alt=""><figcaption>SSH access and the Production database size.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">7.3</span>Production Runtime, workers and Development branches</h3>
+    <ul>
+      <li><strong>Production Runtime</strong>: shows whether scheduled actions run and whether outgoing mail is allowed, with the count of active mail servers and queued e-mails. Choose <em>Scheduled actions off / on (1 or 2 threads)</em> and <em>Outgoing mail blocked / allowed</em>, then <strong>Apply</strong>. Changing scheduled actions restarts Production Odoo. Mail goes only to public SMTP servers (ports 25, 465, 587, 2525); configure your own server in Odoo under Settings → Technical → Outgoing Mail Servers. Staging and Development never run scheduled actions or send mail.</li>
+      <li><strong>Odoo Workers</strong>: HTTP workers per Production Odoo pod (<em>Threaded mode</em> or a number). Applying restarts Production Odoo.</li>
+      <li><strong>Development Branches</strong>: the module policy for new Development builds (<em>All repository modules</em>, <em>Selected repository modules</em> or <em>No automatic installation</em>) and <strong>Load demo data</strong>. Demo data is loaded only into each Development build's new test database, never into Production or Staging. Select <strong>Save Development settings</strong>.</li>
+    </ul>
+    <figure><img src="images/portal/18-settings-runtime-dev.jpg" alt=""><figcaption>Production Runtime, Odoo Workers, Staging and Development branches.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">7.4</span>Activation and deleting a project</h3>
+    <p><strong>Activation</strong> shows the platform subscription status and expiry (Enterprise licensing is separate). <strong>Delete Project</strong> permanently removes the project and its Production and Staging data after a confirmation; the GitHub repository is kept. Download a backup first.</p>
+    <figure><img src="images/portal/19-settings-delete.jpg" alt=""><figcaption>Activation and Delete Project.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="branch-settings">
+  <h2>8. Branch Settings and Inactivity Stop</h2>
+
+  <div class="step">
+    <h3><span class="n">8.1</span>Branch Settings</h3>
+    <p>The branch <strong>Settings</strong> tab shows the selected environment's Odoo version, deployed addon revision and HTTPS address. A Staging address is separate from the Production hostname.</p>
+    <figure><img src="images/portal/20-branch-settings.jpg" alt=""><figcaption>Branch Settings of STG-1.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">8.2</span>Inactivity Stop and Resume</h3>
+    <p>A Staging environment stops automatically after <strong>90 days</strong> without a new build; its database and files are kept. While it runs, Branch Settings shows <em>Stops on &lt;date&gt; if there are no new builds</em>; a push restarts the count. Once stopped it shows <em>Stopped: no builds for 90 days (since &lt;date&gt;). Data is kept.</em> with a <strong>Resume</strong> button; visitors see a “This Staging environment is stopped” page. Select <strong>Resume</strong> (or push a commit) to start it again. <strong>Delete Staging</strong> removes only that Staging database, services and volumes; Production data and the GitHub branch are kept.</p>
+    <figure><img src="images/portal/21-inactivity-stop.jpg" alt=""><figcaption>Inactivity Stop and Delete Staging Environment.</figcaption></figure>
+  </div>
+  <p class="small">More detail: <span class="mono">docs/ENVIRONMENT-LIFECYCLE.md</span>.</p>
+</section>
+
+</body>
+</html>

@@ -74,9 +74,15 @@ for raw in names.split(b'\0'):
         admin_guide = (name == 'docs/saas-admin-operations-guide.pdf'
                        and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob)
                        and blob.rstrip().endswith(b'%%EOF'))
+        # Operation guides (docs/guides): rendered PDFs and their reviewed, redacted screenshots.
+        guide_dir = path.parts[:2] == ('docs', 'guides')
+        guide_file = guide_dir and (
+            (path.suffix == '.pdf' and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob) and blob.rstrip().endswith(b'%%EOF'))
+            or (path.suffix == '.jpg' and blob[:3] == b'\xff\xd8\xff')
+            or (path.suffix == '.png' and blob[:8] == b'\x89PNG\r\n\x1a\n'))
         import hashlib
         console_asset = console_assets.get(name) == hashlib.sha256(blob).hexdigest()
-        if not admin_guide and not console_asset and not (name in store_artwork and simple_webp):
+        if not admin_guide and not guide_file and not console_asset and not (name in store_artwork and simple_webp):
             errors.append((name, 'unexpected binary file; review before publishing'))
             continue
     for label, pattern in patterns.items():

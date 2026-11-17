@@ -3,6 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Operation guides with screenshots (docs only)
+
+2026-11-17. Repository only; nothing deployed or changed on HMLAB.
+
+`docs/guides/` adds three A4 PDF guides built from HTML sources with real screenshots
+(customer Store, Store Admin, portal project). Screenshots use disposable projects and tenants;
+real customers were blurred or renamed before capture, and no dialog was confirmed.
+`scripts/check-repository.py` now allows PDFs and JPEG/PNG images only under `docs/guides/`.
+Rebuild instructions: `docs/guides/README.md`. Refresh the screenshots when the UI changes.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.
