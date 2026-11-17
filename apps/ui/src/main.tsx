@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
 import './console/console.css';
-import {Avatar,Icon,logoUrl} from './console/ui';
+import {Avatar,Icon,ThemeToggle,logoUrl} from './console/ui';
 import {isLiveUi,projectsPath} from './ui-location';
 import {ProductionSftp} from './ProductionSftp';
 import {SaasPackages} from './SaasPackages';
@@ -71,7 +71,7 @@ function App(){
   <a href={projectsPath()+'?screen=saas-packages'+(demo?'&demo=1':'')}><Icon name="bag"/>SaaS Packages</a>
  </div></details></>}
  </nav>
- {catalog?.user&&<span className="site-account"><Avatar name={catalog.user} small/><span>{catalog.user}</span></span>}
+ <span className="site-account"><ThemeToggle/>{catalog?.user&&<><Avatar name={catalog.user} small/><span>{catalog.user}</span></>}</span>
  </header>}
  
  <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
