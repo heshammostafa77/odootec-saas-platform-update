@@ -755,3 +755,10 @@ test('a rolling update is not finished while the previous pod still runs beside 
   if(done)assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'succeeded');
  }
 });
+
+test('deployed Odoo pods drain for 5 s before stopping, so a rolling update drops no request', async()=>{
+ const f=fixture('upgrading',{state:{live:true,modulePlan:emptyPlan},read:jobReader({['build-'+'b'.repeat(32)+'-upgrade']:'passed'})});
+ await f.pipeline.step(f.record);
+ const odoo=deploymentWrites(f).at(-1).body.spec.template.spec.containers.find(c=>c.name==='odoo');
+ assert.deepEqual(odoo.lifecycle.preStop,{sleep:{seconds:5}});
+});
