@@ -1,7 +1,7 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phase 1 of 7 is in progress. No DigitalOcean resource exists; nothing here deploys.
+Phase 1 merged (#95). Phase 2 is in review. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -61,10 +61,16 @@ in any order; phase 7 needs all of them.
    CSI storage class, no local capacity checks or recycling, Envoy-only proxy, Spaces S3
    endpoint. `scripts/check.sh` lints and renders it so it cannot silently rot. HMLAB render:
    unchanged.
-2. **Storage mode.** `github.provisioning.storage.mode: local | csi` (default `local`). `csi`
-   skips node pinning, local PV inventory, recycling and PV scrubbing on delete, and guards
-   against the local-only settings. Ports `cloud-storage.mjs` and the CSI part of
-   `cloud-deletion.mjs`.
+2. **Storage mode.** `github.provisioning.storage.mode: local | csi` (default `local`). Most
+   local behaviour was already behind `checkLocalCapacity`, `localVolumeRecycling` and the
+   capacity policies, so `csi` is a guard plus one admission change: the chart
+   (`templates/storage-guards.yaml`) and the portal at start-up (`assertStorageSettings`) refuse
+   `checkLocalCapacity`, `localVolumeRecycling` and `legacyProjectStorageClass`, and require a
+   `storageClass`. Staging admission keeps the per-project and platform limits, the operator and
+   readiness checks, but skips node-local placement, PV inventory and disk/memory telemetry.
+   Deletion needs no change: volumes with the `Delete` reclaim policy go with their claims, and
+   `Retain` volumes still stop for administrator cleanup. The installer's UID/resourceVersion
+   cleanup receipts (`cloud-storage.mjs`) are left for the phase 7 decision on the pilot journal.
 3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission uses
    node allocatable CPU/memory and the per-node volume attach limit
    (`capacity.volumesPerNode`, DigitalOcean 15). Ports `cloud-capacity.mjs` behind the existing
