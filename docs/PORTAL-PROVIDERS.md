@@ -1,7 +1,8 @@
 # One portal for HMLAB and DigitalOcean
 
 Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
-Phases 1–7 merged (#95, #96, #98, #100, #101, #103, #104, #105, #107). The Store and SFTP gateway in the installer are in review; 6d is open. No DigitalOcean resource exists; nothing here deploys.
+Phases 1–7 and the Store/SFTP gateway in the installer merged (#95–#109). DigitalOcean is **parked** until the
+user picks a start date; the pending list is in docs/CHECKPOINT.md. 6d is open. No DigitalOcean resource exists; nothing here deploys.
 
 ## Why
 
@@ -168,7 +169,7 @@ it only with the user's go-ahead.
 
 - Whether project DNS moves to DigitalOcean DNS or stays on Cloudflare (domain plan, Phase B).
 - 6d: the Proxmox view (React UI release) and the DNS provider (domain plan).
-- Store and SFTP gateway in the installer (in review): the bootstrap creates Store and transfer
+- Store and SFTP gateway in the installer (merged, #109): the bootstrap creates Store and transfer
   namespaces and the Store database (2 instances, WAL and daily backups to Spaces); the credentials
   stage creates their Secrets; `portal-plan` adds the `odootec-store` and SFTP gateway releases wired
   to the portal (internal APIs, SaaS report, managed SaaS token, SFTP API with its own CA). The
