@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## DigitalOcean: cost report and one portal for both environments (repository only)
+
+2026-11-17. No DigitalOcean resource exists; nothing was deployed to HMLAB.
+
+- **Cost report** [digitalocean-cost-report.pdf](digitalocean-cost-report.pdf): portal projects
+  (Production + 2 Staging + development branches) and SaaS instances at 10–50 units, with the
+  HA control plane, a CloudNativePG standby per Production database and backups in two regions.
+  Estimate A (separate clusters, build backups on volumes): $53.55 → $39.97 per project, $38.35 →
+  $23.73 per SaaS instance. Estimate B (one cluster, build backups in Spaces): $41.98 → $35.59 and
+  $25.93 → $21.98. Prices read from DigitalOcean's pages on 2026-11-17. The user has not yet chosen
+  a starting size or region.
+- **Installer portal copy retired by design.** The installer's frozen `vendor/hmlab` copy (old repo
+  `4422beb`) and its text patches could not follow main (17 of the first 49 patch anchors fail on main, then the render aborts). The user
+  chose to move the cloud differences into `apps/portal` as settings: [PORTAL-PROVIDERS.md](PORTAL-PROVIDERS.md)
+  has the 7-phase plan. Phase 1 adds `environments/digitalocean/values-digitalocean.yaml` (placeholders,
+  no secrets) and lints/renders it in `scripts/check.sh`. HMLAB render unchanged (no chart change).
+  Next: phase 2 (storage mode `local | csi`).
+
 ## Monitoring namespace network policies (deployed)
 
 Live on 2026-11-16 in HMLAB (audit follow-up to M3). `providers/hmlab/manifests/monitoring/network-policies.yaml`,

@@ -9,6 +9,11 @@ if command -v helm >/dev/null 2>&1; then
   # Helm stores each revision in a 1 MiB Secret; keep the portal and its Shell assets under budget.
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml
+  # The DigitalOcean profile installs the same chart (docs/PORTAL-PROVIDERS.md); keep it renderable.
+  helm lint ./apps/portal/chart -f environments/digitalocean/values-digitalocean.yaml
+  sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
+  helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
+    grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
   helm lint ./apps/portal/terminal-chart
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/terminal-chart
   # M3: HMLAB values keep PostgreSQL ingress closed; the Store schema hook stays a database client.

@@ -1,0 +1,114 @@
+# One portal for HMLAB and DigitalOcean
+
+Status: design accepted 2026-11-17 (user chose "move cloud logic into the portal").
+Phase 1 of 7 is in progress. No DigitalOcean resource exists; nothing here deploys.
+
+## Why
+
+The DigitalOcean installer did not install `apps/portal`. It kept a hash-frozen copy of the
+old `hmlab-odoo-platform` portal at `4422beb` under
+`providers/digitalocean/installer/vendor/hmlab` and turned it into a cloud portal with about
+50 exact-text patches (`overlays/*.py`) plus 13 cloud modules (`runtime/cloud-*.mjs`, about
+1,900 lines). On 2026-11-17 that copy was months behind main: `github.mjs` differed by about
+3,700 lines, `projects.html` by 3,200 and `builds.mjs` by 1,500. A trial render of the overlays
+against main matched 32 patch anchors, missed 17, and then aborted. Every portal change widened
+the gap, so features such as Staging inactivity stop, build failure logs or no-downtime rollouts
+never reached the cloud package.
+
+From now on the cloud differences are **settings of the portal chart**. HMLAB and DigitalOcean
+install the same `apps/portal/chart`, each with its own values file under `environments/`.
+A merged pull request reaches both environments; each still has its own, separately approved
+rollout.
+
+## Rules for every phase
+
+- **HMLAB stays byte-for-byte the same unless a phase says otherwise.** Every new setting
+  defaults to today's HMLAB behaviour. Each PR shows `helm template` of the HMLAB values on
+  `main` and on the branch; any difference must be listed and explained in the PR.
+- **One provider-neutral switch per difference**, named after what it does (`storage.mode`,
+  `buildBackups.target`), never after a provider (`if (digitalocean)`).
+- **Port behaviour, not text.** Each cloud module is re-implemented against main's current
+  code with its tests moved to `apps/portal/tests`. The frozen copy is not consulted after
+  the phase that replaces it.
+- **The installer keeps** Terraform, bootstrap, preflight, credentials and the gated pilot
+  workflow. Only its portal copy, overlays and duplicated runtime go.
+- Deployment to either environment remains a separate, approved operation.
+
+## What differs between the environments
+
+| Area | HMLAB today (main) | DigitalOcean need | Cloud source today |
+|---|---|---|---|
+| Volumes | Local PVs per node, `checkLocalCapacity`, local volume recycling (`volume-recycling.mjs`) | Dynamic CSI volumes (`do-block-storage`), no node pinning, no PV scrubbing | `cloud_rbac.py`, `cloud-storage.mjs`, `cloud-deletion.mjs` |
+| Capacity admission | `staging-capacity.mjs` picks a node with free local PVs, disk and memory; requires single-instance databases | Admit on node allocatable CPU/memory and the 15-volumes-per-node attach limit; no disk telemetry | `cloud-capacity.mjs`, `cloud-provisioner.mjs` |
+| Database HA | `databaseInstances: 1` for every environment | Production 2 (primary + standby, anti-affinity); Staging 1 | install policy |
+| Jobs on HA databases | Jobs talk to the only instance | Build, backup and import Jobs must pin to the current primary and stop if it changes | `cloud-primary.mjs`, `workers/primary_guard.py` |
+| Build backups | One `-build-backups` PVC per environment | Objects in Spaces, version-pinned (estimate B in the cost report) | `cloud-build-snapshots.mjs`, `workers/build_snapshot.py` |
+| Manual backups / imports | S3 objects on RustFS | Same, plus exact-version read-back on a versioned bucket | `manual_worker_patches.py`, `workers/manual_archive.py` |
+| DNS | Cloudflare (`cloudflareDns`) | Cloudflare or DigitalOcean DNS, decided with the domain plan | `portal_patches.py` DNS seam |
+| Infrastructure page | Proxmox host monitor, local PV inventory | No Proxmox; CSI volume and node inventory | `portal_patches.py`, `cloud_rbac.py` |
+| Permissions | Lab Roles in `setup.yaml`, `github-workload-rbac.yaml`, `infrastructure-reader.yaml` | Least-privilege Roles; refuse lab-only settings | `cloud_rbac.py` (`000-cloud-guards.yaml`) |
+| Namespaces | `hmlab-platform` / `hmlab-projects` defaults in code | Configurable | `portal_patches.py` |
+| Proxy | Envoy-only (already in main) | Same | already in main; `envoy_patches.py` obsolete |
+
+## Phases
+
+Each phase is one pull request to `main` with CI green, HMLAB render diff explained, and the
+checkpoint updated. Phases 2–6 are independent of each other after phase 1 and can be reviewed
+in any order; phase 7 needs all of them.
+
+1. **DigitalOcean values profile and design (this PR).** `environments/digitalocean/` holds a
+   placeholder values file (no secrets, no real IDs) that uses only settings main already has:
+   CSI storage class, no local capacity checks or recycling, Envoy-only proxy, Spaces S3
+   endpoint. `scripts/check.sh` lints and renders it so it cannot silently rot. HMLAB render:
+   unchanged.
+2. **Storage mode.** `github.provisioning.storage.mode: local | csi` (default `local`). `csi`
+   skips node pinning, local PV inventory, recycling and PV scrubbing on delete, and guards
+   against the local-only settings. Ports `cloud-storage.mjs` and the CSI part of
+   `cloud-deletion.mjs`.
+3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission uses
+   node allocatable CPU/memory and the per-node volume attach limit
+   (`capacity.volumesPerNode`, DigitalOcean 15). Ports `cloud-capacity.mjs` behind the existing
+   `stagingAdmission` interface.
+4. **Production database HA.** `databaseInstances` splits into `production` and `staging`
+   (old single number still accepted). Instances spread across nodes. Build, backup and import
+   Jobs pin to the current primary and stop if it changes. Ports `cloud-primary.mjs` and
+   `primary_guard.py`.
+5. **Build backups in object storage.** `buildBackups.target: volume | objectStore`. Object mode
+   writes version-pinned snapshots to the backup bucket and drops the `-build-backups` PVC.
+   Usable on HMLAB with RustFS. Ports `cloud-build-snapshots.mjs` and `build_snapshot.py`.
+6. **Versioned archives, DNS provider, least-privilege RBAC, infrastructure page.**
+   `backups.versioned: true` adds exact-version read-back (`manual_archive.py`);
+   `dns.provider: cloudflare | digitalocean`; `rbac.profile: lab | restricted`; the
+   infrastructure page hides Proxmox when it is not configured and lists CSI volumes.
+7. **Installer switch-over.** The installer renders `apps/portal/chart` with
+   `environments/digitalocean/` values. Remove `vendor/hmlab`, `overlays/`, the replaced
+   `runtime/cloud-*.mjs` and their tests; keep the pilot coordinator only where it still adds a
+   gate the portal does not have. Update the installer README, checkpoint and
+   `docs/REPOSITORY-LAYOUT.md`.
+
+## Build-pipeline behaviour to keep intact
+
+Every provider setting must leave these working in both environments (main at `7aafbe2`,
+PRs #77–#94). They are covered by `apps/portal/tests/builds.test.mjs`, `test_build_archive.py`
+and `staging-idle.test.mjs`.
+
+- Live (no-downtime) code-only rollouts, with the Recreate fallback when the surge pod cannot be
+  scheduled (`surgeUnschedulable`).
+- Single-transaction restore (`restoreCommand`) with its fallback.
+- The empty-database first build of a new project (`emptyDatabase`).
+- Demo data (`BUILD_DEMO_DATA`) only for fresh Development databases.
+- Resuming an idle-stopped Staging from the queued phase (`staging-idle.mjs`), and
+  `staging-stopped` in the `project-envoy.mjs` backend list.
+
+`builds.mjs` and `github.mjs` ship with gzip copies: regenerate them with
+`gzip -n -9 -c builds.mjs > builds.mjs.gz` (same for `github.mjs`). `scripts/check.sh` checks
+them and the 1 MiB release budget (66% on 2026-11-17). After a portal change is deployed on
+HMLAB, `scripts/build-regression.py` re-runs 14 live cases (about 22 minutes) on the disposable
+`build-e2e-test` project and SaaS tenant. It pushes commits to those test repositories, so run
+it only with the user's go-ahead.
+
+## Not decided yet
+
+- Whether project DNS moves to DigitalOcean DNS or stays on Cloudflare (domain plan, Phase B).
+- Whether the cloud pilot coordinator's per-operation journal stays as a separate safety layer
+  or is retired once phases 2–6 carry the same gates in the portal.

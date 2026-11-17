@@ -1,0 +1,93 @@
+# DigitalOcean (DOKS) values for apps/portal/chart. Placeholder profile: no DigitalOcean
+# resource exists yet (docs/PORTAL-PROVIDERS.md). Names below are Secret REFERENCES and
+# example hosts only; never put credentials, tokens or real account IDs in this file.
+# Replace every "example" value during Phase B (domain/DNS plan) before any install.
+baseDomain: cloud.example.com
+portalHost: portal.cloud.example.com
+auth:
+  existingSecret: platform-setup-auth
+  sessionKeySecret: platform-setup-session
+gateway:
+  enabled: true
+  name: platform-gateway
+  namespace: envoy-gateway-system
+  httpsListener: https
+  redirect: true
+postgres:
+  clusterName: platform-db
+  instances: 2
+  # DigitalOcean Block Storage CSI class.
+  storageClass: do-block-storage
+  size: 10Gi
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+internalApi:
+  port: 8081
+  publicFallback: false
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  internalClients:
+    - namespace: odootec-store
+      podLabels: {app.kubernetes.io/name: odootec-store}
+  database: {enabled: true, operatorNamespace: cnpg-system}
+  defaultDenyIngress: true
+github:
+  enabled: true
+  existingSecret: platform-github-app
+  owner: example-owner
+  ownerId: "0"
+  installationId: "0"
+  personal: true
+  linkExistingRepository: true
+  allowedUsers: [example-owner]
+  prometheusUrl: http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090
+  provisioning:
+    namespace: odoo-projects
+    httpsListener: https
+    gatewayDataPlaneNamespace: envoy-gateway-system
+    proxy:
+      mode: envoy-only
+      # DOKS pod network (Cilium); confirm against the cluster before install.
+      trustedProxyCIDRs: [10.244.0.0/16]
+      maxUploadMiB: 128
+      envoyPolicy: true
+      redirectHTTP: true
+    shellEnabled: true
+    buildsEnabled: true
+    buildTimeoutSeconds: 900
+    buildSourceArchiveMaxMiB: 32
+    existingSecret: project-connect
+    # Dynamic CSI volumes: no local-PV capacity checks or node-local volume recycling.
+    # CSI admission and storage mode arrive in phases 2-3 of docs/PORTAL-PROVIDERS.md.
+    storageClass: do-block-storage
+    storageSize: 2Gi
+    buildBackupSize: 2Gi
+    buildTestDatabaseSize: 4Gi
+    checkLocalCapacity: false
+    # Production database HA (primary + standby) arrives in phase 4; one instance until then.
+    databaseInstances: 1
+    postgresImage: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+    nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    odooImage: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+    reservedNames: [app, registry, sftp]
+    backups:
+      enabled: true
+      # DigitalOcean Spaces (S3-compatible). Region and bucket are chosen in Phase B.
+      endpoint: https://fra1.digitaloceanspaces.com
+      bucket: example-platform-backups
+      prefix: portal-project-backups
+      region: us-east-1
+      existingSecret: spaces-backups
+      schedule: "0 1 * * *"
+      scratchSize: 4Gi
+      importMaxUploadBytes: 2147483648
+      importMaxExpandedBytes: 10737418240
+      importScratchSize: 10Gi
+      importDatabaseSize: 10Gi
+      importTimeoutSeconds: 1800
+      timeoutSeconds: 1800
