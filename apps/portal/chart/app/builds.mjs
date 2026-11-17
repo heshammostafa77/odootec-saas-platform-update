@@ -471,8 +471,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   async function healthy(state) {
     const live = await checked(deployments + '/' + state.environment + '-odoo');
+    // status.replicas also counts the previous ReplicaSet's pods: during a rolling update the old pod is
+    // "available" and the new, not yet ready pod "updated", so all four must match before the rollout is done.
     if (live.status?.observedGeneration !== live.metadata.generation || live.status?.availableReplicas !== live.spec.replicas ||
-        live.status?.updatedReplicas !== live.spec.replicas) return false;
+        live.status?.updatedReplicas !== live.spec.replicas || (live.status?.replicas ?? live.spec.replicas) !== live.spec.replicas) return false;
     // A real HTTP readiness check, not just an open TCP socket.
     try {
       const response = await fetch('http://' + state.environment + '-odoo.' + ns + '.svc'+directHealthPath(live), { signal: AbortSignal.timeout(8000), redirect: 'manual' });
