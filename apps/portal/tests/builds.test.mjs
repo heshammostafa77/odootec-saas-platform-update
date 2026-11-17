@@ -817,3 +817,19 @@ test('database restores run as one transaction and fall back to object by object
  assert.ok(single>0 && fallback>single && reset>fallback && plain>reset, command);
  assert.doesNotMatch(command,/\$\$/);
 });
+
+test('an older module version than the database is kept as a build warning', async()=>{
+ const id='build-'+'b'.repeat(32);
+ const f=fixture('checking',{read:async path=>{
+  if(path.includes('/jobs/'+id+'-check'))return {status:200,data:{status:{succeeded:1,conditions:[{type:'Complete',status:'True'}]}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[{metadata:{name:'check-pod'},status:{}}]}};
+  if(path.includes('container=source'))return {status:200,data:'BUILD_MODULES:["demo"]'};
+  if(path.includes('container=odoo&limitBytes'))return {status:200,data:'BUILD_MODULE_PLAN:{"available": [], "install": [], "upgrade": []}'};
+  if(path.includes('container=odoo&tailLines'))return {status:200,data:'BUILD_WARNING:"demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this branch."\nBUILD_CHECK_PASSED'};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'checked');
+ assert.deepEqual(state.warnings,['demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this branch.']);
+});

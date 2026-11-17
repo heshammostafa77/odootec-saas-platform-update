@@ -138,7 +138,13 @@ installed yet, on its throwaway copy of the database. If Odoo cannot install the
 build still passes, and Builds shows it yellow with a warning line such as
 `Cannot install e2e_extra: KeyError: 'ir.model.access' while loading e2e_extra/security/ir.model.access.csv`.
 Users learn about the problem before someone clicks Install in Odoo Apps on the
-live database. Development builds install every addon and fail instead.
+live database.
+
+The same yellow warning flags installed modules whose version in the commit is
+lower than in the database, for example a Staging branch behind Production after
+a fresh copy: `e2e_probe: the database has 20.0.1.0.3 but this commit has
+20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this
+branch.` The build is not failed. Development builds install every addon and fail instead.
 `provisioning.buildInstallCheck: false` turns the trial off. It adds one Odoo
 install run to checks of repositories that keep uninstalled addons.
 
