@@ -5515,3 +5515,23 @@ and the Staging volume keeps no `-source.dump`.
 
 Rollback: `helm rollback platform-ui-preview 69 -n hmlab-platform`, then
 `helm rollback platform-setup 199 -n hmlab-platform`.
+
+## Store public redesign live (2026-11-17)
+
+PR #75 (merge `4f34e8c`) redesigns the public Store in the odootec.com brand:
+home (hero with the three kits, kit cards, how it works, pricing calculator,
+included features, FAQ), a page per kit, a four-step subscription wizard with a
+live price summary, split sign-in / create-account pages, and the customer
+plan card. Kits: Odoo Construction SaaS Kit, Odoo Property Management Kit,
+Odoo Fund Management Kit. Demo prices (USD per user per month 39 / 29 / 49;
+3/6/12/24 months save 5/10/15/20 %) are display-only; the request API and the
+database are unchanged. Kit pictures are drawn app screens (`kit-preview.jsx`).
+
+`odootec-store` revision 53 → **54** (09:31 UTC), image
+`registry.dev.odootec.com/odootec-store@sha256:aed731af72424368b367d5728ebba4582753d2a727cc66d25b4c4e694113a7f5`
+(CI build of `4f34e8c`, Trivy gate passed). Render diff: image only; schema
+hook ran. `/`, the three kit pages, `/request`, `/sign-in`, `/create-account`,
+`/account`, `/admin` 200; `/api/health` ok; headless Chromium against the
+gateway: no console errors or CSP reports, no horizontal overflow at 390 px.
+
+Rollback: `helm rollback odootec-store 53 -n odootec-store` (image `sha256:b207bd08…`).
