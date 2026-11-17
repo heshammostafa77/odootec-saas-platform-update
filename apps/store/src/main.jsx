@@ -1181,11 +1181,12 @@ function CustomerNameForm({customer,reload}) {
 
 function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
+  const showDeleted=new URLSearchParams(location.search).get('deleted')==='1';
   const [search,setSearch]=useState('');
   const [status,setStatus]=useState('ready');
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
-  const path=id?'/admin/customers/'+encodeURIComponent(id):
+  const path=id?'/admin/customers/'+encodeURIComponent(id)+(showDeleted?'?deleted=1':''):
     '/admin/customers?'+new URLSearchParams({q:search,status,page:String(page)});
   const result=useData(path,id?10000:0);
   const {data,error}=result.path===path ? result : {};
@@ -1214,16 +1215,16 @@ function Customers({account}) {
         <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col" className="num">Subscriptions</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
         <tbody>{data.customers.map(item=><tr key={item.id}>
           <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
-            <a className="row-link" href={'/admin/customers?customer='+item.id}><bdi>{item.full_name || item.email}</bdi></a>
+            <a className="row-link" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')}><bdi>{item.full_name || item.email}</bdi></a>
             {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
           <td>{item.instances?.length ? <ul className="customer-companies">
             {item.instances.map(instance=><li key={instance.id}>
-              <a href={'/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id})}>
+              <a href={'/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id,...(instance.status==='deleted'&&{deleted:'1'})})}>
                 <bdi>{instance.company}</bdi><Status value={instance.status}/></a>
             </li>)}
           </ul> : <span className="muted">No subscriptions</span>}</td>
           <td className="num"><strong>{item.subscriptions}</strong></td>
-          <td className="cell-actions"><a className="icon-button" href={'/admin/customers?customer='+item.id} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td>
+          <td className="cell-actions"><a className="icon-button" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td>
         </tr>)}</tbody></table></div>
         : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : 'Try a different search or status.'}</Empty>}
       <div className="table-foot">{(page>1 || data?.hasMore) && <Pagination page={page} hasMore={data?.hasMore} onChange={setPage}/>}</div>
@@ -1240,7 +1241,7 @@ function Customers({account}) {
         {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>
           <span className="cell-main"><span dir="auto">{companyOf(item)}</span>
             <small>{products[item.solution]?.name || item.solution} · {termLabel(item.term)} · requested {date(item.requested_at)}</small></span>
-          <Status value={item.status}/>
+          <Status value={item.deleted_at?'deleted':item.status}/>
         </button>)}
       </div> : <div className="panel"><Empty icon="layers" title="No subscriptions yet">This customer has an account but has not requested a subscription.</Empty></div>}
       {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)}/>}

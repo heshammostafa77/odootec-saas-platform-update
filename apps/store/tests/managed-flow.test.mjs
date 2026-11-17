@@ -321,6 +321,9 @@ test('Store provisions a managed subscription and restores active and retired ba
   const deletedRows=(await get(customers+'?status=deleted',admin.cookie)).body.customers;
   assert.ok(deletedRows.some(row=>row.instances.some(item=>item.id===id && item.status==='deleted')));
   assert.equal((await get(retirement,admin.cookie)).body.retirement.purge.phase,'done');
+  const ownerId=(await db.query('SELECT account_id FROM subscriptions WHERE id=$1',[id])).rows[0].account_id;
+  assert.ok(!(await get(customers+'/'+ownerId,admin.cookie)).body.subscriptions.some(item=>item.id===id));
+  assert.ok((await get(customers+'/'+ownerId+'?deleted=1',admin.cookie)).body.subscriptions.some(item=>item.id===id && item.deleted_at));
   assert.equal((await get(localPath,admin.cookie)).body.legacy,true);
   assert.equal((await post(localPath,{action:'purge',confirmation:'wrong'},admin.cookie)).status,422);
   assert.equal((await post(localPath,{action:'purge',confirmation:localId},admin.cookie)).status,202);

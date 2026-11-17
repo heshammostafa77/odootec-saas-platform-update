@@ -167,6 +167,14 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
       return save(record,{...state,purge:{phase:'done',requestedAt:job.requestedAt,completedAt:at.toISOString(),
         kept,removed,repositoryArchived,expiresAt:addMonths(at,retentionMonths).toISOString()}});
     }
+    // Until the repository is archived (for example by hand when the GitHub App may not archive), check hourly.
+    if (job.phase==='done' && !job.repositoryArchived && record.data.fullName &&
+        at.getTime()-Date.parse(job.archiveCheckedAt || job.completedAt)>=3600000) {
+      let repositoryArchived=false;
+      try { repositoryArchived=Boolean(await archiveRepository?.(record.data.fullName)); }
+      catch (error) { console.error('Archive repository:',record.data.fullName,error.message); }
+      return save(record,{...state,purge:{...job,repositoryArchived,archiveCheckedAt:at.toISOString()}});
+    }
     if (job.phase==='done' && !job.expired && Date.parse(job.expiresAt)<=at.getTime()) {
       const removed=await backups.removeExcept(pilot.project,[]);
       return save(record,{...state,purge:{...job,expired:true,expiredAt:at.toISOString(),removedAtExpiry:removed}});
