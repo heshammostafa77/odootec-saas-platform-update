@@ -255,8 +255,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     "AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL\n" +
     "\\gexec\n" + after + "HMLAB_RESTORE_ACL";
   // Same clean-up as the Staging fork import: Production sessions, Connect tickets and host do not carry over.
-  const stagingImportSql = "DO $$ BEGIN IF to_regclass('public.hmlab_http_session') IS NOT NULL THEN TRUNCATE hmlab_http_session; END IF; " +
-    "IF to_regclass('public.hmlab_connect_ticket') IS NOT NULL THEN TRUNCATE hmlab_connect_ticket; END IF; END $$;\n" +
+  // Kubernetes turns "$$" in a container command into "$", so use a named dollar-quote tag.
+  const stagingImportSql = "DO $hmlab$ BEGIN IF to_regclass('public.hmlab_http_session') IS NOT NULL THEN TRUNCATE hmlab_http_session; END IF; " +
+    "IF to_regclass('public.hmlab_connect_ticket') IS NOT NULL THEN TRUNCATE hmlab_connect_ticket; END IF; END $hmlab$;\n" +
     "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url');\n";
   function extraction(state) {
     const spec = sourceSpec(state);

@@ -524,6 +524,9 @@ test('the check uses the Production copy, and the rollout refreshes Staging afte
   assert.match(command,/DROP SCHEMA public CASCADE/);
   assert.match(command,new RegExp("trap 'rm -f /backups/"+id+"-source.dump' EXIT"));
   assert.match(command,/TRUNCATE hmlab_http_session/);
+  // Kubernetes collapses "$$" in container commands to "$" (live failure 2026-11-17: DO $ BEGIN).
+  for (const c of refresh.spec.template.spec.containers) assert.doesNotMatch(JSON.stringify([c.command,c.args]),/\$\$/);
+  assert.match(command,/DO \$hmlab\$ BEGIN[\s\S]*END \$hmlab\$;/);
   assert.match(command,/DELETE FROM ir_config_parameter WHERE key IN \('hmlab.connect_initialized', 'web.base.url'\)/);
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'refreshing');
 });
