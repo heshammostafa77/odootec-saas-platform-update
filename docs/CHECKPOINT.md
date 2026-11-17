@@ -5487,18 +5487,31 @@ browser; a copied cookie remains valid until it expires (8 h).
 Rollback: `helm rollback platform-ui-preview 68 -n hmlab-platform`, then
 `helm rollback platform-setup 198 -n hmlab-platform`.
 
-## Staging fresh copy and Rebuild (code ready, not deployed)
+## Staging fresh copy and Rebuild live (2026-11-17)
 
-Branch `feat/staging-fresh-rebuild` (2026-11-17), Odoo.sh parity item 3 from the
-build pipeline review. Staging builds can run on a fresh, neutralized copy of
-Production (new build phases `copying` and `refreshing`, Jobs `<build>-copy` and
-`<build>-refresh`), and Builds gets **Rebuild** for the newest Development or
-Staging build (Staging rebuilds always copy). Default
-`provisioning.stagingFreshData: rebuild` keeps Staging data across pushes.
+PR #73 (merge `99fde4c`), Odoo.sh parity item 3 from the build pipeline review.
+Staging builds can run on a fresh, neutralized copy of Production (new build
+phases `copying` and `refreshing`, Jobs `<build>-copy` and `<build>-refresh`),
+and Builds gets **Rebuild** for the newest Development or Staging build
+(Staging rebuilds always copy). Default `provisioning.stagingFreshData: rebuild`
+(not set in installed values) keeps Staging data across pushes.
 Details: [environment lifecycle](ENVIRONMENT-LIFECYCLE.md#staging-fresh-copy-and-rebuild-odoosh-style).
 
-Not deployed. It needs `platform-setup` (portal) and `platform-ui-preview`
-(Rebuild button and phase labels). After deploying, verify with one Staging
-Rebuild: the `-copy` Job reaches Production's database, the check and refresh
-succeed, Staging shows Production records with mail servers and crons
-neutralized and Connect working, and the Staging volume keeps no `-source.dump`.
+- **platform-setup** 199 → **200** (06:35 UTC), `--reuse-values` from a clean
+  export of `99fde4c`. Render diff against live: only `builds.mjs.gz`,
+  `github.mjs.gz`, `infrastructure.mjs.gz`, `projects.html.gz`, the
+  infrastructure job regexes and the app checksum. No build was active. Pod
+  Ready, 0 restarts, no errors logged; `/healthz` and `/api/projects` 200,
+  `/projects` and `/setup` 303 as before; unauthenticated
+  `POST /api/project-builds?rebuild=` → 403.
+- **platform-ui-preview** 69 → **70** (06:36 UTC). Render diff: JS bundle and
+  `index.html` only; bundle contains "Rebuild with fresh data" and the
+  "Copying Production data" phase label.
+
+Not yet exercised on a real build. Verify with one Staging Rebuild: the `-copy`
+Job reaches Production's database, the check and refresh succeed, Staging shows
+Production records with mail servers and crons neutralized and Connect working,
+and the Staging volume keeps no `-source.dump`.
+
+Rollback: `helm rollback platform-ui-preview 69 -n hmlab-platform`, then
+`helm rollback platform-setup 199 -n hmlab-platform`.
