@@ -196,11 +196,6 @@ jobs:
           - { name: odootec-store, context: apps/store, file: apps/store/Dockerfile }
           - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
           - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
-          # The postgres base image ships gosu (built with an old Go: CVE-2025-68121 and others).
-          # This image never runs it, but it must still be removed: delete it in workers/Dockerfile
-          # and regenerate workers/image.lock.json with scripts/worker_artifact.py. Until then,
-          # only that binary is excluded from this image's gate; every other file is still gated.
-          - { name: platform-workers, context: providers/digitalocean/installer, file: providers/digitalocean/installer/workers/Dockerfile, skip-files: /usr/local/bin/gosu }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

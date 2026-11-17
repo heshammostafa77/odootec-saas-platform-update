@@ -8,5 +8,5 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
   - package-ecosystem: docker
-    directories: [/apps/store, /apps/sftp-gateway, /images/portal-catalog, /providers/digitalocean/installer/workers]
+    directories: [/apps/store, /apps/sftp-gateway, /images/portal-catalog]
     schedule: { interval: weekly }
