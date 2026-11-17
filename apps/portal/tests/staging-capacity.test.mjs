@@ -257,3 +257,7 @@ test('HA Production databases replicate synchronously; Staging copies stay singl
  assert.equal(databaseInstances({databaseInstances:3,stagingCapacity:{databaseInstances:2}},false),2);
  assert.throws(()=>databaseInstances({databaseInstances:0},true),/positive whole number/);
 });
+test('object-stored build snapshots need no build-backup volume slot',()=>{
+ assert.ok(csiDemands({},false).some(d=>d.id==='build-backups'));
+ assert.ok(!csiDemands({buildBackups:{target:'objectStore'}},false).some(d=>d.id==='build-backups'));
+});

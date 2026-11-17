@@ -652,7 +652,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const ns = pilot.workloadNamespace;
       const dbPath = '/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+pilot.project+'-db';
       const backupPath = '/api/v1/namespaces/'+ns+'/persistentvolumeclaims/'+pilot.project+'-build-backups';
-      const [deployment,database,backup] = await Promise.all([workload(pilot),dbPath,backupPath].map(path=>kubernetes(path)));
+      // Object-stored build snapshots (phase 5) have no claim: the build scratch size stands in for it.
+      const objectSnapshots = config.provisioning.buildBackups?.target === 'objectStore';
+      const scratch = () => {
+        const size = record.data.saasSizing && JSON.parse(record.data.saasSizing).backupGiB;
+        return {status:200,data:{spec:{resources:{requests:{storage:size ? size+'Gi' : config.provisioning.buildBackupSize || '10Gi'}}},status:{}}};
+      };
+      const [deployment,database,backup] = await Promise.all([workload(pilot),dbPath,backupPath].map(path=>
+        path===backupPath && objectSnapshots ? scratch() : kubernetes(path)));
       if ([deployment,database,backup].some(item=>item.status!==200)) return unavailable;
       const app = deployment.data.spec.template.spec.containers.find(container=>container.name==='odoo');
       if (!app) return unavailable;

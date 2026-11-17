@@ -156,7 +156,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     }] }),
     storage: { storageClass: settings.storageClass, size: settings.storageSize }
   } });
-  if (settings.buildsEnabled) await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
+  // With buildBackups.target objectStore the rollback snapshots live in the backup bucket (phase 5).
+  if (settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
     ...(capacityPlan && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
     resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }

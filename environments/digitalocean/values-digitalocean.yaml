@@ -68,6 +68,10 @@ github:
       mode: csi
     storageClass: do-block-storage
     storageSize: 2Gi
+    # Rollback snapshots and fresh Staging copies in the backup bucket, not on a volume per
+    # environment (phase 5; cost estimate B). buildBackupSize sizes each Job's scratch disk.
+    buildBackups:
+      target: objectStore
     buildBackupSize: 2Gi
     buildTestDatabaseSize: 4Gi
     checkLocalCapacity: false

@@ -35,6 +35,28 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
+{{- if eq (dig "buildBackups" "target" "volume" .) "objectStore" }}
+---
+# Build Jobs that keep rollback snapshots in the backup bucket (docs/PORTAL-PROVIDERS.md, phase 5).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-build-snapshots
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/build-snapshot: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+      ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
