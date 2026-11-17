@@ -5535,3 +5535,36 @@ hook ran. `/`, the three kit pages, `/request`, `/sign-in`, `/create-account`,
 gateway: no console errors or CSP reports, no horizontal overflow at 390 px.
 
 Rollback: `helm rollback odootec-store 53 -n odootec-store` (image `sha256:b207bd08…`).
+
+## Build pipeline end-to-end test and refresh fix (2026-11-17)
+
+New portal project `build-e2e-test` (Odoo 20.0, repository
+`heshammostafa77/build-e2e-test`) was driven through 25 builds: Production
+first build, clean upgrade with migration, syntax error, failing test, upgrade
+that fails only on the real database (rolled back, corrupted row restored),
+README-only, superseded push, deleted installed addon (refused); Development
+clean/broken/Rebuild; Staging fork from PRD, clean, broken, real-DB failure
+(rolled back), Rebuild with fresh data; portal merge STG-1 → PRD (code only,
+Production data kept, pre-update backup taken). All gates behaved as designed.
+
+One defect: every Staging **Rebuild with fresh data** failed in the `refresh`
+Job (`syntax error at or near "$"`) because Kubernetes collapses `$$` to `$`
+in container commands. Staging was restored by the rollback path. Fixed by PR
+#77 (merge `0537498`, named tag `$hmlab$` plus a regression test) and deployed:
+
+- **platform-setup** 200 → **201** (09:46 UTC), `--reuse-values` from a clean
+  export of `0537498`; render diff only `builds.mjs.gz` and the app checksum;
+  no build active. The retested fresh Rebuild succeeded (copy 5 s, check 67 s,
+  refresh 92 s, upgrade 18 s) with current Production rows, Staging-only rows
+  gone, sessions cleared and neutralization intact.
+
+Open findings (not fixed): Production/Staging checks do not try to install
+not-yet-installed repository addons; failure messages lose the cause (failed
+test names, exception line; failed Job logs vanish); expected build-Job
+failures fire `KubeJobFailed` for 7 days; first builds initialize an empty
+database twice; module-unchanged and README-only Production pushes still stop
+Odoo (~35 s) and take two backups; Staging refresh restore is slow for its
+size. The test project and repository remain for further tests.
+
+Rollback: `helm rollback platform-setup 200 -n hmlab-platform` (re-breaks fresh
+Rebuild).
