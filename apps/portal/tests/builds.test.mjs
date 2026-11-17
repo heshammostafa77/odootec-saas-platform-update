@@ -648,3 +648,117 @@ test('build logs fall back to the saved excerpt once the failed pod is gone', as
  assert.match(result.logs,/\[check \/ saved when the step failed\]\n\[odoo\]\nKeyError: x/);
  assert.ok(result.diagnostics.some(row=>/KeyError/.test(row.message)));
 });
+
+// No-downtime code rollouts (finding 6 of the 2026-11-17 end-to-end test).
+const emptyPlan = { install: [], upgrade: [] };
+const deploymentWrites = f => f.writes.filter(w => w.path.includes('/deployments/'));
+test('a passed check records its module plan for the rollout decision', async()=>{
+ const id='build-'+'b'.repeat(32);
+ const f=fixture('checking',{read:async path=>{
+  if(path.includes('/jobs/'+id+'-check'))return {status:200,data:{status:{succeeded:1,conditions:[{type:'Complete',status:'True'}]}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[{metadata:{name:'check-pod'},status:{}}]}};
+  if(path.includes('container=source'))return {status:200,data:'BUILD_MODULES:["demo"]'};
+  if(path.includes('container=odoo&limitBytes'))return {status:200,data:'restoring\nBUILD_MODULE_PLAN:{"available": ["new"], "install": [], "upgrade": []}\nodoo starts'};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'checked');
+ assert.deepEqual(state.modulePlan,emptyPlan);
+});
+
+test('nothing to install or upgrade: Odoo keeps serving, no maintenance route, no backups', async()=>{
+ const f=fixture('checked',{state:{modulePlan:emptyPlan}});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'upgrading'); assert.equal(state.live,true);
+ const jobs=f.writes.filter(w=>w.path.endsWith('/jobs'));
+ assert.deepEqual(jobs.map(w=>w.body.metadata.name),[state.id+'-upgrade']);
+ const env=jobs[0].body.spec.template.spec.containers[0].env;
+ assert.ok(env.some(e=>e.name==='BUILD_REQUIRE_NO_CHANGES'&&e.value==='true'));
+ assert.ok(!f.writes.some(w=>w.path.includes('/httproutes/')));
+ assert.ok(deploymentWrites(f).every(w=>w.body.spec.replicas===undefined));
+});
+
+test('module changes, fresh databases, fresh copies and the opt-out keep the full maintenance path', async()=>{
+ for (const [state, settings] of [[{modulePlan:{install:[],upgrade:['demo']}}], [{modulePlan:{install:['demo'],upgrade:[]}}], [{}],
+   [{modulePlan:emptyPlan,fresh:true}], [{modulePlan:emptyPlan,freshData:true}], [{modulePlan:emptyPlan},{buildLiveRollouts:false}]]) {
+  const f=fixture('checked',{state,settings});
+  await f.pipeline.step(f.record);
+  const saved=JSON.parse(f.writes.at(-1).body.data.state);
+  assert.equal(saved.phase,'quiescing',JSON.stringify(state)); assert.ok(!saved.live);
+ }
+ assert.throws(()=>fixture('checked',{settings:{buildLiveRollouts:'yes'}}),/buildLiveRollouts/);
+});
+
+test('a live rollout rolls the new revision out pod by pod after the upgrade job passes', async()=>{
+ const f=fixture('upgrading',{state:{live:true,modulePlan:emptyPlan},read:jobReader({['build-'+'b'.repeat(32)+'-upgrade']:'passed'})});
+ await f.pipeline.step(f.record);
+ const patch=deploymentWrites(f).at(-1).body.spec;
+ assert.deepEqual(patch.strategy,{type:'RollingUpdate',rollingUpdate:{maxSurge:1,maxUnavailable:0}});
+ assert.equal(patch.replicas,2); assert.ok(patch.template);
+ assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'deploying');
+});
+
+test('a failed live upgrade job leaves Production serving, unlocked and without a restore', async()=>{
+ const f=fixture('upgrading',{state:{live:true},read:jobReader({['build-'+'b'.repeat(32)+'-upgrade']:'failed'})});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'failed');
+ assert.match(state.message,/Production kept serving the previous revision/);
+ assert.ok(!f.writes.some(w=>w.path.endsWith('/jobs')));
+ assert.equal(deploymentWrites(f).at(-1).body.metadata.annotations['hmlab.io/build-lock'],null);
+});
+
+const liveDeploying=(extra,{healthy=true,unschedulable=false}={})=>{
+ const f=fixture('deploying',{state:{live:true,enteredAt:new Date(Date.now()-extra).toISOString()},read:async path=>{
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:previous,status:{observedGeneration:1,availableReplicas:healthy?2:1,updatedReplicas:healthy?2:1}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:unschedulable?[{metadata:{labels:{},annotations:{'hmlab.io/build-id':'build-'+'b'.repeat(32)}},status:{conditions:[{type:'PodScheduled',status:'False'}]}}]:[]}};
+  throw Error('Unexpected read '+path);
+ }});
+ return f;
+};
+test('a healthy live rollout restores the Recreate strategy and unlocks', async t=>{
+ t.mock.method(globalThis,'fetch',async()=>({status:200}));
+ const f=liveDeploying(1000); await f.pipeline.step(f.record);
+ const last=deploymentWrites(f).at(-1).body;
+ assert.deepEqual(last.spec.strategy,{type:'Recreate',rollingUpdate:null});
+ assert.equal(last.metadata.annotations['hmlab.io/build-lock'],null);
+ assert.match(JSON.parse(f.writes.at(-1).body.data.state).message,/without downtime/);
+});
+test('no room for a second Odoo pod switches to an in-place restart instead of failing', async()=>{
+ const f=liveDeploying(40000,{healthy:false,unschedulable:true}); await f.pipeline.step(f.record);
+ assert.deepEqual(deploymentWrites(f).at(-1).body.spec,{strategy:{type:'Recreate',rollingUpdate:null}});
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'deploying'); assert.equal(state.restartedInPlace,true);
+});
+test('a live rollout that never becomes ready returns to the previous revision without a restore', async()=>{
+ const f=liveDeploying(181000,{healthy:false}); await f.pipeline.step(f.record);
+ const spec=deploymentWrites(f).at(-1).body.spec;
+ assert.deepEqual(spec.template,previous.template); assert.equal(spec.strategy.type,'RollingUpdate');
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'recovering');
+ assert.ok(!f.writes.some(w=>w.path.endsWith('/jobs')));
+});
+
+test('a rolling update is not finished while the previous pod still runs beside an unready new one', async t=>{
+ // Live 2026-11-17: available (old pod) and updated (new pod) both matched mid-rollout; switching back to Recreate then cut 3 s.
+ t.mock.method(globalThis,'fetch',async()=>({status:200}));
+ for (const [status, done] of [[{observedGeneration:1,availableReplicas:1,updatedReplicas:1,replicas:2},false],[{observedGeneration:1,availableReplicas:1,updatedReplicas:1,replicas:1},true]]) {
+  const f=fixture('deploying',{state:{live:true,enteredAt:new Date().toISOString()},read:async path=>{
+   if(path.includes('/deployments/'))return {status:200,data:{metadata:{resourceVersion:'1',generation:1,annotations:{}},spec:{...previous,replicas:1},status}};
+   if(path.includes('/pods?'))return {status:200,data:{items:[]}};
+   throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  assert.equal(f.writes.some(w=>w.path.includes('/deployments/')),done);
+  if(done)assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'succeeded');
+ }
+});
+
+test('deployed Odoo pods drain for 5 s before stopping, so a rolling update drops no request', async()=>{
+ const f=fixture('upgrading',{state:{live:true,modulePlan:emptyPlan},read:jobReader({['build-'+'b'.repeat(32)+'-upgrade']:'passed'})});
+ await f.pipeline.step(f.record);
+ const odoo=deploymentWrites(f).at(-1).body.spec.template.spec.containers.find(c=>c.name==='odoo');
+ assert.deepEqual(odoo.lifecycle.preStop,{sleep:{seconds:5}});
+});

@@ -121,6 +121,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const localSnapshots = settings.buildLocalSnapshots ?? 2;
   // Odoo.sh-style Staging data: 'rebuild' copies Production only on Rebuild, 'always' on every Staging build.
   const stagingFreshData = settings.stagingFreshData ?? 'rebuild';
+  // Odoo.sh-style code-only rollouts: when the check finds nothing to install or upgrade, Odoo keeps serving
+  // (no maintenance window, no backups: the database does not change) and the new revision rolls out pod by pod.
+  const liveRollouts = settings.buildLiveRollouts ?? true;
+  if (typeof liveRollouts !== 'boolean') throw Error('buildLiveRollouts must be true or false');
   if (!['rebuild', 'always'].includes(stagingFreshData)) throw Error("stagingFreshData must be 'rebuild' or 'always'");
   if (!Number.isInteger(localSnapshots) || localSnapshots < 1 || localSnapshots > 10) throw Error('buildLocalSnapshots must be between 1 and 10');
   const core = '/api/v1/namespaces/' + ns;
@@ -326,6 +330,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
+        ...(mode === 'upgrade' && state.live ? [{ name: 'BUILD_REQUIRE_NO_CHANGES', value: 'true' }] : []),
         { name: 'BUILD_WEB_MODULE', value: state.webModule },
         ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256}] : []),
         ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
@@ -427,6 +432,16 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await setEnvironmentBackend(k,ns,state.environment,target);
   }
 
+  const rolling = { type: 'RollingUpdate', rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } };
+  const recreate = { type: 'Recreate', rollingUpdate: null };
+  const liveRollout = state => liveRollouts && !state.development && !state.fresh && !state.freshData && !state.saasSeed &&
+    !state.saasBootstrap && !state.restoreBootstrap && Array.isArray(state.modulePlan?.install) && Array.isArray(state.modulePlan?.upgrade) &&
+    !state.modulePlan.install.length && !state.modulePlan.upgrade.length;
+  async function surgeUnschedulable(state) {
+    const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + state.environment));
+    return pods.items.some(pod => !pod.metadata.labels?.['hmlab.io/build'] && pod.metadata.annotations?.['hmlab.io/build-id'] === state.id &&
+      pod.status?.conditions?.some(c => c.type === 'PodScheduled' && c.status === 'False'));
+  }
   async function setDeployment(state, spec, lock = state.id, suspended = false) {
     const path = deployments + '/' + state.environment + '-odoo';
     const current = await checked(path);
@@ -449,6 +464,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
+    // Keep serving while the pod is removed from Service and Envoy endpoints: without it the old pod of a
+    // rolling update refuses connections for about a second (live check 2026-11-17).
+    app.lifecycle = { ...app.lifecycle, preStop: { sleep: { seconds: 5 } } };
     hardenOdooPod(spec);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
       'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
@@ -456,8 +474,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   async function healthy(state) {
     const live = await checked(deployments + '/' + state.environment + '-odoo');
+    // status.replicas also counts the previous ReplicaSet's pods: during a rolling update the old pod is
+    // "available" and the new, not yet ready pod "updated", so all four must match before the rollout is done.
     if (live.status?.observedGeneration !== live.metadata.generation || live.status?.availableReplicas !== live.spec.replicas ||
-        live.status?.updatedReplicas !== live.spec.replicas) return false;
+        live.status?.updatedReplicas !== live.spec.replicas || (live.status?.replicas ?? live.spec.replicas) !== live.spec.replicas) return false;
     // A real HTTP readiness check, not just an open TCP socket.
     try {
       const response = await fetch('http://' + state.environment + '-odoo.' + ns + '.svc'+directHealthPath(live), { signal: AbortSignal.timeout(8000), redirect: 'manual' });
@@ -591,6 +611,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const requirements = requirementsOutcome(String(log.data));
       if (requirements) state.dependencyCheck = { outcome: requirements, at: new Date().toISOString() };
       state.modules = JSON.parse(String(log.data).split('\n').find(line => line.startsWith('BUILD_MODULES:')).slice(14));
+      if (!state.development) {
+        // Unreadable or missing plan: no live rollout, the full maintenance path runs.
+        try {
+          const head = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=odoo&limitBytes=262144', undefined, 'GET', { plainText: true });
+          const line = String(head.data || '').split('\n').find(entry => entry.startsWith('BUILD_MODULE_PLAN:'));
+          if (head.status === 200 && line) { const plan = JSON.parse(line.slice(18)); state.modulePlan = { install: plan.install, upgrade: plan.upgrade }; }
+        } catch { /* keep the full path */ }
+      }
       if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
     }
@@ -598,6 +626,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
       const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
+      if (liveRollout(state)) {
+        state.live = true;
+        await setDeployment(state, {});
+        await job(state, 'upgrade');
+        return save(record, state, 'upgrading', 'No module installs or upgrades: Odoo keeps serving while the new revision is prepared');
+      }
       try { await checkWorkerDisk(state); }
       catch (error) { return save(record, state, 'failed', error.message); }
       // Persist intent before any production mutation; restart/retry resumes this phase.
@@ -660,6 +694,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (state.phase === 'upgrading') {
       const status = await jobStatus(state.id + '-upgrade');
+      if (status === 'failed' && state.live) {
+        const reason = await explain(state, 'upgrade');
+        await setDeployment(state, {}, null, inactive);
+        return save(record, state, 'failed', 'Preparing the new revision failed: ' + reason + '\nProduction kept serving the previous revision without interruption');
+      }
+      if (status === 'passed' && state.live) {
+        await setDeployment(state, { replicas: Math.max(1, state.previous.replicas || 1), strategy: rolling, template: candidate(state) });
+        return save(record, state, 'deploying', 'Rolling out the new revision; the previous one keeps serving until it is ready');
+      }
       if (status === 'failed') {
         await job(state, 'restore');
         return save(record, state, 'restoring', 'Upgrade failed; restoring the pre-upgrade database. ' + await explain(state, 'upgrade'));
@@ -667,6 +710,24 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (status !== 'passed') return;
       await setDeployment(state, { replicas: inactive ? 0 : Math.max(1, state.previous.replicas || 1), template: candidate(state) });
       return save(record, state, 'deploying', 'Starting the new revision and checking HTTP readiness');
+    }
+    if (state.phase === 'deploying' && state.live) {
+      if (!await healthy(state)) {
+        const waited = Date.now() - Date.parse(state.enteredAt || state.updatedAt);
+        if (!state.restartedInPlace && waited > 30000 && await surgeUnschedulable(state)) {
+          // No room for a second Odoo pod: finish as an in-place restart (a short interruption) rather than fail.
+          state.restartedInPlace = true;
+          await setDeployment(state, { strategy: recreate });
+          return save(record, state, 'deploying', 'No capacity for a second Odoo pod; restarting in place');
+        }
+        if (waited < 180000) return;
+        state.failureReason = 'The new revision did not pass the HTTP readiness check within 3 minutes';
+        await setDeployment(state, { ...state.previous, replicas: Math.max(1, state.previous.replicas || 1), strategy: rolling });
+        return save(record, state, 'recovering', 'New revision failed readiness; returning to the previous revision');
+      }
+      await setDeployment(state, { strategy: recreate }, null, inactive);
+      return save(record, state, 'succeeded', state.restartedInPlace ? 'Checks passed and revision deployed with an in-place restart (no module changes)' :
+        'Checks passed and revision deployed without downtime (no module changes, no maintenance)');
     }
     if (state.phase === 'deploying') {
       if (!inactive && !await healthy(state)) {
@@ -702,6 +763,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         return;
       }
       await route(state, false, inactive);
+      if (state.live) {
+        await setDeployment(state, { strategy: recreate }, null, inactive);
+        return save(record, state, 'rolled_back', 'Rolled back: ' + (state.failureReason || 'unsuccessful rollout') +
+          '\nThe previous revision kept serving; the database was not changed');
+      }
       await setDeployment(state, {}, null, inactive);
       return save(record, state, state.noDatabaseChange ? 'failed' : 'rolled_back', state.failureMessage ||
         ('Rolled back: ' + (state.failureReason || 'unsuccessful rollout') + '\nPrevious database and code restored'));
@@ -839,7 +905,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange']) delete state[key];
+    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
@@ -860,7 +926,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
       ...(type === 'staging' && { freshData: true }) };
-    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }

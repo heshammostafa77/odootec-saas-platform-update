@@ -232,6 +232,10 @@ def _execute(check):
         plan['install'].append(bootstrap)
         plan['available'] = [name for name in plan['available'] if name != bootstrap]
     print('BUILD_MODULE_PLAN:' + json.dumps(plan, sort_keys=True), flush=True)
+    # A no-downtime rollout runs this while Odoo keeps serving: it must not install or upgrade anything.
+    if os.environ.get('BUILD_REQUIRE_NO_CHANGES') == 'true' and (plan['install'] or plan['upgrade']):
+        raise ValueError('Modules changed since the check (install: ' + (', '.join(plan['install']) or 'none') +
+                         '; upgrade: ' + (', '.join(plan['upgrade']) or 'none') + '); retry the build for a full upgrade with backups')
     command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
                '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state',
                '--addons-path=' + addons]

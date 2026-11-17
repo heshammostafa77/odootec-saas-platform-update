@@ -135,3 +135,26 @@ class ModulePolicies(unittest.TestCase):
                 self.assertNotIn('two',command)
 
 if __name__ == '__main__': unittest.main()
+
+
+class LiveRolloutGuard(unittest.TestCase):
+    def run_upgrade(self, installed, versions):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'modules.json').write_text(json.dumps(list(versions)))
+            (root/'versions.json').write_text(json.dumps(versions))
+            with patch.object(runner, 'WORK', root), patch.object(runner, 'validate_storage'), patch.object(runner, 'database_modules', return_value=installed), \
+                    patch.object(runner, 'canonical_version', side_effect=lambda v: v), patch.object(runner, 'neutralize'), patch.object(runner.subprocess, 'run') as run, \
+                    patch.dict(os.environ, {'BUILD_ADDONS_PATH': '/addons', 'FRESH_DATABASE': 'false', 'BUILD_REQUIRE_NO_CHANGES': 'true', 'HMLAB_NEUTRALIZE_DATABASE': 'false'}):
+                runner.execute(False)
+                return run
+
+    def test_live_rollout_refuses_a_module_upgrade(self):
+        with self.assertRaisesRegex(ValueError, 'Modules changed since the check .*upgrade: demo'):
+            self.run_upgrade({'demo': '20.0.1.0'}, {'demo': '20.0.1.1'})
+
+    def test_live_rollout_runs_when_nothing_changes(self):
+        run = self.run_upgrade({'demo': '20.0.1.0'}, {'demo': '20.0.1.0', 'new': '20.0.1.0'})
+        command = run.call_args_list[0].args[0]
+        self.assertNotIn('-u', command)
+        self.assertNotIn('-i', command)
