@@ -14,10 +14,15 @@ with push access to the test repositories, git and curl.
     scripts/build-regression.py --suite project  # build-e2e-test only
     scripts/build-regression.py --suite saas     # disposable SaaS tenant only
 
+Setup for the project suite: a portal project `build-e2e-test` on that repository
+with e2e_probe installed on Production (Odoo Apps, or `odoo -i e2e_probe` once) and a
+Staging forked as branch STG-1 (its STG-1 must not be behind PRD when forking).
+
 Takes about 30 minutes. Exit status 0 only when every case passes. Results are
 also written as JSON to --output (default: a new temporary directory).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -34,6 +39,13 @@ NAMESPACE = 'hmlab-projects'
 KUBECTL = shlex.split(os.environ.get('KUBECTL', 'sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf'))
 TERMINAL = {'succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required'}
 
+
+
+def staging_environment(project, branch):
+    """The portal names a Staging environment <project>-stg-<first 12 hex of sha256(branch)> (forkStaging)."""
+    return project + '-stg-' + hashlib.sha256(branch.encode()).hexdigest()[:12]
+
+
 # Disposable test targets only.
 TARGETS = {
     'project': {
@@ -41,8 +53,8 @@ TARGETS = {
         'module': 'e2e_probe',
         'production': {'branch': 'PRD', 'environment': 'build-e2e-test',
                        'host': 'build-e2e-test.dev.odootec.com'},
-        'staging': {'branch': 'STG-1', 'environment': 'build-e2e-test-stg-62c6021d77cd',
-                    'host': 'build-e2e-test-stg-62c6021d77cd.dev.odootec.com'},
+        'staging': {'branch': 'STG-1', 'environment': staging_environment('build-e2e-test', 'STG-1'),
+                    'host': staging_environment('build-e2e-test', 'STG-1') + '.dev.odootec.com'},
     },
     'saas': {
         # "Disposable isolation c" SaaS subscription. Its Kit modules are only
