@@ -1,5 +1,5 @@
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
-import { operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
+import { databaseInstances, operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
 import { saasProvisioningOverrides } from './saas-sizing.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -234,6 +234,22 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     };
   }
   const secretEnv = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
+  // HA databases (docs/PORTAL-PROVIDERS.md, phase 4): record the primary before the rollback snapshot and
+  // stop if a failover happens before the upgrade is verified. Single-instance databases are unaffected.
+  async function primaryEpoch(state) {
+    if (databaseInstances(settings, state.environment === state.project) < 2) return null;
+    const cluster = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.environment + '-db');
+    if ((cluster.spec?.instances || 1) < 2) return null;
+    const pod = cluster.status?.currentPrimary, timeline = cluster.status?.timelineID;
+    if (!pod || cluster.status?.targetPrimary !== pod || !Number.isInteger(timeline))
+      throw Error('The database is switching to another primary');
+    return { pod, timeline };
+  }
+  async function samePrimary(state) {
+    if (!state.primaryEpoch) return true;
+    try { return JSON.stringify(await primaryEpoch(state)) === JSON.stringify(state.primaryEpoch); }
+    catch { return false; }
+  }
   async function checkWorkerDisk(state, allowUnbound = false) {
     if (!settings.checkLocalCapacity) return;
     const claim = await checked(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
@@ -693,6 +709,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       await route(state, true);
       await setDeployment(state, { replicas: 0 });
       if (!await stopped(state)) return;
+      try { state.primaryEpoch = await primaryEpoch(state); }
+      catch (error) {
+        state.noDatabaseChange = true;
+        state.failureMessage = error.message + '; previous code retained. Retry the build once the database is healthy.';
+        await setDeployment(state, { replicas: inactive ? 0 : state.previous.replicas });
+        return save(record, state, 'recovering', 'Database failover in progress; restarting the unchanged previous revision');
+      }
       await job(state, 'backup');
       if (updateBackupRequired(state)) {
         try {
@@ -725,6 +748,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         return save(record, state, 'recovering', failed[1] + '; restarting the unchanged previous revision');
       }
       if (statuses.some(status => status !== 'passed')) return;
+      if (!await samePrimary(state)) {
+        // The snapshot may come from the old primary: never upgrade on top of it.
+        state.noDatabaseChange = true;
+        state.failureMessage = 'The database primary changed during the rollback snapshot; previous code retained. Retry the build.';
+        await setDeployment(state, { replicas: inactive ? 0 : state.previous.replicas });
+        return save(record, state, 'recovering', 'Database failover during the rollback snapshot; restarting the unchanged previous revision');
+      }
       state.backup = state.id + '-production.dump';
       if (state.freshData) {
         await job(state, 'refresh');
@@ -759,6 +789,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         return save(record, state, 'restoring', 'Upgrade failed; restoring the pre-upgrade database. ' + await explain(state, 'upgrade'));
       }
       if (status !== 'passed') return;
+      if (!await samePrimary(state)) {
+        // A failover during the upgrade: restore the pre-upgrade snapshot on the current primary.
+        await job(state, 'restore');
+        return save(record, state, 'restoring', 'The database primary changed during the upgrade; restoring the pre-upgrade database');
+      }
       await setDeployment(state, { replicas: inactive ? 0 : Math.max(1, state.previous.replicas || 1), template: candidate(state) });
       return save(record, state, 'deploying', 'Starting the new revision and checking HTTP readiness');
     }

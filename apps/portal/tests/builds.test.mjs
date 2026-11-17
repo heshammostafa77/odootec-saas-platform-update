@@ -861,3 +861,37 @@ test('a push to a Staging stopped for inactivity starts it again before the chec
  assert.equal(state.phase,'queued');
  assert.equal(state.message,'Starting the stopped Staging environment, then running checks');
 });
+const haReader=(statuses,{primary='sample-db-1',target=primary,timeline=1}={})=>async path=>{
+  if (path.endsWith('/clusters/sample-db')) return {status:200,data:{spec:{instances:2},status:{currentPrimary:primary,targetPrimary:target,timelineID:timeline}}};
+  return jobReader(statuses)(path);
+};
+const lastState=f=>JSON.parse(f.writes.filter(w=>w.path.includes('/configmaps/')).at(-1).body.data.state);
+test('HA builds record the database primary before the rollback snapshot and stop during a switchover',async()=>{
+  const ha={databaseInstances:2};
+  let f=fixture('quiescing',{settings:ha,read:haReader({})});await f.pipeline.step(f.record);
+  assert.deepEqual(lastState(f).primaryEpoch,{pod:'sample-db-1',timeline:1});
+  assert.ok(f.writes.some(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===f.state.id+'-backup'));
+  f=fixture('quiescing',{settings:ha,read:haReader({},{target:'sample-db-2'})});await f.pipeline.step(f.record);
+  assert.equal(lastState(f).phase,'recovering');assert.equal(lastState(f).noDatabaseChange,true);
+  assert.ok(!f.writes.some(w=>w.path.endsWith('/jobs')));
+  // Single-instance settings never read the cluster (HMLAB path unchanged).
+  f=fixture('quiescing',{read:jobReader({})});await f.pipeline.step(f.record);
+  assert.equal(lastState(f).primaryEpoch,null);
+});
+test('a failover during the snapshot keeps the database unchanged; during the upgrade it restores',async()=>{
+  const id='build-'+'b'.repeat(32),ha={databaseInstances:2},epoch={pod:'sample-db-1',timeline:1};
+  for (const [phase,statuses,cluster,next,jobName] of [
+    ['backing_up',{[id+'-backup']:'passed'},{},'upgrading',id+'-upgrade'],
+    ['backing_up',{[id+'-backup']:'passed'},{primary:'sample-db-2',timeline:2},'recovering',null],
+    ['upgrading',{[id+'-upgrade']:'passed'},{},'deploying',null],
+    ['upgrading',{[id+'-upgrade']:'passed'},{primary:'sample-db-2',timeline:2},'restoring',id+'-restore']
+  ]) {
+    const f=fixture(phase,{settings:ha,state:{primaryEpoch:epoch,backup:id+'-production.dump'},read:haReader(statuses,cluster)});
+    await f.pipeline.step(f.record);
+    const state=lastState(f);
+    assert.equal(state.phase,next,phase+' '+JSON.stringify(cluster));
+    const jobsCreated=f.writes.filter(w=>w.path.endsWith('/jobs')).map(w=>w.body.metadata.name);
+    assert.deepEqual(jobsCreated,jobName?[jobName]:[]);
+    if (next==='recovering') assert.match(state.failureMessage,/primary changed during the rollback snapshot/);
+  }
+});

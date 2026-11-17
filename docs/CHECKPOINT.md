@@ -25,10 +25,14 @@ note and that action preserve deployment and verification history.
   admission keeps its limits and readiness checks without node-local placement. The DigitalOcean
   profile now uses `csi` and the Staging limits (2 per project, 12 in total). HMLAB render: only the
   new code and the app checksum change (portal restart on the next rollout); behaviour unchanged.
-- **Phase 3, CSI admission** (in review): in csi mode a new Staging or Production environment must
+- **Phase 3, CSI admission** (merged, PR #98 `6b277bc`): in csi mode a new Staging or Production environment must
   fit in node allocatable minus pod requests, a per-node reserve and the CSI attach slots, with each
   database instance on its own worker; no node pinning. HMLAB render: app code and checksum only.
-  Next: phase 4 (Production database HA with primary-pinned Jobs).
+- **Phase 4, Production database HA** (in review): Staging copies default to one instance;
+  Production with 2+ instances replicates synchronously ('preferred' durability). Builds record the
+  primary before the rollback snapshot, and on a failover keep the database unchanged (snapshot) or
+  restore it (upgrade). The DigitalOcean profile uses 2 instances. HMLAB (1 instance): app code and
+  checksum only. Next: phase 5 (build backups in object storage).
 
 ## Monitoring namespace network policies (deployed)
 
