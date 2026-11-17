@@ -8,7 +8,7 @@
 //        [--kubeconfig PATH] [--apply --context NAME] [--allow-queued-mail]
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { smtpEgressPolicyName, smtpEgressPolicySpec, withCronThreads } from '../apps/portal/chart/app/production-runtime.mjs';
+import { runtimePlan as plan, smtpEgressPolicyName, smtpEgressPolicySpec } from '../apps/portal/chart/app/production-runtime.mjs';
 
 const namespace = 'hmlab-projects';
 const buildTerminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
@@ -40,34 +40,8 @@ export function parse(argv) {
   return options;
 }
 
-// Pure decision: what would change and why it may be refused. facts come from the cluster.
-export function plan(options, facts) {
-  const { deployment, policyExists, activeOperations, database } = facts;
-  const container = deployment.spec.template.spec.containers.find(c => c.name === 'odoo');
-  const refusals = [], warnings = [];
-  if (deployment.metadata.labels?.['hmlab.io/project'] !== options.project) refusals.push('Deployment is not owned by this project');
-  const environment = container?.env?.find(e => e.name === 'HMLAB_ENVIRONMENT')?.value;
-  // Older Production Deployments predate HMLAB_ENVIRONMENT; Staging always has it or its -stg-<hash> name.
-  if (environment === 'staging' || (environment && environment !== 'production') || /-stg-[a-f0-9]{12}$/.test(options.project))
-    refusals.push('Only Production environments are supported (found ' + (environment || 'a Staging name') + ')');
-  const currentArg = container?.args?.find(arg => arg.startsWith('--max-cron-threads='));
-  const currentThreads = currentArg ? Number(currentArg.split('=')[1]) : null;
-  const threads = options.cronThreads ?? currentThreads;
-  const args = container && threads !== null ? withCronThreads(container.args, threads) : container?.args;
-  const argsChange = JSON.stringify(args) !== JSON.stringify(container?.args);
-  const smtp = options.smtpEgress ?? policyExists;
-  const policyChange = smtp !== policyExists;
-  if (deployment.metadata.annotations?.['hmlab.io/build-lock']) refusals.push('A build holds the rollout lock');
-  if (activeOperations.length) refusals.push('Finish active builds or imports first: ' + activeOperations.join(', '));
-  if (threads > 0 && smtp && database.queuedMail > 0 && !options.allowQueuedMail)
-    refusals.push(database.queuedMail + ' queued outgoing e-mails would be sent at once; review them or pass --allow-queued-mail');
-  if (threads > 0 && !smtp) warnings.push('Scheduled actions will run without SMTP egress: outgoing e-mails will fail and be marked as exceptions');
-  if (threads > 0 && database.overdueCrons > 0) warnings.push(database.overdueCrons + ' active scheduled actions are overdue and will run soon after the restart');
-  if (smtp && !database.mailServers) warnings.push('No active outgoing mail server is configured in Odoo; configure one (Settings > Technical > Outgoing Mail Servers)');
-  return { project: options.project, current: { cronThreads: currentThreads, smtpEgress: policyExists },
-    target: { cronThreads: threads, smtpEgress: smtp }, argsChange, policyChange, restartsOdoo: argsChange,
-    database, refusals, warnings, args };
-}
+// The decision logic is shared with the portal's Project Settings.
+export { plan };
 
 function main() {
   const options = parse(process.argv.slice(2));
