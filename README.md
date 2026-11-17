@@ -56,6 +56,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `portal-196` | `9e907a9` | Portal revision 196: code default SaaS PostgreSQL CPU limit 2 cores |
 | `store-53` | `b776d65` | Store revision 53 (image `sha256:b207bd08…`): OdooTec Console admin redesign (PR #61) |
 | `ui-65` | `b776d65` | React UI (`platform-ui-preview`) revision 65: OdooTec Console header, lists and fonts (PR #61) |
+| `ui-66` | `05b14f2` | React UI revision 66: dark mode with a moon/sun button (PR #63) |
 
 ## Checks
 

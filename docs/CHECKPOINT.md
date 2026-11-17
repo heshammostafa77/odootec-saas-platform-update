@@ -5370,3 +5370,18 @@ unchanged.
 
 Rollback: `helm rollback platform-ui-preview 64 -n hmlab-platform` and
 `helm rollback odootec-store 52 -n odootec-store` (image `sha256:60a0a9e1…`).
+
+## Portal dark mode live (2026-11-17)
+
+PR #63 (merge `05b14f2`) adds dark mode to the React portal UI: moon/sun button
+in the main, project and SaaS workspace headers (choice kept per browser,
+otherwise the system setting); legacy `styles.css` colours use the Console
+tokens; log, shell and monitor panes stay dark in both themes.
+
+`platform-ui-preview` revision 65 → **66** (02:15 UTC). Render diff against
+live: only the JS/CSS bundle names and contents; server and chart unchanged.
+`/projects` and `/ui-preview/` 200, new bundle 200 and contains the theme code,
+CSP unchanged. During the pod switch (~10 s) a page from the old pod could
+request old bundle names and get 404 until reload.
+
+Rollback: `helm rollback platform-ui-preview 65 -n hmlab-platform`.
