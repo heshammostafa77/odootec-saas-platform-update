@@ -464,6 +464,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
+    // Keep serving while the pod is removed from Service and Envoy endpoints: without it the old pod of a
+    // rolling update refuses connections for about a second (live check 2026-11-17).
+    app.lifecycle = { ...app.lifecycle, preStop: { sleep: { seconds: 5 } } };
     hardenOdooPod(spec);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
       'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
