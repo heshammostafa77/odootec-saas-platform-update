@@ -216,6 +216,15 @@ Development never do (their data is neutralized and their Odoo always runs with
   selects the serving Odoo pods only (not build Jobs) and allows TCP 25, 465, 587
   and 2525 to public addresses; private, cluster, CGNAT, loopback and
   link-local ranges stay blocked.
+- **From the portal** (project owner): **Project Settings → Production Runtime**
+  shows the current state, active Odoo mail servers and queued e-mails, and
+  previews warnings and refusals for the chosen setting (scheduled actions off,
+  1 or 2 threads; outgoing mail blocked or allowed). **Apply** uses the same
+  checks as the script below (`runtimePlan` in `production-runtime.mjs`); queued
+  e-mails need the explicit *Send the N queued e-mails* tick. Changing scheduled
+  actions restarts Production Odoo; changing mail only adds or removes the policy.
+  The database counts are read with a short read-only `psql` in the PostgreSQL
+  primary (`project-runtime.mjs`).
 - **Existing projects**, one at a time:
   `node scripts/production-runtime.mjs --project NAME --cron-threads 1 --smtp-egress on`
   prints a read-only plan: current and target settings, overdue scheduled

@@ -21,6 +21,7 @@ import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './proje
 import { provisionProject } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
+import { projectRuntime } from './project-runtime.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -1493,6 +1494,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     void reconcile();
   }
 
+  const runtime = config.provisioning?.namespace && projectRuntime({ kubernetes, namespace: config.provisioning.namespace,
+    activeOperations: async project => [
+      ...(builds && await builds.hasActive(project) ? ['a build'] : []),
+      ...(imports && await imports.hasActive(project) ? ['an import'] : [])] });
   // Staging idle stop (Odoo.sh-style): see staging-idle.mjs. stagingIdleDays 0 turns it off.
   const idleDays = Number(config.provisioning?.stagingIdleDays ?? 90);
   let latestCache = { at: 0, value: null };
@@ -1649,7 +1654,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -1980,6 +1985,31 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           const [status, body] = await provisionOne(() => forkStaging(pilot, url.searchParams.get('source'), url.searchParams.get('branch')));
           send(status, body);
         }
+      } else if (path === '/api/project-runtime' && ['GET', 'POST'].includes(req.method)) {
+        // Production scheduled actions and outgoing mail (Project Settings → Production Runtime).
+        if (!session || !projectAdministrator || (req.method === 'POST' &&
+            (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
+          send(403, { error: 'Only the project owner can change the Production runtime.' }); return true;
+        }
+        const pilot = (await dynamicProjects()).find(item => item.project === url.searchParams.get('project'));
+        if (!runtime || !pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
+          send(404, { error: 'The Production runtime is unavailable for this project.' }); return true;
+        }
+        const input = req.method === 'POST' ? await smallJson(req) : {
+          ...(url.searchParams.has('cronThreads') && { cronThreads: Number(url.searchParams.get('cronThreads')) }),
+          ...(url.searchParams.has('smtpEgress') && { smtpEgress: url.searchParams.get('smtpEgress') === 'on' }) };
+        const target = {
+          ...(input?.cronThreads !== undefined && { cronThreads: input.cronThreads }),
+          ...(input?.smtpEgress !== undefined && { smtpEgress: input.smtpEgress }),
+          allowQueuedMail: input?.allowQueuedMail === true };
+        if ((target.cronThreads !== undefined && (!Number.isInteger(target.cronThreads) || target.cronThreads < 0 || target.cronThreads > 2)) ||
+            (target.smtpEgress !== undefined && typeof target.smtpEgress !== 'boolean')) {
+          send(422, { error: 'Choose 0 to 2 scheduled-action threads and whether outgoing mail is allowed.' }); return true;
+        }
+        try {
+          const result = req.method === 'POST' ? await runtime.apply(pilot.project, target) : await runtime.review(pilot.project, target);
+          send(result.status, result.body);
+        } catch (error) { send(error.status || 503, { error: error.message }); }
       } else if (path === '/api/project-storage' && req.method === 'GET') {
         if (!session || !projectAdministrator) {
           send(403, { error: 'Only the portal owner can view project storage.' });
