@@ -13,7 +13,7 @@ export async function environmentRoutes(k,namespace,environment){
 }
 export async function setEnvironmentBackend(k,namespace,environment,target){
  const routes=await environmentRoutes(k,namespace,environment),normal=environment+'-odoo';let changed=false;
- const backends=[normal,'build-maintenance','subscription-expired','subscription-suspended'];
+ const backends=[normal,'build-maintenance','subscription-expired','subscription-suspended','staging-stopped'];
  if(!backends.includes(target))throw Error('Unknown serving backend');
  for(const r of routes){
   const direct=proxyMode(r)==='envoy-only',ws=r.metadata.name.endsWith('-ws');

@@ -95,6 +95,8 @@ data:
 {{ .Files.Get "app/project-merge.mjs" | indent 4 }}
   project-envoy.mjs: |
 {{ .Files.Get "app/project-envoy.mjs" | indent 4 }}
+  staging-idle.mjs: |
+{{ .Files.Get "app/staging-idle.mjs" | indent 4 }}
   project-proxy.mjs: |
 {{ .Files.Get "app/project-proxy.mjs" | indent 4 }}
 

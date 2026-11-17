@@ -268,6 +268,7 @@
 | **[code]** `productionRuntime.smtpEgress` (default false; creates `<project>-smtp-egress` for new Production projects) | `chart/app/production-runtime.mjs`, `chart/app/project-workload.mjs` |
 | **[code]** `stagingFreshData` (`rebuild` default: fresh Production copy only on Rebuild; `always`: on every Staging build) | `chart/app/builds.mjs` |
 | **[code]** `buildInstallCheck` (`true` default: Production and Staging checks also try to install repository addons that are not installed yet, on the check copy, and show failures as warnings; `false`: skip) | `chart/app/builds.mjs`, `chart/app/build-runner.py` |
+| **[code]** `stagingIdleDays` (`90` default: stop a Staging environment after this many days without a push or build, keeping its data; `0`: never stop) | `chart/app/staging-idle.mjs`, `chart/templates/project-provisioning.yaml` |
 | **[code]** `buildLiveRollouts` (`true` default: when the check finds nothing to install or upgrade, Production and Staging roll out without maintenance or backups; `false`: always the full maintenance path) | `chart/app/builds.mjs` |
 | **[code]** `buildBackupSize` | `c59af69:chart/app/builds.mjs:189`, `c59af69:chart/app/project-workload.mjs:143`, `c59af69:chart/app/staging-capacity.mjs:13`, `c59af69:chart/app/staging-capacity.mjs:50` |
 | **[code]** `buildsEnabled` | `767d0c0:runtime/cloud-workloads.mjs:40`, `c59af69:chart/app/github.mjs:217`, `c59af69:chart/app/project-workload.mjs:140`, `c59af69:chart/app/project-workload.mjs:32`, `c59af69:chart/app/project-workload.mjs:81` |

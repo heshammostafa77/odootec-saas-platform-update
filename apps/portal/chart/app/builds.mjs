@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
+import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -523,6 +524,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
       if (await readmeOnly(state, access)) return save(record, state, 'skipped', readmeSkipMessage);
       const deployment = await checked(deployments + '/' + state.environment + '-odoo');
+      // A push to a Staging stopped for inactivity starts it again before the checks; the rollout then
+      // captures the running workload as its rollback target.
+      if (!state.development && state.environment !== state.project && deployment.metadata.annotations?.[stoppedAnnotation]) {
+        await resumeStaging(k, ns, state.environment);
+        return save(record, state, 'queued', 'Starting the stopped Staging environment, then running checks');
+      }
       if (deployment.metadata.annotations?.[buildLock] && deployment.metadata.annotations[buildLock] !== state.id) {
         return save(record, state, 'failed', 'A previous rollout needs recovery before another deployment can start');
       }
@@ -986,5 +993,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches };
+  // Newest non-Development build per environment, for the Staging idle stop.
+  async function latestByEnvironment() {
+    const latest = new Map();
+    for (const item of await all()) {
+      const s = JSON.parse(item.data.state);
+      if (!s.development && s.environment && !(latest.get(s.environment) >= s.createdAt)) latest.set(s.environment, s.createdAt);
+    }
+    return latest;
+  }
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
 }
