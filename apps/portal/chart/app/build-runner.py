@@ -134,6 +134,15 @@ def version_key(version):
     return tuple(parts)
 
 
+def older_modules(versions, installed, normalize=lambda v: v):
+    """Installed modules whose version in this commit is lower than in the database (Odoo cannot downgrade)."""
+    older = []
+    for name in sorted(set(versions) & set(installed)):
+        if installed[name] and version_key(normalize(versions[name])) < version_key(installed[name]):
+            older.append((name, installed[name], normalize(versions[name])))
+    return older
+
+
 def module_plan(versions, installed, previous=(), development=False, policy='all', selected=(), normalize=lambda v: v):
     """Plan from the target database, never from the staging database's activation state."""
     missing = (set(previous) - set(versions)) & set(installed)
@@ -332,6 +341,11 @@ env.cr.commit()
         neutralize(addons)
     if check and os.environ.get('BUILD_DEVELOPMENT') != 'true' and plan['available'] and os.environ.get('BUILD_INSTALL_CHECK', 'true') == 'true':
         install_trial(plan['available'], addons)
+    if check and os.environ.get('BUILD_DEVELOPMENT') != 'true':
+        # Printed last so the portal reads it with the install warnings (e.g. a Staging branch behind Production).
+        for name, database, branch in older_modules(versions, installed, canonical_version):
+            print('BUILD_WARNING:' + json.dumps(name + ': the database has ' + database + ' but this commit has ' + branch +
+                  ' (older). Odoo does not downgrade modules; merge Production into this branch.'), flush=True)
     print('BUILD_CHECK_PASSED' if check else 'BUILD_UPGRADE_PASSED', flush=True)
 
 

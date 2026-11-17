@@ -641,9 +641,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         } catch { /* keep the full path */ }
         try {
           const tail = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=odoo&tailLines=40', undefined, 'GET', { plainText: true });
-          const warnings = String(tail.data || '').split('\n').filter(entry => entry.startsWith('BUILD_INSTALL_WARNING:'))
-            .map(entry => JSON.parse(entry.slice(22))).filter(entry => Array.isArray(entry.modules) && typeof entry.reason === 'string')
-            .map(entry => 'Cannot install ' + entry.modules.join(', ') + ': ' + redactLog(entry.reason).slice(0, 500));
+          const lines = String(tail.data || '').split('\n');
+          const warnings = [
+            ...lines.filter(entry => entry.startsWith('BUILD_WARNING:')).map(entry => JSON.parse(entry.slice(14)))
+              .filter(entry => typeof entry === 'string').map(entry => redactLog(entry).slice(0, 500)),
+            ...lines.filter(entry => entry.startsWith('BUILD_INSTALL_WARNING:'))
+              .map(entry => JSON.parse(entry.slice(22))).filter(entry => Array.isArray(entry.modules) && typeof entry.reason === 'string')
+              .map(entry => 'Cannot install ' + entry.modules.join(', ') + ': ' + redactLog(entry.reason).slice(0, 500))].filter(Boolean);
           if (warnings.length) state.warnings = warnings.slice(0, 5);
         } catch { /* warnings are advisory */ }
       }

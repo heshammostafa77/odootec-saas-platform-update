@@ -188,3 +188,27 @@ class InstallTrial(unittest.TestCase):
             with self.subTest(env=env):
                 run, printed = self.run_check(env)
                 self.assertFalse([c for c in run.call_args_list if '-i' in c.args[0] and 'extra' in c.args[0]])
+
+
+class OlderModuleWarning(unittest.TestCase):
+    def test_older_modules_lists_only_lower_versions(self):
+        self.assertEqual(runner.older_modules({'a': '20.0.1.0.2', 'b': '20.0.1.0.3', 'c': '20.0.1.0.4', 'new': '1.0'},
+                                              {'a': '20.0.1.0.3', 'b': '20.0.1.0.3', 'c': '20.0.1.0.3'}),
+                         [('a', '20.0.1.0.3', '20.0.1.0.2')])
+
+    def test_check_warns_when_the_branch_is_behind_the_database(self):
+        for env, expected in [({}, 1), ({'BUILD_DEVELOPMENT': 'true', 'DEVELOPMENT_MODULE_POLICY': 'none'}, 0)]:
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root/'modules.json').write_text('["demo"]')
+                (root/'versions.json').write_text('{"demo": "20.0.1.0.2"}')
+                with patch.object(runner, 'WORK', root), patch.object(runner, 'validate_storage'), patch.object(runner, 'database_modules', return_value={'demo': '20.0.1.0.3'}), \
+                        patch.object(runner, 'canonical_version', side_effect=lambda v: v), patch.object(runner, 'neutralize'), \
+                        patch.object(runner.subprocess, 'run', return_value=MagicMock(returncode=0, stdout='')), patch('builtins.print') as printed, \
+                        patch.dict(os.environ, {'BUILD_ADDONS_PATH': '/addons', 'FRESH_DATABASE': 'false', **env}):
+                    runner.execute(True)
+                lines = [str(c.args[0]) for c in printed.call_args_list if c.args and str(c.args[0]).startswith('BUILD_WARNING:')]
+                self.assertEqual(len(lines), expected)
+                if expected:
+                    self.assertEqual(json.loads(lines[0][14:]), 'demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). '
+                                     'Odoo does not downgrade modules; merge Production into this branch.')
