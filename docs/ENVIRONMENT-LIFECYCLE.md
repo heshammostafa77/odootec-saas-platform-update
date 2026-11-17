@@ -281,3 +281,42 @@ See the current checkpoint for deployed source/revision and final live results.
 Regression coverage includes metadata pagination/empty lists, UID preconditions,
 branch recreation/default/Production protection, interrupted deletion, missed
 webhooks, new-project admission, PostgreSQL readiness and snapshot headroom checks.
+
+### Live build regression run
+
+`scripts/build-regression.py` repeats the build-pipeline tests against the live
+cluster after any pipeline change and deploy. It touches only the disposable
+`build-e2e-test` project and the disposable SaaS tenant "Disposable isolation c"
+(`saas-1d76ed31…`), and refuses to start if a build is already running there or if
+a customer environment is configured. Run it on `k8s-cp01` (or with `KUBECTL`
+pointing at a working kubectl) with `gh` signed in:
+
+```bash
+scripts/build-regression.py                  # both suites, about 30 minutes
+scripts/build-regression.py --suite project  # build-e2e-test only
+scripts/build-regression.py --suite saas     # SaaS tenant only
+```
+
+Each case pushes a scripted commit, waits for the build and checks the phase,
+live or full path, backups, warnings, failure reason, the module version in the
+database and failed requests to the login page (polled every 0.5 s):
+
+| Case | Expected |
+|---|---|
+| P1 code-only push to Production | live rollout, no backup, 0 failed requests |
+| P2 version bump | full path with backups, database upgraded |
+| P3 broken data file | failed at the check with a ParseError, Production untouched |
+| P4 upgrade failing only in the Production Job | rolled back, database unchanged |
+| P5 back to the good code | live rollout, 0 failed requests |
+| S1 merge Production into Staging | succeeded, no warnings |
+| S2 Staging version ahead | full path |
+| S3 Staging code older than its database | live rollout with the older-code warning |
+| S4 Staging fixed | live rollout, no warnings |
+| M1 merge Staging into Production | full path with backups, database upgraded |
+| T1 SaaS code-only push | live rollout, 0 failed requests |
+| T2 SaaS broken data file | failed at the check |
+| T3 SaaS revision that never becomes ready | rolled back, previous revision kept serving |
+| T4 SaaS back to the starting code | live rollout; tenant files as before the run |
+
+The `e2e_probe` version on `build-e2e-test` advances by two each run. The script
+exits non-zero if any case fails and writes `build-regression.json`.
