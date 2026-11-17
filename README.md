@@ -58,6 +58,8 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `ui-65` | `b776d65` | React UI (`platform-ui-preview`) revision 65: OdooTec Console header, lists and fonts (PR #61) |
 | `ui-66` | `05b14f2` | React UI revision 66: dark mode with a moon/sun button (PR #63) |
 | `ui-67` | `be8f3f7` | React UI revision 67: OdooTec Cloud Platform landing page for signed-out visitors (PR #65) |
+| `portal-199` | `f3e93d7` | Portal revision 199: `POST /github/logout` sign out (PR #70); includes revision 198 (PR #69) |
+| `ui-69` | `f3e93d7` | React UI revision 69: account menu and Sign out (PR #70); includes revision 68 (PR #66) |
 
 ## Checks
 
