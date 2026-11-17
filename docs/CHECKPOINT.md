@@ -5767,3 +5767,32 @@ then deployed live in 64 s; the install check passed and the module appeared
 as available in Apps. The project was deleted through the portal (15 resources
 removed, no PersistentVolumes left); the GitHub repository is kept.
 
+
+## Production runtime in Project Settings live (2026-11-17)
+
+PR #99 (merge `3543a10`) and fix PR #102 (merge `d94585b`): project owners switch
+Production **scheduled actions** (off, 1 or 2 cron threads) and **outgoing mail**
+(`<project>-smtp-egress` policy) per project in **Project Settings → Production
+Runtime**, with the safety checks of `scripts/production-runtime.mjs` (shared as
+`runtimePlan`). #102 reads queued mail only when Odoo's mail app is installed.
+
+- **platform-setup** 211 → **212** (`3543a10`, with **platform-ui-preview** 73 →
+  **74**) → **213** (`d94585b`). Each export render diff showed only app code and the
+  checksum; no build active; `/healthz` 200.
+- These deploys also shipped the DigitalOcean provider-settings PRs merged in
+  between (#95, #96, #98, #100, #101). HMLAB values set none of their settings
+  (storage mode stays `local`, build snapshots on volumes, one database instance),
+  so HMLAB behaviour is unchanged. `scripts/build-regression.py --suite saas` after
+  213: 4/4 passed (T1 live rollout 81 s, 0 failed requests; T2 broken code stopped
+  at the check; T3 never-ready revision rolled back, 0 failed requests; T4 back to
+  the starting code).
+- Read-only check after 213 on all six Production projects: scheduled actions off
+  and mail blocked everywhere; no Odoo outgoing mail server configured anywhere;
+  overdue scheduled actions 2 (`construction-saas-kit`, `hmlab-ee20-verify`) and 37
+  (each SaaS tenant). No project setting was changed.
+- `build-e2e-test` was deleted by the owner on 2026-11-17, so the regression
+  script's project suite needs a recreated project before its next run; the SaaS
+  suite still works.
+
+Rollback: `helm rollback platform-setup 211 -n hmlab-platform` and
+`helm rollback platform-ui-preview 73 -n hmlab-platform`.
