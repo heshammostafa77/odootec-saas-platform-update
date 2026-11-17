@@ -1,4 +1,4 @@
-const buildJob = /^(build-[a-f0-9]{32})-(?:check|backup|upgrade|restore)$/;
+const buildJob = /^(build-[a-f0-9]{32})-(?:copy|check|backup|refresh|upgrade|restore)$/;
 const environmentName = /^[a-z0-9][a-z0-9-]{0,100}$/;
 const ranges = new Set([1, 6, 24, 48, 168]);
 const selector = (label, pattern) => label + '=~' + JSON.stringify(pattern);
@@ -32,7 +32,7 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
   const ns = 'namespace=' + JSON.stringify(namespace);
   const resources = names => ns + ',' + selector('pod', names);
   const runtime = scope.environments.length && resources('(?:' + scope.environments.join('|') + ')-(?:odoo-.+|db-[0-9]+)');
-  const builds = scope.builds.length && resources('(?:' + scope.builds.join('|') + ')-(?:check|backup|upgrade|restore)-.+');
+  const builds = scope.builds.length && resources('(?:' + scope.builds.join('|') + ')-(?:copy|check|backup|refresh|upgrade|restore)-.+');
   const containers = ',container!="",container!="POD",image!=""';
   const runtimeTargets = runtime ? [['Project environments', runtime]] : [];
   const buildTargets = builds ? [['Build jobs', builds]] : [];
@@ -52,7 +52,7 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
     ['Construction Kit Production build backup volume', 'hmlab_project_local_disk_bytes{claim="construction-saas-kit-build-backups"}']
   ] : [];
   if (builds) {
-    const jobs = selector('build_job', '(?:' + scope.builds.join('|') + ')-(?:check|backup|upgrade|restore)');
+    const jobs = selector('build_job', '(?:' + scope.builds.join('|') + ')-(?:copy|check|backup|refresh|upgrade|restore)');
     disk.push(['Build scratch', buildPeak('sum(hmlab_build_scratch_disk_bytes{' + jobs + '})', builds)]);
   }
   const definitions = [

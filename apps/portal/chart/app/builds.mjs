@@ -78,6 +78,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   const ns = settings.namespace;
   // Validated at startup so a bad value can never stop a rollout that is already in maintenance.
   const localSnapshots = settings.buildLocalSnapshots ?? 2;
+  // Odoo.sh-style Staging data: 'rebuild' copies Production only on Rebuild, 'always' on every Staging build.
+  const stagingFreshData = settings.stagingFreshData ?? 'rebuild';
+  if (!['rebuild', 'always'].includes(stagingFreshData)) throw Error("stagingFreshData must be 'rebuild' or 'always'");
   if (!Number.isInteger(localSnapshots) || localSnapshots < 1 || localSnapshots > 10) throw Error('buildLocalSnapshots must be between 1 and 10');
   const core = '/api/v1/namespaces/' + ns;
   const maps = core + '/configmaps';
@@ -105,11 +108,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName }) =>
-        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits,
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData }) =>
+        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData),
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
   }
-  async function enqueue(pilot, event, live, development = false) {
+  async function enqueue(pilot, event, live, development = false, options = {}) {
     const sha = event.after;
     const branch = event.ref.slice('refs/heads/'.length);
     const id = 'build-' + hash(pilot.stateName + ':' + branch + ':' + sha).slice(0, 32);
@@ -122,7 +125,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
       version: pilot.record.data.odooVersion || '20.0',
-      environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production' };
+      environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production',
+      ...(!development && pilot.parentStateName && !pilot.stagingPending && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
     const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
       name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
     }, data: { state: JSON.stringify(state) } });
@@ -227,6 +231,33 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   const updateBackupRequired = state => Boolean(backupTemplate && settings.backups?.enabled && settings.backups.preUpdateBackup !== false &&
     !state.development && !state.fresh && state.environment === state.project);
+  // Fresh Staging data: a dump of the Production database, written to Staging's rollback volume.
+  const sourceDump = state => '/backups/' + state.id + '-source.dump';
+  function copySource(state) {
+    // Shared backup lock: waits for a running Production upgrade, never blocks daily backups.
+    const command = "find /backups -maxdepth 1 -name '*-source.dump' ! -name '" + state.id + "-source.dump' -delete; " +
+      'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-source.tmp; mv /backups/' + state.id + '-source.tmp ' + sourceDump(state);
+    const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\nc.cursor().execute('SELECT pg_advisory_lock_shared(704821914241)')\n" +
+      snapshotGuard + "\ncur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0]," +
+      quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi') + ")\ntry: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
+    return { ...pg(state, command, true), command: ['python3', '-c', script],
+      env: [{ name: 'PGHOST', value: state.project + '-db-rw' }, { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
+        secretEnv('PGPASSWORD', state.project + '-db-app', 'password')] };
+  }
+  // Replace the public schema from a custom-format dump and restore the metrics grants.
+  const restoreFrom = (state, file, after = '') =>
+    'test -s ' + file + '; pg_restore --list ' + file + " | sed '/ SCHEMA - public /d' > /backups/" + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
+    'pg_restore --exit-on-error --no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo ' + file + '; ' +
+    "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
+    "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
+    "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;' " +
+    "WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') " +
+    "AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL\n" +
+    "\\gexec\n" + after + "HMLAB_RESTORE_ACL";
+  // Same clean-up as the Staging fork import: Production sessions, Connect tickets and host do not carry over.
+  const stagingImportSql = "DO $$ BEGIN IF to_regclass('public.hmlab_http_session') IS NOT NULL THEN TRUNCATE hmlab_http_session; END IF; " +
+    "IF to_regclass('public.hmlab_connect_ticket') IS NOT NULL THEN TRUNCATE hmlab_connect_ticket; END IF; END $$;\n" +
+    "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url');\n";
   function extraction(state) {
     const spec = sourceSpec(state);
     return { name: 'source', image: state.image, command: ['python3', '/runner/runner.py', 'extract'], volumeMounts: spec.mounts,
@@ -277,7 +308,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       ))}});
       spec.initContainers = [extraction(state)];
       if (type === 'check') {
-        if (!state.development) spec.initContainers.push({ ...pg(state,
+        if (!state.development && !state.freshData) spec.initContainers.push({ ...pg(state,
           'until pg_isready -h "$PGHOST" -U odoo -d odoo; do sleep 2; done; pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-check.tmp; mv /backups/' + state.id + '-check.tmp /backups/' + state.id + '-check.dump', true), name: 'snapshot' });
         spec.volumes.push({ name: 'checkdb', emptyDir: { sizeLimit: settings.buildTestDatabaseSize || '4Gi' } });
         const postgres = pg(state, 'if ! test -s /checkdb/data/PG_VERSION; then initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB -c max_connections=50');
@@ -285,28 +316,27 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           volumeMounts: [{ name: 'checkdb', mountPath: '/checkdb' }],
           startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 40 } });
         // The check dump is only needed to seed this pod's database; never leave it on the rollback volume.
-        const restore = state.development ? 'createdb odoo' :
+        const restore = state.development ? 'createdb odoo' : state.freshData ?
+          'createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo ' + sourceDump(state) :
           "trap 'rm -f /backups/" + state.id + "-check.dump' EXIT; createdb odoo; pg_restore --exit-on-error --no-owner --no-acl --dbname=odoo /backups/" + state.id + '-check.dump';
         spec.initContainers.push({ ...pg(state, restore), name: 'restore' });
       }
       spec.containers = [odoo(state, type === 'check' ? 'check' : 'upgrade')];
+    } else if (type === 'copy') {
+      spec.containers = [copySource(state)];
     } else {
       let command = 'pg_dump --format=custom --no-owner --no-acl --file=/backups/' + state.id + '-production.tmp; mv /backups/' + state.id + '-production.tmp /backups/' + state.id + '-production.dump';
-      if (type === 'restore') command =
-        'test -s /backups/' + state.id + '-production.dump; pg_restore --list /backups/' + state.id + '-production.dump | sed \'/ SCHEMA - public /d\' > /backups/' + state.id + '-restore.list; psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo"; ' +
-        'pg_restore --exit-on-error --no-owner --no-acl --use-list=/backups/' + state.id + '-restore.list --dbname=odoo /backups/' + state.id + '-production.dump; ' +
-        "psql -v ON_ERROR_STOP=1 <<'HMLAB_RESTORE_ACL'\n" +
-        "SELECT 'GRANT USAGE ON SCHEMA public TO cnpg_metrics_exporter; " +
-        "GRANT SELECT ON public.hmlab_filestore_metrics TO cnpg_metrics_exporter;' " +
-        "WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') " +
-        "AND to_regclass('public.hmlab_filestore_metrics') IS NOT NULL\n" +
-        "\\gexec\nHMLAB_RESTORE_ACL";
+      if (type === 'restore') command = restoreFrom(state, '/backups/' + state.id + '-production.dump');
+      // The Production dump is only needed for this restore; the rollback dump stays for recovery.
+      if (type === 'refresh') command = "trap 'rm -f " + sourceDump(state) + "' EXIT; " + restoreFrom(state, sourceDump(state), stagingImportSql);
       spec.containers = [pg(state, command, true)];
     }
     const podLabels = labels(state);
     if (!state.development) {
-      await ensureJobDatabasePolicy(k, ns, state.environment);
-      podLabels[jobDatabaseLabel] = state.environment;
+      // The copy Job reads Production only; every other Job uses its own environment's database.
+      const database = type === 'copy' ? state.project : state.environment;
+      await ensureJobDatabasePolicy(k, ns, database);
+      podLabels[jobDatabaseLabel] = database;
     }
     // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
     // (default 7 days), so failed builds stop alerting once they age out (L4).
@@ -464,6 +494,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           state.backupVolumeSize = ownClaim.data.spec.resources.requests.storage;
         if (ownClaim.status === 200) await checkWorkerDisk(state, true);
       }
+      // A first Staging build already runs on the fork's fresh import.
+      if (state.freshData && (state.fresh || state.environment === state.project)) delete state.freshData;
+      if (state.freshData) {
+        const production = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.project + '-db');
+        if (!production.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
+          return save(record, state, 'failed', 'Production PostgreSQL is not ready, so no fresh copy was taken. Retry when Production is healthy.');
+      }
       state.parts = await packageSource(state);
       await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
         spec: { podSelector: { matchLabels: { 'hmlab.io/project': state.environment } }, policyTypes: ['Ingress'], ingress: [{
@@ -476,8 +513,19 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
             resources: { requests: { storage: state.backupVolumeSize || storage.buildBackupSize || '10Gi' } } }
         });
       }
+      if (state.freshData) {
+        await job(state, 'copy');
+        return save(record, state, 'copying', 'Copying the Production database for a fresh Staging build');
+      }
       await job(state, 'check');
       return save(record, state, 'checking', 'Checking syntax, modules and tests against an isolated database');
+    }
+    if (state.phase === 'copying') {
+      const status = await jobStatus(state.id + '-copy');
+      if (status === 'failed') return save(record, state, 'failed', 'Could not copy the Production database; Staging was not changed. ' + await jobError(state.id + '-copy'));
+      if (status !== 'passed') return;
+      await job(state, 'check');
+      return save(record, state, 'checking', 'Checking syntax, modules and tests against a neutralized copy of Production');
     }
     if (state.phase === 'checking') {
       const status = await jobStatus(state.id + '-check');
@@ -538,8 +586,22 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       if (statuses.some(status => status !== 'passed')) return;
       state.backup = state.id + '-production.dump';
+      if (state.freshData) {
+        await job(state, 'refresh');
+        return save(record, state, 'refreshing', 'Backup complete; replacing Staging data with the fresh Production copy');
+      }
       await job(state, 'upgrade');
       return save(record, state, 'upgrading', 'Backup complete; applying the tested addon upgrade');
+    }
+    if (state.phase === 'refreshing') {
+      const status = await jobStatus(state.id + '-refresh');
+      if (status === 'failed') {
+        await job(state, 'restore');
+        return save(record, state, 'restoring', 'Copying Production data failed; restoring the previous Staging database. ' + await jobError(state.id + '-refresh'));
+      }
+      if (status !== 'passed') return;
+      await job(state, 'upgrade');
+      return save(record, state, 'upgrading', 'Fresh Production data in place; neutralizing it and applying the tested addon upgrade');
     }
     if (state.phase === 'upgrading') {
       const status = await jobStatus(state.id + '-upgrade');
@@ -687,7 +749,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
     const state = JSON.parse(record.data.state);
     if (state.phase === 'skipped') return { phase: state.phase, logs: readmeSkipMessage, diagnostics: [] };
-    const phases = ['check', 'backup', 'upgrade', 'restore'];
+    const phases = ['copy', 'check', 'backup', 'refresh', 'upgrade', 'restore'];
     const last = Math.max(0, phases.indexOf(state.jobType || 'check'));
     const sections = [], diagnostics = [];
     for (const phase of phases.slice(0, last + 1)) {
@@ -720,6 +782,27 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
+  // Odoo.sh "Rebuild": the latest Development or Staging build of a branch runs again for the same
+  // commit; a Staging rebuild always takes a fresh, neutralized copy of Production first.
+  async function rebuild(id) {
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
+    const previous = await checked(maps + '/' + id);
+    if (previous.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
+    const old = JSON.parse(previous.data.state);
+    const type = old.environmentType || (old.development ? 'development' : old.environment === old.project ? 'production' : 'staging');
+    const fail = (message, status = 409) => { const error = Error(message); error.status = status; throw error; };
+    if (type === 'production') fail('Production cannot be rebuilt. Push a commit or retry a failed build.');
+    const same = (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.environment === old.environment && s.branch === old.branch && Boolean(s.development) === Boolean(old.development));
+    if (same.some(s => !terminal.has(s.phase))) fail('A build for this branch is still running.');
+    if (same.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id !== old.id) fail('Only the latest build of a branch can be rebuilt.');
+    const now = new Date().toISOString();
+    const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
+      message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
+      ...(type === 'staging' && { freshData: true }) };
+    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
+    return { build: state.id, freshData: Boolean(state.freshData) };
+  }
   const hasActive = async project => {
     for (const record of await all()) {
       const state = JSON.parse(record.data.state);
@@ -732,5 +815,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches };
 }

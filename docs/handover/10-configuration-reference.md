@@ -266,6 +266,7 @@
 | **[code]** `buildLocalSnapshots` (default 2, 1-10; Production rollback dumps kept on the local volume) | `chart/app/builds.mjs` `localSnapshots` |
 | **[code]** `productionRuntime.cronThreads` (default 0, 0-4; new Production projects only) | `chart/app/production-runtime.mjs`, `chart/app/project-workload.mjs` |
 | **[code]** `productionRuntime.smtpEgress` (default false; creates `<project>-smtp-egress` for new Production projects) | `chart/app/production-runtime.mjs`, `chart/app/project-workload.mjs` |
+| **[code]** `stagingFreshData` (`rebuild` default: fresh Production copy only on Rebuild; `always`: on every Staging build) | `chart/app/builds.mjs` |
 | **[code]** `buildBackupSize` | `c59af69:chart/app/builds.mjs:189`, `c59af69:chart/app/project-workload.mjs:143`, `c59af69:chart/app/staging-capacity.mjs:13`, `c59af69:chart/app/staging-capacity.mjs:50` |
 | **[code]** `buildsEnabled` | `767d0c0:runtime/cloud-workloads.mjs:40`, `c59af69:chart/app/github.mjs:217`, `c59af69:chart/app/project-workload.mjs:140`, `c59af69:chart/app/project-workload.mjs:32`, `c59af69:chart/app/project-workload.mjs:81` |
 | **[code]** `buildSnapshots` | `767d0c0:runtime/cloud-build-snapshots.mjs:35`, `767d0c0:runtime/cloud-build-snapshots.mjs:43`, `767d0c0:runtime/cloud-build-snapshots.mjs:67`, `767d0c0:runtime/cloud-build-snapshots.mjs:9` |

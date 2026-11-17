@@ -49,6 +49,43 @@ temporary files. The check pod deletes its own copy of the Production dump when
 it ends. Set `provisioning.backups.preUpdateBackup: false` to turn the off-node
 backup off; local dumps are then never pruned, as before.
 
+## Staging fresh copy and Rebuild (Odoo.sh-style)
+
+A Staging build can run on a **fresh, neutralized copy of Production** instead of
+the Staging database it already has:
+
+1. `copying`: Job `<build>-copy` dumps the Production database to the Staging
+   rollback volume. It runs with Production's job-database label, so it can read
+   Production's PostgreSQL only, and takes the shared backup lock, so it waits for
+   a running Production upgrade. Space is checked first, and older `-source.dump`
+   files are removed.
+2. `checking`: the isolated check database is restored from that copy, not from
+   Staging.
+3. After the usual quiesce and Staging rollback dump, `refreshing`: Job
+   `<build>-refresh` replaces Staging's `public` schema with the copy, truncates
+   sessions and Connect tickets, and removes `hmlab.connect_initialized` and
+   `web.base.url`, as the fork import does. The copy is deleted afterwards.
+4. `upgrading`: the normal Staging upgrade, with Odoo neutralization before and
+   after, so no Production mail server, cron, payment or IAP setting stays active.
+
+If the copy fails, Staging is untouched. If the refresh, upgrade or readiness check
+fails, the Staging rollback dump is restored. The first build after a fork, and
+Production and Development builds, never copy. Attachments are stored in
+PostgreSQL, so there is no separate filestore to copy.
+
+**When it happens:** `provisioning.stagingFreshData`, which is `rebuild` (default)
+or `always`.
+- With `rebuild`, Staging keeps its data across pushes and copies only when an
+  administrator clicks **Rebuild with fresh data**.
+- With `always`, every Staging push copies Production first.
+
+**Rebuild:** in Builds, administrators can rebuild the newest finished build of a
+Development or Staging branch for the same commit, once nothing is running for that
+branch. Development rebuilds run the checks again on a new database; Staging
+rebuilds always take a fresh copy. Production is never rebuilt; retry a failed
+build or push a commit. API: `POST /api/project-builds?rebuild=<build>` (same-origin,
+`X-HMLAB-Project: 1`).
+
 ## Production runtime: scheduled actions and outgoing mail
 
 Like Odoo.sh, Production can run scheduled actions and send e-mail; Staging and

@@ -5462,3 +5462,19 @@ configure their own outgoing mail server in Odoo; the platform provides no
 default relay. Before enabling a project, tell its owner to add one, otherwise
 mail is marked as failed. Rollback for an enabled project:
 rerun the script with `--cron-threads 0 --smtp-egress off --apply`.
+
+## Staging fresh copy and Rebuild (code ready, not deployed)
+
+Branch `feat/staging-fresh-rebuild` (2026-11-17), Odoo.sh parity item 3 from the
+build pipeline review. Staging builds can run on a fresh, neutralized copy of
+Production (new build phases `copying` and `refreshing`, Jobs `<build>-copy` and
+`<build>-refresh`), and Builds gets **Rebuild** for the newest Development or
+Staging build (Staging rebuilds always copy). Default
+`provisioning.stagingFreshData: rebuild` keeps Staging data across pushes.
+Details: [environment lifecycle](ENVIRONMENT-LIFECYCLE.md#staging-fresh-copy-and-rebuild-odoosh-style).
+
+Not deployed. It needs `platform-setup` (portal) and `platform-ui-preview`
+(Rebuild button and phase labels). After deploying, verify with one Staging
+Rebuild: the `-copy` Job reaches Production's database, the check and refresh
+succeed, Staging shows Production records with mail servers and crons
+neutralized and Connect working, and the Staging volume keeps no `-source.dump`.
