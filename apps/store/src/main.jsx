@@ -5,6 +5,7 @@ import './console/console.css';
 import logoUrl from './console/odootec-logo.png';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
 import { api, Icon, useTheme } from './ui.jsx';
+import { KitPreview } from './kit-preview.jsx';
 import { AuthShell, Home, OdooAddress, RequestWizard, SiteHeader, SolutionPage, kits, planPrice, money, suggestAddress } from './site.jsx';
 
 const products = {
@@ -323,7 +324,7 @@ function Account({account}) {
         </select>
       </label>
       {screen==='My subscription' ? <>
-        <section className="panel plan-card"><div className="instance"><img className="plan-thumb" src={'/images/'+selected.solution+'.webp'} alt=""/><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
+        <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
             ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
             ...(kits[selected.solution] ? [['Plan price',money(planPrice(selected.solution,selected.seats,selected.term).monthly)+' / month (demo)']] : []),

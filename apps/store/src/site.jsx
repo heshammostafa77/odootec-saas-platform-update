@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import logoUrl from './console/odootec-logo.png';
 import { api, Icon, useTheme } from './ui.jsx';
+import { KitPreview, KitStack } from './kit-preview.jsx';
 import './site.css';
 
 // Demo prices for the pilot: USD per user per month. No payment is collected.
@@ -192,7 +193,7 @@ const faq = [['How is the price calculated?', 'Each kit has a price per user per
 function KitCard({id}) {
   const kit = kits[id];
   return <article className="kit-card">
-    <div className="kit-card-media"><img src={'/images/' + id + '.webp'} alt="" loading="lazy"/><span className="kit-badge"><Icon name={kit.icon}/>{kit.short}</span></div>
+    <div className="kit-card-media"><KitPreview id={id}/><span className="kit-badge"><Icon name={kit.icon}/>{kit.short}</span></div>
     <div className="kit-card-body">
       <h3>{kit.name}</h3><p>{kit.tagline}</p>
       <ul>{kit.modules.slice(0, 4).map(([name]) => <li key={name}><Icon name="check"/>{name}</li>)}</ul>
@@ -225,7 +226,7 @@ export function Home() {
         <ul className="site-trust"><li><Icon name="cloud"/>Hosted Odoo</li><li><Icon name="database"/>Daily backups</li><li><Icon name="clock"/>Ready after approval</li></ul>
       </div>
       <div className="site-hero-visual">
-        <div className="hero-frame"><img src="/images/hero.webp" alt="Odoo workspace with project schedules, dashboards and cloud monitoring"/></div>
+        <KitStack/>
         <div className="hero-chip chip-a"><Icon name="check"/><div><strong>Instance ready</strong><small>acme.dev.odootec.com</small></div></div>
         <div className="hero-chip chip-b"><Icon name="users"/><div><strong>25 users · 12 months</strong><small>{money(planPrice('construction', 25, 12).monthly)} / month</small></div></div>
       </div>
@@ -267,7 +268,7 @@ export function SolutionPage({id}) {
         <div className="site-hero-actions"><a className="button primary large" href={'/request?solution=' + id}>Subscribe <Icon name="arrowRight"/></a><a className="button large" href="#kit-pricing">Calculate price</a></div>
         <p className="kit-from">From <strong>{money(kit.price * .8)}</strong> per user / month with a 24-month plan · {money(kit.price)} monthly</p>
       </div>
-      <div className="site-hero-visual"><div className="hero-frame"><img src={'/images/' + id + '.webp'} alt={kit.name + ' workspace'}/></div></div>
+      <div className="site-hero-visual"><div className="hero-frame"><KitPreview id={id}/></div></div>
     </div></section>
     <section className="site-section"><div className="site-wrap">
       <div className="section-head"><p className="site-eyebrow">What’s inside</p><h2>Everything a {kit.short.toLowerCase()} team runs on</h2></div>
@@ -318,7 +319,7 @@ export function RequestWizard({account, domain}) {
       <form className="wizard-card" onSubmit={next}>
         {step === 0 && <><h2>Which kit fits your business?</h2><p className="muted">You can subscribe to other kits later.</p>
           <div className="kit-options" role="radiogroup" aria-label="Solution">{kitIds.map(id => <button type="button" role="radio" aria-checked={kit === id} key={id} onClick={() => setKit(id)}>
-            <img src={'/images/' + id + '.webp'} alt=""/><div><strong>{kits[id].name}</strong><span>{kits[id].tagline}</span><small>{money(kits[id].price)} per user / month</small></div><i aria-hidden="true"><Icon name="check"/></i></button>)}</div></>}
+            <KitPreview id={id}/><div><strong>{kits[id].name}</strong><span>{kits[id].tagline}</span><small>{money(kits[id].price)} per user / month</small></div><i aria-hidden="true"><Icon name="check"/></i></button>)}</div></>}
         {step === 1 && <><h2>How many users, for how long?</h2><p className="muted">Users are the people who sign in to Odoo. Longer periods lower the monthly price.</p>
           <div className="field"><span className="field-label">Number of users</span><div className="users-row"><Stepper value={seats} onChange={setSeats} label="Number of users"/>
             <input className="users-range" type="range" min="1" max="200" value={Math.min(200, Number(seats) || 1)} onChange={e => setSeats(e.target.value)} aria-label="Number of users"/></div>
@@ -365,7 +366,7 @@ export function AuthShell({title, subtitle, children}) {
         <p>Sign in or create your account to finish your request.</p></>
         : <><p className="site-eyebrow">OdooTec Store</p><h2>Odoo for your industry, ready when you are.</h2>
           <ul>{kitIds.map(id => <li key={id}><Icon name={kits[id].icon}/>{kits[id].name}</li>)}</ul></>}
-      <img src="/images/hero.webp" alt="" aria-hidden="true"/>
+      {kit ? <KitPreview id={kit}/> : <KitStack/>}
     </div></aside>
   </main>;
 }
