@@ -3,8 +3,6 @@
 import argparse,hashlib,importlib.util,json,re,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-overlay_spec=importlib.util.spec_from_file_location("cloud_overlay",Path(__file__).with_name("cloud_overlay.py"))
-overlay=importlib.util.module_from_spec(overlay_spec);overlay_spec.loader.exec_module(overlay)
 spec=importlib.util.spec_from_file_location('platform_config',Path(__file__).with_name('platform.py'))
 configmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(configmod)
 
@@ -34,7 +32,7 @@ def objects(c):
         's3Credentials':{'accessKeyId':{'name':c['backup']['existingSecret'],'key':'ACCESS_KEY_ID'},'secretAccessKey':{'name':c['backup']['existingSecret'],'key':'ACCESS_SECRET_KEY'}},'wal':{'compression':'gzip'},'data':{'compression':'gzip'}},'retentionPolicy':'30d','instanceSidecarConfiguration':{'resources':{'requests':{'cpu':'100m','memory':'128Mi','ephemeral-storage':'256Mi'},'limits':{'cpu':'500m','memory':'256Mi','ephemeral-storage':'1Gi'}}}}
     items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-backup',ns,store))
     items.append(obj('postgresql.cnpg.io/v1','Cluster','platform-db',ns,{
-        'instances':3,'imageName':postgres_image(),'enableSuperuserAccess':False,
+        'instances':c['platformDatabaseInstances'],'imageName':postgres_image(),'enableSuperuserAccess':False,
         'resources':{'requests':{'cpu':'500m','memory':'1Gi','ephemeral-storage':'256Mi'},'limits':{'cpu':'2','memory':'2Gi','ephemeral-storage':'1Gi'}},
         'affinity':{'topologyKey':'kubernetes.io/hostname','podAntiAffinityType':'required'},
         'postgresql':{'parameters':{'shared_buffers':'512MB','effective_cache_size':'1GB','work_mem':'4MB','maintenance_work_mem':'64MB','max_connections':'100'}},
@@ -42,17 +40,6 @@ def objects(c):
         'plugins':[{'name':'barman-cloud.cloudnative-pg.io','isWALArchiver':True,'parameters':{'barmanObjectName':install+'-backup'}}]}))
     items.append(obj('postgresql.cnpg.io/v1','ScheduledBackup',install+'-daily',ns,{'schedule':'0 0 1 * * *','backupOwnerReference':'self','cluster':{'name':'platform-db'},'method':'plugin','pluginConfiguration':{'name':'barman-cloud.cloudnative-pg.io'}}))
     return items
-
-
-def portal_values(c):
-    configmod.validate(c)
-    return {'baseDomain':c['baseDomain'],'portalHost':'portal.'+c['baseDomain'],'auth':{'existingSecret':c['secretRefs']['bootstrap']},
-      'gateway':{'enabled':True,'name':c['installation']+'-gateway','namespace':c['platformNamespace'],'httpsListener':'https','httpListener':'http','redirect':True},
-      'postgres':{'clusterName':'platform-db','instances':3,'storageClass':c['storageClass'],'size':'10Gi','image':postgres_image(),'topologyKey':'kubernetes.io/hostname'},
-      'resources':{'requests':{'cpu':'50m','memory':'128Mi'},'limits':{'memory':'512Mi'}},
-      # A bootstrap UI preview is safe to render; the unported project lifecycle
-      # must NOT be enabled by pretending local admission can manage CSI/HA.
-      'github':{'enabled':False,'existingSecret':c['github']['existingSecret'],'owner':c['github']['owner'],'provisioning':{}}}
 
 
 def image_references(c):
@@ -65,17 +52,15 @@ def render(c,directory):
     if out.exists():raise ValueError('Output exists; render into a new directory and compare rather than overwrite')
     out.mkdir(parents=True)
     manifests={'apiVersion':'v1','kind':'List','items':objects(c)}
-    files={'bootstrap.resources.json':manifests,'portal.bootstrap.values.json':portal_values(c),'target-images.json':image_references(c)}
+    files={'bootstrap.resources.json':manifests,'target-images.json':image_references(c)}
     for name,value in files.items():(out/name).write_text(json.dumps(value,indent=2)+'\n')
-    # Self-contained portal build input survives losing the original HMLAB repo.
-    overlay_report=overlay.render(out/'chart')
     filesums={str(p.relative_to(out)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.rglob('*')) if p.is_file()}
     result={'context':c['context'],'rendered':True,'executed':False,'installationReady':False,'mode':'bootstrap-preview-only',
       'portalHost':'portal.'+c['baseDomain'],'existingPortal':'portal.cloud.odootec.com is not changed or repointed',
-      'source':'4422bebb59184436c6dfc8765cfc2b8cbf1d366d','sha256':filesums,'cloudOverlayCheckpoint':'1F',
-      'cloudRuntimeTransport':'in-memory-test-only','cloudOverlay':overlay_report,
+      'sha256':filesums,
+      'portal':'Installed separately from apps/portal with Helm (deploy.py portal-plan / portal-install)',
       'requirements':['Compatible CNPG/Barman, Gateway API/Envoy controllers must be installed first','TLS wildcard Secret and bootstrap/backup credential Secrets must exist through a secure flow','Selected CSI class/reclaim policy and independent backup endpoint need target validation'],
-      'blockedFeatures':configmod.PENDING,'githubProjectLifecycleEnabled':False,
+      'blockedFeatures':configmod.PENDING,
       'recovery':'Fresh solution bootstrap only. No existing Odoo database/attachment/session restore.'}
     (out/'render-report.json').write_text(json.dumps(result,indent=2)+'\n')
     return result

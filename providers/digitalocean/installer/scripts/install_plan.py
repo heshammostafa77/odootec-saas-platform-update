@@ -66,7 +66,7 @@ def network(c,p):
  add(platform,'portal-db',{LABEL:c['installation'],'odoo-platform.io/component':'portal'},policyTypes=['Egress'],egress=[{'to':[db],'ports':[{'port':5432,'protocol':'TCP'}]}])
  return [stamp(x,c,'network') for x in items]
 
-def plan(c,p,dependencies=None,portal=None):
+def plan(c,p,dependencies=None):
  validate(c,p);boot=module('bootstrap');base=boot.objects(c);install=c['installation'];ns=c['platformNamespace'];steps=[]
  def add(id,needs,objects=None,references=None,ready=None):steps.append({'id':id,'dependsOn':needs,'objects':objects or [],'secretReferences':references or [],'ready':ready or {'type':'observed-generation'},'timeoutSeconds':600})
  add('namespaces',[],[stamp(x,c,'namespace') for x in base if x['kind']=='Namespace'])
@@ -110,15 +110,14 @@ def plan(c,p,dependencies=None,portal=None):
   if obj['kind']=='ObjectStore' and p['backupTrust']['mode']=='secretCA':obj['spec']['configuration']['endpointCA']={'name':p['backupTrust']['caSecret'],'key':p['backupTrust']['caKey']}
  add('database',['barman-cloud','secrets','network'],database,ready={'type':'cnpg-ready-and-three-distinct-workers'})
  add('backup-schedule',['database'],[stamp(x,c,'backup') for x in base if x['kind']=='ScheduledBackup'])
- add('portal',['database','dns','secrets','state'],[stamp(x,c,'portal') for x in portal or []],ready={'type':'portal-https-and-target-identity','host':'portal.'+c['baseDomain']})
+ # The portal is not part of bootstrap: deploy.py portal-plan/portal-install apply the shared charts with Helm.
  blockers=['Cloud creation/live deployment disabled','Real CSI, network, DNS/TLS, S3/restore and failover acceptance required','Independent Odoo images and published snapshot worker still need destination pull verification']
- if dependencies is None or portal is None:blockers.append('Full artifact/portal resource render not attached')
+ if dependencies is None:blockers.append('Full artifact resource render not attached')
  if p['network']['reviewedForLive'] is not True:blockers.append('Example egress/control-plane CIDRs are not reviewed for a live target')
  return {'schemaVersion':1,'context':c['context'],'installation':install,'configSHA256':digest(c),'policySHA256':digest(p),'artifactSHA256':digest(module('dependencies').lock()),'steps':steps,'applyEnabled':False,'providerAcceptance':False,'blockers':blockers}
 
 def render(c,p,cache,output):
  import yaml
- import subprocess,tempfile,os
  out=Path(output)
  if out.exists():raise ValueError('Output exists; compare a fresh render')
  deps=module('dependencies');docs,_=deps.render_documents(cache,c['platformNamespace'],c['installation'])
@@ -130,11 +129,7 @@ def render(c,p,cache,output):
   if doc['kind']!='CustomResourceDefinition' and 'odoo-platform.io/component' not in labels:
    if not candidates:raise ValueError('Cannot prove dependency component provenance')
    labels['odoo-platform.io/component']=max(candidates,key=len)
- with tempfile.TemporaryDirectory() as t:
-  boot=module('bootstrap');boot.render(c,Path(t)/'portal')
-  r=subprocess.run(['helm','template',c['installation'],str(Path(t)/'portal/chart'),'-n',c['platformNamespace'],'-f',str(Path(t)/'portal/portal.bootstrap.values.json')],capture_output=True,text=True,check=True,env={**os.environ,'KUBECONFIG':str(Path(t)/'no-cluster')})
-  portal=[x for x in yaml.safe_load_all(r.stdout) if x]
- result=plan(c,p,docs,portal);out.mkdir(parents=True);(out/'install-plan.json').write_text(json.dumps(result,indent=2)+'\n')
+ result=plan(c,p,docs);out.mkdir(parents=True);(out/'install-plan.json').write_text(json.dumps(result,indent=2)+'\n')
  return {'rendered':True,'applyEnabled':False,'steps':len(result['steps']),'planSHA256':digest(result)}
 if __name__=='__main__':
  q=argparse.ArgumentParser(description=__doc__);q.add_argument('--config',required=True);q.add_argument('--policy',required=True);q.add_argument('--cache',required=True);q.add_argument('--output',required=True);a=q.parse_args()

@@ -19,9 +19,9 @@ historical records such as `docs/CHECKPOINT.md` use the old paths.
 | installer repository root | `providers/digitalocean/installer/` |
 
 Each component keeps its Helm chart next to its code because the charts embed the
-code (`.Files.Get "app/…"`). The installer still carries a frozen platform copy in
-`providers/digitalocean/installer/vendor/hmlab/` (from `4422beb`, 222 commits older
-than the deployed portal). Replacing that copy with `apps/` is tracked follow-up work.
+code (`.Files.Get "app/…"`). The installer no longer carries a platform copy: it installs `apps/portal` and `apps/ui` with
+Helm (`providers/digitalocean/installer/scripts/portal_release.py`, docs/PORTAL-PROVIDERS.md).
+Its former `vendor/hmlab`, `overlays/` and `runtime/` were removed on 2026-11-17.
 
 To read a file as it was deployed, use the old path at the tag, for example
 `git show portal-179:chart/app/server.mjs`.

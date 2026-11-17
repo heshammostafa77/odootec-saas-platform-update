@@ -18,10 +18,11 @@ Their implementation is now present; real-provider acceptance is still pending.
 | `terraform-apply` | Apply only the separately authorized exact saved plan, with state locking; no implicit plan, destroy or replacement |
 | `bootstrap` | Verify DOKS account/name/region/version/endpoint/context/cluster UID; dry-run then create/update owned resources, persist receipts and wait for real readiness |
 | `credentials` | No-echo fresh inputs or local TLS/CA file paths; preserve matching owned Secret UIDs/versions and replicate exact required keys |
-| `activation-plan` | Read the completed bootstrap receipts and locally render an explicit pilot plan; no writes |
-| `activate` | Separately reviewed native pilot server, namespace roles, support services and selected references; only `pilot-` project creation |
+| `portal-plan` | Offline: render the shared portal charts (`apps/portal/terminal-chart`, `apps/portal/chart`, `apps/ui/chart`) with the DigitalOcean profile and installation values; record the git revision and a digest |
+| `portal-install` | After a `portal` grant for that digest and a completed bound bootstrap: re-render, refuse any difference, then `helm upgrade --install --atomic` the three releases |
 
-The normal Helm preview/server and legacy lifecycle remain disabled. No generic
+The portal is the same Helm chart HMLAB runs (docs/PORTAL-PROVIDERS.md); the installer's
+former portal copy, cloud runtime and pilot activation were retired on 2026-11-17. No generic
 `--enable-live=true` or simulated success receipt authorizes a real operation.
 Grant files are operator confirmation records, not cryptographic signatures or
 substitutes for Kubernetes/provider permissions. Never create them during this
@@ -164,36 +165,29 @@ checks DNS/Gateway/TLS coverage when creating projects; the shared wildcard stay
 
 Readiness checks CRD/controller generations, certificate SAN/expiry, Gateway address,
 DNS match, three Ready CNPG instances on distinct workers, Secret references and
-portal HTTPS identity. They are readiness probes, not restore/failover certification.
+Secret references. They are readiness probes, not restore/failover certification.
 A timed-out run stays paused until an explicit `--resume-timeout` with a fresh
 matching grant. Eligible completed-run updates use `--new-attempt`; database/image/
 bootstrap/storage, CRD and other protected migrations are refused.
 
-## Future native pilot activation
+## Portal install
 
-After completed bootstrap, use its current bootstrap grant to render the pilot plan:
+After the bootstrap completed, package the React UI from a clean checkout
+(`npm run package` in `apps/ui`), then render and review the portal plan offline. An optional
+private values file (never committed) can add values such as `github.ownerId`:
 
 ```sh
-python scripts/deploy.py activation-plan --bundle build/deployment-review-v1 --authorization state/bootstrap-grant.json --endpoint TARGET_ENDPOINT --cluster-id CLUSTER_ID --cluster-uid CLUSTER_UID --journal state/bootstrap.json --output state/pilot-plan.json
-python scripts/deploy.py authorize --bundle build/deployment-review-v1 --phase activate --cluster-uid CLUSTER_UID --activation-plan state/pilot-plan.json --output state/pilot-grant.json
-python scripts/deploy.py activate --bundle build/deployment-review-v1 --authorization state/pilot-grant.json --endpoint TARGET_ENDPOINT --cluster-id CLUSTER_ID --cluster-uid CLUSTER_UID --journal state/bootstrap.json --activation-plan state/pilot-plan.json
+python scripts/deploy.py portal-plan --bundle build/deployment-review-v1 --output state/portal-plan [--values state/portal.private.yaml]
+python scripts/deploy.py authorize --bundle build/deployment-review-v1 --phase portal --cluster-uid CLUSTER_UID --portal-plan state/portal-plan --output state/portal-grant.json
+python scripts/deploy.py portal-install --bundle build/deployment-review-v1 --authorization state/portal-grant.json --endpoint TARGET_ENDPOINT --cluster-id CLUSTER_ID --cluster-uid CLUSTER_UID --journal state/bootstrap.json --portal-plan state/portal-plan [--values state/portal.private.yaml]
 ```
 
-Inspect roles, Secret refs, support services and descriptor hash first. The default
-server is replaced only by this separately confirmed pilot command. It binds the
-original journal UID and actual portal Pod/container UID, keeps one replica/Recreate,
-and creates only project names starting `pilot-`. No business-production mode is
-implemented or certified. Existing rename/Retry/recovery-unlock/object-deletion
-blocks remain. Health explicitly reports mode=pilot/providerAcceptance=false.
-
-Native adapters provide rotating in-cluster token/CA API requests with bounded
-responses, namespace-only runtime writes, HTTPS versioned S3 upload/full readback,
-version-pinned metadata and downloads, UID-checked exec/SQL epoch/size probes and
-fresh node disk/memory samples. SQL probes run psql through the selected PostgreSQL
-Pod's local socket and recheck its UID/IP; the returned Pod address is bound by
-that identity, not inferred from a Unix-socket inet_server_addr() result. They do
-not prove physical fencing. Shared support/proxy and per-environment database
-policies use selected namespaces/peers/ranges, not lab addresses.
+Review `state/portal-plan/*.yaml` (the exact manifests) and `*.values.json` first. The install
+refuses if the git revision, the DigitalOcean profile, the private values file or any rendered
+manifest changed since the plan, if the bootstrap journal is incomplete or bound to another
+bundle or cluster, or if the cluster identity does not match. It installs the Shell assets, the
+portal and the React UI in that order, each with `--atomic --wait`. Later portal updates follow
+the HMLAB workflow: merge to `main`, then a new plan, grant and install.
 
 ## State, interruption and acceptance
 

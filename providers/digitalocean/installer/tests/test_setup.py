@@ -56,12 +56,10 @@ class BootstrapTests(unittest.TestCase):
   self.assertNotIn('volumeName',db['spec']['storage']);self.assertEqual(db['spec']['plugins'][0]['name'],'barman-cloud.cloudnative-pg.io')
   self.assertEqual(store['spec']['configuration']['s3Credentials']['accessKeyId']['name'],self.c['backup']['existingSecret'])
   self.assertNotIn('Secret',{i['kind'] for i in items})
- def test_preview_portal_copies_current_style_and_blocks_unported_lifecycle(self):
+ def test_bootstrap_render_has_no_portal_copy(self):
   with tempfile.TemporaryDirectory() as temp:
    out=Path(temp)/'bootstrap';r=boot.render(self.c,out)
-   self.assertFalse(r['installationReady']);self.assertFalse(r['githubProjectLifecycleEnabled'])
-   self.assertEqual((out/'chart/app/projects.html').read_bytes(),(ROOT/'vendor/hmlab/chart/app/projects.html').read_bytes())
-   values=json.loads((out/'portal.bootstrap.values.json').read_text());self.assertEqual(values['portalHost'],'portal.apps.example.com');self.assertFalse(values['github']['enabled'])
+   self.assertFalse(r['installationReady']);self.assertFalse((out/'chart').exists());self.assertIn('portal-install',r['portal'])
    self.assertFalse(any(x['kind']=='Secret' for x in json.loads((out/'bootstrap.resources.json').read_text())['items']))
  def test_reconcile_unchanged_foreign_and_unsafe_database_drift(self):
   desired=boot.objects(self.c);existing=copy.deepcopy(desired)

@@ -59,8 +59,7 @@ for raw in names.split(b'\0'):
                      'login.html', 'subscriptions.html', 'project-monitor.json', 'github.mjs', 'server.mjs',
                      'builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'}
     portal_asset = path.parent == pathlib.PurePosixPath('apps/portal/chart/app') and path.stem in portal_assets
-    terminal_dirs = {pathlib.PurePosixPath('apps/portal/chart/terminal'),
-                     pathlib.PurePosixPath('providers/digitalocean/installer/vendor/hmlab/chart/terminal')}
+    terminal_dirs = {pathlib.PurePosixPath('apps/portal/chart/terminal')}
     if path.suffix == '.gz' and (portal_asset or path.parent in terminal_dirs):
         import gzip
         blob = gzip.decompress(blob)

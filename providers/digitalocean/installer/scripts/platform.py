@@ -36,7 +36,8 @@ def validate(config):
     if config['platformNamespace']==config['projectsNamespace']:raise ValueError('Use separate platform and project namespaces')
     dns_name(config['baseDomain'])
     if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',config['email']):raise ValueError('A certificate notification email is required')
-    if config['productionDatabaseInstances']!=3 or config['platformDatabaseInstances']!=3 or config['stagingDatabaseInstances']!=1:raise ValueError('Foundation profile is 3-instance Production/platform and 1-instance Staging')
+    # HA: a primary plus one or two standbys on distinct workers (docs/PORTAL-PROVIDERS.md, phase 4).
+    if config['productionDatabaseInstances'] not in [2,3] or config['platformDatabaseInstances'] not in [2,3] or config['stagingDatabaseInstances']!=1:raise ValueError('Foundation profile is 2- or 3-instance Production/platform and 1-instance Staging')
     if not isinstance(config['plannedProductionProjects'],int) or isinstance(config['plannedProductionProjects'],bool) or not 1<=config['plannedProductionProjects']<=100:raise ValueError('Plan 1-100 Production projects')
     if not isinstance(config['plannedStagingEnvironments'],int) or isinstance(config['plannedStagingEnvironments'],bool) or not 0<=config['plannedStagingEnvironments']<=200:raise ValueError('Plan 0-200 Staging environments')
     schemas={'backup':{'endpoint','bucket','region','existingSecret'},'registry':{'destination','pullSecret'},'github':{'owner','existingSecret'},'dns':{'mode','existingSecret'},'secretRefs':{'bootstrap','connect'}}

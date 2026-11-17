@@ -26,7 +26,7 @@ def authorization(value,*,bundle_sha,phase,account_id,cluster_uid=None,artifact_
  now=time.time() if now is None else now
  fields={'schemaVersion','purpose','bundleSHA256','phase','accountID','clusterUID','artifactSHA256','issuedAt','expiresAt','confirmation'}
  if not isinstance(value,dict) or set(value)!=fields or value['schemaVersion']!=1 or value['purpose']!='future-explicit-deployment':raise Refused('Explicit deployment authorization is required')
- if phase not in ['terraform-plan','terraform-apply','bootstrap','credentials','activate']:raise Refused('Unknown deployment phase')
+ if phase not in ['terraform-plan','terraform-apply','bootstrap','credentials','portal']:raise Refused('Unknown deployment phase')
  if not re.fullmatch('[a-f0-9]{64}',bundle_sha) or value['bundleSHA256']!=bundle_sha or value['phase']!=phase or value['accountID']!=account_id or value['clusterUID']!=cluster_uid:raise Refused('Authorization target, phase or plan differs')
  if not isinstance(account_id,str) or not re.fullmatch('[A-Za-z0-9-]{8,100}',account_id):raise Refused('Explicit DigitalOcean account identity required')
  if any(type(value[k]) not in [int,float] for k in ['issuedAt','expiresAt']) or not value['issuedAt']<=now<value['expiresAt'] or not 0<value['expiresAt']-value['issuedAt']<=3600:raise Refused('Authorization expired or has an invalid lifetime')

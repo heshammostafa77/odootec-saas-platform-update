@@ -1,8 +1,0 @@
-{
-  "repository": "heshammostafa77/hmlab-odoo-platform",
-  "revision": "64d1c2f03a4c12b110e602c41ab10bf8c547cce3",
-  "files": {
-    "chart/app/project-envoy.mjs": "07fdf74dc0f56d1f4b0ffcc783b203badd260bc19446a50f41aad36256863036"
-  },
-  "scope": "Reviewed Envoy-only helper only; frozen vendor/hmlab is unchanged"
-}

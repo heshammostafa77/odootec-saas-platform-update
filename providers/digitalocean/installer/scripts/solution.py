@@ -90,7 +90,7 @@ def audit(manifest,base):
                         with tarfile.open(path,'r:*') as tar:
                             if tar.pax_headers.get('comment')!=source['revision']:raise ValueError('Source Git revision marker mismatch')
                             names={m.name for m in tar.getmembers()}
-                            if not {'README.md','scripts/infrastructure.py','scripts/bootstrap.py','vendor/hmlab/UPSTREAM.json'}.issubset(names):raise ValueError('Source archive lacks required installer/portal files')
+                            if not {'README.md','scripts/infrastructure.py','scripts/bootstrap.py','scripts/portal_release.py'}.issubset(names):raise ValueError('Source archive lacks required installer/portal files')
                     status='verified';detail='Archive checksum and source/image metadata verified; no extraction/import performed'
                 except (ValueError,KeyError,tarfile.TarError,json.JSONDecodeError):status='invalid';detail='Invalid archive or expected manifest/tag is absent'
         checks.append({'id':record.get('id','source'),'status':status,'detail':detail})

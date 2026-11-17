@@ -6,7 +6,7 @@ class InstallPlanTests(unittest.TestCase):
  def test_ordered_gates_and_existing_secret_manual_dns(self):
   c,p=inputs();r=m.plan(c,p);steps={s['id']:s for s in r['steps']};seen=set()
   for s in r['steps']:self.assertTrue(set(s['dependsOn'])<=seen);seen.add(s['id'])
-  self.assertIn('cert-manager',steps['barman-cloud']['dependsOn']);self.assertIn('tls',steps['gateway']['dependsOn']);self.assertIn('database',steps['portal']['dependsOn']);self.assertTrue(steps['state']['initialOnly'])
+  self.assertIn('cert-manager',steps['barman-cloud']['dependsOn']);self.assertIn('tls',steps['gateway']['dependsOn']);self.assertNotIn('portal',steps);self.assertTrue(steps['state']['initialOnly'])
   self.assertFalse(r['applyEnabled']);self.assertEqual(steps['tls']['objects'],[]);self.assertEqual(steps['dns']['ready']['mode'],'manual')
   self.assertFalse(any(o['kind']=='Secret' for s in r['steps'] for o in s['objects']))
  def test_cloudflare_zone_wildcard_and_secret_references(self):
