@@ -282,7 +282,7 @@ function ActivitySteps({steps}) {
 function Account({account}) {
   const {data,error}=useData('/subscriptions',10000);
   const [id,setId]=useState(new URLSearchParams(location.search).get('subscription'));
-  const [screen,setScreen]=useState('My subscription');
+  const [screen,setScreen]=useState(new URLSearchParams(location.search).get('view')==='health'?'Instance health':'My subscription');
   const rows=data?.subscriptions || [];
   const selected=rows.find(row=>row.id===id) || rows[0];
   const lifecyclePath=selected?.status==='ready'?'/subscriptions/'+selected.id+'/lifecycle':null;
@@ -309,7 +309,8 @@ function Account({account}) {
       {label:'My subscription',icon:'layers',current:screen==='My subscription',onClick:()=>setScreen('My subscription')},
       {label:'Instance health',icon:'activity',current:screen==='Instance health',onClick:()=>setScreen('Instance health')}
     ]},
-    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]}
+    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]},
+    customerAccountNav(false)
   ]}>
     <WorkspaceHeading section={screen==='My subscription'?'Subscription':'Instances'} title={screen}
       description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
@@ -394,7 +395,7 @@ function ProvisioningActivity({request}) {
 }
 const adminPages = {
   requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
-  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults']
+  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], profile:['Profile','user','/admin/profile']
 };
 // Admin shell: grouped navigation with live counts of work waiting for an administrator.
 function AdminWorkspace({account, page, crumbs=[], children}) {
@@ -406,7 +407,8 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
   return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
     {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
     {label:'Change',items:[item('updates')]},
-    {label:'Configure',items:[item('defaults')]}
+    {label:'Configure',items:[item('defaults')]},
+    {label:'Account',items:[item('profile')]}
   ]}>{children}</Workspace>;
 }
 
@@ -1349,8 +1351,133 @@ function Admin({account,domain}) {
   </AdminWorkspace>;
 }
 
-// Administrator second factor: set up an authenticator app (TOTP) or verify this sign-in.
-function AdminMfa({mfa}) {
+// Profile: account details for every signed-in person, plus their authenticator-app sign-in codes.
+const customerAccountNav = current => ({label:'Account',items:[{label:'Profile',icon:'user',href:'/profile',current}]});
+function Profile({account,admin=false}) {
+  const {data,error,reload}=useData('/profile');
+  const body=<>
+    <WorkspaceHeading section="Account" title="Profile" description="Your account details and sign-in security."/>
+    <ErrorNotice message={error}/>
+    {!data && !error && <div className="panel flush"><Loading label="Loading profile…"/></div>}
+    {data && <div className="dashboard-stack">
+      <ProfileDetails profile={data.profile}/>
+      <TwoFactor mfa={data.mfa} reload={reload}/>
+    </div>}
+  </>;
+  if (admin) return <AdminWorkspace account={account} page="profile">{body}</AdminWorkspace>;
+  return <Workspace account={account} crumbs={[{label:'OdooTec Cloud',href:'/account'},{label:'Profile'}]} nav={[
+    {label:'Subscription',items:[{label:'My subscription',icon:'layers',href:'/account'},{label:'Instance health',icon:'activity',href:'/account?view=health'}]},
+    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]},
+    customerAccountNav(true)
+  ]}>{body}</Workspace>;
+}
+function ProfileDetails({profile}) {
+  const [state,setState]=useState({editing:false,busy:false,error:''});
+  async function save(event) {
+    event.preventDefault();
+    const {fullName,company}=Object.fromEntries(new FormData(event.currentTarget));
+    setState(previous=>({...previous,busy:true,error:''}));
+    // Reload so the sidebar shows the new name too.
+    try { await api('/profile',{method:'PATCH',body:JSON.stringify({fullName,company})}); location.reload(); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  return <section className="panel">
+    <div className="instance"><div><h3>Account details</h3>
+      <p className="muted">You can change your name and company. Your email address and role are fixed; contact OdooTec to change them.</p></div>
+      {!state.editing && <button type="button" className="button small" onClick={()=>setState({editing:true,busy:false,error:''})}>Edit details</button>}</div>
+    {state.editing ? <form className="customer-name-form profile-form" onSubmit={save}>
+      <label><span>Full name <span className="muted">(optional)</span></span>
+        <input name="fullName" defaultValue={profile.fullName || ''} dir="auto" maxLength={100} autoComplete="name"/></label>
+      <label>Company<input name="company" defaultValue={profile.company} dir="auto" minLength={2} maxLength={100} autoComplete="organization" required/></label>
+      <ErrorNotice message={state.error}/>
+      <div className="actions"><button className="button primary" disabled={state.busy}>{state.busy?'Saving…':'Save details'}</button>
+        <button type="button" className="button outline" disabled={state.busy} onClick={()=>setState({editing:false,busy:false,error:''})}>Cancel</button></div>
+    </form> : <Facts items={[
+      ['Full name',<span dir="auto">{profile.fullName || '—'}</span>],
+      ['Company',<span dir="auto">{profile.company}</span>],
+      ['Email',<span dir="ltr">{profile.email}</span>],
+      ['Account role',profile.role==='admin'?'Administrator':'Customer'],
+      ['Created',profile.createdAt?date(profile.createdAt):'Not recorded'],
+      ['Previous sign-in',profile.previousSignInAt?date(profile.previousSignInAt):'None recorded']
+    ]}/>}
+  </section>;
+}
+// Turn on (customers), move to a new device (everyone) or turn off (customers only) sign-in codes.
+function TwoFactor({mfa,reload}) {
+  const blank={mode:null,setup:null,codes:null,busy:false,error:'',recovery:false};
+  const [state,setState]=useState(blank);
+  const reset=()=>{ setState(blank); reload(); };
+  const run=async (path,body,done)=>{
+    setState(previous=>({...previous,busy:true,error:''}));
+    try { done(await api(path,{method:'POST',body:JSON.stringify(body)})); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  };
+  const read=(event,allowRecovery)=>{
+    event.preventDefault();
+    const value=new FormData(event.currentTarget).get('code').trim();
+    return allowRecovery && state.recovery ? {recoveryCode:value} : {code:value.replace(/\s/g,'')};
+  };
+  const showCodes=result=>setState(previous=>({...previous,busy:false,codes:result.recoveryCodes}));
+  const showSetup=setup=>setState(previous=>({...previous,busy:false,recovery:false,setup}));
+  const recovery=state.recovery;
+  const codeField=(allowRecovery,label)=><label>{allowRecovery && recovery?'Recovery code':label}<input name="code" autoComplete="one-time-code"
+    inputMode={allowRecovery && recovery?'text':'numeric'} pattern={allowRecovery && recovery?undefined:'[0-9 ]{6,7}'}
+    maxLength={allowRecovery && recovery?13:7} required autoFocus/></label>;
+  const toggle=<button type="button" className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
+    {recovery?'Use the authenticator app instead':'Use a recovery code'}</button>;
+  const cancel=<button type="button" className="button outline" disabled={state.busy} onClick={()=>setState(blank)}>Cancel</button>;
+  const submitLabel=text=>state.busy?'Please wait…':text;
+  const badge=mfa.required ? <span className="badge" data-tone={mfa.enrolled?'ok':'warn'}>Required</span>
+    : <span className="badge" data-tone={mfa.enrolled?'ok':undefined}>{mfa.enrolled?'On':'Off'}</span>;
+  const scan=(path,label)=><>
+    <p>Scan this QR code with Google Authenticator, Microsoft Authenticator, 1Password or another authenticator app, then enter the 6-digit code it shows.</p>
+    <img className="mfa-qr" src={state.setup.qr} alt="QR code for your authenticator app" width="200" height="200"/>
+    <p className="muted">Can't scan? Enter this setup key: <code className="setup-key">{state.setup.secret.match(/.{1,4}/g).join(' ')}</code></p>
+    <form className="form profile-form" onSubmit={event=>{ const body=read(event,false); void run(path,body,showCodes); }}>
+      {codeField(false,'6-digit code')}<ErrorNotice message={state.error}/>
+      <div className="actions"><button className="button primary" disabled={state.busy}>{submitLabel(label)}</button>{cancel}</div></form>
+  </>;
+  const currentCode=(path,label,danger,done)=><form className="form profile-form" onSubmit={event=>{ const body=read(event,true); void run(path,body,done); }}>
+    {codeField(true,'Current 6-digit code')}<ErrorNotice message={state.error}/>
+    <div className="actions"><button className={'button '+(danger?'danger':'primary')} disabled={state.busy}>{submitLabel(label)}</button>{cancel}</div>
+    {toggle}</form>;
+  let content;
+  if (!mfa.configured) content=<p className="notice" data-tone="warn" role="status">Sign-in codes are not available on this Store yet.</p>;
+  else if (state.codes) content=<>
+    <p>Save these recovery codes somewhere safe, such as a password manager. Each one works once if you lose your phone. They are shown only now, and any older codes no longer work.</p>
+    <ul className="recovery-codes" aria-label="Recovery codes">{state.codes.map(code=><li key={code}><code>{code}</code></li>)}</ul>
+    <button type="button" className="button primary" onClick={reset}>I saved my recovery codes</button>
+  </>;
+  else if (state.mode==='setup' && state.setup) content=scan('/mfa/enable','Turn on sign-in codes');
+  else if (state.mode==='replace' && state.setup) content=scan('/mfa/replace/confirm','Use this device');
+  else if (state.mode==='replace') content=<><p>Enter a current code from your existing authenticator app, or a recovery code, to set up a new device. Your current device keeps working until the new one is confirmed.</p>
+    {currentCode('/mfa/replace','Continue',false,showSetup)}</>;
+  else if (state.mode==='disable') content=<><p>Enter a current code from your authenticator app, or a recovery code, to turn off sign-in codes. Your recovery codes stop working too.</p>
+    {currentCode('/mfa/disable','Turn off sign-in codes',true,reset)}</>;
+  else if (mfa.enrolled) content=<>
+    <Facts items={[['Turned on',mfa.enabledAt?date(mfa.enabledAt):'—'],['Recovery codes left',mfa.recoveryCodesRemaining ?? '—']]}/>
+    {mfa.required && <p className="muted">Administrator accounts must keep sign-in codes on. You can move them to a new device.</p>}
+    <div className="actions">
+      <button type="button" className="button" onClick={()=>setState({...blank,mode:'replace'})}>Set up a new device</button>
+      {!mfa.required && <button type="button" className="button danger" onClick={()=>setState({...blank,mode:'disable'})}>Turn off</button>}
+    </div>
+  </>;
+  else content=<>
+    <p>Sign-in codes are optional. When they are on, every sign-in also asks for a 6-digit code from an authenticator app on your phone.</p>
+    <ErrorNotice message={state.error}/>
+    <div className="actions"><button type="button" className="button primary" disabled={state.busy}
+      onClick={()=>{ setState({...blank,mode:'setup',busy:true}); void run('/mfa/setup',{},showSetup); }}>{submitLabel('Turn on')}</button></div>
+  </>;
+  return <section className="panel">
+    <div className="instance"><div><h3>Two-factor authentication</h3>
+      <p className="muted">Authenticator app (TOTP), compatible with Google Authenticator.</p></div>{badge}</div>
+    <div className="profile-mfa">{content}</div>
+  </section>;
+}
+
+// Second sign-in step: administrators set up an authenticator app (TOTP) or verify; customers who
+// turned codes on in their profile verify.
+function MfaGate({account,mfa}) {
   const [state,setState]=useState({busy:false,error:'',setup:null,codes:null,recovery:false});
   const run = async (path, body, done) => {
     setState(previous=>({...previous,busy:true,error:''}));
@@ -1366,7 +1493,7 @@ function AdminMfa({mfa}) {
   const codeField = <label>{state.recovery?'Recovery code':'6-digit code'}<input name="code" autoComplete="one-time-code"
     inputMode={state.recovery?'text':'numeric'} pattern={state.recovery?undefined:'[0-9 ]{6,7}'} maxLength={state.recovery?13:7} required autoFocus/></label>;
   let body;
-  if (!mfa.configured) body=<p className="error" role="alert">Administrator sign-in codes are not configured on this Store. Ask the platform operator to set STORE_MFA_KEY.</p>;
+  if (!mfa.configured) body=<p className="error" role="alert">Sign-in codes are not configured on this Store. Ask the platform operator to set STORE_MFA_KEY.</p>;
   else if (state.codes) body=<>
     <p>Save these recovery codes somewhere safe, such as a password manager. Each one works once if you lose your phone. They are shown only now.</p>
     <ul className="recovery-codes" aria-label="Recovery codes">{state.codes.map(code=><li key={code}><code>{code}</code></li>)}</ul>
@@ -1392,7 +1519,7 @@ function AdminMfa({mfa}) {
     <button className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
       {state.recovery?'Use the authenticator app instead':'Use a recovery code'}</button>
   </>;
-  return <AuthShell title={mfa.enrolled?'Verify it’s you':'Secure your admin account'}>{body}
+  return <AuthShell title={mfa.enrolled?'Verify it’s you':'Secure your admin account'} subtitle={mfa.enrolled?account.email:undefined}>{body}
       <p className="auth-links"><button className="link-button" onClick={signOut}>Sign out</button></p></AuthShell>;
 }
 
@@ -1404,12 +1531,16 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults'].includes(path);
+  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/profile'].includes(path);
+  // Administrators always verify a sign-in code; customers only after turning codes on in their profile.
+  const mfaPending=Boolean(account && data.mfa?.pending);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/verify-email','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
-  else if (path.startsWith('/admin') && account.role==='admin' && !data.mfa?.verified) content=<AdminMfa mfa={data.mfa || {}}/>;
+  else if (protectedRoute && mfaPending) content=<MfaGate account={account} mfa={data.mfa}/>;
+  else if (path==='/profile') content=<Profile account={account}/>;
+  else if (path==='/admin/profile') content=account.role==='admin'?<Profile account={account} admin/>:<main className="shell page"><h1>Access denied</h1><a href="/profile">Profile</a></main>;
   else if (path==='/request') content=<RequestWizard account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
@@ -1422,7 +1553,7 @@ function App() {
   else if (Object.hasOwn(kits,solution)) content=<SolutionPage id={solution}/>;
   else if (path==='/') content=<Home/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin' && data.mfa?.verified));
+  const workspace=account && !mfaPending && (path==='/account' || path==='/profile' || (path.startsWith('/admin') && account.role==='admin'));
   if (workspace) return content;
   return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests are reviewed by OdooTec. Prices are demo prices; no payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</div>;
 }
