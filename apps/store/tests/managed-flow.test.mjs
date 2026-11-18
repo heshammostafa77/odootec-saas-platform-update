@@ -12,6 +12,7 @@ import { workOnce } from '../server/jobs.mjs';
 import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
 import { verifiedAccount } from './signup-helper.mjs';
 import { hashPassword } from '../server/security.mjs';
+import { tenantAccessToken, validTenantAccess } from '../server/tenant-access.mjs';
 
 const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
 const release = {package:'construction',repository:'test-owner/approved-construction',revision:'a'.repeat(40),
@@ -22,7 +23,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const db = connect({DATABASE_URL:process.env.STORE_MANAGED_TEST_DATABASE_URL});
   t.after(() => db.end());
   await db.query(await readFile(new URL('../db/schema.psql',import.meta.url),'utf8'));
-  const projects = new Map(), restores = new Map(), requests = [], delivered = [];
+  const projects = new Map(), restores = new Map(), requests = [], delivered = [], passwordResets = [];
   let resourceRows = [];
   const token = 'local-managed-test';
   let statusAttempts = 0;
@@ -87,6 +88,12 @@ test('Store provisions a managed subscription and restores active and retired ba
       if (input?.action==='activate') restored.phase='activated';
       return {status:200,body:{phase:restored.phase,report:{moduleCount:34,partnerCount:2,attachmentCount:7}}};
     },
+    password:async id => {
+      passwordResets.push(id);
+      return projects.get(id)?.suspended ? {status:409,body:{error:'Wait for active builds or database operations to finish.'}} :
+        {status:200,body:{login:'managed@example.test'}};
+    },
+    access:async () => ({status:200,body:{login:'managed@example.test',password:'p'.repeat(43)}}),
     lifecycle:async (id,action) => {
       const project = projects.get(id);
       if (action) project.suspended = action === 'suspend';
@@ -212,10 +219,33 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
   assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
 
+  // Odoo password reset: HMLAB sets the password; the customer gets a new 24-hour access link and old links stop working.
+  const odooPassword='/admin/subscriptions/'+id+'/odoo-password', customerAccess='/subscriptions/'+id+'/access';
+  const accessFor=order=>tenantAccessToken('managed-access-test',order);
+  const {rows:[beforeReset]}=await db.query('SELECT id,account_id,ready_at,access_reset_at FROM subscriptions WHERE id=$1',[id]);
+  const readyLink=accessFor(beforeReset);
+  assert.ok(validTenantAccess('managed-access-test',beforeReset,readyLink));
+  assert.equal((await post(odooPassword,{},owner.cookie)).status,403);
+  assert.equal((await post('/admin/subscriptions/'+crypto.randomUUID()+'/odoo-password',{},admin.cookie)).status,404);
+  const odooReset=await post(odooPassword,{},admin.cookie);
+  assert.equal(odooReset.status,200);
+  assert.deepEqual(odooReset.body,{email:'managed@example.test'});
+  assert.deepEqual(passwordResets,[id]);
+  const {rows:[afterReset]}=await db.query('SELECT id,account_id,ready_at,access_reset_at FROM subscriptions WHERE id=$1',[id]);
+  assert.ok(afterReset.access_reset_at);
+  // The access endpoint shares the sign-in rate limit, so the old link is checked directly.
+  assert.equal(validTenantAccess('managed-access-test',afterReset,readyLink),false);
+  const resetAccess=await post(customerAccess,{token:accessFor(afterReset)},owner.cookie);
+  assert.equal(resetAccess.status,200);
+  assert.equal(resetAccess.body.login,'managed@example.test');
+  assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='odoo-access'")).rows[0].n,1);
+
   // Used verification links are skipped, not mailed; the request emails and the admin-sent reset link go out.
   while (await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])})) {}
-  assert.equal(delivered.length,3);
+  assert.equal(delivered.length,4);
   assert.equal(delivered.filter(([,message])=>JSON.stringify(message).includes('/reset-password#')).length,1);
+  const odooMail=delivered.find(([,message])=>message.subject==='Your Odoo password was reset');
+  assert.ok(JSON.stringify(odooMail[1]).includes('#access='+accessFor(afterReset)));
   assert.ok(delivered.every(([email])=>email==='managed@example.test'));
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
   const backupList='/admin/subscriptions/'+id+'/backups';

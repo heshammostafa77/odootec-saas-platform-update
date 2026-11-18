@@ -216,3 +216,16 @@ BEGIN
 END;
 $$;
 COMMIT;
+-- Administrator Odoo password reset: the customer gets a new 24-hour access link from this time.
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS access_reset_at timestamptz;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''odoo-access''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists','invite','admin-alert',
+                      'licence-warning','licence-expiry','licence-suspended','odoo-access'));
+  END IF;
+END;
+$$;
