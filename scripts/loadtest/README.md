@@ -100,3 +100,22 @@ the same second, Odoo hit its CPU limit (82% throttled), logins queued for up to
 threaded mode is one process, everyone else's requests slowed for those seconds. Next: the same
 test on a disposable instance with Sales, Invoicing, Inventory, Helpdesk and Project and seeded
 data (`seed.py`), then with 2 HTTP workers.
+
+**2026-11-18, loadtest1 (disposable SaaS, HMLAB), all apps with data.** Same limits, threaded mode.
+Sales, Invoicing, Inventory, Helpdesk and Project, seeded with `seed.py` (2,000 customers, 500
+products, 800 orders, 1,000 invoices, 1,500 tickets, 2,000 tasks). No errors at any step.
+
+| Concurrent users | Requests | p95 (working actions) | Odoo CPU avg / max | Odoo throttled | PostgreSQL CPU |
+|---|---|---|---|---|---|
+| 10 | 236 | 150 ms | 0.08 / 0.21 | 0% | 0.04 |
+| 20 | 469 | 180 ms | 0.13 / 0.23 | 5% | 0.06 |
+| 30 | 710 | 190 ms | 0.16 / 0.30 | 5% | 0.08 |
+| 50 | 1,155 | 200 ms | 0.28 / 0.54 | 11% | 0.13 |
+| 75 | 1,712 | 620 ms | 0.41 / 0.74 | 25% | 0.18 |
+| 100 | 2,275 | 1,300 ms | 0.63 / 1.00 | 47% | 0.22 |
+
+Odoo memory stayed under 330 MiB of 1 GiB, PostgreSQL under 440 MiB, no restarts. Printing an
+invoice PDF is the heaviest action (median 2.8 s, p95 5.9 s). The 1-CPU limit is the bottleneck
+from 75 users. One simulated action is one request; a real click in the web client usually makes
+several, so real concurrent users per instance are likely a half to a third of these figures:
+comfortably about 25 (p95 under 200 ms equivalent), up to about 35-50 before it feels slow.
