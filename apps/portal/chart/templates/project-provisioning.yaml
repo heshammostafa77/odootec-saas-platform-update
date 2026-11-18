@@ -17,8 +17,12 @@ rules:
     resources: ["configmaps"]
     verbs: ["get", "list", "create", "patch", "delete"]
   - apiGroups: [""]
-    resources: ["secrets", "services"]
+    resources: ["services"]
     verbs: ["get", "create", "delete"]
+  # patch: an administrator's Odoo password reset replaces saas-password in <project>-connect.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "patch", "delete"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "create", "patch", "delete"]

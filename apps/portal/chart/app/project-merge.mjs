@@ -12,14 +12,10 @@ export async function mergeBranchCode({pilot, source, stages, expired, buildLock
   const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), token);
   const baseSha = base.commit.sha, headSha = head.commit.sha;
   if (confirm && (confirm.project !== data.name || confirm.baseSha !== baseSha || confirm.headSha !== headSha)) fail('Branches changed since the preview. Close this dialog and review the merge again.');
-  for (const [name, sha] of [[pilot.workloadDeployment, baseSha], ...(stage ? [[stage.name + '-odoo', headSha]] : [])]) {
+  for (const [label, branch, name, sha] of [['Production', data.branch, pilot.workloadDeployment, baseSha], ...(stage ? [['Staging', source, stage.name + '-odoo', headSha]] : [])]) {
     const result = await kubernetes('/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + name);
-    const d = result.data;
-    if (result.status !== 200 || d.metadata.annotations?.[buildLock] || !d.spec.replicas ||
-        d.status?.observedGeneration !== d.metadata.generation || d.status.availableReplicas !== d.spec.replicas ||
-        d.status.updatedReplicas !== d.spec.replicas || d.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== sha) {
-      fail(stage ? 'Wait until Production and Staging are Ready at their current GitHub revisions.' : 'Wait until Production is Ready at its current GitHub revision.');
-    }
+    const reason = await notReadyReason({label, branch, sha, result, buildLock, builds: () => listBuilds?.(data.name, branch)});
+    if (reason) fail(reason + ' Close this dialog and review the merge again.');
   }
   const comparison = await apiRequest(repo + '/compare/' + baseSha + '...' + headSha, token);
   const checksPassed = stage ? true : (await listBuilds?.(data.name,source) || []).some(b => b.sha === headSha && b.branch === source && b.phase === 'succeeded' && (b.development || b.environmentType === 'development'));
@@ -42,4 +38,35 @@ export async function mergeBranchCode({pilot, source, stages, expired, buildLock
     if (error.status === 403) fail('GitHub denied the merge. Check branch protection and the app’s Contents write permission.',403);
     throw error;
   }
+}
+
+const short = sha => String(sha || '').slice(0, 7);
+const failedPhases = new Set(['failed', 'rolled_back', 'recovery_required']);
+const idlePhases = new Set(['succeeded', 'superseded', 'skipped']);
+
+// Explain why an environment blocks promotion: the owner must know which branch to fix or wait for.
+export async function notReadyReason({label, branch, sha, result, buildLock, builds}) {
+  const where = label + ' (' + branch + ')';
+  if (result.status !== 200) return where + ' has no running deployment.';
+  const d = result.data;
+  if (d.metadata.annotations?.[buildLock]) return where + ' has a build in progress. Wait for it to finish.';
+  const deployed = d.spec.template.metadata.annotations?.['hmlab.io/git-revision'];
+  if (deployed !== sha) {
+    let build;
+    try { build = (await builds() || []).find(b => b.sha === sha && b.branch === branch); } catch { build = undefined; }
+    const running = deployed ? where + ' is still running ' + short(deployed) + '; ' : where + ' is not deployed; ';
+    const latest = 'its latest commit ' + short(sha);
+    if (build && failedPhases.has(build.phase)) {
+      const why = String(build.message || '').split('\n')[0].trim().slice(0, 160);
+      return running + latest + ' failed its build' + (why ? ' (' + why + ')' : '') + '. Fix ' + branch + ' and push again.';
+    }
+    if (build && !idlePhases.has(build.phase)) return running + latest + ' is still building (' + build.phase + '). Wait for it to finish.';
+    return running + latest + ' was not deployed. Push to ' + branch + ' again or retry its build.';
+  }
+  const want = d.spec.replicas || 0, available = d.status?.availableReplicas || 0;
+  if (!want) return where + ' is stopped (0 replicas). Start it first.';
+  if (d.status?.observedGeneration !== d.metadata.generation || available !== want || d.status.updatedReplicas !== want) {
+    return where + ' is not Ready yet (' + available + ' of ' + want + ' replicas available). Wait for the rollout to finish.';
+  }
+  return '';
 }

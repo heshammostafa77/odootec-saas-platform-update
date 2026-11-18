@@ -64,6 +64,12 @@ export function email(kind, data, origin) {
         ', so Odoo access is suspended. Your data and backups are kept. Contact us to restore access.',
       link:dashboard, action:'View subscription'
     },
+    'odoo-access': {
+      title:'Your Odoo password was reset',
+      body:'An administrator reset the Odoo password for '+(data.company || 'your company')+'. Your previous Odoo password no longer works.'+
+        (access?' Sign in to the customer portal to view your new Odoo password. The link is valid for 24 hours.':' Contact us for a new access link.'),
+      link:access || dashboard, action:access?'Get new Odoo password':'View subscription', secondary:dashboard
+    },
     reset: {
       title:'Reset your OdooTec Store password',
       body:'Use this link within 30 minutes to choose a new password.',

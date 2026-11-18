@@ -3,6 +3,79 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store admin: reset a customer's Odoo password (deployed)
+
+2026-11-18. PR #154 (merge `49c3938`). The customer's **Odoo** login (`base.user_admin`, login = their
+email), not the Store sign-in from #152. Details: `docs/MANAGED-SAAS-PROVISIONING.md`, "Reset a
+customer's Odoo password".
+
+- Store Admin → Customers → subscription → **Reset Odoo password** (ready subscriptions). Store
+  `POST /api/admin/subscriptions/:id/odoo-password` → portal `POST /api/internal/managed-saas/managed-<order>/password`.
+- Portal (`tenant-password.mjs`): refuses during builds, restores or imports; writes a new `saas-password`
+  to `<project>-connect` first, then Odoo's `pbkdf2_sha512` hash (600 000 rounds) via `psql` over exec
+  stdin in the tenant primary. Hash format checked against the live Odoo 20 passlib. The projects Role
+  gained `patch` on secrets.
+- Store: `subscriptions.access_reset_at` and job kind `odoo-access` (email with a new 24-hour access link;
+  earlier links stop working). The customer panel now says "Show Odoo sign-in".
+- Deployed: portal `platform-setup` revision **221** (from 220; live manifest matched `f41e524` before,
+  the diff was only these files, the Role and the checksum). Store revision **69** (from 68), image
+  `sha256:3e36ab38abc39c605dac96cc70862efc6fda723698670e4bd593bf1cc42a9189`, after on-demand backup
+  `odootec-store-db-pre-odoo-password-reset` (completed). Schema checked: column present, constraint
+  includes `odoo-access`.
+- Verified: portal `/healthz` 200, `can-i patch secrets` yes; the Store route answers 403 without an
+  admin; the portal route with the integration token answers 404 for an unknown order. The served bundle
+  has the button. **Not run against a tenant**: the only SaaS tenants are real customers.
+- Rollback: `helm rollback odootec-store 68 -n odootec-store` and
+  `helm rollback platform-setup 220 -n hmlab-platform`. The added column and job kind are harmless to
+  the previous code.
+
+## Store admin: email a customer a password reset link (deployed)
+
+2026-11-18. PR #152 (merge `f0d0387`).
+
+- Store Admin → Customers → a customer now has **Reset password**. After a confirm step that names the
+  email, `POST /api/admin/customers/:id/password-reset` (administrators only, `role='customer'` only)
+  queues the same 30-minute reset email as Forgot password (shared `sendPasswordReset`). The response
+  carries only the email address. The administrator never sees or sets the password; the old one works
+  until the customer sets a new one, which also clears a sign-in lock and signs out other sessions.
+- This is the Store sign-in password only. The customer's Odoo tenant password is not touched.
+- Deployed: Store revision **68** (from 67, whose image `68faebed…` was built from `318cb34`, already in
+  this merge), image `sha256:b2eb13ae4426cba6b977a06c7ac46e0d7ed6049d06999f377dcdb58c5918f73a`, with
+  `--reset-then-reuse-values --set image=…`. Web and worker pods run the new digest.
+- Verified: without a session the route answers 403 (an unknown route answers 404); the served bundle
+  `index-r-IEttiB.js` contains the button. Not clicked live (it would email a real customer); the
+  managed-flow CI test covers 403/404/200, the queued token and the delivered reset email.
+- Rollback: `helm rollback odootec-store 67 -n odootec-store`.
+
+## Merge dialog explains why promotion is blocked (deployed)
+
+2026-11-18. PR #148 (merge `945a3b2`). Found by a hand-made test on `build-e2e-test`. `STG-1`'s latest
+commit `6c380ac` failed its check with an `IndentationError`, so Staging kept serving `e084ed0`.
+**Merge into PRD** was correctly blocked, but the dialog only said "Wait until Production and
+Staging are Ready at their current GitHub revisions".
+
+- `notReadyReason` in `apps/portal/chart/app/project-merge.mjs` now names the environment and
+  branch and gives the reason:
+  - the latest commit failed its build (first line of the build message)
+  - still building (with its phase), or not deployed
+  - a build in progress
+  - stopped (0 replicas), or not Ready (`n of m replicas available`)
+- The rules for blocking a merge are unchanged.
+- Deployed: portal `platform-setup` revision 219 → **220**, upgraded from a clean export of
+  `945a3b2` with `--reset-then-reuse-values`.
+  - Before the upgrade, the live manifest matched the `945a3b2^1` render exactly, and the render diff
+    showed only `project-merge.mjs` and `checksum/app`.
+  - No build was active, and the user values were unchanged, including the installation ID.
+- Verified:
+  - The live ConfigMap file equals the merged file, and `/healthz` returns `{"ok":true}`.
+  - Run against the live `STG-1` deployment and build records, the function returns: `Staging
+    (STG-1) is still running e084ed0; its latest commit 6c380ac failed its build (Checks failed:
+    IndentationError: unexpected indent in e2e_probe/models/probe.py line 8). Fix STG-1 and push again.`
+- Not checked: the message in a signed-in browser dialog.
+- `build-e2e-test` `STG-1` was left on the broken commit for the owner's test; fix it before the next
+  `scripts/build-regression.py` run.
+- Rollback: `helm rollback platform-setup 219 -n hmlab-platform`.
+
 ## Store email failure alerting (deployed)
 
 2026-11-18. PR #137 (merge `c650c11`) and #138 (merge `318cb34`). After the silent relay outage (revision 65):
@@ -243,6 +316,10 @@ only in `objectStore`/`csi` mode), so they can ride along with the next normal p
   $23.73 per SaaS instance. Estimate B (one cluster, build backups in Spaces): $41.98 → $35.59 and
   $25.93 → $21.98. Prices read from DigitalOcean's pages on 2026-11-17. The user has not yet chosen
   a starting size or region.
+- **Per-scenario estimates** [digitalocean-estimates/](digitalocean-estimates/): one PDF each for
+  10+10 … 50+50 on one cluster (estimate B), with the bill line by line, monthly and yearly, and the
+  CPU, memory and volume working that sets the node count. 10+10: 6 × s-8vcpu-16gb, $679.10 a
+  month; 50+50: 28 nodes, $2,878.70. Memory is the limit in every scenario.
 - **Installer portal copy retired by design.** The installer's frozen `vendor/hmlab` copy (old repo
   `4422beb`) and its text patches could not follow main (17 of the first 49 patch anchors fail on main, then the render aborts). The user
   chose to move the cloud differences into `apps/portal` as settings: [PORTAL-PROVIDERS.md](PORTAL-PROVIDERS.md)

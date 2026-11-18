@@ -401,10 +401,10 @@ function TenantAccess({order}) {
   return <section className="panel"><h2>Odoo access</h2><ErrorNotice message={state.error}/>
     {state.credentials ? <>
       <p>Username <code>{state.credentials.login}</code></p>
-      <p>Initial password <code style={{overflowWrap:'anywhere'}}>{state.credentials.password}</code></p>
-      <p>Change this password after your first Odoo sign-in.</p>
+      <p>Password <code style={{overflowWrap:'anywhere'}}>{state.credentials.password}</code></p>
+      <p>You can change this password in Odoo after you sign in.</p>
       <a className="button primary" href={state.credentials.url} target="_blank" rel="noreferrer">Open Odoo ↗</a>
-    </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show initial credentials'}</button>}
+    </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show Odoo sign-in'}</button>}
   </section>;
 }
 function ProvisioningActivity({request}) {
@@ -1017,6 +1017,16 @@ function AdminSubscription({order,company,reload:reloadOrder}) {
   const status=order.deleted_at?'deleted':retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
+  async function resetOdooPassword() {
+    if (!await confirm({title:'Reset the Odoo password?',icon:'shield',tone:'bad',confirm:'Reset Odoo password',
+      message:'The customer\'s Odoo login on '+(host || 'this instance')+' gets a new random password and is signed out of Odoo. The previous password stops working. The customer receives an email with a 24-hour link to view the new password; you will not see it.'})) return;
+    setState({busy:true,error:'',notice:''});
+    try {
+      const result=await api('/admin/subscriptions/'+order.id+'/odoo-password',{method:'POST',body:'{}'});
+      setState({busy:false,error:'',notice:'Odoo password reset. The new sign-in link was emailed to '+result.email+'.'});
+      reloadOrder?.();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
   async function change(action) {
     if (action==='suspend' && !await confirm({title:'Suspend Odoo access?',icon:'pause',tone:'bad',confirm:'Suspend access',
       message:'The customer can no longer use '+(host || 'this instance')+'. The database and backups are kept, and you can resume access at any time.'})) return;
@@ -1046,6 +1056,8 @@ function AdminSubscription({order,company,reload:reloadOrder}) {
       {!retirement && lifecycle && <div className="actions">
         <button className={'button '+(lifecycle.suspended?'secondary':'danger')} disabled={state.busy || Boolean(error)}
           onClick={()=>change(lifecycle.suspended?'resume':'suspend')}><Icon name={lifecycle.suspended?'play':'pause'}/>{lifecycle.suspended?'Resume access':'Suspend'}</button>
+        {order.status==='ready' && <button className="button secondary" disabled={state.busy || Boolean(error)} onClick={resetOdooPassword}>
+          <Icon name="shield"/>Reset Odoo password</button>}
         {lifecycle.ready && <OdooLink url={order.instance_url}/>}
       </div>}
     </div>
@@ -1269,6 +1281,35 @@ function CustomerNameForm({customer,reload}) {
   </form> : <button type="button" className="button small" onClick={()=>setEditing(true)}>Edit name</button>;
 }
 
+function CustomerPasswordReset({customer}) {
+  const [confirming,setConfirming]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [sent,setSent]=useState('');
+  const [error,setError]=useState('');
+  async function send() {
+    setBusy(true);
+    setError('');
+    try {
+      const result=await api('/admin/customers/'+customer.id+'/password-reset',{method:'POST',body:'{}'});
+      setSent(result.email);
+      setConfirming(false);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="customer-password-reset">
+    {confirming ? <div className="actions">
+      <span>Email a password reset link to <bdi>{customer.email}</bdi>? The link works for 30 minutes; the current password keeps working until the customer sets a new one.</span>
+      <button type="button" className="button primary small" disabled={busy} onClick={send}>Send reset link</button>
+      <button type="button" className="button outline small" disabled={busy} onClick={()=>{setError('');setConfirming(false);}}>Cancel</button>
+    </div> : <button type="button" className="button small" onClick={()=>{setSent('');setConfirming(true);}}>Reset password</button>}
+    {sent && <p className="notice" role="status">A password reset link was sent to <bdi>{sent}</bdi>.</p>}
+    <ErrorNotice message={error}/>
+  </div>;
+}
+
 const retirementNotices={
   delete:host=>host+' is being deleted. The verified final backup is kept in private storage.',
   purge:host=>'Deleting '+host+' from the customer\'s view. The kept backups expire after 12 months.',
@@ -1354,7 +1395,10 @@ function Customers({account}) {
         <div className="cell-person"><Avatar name={name}/><div className="cell-main">
           <h1 style={{fontSize:'var(--text-2xl)'}}><bdi>{name}</bdi></h1>
           <small dir="ltr">{customer.email} · {subscriptions.length} {subscriptions.length===1?'subscription':'subscriptions'}</small></div></div>
-        <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
+        <div className="customer-actions">
+          <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
+          <CustomerPasswordReset key={'reset-'+customer.id} customer={customer}/>
+        </div>
       </div></div>
       {subscriptions.length ? <div className="sub-list" role="group" aria-label="Customer subscriptions">
         {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>

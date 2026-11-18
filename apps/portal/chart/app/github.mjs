@@ -23,6 +23,7 @@ import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
 import { tenantUsers } from './tenant-users.mjs';
+import { tenantPassword } from './tenant-password.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -965,6 +966,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const password = await readTenantSecret(kubernetes, config.provisioning.namespace, record.data.name, 'saas-password');
     if (!password) return {status:404,body:{error:'Managed project access unavailable.'}};
     return {status:200,body:{login:record.data.saasEmail,password}};
+  }
+
+  // Store administrator: give the customer's Odoo login a new random password (tenant-password.mjs).
+  const resetTenantPassword = tenantPassword({kubernetes});
+  async function resetManagedPassword(id) {
+    const record = await managedRecord(id);
+    if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting || record.data.saasRetirement)
+      return {status:404,body:{error:'Managed subscription unavailable.'}};
+    const pilot = dynamicPilot(record);
+    const live = await kubernetes(workload(pilot));
+    if (live.status !== 200) return {status:409,body:{error:'The subscription workload is unavailable.'}};
+    // A running build or restore applies the Secret's password itself; wait so the two cannot cross.
+    if (await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project) || live.data.metadata.annotations?.[buildLock])
+      return {status:409,body:{error:'Wait for active builds or database operations to finish.'}};
+    return resetTenantPassword(pilot, config.provisioning.namespace);
   }
 
   // Licence enforcement (Store): billable Odoo users of a ready tenant; works while suspended or expired.
@@ -2346,6 +2362,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   };
   handler.managedRollout = managedSaasEnabled && builds && readKitRelease ? updates.rollout : null;
   handler.accessManaged = accessManaged;
+  handler.resetManagedPassword = resetManagedPassword;
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
