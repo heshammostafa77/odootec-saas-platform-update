@@ -3,9 +3,9 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store administrator invitations (pull request, not deployed)
+## Store administrator invitations (deployed)
 
-2026-11-18. Branch `feat/store-admin-invitations`. A new **Administrators** page
+2026-11-18. PR #131 (merge `e08e52e`). A new **Administrators** page
 (`/admin/administrators`, under Configure) lets an administrator invite another administrator by
 email. All administrators have the same rights.
 
@@ -23,6 +23,16 @@ email. All administrators have the same rights.
 - Schema (additive): `admin_invitations`, `admin_events`, job kinds `invite` and `admin-alert`.
 - Tests: `tests/admin-invitations.test.mjs` (own throwaway database, because it drains the email
   queue and test files run in parallel).
+- Deployed: Store `odootec-store` revision **63** (from 62, `4e368cb`, already in this merge), image
+  `sha256:24eca7ee628b8428612cc62d57cb44632a5ba9b5e78ef4eba62c9f469e4c96dd` (Publish images run for
+  `e08e52e`), `--reset-then-reuse-values`; the dry-run render diff showed only the image.
+  Pre-migration backup `odootec-store-db-pre-admin-invitations` (`20261118T102537`).
+- Verified: web and worker run the new digest; the schema hook created both tables and the job kinds;
+  accounts unchanged (1 administrator, 10 customers, 1 authenticator); `/api/health` 200; the live
+  bundle serves the Administrators and invitation screens; `/api/admin/administrators` 403 without a
+  verified admin session; no web or worker errors after the rollout.
+- Not yet checked live: a real invitation (send, accept, authenticator setup, alert email). Rollback:
+  `helm rollback odootec-store 62 -n odootec-store`; the new tables are unused by the older code.
 
 ## Store Profile page and optional customer sign-in codes (deployed)
 
