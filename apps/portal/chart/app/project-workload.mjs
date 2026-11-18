@@ -19,6 +19,27 @@ neutralize_database(env.cr)
 env.invalidate_all()
 `;
 
+// wkhtmltopdf fetches a report's CSS from Odoo itself at report.url. With HTTP workers every worker can be
+// busy rendering a PDF, so a fetch on the HTTP port waits forever and Odoo stops serving (load test
+// 2026-11-18). The evented port serves those requests without a free worker. Before each start, the
+// Odoo container points the in-pod report.url at the port that matches its own arguments, then starts
+// Odoo unchanged. Only the platform's 127.0.0.1 value is touched; one-off runs (--stop-after-init,
+// --no-http) skip it; a failure only warns.
+export const reportUrlStart = ['/bin/sh', '-c', [
+  'w=0; g=8072; serve=1',
+  'for a in "$@"; do case "$a" in --workers=*) w="${a#*=}";; --gevent-port=*) g="${a#*=}";; --stop-after-init|--no-http) serve=0;; esac; done',
+  "case \"$w\" in ''|*[!0-9]*) w=0;; esac",
+  "case \"$g\" in ''|*[!0-9]*) g=8072;; esac",
+  'p=8069; [ "$w" -gt 0 ] && p="$g"',
+  'if [ "$serve" = 1 ]; then',
+  '  PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=5 psql -h "$HOST" -U "$USER" -d odoo -qAt -v ON_ERROR_STOP=1 -c ' +
+    "\"UPDATE ir_config_parameter SET value='http://127.0.0.1:$p' WHERE key='report.url' " +
+    "AND value ~ '^http://127[.]0[.]0[.]1:[0-9]+\\$' AND value <> 'http://127.0.0.1:$p'\" >/dev/null 2>&1 || " +
+    "echo 'HMLAB: report.url was not synchronized; PDF reports can stall with HTTP workers' >&2",
+  'fi',
+  'exec /entrypoint.sh "$@"'
+].join('\n'), 'hmlab-odoo'];
+
 // `_key` (PROJECT_CONNECT_KEY) no longer derives tenant credentials; kept for call compatibility.
 export async function provisionProject(kubernetes, config, pilot, _key, sourceProject, capacityPlan) {
   const namespace = pilot.workloadNamespace;
@@ -219,7 +240,7 @@ PY
         `]
       }] }),
       containers: [
-        { ...odoo, name: 'odoo', args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
+        { ...odoo, name: 'odoo', command: reportUrlStart, args: ['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode',
           '--max-cron-threads=' + runtime.cronThreads, '--addons-path=' + addonsPath, '--load=base,web,hmlab_shared_state'],
           readinessProbe: { tcpSocket: { port: 8069 }, periodSeconds: 5 } },
         { name: 'gateway', ...(budgets && {resources:budgets.gateway}), image: settings.nginxImage, ports: [{ name: 'web', containerPort: 8080 }],

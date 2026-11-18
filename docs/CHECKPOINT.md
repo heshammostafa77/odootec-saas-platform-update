@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## HTTP workers: PDF deadlock fixed (repository only, not deployed)
+
+A load test on the disposable `loadtest1` SaaS instance (2026-11-18) showed that with 2 HTTP
+workers two simultaneous PDF prints stop Odoo: wkhtmltopdf fetches report CSS from
+`report.url` (`http://127.0.0.1:8069`), and no worker is free to answer, until
+`limit_time_real` kills them after 120 s (503 meanwhile). Pointing `report.url` at the evented
+port (8072) removed it: 0 failures in 175 PDF prints at 10-20 users. The Odoo container now
+starts through `reportUrlStart` (`apps/portal/chart/app/project-workload.mjs`), which sets the
+in-pod `report.url` to 8069 or the `--gevent-port` from its own arguments, then runs
+`/entrypoint.sh` unchanged; the portal's worker switch adds it to older deployments. Threaded mode
+(every SaaS instance) was never affected. Deploy with the next portal rollout; existing
+Production pods pick it up when rebuilt or when their worker setting is changed.
+
 ## Store admin: reset a customer's Odoo password (deployed)
 
 2026-11-18. PR #154 (merge `49c3938`). The customer's **Odoo** login (`base.user_admin`, login = their
