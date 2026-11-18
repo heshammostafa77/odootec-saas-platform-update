@@ -61,6 +61,8 @@ data:
 {{ .Files.Get "app/database-policy.mjs" | indent 4 }}
   tenant-secrets.mjs: |
 {{ .Files.Get "app/tenant-secrets.mjs" | indent 4 }}
+  tenant-users.mjs: |
+{{ .Files.Get "app/tenant-users.mjs" | indent 4 }}
   csp.mjs: |
 {{ .Files.Get "app/csp.mjs" | indent 4 }}
   pod-hardening.mjs: |

@@ -9,11 +9,18 @@ import { customerMetrics } from './monitoring.mjs';
 import { createCspReportReceiver } from './csp-reports.mjs';
 import { registerMfa } from './account-mfa.mjs';
 import { registerAdminTeam } from './admin-team.mjs';
+import { clearLicenceSuspension, extendGrace, licenceColumns } from './licence.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const projection = 'id, solution, term, seats, status, requested_at, reviewed_at, instance_url, ready_at, odoo_subdomain, company_name, deleted_at';
+// Licence state (active users, expiry, open violations) for ready subscriptions; null elsewhere.
+const licence = row => {
+  const {active_users, users_checked_at, expires_at, licence_violations, ...rest} = row;
+  return {...rest, licence: rest.status==='ready' && !rest.deleted_at && (users_checked_at || expires_at || licence_violations?.length) ? {
+    activeUsers:active_users, usersCheckedAt:users_checked_at, expiresAt:expires_at, violations:licence_violations || []} : null};
+};
 const validSubdomain = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(value)
   && !/^(?:saas-|xn--)/.test(value)
   && !['admin','api','app','mail','portal','registry','sftp','store','support','www'].includes(value);
@@ -352,8 +359,9 @@ export function storeApp({ db, provider, env = process.env }) {
   });
 
   app.get('/api/subscriptions', account, signedIn, async (req, res) => {
-    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents FROM subscriptions WHERE account_id=$1 AND deleted_at IS NULL ORDER BY requested_at DESC', [req.account.id]);
-    res.json({ subscriptions:rows });
+    const { rows } = await db.query('SELECT '+projection+', CASE WHEN ready_at IS NOT NULL THEN restore_monthly_usd_cents END AS restore_monthly_usd_cents, '+licenceColumns+
+      ' FROM subscriptions s LEFT JOIN licence_checks lc ON lc.subscription_id=s.id WHERE account_id=$1 AND deleted_at IS NULL ORDER BY requested_at DESC', [req.account.id]);
+    res.json({ subscriptions:rows.map(licence) });
   });
   app.get('/api/subscriptions/:id/lifecycle', account, signedIn, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
@@ -445,14 +453,16 @@ export function storeApp({ db, provider, env = process.env }) {
          p.completed_at AS provisioning_finished_at,
          p.error IS NOT NULL AS provisioning_error,
          CASE WHEN n.completed_at IS NOT NULL AND n.error IS NULL THEN n.completed_at END AS access_email_sent_at,
-         CASE WHEN n.error IS NULL THEN NULL WHEN n.completed_at IS NULL THEN 'retrying' ELSE 'failed' END AS access_email_error
+         CASE WHEN n.error IS NULL THEN NULL WHEN n.completed_at IS NULL THEN 'retrying' ELSE 'failed' END AS access_email_error,
+         ${licenceColumns}
        FROM subscriptions s JOIN accounts a ON a.id=s.account_id
+       LEFT JOIN licence_checks lc ON lc.subscription_id=s.id
        LEFT JOIN jobs p ON p.dedupe_key='provision:'||s.id
        LEFT JOIN jobs n ON n.dedupe_key='ready:'||s.id
        WHERE s.deleted_at IS NULL
        ORDER BY s.requested_at DESC LIMIT 100`);
     const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
-    res.json({ requests:rows.map(row=>({...row,approvalAvailable:approvalAvailable && canApprove(row)})) });
+    res.json({ requests:rows.map(row=>({...licence(row),approvalAvailable:approvalAvailable && canApprove(row)})) });
   });
   app.get('/api/admin/resources', account, admin, async (_req,res) => {
     if (!provider?.resources) return error(res,503,'Instance resource monitoring is unavailable.');
@@ -477,7 +487,7 @@ export function storeApp({ db, provider, env = process.env }) {
     const page = Number(req.query.page ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return error(res,422,'Choose a valid page.');
     const status = req.query.status ?? 'all';
-    if (!['all','ready','review','provisioning','failed','declined','retired','deleted'].includes(status))
+    if (!['all','ready','review','provisioning','failed','declined','retired','deleted','licence'].includes(status))
       return error(res,422,'Choose a valid subscription status.');
     const {rows} = await db.query(`
       SELECT a.id,a.company,a.email,a.full_name,linked.subscriptions,linked.companies,linked.instances
@@ -485,13 +495,20 @@ export function storeApp({ db, provider, env = process.env }) {
       CROSS JOIN LATERAL (
         SELECT count(*)::int AS subscriptions,
           array_agg(DISTINCT company ORDER BY company) AS companies,
-          json_agg(json_build_object('id',id,'company',company,'status',status)
-            ORDER BY company,requested_at DESC,id) AS instances
+          json_agg(json_build_object('id',id,'company',company,'status',status,'seats',seats,
+            'activeUsers',active_users,'expiresAt',expires_at,'licence',licence) ORDER BY company,requested_at DESC,id) AS instances
         FROM (
-          SELECT id,coalesce(nullif(btrim(company_name),''),a.company) AS company,
-            CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE status END AS status,requested_at
-          FROM subscriptions WHERE account_id=a.id AND CASE
-            WHEN $3='deleted' THEN deleted_at IS NOT NULL
+          SELECT s.id,coalesce(nullif(btrim(s.company_name),''),a.company) AS company,
+            CASE WHEN s.deleted_at IS NOT NULL THEN 'deleted' ELSE s.status END AS status,s.requested_at,s.seats,
+            CASE WHEN s.status='ready' AND s.deleted_at IS NULL THEN lc.active_users END AS active_users,
+            CASE WHEN s.status='ready' AND s.deleted_at IS NULL THEN lc.expires_at END AS expires_at,
+            (SELECT json_agg(json_build_object('reason',v.reason,'state',v.state,'deadline',v.deadline) ORDER BY v.reason)
+              FROM licence_violations v WHERE v.subscription_id=s.id AND v.state<>'cleared') AS licence
+          FROM subscriptions s LEFT JOIN licence_checks lc ON lc.subscription_id=s.id WHERE s.account_id=a.id AND CASE
+            WHEN $3='deleted' THEN s.deleted_at IS NOT NULL
+            -- Licence issues: over the user limit, expiring within 14 days or expired, or an open/suspended violation.
+            WHEN $3='licence' THEN s.deleted_at IS NULL AND s.status='ready' AND (lc.active_users>s.seats
+              OR lc.expires_at<now()+interval '14 days' OR EXISTS (SELECT 1 FROM licence_violations v WHERE v.subscription_id=s.id AND v.state<>'cleared'))
             ELSE deleted_at IS NULL AND ($3='all' OR status=$3) END
         ) shown
       ) linked
@@ -507,9 +524,9 @@ export function storeApp({ db, provider, env = process.env }) {
     const {rows:[customer]} = await db.query("SELECT id,company,email,full_name FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
     if (!customer) return error(res,404,'Customer unavailable.');
     // Deleted subscriptions appear only when opened from the Deleted filter (?deleted=1).
-    const {rows} = await db.query('SELECT '+projection+' FROM subscriptions WHERE account_id=$1 AND (deleted_at IS NULL OR $2) ORDER BY requested_at DESC,id',
-      [customer.id,req.query.deleted==='1']);
-    res.json({customer,subscriptions:rows});
+    const {rows} = await db.query('SELECT '+projection+', '+licenceColumns+' FROM subscriptions s LEFT JOIN licence_checks lc ON lc.subscription_id=s.id'+
+      ' WHERE account_id=$1 AND (deleted_at IS NULL OR $2) ORDER BY requested_at DESC,id', [customer.id,req.query.deleted==='1']);
+    res.json({customer,subscriptions:rows.map(licence)});
   });
   app.patch('/api/admin/customers/:id', account, admin, async (req,res) => {
     if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
@@ -551,7 +568,10 @@ export function storeApp({ db, provider, env = process.env }) {
       return res.json({lifecycle:null});
     }
     try {
-      res.status(action ? 202 : 200).json({lifecycle:await provider.lifecycle(row.instance_id,action)});
+      const lifecycle = await provider.lifecycle(row.instance_id,action);
+      // Resuming lifts a licence suspension; a breach that persists starts a new warning and grace period.
+      if (action === 'resume') await clearLicenceSuspension(db,req.params.id);
+      res.status(action ? 202 : 200).json({lifecycle});
     } catch (failure) {
       if (failure.status === 409) return error(res,409,failure.detail || 'The subscription is busy. Try again shortly.');
       error(res,502,'HMLAB could not complete the subscription request.');
@@ -562,6 +582,16 @@ export function storeApp({ db, provider, env = process.env }) {
     const {action} = req.body || {};
     if (!['suspend','resume'].includes(action)) return error(res,422,'Choose Suspend or Resume.');
     await adminLifecycle(req,res,action);
+  });
+  // Licence override: give the customer more time before the automatic suspension.
+  app.post('/api/admin/subscriptions/:id/licence', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const days = req.body?.days;
+    if (req.body?.action !== 'extend' || !Number.isInteger(days) || days < 1 || days > 90)
+      return error(res,422,'Choose an extension of 1–90 days.');
+    const violations = await extendGrace(db,req.params.id,req.account.id,days);
+    if (!violations.length) return error(res,409,'This subscription has no open licence warning.');
+    res.json({violations});
   });
   for (const section of ['backups','logs','usage']) {
     app.get('/api/admin/subscriptions/:id/'+section,account,admin,async(req,res)=>{

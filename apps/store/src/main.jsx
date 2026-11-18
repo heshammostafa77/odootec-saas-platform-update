@@ -22,7 +22,29 @@ const hostname = value => {
   catch { return ''; }
 };
 const date = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
-
+const shortDate = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(new Date(value)) : '—';
+const daysUntil = value => Math.ceil((new Date(value).getTime()-Date.now())/86400000);
+const plural = (count,word) => count+' '+word+(count===1?'':'s');
+// Licence labels (docs/LICENCE-ENFORCEMENT.md): over the user limit, expiring within 14 days, expired, suspended.
+function licenceFlags({seats,activeUsers,expiresAt,violations}) {
+  const flags=[], list=violations || [];
+  const seatsV=list.find(v=>v.reason==='seats'), expiryV=list.find(v=>v.reason==='expiry');
+  if (seatsV?.state==='suspended') flags.push({label:'Suspended: user limit',tone:'bad'});
+  else if (seatsV || (activeUsers ?? 0)>seats) flags.push({label:'Over user limit',tone:'bad',
+    detail:(activeUsers ?? seatsV?.activeUsers)+' active users for '+seats+' included'+(seatsV?' · suspends '+date(seatsV.deadline):'')});
+  if (expiryV?.state==='suspended') flags.push({label:'Suspended: expired',tone:'bad'});
+  else if (expiresAt && daysUntil(expiresAt)<=0) flags.push({label:'Expired',tone:'bad',detail:'Expired '+date(expiresAt)+(expiryV?' · suspends '+date(expiryV.deadline):'')});
+  else if (expiresAt && daysUntil(expiresAt)<=14) flags.push({label:'Expires in '+plural(daysUntil(expiresAt),'day'),tone:'warn',detail:'Expires '+date(expiresAt)});
+  return flags;
+}
+function LicenceFlags({flags}) {
+  return flags.length ? <span className="licence-flags">{flags.map(flag=><span key={flag.label} className="badge" data-tone={flag.tone} title={flag.detail}>{flag.label}</span>)}</span> : null;
+}
+function UsersCount({activeUsers,seats}) {
+  const over=activeUsers!=null && activeUsers>seats;
+  return <span className="users-count" data-over={over} title="Active Odoo users / included users">
+    {activeUsers ?? '—'}<span className="muted"> / {seats}</span>{over && <span className="visually-hidden"> (over the limit)</span>}</span>;
+}
 
 function useData(path, interval=0) {
   const [state,setState] = useState({ data:null,error:'' });
@@ -306,6 +328,17 @@ function Account({account}) {
     ready:lifecycle.error || (currentLifecycle && !ready ? 'Odoo is starting or temporarily unavailable.' : null)
   };
   const launch=screen==='Instance health' && <OdooLink url={url}/>;
+  const licence=selected?.licence;
+  const seatsWarning=licence?.violations.find(v=>v.reason==='seats');
+  const expiryWarning=licence?.violations.find(v=>v.reason==='expiry');
+  const licenceNotices=licence ? [
+    seatsWarning?.state==='open' && ['bad','Your Odoo has '+plural(seatsWarning.activeUsers,'active user')+' but this subscription includes '+plural(seatsWarning.seats,'user')+
+      '. Deactivate users in Odoo or contact us to add users before '+date(seatsWarning.deadline)+', or Odoo access will be suspended.'],
+    seatsWarning?.state==='suspended' && ['bad','Odoo access is suspended because the subscription had more active users than it includes. Contact us to add users and restore access.'],
+    expiryWarning?.state==='open' && ['warn','This subscription '+(daysUntil(expiryWarning.expiresAt)>0?'expires on ':'expired on ')+date(expiryWarning.expiresAt)+
+      '. Renew it to keep using Odoo'+(new Date(expiryWarning.deadline)>new Date(expiryWarning.expiresAt)?'; without renewal it is suspended on '+date(expiryWarning.deadline):'')+'.'],
+    expiryWarning?.state==='suspended' && ['bad','Odoo access is suspended because the subscription expired. Contact us to renew it.']
+  ].filter(Boolean) : [];
   return <Workspace account={account} crumbs={[{label:'OdooTec Cloud'},{label:screen}]} nav={[
     {label:'Subscription',items:[
       {label:'My subscription',icon:'layers',current:screen==='My subscription',onClick:()=>setScreen('My subscription')},
@@ -329,11 +362,15 @@ function Account({account}) {
       {screen==='My subscription' ? <>
         <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
-            ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
+            ['Included users',selected.seats],
+            ...(licence?.activeUsers!=null ? [['Active users',<UsersCount activeUsers={licence.activeUsers} seats={selected.seats}/>]] : []),
+            ['Subscription term',termLabel(selected.term)],
+            ...(licence?.expiresAt ? [['Expires',date(licence.expiresAt)]] : []),
             ...(kits[selected.solution] ? [['Plan price',money(planPrice(selected.solution,selected.seats,selected.term).monthly)+' / month (demo)']] : []),
             ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : []),
             ...(selected.restore_monthly_usd_cents ? [['Monthly charge',restoreCharge.format(selected.restore_monthly_usd_cents/100)]] : [])
           ]}/>
+          {licenceNotices.map(([tone,text])=><p key={text} className="notice" data-tone={tone} role="status">{text}</p>)}
         </section>
         {ready && <section className="panel"><div className="instance"><div><h3>Your instance</h3><p className="muted">{url ? hostname(url) : 'Managed Odoo instance'}</p></div><OdooLink url={url}/></div></section>}
         {ready && <TenantAccess key={selected.id} order={selected}/>}
@@ -923,7 +960,46 @@ function AdminDefaults({account}) {
   </AdminWorkspace>;
 }
 
-function AdminSubscription({order,company}) {
+// Licence state for administrators: users against seats, expiry, open warnings and their deadline.
+function LicencePanel({order,reload}) {
+  const licence=order.licence;
+  const [days,setDays]=useState(7);
+  const [state,setState]=useState({busy:false,error:'',notice:''});
+  if (!licence) return null;
+  const flags=licenceFlags({seats:order.seats,...licence});
+  const open=licence.violations.filter(v=>v.state==='open');
+  async function extend(event) {
+    event.preventDefault();
+    setState({busy:true,error:'',notice:''});
+    try {
+      const result=await api('/admin/subscriptions/'+order.id+'/licence',{method:'POST',body:JSON.stringify({action:'extend',days})});
+      setState({busy:false,error:'',notice:'Grace period extended to '+date(result.violations[0]?.deadline)+'.'});
+      reload?.();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
+  const reasons={seats:'More active users than included',expiry:'Subscription end date'};
+  return <section className="licence-panel" aria-label="Licence">
+    <div className="licence-head"><h3>Licence</h3><LicenceFlags flags={flags}/>{!flags.length && <span className="badge" data-tone="ok">Within licence</span>}</div>
+    <Facts items={[
+      ['Active users',<UsersCount activeUsers={licence.activeUsers} seats={order.seats}/>],
+      ['Users checked',date(licence.usersCheckedAt)],
+      ['Expires',date(licence.expiresAt)]
+    ]}/>
+    {licence.violations.map(v=><p key={v.reason} className="notice" data-tone={v.state==='suspended'?'bad':'warn'} role="status">
+      <strong>{reasons[v.reason]}</strong>{v.reason==='seats' && ': '+v.activeUsers+' active users for '+v.seats+' included'}.{' '}
+      {v.state==='suspended' ? 'Suspended automatically. Resume access to lift the suspension; a persisting breach starts a new warning and grace period.' :
+        'First warning '+date(v.openedAt)+'; suspends automatically on '+date(v.deadline)+(v.extendedAt?' (extended '+date(v.extendedAt)+')':'')+'.'}</p>)}
+    {open.length>0 && <form className="licence-extend" onSubmit={extend}>
+      <label>Extend grace period by <select value={days} onChange={event=>setDays(Number(event.target.value))}>
+        {[3,7,14,30].map(value=><option key={value} value={value}>{plural(value,'day')}</option>)}</select></label>
+      <button className="button secondary" disabled={state.busy}>Extend</button>
+    </form>}
+    <ErrorNotice message={state.error}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+  </section>;
+}
+
+function AdminSubscription({order,company,reload:reloadOrder}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
   const [state,setState]=useState({busy:false,error:'',notice:''});
@@ -943,6 +1019,7 @@ function AdminSubscription({order,company}) {
       await api(path,{method:'POST',body:JSON.stringify({action})});
       setState({busy:false,error:'',notice:action==='suspend'?'Suspension requested.':'Resume requested.'});
       reload();
+      reloadOrder?.();
     } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
   }
   const operations=['ready','retired'].includes(order.status);
@@ -986,6 +1063,7 @@ function AdminSubscription({order,company}) {
         ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
           ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
       ]}/>
+      <LicencePanel order={order} reload={reloadOrder}/>
     </div>
     {current==='usage' && <div {...panel('usage')}><SubscriptionUsage id={order.id}/></div>}
     {current==='backups' && <div {...panel('backups')}><SubscriptionBackups id={order.id} status={order.status}/></div>}
@@ -1227,25 +1305,41 @@ function Customers({account}) {
           <option value="all">All statuses</option>
           {['ready','review','provisioning','failed','declined','retired','deleted'].map(value=>
             <option key={value} value={value}>{statusLabels[value]}</option>)}
+          <option value="licence">Licence issues</option>
         </select>
       </div>
       {!data && !error && <Loading label="Loading customers…"/>}
-      {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers">
-        <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col" className="num">Subscriptions</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
-        <tbody>{data.customers.map(item=><tr key={item.id}>
-          <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
-            <a className="row-link" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')}><bdi>{item.full_name || item.email}</bdi></a>
-            {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
-          <td>{item.instances?.length ? <ul className="customer-companies">
-            {item.instances.map(instance=><li key={instance.id}>
-              <a href={'/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id,...(instance.status==='deleted'&&{deleted:'1'})})}>
-                <bdi>{instance.company}</bdi><Status value={instance.status}/></a>
-            </li>)}
-          </ul> : <span className="muted">No subscriptions</span>}</td>
-          <td className="num"><strong>{item.subscriptions}</strong></td>
-          <td className="cell-actions"><a className="icon-button" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td>
-        </tr>)}</tbody></table></div>
-        : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : 'Try a different search or status.'}</Empty>}
+      {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers" className="customer-table">
+        <thead><tr><th scope="col">Customer</th><th scope="col">Instance</th><th scope="col" className="num">Users<span className="th-sub">active / included</span></th>
+          <th scope="col">Expires</th><th scope="col">Licence</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
+        {data.customers.map(item=>{
+          const instances=item.instances || [];
+          const customerHref='/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'');
+          const flagged=instances.map(instance=>instance.status==='ready' ? licenceFlags({...instance,violations:instance.licence}) : []);
+          const issues=flagged.filter(flags=>flags.some(flag=>flag.tone==='bad')).length;
+          const person=<th scope="rowgroup" rowSpan={Math.max(1,instances.length)} className="customer-cell"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
+            <a className="row-link" href={customerHref}><bdi>{item.full_name || item.email}</bdi></a>
+            {item.full_name && <small dir="ltr">{item.email}</small>}
+            <small>{plural(item.subscriptions,'subscription')}</small>
+            {issues>0 && <span className="badge" data-tone="bad">{issues===1?'Licence issue':issues+' licence issues'}</span>}</div></div></th>;
+          return <tbody key={item.id} className="customer-group" data-attention={issues>0}>
+            {instances.length ? instances.map((instance,index)=>{
+              const href='/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id,...(instance.status==='deleted'&&{deleted:'1'})});
+              const ready=instance.status==='ready';
+              return <tr key={instance.id}>
+                {index===0 && person}
+                <td className="instance-cell"><a className="instance-link" href={href}><bdi>{instance.company}</bdi></a> <Status value={instance.licence?.some(v=>v.state==='suspended') ? 'suspended' : instance.status}/></td>
+                <td className="num" data-label="Users">{ready ? <UsersCount activeUsers={instance.activeUsers} seats={instance.seats}/> : <span className="muted">{instance.seats}</span>}</td>
+                <td data-label="Expires" className={ready && instance.expiresAt && daysUntil(instance.expiresAt)<=14 ? 'expiry-soon' : 'muted'}>{ready ? shortDate(instance.expiresAt) : '—'}</td>
+                <td data-label="Licence">{!ready ? <span className="muted">—</span> : flagged[index].length ? <LicenceFlags flags={flagged[index]}/> :
+                  instance.activeUsers!=null || instance.expiresAt ? <span className="badge" data-tone="ok">Within licence</span> : <span className="muted">Not checked yet</span>}</td>
+                <td className="cell-actions"><a className="icon-button" href={href} aria-label={'Open '+instance.company}><Icon name="chevronRight"/></a></td>
+              </tr>;
+            }) : <tr>{person}<td colSpan={4} className="muted">No subscriptions</td>
+              <td className="cell-actions"><a className="icon-button" href={customerHref} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td></tr>}
+          </tbody>;
+        })}</table></div>
+        : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : status==='licence' ? 'No subscription is over its user limit, expiring within 14 days or suspended for its licence.' : 'Try a different search or status.'}</Empty>}
       <div className="table-foot">{(page>1 || data?.hasMore) && <Pagination page={page} hasMore={data?.hasMore} onChange={setPage}/>}</div>
     </section>}
     {id && !data && !error && <div className="panel flush"><Loading label="Loading customer…"/></div>}
@@ -1260,10 +1354,10 @@ function Customers({account}) {
         {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>
           <span className="cell-main"><span dir="auto">{companyOf(item)}</span>
             <small>{products[item.solution]?.name || item.solution} · {termLabel(item.term)} · requested {date(item.requested_at)}</small></span>
-          <Status value={item.deleted_at?'deleted':item.status}/>
+          <span className="licence-flags">{item.licence && <LicenceFlags flags={licenceFlags({seats:item.seats,...item.licence})}/>}<Status value={item.deleted_at?'deleted':item.licence?.violations.some(v=>v.state==='suspended')?'suspended':item.status}/></span>
         </button>)}
       </div> : <div className="panel"><Empty icon="layers" title="No subscriptions yet">This customer has an account but has not requested a subscription.</Empty></div>}
-      {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)}/>}
+      {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)} reload={result.reload}/>}
     </>}
   </AdminWorkspace>;
 }

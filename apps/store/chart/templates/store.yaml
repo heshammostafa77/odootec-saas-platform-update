@@ -64,6 +64,11 @@ spec:
 {{- if and (eq $component "web") $values.internalApi.port }}
             - {name: STORE_INTERNAL_PORT, value: {{ $values.internalApi.port | toString | quote }}}
 {{- end }}
+{{- if eq $component "worker" }}
+            # Licence checks (docs/LICENCE-ENFORCEMENT.md): off, monitor (record only) or enforce (emails and suspension).
+            - {name: STORE_LICENCE_ENFORCEMENT, value: {{ $values.licence.enforcement | default "monitor" | quote }}}
+            - {name: STORE_LICENCE_CHECK_MINUTES, value: {{ $values.licence.checkMinutes | default 60 | toString | quote }}}
+{{- end }}
 {{- if $values.internalApi.publicFallback }}
             - {name: STORE_INTERNAL_PUBLIC, value: "true"}
 {{- end }}

@@ -6014,3 +6014,22 @@ pending the customers' contact emails.
 - `odootec-store` upgraded from revision 61 to 62 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 61 (another session, image `sha256:99c4a4d2…` from `a0fe2f8`) is included; the only Store change on top of it is this PR.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:e05d5fbd2519082ce97c3b0dc5be2c7c57c84c21109d549856c9bd5d8568539b` (publish run 44283635391).
 - Verified through the gateway: `/healthz` 200 and the live bundle contains the new filter. Mock check: default 8 of 12, All statuses 12 of 12, no page errors. Rollback: Store revision 61.
+
+## Licence enforcement for SaaS subscriptions (2026-11-18, not deployed)
+
+- Branch `feat/licence-enforcement`: the portal counts billable Odoo users per managed tenant
+  (`GET /api/internal/managed-saas/managed-<id>/users`, read-only psql in the CNPG primary); the
+  Store worker records users and expiry, and in `enforce` mode emails over-limit and expiry
+  (14/7/1 days) warnings, gives 7 days of grace and suspends through the lifecycle API. Details,
+  what counts as a user and the admin overrides: `docs/LICENCE-ENFORCEMENT.md`.
+- Admin **Customers** now shows active / included users, expiry and licence labels per instance,
+  with a **Licence issues** filter; the subscription Overview has a Licence panel with **Extend
+  grace period**. The customer account page shows users, expiry and the deadline notice.
+- Chart default `licence.enforcement: monitor` (record only, no email or suspension). Deploy order:
+  portal first (new `/users` route), then Store with the schema hook; switch to `enforce` only after
+  reviewing the Licence issues filter, since tenants already over their limit are warned at once.
+- Verified locally: Store tests 22/22 against PostgreSQL (new `tests/licence.test.mjs` covers
+  detection, warning, expiry notices, grace deadline, auto-clear, suspension, overrides and
+  retired subscriptions), portal tests, `scripts/check.sh`, and headless screenshots of Customers
+  (desktop and 390px), subscription detail and account page with fictional data. Not checked:
+  a count on a real tenant (never test on customers' instances).

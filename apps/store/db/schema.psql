@@ -165,4 +165,45 @@ BEGIN
   END IF;
 END;
 $$;
+-- Licence enforcement (docs/LICENCE-ENFORCEMENT.md). licence_checks keeps the last observation of each
+-- ready managed subscription (billable Odoo users and the portal's expiry date). A violation is one
+-- seats or expiry breach; its emails are jobs keyed by the violation id, so each stage is sent once.
+CREATE TABLE IF NOT EXISTS licence_checks (
+  subscription_id uuid PRIMARY KEY REFERENCES subscriptions ON DELETE CASCADE,
+  active_users integer CHECK (active_users >= 0),
+  users_checked_at timestamptz,
+  expires_at timestamptz,
+  suspended boolean,
+  checked_at timestamptz,
+  lease_until timestamptz,
+  error text
+);
+CREATE TABLE IF NOT EXISTS licence_violations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subscription_id uuid NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+  reason text NOT NULL CHECK (reason IN ('seats','expiry')),
+  state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','suspended','cleared')),
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  deadline timestamptz NOT NULL,
+  active_users integer,
+  seats integer,
+  expires_at timestamptz,
+  extended_by uuid REFERENCES accounts ON DELETE SET NULL,
+  extended_at timestamptz,
+  suspended_at timestamptz,
+  closed_at timestamptz,
+  closed_reason text CHECK (closed_reason IN ('fixed','renewed','resumed','retired'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS licence_violation_current ON licence_violations (subscription_id, reason) WHERE state <> 'cleared';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''licence-warning''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists','invite','admin-alert',
+                      'licence-warning','licence-expiry','licence-suspended'));
+  END IF;
+END;
+$$;
 COMMIT;

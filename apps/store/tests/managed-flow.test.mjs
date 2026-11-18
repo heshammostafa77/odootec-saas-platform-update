@@ -189,7 +189,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await rename(admin.cookie,'  أحمد حسن  ')).status,200);
   const readyCustomer = await get(customers+'?'+new URLSearchParams({status:'ready',q:'أحمد حسن'}),admin.cookie);
   assert.equal(readyCustomer.body.customers[0].full_name,'أحمد حسن');
-  assert.deepEqual(readyCustomer.body.customers[0].instances,[{id,company:tenantCompany,status:'ready'}]);
+  assert.deepEqual(readyCustomer.body.customers[0].instances.map(({id,company,status})=>({id,company,status})),[{id,company:tenantCompany,status:'ready'}]);
   assert.deepEqual((await get(customers+'?status=retired',admin.cookie)).body.customers,[]);
   assert.equal((await get(customers+'?status=unknown',admin.cookie)).status,422);
   const customerPath = '/subscriptions/'+id+'/lifecycle';
@@ -277,7 +277,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal(readyRows[0].subscriptions,2);
   assert.ok(readyRows[0].instances.every(instance=>instance.status==='ready' && instance.id!==id));
   const retiredRows=(await get(customers+'?status=retired',admin.cookie)).body.customers;
-  assert.deepEqual(retiredRows[0].instances,[{id,company:tenantCompany,status:'retired'}]);
+  assert.deepEqual(retiredRows[0].instances.map(({id,company,status})=>({id,company,status})),[{id,company:tenantCompany,status:'retired'}]);
   const allRows=(await get(customers+'?status=all',admin.cookie)).body.customers;
   assert.ok(allRows.some(row=>row.email==='separate@example.test' && row.full_name===null && row.subscriptions===0));
 

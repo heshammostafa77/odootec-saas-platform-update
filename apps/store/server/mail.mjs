@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 const names = { construction:'Odoo Construction', property:'Odoo Property Management', fund:'Odoo Fund Management' };
+const when = value => value ? new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeStyle:'short',timeZone:'UTC'}).format(new Date(value))+' UTC' : 'the deadline';
+const plural = (count,word) => count+' '+word+(count===1?'':'s');
 const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 export function email(kind, data, origin) {
@@ -39,6 +41,28 @@ export function email(kind, data, origin) {
       title:'A new OdooTec Store administrator joined',
       body:data.subjectEmail+' accepted an administrator invitation from '+(data.actorEmail || 'an administrator')+' and now has full administrator access. If this was not expected, review the Store administrators now.',
       link:new URL('/admin/administrators',origin).href, action:'Review administrators'
+    },
+    'licence-warning': {
+      title:'Your Odoo subscription has more users than it includes',
+      body:(data.company || 'Your company')+' has '+plural(data.activeUsers,'active Odoo user')+', but the '+(names[data.solution] || 'Odoo')+' subscription includes '+plural(data.seats,'user')+
+        '. Deactivate '+plural(Math.max(1,data.activeUsers-data.seats),'user')+' in Odoo or ask us to add users before '+when(data.deadline)+
+        '. If the subscription still has more active users than it includes then, Odoo access will be suspended. Your data is kept.',
+      link:dashboard, action:'View subscription'
+    },
+    'licence-expiry': {
+      title:'Your Odoo subscription expires in '+plural(data.days,'day'),
+      body:'The '+(names[data.solution] || 'Odoo')+' subscription for '+(data.company || 'your company')+' ends on '+when(data.expiresAt)+
+        '. Renew it before then to keep using Odoo without interruption. If it is not renewed, Odoo access stops when it expires'+
+        (data.deadline && data.deadline!==data.expiresAt ? ' and the subscription is suspended on '+when(data.deadline) : '')+'. Your data is kept.',
+      link:dashboard, action:'View subscription'
+    },
+    'licence-suspended': {
+      title:'Your Odoo subscription is suspended',
+      body:(data.reason==='seats'
+        ? (data.company || 'Your company')+' still had '+plural(data.activeUsers,'active Odoo user')+' for '+plural(data.seats,'included user')+' after '+when(data.deadline)
+        : 'The '+(names[data.solution] || 'Odoo')+' subscription for '+(data.company || 'your company')+' expired on '+when(data.expiresAt)+' and was not renewed')+
+        ', so Odoo access is suspended. Your data and backups are kept. Contact us to restore access.',
+      link:dashboard, action:'View subscription'
     },
     reset: {
       title:'Reset your OdooTec Store password',

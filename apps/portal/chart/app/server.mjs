@@ -174,7 +174,7 @@ const managedSaas = managedSaasRoutes({
   mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged,
-  lifecycle: projects.managedLifecycle, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
+  lifecycle: projects.managedLifecycle, users: projects.managedUsers, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
   updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
   sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults
 });
