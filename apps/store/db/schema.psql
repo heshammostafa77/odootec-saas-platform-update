@@ -132,4 +132,37 @@ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS previous_sign_in_at timestamptz;
 -- admin_mfa and admin_recovery_codes now hold the optional customer authenticator too.
 -- pending_secret_enc is a new device waiting for its first code (same sealing as secret_enc).
 ALTER TABLE admin_mfa ADD COLUMN IF NOT EXISTS pending_secret_enc text;
+-- Administrator invitations (email link, 72 hours, only the token hash is stored) and the
+-- history of administrator changes. Emails are kept as text so history outlives the accounts.
+CREATE TABLE IF NOT EXISTS admin_invitations (
+  id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  token_hash text PRIMARY KEY,
+  email text NOT NULL,
+  full_name text,
+  invited_by uuid REFERENCES accounts ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  accepted_at timestamptz,
+  accepted_account uuid REFERENCES accounts ON DELETE SET NULL,
+  revoked_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS admin_invitations_email ON admin_invitations (email);
+CREATE TABLE IF NOT EXISTS admin_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  at timestamptz NOT NULL DEFAULT now(),
+  actor_email text,
+  action text NOT NULL CHECK (action IN ('invited','resent','revoked','joined','removed')),
+  subject_email text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_events_at ON admin_events (at DESC);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''invite''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists','invite','admin-alert'));
+  END IF;
+END;
+$$;
 COMMIT;

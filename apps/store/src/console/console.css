@@ -306,3 +306,7 @@
 .console .profile-mfa { display: grid; gap: var(--s3); margin-top: var(--s4); justify-items: start; }
 .console .profile-mfa > p { max-width: 60ch; }
 .console .profile-mfa > .dashboard-facts { justify-self: stretch; }
+/* Administrators page */
+.console .admin-events { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+.console .admin-events li { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; padding-block: var(--s2); border-bottom: 1px dashed var(--line); }
+.console .admin-events li:last-child { border-bottom: 0; }

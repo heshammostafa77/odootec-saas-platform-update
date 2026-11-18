@@ -6,7 +6,7 @@ import { tenantAccessToken } from './tenant-access.mjs';
 
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
-  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset','verify','exists'] : [])];
+  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset','verify','exists','invite','admin-alert'] : [])];
   if (!kinds.length) return false;
   const { rows:[job] } = await db.query(
     `UPDATE jobs SET lease_token=$1,lease_until=now()+interval '90 seconds',attempts=attempts+1
@@ -18,7 +18,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
   const maxAttempts = managed ? 60 : 16;
   let awaitingRestoreReservation = false;
   try {
-    const { rows:[request] } = ['reset','verify','exists'].includes(job.kind) ? {rows:[job.payload]} : await db.query(
+    const { rows:[request] } = ['reset','verify','exists','invite','admin-alert'].includes(job.kind) ? {rows:[job.payload]} : await db.query(
       'SELECT s.*,a.email,coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',
       [job.payload.subscriptionId]);
     if (!request) throw new Error('Subscription record unavailable.');
@@ -81,7 +81,10 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       const currentReset = job.kind === 'reset' ? (await db.query(
         "SELECT 1 FROM password_resets WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(6)])).rowCount :
         job.kind === 'verify' ? (await db.query(
-        "SELECT 1 FROM pending_signups WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(7)])).rowCount : true;
+        "SELECT 1 FROM pending_signups WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(7)])).rowCount :
+        job.kind === 'invite' ? (await db.query(
+        'SELECT 1 FROM admin_invitations WHERE token_hash=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL',
+        [job.dedupe_key.slice(7)])).rowCount : true;
       const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
       if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
@@ -92,7 +95,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status));
       const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
         available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
-        payload=CASE WHEN $4 AND kind IN ('reset','verify','exists') THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'
+        payload=CASE WHEN $4 AND kind IN ('reset','verify','exists','invite','admin-alert') THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'
         WHERE id=$1 AND lease_token=$2`, [job.id,lease,Math.min(300,2**job.attempts),terminal]);
       if (rowCount && terminal && job.kind==='provision') await client.query(
         "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);

@@ -395,7 +395,7 @@ function ProvisioningActivity({request}) {
 }
 const adminPages = {
   requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
-  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], profile:['Profile','user','/admin/profile']
+  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], administrators:['Administrators','shield','/admin/administrators'], profile:['Profile','user','/admin/profile']
 };
 // Admin shell: grouped navigation with live counts of work waiting for an administrator.
 function AdminWorkspace({account, page, crumbs=[], children}) {
@@ -407,7 +407,7 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
   return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
     {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
     {label:'Change',items:[item('updates')]},
-    {label:'Configure',items:[item('defaults')]},
+    {label:'Configure',items:[item('defaults'),item('administrators')]},
     {label:'Account',items:[item('profile')]}
   ]}>{children}</Workspace>;
 }
@@ -1369,6 +1369,132 @@ function Admin({account,domain}) {
   </AdminWorkspace>;
 }
 
+// Administrators: everyone listed has full administrator access. Inviting or removing someone
+// needs a current sign-in code; the other administrators get an email when someone joins or leaves.
+const adminEventText = {
+  invited:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> invited <bdi>{event.subject_email}</bdi></>,
+  resent:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> resent the invitation to <bdi>{event.subject_email}</bdi></>,
+  revoked:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> revoked the invitation to <bdi>{event.subject_email}</bdi></>,
+  joined:event=><><bdi>{event.subject_email}</bdi> joined{event.actor_email && <>, invited by <bdi>{event.actor_email}</bdi></>}</>,
+  removed:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> removed <bdi>{event.subject_email}</bdi></>
+};
+function StepUpCode({autoFocus=false}) {
+  return <label>Your current 6-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} required autoFocus={autoFocus}/></label>;
+}
+function Administrators({account}) {
+  const {data,error,reload}=useData('/admin/administrators');
+  const [state,setState]=useState({mode:null,target:null,busy:false,error:'',notice:''});
+  const [dialog,confirm]=useConfirm();
+  const close=()=>setState(previous=>({...previous,mode:null,target:null,busy:false,error:''}));
+  async function act(path,options,notice) {
+    setState(previous=>({...previous,busy:true,error:'',notice:''}));
+    try { await api(path,options); setState({mode:null,target:null,busy:false,error:'',notice}); reload(); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  const fields=event=>{ event.preventDefault(); const values=Object.fromEntries(new FormData(event.currentTarget)); return {...values,code:String(values.code||'').replace(/\s/g,'')}; };
+  const invite=event=>{ const body=fields(event); void act('/admin/invitations',{method:'POST',body:JSON.stringify(body)},'Invitation sent to '+body.email.trim().toLowerCase()+'.'); };
+  const remove=event=>{ const body=fields(event); void act('/admin/administrators/'+state.target.id+'/remove',{method:'POST',body:JSON.stringify(body)},'Administrator access removed for '+state.target.email+'.'); };
+  async function revoke(item) {
+    if (await confirm({title:'Revoke invitation?',message:'The link sent to '+item.email+' stops working.',confirm:'Revoke invitation',tone:'bad',icon:'trash'}))
+      void act('/admin/invitations/'+item.id,{method:'DELETE'},'Invitation to '+item.email+' revoked.');
+  }
+  const admins=data?.administrators || [], invitations=data?.invitations || [], events=data?.events || [];
+  return <AdminWorkspace account={account} page="administrators">
+    {dialog}
+    <PageHead eyebrow="Configure" title="Administrators" description="Everyone listed has full administrator access to the Store. Each administrator must use an authenticator app to sign in."
+      actions={state.mode!=='invite' && <button type="button" className="button primary" onClick={()=>setState(previous=>({...previous,mode:'invite',target:null,error:'',notice:''}))}><Icon name="plus"/>Invite administrator</button>}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+    <ErrorNotice message={error}/>
+    {state.mode==='invite' && <section className="panel" aria-labelledby="invite-title">
+      <h3 id="invite-title">Invite an administrator</h3>
+      <p className="muted">We email a link that works once, for 72 hours. They choose a password and must set up an authenticator app before they see anything. The other administrators get an email when they join.</p>
+      <form className="customer-name-form profile-form" onSubmit={invite}>
+        <label>Email address<input name="email" type="email" maxLength={254} autoComplete="off" required autoFocus/></label>
+        <label><span>Name <span className="muted">(optional)</span></span><input name="fullName" dir="auto" maxLength={100} autoComplete="off"/></label>
+        <StepUpCode/>
+        <ErrorNotice message={state.error}/>
+        <div className="actions"><button className="button primary" disabled={state.busy}>{state.busy?'Sending…':'Send invitation'}</button>
+          <button type="button" className="button outline" disabled={state.busy} onClick={close}>Cancel</button></div>
+      </form>
+    </section>}
+    {state.mode==='remove' && <section className="panel" aria-labelledby="remove-title">
+      <h3 id="remove-title">Remove administrator access for <bdi>{state.target.full_name || state.target.email}</bdi>?</h3>
+      <p className="muted">They are signed out everywhere and their account becomes a customer account. The other administrators and they get an email.</p>
+      <form className="customer-name-form profile-form" onSubmit={remove}>
+        <StepUpCode autoFocus/>
+        <ErrorNotice message={state.error}/>
+        <div className="actions"><button className="button danger" disabled={state.busy}>{state.busy?'Removing…':'Remove access'}</button>
+          <button type="button" className="button outline" disabled={state.busy} onClick={close}>Cancel</button></div>
+      </form>
+    </section>}
+    <section className="panel flush" aria-label="Administrators">
+      <div className="panel-head"><h3>Administrators</h3><p>{admins.length} {admins.length===1?'person':'people'}</p></div>
+      {!data && !error && <Loading label="Loading administrators…"/>}
+      {data && <div className="table-wrap"><table aria-label="Administrators">
+        <thead><tr><th scope="col">Administrator</th><th scope="col">Sign-in codes</th><th scope="col">Last sign-in</th><th scope="col">Added</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{admins.map(item=><tr key={item.id}>
+          <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
+            <strong><bdi>{item.full_name || item.email}</bdi>{item.self && <span className="muted"> (you)</span>}</strong>
+            {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
+          <td><span className="badge" data-tone={item.mfa_enrolled?'ok':'warn'}>{item.mfa_enrolled?'On':'Not set up yet'}</span></td>
+          <td>{date(item.last_sign_in_at)}</td>
+          <td>{item.created_at?date(item.created_at):'—'}</td>
+          <td className="cell-actions">{!item.self && <button type="button" className="button small" disabled={state.busy}
+            onClick={()=>setState(previous=>({...previous,mode:'remove',target:item,error:'',notice:''}))}>Remove</button>}</td>
+        </tr>)}</tbody></table></div>}
+    </section>
+    {data && <section className="panel flush" aria-label="Pending invitations">
+      <div className="panel-head"><h3>Pending invitations</h3></div>
+      {invitations.length ? <div className="table-wrap"><table aria-label="Pending invitations">
+        <thead><tr><th scope="col">Invited</th><th scope="col">Invited by</th><th scope="col">Link expires</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{invitations.map(item=><tr key={item.id}>
+          <th scope="row"><div className="cell-main"><strong><bdi>{item.full_name || item.email}</bdi></strong>{item.full_name && <small dir="ltr">{item.email}</small>}</div></th>
+          <td><bdi>{item.invited_by || '—'}</bdi></td>
+          <td>{item.expired ? <span className="badge" data-tone="warn">Expired</span> : date(item.expires_at)}</td>
+          <td className="cell-actions"><div className="actions">
+            <button type="button" className="button small" disabled={state.busy}
+              onClick={()=>act('/admin/invitations/'+item.id+'/resend',{method:'POST',body:'{}'},'A new invitation link was sent to '+item.email+'.')}>Resend</button>
+            <button type="button" className="button small danger" disabled={state.busy} onClick={()=>revoke(item)}>Revoke</button></div></td>
+        </tr>)}</tbody></table></div> : <Empty icon="mail" title="No pending invitations">Invite someone to give them full administrator access.</Empty>}
+    </section>}
+    {events.length>0 && <section className="panel" aria-labelledby="admin-activity">
+      <h3 id="admin-activity">Recent changes</h3>
+      <ul className="admin-events">{events.map((event,index)=><li key={index}>
+        <span>{adminEventText[event.action]?.(event) || event.action}</span><small className="muted">{date(event.at)}</small></li>)}</ul>
+    </section>}
+  </AdminWorkspace>;
+}
+// Invitation link: /accept-invitation#<token>. Creates the administrator account, then the
+// sign-in code setup screen appears before any admin page.
+function AcceptInvitation() {
+  const token=decodeURIComponent(location.hash.slice(1));
+  const [state,setState]=useState({invitation:null,error:'',busy:false,loading:true});
+  useEffect(()=>{
+    api('/invitations/lookup',{method:'POST',body:JSON.stringify({token})})
+      .then(result=>setState({invitation:result.invitation,error:'',busy:false,loading:false}))
+      .catch(failure=>setState({invitation:null,error:failure.message,busy:false,loading:false}));
+  },[token]);
+  async function submit(event) {
+    event.preventDefault();
+    const {fullName,password}=Object.fromEntries(new FormData(event.currentTarget));
+    setState(previous=>({...previous,busy:true,error:''}));
+    try { await api('/invitations/accept',{method:'POST',body:JSON.stringify({token,fullName,password})}); location.replace('/admin'); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  const invitation=state.invitation;
+  return <AuthShell title="Join OdooTec Store administration" subtitle={invitation ? (invitation.invitedBy || 'An administrator')+' invited you to become an administrator.' : undefined}>
+    {state.loading ? <p role="status">Checking your invitation…</p> : !invitation ? <><ErrorNotice message={state.error}/><a className="auth-alt" href="/sign-in">Sign in</a></> :
+      <form className="form" onSubmit={submit}>
+        <label>Email address<input value={invitation.email} readOnly dir="ltr"/></label>
+        <label>Full name<input name="fullName" defaultValue={invitation.fullName || ''} dir="auto" autoComplete="name" maxLength={100} required/></label>
+        <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required/></label>
+        <p className="muted">Next, you set up an authenticator app such as Google Authenticator. Administrators need a sign-in code every time.</p>
+        <ErrorNotice message={state.error}/>
+        <button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':'Create administrator account'}</button>
+      </form>}
+  </AuthShell>;
+}
+
 // Profile: account details for every signed-in person, plus their authenticator-app sign-in codes.
 const customerAccountNav = current => ({label:'Account',items:[{label:'Profile',icon:'user',href:'/profile',current}]});
 function Profile({account,admin=false}) {
@@ -1549,7 +1675,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/profile'].includes(path);
+  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/profile','/admin/administrators'].includes(path);
   // Administrators always verify a sign-in code; customers only after turning codes on in their profile.
   const mfaPending=Boolean(account && data.mfa?.pending);
   let content;
@@ -1565,8 +1691,10 @@ function App() {
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/defaults') content=account.role==='admin'?<AdminDefaults account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/administrators') content=account.role==='admin'?<Administrators account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (mode==='verify-email') content=<VerifyEmail/>;
+  else if (mode==='accept-invitation') content=<AcceptInvitation/>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(kits,solution)) content=<SolutionPage id={solution}/>;
   else if (path==='/') content=<Home/>;

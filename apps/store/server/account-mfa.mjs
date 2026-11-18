@@ -178,8 +178,19 @@ export function registerMfa(app, { db, env, account, sessionOnly, signedIn, limi
     res.json({ recoveryCodes: codes });
   });
 
+  // Step-up check for sensitive admin actions: a current code (or recovery code) from req.body.
+  // Run inside the action's transaction. Returns null when accepted, else [status, message].
+  async function confirmCode(client, req) {
+    if (!key) return [503, 'Sign-in codes are not configured on this Store. Set STORE_MFA_KEY.'];
+    const supplied = suppliedCode(req);
+    if (!supplied) return [422, 'Enter a current 6-digit code from your authenticator app to confirm.'];
+    const checked = await checkCurrent(client, req.account.id, supplied);
+    return { ok: null, missing: [409, 'Set up an authenticator first.'], locked: [429, lockedMessage],
+      invalid: [422, 'That code is incorrect, expired or already used.'] }[checked];
+  }
+
   // Second-factor state for /api/session and the profile. pending means the session must verify first.
-  return async function mfaStatus(req) {
+  return { confirmCode, mfaStatus: async function mfaStatus(req) {
     if (!req.account) return undefined;
     const { rows: [row] } = await db.query(
       `SELECT enabled_at IS NOT NULL AS enrolled, enabled_at,
@@ -190,5 +201,5 @@ export function registerMfa(app, { db, env, account, sessionOnly, signedIn, limi
     const verified = Boolean(req.mfaVerified);
     return { configured: Boolean(key), required, enrolled, verified, pending: (required || enrolled) && !verified,
       ...(enrolled && verified && { enabledAt: row.enabled_at, recoveryCodesRemaining: row.remaining }) };
-  };
+  } };
 }

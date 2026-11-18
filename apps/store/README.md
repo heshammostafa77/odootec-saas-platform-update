@@ -146,6 +146,12 @@ one-time recovery code. Customer accounts are unchanged.
   authenticator-app codes, with recovery codes. Once on, their sign-in asks for a
   code too. They turn it off with a current or recovery code. Administrators
   cannot turn it off, but can move it to a new device from their profile.
+- **More administrators.** On **Administrators** an administrator invites someone by
+  email (current sign-in code required). The link works once for 72 hours; the new
+  administrator chooses a password and must set up an authenticator. The other
+  administrators get an email when someone joins or is removed. Removing access needs a
+  code too and turns the account into a customer account. `server/create-admin.mjs`
+  remains for creating the first administrator.
 - **Lost phone and recovery codes.** In the Store web pod run
   `node server/reset-admin-mfa.mjs <email>` (administrator or customer). It removes
   the authenticator and recovery codes and signs the account out everywhere; an
