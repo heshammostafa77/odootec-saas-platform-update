@@ -6015,7 +6015,7 @@ pending the customers' contact emails.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:e05d5fbd2519082ce97c3b0dc5be2c7c57c84c21109d549856c9bd5d8568539b` (publish run 44283635391).
 - Verified through the gateway: `/healthz` 200 and the live bundle contains the new filter. Mock check: default 8 of 12, All statuses 12 of 12, no page errors. Rollback: Store revision 61.
 
-## Licence enforcement for SaaS subscriptions (2026-11-18, not deployed)
+## Licence enforcement for SaaS subscriptions (2026-11-18, deployed in monitor mode)
 
 - Branch `feat/licence-enforcement`: the portal counts billable Odoo users per managed tenant
   (`GET /api/internal/managed-saas/managed-<id>/users`, read-only psql in the CNPG primary); the
@@ -6033,3 +6033,17 @@ pending the customers' contact emails.
   retired subscriptions), portal tests, `scripts/check.sh`, and headless screenshots of Customers
   (desktop and 390px), subscription detail and account page with fictional data. Not checked:
   a count on a real tenant (never test on customers' instances).
+- Deployed (owner approval): PR #133 merged as `1782e48`. Portal `platform-setup` revision 216 →
+  **217** (`--reset-then-reuse-values`; render diff showed only `tenant-users.mjs`, the three
+  regenerated `.gz` files and the app checksum; installation ID unchanged). Store `odootec-store`
+  revision 63 → **64**, image `sha256:0f316b5a4b0bf503c55d9d395601d2278f0d735d1dc77776095c7fd5ad267c2e`
+  (Publish images run 44289106870); render diff showed only the image and the worker's
+  `STORE_LICENCE_ENFORCEMENT=monitor`, `STORE_LICENCE_CHECK_MINUTES=60`. Pre-migration backup
+  `odootec-store-db-pre-licence` (`20261118T105204`).
+- Verified: portal `/healthz` 200; Store `/api/health` 200; schema hook created the licence tables;
+  11 accounts intact; the worker checked both ready subscriptions within a minute with no error
+  (1 active user each, expiry 2026-12-13 and 2027-11-12); 0 violations and 0 licence emails; the
+  live bundle contains the Customers licence columns and filter.
+- Still `monitor`: switching to `enforce` (`--set licence.enforcement=enforce`) is a separate owner
+  decision. Rollback: `helm rollback odootec-store 63 -n odootec-store` (new tables unused by the
+  older code) and `helm rollback platform-setup 216 -n hmlab-platform`.
