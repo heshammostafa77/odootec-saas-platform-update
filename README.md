@@ -64,6 +64,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-57` | `0ac8dcc` | Store revision 57 (image `sha256:bae0720f…`): Sign in and Admin dashboard links in the phone menu (PR #116); includes revisions 55–56 |
 | `ui-75` | `668d977` | React UI revision 75: branch sidebar (+ aligned, selected card), drag-to-merge effects and merge dialog flow (PR #118); includes revisions 70–74 |
 | `store-59` | `d5014d1` | Store revision 59 (image `sha256:cdf5cb14…`): admin usage charts two per row, taller plots (PR #122); includes revision 58 |
+| `store-60` | `2f5bbd2` | Store revision 60 (image `sha256:f56566ac…`): admin returns to Customers with a notice after deleting a subscription (PR #124) |
 
 ## Checks
 

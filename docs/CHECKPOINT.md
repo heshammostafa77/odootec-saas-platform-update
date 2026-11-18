@@ -5929,3 +5929,10 @@ pending the customers' contact emails.
 - `odootec-store` upgraded from revision 58 to 59 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 58 (another session, image `sha256:f48e47d2…` from `8df48b1`) is included in this build.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:cdf5cb1413b0046c9de55679cd1dd63049cd5e47dabbe9120c55f54f9fd91902` (publish run 44269113145).
 - Verified through the gateway: `/healthz` 200 and the live CSS contains the new chart grid rule. Not checked: a signed-in admin view with real metrics (mock screenshots only). Rollback: Store revision 58.
+
+## Store admin returns to Customers after delete (2026-11-18)
+
+- PR #124 merged as `2f5bbd2`: after a confirmed permanent delete, retired-subscription delete or failed-subscription retirement, the admin lands on `/admin/customers` with a one-time notice (removed from the address so a reload does not repeat it). Preparing the final backup still stays on the page. No API change.
+- `odootec-store` upgraded from revision 59 to 60 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). The only Store change between the revision 59 build (`d5014d1`) and `2f5bbd2` is this PR.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:f56566ac8e9a45af28b60c5bdb70bbc15950c26ed01b33b96e62abb61b837ebb` (publish run 44276676958).
+- Verified through the gateway: `/healthz` 200 and the live bundle contains the new notice. Mock test: POST `action: delete`, redirect to Customers, notice shown, gone after reload. Not checked: a real delete on the live Store. Rollback: Store revision 59.
