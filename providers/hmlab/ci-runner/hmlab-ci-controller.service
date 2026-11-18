@@ -10,6 +10,9 @@ Group=hmlab-ci
 EnvironmentFile=/etc/hmlab-ci/controller.env
 ExecStart=/usr/bin/python3 -I /usr/local/lib/hmlab-ci/controller.py
 Restart=always
+# hmlab2's journald stores only warnings and above (MaxLevelStore=warning); keep the controller's
+# few status lines (they never contain the token) visible in journalctl.
+SyslogLevel=warning
 RestartSec=30
 NoNewPrivileges=yes
 ProtectSystem=strict
