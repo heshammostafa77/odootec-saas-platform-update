@@ -12,7 +12,7 @@ import { workOnce } from '../server/jobs.mjs';
 import { enrollAdmin, testMfaKey } from './mfa-helper.mjs';
 import { verifiedAccount } from './signup-helper.mjs';
 import { hashPassword } from '../server/security.mjs';
-import { tenantAccessToken } from '../server/tenant-access.mjs';
+import { tenantAccessToken, validTenantAccess } from '../server/tenant-access.mjs';
 
 const uid = '12cf4d37-b33b-42dd-830a-67cf5f384f66';
 const release = {package:'construction',repository:'test-owner/approved-construction',revision:'a'.repeat(40),
@@ -224,7 +224,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const accessFor=order=>tenantAccessToken('managed-access-test',order);
   const {rows:[beforeReset]}=await db.query('SELECT id,account_id,ready_at,access_reset_at FROM subscriptions WHERE id=$1',[id]);
   const readyLink=accessFor(beforeReset);
-  assert.equal((await post(customerAccess,{token:readyLink},owner.cookie)).status,200);
+  assert.ok(validTenantAccess('managed-access-test',beforeReset,readyLink));
   assert.equal((await post(odooPassword,{},owner.cookie)).status,403);
   assert.equal((await post('/admin/subscriptions/'+crypto.randomUUID()+'/odoo-password',{},admin.cookie)).status,404);
   const odooReset=await post(odooPassword,{},admin.cookie);
@@ -233,7 +233,8 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.deepEqual(passwordResets,[id]);
   const {rows:[afterReset]}=await db.query('SELECT id,account_id,ready_at,access_reset_at FROM subscriptions WHERE id=$1',[id]);
   assert.ok(afterReset.access_reset_at);
-  assert.equal((await post(customerAccess,{token:readyLink},owner.cookie)).status,403);
+  // The access endpoint shares the sign-in rate limit, so the old link is checked directly.
+  assert.equal(validTenantAccess('managed-access-test',afterReset,readyLink),false);
   const resetAccess=await post(customerAccess,{token:accessFor(afterReset)},owner.cookie);
   assert.equal(resetAccess.status,200);
   assert.equal(resetAccess.body.login,'managed@example.test');
