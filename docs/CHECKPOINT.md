@@ -3,6 +3,32 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store admin: reset a customer's Odoo password (deployed)
+
+2026-11-18. PR #154 (merge `49c3938`). The customer's **Odoo** login (`base.user_admin`, login = their
+email), not the Store sign-in from #152. Details: `docs/MANAGED-SAAS-PROVISIONING.md`, "Reset a
+customer's Odoo password".
+
+- Store Admin → Customers → subscription → **Reset Odoo password** (ready subscriptions). Store
+  `POST /api/admin/subscriptions/:id/odoo-password` → portal `POST /api/internal/managed-saas/managed-<order>/password`.
+- Portal (`tenant-password.mjs`): refuses during builds, restores or imports; writes a new `saas-password`
+  to `<project>-connect` first, then Odoo's `pbkdf2_sha512` hash (600 000 rounds) via `psql` over exec
+  stdin in the tenant primary. Hash format checked against the live Odoo 20 passlib. The projects Role
+  gained `patch` on secrets.
+- Store: `subscriptions.access_reset_at` and job kind `odoo-access` (email with a new 24-hour access link;
+  earlier links stop working). The customer panel now says "Show Odoo sign-in".
+- Deployed: portal `platform-setup` revision **221** (from 220; live manifest matched `f41e524` before,
+  the diff was only these files, the Role and the checksum). Store revision **69** (from 68), image
+  `sha256:3e36ab38abc39c605dac96cc70862efc6fda723698670e4bd593bf1cc42a9189`, after on-demand backup
+  `odootec-store-db-pre-odoo-password-reset` (completed). Schema checked: column present, constraint
+  includes `odoo-access`.
+- Verified: portal `/healthz` 200, `can-i patch secrets` yes; the Store route answers 403 without an
+  admin; the portal route with the integration token answers 404 for an unknown order. The served bundle
+  has the button. **Not run against a tenant**: the only SaaS tenants are real customers.
+- Rollback: `helm rollback odootec-store 68 -n odootec-store` and
+  `helm rollback platform-setup 220 -n hmlab-platform`. The added column and job kind are harmless to
+  the previous code.
+
 ## Store admin: email a customer a password reset link (deployed)
 
 2026-11-18. PR #152 (merge `f0d0387`).
