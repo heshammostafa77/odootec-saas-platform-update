@@ -301,3 +301,8 @@
 .console .plan-thumb { width: 190px; flex: none; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .console .plan-kit { margin: 0 0 2px !important; color: var(--accent); font-size: var(--text-sm); font-weight: 700; letter-spacing: .02em; }
 @media (max-width: 640px) { .console .plan-card .instance { flex-wrap: wrap; } .console .plan-thumb { width: 100%; } }
+/* Profile page */
+.console .profile-form { width: min(100%, 26rem); margin-top: var(--s4); }
+.console .profile-mfa { display: grid; gap: var(--s3); margin-top: var(--s4); justify-items: start; }
+.console .profile-mfa > p { max-width: 60ch; }
+.console .profile-mfa > .dashboard-facts { justify-self: stretch; }

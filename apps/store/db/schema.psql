@@ -124,4 +124,12 @@ CREATE TABLE IF NOT EXISTS pending_signups (
   expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
 );
 CREATE INDEX IF NOT EXISTS pending_signups_email ON pending_signups (email);
+-- Profile page: account dates. Accounts created before this have no created_at (shown as not recorded).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS created_at timestamptz;
+ALTER TABLE accounts ALTER COLUMN created_at SET DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS previous_sign_in_at timestamptz;
+-- admin_mfa and admin_recovery_codes now hold the optional customer authenticator too.
+-- pending_secret_enc is a new device waiting for its first code (same sealing as secret_enc).
+ALTER TABLE admin_mfa ADD COLUMN IF NOT EXISTS pending_secret_enc text;
 COMMIT;

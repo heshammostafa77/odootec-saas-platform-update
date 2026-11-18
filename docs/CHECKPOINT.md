@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Profile page and optional customer sign-in codes (pull request, not deployed)
+
+2026-11-18. Branch `claude/store-profile-mfa-130b7b`. Customers and administrators get a
+**Profile** page (`/profile`, `/admin/profile`; a Profile link in both sidebars) with name,
+company (editable), email and role (read-only), created date and previous sign-in.
+
+- Two-factor authentication reuses the admin TOTP code and storage (`server/account-mfa.mjs`,
+  renamed from `admin-mfa.mjs`; tables `admin_mfa` and `admin_recovery_codes` now hold both roles,
+  sealed with the same `STORE_MFA_KEY`). **Optional for customers:** they turn it on from the
+  profile (QR code, setup key, a first 6-digit code, 10 recovery codes) and off with a current or
+  recovery code. Once on, every sign-in asks for a code before any customer API answers.
+  Administrators stay required: they cannot turn it off, but can move to a new device after a
+  current code. Same limits as before: 12 attempts a minute per address, 15-minute lock after five
+  wrong codes.
+- Schema (additive): `accounts.created_at` (empty for existing accounts, shown as "Not recorded"),
+  `last_sign_in_at`, `previous_sign_in_at`, `admin_mfa.pending_secret_enc`.
+- `server/reset-admin-mfa.mjs <email>` now also resets a customer who lost their device.
+- Tests: `tests/profile-mfa.test.mjs` (profile edits, enable, confirm, sign-in with a code, new
+  device, disable, lockout, administrator cannot disable). Not deployed; deploying is a separate
+  approved step (Store `helm upgrade --reset-then-reuse-values` with the new image digest).
+
 ## One backup policy for SaaS tenants (deployed)
 
 2026-11-18. PR #120 (merge `8df48b1`) removed the per-subscription **Backup retention** field.

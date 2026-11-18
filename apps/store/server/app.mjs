@@ -7,7 +7,7 @@ import { validTenantAccess } from './tenant-access.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
 import { customerMetrics } from './monitoring.mjs';
 import { createCspReportReceiver } from './csp-reports.mjs';
-import { registerAdminMfa } from './admin-mfa.mjs';
+import { registerMfa } from './account-mfa.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -147,18 +147,28 @@ export function storeApp({ db, provider, env = process.env }) {
     const key = sessionToken(req);
     if (key) {
       const { rows:[row] } = await db.query(
-        'SELECT a.id,a.email,a.company,a.role,a.odoo_subdomain,s.mfa_verified_at IS NOT NULL AS mfa_verified FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()', [key]);
+        `SELECT a.id,a.email,a.company,a.full_name,a.role,a.odoo_subdomain,s.mfa_verified_at IS NOT NULL AS mfa_verified,
+           EXISTS (SELECT 1 FROM admin_mfa m WHERE m.account_id=a.id AND m.enabled_at IS NOT NULL) AS mfa_enabled
+         FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()`, [key]);
       if (row) {
-        const { mfa_verified, ...profile } = row;
+        const { mfa_verified, mfa_enabled, ...profile } = row;
         req.account = profile;
-        // Kept off req.account, which /api/session returns to the browser as-is.
-        req.mfaVerified = profile.role === 'admin' && mfa_verified;
+        // Kept off req.account, which /api/session returns to the browser as-is. Administrators always
+        // need a verified second factor; customers only once they have turned it on.
+        req.mfaVerified = mfa_verified;
+        req.mfaPending = (profile.role === 'admin' || mfa_enabled) && !mfa_verified;
       }
     }
     next();
   }
+  // A session exists; its second factor may still be pending (only the MFA routes accept this).
+  function sessionOnly(req, res, next) {
+    if (!req.account) return error(res, 401, 'Sign in to continue.');
+    next();
+  }
   function signedIn(req, res, next) {
     if (!req.account) return error(res, 401, 'Sign in to continue.');
+    if (req.mfaPending) return res.status(403).json({ error:'Verify your sign-in code to continue.', mfa:'required' });
     next();
   }
   function admin(req, res, next) {
@@ -173,6 +183,7 @@ export function storeApp({ db, provider, env = process.env }) {
       const existing = sessionToken(req);
       if (existing) await client.query('DELETE FROM sessions WHERE token_hash=$1', [existing]);
       await client.query('INSERT INTO sessions(token_hash,account_id) VALUES ($1,$2)', [digest(token),id]);
+      await client.query('UPDATE accounts SET previous_sign_in_at=last_sign_in_at,last_sign_in_at=now() WHERE id=$1', [id]);
     });
     res.cookie(cookie, token, { ...cookieOptions, maxAge: 12 * 3600000 });
   }
@@ -181,11 +192,29 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('SELECT 1 FROM subscriptions LIMIT 1');
     res.json({ ok:true });
   });
-  const mfaStatus = registerAdminMfa(app, { db, env, account, signedIn, limitAuth, sessionKey: sessionToken });
+  const mfaStatus = registerMfa(app, { db, env, account, sessionOnly, signedIn, limitAuth, sessionKey: sessionToken });
   app.get('/api/session', account, async (req, res) => {
     const mfa = await mfaStatus(req);
     res.json({ account: req.account || null, preview, acceptingRequests, ...(mfa && {mfa}),
       ...(managed && {odooDomain:env.STORE_ODOO_DOMAIN || 'dev.odootec.com'}) });
+  });
+  // Profile: the signed-in account's own details. Email and role are read-only here.
+  app.get('/api/profile', account, signedIn, async (req, res) => {
+    const { rows:[row] } = await db.query(
+      'SELECT email,full_name,company,role,created_at,previous_sign_in_at FROM accounts WHERE id=$1', [req.account.id]);
+    res.json({ profile:{ email:row.email, fullName:row.full_name, company:row.company, role:row.role,
+      createdAt:row.created_at, previousSignInAt:row.previous_sign_in_at }, mfa:await mfaStatus(req) });
+  });
+  app.patch('/api/profile', account, signedIn, async (req, res) => {
+    const { fullName, company } = req.body || {};
+    if (typeof fullName !== 'string' || typeof company !== 'string') return error(res,422,'Enter your full name and company.');
+    const name = fullName.trim(), organization = company.trim();
+    if (name.length > 100 || /[\u0000-\u001f\u007f]/.test(name)) return error(res,422,'Enter a full name of up to 100 characters.');
+    if (organization.length < 2 || organization.length > 100 || /[\u0000-\u001f\u007f]/.test(organization))
+      return error(res,422,'Enter a company name of 2–100 characters.');
+    const { rows:[row] } = await db.query('UPDATE accounts SET full_name=$2,company=$3 WHERE id=$1 RETURNING full_name,company',
+      [req.account.id,name || null,organization]);
+    res.json({ profile:{ fullName:row.full_name, company:row.company } });
   });
   function openForRequests(_req, res, next) {
     if (!acceptingRequests) return error(res,503,'Subscription requests are currently closed.');
@@ -275,7 +304,9 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('UPDATE accounts SET failed_logins=0,login_locked_until=NULL WHERE id=$1 AND (failed_logins>0 OR login_locked_until IS NOT NULL)', [user.id]);
     await signIn(req, res, user.id);
     const { password_hash, locked, ...profile } = user;
-    res.json({ account:profile });
+    // With an authenticator on (always for administrators), the session must verify a code next.
+    const { rowCount:enrolled } = await db.query('SELECT 1 FROM admin_mfa WHERE account_id=$1 AND enabled_at IS NOT NULL', [user.id]);
+    res.json({ account:profile, ...((user.role === 'admin' || enrolled) && { mfa:'required' }) });
   });
   app.delete('/api/session', async (req, res) => {
     const key = sessionToken(req);
