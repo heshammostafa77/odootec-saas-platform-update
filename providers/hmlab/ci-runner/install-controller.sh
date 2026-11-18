@@ -1,11 +1,17 @@
 #!/bin/sh
-# Run as root on the Proxmox host hmlab. Installs the runner pool controller; it does not
+# Run as root on the HMLAB Proxmox host that will hold the CI VM (hmlab2 in use). Installs the runner pool controller; it does not
 # start until /etc/hmlab-ci/github-token exists (see docs/PROXMOX-CI-RUNNERS.md).
 #   sh install-controller.sh <vm-address> [max-runners]
 set -eu
 cd "$(dirname "$0")"
-[ "$(id -u)" = 0 ] || { echo 'Run as root on hmlab' >&2; exit 1; }
-[ "$(hostname -s)" = hmlab ] || { echo 'Install the controller on the Proxmox host hmlab' >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo 'Run as root on the Proxmox host' >&2; exit 1; }
+case "$(hostname -s)" in
+  hmlab) controller_address=10.0.0.50 ;;
+  hmpve) controller_address=10.0.0.70 ;;
+  *) echo 'Run on an HMLAB Proxmox host (hmlab or hmlab2/hmpve)' >&2; exit 1 ;;
+esac
+ip -o -4 address show | awk -v a="$controller_address" '{split($4,x,"/"); if(x[1]==a) f=1} END {exit !f}' ||
+  { echo "This host does not own $controller_address" >&2; exit 1; }
 vm_address=${1:?usage: install-controller.sh <vm-address> [max-runners]}
 max_runners=${2:-3}
 python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$vm_address"
