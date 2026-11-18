@@ -3,9 +3,9 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store email failure alerting (pull request, not deployed)
+## Store email failure alerting (deployed)
 
-2026-11-18. Branch `feat/store-mail-alerting`. After the silent relay outage (revision 65):
+2026-11-18. PR #137 (merge `c650c11`) and #138 (merge `318cb34`). After the silent relay outage (revision 65):
 
 - The worker logs every failed job (`Store job failed <kind> attempt <n> Email delivery failed: <code>`)
   and `Store job gave up` at the end; `jobs.error` keeps the same code. Codes only, no recipients.
@@ -15,10 +15,25 @@ note and that action preserve deployment and verification history.
   PodMonitor `odootec-store-postgres` (`scrapes.yaml`), alerts `StoreJobsRetrying`, `StoreJobsGaveUp`,
   `StoreJobMetricsMissing` (`alerts.yaml`, group `odootec-store`). Store values open port 9187 to
   Prometheus (`networkPolicy.database.metrics`).
-- Rollout (each step separately approved): Store Helm upgrade with the new image and
-  `--set networkPolicy.database.metrics.namespace=hmlab-monitoring`; apply the ConfigMap and patch the
-  Cluster's `customQueriesConfigMap` (commands in `apps/store/README.md`, "Email delivery alerts"; do
-  not re-apply `hmlab-database.yaml`); `kubectl diff` then apply `scrapes.yaml` and `alerts.yaml`.
+- PR #138: CloudNativePG runs custom queries as `cnpg_metrics_exporter`, which could not read `jobs`;
+  the schema now grants it `SELECT (kind, completed_at, error)` only (payloads stay unreadable).
+- Deployed: Store revision **66** (image `sha256:e7571ab2b35ca8986ee0b8540dc9beb7e62750eb631c499d6fc72c8637c0607e`,
+  `--set networkPolicy.database.metrics.namespace=hmlab-monitoring`; the dry run showed the image and
+  the port 9187 rule only), then revision **67** (image
+  `sha256:68faebed47c4088d8b6b9d311f64e73f7b01c6e01e88ae45e8ce74e4f1a1ac60`, image only; pre-migration
+  backup `odootec-store-db-pre-metrics-grant`, `20261118T115500`). Between them: ConfigMap
+  `odootec-store-monitoring` applied and the Cluster patched (`customQueriesConfigMap`; no database pod
+  restarted, same primary); `scrapes.yaml` and `alerts.yaml` applied after `kubectl diff` showed
+  additions only.
+- Verified: both database pods are scrape targets (up); `cnpg_store_jobs_retrying` and
+  `cnpg_store_jobs_failed_24h` cover all 9 job kinds, all 0; `StoreJobsRetrying`, `StoreJobsGaveUp`
+  and `StoreJobMetricsMissing` loaded and inactive; exporter errors stopped at the upgrade; the grant
+  covers exactly the three columns. The web pod is a single replica, so each upgrade gives a few
+  seconds of 503.
+- Not tested live: an alert actually firing and its e-mail (would need a real failing email).
+- Rollback: `helm rollback odootec-store 65 -n odootec-store` closes port 9187 again (the alerts then
+  report `StoreJobMetricsMissing` after 30 minutes; delete the `odootec-store` rule group or silence
+  it). The grant and ConfigMap are harmless to leave.
 - Checked: Alertmanager's own e-mail through the relay works (15 sent, 0 failed), but it shares the
   relay, so the banner is the fallback when the relay refuses everything.
 
