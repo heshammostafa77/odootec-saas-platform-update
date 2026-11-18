@@ -18,6 +18,14 @@ backups, and retirement. It includes annotated screenshots and instructions for
 restoring both a running subscription's backup and a retired subscription's
 verified final backup into a new instance.
 
+**Operation guides (November 2026).** [`docs/guides/`](docs/guides/README.md) holds three
+step-by-step PDF guides with real, redacted screenshots of the current UI: the
+[SaaS Customer Guide](docs/guides/saas-customer-guide.pdf), the
+[SaaS Admin Guide](docs/guides/saas-admin-guide.pdf) (requests, Customers filters, subscription
+tabs, restore, Kit updates, Delete retired subscription, SaaS Packages) and the
+[Portal Project Guide](docs/guides/portal-project-guide.pdf) (branches, builds, merge, backups,
+Production Runtime, Inactivity Stop). Edit the HTML sources and rebuild with `render.mjs`.
+
 **Proxmox monitoring.** Open [Infrastructure Monitoring → Proxmox](https://portal.dev.odootec.com/infrastructure?view=proxmox).
 Select a host and time range, then hover over Host load to compare CPU
 temperatures and fan speeds at the same time. Both hosts are sampled every

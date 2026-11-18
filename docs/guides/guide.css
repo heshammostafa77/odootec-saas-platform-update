@@ -1,0 +1,59 @@
+/* Shared print stylesheet for the OdooTec operation guides (rendered to A4 PDF). */
+@page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+@page :first { margin: 0; }
+:root {
+  --ink: #1f1a24; --muted: #625a6b; --line: #e4dde8; --accent: #a3165f;
+  --accent-soft: #fbe9f2; --note: #f3f7fb; --note-line: #9cb7d4; --warn: #fff4e5; --warn-line: #e3a14a;
+}
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; color: var(--ink); background: #fff; font: 10.5pt/1.5 "Liberation Sans", "DejaVu Sans", Arial, sans-serif; }
+h1, h2, h3 { font-family: "DejaVu Serif", Georgia, serif; line-height: 1.2; }
+a { color: var(--accent); text-decoration: none; }
+code, .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 9pt; background: #f4f1f6; padding: 0 3px; border-radius: 3px; }
+
+.cover { height: 297mm; padding: 34mm 22mm; display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(150deg, #2a1424 0%, #6e0f42 55%, #a3165f 100%); color: #fff; page-break-after: always; }
+.cover .brand { letter-spacing: .25em; text-transform: uppercase; font-size: 10pt; opacity: .85; }
+.cover h1 { font-size: 34pt; margin: 14mm 0 6mm; }
+.cover .subtitle { font-size: 14pt; max-width: 140mm; opacity: .92; }
+.cover .meta { font-size: 9.5pt; opacity: .85; border-top: 1px solid rgba(255,255,255,.35); padding-top: 5mm; }
+.cover .meta div { margin: 1mm 0; }
+
+.toc { page-break-after: always; }
+.toc h2 { font-size: 20pt; margin: 0 0 6mm; }
+.toc ol { padding-left: 6mm; margin: 0; }
+.toc > ol > li { margin: 2.2mm 0; font-weight: bold; }
+.toc ol ol { font-weight: normal; margin: 1mm 0 2mm; padding-left: 7mm; }
+.toc ol ol li { margin: .6mm 0; color: var(--muted); }
+
+.part { page-break-before: always; }
+.part:first-of-type { page-break-before: auto; }
+.part > h2 { font-size: 19pt; margin: 0 0 3mm; padding-bottom: 2mm; border-bottom: 2px solid var(--accent); }
+.part > .intro { color: var(--muted); margin: 0 0 4mm; }
+
+.step { page-break-inside: avoid; break-inside: avoid; margin: 0 0 7mm; }
+.step h3 { font-size: 12.5pt; margin: 0 0 1.5mm; display: flex; gap: 3mm; align-items: baseline; }
+.step h3 .n { flex: none; display: inline-block; min-width: 9mm; padding: .5mm 2mm; border-radius: 4mm; text-align: center;
+  background: var(--accent); color: #fff; font: bold 9.5pt "Liberation Sans", Arial, sans-serif; }
+.step p, .step ul, .step ol { margin: 0 0 2mm; }
+.step ul, .step ol { padding-left: 6mm; }
+figure { margin: 2mm 0 0; }
+figure img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 2mm; }
+figure.narrow img { width: 70%; margin: 0 auto; }
+figcaption { font-size: 8.5pt; color: var(--muted); margin-top: 1.2mm; text-align: center; font-style: italic; }
+
+.note, .warn { border-left: 3px solid var(--note-line); background: var(--note); padding: 2mm 3.5mm; margin: 2mm 0; border-radius: 0 2mm 2mm 0; font-size: 9.5pt; page-break-inside: avoid; }
+.warn { border-color: var(--warn-line); background: var(--warn); }
+.note strong:first-child, .warn strong:first-child { margin-right: 1mm; }
+table.ref { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin: 2mm 0 4mm; page-break-inside: avoid; }
+table.ref th, table.ref td { border: 1px solid var(--line); padding: 1.6mm 2.5mm; text-align: left; vertical-align: top; }
+table.ref th { background: var(--accent-soft); }
+.small { font-size: 9pt; color: var(--muted); }
+pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4pt; line-height: 1.4; background: #f4f1f6; border: 1px solid var(--line);
+  border-radius: 2mm; padding: 2.2mm 3mm; margin: 1.5mm 0 2.5mm; white-space: pre-wrap; page-break-inside: avoid; }
+pre .add { color: #1d6b2f; font-weight: bold; }
+pre .del { color: #a3242a; text-decoration: line-through; }
+pre .cm { color: #6b6670; }
+.step.long { page-break-inside: auto; break-inside: auto; }
+.note.video ul { margin: 1.5mm 0 0; padding-left: 5mm; } .note.video li { margin: 1mm 0; } .note.video a { word-break: break-all; }

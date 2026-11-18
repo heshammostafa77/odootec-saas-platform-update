@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OdooTec SaaS Admin Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">OdooTec Store Admin · HMLAB portal</div>
+  <div>
+    <h1>SaaS Admin Guide</h1>
+    <p class="subtitle">Approving requests, operating customer subscriptions and licences, restoring backups, rolling out SaaS Kit updates, retiring subscriptions safely and managing administrators.</p>
+  </div>
+  <div class="meta">
+    <div>Audience: OdooTec Store administrators and the platform owner</div>
+    <div>Store Admin: https://store.dev.odootec.com/admin · Portal: https://portal.dev.odootec.com</div>
+    <div>Training video (SaaS Kit updates): https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</div>
+    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning screenshots (3.4, 4.7) use fictional data (“Nile Foods”, “Delta Builders”).</div>
+  </div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#signin">Sign in and find your way</a></li>
+    <li><a href="#requests">Approve or decline requests</a>
+      <ol><li>Requests list</li><li>Review one request</li></ol></li>
+    <li><a href="#customers">Customers and filters</a>
+      <ol><li>Ready</li><li>Retired</li><li>Deleted</li><li>Licence issues</li></ol></li>
+    <li><a href="#subscription">Operate a subscription</a>
+      <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li><li>Licence: warnings, grace and suspension</li></ol></li>
+    <li><a href="#restore">Restore from a backup</a></li>
+    <li><a href="#updates">SaaS Kit updates</a>
+      <ol><li>How a Kit release reaches tenants</li><li>Before pinning: prepare and review the release</li><li>The initial_database module</li><li>Example: add a new module</li><li>Change or remove a module</li><li>Pin a Kit release (portal: SaaS Packages)</li><li>Review the Updates page</li><li>Update one tenant</li><li>Roll out to several tenants</li><li>Check the result</li></ol></li>
+    <li><a href="#danger">Danger zone: retire and delete</a>
+      <ol><li>Prepare the final backup and delete</li><li>Delete retired subscription</li></ol></li>
+    <li><a href="#portal">Portal views for SaaS</a>
+      <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li></ol></li>
+    <li><a href="#defaults">New subscription defaults</a></li>
+    <li><a href="#admins">Administrators and your profile</a>
+      <ol><li>Your profile and sign-in codes</li><li>Invite an administrator</li><li>Accept an invitation</li><li>Resend, revoke or remove</li></ol></li>
+  </ol>
+</nav>
+
+<section class="part" id="signin">
+  <h2>1. Sign in and find your way</h2>
+  <p class="intro">Store Admin lives at <strong>https://store.dev.odootec.com/admin</strong>. Sign in with your administrator account, then enter the 6-digit code from your authenticator app: sign-in codes are required for every administrator before any admin page opens. Never share or store passwords or sign-in codes in tickets or chats. On a phone, the header links move into the menu panel, which then also shows <strong>Admin</strong> (and <strong>Sign in</strong> for signed-out visitors).</p>
+  <table class="ref">
+    <tr><th style="width:22%">Menu</th><th>Use it to</th></tr>
+    <tr><td><strong>Requests</strong></td><td>Approve, decline or delete new subscription requests and follow provisioning. The badge counts requests waiting for you.</td></tr>
+    <tr><td><strong>Customers</strong></td><td>Find a customer account, check users and expiry against the licence, and operate its subscriptions (tabs, suspend, restore, danger zone).</td></tr>
+    <tr><td><strong>Instances</strong></td><td>Compare resource usage across all running instances.</td></tr>
+    <tr><td><strong>Updates</strong></td><td>Roll a pinned SaaS Kit release out to existing tenants.</td></tr>
+    <tr><td><strong>Defaults</strong></td><td>Set compute limits and volume sizes for new subscriptions.</td></tr>
+    <tr><td><strong>Administrators</strong></td><td>Invite, resend, revoke or remove administrators and see recent changes (section 10).</td></tr>
+    <tr><td><strong>Profile</strong></td><td>Edit your name and company, and move your sign-in codes to a new phone (section 10.1).</td></tr>
+  </table>
+</section>
+
+<section class="part" id="requests">
+  <h2>2. Approve or decline requests</h2>
+
+  <div class="step">
+    <h3><span class="n">2.1</span>Open Requests</h3>
+    <p>The tiles count requests <strong>Awaiting review</strong>, <strong>Provisioning</strong>, <strong>Ready</strong> and <strong>Needs attention</strong>; select a tile to filter. Use the search box (customer, email, solution or request ID) or the status list. The list opens on <strong>Active requests</strong>, which hides finished ones (Retired, Deleted and Declined); the counter shows how many of all requests are listed, for example <em>2 of 8</em>. Choose <strong>All statuses</strong> or a single status to see the finished ones, and select a tile again to go back to Active requests. The list refreshes every 10 seconds. Select a row to review it.</p>
+    <figure><img src="images/admin/01-requests.jpg" alt=""><figcaption>Subscription requests, showing Active requests.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.2</span>Review one request</h3>
+    <p>Check the customer email, Kit, term, users and the <strong>requested Odoo address</strong>. Then:</p>
+    <ul>
+      <li><strong>Approve request</strong> queues provisioning. The status moves to Provisioning and then Ready; the customer receives an access email when Odoo is ready.</li>
+      <li><strong>Decline</strong> rejects the request; the customer sees <em>Declined</em>.</li>
+      <li><strong>Delete</strong> (only for Awaiting review or Declined) removes a test or duplicate request after a confirmation.</li>
+    </ul>
+    <figure><img src="images/admin/02-request-review.jpg" alt=""><figcaption>A request awaiting review.</figcaption></figure>
+    <div class="note"><strong>After approval.</strong> Open the request again to follow <em>Provisioning activity</em>: Approved and queued → Preparing instance → Instance ready → Access email (Sent, Retrying or Delivery failed). A request that fails shows <em>Needs attention</em> with the reason.</div>
+  </div>
+</section>
+
+<section class="part" id="customers">
+  <h2>3. Customers and filters</h2>
+  <p class="intro">Customers lists each account with its instances and status badges. Search by name, email or company and narrow the list with the <strong>Subscription status</strong> filter: All, Ready, Awaiting review, Provisioning, Needs attention, Declined, Retired, Deleted and <strong>Licence issues</strong>. For each ready instance the table shows <strong>Users</strong> (active Odoo users / included users), the <strong>Expires</strong> date (orange within 14 days) and a <strong>Licence</strong> label: <em>Within licence</em>, <em>Over user limit</em>, <em>Expires in N days</em>, <em>Expired</em>, <em>Suspended: user limit</em> or <em>Suspended: expired</em>. On a phone each customer is shown as a card.</p>
+
+  <div class="step">
+    <h3><span class="n">3.1</span>Ready</h3>
+    <p>The default view shows accounts with a running instance. Select the arrow on a row to open the customer.</p>
+    <figure><img src="images/admin/03-customers-ready.jpg" alt=""><figcaption>Customers filtered to Ready.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.2</span>Retired</h3>
+    <p><strong>Retired</strong> shows subscriptions whose instance was shut down after a verified final backup (or that never became ready). They no longer use hosting resources, and they are the only ones that can be deleted with <em>Delete retired subscription</em> (section 7.2).</p>
+    <figure><img src="images/admin/04-customers-retired.jpg" alt=""><figcaption>Customers filtered to Retired.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.3</span>Deleted</h3>
+    <p><strong>Deleted</strong> subscriptions are hidden from the customer and from the other filters. Administrators still see them here with their history and the retained final backup.</p>
+    <figure><img src="images/admin/05-customers-deleted.jpg" alt=""><figcaption>Customers filtered to Deleted.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.4</span>Licence issues</h3>
+    <p><strong>Licence issues</strong> lists only subscriptions that have more active users than they include, expire within 14 days, or are suspended because of their licence. A customer with a problem also gets a red <strong>Licence issue</strong> mark. Check this filter regularly, and always before switching licence enforcement on (section 4.7).</p>
+    <figure><img src="images/admin/22-licence-issues.jpg" alt=""><figcaption>Licence issues filter (fictional customers).</figcaption></figure>
+    <div class="note"><strong>Who counts as a user.</strong> Active internal Odoo users, including the customer's own administrator login. Portal and public users and Odoo's built-in service users (OdooBot and the public, default and portal templates) are not counted. The Store checks each ready subscription about every hour; <em>Not checked yet</em> means the first check has not run.</div>
+  </div>
+</section>
+
+<section class="part" id="subscription">
+  <h2>4. Operate a subscription</h2>
+  <p class="intro">Open a customer, then select the subscription card. The header shows the Odoo address, the portal project (<span class="mono">saas-…</span>) and the deployed revision, with <strong>Suspend</strong> and <strong>Open Odoo</strong>. The progress line shows Requested → Approved → Provisioned → Odoo access → Expires.</p>
+
+  <div class="step">
+    <h3><span class="n">4.1</span>Overview</h3>
+    <p>Solution, term, users, request date, Odoo address, Odoo access (for example <em>Operational</em>), expiry, database state, portal project and deployed revision. Below them the <strong>Licence</strong> panel shows active users against included users, when users were last checked and the expiry date (section 4.7). <strong>Edit name</strong> changes the customer's display name.</p>
+    <figure><img src="images/admin/06-sub-overview.jpg" alt=""><figcaption>Subscription Overview with the Licence panel.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.2</span>Usage</h3>
+    <p>CPU and memory for Odoo and PostgreSQL, database size and filestore size, for the chosen <strong>Time range</strong>. Charts are shown two per row (one per row on narrow screens). Use it to spot a tenant that needs more resources (section 4.5).</p>
+    <figure><img src="images/admin/07-sub-usage.jpg" alt=""><figcaption>Usage graphs.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.3</span>Backups</h3>
+    <p>All <strong>Scheduled</strong> (daily), <strong>Manual</strong>, <strong>Backup</strong> (pre-update) and final backups, with status and size. Each completed backup offers <strong>Restore to new instance</strong> (section 5). <strong>Refresh</strong> reloads the list.</p>
+    <figure><img src="images/admin/08-sub-backups.jpg" alt=""><figcaption>Backups of a subscription.</figcaption></figure>
+    <div class="note"><strong>Retention.</strong> Every tenant follows the same platform policy, which cannot be changed per subscription: daily backups keep 7 daily, 4 weekly and 3 monthly points; manual, pre-update and rollback backups are kept 7 days; final retirement backups are never removed by the schedule (section 7.2 covers deletion).</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.4</span>Logs</h3>
+    <p>Up to 500 recent Odoo log lines from the running pod. Choose the refresh interval, <strong>Pause</strong> to read, and filter by <strong>Log level</strong>. Client IP addresses are redacted.</p>
+    <figure><img src="images/admin/09-sub-logs.jpg" alt=""><figcaption>Live Odoo logs.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.5</span>Resources (sizing)</h3>
+    <p>Set Odoo and PostgreSQL CPU and RAM limits within the ranges shown. Volume sizes are fixed after provisioning, and backups follow the platform policy (section 4.3), so there is no retention setting here. Saving compute limits can restart Odoo or PostgreSQL, so do it in a quiet period.</p>
+    <figure><img src="images/admin/10-sub-resources.jpg" alt=""><figcaption>Resources tab.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.6</span>Suspend and resume</h3>
+    <p><strong>Suspend</strong> asks for confirmation: <em>the customer can no longer use the Odoo address; the database and backups are kept, and you can resume access at any time.</em> Choose <strong>Suspend access</strong> to confirm or <strong>Cancel</strong>. A suspended subscription shows <strong>Resume access</strong> in the same place; the customer sees <em>Suspended</em>.</p>
+    <figure><img src="images/admin/11-suspend-dialog.jpg" alt=""><figcaption>Suspend confirmation (cancelled in this example).</figcaption></figure>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">4.7</span>Licence: warnings, grace and suspension</h3>
+    <p>A subscription is sold for a number of users and a term. The Store compares them with the tenant every hour. What happens next depends on the enforcement mode, set by the platform operator in the Store chart (<span class="mono">licence.enforcement</span>):</p>
+    <table class="ref">
+      <tr><th style="width:18%">Mode</th><th>Behaviour</th></tr>
+      <tr><td><strong>monitor</strong> (current)</td><td>Records users and expiry and shows the labels above. No emails and no automatic suspension.</td></tr>
+      <tr><td><strong>enforce</strong></td><td>Also emails the customer, gives a grace period and suspends Odoo automatically when it ends.</td></tr>
+      <tr><td><strong>off</strong></td><td>No checks.</td></tr>
+    </table>
+    <p>With <strong>enforce</strong>:</p>
+    <table class="ref">
+      <tr><th style="width:18%">Problem</th><th>Customer is warned</th><th>Suspended on</th><th>Clears by itself when</th></tr>
+      <tr><td>More users than included</td><td>Email with the count, the limit and the deadline</td><td>7 days after the first warning</td><td>A check finds no more users than included</td></tr>
+      <tr><td>Subscription ends</td><td>Emails 14, 7 and 1 days before the expiry date</td><td>The expiry date, or 7 days after the first notice if that is later</td><td>The subscription is renewed (later expiry date)</td></tr>
+    </table>
+    <p>Each warning is emailed once. Retired and deleted subscriptions get nothing, and a failed user count never suspends a tenant. The customer sees the same warning on <em>My subscription</em>.</p>
+    <p>In the <strong>Licence</strong> panel an open warning shows when it was first sent and when the tenant will be suspended. To give the customer more time, choose 3, 7, 14 or 30 days under <strong>Extend grace period by</strong> and select <strong>Extend</strong>. After an automatic suspension the header button becomes <strong>Resume access</strong>; resuming lifts the suspension, but if the problem is still there the next check starts a new warning and grace period. A suspension you made yourself (section 4.6) is respected: no licence warnings are opened while it lasts.</p>
+    <figure><img src="images/admin/23-licence-panel.jpg" alt=""><figcaption>Licence panel with an open user-limit warning and Extend grace period (fictional data).</figcaption></figure>
+    <div class="warn"><strong>Before switching to enforce.</strong> Review Customers → Licence issues first: every subscription that is already over its limit gets a warning at the first check. Full rules: <span class="mono">docs/LICENCE-ENFORCEMENT.md</span>.</div>
+  </div>
+</section>
+
+<section class="part" id="restore">
+  <h2>5. Restore from a backup</h2>
+  <p class="intro">A restore never overwrites the running instance. It creates a <strong>second instance under the same customer account</strong>; the current instance keeps serving.</p>
+
+  <div class="step">
+    <h3><span class="n">5.1</span>Start the restore</h3>
+    <ol>
+      <li>Open <strong>Backups</strong> and choose <strong>Restore to new instance</strong> on the backup you need.</li>
+      <li>Check the backup type and time, and enter a <strong>New Odoo subdomain</strong> for the restored copy.</li>
+      <li>Select <strong>Start restore</strong> (or <strong>Cancel</strong>). The new instance uses hosting resources while you review it; agree any additional monthly charge with the customer first.</li>
+    </ol>
+    <figure><img src="images/admin/12-restore-form.jpg" alt=""><figcaption>Restore to new instance (form opened, not submitted).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">5.2</span>Review and activate</h3>
+    <p>When the restored instance reaches review, open it, verify login, data and installed modules, enter the <strong>Agreed monthly charge (USD)</strong> and choose <strong>Activate restored instance</strong>. The Store records the amount for billing; collect payment through your usual billing process. A retired subscription can be restored the same way from its final backup until its kept backups expire.</p>
+  </div>
+</section>
+
+<section class="part" id="updates">
+  <h2>6. SaaS Kit updates</h2>
+  <p class="intro">Each tenant has its own repository and database. Publishing a new Kit release does not change existing tenants: you pin it in the portal, then roll it out from Store Admin, one tenant at a time, with checks, a pre-update backup, a maintenance window and automatic rollback.</p>
+
+  <div class="note video"><strong>Video: SaaS Kit updates (6 min 20 s).</strong> A simulation of everything in this section with the git and gh commands: fixing a module, adding a module through <span class="mono">initial_database</span>, a data migration, the before-pinning review, promoting, pinning, the Updates dashboard, rollouts, an automatic rollback and a tenant conflict. The git output is real; the gh, HMLAB and Store steps are marked <em>SIMULATED</em>.
+    <ul>
+      <li><strong>Watch or download in the browser:</strong> <a href="https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18">https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</a>. Sign in to GitHub with an account that can see this private repository, then under <em>Assets</em> select <span class="mono">saas-kit-updates-simulation.mp4</span> (9.4 MB). It is saved to your Downloads folder. Direct file link: <a href="https://github.com/heshammostafa77/odootec-saas-platform/releases/download/guide-video-2026-11-18/saas-kit-updates-simulation.mp4">https://github.com/heshammostafa77/odootec-saas-platform/releases/download/guide-video-2026-11-18/saas-kit-updates-simulation.mp4</a>.</li>
+      <li><strong>Download from a terminal</strong> (macOS, Linux or Windows with the GitHub CLI signed in through <span class="mono">gh auth login</span>):
+<pre>gh release download guide-video-2026-11-18 \
+  --repo heshammostafa77/odootec-saas-platform \
+  --pattern '*.mp4' --dir ~/Downloads</pre>On Windows PowerShell use <span class="mono">--dir $HOME\Downloads</span>.</li>
+      <li><strong>Check the file</strong> (optional): <span class="mono">shasum -a 256 ~/Downloads/saas-kit-updates-simulation.mp4</span> on macOS, <span class="mono">sha256sum</span> on Linux, or <span class="mono">Get-FileHash</span> in Windows PowerShell must print <span class="mono">076107298a5887de…fdfb029162</span> (the full value is on the release page).</li>
+      <li><strong>Play it</strong> with QuickTime Player (macOS), Media Player (Windows) or any browser (standard H.264 MP4, 1280×720).</li>
+    </ul>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.1</span>How a Kit release reaches tenants</h3>
+    <p>The Construction Kit source is the GitHub repository <span class="mono">construction-saas-kit</span>. It is also a normal portal project with the same name, with a <span class="mono">PRD</span> branch (the Kit's own Production database, which has every Kit module installed) and a <span class="mono">STG-1</span> Staging branch (a copy of that database). Every change follows the same path:</p>
+    <table class="ref">
+      <tr><th>#</th><th>Where</th><th>What happens</th></tr>
+      <tr><td>1</td><td>Kit <span class="mono">STG-1</span></td><td>Push the change. The Staging build installs or upgrades the changed modules on a copy of real Kit data.</td></tr>
+      <tr><td>2</td><td>Portal → Kit project → Merge into PRD</td><td>Full upgrade of the Kit's own Production database, with backups. The resulting <span class="mono">PRD</span> commit is the release candidate.</td></tr>
+      <tr><td>3</td><td>Portal → Settings → SaaS Packages</td><td>Pin that commit (6.6). New subscriptions approved from now on start from it.</td></tr>
+      <tr><td>4</td><td>Store Admin → Updates</td><td>Roll out to a disposable tenant first, then to customers, one tenant at a time (6.7 to 6.10).</td></tr>
+    </table>
+    <div class="note"><strong>Remember.</strong> The build upgrades a module <em>only when its manifest version is higher</em> than the version installed in that database. A new module in the repository is only <em>available</em> on an existing database; it is installed only by a dependency (see 6.4) or by hand from Apps.</div>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.2</span>Before pinning: prepare and review the release</h3>
+    <ol>
+      <li><strong>Review the diff</strong> from the commit that is pinned now (shown as <em>Pinned commit</em> in SaaS Packages) to the new <span class="mono">PRD</span> commit, for example in GitHub's <em>Compare</em> view or with
+<pre>git fetch origin
+git diff --stat &lt;pinned-sha&gt; origin/PRD          <span class="cm"># which files changed</span>
+git diff &lt;pinned-sha&gt; origin/PRD -- '*/__manifest__.py'   <span class="cm"># versions and depends</span></pre>
+        Write down every changed module, its old and new version, new or removed dependencies, migration scripts, new Python packages, and anything that changes the runtime (Odoo version, workers). Keep a major Odoo version migration as its own release.</li>
+      <li><strong>Bump the version of every changed module</strong> that is already installed on tenants. Without a bump the code is deployed but Odoo does not upgrade the module, so new fields, views, security rules and data files are not loaded. Use the full five-part form on the tenants' Odoo series (20.0), for example <span class="mono">20.0.1.0.0</span> → <span class="mono">20.0.1.0.1</span> for a fix or <span class="mono">20.0.1.1.0</span> for a new feature. Never use another series (a <span class="mono">21.0.x</span> version on Odoo 20 stopped a real rollout).</li>
+      <li><strong>Make data changes repeatable.</strong> Changes to existing records belong in a migration script that can run twice without harm, in the folder named after the new version:
+<pre>base_account_budget/
+  migrations/20.0.1.0.2/post-migrate.py
+
+def migrate(cr, version):
+    <span class="cm"># example: runs once when upgrading from a version below 20.0.1.0.2</span>
+    cr.execute("UPDATE budget_line SET state = 'draft' WHERE state IS NULL")</pre></li>
+      <li><strong>Check the size.</strong> Keep large images and videos out of modules: the compressed repository must stay under the build limit (8 MiB; a real release had to replace animations with still images). Remove stray files such as <span class="mono">.DS_Store</span>.</li>
+      <li><strong>Rehearse.</strong> The Kit <span class="mono">STG-1</span> build must pass, then <em>Merge into PRD</em> must pass. After pinning, roll out first to a disposable subscription (for example <em>Disposable Construction restore drill</em>) and check Odoo login, the changed workflow, the module versions in Apps, the logs and the database size. If the release changes <span class="mono">initial_database</span>, also order a new disposable subscription to test a fresh sign-up.</li>
+    </ol>
+    <table class="ref">
+      <tr><th>Release checklist</th><th>Done when</th></tr>
+      <tr><td>Diff reviewed</td><td>Changed modules, versions and dependencies are listed in the PR</td></tr>
+      <tr><td>Versions bumped</td><td>Each changed, installed module has a higher <span class="mono">20.0.x.y.z</span> version</td></tr>
+      <tr><td>Kit Staging</td><td><span class="mono">STG-1</span> build is green and the workflow works there</td></tr>
+      <tr><td>Kit Production</td><td>Merge into PRD finished; note the commit SHA</td></tr>
+      <tr><td>Disposable tenant</td><td>Rollout passed; login, workflow and logs checked</td></tr>
+      <tr><td>Customers</td><td>One at a time in an agreed window; result recorded for each</td></tr>
+    </table>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.3</span>The <span class="mono">initial_database</span> module</h3>
+    <p><span class="mono">initial_database</span> is the Kit's <em>bootstrap module</em>. It has no screens or data of its own: its <span class="mono">depends</span> list <em>is</em> the list of modules every customer gets. When a request is approved, HMLAB creates an empty PostgreSQL database, installs <span class="mono">initial_database</span> without demo data (Odoo installs all its dependencies with it) and marks the subscription Ready only after checking that it is installed. The module in the Kit today:</p>
+<pre>initial_database/
+  __init__.py                <span class="cm"># empty</span>
+  __manifest__.py
+
+{
+    'name': 'Construction Kit Initial Database',
+    'version': '20.0.1.3.0',
+    'summary': 'Install the required addons for a new Construction Kit database',
+    'category': 'Construction',
+    'depends': ['base_account_budget', 'sdlc_project_task_dashboard', 'mdx_backup_lite'],
+    'license': 'LGPL-3',
+    'installable': True,
+    'auto_install': False,
+}</pre>
+    <ul>
+      <li>The folder must be named exactly <span class="mono">initial_database</span>, at the repository root (as in the Kit) or under <span class="mono">addons/</span>, in one place only. Without it, a new subscription fails with <em>An installable initial_database addon is required</em>.</li>
+      <li>Use each module's <strong>technical name</strong> (its folder name, for example <span class="mono">sdlc_project_task_dashboard</span>) in <span class="mono">depends</span>, never its display name.</li>
+      <li>List only the top modules: dependencies of a listed module (such as <span class="mono">account</span> for <span class="mono">base_account_budget</span>) are installed automatically.</li>
+      <li>On existing tenants it is an ordinary installed module: when its version goes up, the rollout upgrades it and Odoo installs any dependency that is not installed yet. This is how a new module reaches existing customers (6.4).</li>
+    </ul>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.4</span>Example: add a new module to the Kit</h3>
+    <p>Say every customer should get a new module <span class="mono">construction_site_diary</span> (an example name).</p>
+    <ol>
+      <li>On the Kit <span class="mono">STG-1</span> branch add the module folder at the repository root, next to the others, with its own manifest:
+<pre>construction_site_diary/
+  __init__.py
+  __manifest__.py
+  models/  views/  security/ir.model.access.csv
+
+{
+    'name': 'Construction Site Diary',
+    'version': '20.0.1.0.0',
+    'depends': ['project'],
+    'data': ['security/ir.model.access.csv', 'views/site_diary_views.xml'],
+    'license': 'LGPL-3',
+    'installable': True,
+}</pre></li>
+      <li>Add it to <span class="mono">initial_database</span> and <strong>raise its version</strong>, so existing tenants upgrade the bootstrap module and receive the new dependency:
+<pre>    'version': <span class="del">'20.0.1.3.0'</span> <span class="add">'20.0.1.4.0'</span>,
+    'depends': ['base_account_budget', 'sdlc_project_task_dashboard', 'mdx_backup_lite',
+                <span class="add">'construction_site_diary'</span>],</pre></li>
+      <li>Push to <span class="mono">STG-1</span>. In the build log the module plan shows <span class="mono">"upgrade": ["initial_database"]</span>; during that upgrade Odoo installs <span class="mono">construction_site_diary</span>. Check the new menu in the Staging Odoo, then <strong>Merge into PRD</strong>.</li>
+      <li>Pin the new <span class="mono">PRD</span> commit (6.6) and roll it out (6.7 to 6.10), disposable tenant first. Also order a new disposable subscription to confirm a fresh database installs it.</li>
+    </ol>
+    <div class="warn"><strong>If you skip step 2.</strong> New sign-ups do not get the module, and on existing tenants it is only listed in Apps (the build reports it as available, with a yellow warning if a test install fails). Someone would have to install it by hand in each tenant.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.5</span>Change or remove a module</h3>
+    <table class="ref">
+      <tr><th>Change</th><th>What to do</th></tr>
+      <tr><td>Fix or improve an installed module</td><td>Change the code and bump that module's version, for example <span class="mono">base_account_budget</span> <span class="mono">20.0.1.0.0</span> → <span class="mono">20.0.1.0.1</span> (the November 2026 test release). <span class="mono">initial_database</span> does not change.</td></tr>
+      <tr><td>Python-only change (no fields, views or data files)</td><td>A bump is still recommended so the tenant records the new version; without one the code is served but no upgrade runs.</td></tr>
+      <tr><td>Optional module, not for everyone</td><td>Add the folder but <em>not</em> to <span class="mono">initial_database</span>. It appears in Apps; install it per tenant on request.</td></tr>
+      <tr><td>Stop giving a module to new customers</td><td>Remove it from <span class="mono">depends</span> and bump <span class="mono">initial_database</span>. This does <em>not</em> uninstall it from existing tenants.</td></tr>
+      <tr><td>Remove a module from tenants</td><td>Uninstall it in each tenant's Odoo (Apps) after a backup, and only then delete the folder. Never delete the folder of a module that is still installed somewhere.</td></tr>
+    </table>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.6</span>Pin a Kit release (portal → Settings → SaaS Packages)</h3>
+    <p>In the portal open <strong>Settings → SaaS Packages</strong>. For the Kit, check the <strong>GitHub repository</strong>, <strong>Branch or commit</strong> (normally <span class="mono">PRD</span>) and <strong>Odoo version</strong>, choose the reviewed commit in <strong>Commit</strong> and select <strong>Pin and save</strong>. The current pin is shown as <em>Pinned commit</em>. The pin applies to future approvals and appears in Store Admin → Updates; it does not start any rollout. Unlinked Kits use <strong>Save mapping</strong> to link a repository first.</p>
+    <figure><img src="images/admin/50-saas-packages.jpg" alt=""><figcaption>SaaS Packages in the portal.</figcaption></figure>
+    <div class="note"><strong>Before you pin.</strong> Complete the checklist in 6.2. Pinning changes what every new subscription receives from then on.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.7</span>Review the Updates page</h3>
+    <p>Open <strong>Updates</strong> and choose the Kit. The latest rollout is shown at the top with each tenant's result. The table lists every tenant with its <strong>Serving commit</strong>, <strong>Installed Kit release</strong> and <strong>Pinned Kit release</strong>. Status is <strong>Current</strong>, <strong>Update available</strong>, or <strong>Review needed</strong> when history diverged and needs GitHub review. Expand the result under a status to see the build and whether a rollback snapshot was retained.</p>
+    <figure><img src="images/admin/13-updates.jpg" alt=""><figcaption>SaaS Kit updates for the Construction Kit.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.8</span>Update one tenant</h3>
+    <p>Select <strong>Review update</strong> on a tenant with <em>Update available</em>. Read the summary (isolated checks, Odoo stopped for the backup and upgrade, automatic restore if the upgrade fails), type the tenant's exact Odoo hostname and select <strong>Upgrade subscription</strong>. Do this in an agreed maintenance window. <strong>Cancel</strong> closes the form.</p>
+    <figure><img src="images/admin/14-update-one.jpg" alt=""><figcaption>Review update for one tenant (cancelled in this example).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.9</span>Roll out to several tenants</h3>
+    <p>Tick the tenants in <strong>Select</strong> (up to 50, same release) and choose <strong>Review rollout</strong>. Check the order, choose <strong>Upgrade now</strong> or <strong>Schedule upgrade</strong> (date and time in your browser's time zone; it starts even if the browser is closed) and select <strong>Approve and start</strong> or <strong>Approve and schedule</strong>. Tenants upgrade one at a time; HMLAB pauses the rollout if any update fails. <strong>Clear selection</strong> discards the selection.</p>
+    <figure><img src="images/admin/15-update-rollout.jpg" alt=""><figcaption>Review rollout for two tenants (not approved in this example).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.10</span>Check the result</h3>
+    <p>A paused, failed or rolled-back tenant stops the rollout. Review that tenant's build and backup, then <strong>Cancel rollout</strong> and approve a new selection for the remaining tenants. After each upgrade check HTTPS login, the changed workflow and the logs. In the portal the tenant project's History shows the <em>Promote Construction Kit &lt;commit&gt;</em> build (section 8.2).</p>
+  </div>
+</section>
+
+<section class="part" id="danger">
+  <h2>7. Danger zone: retire and delete</h2>
+  <p class="intro">Deleting a subscription is a two-stage, confirmed process. Each stage asks you to type the Odoo hostname exactly.</p>
+
+  <div class="step">
+    <h3><span class="n">7.1</span>Prepare the final backup, then delete</h3>
+    <ol>
+      <li>Open the subscription's <strong>Danger zone</strong>, type the hostname and select <strong>Prepare final backup</strong>. This suspends Odoo access, stops Odoo and creates and verifies the final backup. If it cannot be verified, the database is left intact and you can retry.</li>
+      <li>When the status says <em>The final backup is verified</em>, type the hostname again and confirm to delete the subscription database. The subscription becomes <strong>Retired</strong>: <em>“Subscription deleted. The final backup is retained in private storage.”</em> The final backup ID, verification time and SHA-256 are shown.</li>
+    </ol>
+    <figure><img src="images/admin/16-danger-prepare.jpg" alt=""><figcaption>Danger zone of a ready subscription (nothing typed).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">7.2</span>Delete retired subscription</h3>
+    <p>For a <strong>Retired</strong> subscription the Danger zone adds <strong>Delete retired subscription</strong>. Type the hostname and confirm. HMLAB then:</p>
+    <ol>
+      <li>verifies (size and SHA-256) the <strong>final backup and the two newest other backups</strong>; if any check fails, nothing is deleted and you can retry;</li>
+      <li>deletes all older backups now and <strong>archives the tenant's GitHub repository</strong> (read-only, reversible on GitHub; if the GitHub App lacks permission the deletion still completes and shows <em>Not archived</em>);</li>
+      <li>hides the subscription from the customer; administrators find it under <strong>Deleted</strong>;</li>
+      <li>keeps the three backups for <strong>12 months</strong>, then removes them. Restore from the final backup works until then.</li>
+    </ol>
+    <figure><img src="images/admin/17-delete-retired.jpg" alt=""><figcaption>Delete retired subscription on a retired disposable tenant (nothing typed).</figcaption></figure>
+    <p>After you confirm a deletion (here, in <em>Delete retired subscription</em> or in <em>Retire failed subscription</em>), Store Admin returns to <strong>Customers</strong> and shows a one-time green notice, for example <em>“nile-foods.dev.odootec.com is being deleted. The verified final backup is kept in private storage.”</em> Reloading the page does not show it again. <em>Prepare final backup</em> keeps you on the page, because it needs the second confirmation.</p>
+  </div>
+</section>
+
+<section class="part" id="portal">
+  <h2>8. Portal views for SaaS</h2>
+
+  <div class="step">
+    <h3><span class="n">8.1</span>SaaS Subscriptions</h3>
+    <p>In the portal (<strong>https://portal.dev.odootec.com</strong>) open <strong>SaaS Subscriptions</strong>. It lists approved subscriptions and their managed Odoo instances with status, Kit, term, users and ready date (List or Cards view, search, status filters). The arrow opens the tenant's portal project; the link icon opens its Odoo. <strong>Viewer access</strong> grants a GitHub user read-only access to all SaaS subscriptions.</p>
+    <figure><img src="images/admin/51-saas-subscriptions.jpg" alt=""><figcaption>SaaS Subscriptions in the portal (real customers blurred).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">8.2</span>Tenant project in the portal</h3>
+    <p>Each subscription is a portal project named <span class="mono">saas-&lt;id&gt;</span> with a Production branch <span class="mono">PRD</span>. Its History shows every Kit promotion with the checks result, and Builds, Monitor, Logs and Settings work as for any project (see the Portal Project Guide). Change tenant code only through Store Admin → Updates.</p>
+    <figure><img src="images/admin/52-saas-project-history.jpg" alt=""><figcaption>A tenant project's History with Kit promotions.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="defaults">
+  <h2>9. New subscription defaults</h2>
+  <div class="step">
+    <h3><span class="n">9.1</span>Defaults</h3>
+    <p><strong>Defaults</strong> sets the compute limits and volume sizes used when a new subscription is provisioned. Backups always follow the platform policy (section 4.3). Changes apply only to subscriptions approved afterwards; change an existing tenant in its Resources tab.</p>
+    <figure><img src="images/admin/18-defaults.jpg" alt=""><figcaption>New subscription defaults.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="admins">
+  <h2>10. Administrators and your profile</h2>
+  <p class="intro">All administrators have the same rights. Every administrator must use an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar) to sign in.</p>
+
+  <div class="step">
+    <h3><span class="n">10.1</span>Your profile and sign-in codes</h3>
+    <p>Open <strong>Profile</strong> (under Account). <strong>Edit details</strong> changes your name and company; your email address and role are fixed. The page also shows when the account was created and your previous sign-in.</p>
+    <p>Under <strong>Two-factor authentication</strong> you see when sign-in codes were turned on and how many recovery codes are left. Administrators cannot turn codes off. To move them to a new phone:</p>
+    <ol>
+      <li>Select <strong>Set up a new device</strong> and enter a current code from your old phone, or a recovery code.</li>
+      <li>Scan the QR code with the new phone (or type the setup key) and enter the code it shows. Select <strong>Use this device</strong>.</li>
+      <li>Save the 10 new recovery codes in a password manager. Older recovery codes stop working, and your other sessions are signed out.</li>
+    </ol>
+    <p>Your old phone keeps working until the new one is confirmed.</p>
+    <figure><img src="images/admin/21-admin-profile.jpg" alt=""><figcaption>Administrator Profile: sign-in codes are Required.</figcaption></figure>
+    <div class="note"><strong>Lost phone and no recovery code?</strong> Another administrator cannot reset it in the browser. The platform operator runs <span class="mono">node server/reset-admin-mfa.mjs &lt;email&gt;</span> in the Store web pod; the next sign-in then sets up a new authenticator. The same command resets a customer who lost their phone.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.2</span>Invite an administrator</h3>
+    <p>Open <strong>Administrators</strong> (under Configure). It lists each administrator with whether sign-in codes are on, their last sign-in and when they were added, then <strong>Pending invitations</strong> and <strong>Recent changes</strong>.</p>
+    <figure><img src="images/admin/19-administrators.jpg" alt=""><figcaption>Administrators page.</figcaption></figure>
+    <ol>
+      <li>Select <strong>Invite administrator</strong>.</li>
+      <li>Enter their <strong>Email address</strong>, an optional <strong>Name</strong> and <strong>your current 6-digit code</strong>. The code is required again here, as a safety check.</li>
+      <li>Select <strong>Send invitation</strong>. They receive a link that works once, for 72 hours.</li>
+    </ol>
+    <figure><img src="images/admin/20-invite.jpg" alt=""><figcaption>Invite an administrator (form opened, not sent).</figcaption></figure>
+    <p>An email that already belongs to a customer account cannot be invited, so customer and administrator accounts stay separate; ask the person to use another address. At most 10 invitations can be pending at once.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.3</span>Accept an invitation</h3>
+    <p>The invited person opens the link, chooses a name and a password (at least 12 characters) and selects <strong>Create administrator account</strong>. Before any admin page opens they must set up an authenticator app: scan the QR code, enter a code and save their recovery codes. Every other administrator gets an email when someone joins.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.4</span>Resend, revoke or remove</h3>
+    <ul>
+      <li><strong>Resend</strong> on a pending invitation emails a new link; the old link stops working. Use it when the email did not arrive or the link expired.</li>
+      <li><strong>Revoke</strong> cancels a pending invitation.</li>
+      <li><strong>Remove</strong>, then your current code and <strong>Remove access</strong>, takes administrator access away. The account becomes a customer account and is signed out everywhere. You cannot remove yourself, so at least one administrator always remains. The removed person and the other administrators are emailed.</li>
+    </ul>
+    <p>Every change is listed under <strong>Recent changes</strong> with who made it and when.</p>
+  </div>
+  <p class="small">Related runbooks: <span class="mono">docs/MANAGED-SAAS-PROVISIONING.md</span>, <span class="mono">docs/CONSTRUCTION-KIT-UPGRADES.md</span>, <span class="mono">docs/ENVIRONMENT-LIFECYCLE.md</span>, <span class="mono">docs/LICENCE-ENFORCEMENT.md</span>.</p>
+</section>
+
+</body>
+</html>

@@ -168,6 +168,32 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 - Not yet checked: the first 01:00 UTC backup run after the deploy. The PDF guides in PR #115 may
   still show the removed field.
 
+## Operation guides with screenshots (docs only)
+
+2026-11-18 (later): both SaaS guides now cover the Store features merged since they were written
+(PRs #116–#135). Admin guide: Active requests default (2.1), licence columns and the Licence issues
+filter (3, 3.4), the Overview Licence panel, enforcement modes, grace extension and Resume access
+(4.1, 4.7), one backup policy with no retention field (4.3, 4.5, 9), return to Customers after a
+deletion (7.2), and a new section 10 (Profile, moving sign-in codes, inviting, resending, revoking and
+removing administrators). Customer guide: active users and expiry on My subscription, licence
+warnings (3.4), and a new section 5 (Profile, optional sign-in codes, recovery codes, sign-in with a
+code, new phone, turning off, lost phone). Live admin screenshots were retaken with real names
+renamed in the page; licence and customer Profile screens come from the locally built Store UI with
+fictional data. PDFs re-rendered.
+
+2026-11-17. Repository only; nothing deployed or changed on HMLAB.
+
+`docs/guides/` adds three A4 PDF guides built from HTML sources with real screenshots
+(customer Store, Store Admin, portal project). Screenshots use disposable projects and tenants;
+real customers were blurred or renamed before capture, and no dialog was confirmed.
+`scripts/check-repository.py` now allows PDFs and JPEG/PNG images only under `docs/guides/`.
+Rebuild instructions: `docs/guides/README.md`. Refresh the screenshots when the UI changes.
+The admin guide's section 6 (2026-11-18) also explains how to prepare a Kit release (diff review,
+version bumps, migrations, rehearsal), the `initial_database` bootstrap module, and adding a new module.
+Its training video (`saas-kit-updates-simulation.mp4`, 9.4 MiB) is attached to the private GitHub
+release `guide-video-2026-11-18`, because MP4 files are blocked in the repository; the guide and
+`docs/guides/README.md` link to it with download steps.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.
