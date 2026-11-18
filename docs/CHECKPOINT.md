@@ -243,6 +243,12 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 
 ## Operation guides with screenshots (docs only)
 
+2026-11-18 (night): SaaS guides cover the two password resets (PRs #152, #154). Admin guide: new
+4.8 (Reset password emails the Store reset link; Reset Odoo password sets a new random Odoo password,
+24-hour link, refusal and retry rules) and the subscription header. Customer guide: 3.3 now says
+"Show Odoo sign-in" / "Password", new 4.3 on resets done by OdooTec. Screenshots come from the local
+Store build with fictional data; no reset was run on a real customer. Branch built on PR #147.
+
 2026-11-18 (evening): guides refreshed for PRs #120 and #140–#145. Portal guide: subscription
 codes set 1–24 months and the environment limits (1.2), new step 2.2 on per-project Staging and
 Development limits with the refused-push build, Staging limit wording in 4.1 and 7.4. Admin guide:

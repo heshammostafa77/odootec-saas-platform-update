@@ -17,7 +17,7 @@
     <div>Audience: OdooTec Store administrators and the platform owner</div>
     <div>Store Admin: https://store.dev.odootec.com/admin · Portal: https://portal.dev.odootec.com</div>
     <div>Training video (SaaS Kit updates): https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</div>
-    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning screenshots (3.4, 4.7) and the portal Subscriptions screenshots (8.3) use fictional data (“Nile Foods”, “Delta Builders”, <span class="mono">example-enterprise</span>).</div>
+    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning and password-reset screenshots (3.4, 4.7, 4.8) and the portal Subscriptions screenshots (8.3) use fictional data (“Nile Foods”, “Delta Builders”, <span class="mono">example-enterprise</span>).</div>
   </div>
 </section>
 
@@ -30,7 +30,7 @@
     <li><a href="#customers">Customers and filters</a>
       <ol><li>Ready</li><li>Retired</li><li>Deleted</li><li>Licence issues</li></ol></li>
     <li><a href="#subscription">Operate a subscription</a>
-      <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li><li>Licence: warnings, grace and suspension</li></ol></li>
+      <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li><li>Licence: warnings, grace and suspension</li><li>Reset a customer's passwords</li></ol></li>
     <li><a href="#restore">Restore from a backup</a></li>
     <li><a href="#updates">SaaS Kit updates</a>
       <ol><li>How a Kit release reaches tenants</li><li>Before pinning: prepare and review the release</li><li>The initial_database module</li><li>Example: add a new module</li><li>Change or remove a module</li><li>Pin a Kit release (portal: SaaS Packages)</li><li>Review the Updates page</li><li>Update one tenant</li><li>Roll out to several tenants</li><li>Check the result</li></ol></li>
@@ -113,7 +113,7 @@
 
 <section class="part" id="subscription">
   <h2>4. Operate a subscription</h2>
-  <p class="intro">Open a customer, then select the subscription card. The header shows the Odoo address, the portal project (<span class="mono">saas-…</span>) and the deployed revision, with <strong>Suspend</strong> and <strong>Open Odoo</strong>. The progress line shows Requested → Approved → Provisioned → Odoo access → Expires.</p>
+  <p class="intro">Open a customer, then select the subscription card. The header shows the Odoo address, the portal project (<span class="mono">saas-…</span>) and the deployed revision, with <strong>Suspend</strong>, <strong>Reset Odoo password</strong> and <strong>Open Odoo</strong>. The progress line shows Requested → Approved → Provisioned → Odoo access → Expires.</p>
 
   <div class="step">
     <h3><span class="n">4.1</span>Overview</h3>
@@ -171,6 +171,18 @@
     <p>In the <strong>Licence</strong> panel an open warning shows when it was first sent and when the tenant will be suspended. To give the customer more time, choose 3, 7, 14 or 30 days under <strong>Extend grace period by</strong> and select <strong>Extend</strong>. After an automatic suspension the header button becomes <strong>Resume access</strong>; resuming lifts the suspension, but if the problem is still there the next check starts a new warning and grace period. A suspension you made yourself (section 4.6) is respected: no licence warnings are opened while it lasts.</p>
     <figure><img src="images/admin/23-licence-panel.jpg" alt=""><figcaption>Licence panel with an open user-limit warning and Extend grace period (fictional data).</figcaption></figure>
     <div class="warn"><strong>Before switching to enforce.</strong> Review Customers → Licence issues first: every subscription that is already over its limit gets a warning at the first check. Full rules: <span class="mono">docs/LICENCE-ENFORCEMENT.md</span>.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.8</span>Reset a customer's passwords</h3>
+    <p>A customer has two separate passwords: the <strong>Store sign-in</strong> (this site) and the <strong>Odoo login</strong> on their instance. Administrators can reset either, but never see or choose the new password.</p>
+    <ul>
+      <li><strong>Store sign-in: Reset password.</strong> On the customer page (next to <em>Edit name</em>) select <strong>Reset password</strong>, then <strong>Send reset link</strong>. The customer receives the normal <em>Forgot password</em> email; the link works for 30 minutes. The current password keeps working until the customer sets a new one. The notice <em>“A password reset link was sent to …”</em> confirms it.</li>
+      <li><strong>Odoo login: Reset Odoo password.</strong> On a <strong>Ready</strong> subscription select <strong>Reset Odoo password</strong> (next to <em>Suspend</em>) and confirm. The customer's Odoo login (their email, the instance administrator) gets a new random password and is signed out of Odoo; the old password stops working at once. The customer receives <em>“Your Odoo password was reset”</em> with a link valid for <strong>24 hours</strong>; on My subscription, <strong>Show Odoo sign-in</strong> reveals the login and new password. Earlier access links stop working. The notice <em>“Odoo password reset. The new sign-in link was emailed to …”</em> confirms it.</li>
+    </ul>
+    <figure><img src="images/admin/24-store-password-reset.jpg" alt=""><figcaption>Reset password on the customer page: confirm before the link is sent (fictional customer).</figcaption></figure>
+    <figure><img src="images/admin/25-odoo-password-reset.jpg" alt=""><figcaption>Reset Odoo password confirmation (fictional customer).</figcaption></figure>
+    <div class="note"><strong>When the Odoo reset is refused or incomplete.</strong> It is refused while a build, restore or import runs on the tenant; wait and try again. If the reply says Odoo was not updated, the old password still works: run the reset again. Odoo two-factor settings are not changed. The new password is also saved with the tenant's settings, so a later restore keeps it. Both resets send email to the customer, so use them only when the customer asks.</div>
   </div>
 </section>
 
