@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## One backup policy for SaaS tenants (deployed)
+
+2026-11-18. PR #120 (merge `8df48b1`) removed the per-subscription **Backup retention** field.
+Every SaaS tenant now uses the portal project policy: daily backups kept 7 daily, 4 weekly and
+3 monthly; manual, update and rollback backups kept 7 days; final retirement backups are never
+pruned by the schedule (deleting a retired subscription still keeps three for 12 months).
+
+- Deployed: portal `platform-setup` revision **216**, Store `odootec-store` revision **58**
+  (image `sha256:f48e47d28fdf36e7709404c0a543017e84ec1328c94f88f02afba70dfbb42258`). Render diffs
+  showed only this change; `/healthz` 200; the admin Defaults page shows Compute and Storage only.
+- Backup Jobs no longer receive `BACKUP_RETENTION_DAYS`, and a stored `saasRetentionDays` or
+  `saasSizing.retentionDays` value is ignored. `saas-7cf5…` and `saas-5b2b…` (created with 10 days)
+  switch to the GFS policy at their next backup. No catalog data was changed.
+- Not yet checked: the first 01:00 UTC backup run after the deploy. The PDF guides in PR #115 may
+  still show the removed field.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.
