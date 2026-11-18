@@ -1,0 +1,87 @@
+// Communication map. Edge IDs (C1…, D1…) match the table in report.html.
+// Green: allowed by an explicit NetworkPolicy rule. Grey: no NetworkPolicy restricts the path
+// (pod egress open, or traffic outside the pod network). Red dashed: denied by NetworkPolicy.
+digraph communication {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, nodesep=0.16, ranksep=0.9, pad=0.15, splines=spline];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=9.5, fillcolor="white", color="#5b6b7f", margin="0.08,0.04"];
+  edge  [fontname="Helvetica-Bold", fontsize=8.5, arrowsize=0.55, penwidth=1.1];
+
+  subgraph cluster_ext { label="External / LAN"; style="rounded,filled"; fillcolor="#f4f6f8"; color="#c3ccd6";
+    browser [label="Browser", shape=oval];
+    gh      [label="GitHub"];
+    sftpcli [label="SFTP client /32", shape=oval];
+    nodes   [label="Node containerd\n(image pulls)"];
+  }
+  subgraph cluster_eg { label="envoy-gateway-system"; style="rounded,filled"; fillcolor="#e8f1fb"; color="#7aa2cf";
+    envoy [label="Envoy proxy\n10.0.0.60 :80/:443", fillcolor="#d4e6fa"];
+  }
+  subgraph cluster_pl { label="hmlab-platform  (default-deny ingress)"; style="rounded,filled"; fillcolor="#eaf6ee"; color="#7dbb8f";
+    ui     [label="platform-ui-preview :8080\negress: none", fillcolor="#d6efdd"];
+    portal [label="platform-setup\n:8080 public · :8081 internal", fillcolor="#c4e8cf"];
+    reg    [label="hmlab-registry :8080\negress: none", fillcolor="#d6efdd"];
+    pdb    [label="platform-db :5432", shape=cylinder, fillcolor="#d6efdd"];
+  }
+  subgraph cluster_st { label="odootec-store  (default-deny ingress)"; style="rounded,filled"; fillcolor="#f3ecfa"; color="#a98bcf";
+    sweb [label="store-web\n:4173 · :4174", fillcolor="#e6d9f5"];
+    swk  [label="store-worker\ningress: none", fillcolor="#e6d9f5"];
+    sdb  [label="odootec-store-db :5432", shape=cylinder, fillcolor="#e6d9f5"];
+  }
+  subgraph cluster_pr { label="hmlab-projects  (per-environment policies)"; style="rounded,filled"; fillcolor="#fdf1e4"; color="#d9a35f";
+    odoo  [label="<env>-odoo\n:8069 · :8072\negress: own DB + DNS", fillcolor="#fae0bf"];
+    build [label="build Jobs\nhmlab.io/build\negress: DNS only", fillcolor="#fbe9d2"];
+    bjob  [label="backup / import Jobs\nhmlab.io/backup-job · import-job", fillcolor="#fbe9d2"];
+    odb   [label="<env>-db :5432", shape=cylinder, fillcolor="#fae0bf"];
+  }
+  subgraph cluster_tr { label="hmlab-transfer"; style="rounded,filled"; fillcolor="#eef7f8"; color="#7fb8bf";
+    sftp [label="hmlab-sftp\n:2222 · :9443\negress: none", fillcolor="#d5edf0"];
+  }
+  subgraph cluster_mo { label="hmlab-monitoring  (default-deny ingress)"; style="rounded,filled"; fillcolor="#fbeef0"; color="#d38a96";
+    prom [label="Prometheus :9090", fillcolor="#f6d6db"];
+    am   [label="Alertmanager :9093", fillcolor="#f6d6db"];
+    graf [label="Grafana :3000", fillcolor="#f6d6db"];
+    alloy[label="Alloy :12345", fillcolor="#f6d6db"];
+  }
+  subgraph cluster_sy { label="system"; style="rounded,filled"; fillcolor="#f2f2f2"; color="#b0b0b0";
+    api  [label="kube-apiserver :6443", fillcolor="#e4e4e4"];
+    cnpg [label="CNPG operator", fillcolor="#e4e4e4"];
+    etcd [label="etcd snapshot CronJob", fillcolor="#e4e4e4"];
+    certm[label="cert-manager", fillcolor="#e4e4e4"];
+  }
+  subgraph cluster_out { label="Outbound"; style="rounded,filled"; fillcolor="#fbfbf7"; color="#c9c6a8";
+    rustfs [label="RustFS 10.0.0.54 :9000", shape=cylinder, fillcolor="#fde7d9"];
+    ghapi  [label="api.github.com :443"];
+    cf     [label="Cloudflare / Let's Encrypt :443"];
+    smtp   [label="SMTP relay :587"];
+    pve    [label="Proxmox :9100"];
+    inet   [label="Internet (any)", style="rounded,dashed", color="#c0392b"];
+  }
+
+  // allowed by explicit policy (green)
+  edge [color="#2e8b57", fontcolor="#1e6b3f"];
+  envoy -> ui [label="C2"]; envoy -> portal [label="C3"]; envoy -> sweb [label="C4"];
+  envoy -> reg [label="C5"]; envoy -> odoo [label="C6"];
+  swk -> portal [label="C7"]; sweb -> portal [label="C7"];
+  portal -> sweb [label="C8"];
+  portal -> pdb [label="C9"]; sweb -> sdb [label="C10"]; swk -> sdb [label="C10"];
+  odoo -> odb [label="C11"]; build -> odb [label="C12"]; bjob -> odb [label="C12"];
+  bjob -> rustfs [label="C13"];
+  portal -> sftp [label="C17"]; sftpcli -> sftp [label="C18"];
+  portal -> prom [label="C20"]; portal -> odoo [label="C21"];
+  prom -> odb [label="C27"]; graf -> prom [label="C28"]; prom -> am [label="C28"];
+  cnpg -> odb [label="C29"];
+
+  // not restricted by policy (grey)
+  edge [color="#7b8794", fontcolor="#4a5562"];
+  browser -> envoy [label="C1"]; gh -> envoy [label="C23"]; nodes -> envoy [label="C30"];
+  pdb -> rustfs [label="C14"]; sdb -> rustfs [label="C14"]; etcd -> rustfs [label="C15"];
+  portal -> rustfs [label="C16"]; portal -> api [label="C19"]; portal -> ghapi [label="C22"];
+  portal -> cf [label="C24"]; certm -> cf [label="C24"];
+  swk -> smtp [label="C25"]; am -> smtp [label="C26"];
+  prom -> pve [label="C27"]; prom -> alloy [label="C27"]; alloy -> api [label="C31"];
+
+  // denied (red)
+  edge [color="#c0392b", fontcolor="#c0392b", style=dashed];
+  odoo -> inet [label="D1"]; build -> inet [label="D2"]; browser -> swk [label="D3", constraint=false];
+  sftp -> inet [label="D4"];
+  odoo -> pdb [label="D5", constraint=false];
+}

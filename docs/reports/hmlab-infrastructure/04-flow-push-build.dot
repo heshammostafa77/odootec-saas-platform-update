@@ -1,0 +1,32 @@
+// Flow: a GitHub push builds, checks and rolls out an environment.
+digraph flow_build {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=10, nodesep=0.35, ranksep=0.38, pad=0.15];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="white", color="#5b6b7f", margin="0.12,0.06", width=3.2];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#5b6b7f", arrowsize=0.6, penwidth=1.1];
+
+  push   [label="git push to a project repository", shape=oval, fillcolor="#eef0f3"];
+  hook   [label="1  GitHub → POST portal.dev.odootec.com/github/webhook\nEnvoy → platform-setup :8080\nverify HMAC signature + App installation", fillcolor="#c4e8cf"];
+  route  [label="2  resolve project + branch → Production · Staging · Development\nrecord build, take build lock (platform-db)\nskip duplicates; README-only push skips checks", fillcolor="#c4e8cf"];
+  source [label="3  download exact commit tarball from api.github.com (App token)\nstore as ConfigMaps <build>-src-N (384 KiB) + runner", fillcolor="#c4e8cf"];
+  admit  [label="4  capacity admission (node CPU/memory, disk, CNPG ready)\nStaging: optional fresh neutralized copy of Production", fillcolor="#c4e8cf"];
+
+  subgraph cluster_job { label="hmlab-projects — build Job (egress: DNS + own database only)"; style="rounded,filled"; fillcolor="#fdf1e4"; color="#d9a35f";
+    j1 [label="5a  database: snapshot to <env>-build-backups PVC\n(Development: new empty database)", fillcolor="#fbe9d2"];
+    j2 [label="5b  source: extract bundle", fillcolor="#fbe9d2"];
+    j3 [label="5c  odoo: install / upgrade / tests on an isolated check database", fillcolor="#fbe9d2"];
+  }
+  result [label="6  portal watches Job via kube-apiserver; build-health probe :8069\nstatus, logs and commits shown in the portal UI", fillcolor="#c4e8cf"];
+  dev    [label="Development: done\n(no serving environment)", shape=oval, fillcolor="#f0f0f0", width=2];
+  roll   [label="7  rollout (Production / Staging)\nroute → build-maintenance page · stop Odoo\nlocal rollback dump + Production pre-update backup → RustFS", fillcolor="#fae0bf"];
+  upg    [label="8  upgrade live database, patch Deployment\n(new source ConfigMaps, git-revision annotation)", fillcolor="#fae0bf"];
+  ready  [label="9  readiness OK → route back to <env>-odoo\nWebSocket route restored (80 or 8072)", fillcolor="#d6efdd"];
+  fail   [label="failure → restore rollback dump\nand previous Deployment spec", fillcolor="#f8d7d3", color="#c0392b"];
+
+  push -> hook -> route -> source -> admit -> j1 -> j2 -> j3 -> result;
+  result -> dev [label="Development"];
+  result -> roll [label="checks passed"];
+  roll -> upg -> ready;
+  upg -> fail [style=dashed, color="#c0392b", label="upgrade or\nreadiness fails"];
+  {rank=same; dev; roll}
+  {rank=same; ready; fail}
+}

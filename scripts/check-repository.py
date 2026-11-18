@@ -70,8 +70,8 @@ for raw in names.split(b'\0'):
         simple_webp = (blob[:4] == b'RIFF' and blob[8:16] == b'WEBPVP8 '
                        and int.from_bytes(blob[4:8], 'little') + 8 == len(blob)
                        and (int.from_bytes(blob[16:20], 'little') + 1) // 2 * 2 + 20 == len(blob))
-        # This reviewed guide uses sample accounts and is distributed with the handover.
-        admin_guide = (name == 'docs/saas-admin-operations-guide.pdf'
+        # These reviewed PDFs (sample accounts; tenant names and secrets omitted) ship with the handover.
+        admin_guide = (name in {'docs/saas-admin-operations-guide.pdf', 'docs/reports/hmlab-infrastructure.pdf'}
                        and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob)
                        and blob.rstrip().endswith(b'%%EOF'))
         import hashlib

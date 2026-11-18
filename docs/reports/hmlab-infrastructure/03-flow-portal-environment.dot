@@ -1,0 +1,35 @@
+// Flow: a portal user opens a project environment and signs in with Connect.
+digraph flow_portal {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, nodesep=0.35, ranksep=0.65, pad=0.15];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="white", color="#5b6b7f", margin="0.10,0.06"];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#3d79b8", fontcolor="#1f3a5a", arrowsize=0.6, penwidth=1.2];
+
+  browser [label="Browser\n(portal user)", shape=oval];
+  envoy   [label="Envoy Gateway\n10.0.0.60 :443\nTLS *.dev.odootec.com", fillcolor="#d4e6fa"];
+  ui      [label="platform-ui-preview\nReact UI", fillcolor="#d6efdd"];
+  portal  [label="platform-setup\nsession + role checks\nConnect ticket issuer", fillcolor="#c4e8cf"];
+  github  [label="GitHub OAuth\n/github/login → /github/callback", fillcolor="#eef0f3"];
+  pdb     [label="platform-db\nprojects · roles · builds", shape=cylinder, fillcolor="#d6efdd"];
+  api     [label="kube-apiserver\nstatus · logs · Shell", fillcolor="#e4e4e4"];
+
+  subgraph cluster_env { label="hmlab-projects — one environment"; style="rounded,filled"; fillcolor="#fdf1e4"; color="#d9a35f";
+    odoo [label="Odoo <env>-odoo :8069\nhmlab_shared_state module\nPOST /hmlab/connect", fillcolor="#fae0bf"];
+    odb  [label="<env>-db\nsessions · attachments\nConnect nonces", shape=cylinder, fillcolor="#fae0bf"];
+  }
+
+
+  browser -> envoy [label="1  GET portal.dev.odootec.com/projects"];
+  envoy -> ui [label="2  /projects · /infrastructure · /ui-preview"];
+  browser -> github [label="3  sign in (OAuth)", style=dashed, color="#555555"];
+  github -> portal [label="callback → session cookie", style=dashed, color="#555555"];
+  envoy -> portal [label="4  /api/projects (XHR, WebSocket Shell)"];
+  portal -> pdb [label="5  catalog, roles"];
+  portal -> api [label="5  live status"];
+  envoy -> portal [label="6  GET /github/connect?project=&environment="];
+  portal -> browser [label="7  auto-submit form: ticket signed, 30 s,\nsingle use (host, db, actor, nonce)", color="#2f8a4a", fontcolor="#1e6b3f", constraint=false];
+  browser -> envoy [label="8  POST https://<env-host>/hmlab/connect", color="#b8752a", fontcolor="#7a4b14"];
+  envoy -> odoo [label="9  route <env>-odoo", color="#b8752a", fontcolor="#7a4b14"];
+  odoo -> odb [label="10  verify signature, Origin, expiry;\ninsert nonce (replay check); create session", color="#b8752a", fontcolor="#7a4b14"];
+  odoo -> browser [label="11  redirect to /odoo, session cookie\n(Secure, HSTS)", style=dashed, color="#b8752a", fontcolor="#7a4b14", constraint=false];
+
+}

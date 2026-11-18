@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HMLAB Infrastructure Report</title>
+<style>
+  @page { size: A4 landscape; margin: 10mm 10mm 12mm; }
+  :root { --ink:#1f2a37; --muted:#5b6b7f; --line:#d5dce4; --head:#e3eaf3; --accent:#1f3a5a; }
+  html, body { background:#fff; color:var(--ink); font-family:"Liberation Sans", Helvetica, Arial, sans-serif; font-size:9.6pt; line-height:1.38; margin:0; }
+  h1 { font-size:22pt; color:var(--accent); margin:0 0 4mm; }
+  h2 { font-size:14pt; color:var(--accent); margin:0 0 2.5mm; border-bottom:1.5px solid var(--line); padding-bottom:1.5mm; }
+  h3 { font-size:11pt; color:var(--accent); margin:4mm 0 1.5mm; }
+  p { margin:0 0 2mm; }
+  .page { page-break-after:always; break-after:page; }
+  .page:last-child { page-break-after:auto; }
+  .cover { padding-top:10mm; }
+  .cover .sub { font-size:12pt; color:var(--muted); margin-bottom:10mm; }
+  .meta { border-collapse:collapse; font-size:9.5pt; margin-bottom:8mm; }
+  .meta td { padding:1.2mm 4mm 1.2mm 0; vertical-align:top; }
+  .meta td:first-child { color:var(--muted); width:42mm; }
+  figure { margin:0; text-align:center; }
+  figure img { max-width:100%; max-height:163mm; }
+  figure.tall img { max-height:170mm; }
+  figcaption { font-size:8.5pt; color:var(--muted); margin-top:1.5mm; }
+  table.grid { border-collapse:collapse; width:100%; font-size:8.3pt; }
+  table.grid th, table.grid td { border:0.6pt solid var(--line); padding:1mm 1.6mm; text-align:left; vertical-align:top; }
+  table.grid th { background:var(--head); }
+  table.grid tr { break-inside:avoid; }
+  code { font-family:"Liberation Mono", Menlo, monospace; font-size:0.92em; }
+  .ok { color:#1e6b3f; font-weight:bold; } .open { color:#4a5562; font-weight:bold; } .deny { color:#c0392b; font-weight:bold; }
+  .two { display:flex; gap:7mm; } .two > div { flex:1; }
+  ul { margin:0 0 2mm; padding-left:5mm; } li { margin-bottom:0.8mm; }
+  .legend span { display:inline-block; margin-right:6mm; }
+  .note { font-size:8.5pt; color:var(--muted); }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <h1>HMLAB Kubernetes infrastructure</h1>
+  <div class="sub">OdooTec SaaS platform: components, communication paths and traffic flows</div>
+  <table class="meta">
+    <tr><td>Snapshot</td><td>18 November 2026, read-only checks on <code>k8s-cp01</code> (<code>kubectl get</code>/<code>describe</code>, <code>helm list</code>)</td></tr>
+    <tr><td>Cluster</td><td>3 nodes, Kubernetes v1.37.2, Calico, MetalLB, Envoy Gateway 1.8.6, CloudNativePG 1.30</td></tr>
+    <tr><td>Live Helm releases</td><td>platform-setup 217 · platform-ui-preview 78 · odootec-store 67 · hmlab-registry 5 · hmlab-sftp 5 · hmlab-terminal-assets 1 · hmlab-monitor 5 · hmlab-odoo-events 2 · eg 1 · cert-manager 1</td></tr>
+    <tr><td>Repository sources</td><td><code>HANDOVER.md</code>, <code>docs/handover/01, 03, 04, 07</code>, <code>docs/ENVOY-LIFECYCLE.md</code>, <code>docs/ENVIRONMENT-LIFECYCLE.md</code>, <code>docs/MANAGED-SAAS-PROVISIONING.md</code>, <code>docs/PASSWORD-INDEPENDENT-CONNECT.md</code>, <code>docs/INTERNAL-API-ISOLATION.md</code>, <code>docs/SFTP-BACKUP-UPLOAD.md</code>, charts under <code>apps/*/chart</code>, <code>providers/hmlab/manifests</code></td></tr>
+    <tr><td>Scope note</td><td>Tenant names, customer data, Secret contents and credentials are omitted. Tenants appear as <code>saas-&lt;hex&gt;</code> and <code>&lt;tenant&gt;.dev.odootec.com</code>.</td></tr>
+  </table>
+  <h3>Contents</h3>
+  <ol>
+    <li>Overview: nodes, namespaces and components (Figure 1)</li>
+    <li>Communication map and NetworkPolicies (Figure 2, Table 1)</li>
+    <li>Traffic flows: portal environment and Connect (Figure 3) · push, build and rollout (Figure 4) · managed SaaS lifecycle (Figure 5) · browser to a tenant Odoo (Figure 6)</li>
+    <li>Component reference (Table 2)</li>
+  </ol>
+  <h3>At a glance</h3>
+  <ul>
+    <li>All public HTTPS enters through one Envoy Gateway at MetalLB address <code>10.0.0.60</code>, behind FortiGate NAT from <code>41.32.30.29</code>. One wildcard certificate covers <code>*.dev.odootec.com</code>. SFTP has its own LoadBalancer at <code>10.0.0.61:2222</code>.</li>
+    <li>The portal (<code>platform-setup</code>) is the control plane. It handles GitHub sign-in and webhooks and creates every project and tenant resource through the Kubernetes API. It also runs builds, backups and the managed SaaS API that the Store calls on an internal-only port.</li>
+    <li>Every Odoo environment (Production, Staging, managed SaaS tenant) has its own Deployment, its own single-instance CNPG cluster and two HTTPRoutes. Its NetworkPolicy allows ingress only from Envoy and the portal health probe, and egress only to its own database and DNS.</li>
+    <li>Backups go to RustFS (S3 at <code>10.0.0.54:9000</code>). That covers project and tenant <code>pg_dump</code> Jobs, Barman Cloud WAL and base backups of the portal and Store databases, and an encrypted etcd snapshot.</li>
+  </ul>
+</section>
+
+<section class="page">
+  <h2>1 · Overview</h2>
+  <figure class="tall"><img src="01-overview.svg" alt="HMLAB overview diagram">
+    <figcaption>Figure 1. Inbound traffic on the left, cluster namespaces in the middle, outbound and LAN services on the right. Blue: public routes. Brown: backups to RustFS. Orange: external APIs and SMTP.</figcaption></figure>
+</section>
+
+<section class="page">
+  <h2>1 · Overview: nodes and namespaces</h2>
+  <div class="two">
+    <div>
+      <h3>Nodes (Proxmox VMs on host hmlab2)</h3>
+      <table class="grid">
+        <tr><th>Node</th><th>Role · capacity</th><th>Main workloads observed</th></tr>
+        <tr><td><code>k8s-cp01</code> 10.0.0.51</td><td>control plane · 2 CPU · 16 GiB</td><td>API server, etcd, CoreDNS, etcd snapshot CronJob</td></tr>
+        <tr><td><code>k8s-w01</code> 10.0.0.52</td><td>worker · 16 CPU · 40 GiB</td><td>most project Odoo and CNPG pods, second portal and Store DB instances, Alertmanager</td></tr>
+        <tr><td><code>k8s-w02</code> 10.0.0.53</td><td>worker · 20 CPU · 48 GiB</td><td>Envoy, portal, UI, registry, Store web and worker, SFTP, Prometheus, Grafana, operators, remaining project pods</td></tr>
+      </table>
+      <p class="note">Storage is node-local: 13 StorageClasses with <code>kubernetes.io/no-provisioner</code>, <code>WaitForFirstConsumer</code> and the <code>Retain</code> policy. Project volumes use 2 GiB capped classes per tier (production, staging, saas).</p>
+      <h3>External and LAN dependencies</h3>
+      <ul>
+        <li><b>Cloudflare DNS</b> (DNS-only): wildcard and per-project A records to <code>41.32.30.29</code>, SFTP to <code>41.32.30.30</code>. The portal writes project records through the Cloudflare API, and cert-manager answers DNS-01 there.</li>
+        <li><b>FortiGate</b>: NAT for 80/443 to <code>10.0.0.60</code> and 2222 to <code>10.0.0.61</code>.</li>
+        <li><b>RustFS</b> on VM <code>hmlab-backup</code> <code>10.0.0.54:9000</code>, bucket <code>hmlab-postgres</code>.</li>
+        <li><b>GitHub</b>: one GitHub App (OAuth, webhooks, contents, repository creation and archive).</li>
+        <li><b>Google Workspace SMTP relay</b> <code>:587</code>, authorized by the HMLAB egress IP. The Store worker and Alertmanager use it.</li>
+        <li><b>Proxmox hosts</b> <code>10.0.0.50</code> and <code>10.0.0.70</code>: Prometheus scrapes their node exporters on <code>:9100</code>.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Namespaces</h3>
+      <table class="grid">
+        <tr><th>Namespace</th><th>Contents</th></tr>
+        <tr><td><code>envoy-gateway-system</code></td><td>Envoy Gateway controller and the Envoy proxy Deployment, plus the LoadBalancer Service at 10.0.0.60.</td></tr>
+        <tr><td><code>metallb-test</code></td><td>Gateway <code>hmlab-gateway</code> (listeners <code>http</code>, <code>https-dev</code>), wildcard certificate, HTTPS redirect route and a legacy test Nginx.</td></tr>
+        <tr><td><code>metallb-system</code></td><td>MetalLB controller and speakers (L2 pool 10.0.0.60–69).</td></tr>
+        <tr><td><code>hmlab-platform</code></td><td>Portal API, React UI, portal catalog database <code>platform-db</code>, registry and the Shell terminal assets.</td></tr>
+        <tr><td><code>hmlab-projects</code></td><td>All Odoo environments (3 Production projects, 4 Staging environments and 3 managed SaaS tenants at snapshot time), their CNPG clusters, build, backup and import Jobs, daily backup CronJobs and placeholder pages.</td></tr>
+        <tr><td><code>odootec-store</code></td><td>Store web, Store worker and <code>odootec-store-db</code>.</td></tr>
+        <tr><td><code>hmlab-transfer</code></td><td>SFTP backup-upload gateway.</td></tr>
+        <tr><td><code>hmlab-monitoring</code></td><td>kube-prometheus-stack (Prometheus, Alertmanager, Grafana, kube-state-metrics, node exporter), Alloy Odoo event counters and the construction-disk exporter.</td></tr>
+        <tr><td><code>cnpg-system</code>, <code>cert-manager</code></td><td>CloudNativePG operator and Barman Cloud plugin. cert-manager with ClusterIssuer <code>letsencrypt-prod</code> (Cloudflare DNS-01).</td></tr>
+        <tr><td><code>kube-system</code>, <code>calico-system</code>, <code>tigera-operator</code></td><td>Control plane, CNI and the <code>etcd-offhost-snapshot</code> CronJob.</td></tr>
+        <tr><td><code>hmlab-failover-pilot</code>, <code>hmlab-odoov20-restore</code>, <code>hmlab-restore-test</code>, <code>hmlab-c-2gi-rehearsal</code></td><td>Retained test and restore environments, isolated by ingress and egress deny policies.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="page">
+  <h2>2 · Communication map</h2>
+  <figure class="tall"><img src="02-communication.svg" alt="Communication map">
+    <figcaption>Figure 2. Edge IDs refer to Table 1. <span class="ok">Green</span>: allowed by an explicit NetworkPolicy rule. <span class="open">Grey</span>: no NetworkPolicy restricts the path. <span class="deny">Red dashed</span>: denied.</figcaption></figure>
+</section>
+
+<section class="page">
+  <h2>2 · Table 1: who calls whom</h2>
+  <table class="grid">
+    <tr><th style="width:7mm">ID</th><th style="width:44mm">From → To</th><th style="width:40mm">Protocol · port</th><th>Purpose</th><th style="width:78mm">NetworkPolicy</th></tr>
+    <tr><td>C1</td><td>Browser → Envoy</td><td>HTTPS 443 (HTTP 80 → 301)</td><td>All public web traffic through FortiGate NAT and MetalLB.</td><td class="open">LoadBalancer. No policy on Envoy pods.</td></tr>
+    <tr><td>C2</td><td>Envoy → platform-ui-preview</td><td>HTTP 8080 (Service 80)</td><td><code>/projects</code>, <code>/infrastructure</code>, <code>/ui-preview</code> on portal.dev.odootec.com.</td><td class="ok"><code>platform-ui-preview</code>: from envoy-gateway-system on 8080. Egress: none.</td></tr>
+    <tr><td>C3</td><td>Envoy → platform-setup</td><td>HTTP 8080 (Service 80)</td><td>Portal API, <code>/api/project-shell/socket</code>, <code>/github/*</code> and the remaining <code>/</code> paths.</td><td class="ok"><code>platform-setup-ingress</code>: from envoy-gateway-system on 8080.</td></tr>
+    <tr><td>C4</td><td>Envoy → Store web</td><td>HTTP 4173</td><td>store.dev.odootec.com.</td><td class="ok"><code>odootec-store-web-ingress</code>: from envoy-gateway-system on 4173.</td></tr>
+    <tr><td>C5</td><td>Envoy → hmlab-registry</td><td>HTTP 8080</td><td>registry.dev.odootec.com (Nginx in front of registry:3).</td><td class="ok"><code>hmlab-registry</code>: from envoy-gateway-system on 8080. Egress: none.</td></tr>
+    <tr><td>C6</td><td>Envoy → &lt;env&gt;-odoo</td><td>HTTP 8069 · WS 8072</td><td>Odoo HTTP and WebSocket routes per environment.</td><td class="ok"><code>&lt;env&gt;-odoo</code>: from envoy-gateway-system on 8069/8072.</td></tr>
+    <tr><td>C7</td><td>Store web/worker → platform-setup-internal</td><td>HTTP 8081</td><td>Managed SaaS API (<code>/api/internal/managed-saas</code>) and package source, bearer token.</td><td class="ok"><code>platform-setup-ingress</code>: odootec-store pods on 8081. Not routed publicly.</td></tr>
+    <tr><td>C8</td><td>platform-setup → odootec-store-internal</td><td>HTTP 4174</td><td>Subscription report for SaaS Subscriptions.</td><td class="ok"><code>odootec-store-web-ingress</code>: platform-setup pods on 4174.</td></tr>
+    <tr><td>C9</td><td>platform-setup → platform-db</td><td>PostgreSQL 5432</td><td>Portal catalog.</td><td class="ok"><code>platform-setup-database</code>.</td></tr>
+    <tr><td>C10</td><td>Store pods → odootec-store-db</td><td>PostgreSQL 5432</td><td>Accounts, orders and the job and e-mail queue (including the schema hook).</td><td class="ok"><code>odootec-store-database</code>.</td></tr>
+    <tr><td>C11</td><td>&lt;env&gt;-odoo → &lt;env&gt;-db</td><td>PostgreSQL 5432</td><td>Odoo data, sessions and attachments (shared-state module).</td><td class="ok"><code>&lt;env&gt;-odoo</code> egress plus <code>&lt;env&gt;-db</code> ingress (project label).</td></tr>
+    <tr><td>C12</td><td>Build, backup and import Jobs → &lt;env&gt;-db</td><td>PostgreSQL 5432</td><td>Snapshots, checks, restores and Staging copies.</td><td class="ok"><code>&lt;env&gt;-job-db</code> egress plus <code>&lt;env&gt;-db</code> (label <code>hmlab.io/job-database</code>).</td></tr>
+    <tr><td>C13</td><td>Backup and import Jobs → RustFS</td><td>HTTPS S3 9000</td><td>Daily, manual and pre-update archives. Import validation.</td><td class="ok"><code>project-backups</code>, <code>project-import-validation</code>: egress to 10.0.0.54/32:9000 and DNS only.</td></tr>
+    <tr><td>C14</td><td>platform-db, odootec-store-db → RustFS</td><td>HTTPS S3 9000</td><td>Barman Cloud WAL archive and base backups (daily 00:00 and 00:30 UTC).</td><td class="open">Database pods have no egress policy.</td></tr>
+    <tr><td>C15</td><td>etcd-offhost-snapshot → RustFS</td><td>HTTPS S3 9000</td><td>Encrypted etcd snapshot, 02:30 UTC.</td><td class="open">kube-system: no policy.</td></tr>
+    <tr><td>C16</td><td>platform-setup → RustFS</td><td>HTTPS S3 9000</td><td>Backup listing and verification, SFTP upload streaming, retention and retirement pruning.</td><td class="open">Portal egress is not restricted.</td></tr>
+    <tr><td>C17</td><td>platform-setup → hmlab-sftp</td><td>HTTPS 9443</td><td>Private gateway API: keys, upload sealing.</td><td class="ok"><code>hmlab-sftp</code>: platform-setup pods on 9443.</td></tr>
+    <tr><td>C18</td><td>SFTP client → hmlab-sftp</td><td>SSH 2222 (LB 10.0.0.61)</td><td>Backup ZIP upload.</td><td class="ok"><code>hmlab-sftp</code>: one allowlisted /32 on 2222. Egress: none.</td></tr>
+    <tr><td>C19</td><td>platform-setup → kube-apiserver</td><td>HTTPS 6443</td><td>Creates and watches Jobs, Deployments, CNPG, routes, policies and ConfigMaps. Logs and Shell.</td><td class="open">Not restricted. Bounded by ServiceAccount RBAC.</td></tr>
+    <tr><td>C20</td><td>platform-setup → Prometheus</td><td>HTTP 9090</td><td>Monitor tab and Infrastructure page queries.</td><td class="ok"><code>prometheus</code>: platform-setup pods on 9090.</td></tr>
+    <tr><td>C21</td><td>platform-setup → &lt;env&gt;-odoo</td><td>HTTP 8069</td><td>Build and import health probe.</td><td class="ok"><code>&lt;env&gt;-build-health</code>: from hmlab-platform on 8069.</td></tr>
+    <tr><td>C22</td><td>platform-setup → api.github.com</td><td>HTTPS 443</td><td>OAuth, App installation token, commit tarballs, repository creation and archive.</td><td class="open">Not restricted.</td></tr>
+    <tr><td>C23</td><td>GitHub → Envoy → platform-setup</td><td>HTTPS 443</td><td><code>POST /github/webhook</code> (HMAC signature verified).</td><td class="ok">Uses C1 and C3.</td></tr>
+    <tr><td>C24</td><td>platform-setup, cert-manager → Cloudflare / Let's Encrypt</td><td>HTTPS 443</td><td>Project DNS records, ACME DNS-01 challenge and certificate issuance.</td><td class="open">Not restricted.</td></tr>
+    <tr><td>C25</td><td>Store worker → SMTP relay</td><td>SMTP 587 STARTTLS</td><td>Sign-up verification, access links, notifications.</td><td class="open">No egress policy. Store worker ingress: none.</td></tr>
+    <tr><td>C26</td><td>Alertmanager → SMTP relay</td><td>SMTP 587 STARTTLS</td><td>Warning and critical alert e-mails.</td><td class="open">Monitoring has ingress policies only.</td></tr>
+    <tr><td>C27</td><td>Prometheus → targets</td><td>9100 · 8080 · 9187 · 12345</td><td>Node and Proxmox exporters, kube-state-metrics, CNPG metrics, Alloy.</td><td class="ok">CNPG <code>&lt;db&gt;</code> policies allow Prometheus on 9187. Other targets are open.</td></tr>
+    <tr><td>C28</td><td>Grafana → Prometheus → Alertmanager</td><td>9090 · 9093</td><td>Dashboards and alerts. Admins reach Grafana only through <code>kubectl port-forward</code>.</td><td class="ok"><code>prometheus</code>, <code>alertmanager</code>, <code>grafana</code> policies (default-deny namespace).</td></tr>
+    <tr><td>C29</td><td>CNPG operator → instances</td><td>HTTP 8000</td><td>Instance manager status and control.</td><td class="ok">Each database policy allows cnpg-system on 8000.</td></tr>
+    <tr><td>C30</td><td>Node containerd → registry.dev.odootec.com</td><td>HTTPS 443</td><td>Private image pulls (portal catalog, Store, Odoo images).</td><td class="open">Host network, through Envoy (C5).</td></tr>
+    <tr><td>C31</td><td>Alloy → kube-apiserver</td><td>HTTPS 6443</td><td>Reads Odoo <code>pods/log</code> to derive counters. No raw-log storage.</td><td class="open">Not restricted. RBAC <code>pods/log</code>.</td></tr>
+    <tr><th colspan="5">Denied paths</th></tr>
+    <tr><td>D1</td><td>&lt;env&gt;-odoo → Internet</td><td>any, including SMTP</td><td>Odoo has no outbound access. The opt-in <code>&lt;project&gt;-smtp-egress</code> policy (25/465/587) is not present on any environment.</td><td class="deny"><code>&lt;env&gt;-odoo</code> egress: own DB and DNS only.</td></tr>
+    <tr><td>D2</td><td>Build Jobs → network</td><td>any</td><td>Source arrives as ConfigMaps, so builds need no Git or Internet access.</td><td class="deny"><code>project-build-isolation</code>: DNS only (plus <code>&lt;env&gt;-job-db</code>).</td></tr>
+    <tr><td>D3</td><td>Anything → Store worker</td><td>any</td><td>The worker only makes outbound calls.</td><td class="deny"><code>odootec-store-worker-ingress</code>: empty ingress.</td></tr>
+    <tr><td>D4</td><td>SFTP, registry, UI → outbound</td><td>any</td><td>These pods have no egress at all.</td><td class="deny">Egress-type policies with no egress rules.</td></tr>
+    <tr><td>D5</td><td>Tenant or other pods → platform and Store namespaces</td><td>any</td><td>For example, Odoo cannot reach <code>platform-db</code>, the portal internal API or the Store.</td><td class="deny"><code>*-default-deny-ingress</code> in hmlab-platform, odootec-store and hmlab-monitoring.</td></tr>
+    <tr><td>D6</td><td>Retained test namespaces ↔ cluster</td><td>any</td><td>Restore and pilot copies cannot reach or be reached by production workloads.</td><td class="deny"><code>deny-network</code>, <code>isolate-*</code> (Ingress and Egress).</td></tr>
+  </table>
+</section>
+
+<section class="page">
+  <h2>3.1 · Flow: opening a portal project environment (Connect sign-in)</h2>
+  <figure><img src="03-flow-portal-environment.svg" alt="Portal environment flow" style="max-height:112mm">
+    <figcaption>Figure 3. Steps 1–7 run on portal.dev.odootec.com. Steps 8–11 run on the environment host. The ticket goes from browser to Odoo, so the portal never sends the Odoo password.</figcaption></figure>
+  <table class="grid" style="margin-top:3mm">
+    <tr><th>Environment</th><th>Hostname</th><th>Serving workload</th><th>Who can use Connect</th></tr>
+    <tr><td>Production</td><td><code>&lt;project&gt;.dev.odootec.com</code></td><td>Deployment and CNPG, daily backup CronJob 01:00 UTC, pre-update backups</td><td>Project administrators</td></tr>
+    <tr><td>Staging (STG-N)</td><td><code>&lt;project&gt;-stg-&lt;id&gt;.dev.odootec.com</code></td><td>Deployment and CNPG with neutralized data. Idle environments switch to the <code>staging-stopped</code> page.</td><td>Administrators, plus Developers assigned to that Staging environment</td></tr>
+    <tr><td>Development</td><td>none</td><td>Isolated build checks on a new database for each push, no serving Odoo</td><td>No Connect. Builds and logs appear in the portal.</td></tr>
+  </table>
+  <p class="note" style="margin-top:2mm">The ticket holds the purpose, target host, database, GitHub actor, a 30-second expiry and a nonce. Odoo checks the signature, the exact POST route and the portal Origin. It then inserts the nonce in PostgreSQL to reject replays. Normal Odoo login and MFA policy are unchanged.</p>
+</section>
+
+<section class="page">
+  <h2>3.2 · Flow: push → build Jobs → rollout</h2>
+  <figure class="tall"><img src="04-flow-push-build.svg" alt="Push build flow" style="max-height:168mm"><figcaption>Figure 4. The portal runs the whole sequence. No container image is built: the Job runs the pinned Odoo image against the commit's source bundle.</figcaption></figure>
+</section>
+
+<section class="page">
+  <h2>3.3 · Flow: a managed SaaS instance from order to retirement</h2>
+  <figure><img src="05-flow-saas-lifecycle.svg" alt="SaaS lifecycle flow" style="max-height:120mm">
+    <figcaption>Figure 5. The Store keeps the request, the approval and the e-mail queue. HMLAB owns the repository, workload, database, hostname and backups.</figcaption></figure>
+  <div class="two" style="margin-top:3mm">
+    <div><ul>
+      <li><b>DNS and ingress.</b> Provisioning adds a DNS-only A record for <code>&lt;tenant&gt;.dev.odootec.com</code> and attaches HTTP and WebSocket HTTPRoutes to the shared Gateway. The wildcard certificate covers the name, so no new certificate is needed.</li>
+      <li><b>Backups.</b> CronJob <code>saas-&lt;hex&gt;-daily</code> runs at 01:00 UTC. Its Job may reach only the tenant database and RustFS (C12, C13). Retention is the same as for a portal project.</li>
+    </ul></div>
+    <div><ul>
+      <li><b>Kit updates.</b> Publishing a Kit pin affects only new sign-ups. Existing tenants are updated one at a time from Store Admin → Updates. Each update merges the Kit into the tenant's own repository and runs the normal Production build (Figure 4).</li>
+      <li><b>Retirement.</b> Deletion verifies the kept backups before pruning anything, then archives the GitHub repository (reversible). The kept backups expire after 12 months.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="page">
+  <h2>3.4 · Flow: browser traffic to a tenant Odoo</h2>
+  <figure><img src="06-flow-tenant-browser.svg" alt="Tenant browser flow" style="max-height:80mm"><figcaption>Figure 6. Request path for <code>https://&lt;tenant&gt;.dev.odootec.com</code>. Production and Staging project environments follow the same path.</figcaption></figure>
+  <div class="two" style="margin-top:4mm">
+    <div><ul>
+      <li>TLS ends at Envoy with the <code>hmlab-dev-wildcard</code> certificate (Let's Encrypt). Plain HTTP is redirected to HTTPS by <code>project-https-redirect</code>.</li>
+      <li>Per-environment BackendTrafficPolicies and an EnvoyExtensionPolicy strip untrusted forwarding and authentication headers and block the Odoo database manager. They also add HSTS and Secure cookie flags and compress responses. Normal HTTP is buffered up to 128 Mi. WebSockets are never buffered.</li>
+    </ul></div>
+    <div><ul>
+      <li>The WebSocket route targets Service port 80 for threaded Odoo, or 8072 in worker mode. Maintenance and rollback keep the correct port.</li>
+      <li>Sessions and attachments live in the tenant PostgreSQL. Odoo pods hold no state, run as non-root and cannot open outbound connections (D1).</li>
+      <li>During builds, suspension or expiry, the route backend is switched to a placeholder page instead of Odoo.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="page">
+  <h2>4 · Table 2: component reference</h2>
+  <table class="grid">
+    <tr><th>Component</th><th>Purpose</th><th>Namespace</th><th>Helm release / source</th><th>Storage</th></tr>
+    <tr><td>Envoy Gateway + proxy</td><td>Single HTTP(S) entry, routing, TLS, security headers</td><td>envoy-gateway-system (Gateway in metallb-test)</td><td><code>eg</code> (gateway-helm 1.8.6). Gateway and certificate are applied manifests.</td><td>none</td></tr>
+    <tr><td>MetalLB</td><td>LoadBalancer IPs 10.0.0.60–69 (L2)</td><td>metallb-system</td><td>applied manifests</td><td>none</td></tr>
+    <tr><td>cert-manager</td><td>Wildcard certificate through Let's Encrypt DNS-01</td><td>cert-manager</td><td><code>cert-manager</code> v1.20.4</td><td>none</td></tr>
+    <tr><td>Portal API <code>platform-setup</code></td><td>GitHub sign-in and webhooks, projects, builds, backups, imports, Shell, managed SaaS API</td><td>hmlab-platform</td><td><code>platform-setup</code> (chart hmlab-setup, <code>apps/portal/chart</code>)</td><td>catalog in platform-db; code in ConfigMaps</td></tr>
+    <tr><td>Shell terminal assets</td><td>Compressed terminal assets for the administrator Shell</td><td>hmlab-platform</td><td><code>hmlab-terminal-assets</code> (<code>apps/portal/terminal-chart</code>)</td><td>ConfigMap</td></tr>
+    <tr><td>Portal UI <code>platform-ui-preview</code></td><td>React portal (Projects, Infrastructure)</td><td>hmlab-platform</td><td><code>platform-ui-preview</code> (<code>apps/ui/chart</code>)</td><td>assets in ConfigMap</td></tr>
+    <tr><td>Portal catalog <code>platform-db</code></td><td>Projects, roles, builds, SaaS packages</td><td>hmlab-platform</td><td>CNPG Cluster, 2 instances; backups via <code>providers/hmlab/manifests/postgres-*.yaml</code></td><td>2 × 10 GiB <code>hmlab-postgres-local</code>; Barman to RustFS daily 00:00 UTC</td></tr>
+    <tr><td>Registry</td><td>Private OCI images (registry.dev.odootec.com)</td><td>hmlab-platform</td><td><code>hmlab-registry</code> (<code>providers/hmlab/registry</code>)</td><td>50 GiB <code>hmlab-registry-local</code></td></tr>
+    <tr><td>Store web</td><td>Storefront, accounts, admin, internal report API</td><td>odootec-store</td><td><code>odootec-store</code> (<code>apps/store/chart</code>)</td><td>odootec-store-db</td></tr>
+    <tr><td>Store worker</td><td>Provisioning jobs (managed SaaS API), e-mail</td><td>odootec-store</td><td><code>odootec-store</code></td><td>odootec-store-db</td></tr>
+    <tr><td>Store DB <code>odootec-store-db</code></td><td>Store data and queue</td><td>odootec-store</td><td>CNPG Cluster, 2 instances (<code>apps/store/infra/hmlab-database.yaml</code>, <code>hmlab-backup.yaml</code>)</td><td>2 × 5 GiB <code>hmlab-odootec-store-local</code>; Barman to RustFS daily 00:30 UTC</td></tr>
+    <tr><td>Odoo environments</td><td>Production, Staging and managed SaaS tenants</td><td>hmlab-projects</td><td>created by the portal at runtime (not Helm)</td><td>no PVC for Odoo itself; data in its own CNPG cluster</td></tr>
+    <tr><td>Project CNPG clusters <code>&lt;env&gt;-db</code></td><td>One PostgreSQL per environment</td><td>hmlab-projects</td><td>created by the portal</td><td>2 GiB capped local volume per tier (production, staging, saas), plus a 2 GiB <code>&lt;env&gt;-build-backups</code> rollback volume</td></tr>
+    <tr><td>Placeholder pages</td><td>maintenance, staging-stopped, subscription-expired and subscription-suspended</td><td>hmlab-projects</td><td><code>platform-setup</code></td><td>none</td></tr>
+    <tr><td>Build, backup and import Jobs</td><td>Checks and upgrades, daily, manual and pre-update backups, restores</td><td>hmlab-projects</td><td>created by the portal; daily CronJobs <code>&lt;project&gt;-daily</code> at 01:00 UTC</td><td>rollback volume; archives in RustFS</td></tr>
+    <tr><td>SFTP gateway</td><td>SSH upload of backup ZIPs for import</td><td>hmlab-transfer</td><td><code>hmlab-sftp</code> (<code>apps/sftp-gateway/chart</code>)</td><td>4 GiB <code>hmlab-sftp-local</code> staging</td></tr>
+    <tr><td>Prometheus</td><td>Metrics (cluster, Odoo, CNPG, Proxmox)</td><td>hmlab-monitoring</td><td><code>hmlab-monitor</code> (kube-prometheus-stack 92.18.0)</td><td>10 GiB <code>hmlab-monitoring-local</code>, 14 days or 8 GB</td></tr>
+    <tr><td>Alertmanager</td><td>Alert routing to e-mail</td><td>hmlab-monitoring</td><td><code>hmlab-monitor</code></td><td>none (emptyDir)</td></tr>
+    <tr><td>Grafana</td><td>Administrator dashboards (port-forward)</td><td>hmlab-monitoring</td><td><code>hmlab-monitor</code></td><td>dashboards from ConfigMaps</td></tr>
+    <tr><td>Alloy odoo-events</td><td>Counters and route timings from Odoo logs</td><td>hmlab-monitoring</td><td><code>hmlab-odoo-events</code> (alloy 1.15.0)</td><td>none</td></tr>
+    <tr><td>CNPG operator + Barman Cloud plugin</td><td>PostgreSQL lifecycle and object-store backups</td><td>cnpg-system</td><td>applied manifests</td><td>ObjectStore <code>hmlab-rustfs</code></td></tr>
+    <tr><td>etcd snapshot</td><td>Encrypted off-host etcd backup</td><td>kube-system</td><td><code>providers/hmlab/manifests/etcd-offhost-snapshot.yaml</code></td><td>RustFS <code>hmlab-etcd/k8s-cp01/</code></td></tr>
+    <tr><td>RustFS</td><td>S3-compatible backup storage</td><td>outside the cluster (VM hmlab-backup)</td><td>host install</td><td>bucket <code>hmlab-postgres</code> on the Proxmox 16 TB store</td></tr>
+  </table>
+  <p class="note" style="margin-top:3mm">Revisions, counts and placements are from the 18 November 2026 snapshot and change with each rollout or new project. To refresh them, use the read-only commands in <code>docs/handover/01-system-overview.md</code> and <code>03-infrastructure-inventory.md</code>, then rebuild this PDF with <code>docs/reports/hmlab-infrastructure/build.mjs</code>.</p>
+</section>
+
+</body>
+</html>

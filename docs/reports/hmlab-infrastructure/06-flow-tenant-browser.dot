@@ -1,0 +1,29 @@
+// Flow: browser traffic to a tenant Odoo at <tenant>.dev.odootec.com.
+digraph flow_tenant {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=10, nodesep=0.3, ranksep=0.42, pad=0.15];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=9.5, fillcolor="white", color="#5b6b7f", margin="0.10,0.06"];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#3d79b8", fontcolor="#1f3a5a", arrowsize=0.6, penwidth=1.3];
+
+  browser [label="Browser", shape=oval];
+  dns     [label="1  Cloudflare DNS (DNS-only)\n<tenant>.dev.odootec.com\nA → 41.32.30.29", fillcolor="#fff4e5"];
+  wan     [label="2  FortiGate\nNAT :443 → 10.0.0.60", fillcolor="#fff8d6"];
+  lb      [label="3  MetalLB L2\n10.0.0.60 → Envoy\nService", fillcolor="#e8f1fb"];
+  envoy   [label="4  Envoy proxy :443\nTLS (wildcard cert)\nstrip untrusted headers\nblock database manager\nHSTS · secure cookies · gzip\nbuffer ≤ 128 Mi (HTTP only)", fillcolor="#d4e6fa"];
+  r80     [label="HTTP :80 → 301 HTTPS\n(project-https-redirect)", fillcolor="#f0f0f0", fontsize=9];
+  rhttp   [label="5a  HTTPRoute\nsaas-<hex>-odoo", fillcolor="#e8f1fb"];
+  rws     [label="5b  HTTPRoute …-odoo-ws\n/websocket (unbuffered)", fillcolor="#e8f1fb"];
+  svc     [label="6  Service saas-<hex>-odoo\n:80 → 8069\n:8072 (worker mode)", fillcolor="#fae0bf"];
+  odoo    [label="7  Odoo pod\nnon-root · NetworkPolicy:\ningress Envoy only", fillcolor="#fae0bf"];
+  db      [label="8  saas-<hex>-db\nCNPG :5432\ndata, sessions, attachments", shape=cylinder, fillcolor="#fae0bf"];
+  page    [label="maintenance / suspended /\nexpired page while paused", fillcolor="#fbe9d2", fontsize=9];
+
+  browser -> dns [style=dashed, color="#c08a2e", label="resolve"];
+  browser -> wan [label="HTTPS"];
+  wan -> lb -> envoy;
+  browser -> r80 [style=dotted, color="#7b8794", label="http://"];
+  envoy -> rhttp [label="Host + path /"];
+  envoy -> rws [label="/websocket"];
+  rhttp -> svc; rws -> svc;
+  svc -> odoo -> db [label="5432"];
+  rhttp -> page [style=dashed, label="backend swapped"];
+}
