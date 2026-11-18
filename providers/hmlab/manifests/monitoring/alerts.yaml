@@ -117,3 +117,38 @@ spec:
               Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete.
               Removing failed job after investigation should clear this alert.
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+    - name: odootec-store
+      rules:
+        # Store emails (and provisioning) that failed and are being retried. Emails retry for about an
+        # hour, then the worker gives up. Mail outages also stop this alert's own e-mail when Alertmanager
+        # uses the same relay; the Store admin pages show a banner as well.
+        - alert: StoreJobsRetrying
+          expr: max by (kind) (cnpg_store_jobs_retrying{namespace="odootec-store"}) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Store {{ $labels.kind }} jobs are failing and being retried.
+            description: >-
+              {{ $value }} Store {{ $labels.kind }} job(s) failed and are waiting to be retried. For emails, check
+              `kubectl -n odootec-store logs deploy/odootec-store-worker` ("Store job failed") and the SMTP relay.
+        - alert: StoreJobsGaveUp
+          expr: max by (kind) (cnpg_store_jobs_failed_24h{namespace="odootec-store"}) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: The Store gave up on {{ $labels.kind }} jobs.
+            description: >-
+              {{ $value }} Store {{ $labels.kind }} job(s) failed for good in the last 24 hours. Emails were not
+              delivered and must be sent again (for example Resend for invitations, or a new reset request).
+        - alert: StoreJobMetricsMissing
+          expr: absent(cnpg_collector_up{namespace="odootec-store"})
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: Store job health metrics are not being collected.
+            description: >-
+              Prometheus has no metrics from the Store database exporter, so StoreJobsRetrying and StoreJobsGaveUp
+              cannot fire. Check PodMonitor odootec-store-postgres and the Store database NetworkPolicy (port 9187).
+

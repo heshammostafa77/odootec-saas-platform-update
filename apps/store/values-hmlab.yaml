@@ -28,5 +28,9 @@ networkPolicy:
     - namespace: hmlab-platform
       podLabels: {app.kubernetes.io/instance: platform-setup}
   # M3: PostgreSQL ingress and namespace default-deny (docs/DATABASE-NETWORK-POLICIES.md).
-  database: {enabled: true, operatorNamespace: cnpg-system}
+  database:
+    enabled: true
+    operatorNamespace: cnpg-system
+    # Prometheus scrapes Store job health from the database exporter (apps/store/infra/monitoring-queries.yaml).
+    metrics: {namespace: hmlab-monitoring, podLabels: {app.kubernetes.io/name: prometheus}}
   defaultDenyIngress: true

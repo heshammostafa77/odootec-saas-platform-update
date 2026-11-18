@@ -440,6 +440,7 @@ const adminPages = {
 function AdminWorkspace({account, page, crumbs=[], children}) {
   const {data}=useData('/admin/requests',30000);
   const rows=data?.requests || [];
+  const mail=data?.mail;
   const review=rows.filter(row=>row.status==='review').length;
   const failed=rows.filter(row=>row.status==='failed').length;
   const item=key=>({label:adminPages[key][0],icon:adminPages[key][1],href:adminPages[key][2],current:page===key});
@@ -448,7 +449,12 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
     {label:'Change',items:[item('updates')]},
     {label:'Configure',items:[item('defaults'),item('administrators')]},
     {label:'Account',items:[item('profile')]}
-  ]}>{children}</Workspace>;
+  ]}>{mail?.retrying>0 || mail?.failed>0 ? <p className="notice" data-tone="bad" role="alert">
+    <strong>Emails are not being delivered.</strong>{' '}
+    {mail.retrying>0 && <>{mail.retrying} {mail.retrying===1?'email is':'emails are'} waiting to be retried. </>}
+    {mail.failed>0 && <>{mail.failed} {mail.failed===1?'email was':'emails were'} given up in the last 24 hours and must be sent again (for example Resend). </>}
+    Last error: <code>{mail.lastError || 'unknown'}</code>. Check the SMTP relay; see the Store README, “Google Workspace mail”.</p> : null}
+    {children}</Workspace>;
 }
 
 const memoryPercent = row => Number.isFinite(row.memoryBytes) && Number.isFinite(row.memoryLimitBytes) && row.memoryLimitBytes>0

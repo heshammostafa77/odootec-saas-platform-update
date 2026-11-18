@@ -2,6 +2,7 @@ import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { enqueue, transaction } from './db.mjs';
+import { mailKinds } from './jobs.mjs';
 import { checkPassword, digest, hashPassword, newToken, normalizeEmail, validEmail, validPassword } from './security.mjs';
 import { validTenantAccess } from './tenant-access.mjs';
 import { safeInstanceUrl } from './hmlab.mjs';
@@ -447,6 +448,16 @@ export function storeApp({ db, provider, env = process.env }) {
   // The internal report normally runs only on the internal listener (storeInternalApp).
   // STORE_INTERNAL_PUBLIC=true keeps it here too while callers move to the in-cluster URL.
   if (env.STORE_INTERNAL_PUBLIC === 'true') app.get('/api/internal/saas-subscriptions', saasReport(db, env));
+  // Email delivery health for the admin banner: emails still retrying after a failure, and emails
+  // the worker gave up on in the last 24 hours. Error texts hold codes only (failureSummary).
+  async function mailHealth() {
+    const { rows:[row] } = await db.query(
+      `SELECT count(*) FILTER (WHERE completed_at IS NULL)::int AS retrying,
+         count(*) FILTER (WHERE completed_at > now()-interval '24 hours')::int AS failed,
+         (array_agg(error ORDER BY coalesce(completed_at,now()) DESC))[1] AS last_error
+       FROM jobs WHERE kind=ANY($1) AND error IS NOT NULL`, [mailKinds]);
+    return { retrying:row.retrying, failed:row.failed, lastError:row.retrying || row.failed ? row.last_error : null };
+  }
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
       `SELECT s.*,coalesce(s.company_name,a.company) AS company,a.email,
@@ -462,7 +473,7 @@ export function storeApp({ db, provider, env = process.env }) {
        WHERE s.deleted_at IS NULL
        ORDER BY s.requested_at DESC LIMIT 100`);
     const approvalAvailable = acceptingRequests && Boolean(provider?.resolveTemplate);
-    res.json({ requests:rows.map(row=>({...licence(row),approvalAvailable:approvalAvailable && canApprove(row)})) });
+    res.json({ requests:rows.map(row=>({...licence(row),approvalAvailable:approvalAvailable && canApprove(row)})), mail:await mailHealth() });
   });
   app.get('/api/admin/resources', account, admin, async (_req,res) => {
     if (!provider?.resources) return error(res,503,'Instance resource monitoring is unavailable.');
