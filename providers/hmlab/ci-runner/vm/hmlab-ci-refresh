@@ -1,0 +1,20 @@
+#!/bin/sh
+# Daily (and at boot): rebuild the runner image on the latest official runner, pull the job
+# Docker image, keep the Docker Hub pull-through mirror running and prune unused images.
+set -eu
+# shellcheck disable=SC1091
+. /etc/hmlab-ci/vm.env
+docker build --pull -t hmlab-ci-runner:current /etc/hmlab-ci/runner
+docker pull "$DIND_IMAGE" >/dev/null
+docker pull "$MIRROR_IMAGE" >/dev/null
+if ! docker inspect hmlab-ci-mirror >/dev/null 2>&1; then
+  docker network create hmlab-ci-mirror-egress >/dev/null 2>&1 || true
+  # Pull-through cache only (proxy mode refuses pushes), so a job cannot poison it.
+  docker run -d --name hmlab-ci-mirror --restart unless-stopped --network hmlab-ci-mirror-egress \
+    -e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
+    -e REGISTRY_PROXY_TTL=168h \
+    -v hmlab-ci-mirror:/var/lib/registry "$MIRROR_IMAGE" >/dev/null
+fi
+docker start hmlab-ci-mirror >/dev/null
+docker image prune -f >/dev/null
+docker builder prune -f --filter until=168h >/dev/null

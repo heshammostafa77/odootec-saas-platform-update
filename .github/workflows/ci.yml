@@ -6,7 +6,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      github_hosted:
+        description: Run on GitHub-hosted runners even when CI_RUNS_ON points at the Proxmox runners
+        type: boolean
+        default: false
 
+# Runner selection (docs/PROXMOX-CI-RUNNERS.md): the repository variable CI_RUNS_ON holds a JSON
+# runs-on value, e.g. ["self-hosted","hmlab-ci"]. Unset, the dispatch input, or a pull request from a
+# fork = ubuntu-latest: code from outside the repository never runs on the Proxmox runners.
 permissions:
   contents: read
 
@@ -21,7 +29,7 @@ env:
 jobs:
   guard:
     name: Repository guard and secret scan
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +54,7 @@ jobs:
 
   portal:
     name: Portal backend, workers and chart
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +70,7 @@ jobs:
 
   ui:
     name: React portal
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     defaults:
       run:
@@ -80,7 +88,7 @@ jobs:
 
   store:
     name: Store (with PostgreSQL integration)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     services:
       postgres:
@@ -113,7 +121,7 @@ jobs:
 
   sftp-gateway:
     name: SFTP gateway
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     defaults:
       run:
@@ -130,7 +138,7 @@ jobs:
 
   installer:
     name: DigitalOcean installer (offline)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     defaults:
       run:
@@ -143,6 +151,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: providers/digitalocean/installer/dependencies/validation-requirements.txt
       - run: python -m pip install -r dependencies/validation-requirements.txt
       - run: python ../../../scripts/ci/install-helm.py
       - name: Frozen baseline, maintained package and cloud simulations
@@ -152,7 +162,7 @@ jobs:
 
   charts:
     name: Component chart lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,7 +179,7 @@ jobs:
 
   dependencies:
     name: npm audit (high and critical)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -187,7 +197,7 @@ jobs:
 
   images:
     name: Build and scan image ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -207,6 +217,10 @@ jobs:
           load: true
           push: false
           tags: ci/${{ matrix.name }}:${{ github.sha }}
+          # Layer cache in the GitHub Actions cache (works on both runner kinds). Publishing
+          # (publish-images.yml) deliberately builds without it, so CI caches never feed releases.
+          cache-from: type=gha,scope=ci-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.name }}
       - name: Trivy scan (fails on fixable critical findings)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

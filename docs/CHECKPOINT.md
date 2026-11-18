@@ -6251,3 +6251,40 @@ pending the customers' contact emails.
 - Still `monitor`: switching to `enforce` (`--set licence.enforcement=enforce`) is a separate owner
   decision. Rollback: `helm rollback odootec-store 63 -n odootec-store` (new tables unused by the
   older code) and `helm rollback platform-setup 216 -n hmlab-platform`.
+
+## Proxmox CI runners (2026-11-18, repository only)
+
+GitHub Actions used 5,698 billed minutes in the repository's first four days (2,507 minutes of job
+runtime; each job is rounded up to a whole minute). At that pace that is about $256 a month at
+$0.006/min. `ci.yml` can now run on single-use self-hosted runners on a VM on the Proxmox host
+`hmlab` (owner choices: GitHub Actions only, `hmlab` with 4 vCPU / 8 GiB, a VM with ephemeral
+runners, outbound only with the HMLAB LAN blocked). Code in `providers/hmlab/ci-runner/`. Setup,
+cost, security and rollback are in [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
+
+- The repository variable `CI_RUNS_ON` selects the runner. It is unset by default, which keeps
+  `ubuntu-latest`, so merging changes nothing. Fork PRs and the `github_hosted` dispatch input
+  always use GitHub-hosted. `publish-images.yml` stays GitHub-hosted (it holds the registry
+  password).
+- CI now caches pip (installer job) and Docker layers (`type=gha`, CI image builds only).
+- Not done: nothing has been created on `hmlab`, and no GitHub token, runner or variable exists.
+  The next step is setup steps 1–4 in the document, which need the owner (fine-grained token
+  with Administration read/write and the `CI_RUNS_ON` variable). The VM side (dind, the
+  PostgreSQL service through the shared network namespace, Trivy and Buildx through
+  `DOCKER_HOST`) has not run yet; only the offline tests passed.
+
+## Proxmox CI runner VM created on hmlab2 (2026-11-18)
+
+At the owner's request, the CI runner VM went on `hmlab2` (not `hmlab`: this laptop only trusts
+`hmlab2`, which has 80 threads and about 218 GiB free).
+- `local` storage now allows `snippets`.
+- Template 9000 (Ubuntu 24.04, checksum verified) was created with `create-template.sh`.
+- The controller was installed but **not started** (no token yet).
+- VM **210** `hmlab-ci-runner` runs at 10.0.0.80 (4 vCPU / 8 GiB, 60 GB `local-lvm`, autostart).
+
+Checks: Docker, the nftables firewall and the runner image work; the Docker Hub mirror runs; the
+pinned host key works and the forced command accepts only `status`/`start`. First-boot pulls timed
+out intermittently, then recovered. Next: the owner creates the fine-grained token
+(`/etc/hmlab-ci/github-token` on `hmlab2`), then starts `hmlab-ci-controller` and sets
+`CI_RUNS_ON` ([PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md#setup) steps 4–5). Rollback:
+`qm stop 210 && qm destroy 210`; template 9000 and the controller files can stay or be removed
+as described there.

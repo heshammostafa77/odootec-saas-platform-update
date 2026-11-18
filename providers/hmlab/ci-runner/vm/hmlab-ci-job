@@ -1,0 +1,53 @@
+#!/bin/sh
+# One GitHub Actions job: a single-use runner plus its own Docker daemon, then nothing is left.
+#   per-job bridge network  <- isolated from other jobs by Docker
+#   <name>-dind             privileged dockerd listening on 127.0.0.1:2375 inside the job netns
+#   <name>                  ephemeral runner sharing that netns (service ports reach localhost)
+set -eu
+if [ "${1:-}" = --cleanup ]; then cleanup_only=1; shift; else cleanup_only=0; fi
+name=$1
+printf '%s\n' "$name" | grep -Eqx 'hmlab-ci-[a-z0-9-]{1,40}' || { echo 'invalid runner name' >&2; exit 64; }
+cleanup() {
+  docker rm -f -v "$name" "$name-dind" >/dev/null 2>&1 || true
+  docker network disconnect -f "$name" hmlab-ci-mirror >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null 2>&1 || true
+  rm -f "/run/hmlab-ci/$name.jit"
+}
+if [ "$cleanup_only" = 1 ]; then cleanup; exit 0; fi
+
+# shellcheck disable=SC1091
+. /etc/hmlab-ci/vm.env
+jit_file=/run/hmlab-ci/$name.jit
+JIT=$(cat "$jit_file")
+rm -f "$jit_file"
+export JIT
+trap cleanup EXIT
+trap 'exit 143' INT TERM
+cleanup
+
+docker network create --driver bridge "$name" >/dev/null
+mirror_flags=
+if docker network connect --alias mirror "$name" hmlab-ci-mirror >/dev/null 2>&1; then
+  mirror_flags='--registry-mirror=http://mirror:5000 --insecure-registry=mirror:5000'
+else
+  echo 'Docker Hub mirror unavailable; this job pulls directly' >&2
+fi
+
+# shellcheck disable=SC2086
+docker run -d --name "$name-dind" --network "$name" --privileged \
+  --memory "$JOB_MEMORY" --cpus "$JOB_CPUS" --pids-limit 4096 \
+  "$DIND_IMAGE" dockerd --host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2375 --tls=false \
+  $mirror_flags >/dev/null
+
+ready=0
+for _ in $(seq 60); do
+  if docker exec "$name-dind" docker info >/dev/null 2>&1; then ready=1; break; fi
+  sleep 1
+done
+[ "$ready" = 1 ] || { echo 'job Docker daemon did not start' >&2; docker logs --tail 30 "$name-dind" >&2 || true; exit 1; }
+
+# JIT comes from the environment, not argv, so it never appears in a process list.
+docker run --rm --name "$name" --network "container:$name-dind" \
+  --memory "$JOB_MEMORY" --cpus "$JOB_CPUS" --pids-limit 4096 \
+  -e JIT -e DOCKER_HOST=tcp://127.0.0.1:2375 \
+  hmlab-ci-runner:current sh -c 'exec ./run.sh --jitconfig "$JIT"'

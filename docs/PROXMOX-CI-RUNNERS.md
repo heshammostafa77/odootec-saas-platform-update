@@ -1,0 +1,231 @@
+# CI on the Proxmox host (self-hosted GitHub Actions runners)
+
+`ci.yml` can run on single-use GitHub Actions runners on VM **210** (`hmlab-ci-runner`, 10.0.0.80) on the Proxmox
+host `hmlab2` (`hmpve`, 10.0.0.70) instead of GitHub-hosted runners. GitHub does not bill minutes on self-hosted runners. The
+switch is one repository variable, so it can be undone without changing the code.
+
+| Workload | Where it runs |
+| --- | --- |
+| `ci.yml` (guard, portal, UI, Store, SFTP, installer, charts, npm audit, image build and scan) | Proxmox runners when `CI_RUNS_ON` is set, otherwise GitHub-hosted |
+| `publish-images.yml` (holds the registry password) | Always GitHub-hosted (see [Security](#security)) |
+| Odoo addon build and check jobs (`build-runner.py`, `builds.mjs`) | Unchanged: they already run in the HMLAB cluster on Proxmox (`hmlab2`) |
+
+Code: [`providers/hmlab/ci-runner/`](../providers/hmlab/ci-runner/). The live HMLAB cluster,
+its VMs on `hmlab2`, and the GitHub settings stay as they are until an operator runs the steps below.
+
+## Cost
+
+Measured from the GitHub API for 15–18 November 2026, the first four days of this repository:
+
+| | Value |
+| --- | --- |
+| Workflow runs / jobs | 381 / 4,676 (CI accounts for 98% of minutes) |
+| Job runtime | 2,507 minutes |
+| **Billed minutes** | **5,698**. GitHub rounds every job up to a whole minute, and most CI jobs take under a minute |
+| Busiest days | 1,832 and 1,924 billed minutes |
+
+| Option | Monthly cost at the measured pace (~1,425 billed min/day ≈ 43,000 min) |
+| --- | --- |
+| GitHub-hosted Linux, $0.006/min (2026 price) | **≈ $256**, less the account's included allowance (≈ $128 if activity halves) |
+| Proxmox runners | **$0 GitHub charge.** The extra cost is power for `hmlab2`, which is already running. Each 50 W of extra average draw adds about 36 kWh a month. |
+| Proxmox runners, if GitHub brings back its postponed $0.002/min self-hosted fee | ≈ $86 |
+| `publish-images.yml`, still on GitHub-hosted | ≈ 750 billed min a month (≈ $4.50), normally within the included allowance |
+
+The trade-off is slower feedback. GitHub-hosted runs all ~13 CI jobs in parallel (about 1.5 minutes
+per run). With three Proxmox runners, the jobs run in about five waves. Raise `MAX_RUNNERS` if
+`hmlab2` has spare memory (it has 80 threads and about 218 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
+Proxmox runners and cuts the minutes billed whenever CI falls back to GitHub-hosted.
+
+## How it works
+
+```
+GitHub ── job queued for [self-hosted, hmlab-ci]
+   ▲
+   │ JIT config (one runner, one job)
+hmlab2 / hmpve (Proxmox host, 10.0.0.70)
+   hmlab-ci-controller.service (user hmlab-ci; holds the GitHub token)
+   │ ssh root@VM with a forced command: "status" | "start <name>" (JIT on stdin)
+   ▼
+CI VM 210 (10.0.0.80, 4 vCPU / 8 GiB, 60 GB local-lvm, Ubuntu 24.04 template 9000,
+        nftables blocks 10.0.0.0/24)
+   hmlab-ci-job@<name>.service, one per job:
+     per-job bridge network
+     <name>-dind    privileged dockerd, listens on 127.0.0.1:2375 inside the job only
+     <name>         runner container (shares that network namespace), runs one job, exits
+   then the containers, their volumes and the network are deleted
+   hmlab-ci-mirror  Docker Hub pull-through cache (read-only proxy)
+   hmlab-ci-refresh daily: rebuild runner image on latest official runner, prune
+```
+
+- The controller keeps `MAX_RUNNERS` runners active. It deletes its own offline runners on
+  GitHub when they no longer run on the VM, for example after a VM reset.
+- Runner image: `ghcr.io/actions/actions-runner:latest`, plus git, Python, `psql`, unzip and
+  zstd. These are the tools `ci.yml` uses from `ubuntu-latest`. Node, Python versions, Helm and
+  gitleaks are installed by the workflow steps as before.
+- Caches work on both runner kinds: npm and pip through `setup-node`/`setup-python`, and Docker
+  layers through `type=gha` in the CI image builds. The Docker Hub mirror avoids repeat pulls
+  and anonymous rate limits.
+
+## Setup
+
+The scripts run as root on the Proxmox host (`hmlab` or `hmlab2`; the guard checks the host's own
+address) from a copy of `providers/hmlab/ci-runner`. **Steps 1–3 were done on `hmlab2` on
+2026-11-18** (see [Current state](#current-state)); steps 4–5 are pending.
+
+1. **Template** (Ubuntu 24.04 cloud image, checked against Ubuntu's `SHA256SUMS`). The `local`
+   storage must allow `snippets` content (`pvesm set local --content vztmpl,import,backup,iso,snippets`):
+
+   ```bash
+   TEMPLATE=9000 STORAGE=local-lvm sh create-template.sh --apply
+   ```
+
+2. **Controller** (creates user `hmlab-ci`, its SSH key and the systemd unit; does not start yet):
+
+   ```bash
+   sh install-controller.sh 10.0.0.80 3
+   ```
+
+3. **VM.** Dry run without `--apply` first:
+
+   ```bash
+   VMID=210 STORAGE=local-lvm IPCONFIG='ip=10.0.0.80/24,gw=10.0.0.1' DNS=1.1.1.1 sh create-vm.sh --apply
+   ```
+
+   The script pins the VM's SSH host key in `/etc/hmlab-ci/known_hosts`, so the first connection
+   needs no trust-on-first-use. First boot installs Docker and builds the runner image, which
+   takes a few minutes. Check with:
+
+   ```bash
+   qm guest exec 210 -- docker image inspect hmlab-ci-runner:current --format '{{.Created}}'
+   ```
+
+4. **GitHub token.** Create a fine-grained personal access token with resource owner
+   `heshammostafa77`, only the repository `odootec-saas-platform`, and repository permission
+   **Administration: Read and write**. This permission is needed to create JIT runners and delete
+   stale ones. Set a 90-day expiry. On `hmlab2`, store it without echoing it, and never in Git:
+
+   ```bash
+   (umask 077; read -rs TOKEN; printf '%s\n' "$TOKEN" > /etc/hmlab-ci/github-token); chown hmlab-ci:hmlab-ci /etc/hmlab-ci/github-token
+   ```
+
+   ```bash
+   systemctl start hmlab-ci-controller && journalctl -u hmlab-ci-controller -n 20
+   ```
+
+   **Settings → Actions → Runners** should list three `hmlab-ci-…` runners as Idle.
+
+5. **Switch CI** (repository variable, which the repository owner sets):
+
+   ```bash
+   gh variable set CI_RUNS_ON --body '["self-hosted","hmlab-ci"]'
+   ```
+
+   Open a test pull request and compare its CI with a GitHub-hosted run.
+
+## Fallback and rollback
+
+| Situation | Action |
+| --- | --- |
+| One run must use GitHub-hosted | **Actions → CI → Run workflow**, tick `github_hosted` |
+| Runners down or misbehaving | `gh variable delete CI_RUNS_ON`, then re-run the queued jobs (queued self-hosted jobs wait for up to 24 hours otherwise) |
+| Stop the runners | `systemctl disable --now hmlab-ci-controller`, then remove them from GitHub (next command) |
+| Deregister all | `runuser -u hmlab-ci -- sh -c 'set -a; . /etc/hmlab-ci/controller.env; exec python3 -I /usr/local/lib/hmlab-ci/controller.py --deregister-all'` |
+| Remove completely | After the steps above: `qm stop 210 && qm destroy 210`, delete the `/var/lib/vz/snippets/hmlab-ci-runner-210.yaml` snippet, revoke the token on GitHub, `rm -r /etc/hmlab-ci /usr/local/lib/hmlab-ci /etc/systemd/system/hmlab-ci-controller.service`, `userdel hmlab-ci` |
+
+Without the variable, the workflow behaves exactly as before, so reverting this code is not
+needed for a rollback. Fallback is manual: GitHub cannot reroute a job that was queued for an
+unavailable self-hosted label.
+
+## Security
+
+- **Single-use runners.** Each job gets a JIT-registered ephemeral runner, a fresh Docker
+  daemon and its own network. All of them are deleted afterwards, so no workspace, image, cache
+  or credential carries over to the next job through Docker. Jobs on separate bridge networks
+  cannot reach each other.
+- **No long-lived secrets on the VM.** The VM never holds the GitHub token or registry
+  credentials. It receives a JIT config that registers one runner. The config sits on tmpfs
+  (`/run/hmlab-ci`) and is deleted before the runner starts, and it is passed to the container
+  as an environment variable rather than in argv. `ci.yml` uses no repository secrets, and its
+  `GITHUB_TOKEN` is read-only (`contents: read`).
+- **Token on the hypervisor only.** The token is in `/etc/hmlab-ci/github-token` (0600, user
+  `hmlab-ci`, read again on every API call so rotation needs no restart). The controller runs
+  with systemd hardening and logs API status codes, never the token or JIT configs. The token's
+  Administration permission covers repository settings, so root on `hmlab2` is equivalent to
+  repository admin. Rotate the token before it expires.
+- **Privileged Docker-in-Docker.** Image builds need `--privileged`, and a job could use it to
+  escape to the VM. The VM is therefore the isolation boundary. It runs only CI, has no
+  secrets, and blocks the HMLAB LAN (Kubernetes API, RustFS, Proxmox UIs, the other VMs) except
+  DNS to the configured resolvers. SSH is accepted only from `10.0.0.70` and only for the forced
+  command. For this reason, **never give a job on these runners a secret**: a job that escaped
+  could watch later jobs on the same VM. `publish-images.yml` stays on GitHub-hosted for the same
+  reason, and the CI layer cache is never used for publishing.
+- **Who can run code.** The repository is private, so only collaborators and Dependabot
+  trigger runs. Dependabot PRs install new dependency code, which is the main reason jobs are
+  isolated this way. Pull requests from forks always use GitHub-hosted runners (the `runs-on`
+  expression checks `head.repo.fork`). If the repository ever becomes public, delete
+  `CI_RUNS_ON` first: GitHub recommends against self-hosted runners for public repositories.
+- **Firewall outside the guest (optional, stronger).** The nftables rules live inside the VM,
+  so a job that escaped to the VM's root could remove them. The Proxmox firewall enforces the
+  same policy from the host. Write `/etc/pve/firewall/<id>.fw`:
+
+  ```
+  [OPTIONS]
+  enable: 1
+  policy_in: DROP
+  policy_out: ACCEPT
+
+  [RULES]
+  IN SSH(ACCEPT) -source 10.0.0.70
+  OUT ACCEPT -dest <resolver> -p udp -dport 53
+  OUT ACCEPT -dest <resolver> -p tcp -dport 53
+  OUT DROP -dest 10.0.0.0/24
+  ```
+
+  It applies only when the datacenter firewall is enabled, which also turns on the host
+  firewall rules. Check the host rules for the web UI (8006) and SSH before enabling it. The VM's
+  `net0` already has `firewall=1`.
+- **Freshness.** Unattended security upgrades run in the VM, and the runner image is rebuilt
+  daily. To discard any state an escaped job could have left, take a `clean` snapshot after
+  first boot (`qm snapshot <id> clean`) and roll back to it periodically
+  (`qm rollback <id> clean && qm start <id>`). The controller deletes the stale runners
+  afterwards.
+
+## Operations
+
+- Logs: `journalctl -u hmlab-ci-controller` on `hmlab`. In the VM, `qm guest exec <id> -- journalctl -u 'hmlab-ci-job@*' -n 50`.
+- Capacity: `MAX_RUNNERS` is set in `/etc/hmlab-ci/controller.env` (restart the controller after a
+  change). The per-job caps are `JOB_MEMORY` (default 3g) and `JOB_CPUS` (default 2) in the VM's
+  `/etc/hmlab-ci/vm.env`, rendered by `create-vm.sh`.
+- Tests: `scripts/check.sh` runs `providers/hmlab/ci-runner/tests` (controller reconcile logic,
+  cloud-init rendering and input validation).
+
+## Current state
+
+On 2026-11-18, steps 1–3 were done on `hmlab2` at the owner's request:
+- `local` storage now allows `snippets`.
+- Template **9000** `ubuntu-2404-cloud` is on `local-lvm`; the image matched Ubuntu's SHA256SUMS.
+- VM **210** `hmlab-ci-runner` runs at 10.0.0.80 with 4 vCPU / 8 GiB and 60 GB on `local-lvm`.
+  It has autostart enabled and the snippet `/var/lib/vz/snippets/hmlab-ci-runner-210.yaml` (0600).
+
+Checks on the VM:
+- Docker, the firewall and the guest agent are active.
+- `hmlab-ci-runner:current`, `docker:29-dind` and `registry:3` are present, and `hmlab-ci-mirror` runs.
+- The daily refresh timer is armed. The disk is 10% used.
+- Over SSH with the pinned host key, the controller key gets `status`; any other command returns
+  the usage message (exit 64).
+- During first boot, pulls from Docker Hub and api.github.com timed out intermittently, even with
+  the VM's firewall stopped. They succeeded once the first-boot downloads (~1 GB) finished.
+  `hmlab2` itself was unaffected. Watch for this on the first CI runs.
+- `cloud-init schema` reported `ssh_genkeytypes: []`; the renderer now emits `['ed25519']` for
+  new VMs. VM 210 is unaffected, because its supplied host key is in use.
+
+The controller service is enabled but **not started**: there is no `/etc/hmlab-ci/github-token`
+yet, so no runner is registered on GitHub and `CI_RUNS_ON` is unset. CI still runs on
+GitHub-hosted runners. Next: steps 4 and 5 (token, then the variable).
+
+## Not yet verified
+
+No job has run on these runners yet. The first real run must confirm the following:
+dind starts with the given flags, the Store job's PostgreSQL service is reachable on `localhost`
+through the shared network namespace, Trivy and Buildx work through `DOCKER_HOST`, and
+`setup-python` 3.12 installs on the runner image's Ubuntu release.

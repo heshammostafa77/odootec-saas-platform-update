@@ -1,0 +1,13 @@
+[Unit]
+Description=HMLAB CI single-use runner %i
+Requires=docker.service
+After=docker.service hmlab-ci-firewall.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/hmlab-ci-job %i
+ExecStopPost=/usr/local/sbin/hmlab-ci-job --cleanup %i
+KillMode=mixed
+TimeoutStopSec=60
+# An idle runner is replaced after six hours; CI jobs themselves time out after 30 minutes.
+RuntimeMaxSec=6h
