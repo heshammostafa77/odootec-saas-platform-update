@@ -16,6 +16,7 @@
   <div class="meta">
     <div>Audience: OdooTec Store administrators and the platform owner</div>
     <div>Store Admin: https://store.dev.odootec.com/admin · Portal: https://portal.dev.odootec.com</div>
+    <div>Training video (SaaS Kit updates): https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</div>
     <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”).</div>
   </div>
 </section>
@@ -164,6 +165,18 @@
 <section class="part" id="updates">
   <h2>6. SaaS Kit updates</h2>
   <p class="intro">Each tenant has its own repository and database. Publishing a new Kit release does not change existing tenants: you pin it in the portal, then roll it out from Store Admin, one tenant at a time, with checks, a pre-update backup, a maintenance window and automatic rollback.</p>
+
+  <div class="note video"><strong>Video: SaaS Kit updates (6 min 20 s).</strong> A simulation of everything in this section with the git and gh commands: fixing a module, adding a module through <span class="mono">initial_database</span>, a data migration, the before-pinning review, promoting, pinning, the Updates dashboard, rollouts, an automatic rollback and a tenant conflict. The git output is real; the gh, HMLAB and Store steps are marked <em>SIMULATED</em>.
+    <ul>
+      <li><strong>Watch or download in the browser:</strong> <a href="https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18">https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</a>. Sign in to GitHub with an account that can see this private repository, then under <em>Assets</em> select <span class="mono">saas-kit-updates-simulation.mp4</span> (9.4 MB). It is saved to your Downloads folder. Direct file link: <a href="https://github.com/heshammostafa77/odootec-saas-platform/releases/download/guide-video-2026-11-18/saas-kit-updates-simulation.mp4">https://github.com/heshammostafa77/odootec-saas-platform/releases/download/guide-video-2026-11-18/saas-kit-updates-simulation.mp4</a>.</li>
+      <li><strong>Download from a terminal</strong> (macOS, Linux or Windows with the GitHub CLI signed in through <span class="mono">gh auth login</span>):
+<pre>gh release download guide-video-2026-11-18 \
+  --repo heshammostafa77/odootec-saas-platform \
+  --pattern '*.mp4' --dir ~/Downloads</pre>On Windows PowerShell use <span class="mono">--dir $HOME\Downloads</span>.</li>
+      <li><strong>Check the file</strong> (optional): <span class="mono">shasum -a 256 ~/Downloads/saas-kit-updates-simulation.mp4</span> on macOS, <span class="mono">sha256sum</span> on Linux, or <span class="mono">Get-FileHash</span> in Windows PowerShell must print <span class="mono">076107298a5887de…fdfb029162</span> (the full value is on the release page).</li>
+      <li><strong>Play it</strong> with QuickTime Player (macOS), Media Player (Windows) or any browser (standard H.264 MP4, 1280×720).</li>
+    </ul>
+  </div>
 
   <div class="step">
     <h3><span class="n">6.1</span>How a Kit release reaches tenants</h3>

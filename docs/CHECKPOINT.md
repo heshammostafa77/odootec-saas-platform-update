@@ -14,6 +14,9 @@ real customers were blurred or renamed before capture, and no dialog was confirm
 Rebuild instructions: `docs/guides/README.md`. Refresh the screenshots when the UI changes.
 The admin guide's section 6 (2026-11-18) also explains how to prepare a Kit release (diff review,
 version bumps, migrations, rehearsal), the `initial_database` bootstrap module, and adding a new module.
+Its training video (`saas-kit-updates-simulation.mp4`, 9.4 MiB) is attached to the private GitHub
+release `guide-video-2026-11-18`, because MP4 files are blocked in the repository; the guide and
+`docs/guides/README.md` link to it with download steps.
 
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 

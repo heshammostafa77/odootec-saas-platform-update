@@ -56,3 +56,4 @@ pre .add { color: #1d6b2f; font-weight: bold; }
 pre .del { color: #a3242a; text-decoration: line-through; }
 pre .cm { color: #6b6670; }
 .step.long { page-break-inside: auto; break-inside: auto; }
+.note.video ul { margin: 1.5mm 0 0; padding-left: 5mm; } .note.video li { margin: 1mm 0; } .note.video a { word-break: break-all; }

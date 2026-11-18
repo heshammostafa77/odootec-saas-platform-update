@@ -17,6 +17,22 @@ and account names appear as "owner". Keep it that way when replacing a screensho
 No dialog was confirmed to take a screenshot: Approve, Suspend, Restore, Update,
 Rollout, Merge and Delete forms were opened and cancelled.
 
+## Training video
+
+`saas-kit-updates-simulation.mp4` (6 min 20 s) walks through SaaS Kit updates with the
+git and gh commands and the Store Admin Updates dashboard. MP4 files are not allowed in this
+repository, so it is attached to the private release
+[`guide-video-2026-11-18`](https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18). Download it with:
+
+```bash
+gh release download guide-video-2026-11-18 --repo heshammostafa77/odootec-saas-platform --pattern '*.mp4' --dir ~/Downloads
+```
+
+SHA-256: `076107298a5887de0427410f2df3796b30b30d9ec601b20a31d6f7fdfb029162`.
+The SaaS Admin Guide (section 6) links to it. To replace it, upload a new file to the same
+release with `gh release upload guide-video-2026-11-18 <file> --clobber` and update the checksum
+here and in the guide.
+
 ## Rebuild the PDFs
 
 `render.mjs` uses Playwright's headless Chromium:
