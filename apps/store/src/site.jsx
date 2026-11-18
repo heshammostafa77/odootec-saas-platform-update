@@ -94,6 +94,8 @@ export function SiteHeader({account, acceptingRequests}) {
         <a href={link('#pricing')} onClick={() => setOpen(false)}>Pricing</a>
         <a href={link('#how')} onClick={() => setOpen(false)}>How it works</a>
         <a href={link('#faq')} onClick={() => setOpen(false)}>FAQ</a>
+        {account ? account.role === 'admin' && <a className="site-nav-account" href="/admin">Admin dashboard</a>
+          : acceptingRequests !== false && <a className="site-nav-account" href="/sign-in">Sign in</a>}
       </nav>
       <div className="site-actions">
         <button type="button" className="icon-button" onClick={toggleTheme} title={dark ? 'Use light theme' : 'Use dark theme'}><Icon name={dark ? 'sun' : 'moon'} label={dark ? 'Use light theme' : 'Use dark theme'}/></button>
