@@ -303,7 +303,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
         return send(200, { bounds: termBounds, defaults: subscriptionDefaults,
           projects: records.filter(({ data }) => !data.deleting).map(({ data, metadata }) => ({
             name: data.name, code: data.subscriptionCode || null, expiresAt: data.expiresAt || null,
-            saas: Boolean(data.saasOrderId), version: metadata.resourceVersion,
+            saas: Boolean(data.saasOrderId), order: data.saasOrderId || null, version: metadata.resourceVersion,
             limits: projectLimits(data), staging: stagingEnvironments(data).filter(stage => !stage.deleting).length
           })) });
       }
