@@ -126,7 +126,7 @@ def main(argv=None):
         return 0
     vm = VM(env['VM_ADDRESS'], env.get('SSH_KEY', '/etc/hmlab-ci/id_ed25519'),
             env.get('KNOWN_HOSTS', '/etc/hmlab-ci/known_hosts'))
-    max_runners = int(env.get('MAX_RUNNERS', '3'))
+    max_runners = int(env.get('MAX_RUNNERS', '8'))
     labels = ['self-hosted', 'linux', 'x64'] + [l for l in env.get('RUNNER_LABELS', 'hmlab-ci').split(',') if l]
     poll = int(env.get('POLL_SECONDS', '20'))
     delay = poll

@@ -6288,3 +6288,16 @@ out intermittently, then recovered. Next: the owner creates the fine-grained tok
 `CI_RUNS_ON` ([PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md#setup) steps 4–5). Rollback:
 `qm stop 210 && qm destroy 210`; template 9000 and the controller files can stay or be removed
 as described there.
+
+## CI runs on the Proxmox runners; runner VM enlarged (2026-11-18)
+
+The owner saved the fine-grained token on `hmlab2`, the controller started and `CI_RUNS_ON` is set,
+so ci.yml runs on VM 210. The first full run on `main` passed all 13 jobs
+([44383648169](https://github.com/heshammostafa77/odootec-saas-platform/actions/runs/44383648169)).
+With three runners a run took about 18.5 minutes, and runs from several sessions queued behind
+each other. With the owner's go-ahead, VM 210 is now 16 vCPU / 32 GiB with 120 GB (partition grown
+online) and `MAX_RUNNERS=8`. It was drained first, so no job was cancelled.
+
+The controller unit sets `SyslogLevel=warning`, because `hmlab2`'s journald drops info-level
+messages (PR #159). Rollback: `gh variable delete CI_RUNS_ON` (back to GitHub-hosted). To cut
+capacity, lower `MAX_RUNNERS` in `/etc/hmlab-ci/controller.env` and restart the controller.
