@@ -32,7 +32,7 @@
       <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li></ol></li>
     <li><a href="#restore">Restore from a backup</a></li>
     <li><a href="#updates">SaaS Kit updates</a>
-      <ol><li>Pin a Kit release (portal: SaaS Packages)</li><li>Review the Updates page</li><li>Update one tenant</li><li>Roll out to several tenants</li><li>Check the result</li></ol></li>
+      <ol><li>How a Kit release reaches tenants</li><li>Before pinning: prepare and review the release</li><li>The initial_database module</li><li>Example: add a new module</li><li>Change or remove a module</li><li>Pin a Kit release (portal: SaaS Packages)</li><li>Review the Updates page</li><li>Update one tenant</li><li>Roll out to several tenants</li><li>Check the result</li></ol></li>
     <li><a href="#danger">Danger zone: retire and delete</a>
       <ol><li>Prepare the final backup and delete</li><li>Delete retired subscription</li></ol></li>
     <li><a href="#portal">Portal views for SaaS</a>
@@ -166,32 +166,140 @@
   <p class="intro">Each tenant has its own repository and database. Publishing a new Kit release does not change existing tenants: you pin it in the portal, then roll it out from Store Admin, one tenant at a time, with checks, a pre-update backup, a maintenance window and automatic rollback.</p>
 
   <div class="step">
-    <h3><span class="n">6.1</span>Pin a Kit release (portal → Settings → SaaS Packages)</h3>
-    <p>In the portal open <strong>Settings → SaaS Packages</strong>. For the Kit, check the <strong>GitHub repository</strong>, <strong>Branch or commit</strong> (normally <span class="mono">PRD</span>) and <strong>Odoo version</strong>, choose the reviewed commit in <strong>Commit</strong> and select <strong>Pin and save</strong>. The current pin is shown as <em>Pinned commit</em>. The pin applies to future approvals and appears in Store Admin → Updates; it does not start any rollout. Unlinked Kits use <strong>Save mapping</strong> to link a repository first.</p>
-    <figure><img src="images/admin/50-saas-packages.jpg" alt=""><figcaption>SaaS Packages in the portal.</figcaption></figure>
-    <div class="warn"><strong>Before pinning.</strong> Review the release diff, bump manifest versions of changed addons, and rehearse on a disposable subscription (see <span class="mono">docs/CONSTRUCTION-KIT-UPGRADES.md</span>).</div>
+    <h3><span class="n">6.1</span>How a Kit release reaches tenants</h3>
+    <p>The Construction Kit source is the GitHub repository <span class="mono">construction-saas-kit</span>. It is also a normal portal project with the same name, with a <span class="mono">PRD</span> branch (the Kit's own Production database, which has every Kit module installed) and a <span class="mono">STG-1</span> Staging branch (a copy of that database). Every change follows the same path:</p>
+    <table class="ref">
+      <tr><th>#</th><th>Where</th><th>What happens</th></tr>
+      <tr><td>1</td><td>Kit <span class="mono">STG-1</span></td><td>Push the change. The Staging build installs or upgrades the changed modules on a copy of real Kit data.</td></tr>
+      <tr><td>2</td><td>Portal → Kit project → Merge into PRD</td><td>Full upgrade of the Kit's own Production database, with backups. The resulting <span class="mono">PRD</span> commit is the release candidate.</td></tr>
+      <tr><td>3</td><td>Portal → Settings → SaaS Packages</td><td>Pin that commit (6.6). New subscriptions approved from now on start from it.</td></tr>
+      <tr><td>4</td><td>Store Admin → Updates</td><td>Roll out to a disposable tenant first, then to customers, one tenant at a time (6.7 to 6.10).</td></tr>
+    </table>
+    <div class="note"><strong>Remember.</strong> The build upgrades a module <em>only when its manifest version is higher</em> than the version installed in that database. A new module in the repository is only <em>available</em> on an existing database; it is installed only by a dependency (see 6.4) or by hand from Apps.</div>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.2</span>Before pinning: prepare and review the release</h3>
+    <ol>
+      <li><strong>Review the diff</strong> from the commit that is pinned now (shown as <em>Pinned commit</em> in SaaS Packages) to the new <span class="mono">PRD</span> commit, for example in GitHub's <em>Compare</em> view or with
+<pre>git fetch origin
+git diff --stat &lt;pinned-sha&gt; origin/PRD          <span class="cm"># which files changed</span>
+git diff &lt;pinned-sha&gt; origin/PRD -- '*/__manifest__.py'   <span class="cm"># versions and depends</span></pre>
+        Write down every changed module, its old and new version, new or removed dependencies, migration scripts, new Python packages, and anything that changes the runtime (Odoo version, workers). Keep a major Odoo version migration as its own release.</li>
+      <li><strong>Bump the version of every changed module</strong> that is already installed on tenants. Without a bump the code is deployed but Odoo does not upgrade the module, so new fields, views, security rules and data files are not loaded. Use the full five-part form on the tenants' Odoo series (20.0), for example <span class="mono">20.0.1.0.0</span> → <span class="mono">20.0.1.0.1</span> for a fix or <span class="mono">20.0.1.1.0</span> for a new feature. Never use another series (a <span class="mono">21.0.x</span> version on Odoo 20 stopped a real rollout).</li>
+      <li><strong>Make data changes repeatable.</strong> Changes to existing records belong in a migration script that can run twice without harm, in the folder named after the new version:
+<pre>base_account_budget/
+  migrations/20.0.1.0.2/post-migrate.py
+
+def migrate(cr, version):
+    <span class="cm"># example: runs once when upgrading from a version below 20.0.1.0.2</span>
+    cr.execute("UPDATE budget_line SET state = 'draft' WHERE state IS NULL")</pre></li>
+      <li><strong>Check the size.</strong> Keep large images and videos out of modules: the compressed repository must stay under the build limit (8 MiB; a real release had to replace animations with still images). Remove stray files such as <span class="mono">.DS_Store</span>.</li>
+      <li><strong>Rehearse.</strong> The Kit <span class="mono">STG-1</span> build must pass, then <em>Merge into PRD</em> must pass. After pinning, roll out first to a disposable subscription (for example <em>Disposable Construction restore drill</em>) and check Odoo login, the changed workflow, the module versions in Apps, the logs and the database size. If the release changes <span class="mono">initial_database</span>, also order a new disposable subscription to test a fresh sign-up.</li>
+    </ol>
+    <table class="ref">
+      <tr><th>Release checklist</th><th>Done when</th></tr>
+      <tr><td>Diff reviewed</td><td>Changed modules, versions and dependencies are listed in the PR</td></tr>
+      <tr><td>Versions bumped</td><td>Each changed, installed module has a higher <span class="mono">20.0.x.y.z</span> version</td></tr>
+      <tr><td>Kit Staging</td><td><span class="mono">STG-1</span> build is green and the workflow works there</td></tr>
+      <tr><td>Kit Production</td><td>Merge into PRD finished; note the commit SHA</td></tr>
+      <tr><td>Disposable tenant</td><td>Rollout passed; login, workflow and logs checked</td></tr>
+      <tr><td>Customers</td><td>One at a time in an agreed window; result recorded for each</td></tr>
+    </table>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.3</span>The <span class="mono">initial_database</span> module</h3>
+    <p><span class="mono">initial_database</span> is the Kit's <em>bootstrap module</em>. It has no screens or data of its own: its <span class="mono">depends</span> list <em>is</em> the list of modules every customer gets. When a request is approved, HMLAB creates an empty PostgreSQL database, installs <span class="mono">initial_database</span> without demo data (Odoo installs all its dependencies with it) and marks the subscription Ready only after checking that it is installed. The module in the Kit today:</p>
+<pre>initial_database/
+  __init__.py                <span class="cm"># empty</span>
+  __manifest__.py
+
+{
+    'name': 'Construction Kit Initial Database',
+    'version': '20.0.1.3.0',
+    'summary': 'Install the required addons for a new Construction Kit database',
+    'category': 'Construction',
+    'depends': ['base_account_budget', 'sdlc_project_task_dashboard', 'mdx_backup_lite'],
+    'license': 'LGPL-3',
+    'installable': True,
+    'auto_install': False,
+}</pre>
+    <ul>
+      <li>The folder must be named exactly <span class="mono">initial_database</span>, at the repository root (as in the Kit) or under <span class="mono">addons/</span>, in one place only. Without it, a new subscription fails with <em>An installable initial_database addon is required</em>.</li>
+      <li>Use each module's <strong>technical name</strong> (its folder name, for example <span class="mono">sdlc_project_task_dashboard</span>) in <span class="mono">depends</span>, never its display name.</li>
+      <li>List only the top modules: dependencies of a listed module (such as <span class="mono">account</span> for <span class="mono">base_account_budget</span>) are installed automatically.</li>
+      <li>On existing tenants it is an ordinary installed module: when its version goes up, the rollout upgrades it and Odoo installs any dependency that is not installed yet. This is how a new module reaches existing customers (6.4).</li>
+    </ul>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">6.4</span>Example: add a new module to the Kit</h3>
+    <p>Say every customer should get a new module <span class="mono">construction_site_diary</span> (an example name).</p>
+    <ol>
+      <li>On the Kit <span class="mono">STG-1</span> branch add the module folder at the repository root, next to the others, with its own manifest:
+<pre>construction_site_diary/
+  __init__.py
+  __manifest__.py
+  models/  views/  security/ir.model.access.csv
+
+{
+    'name': 'Construction Site Diary',
+    'version': '20.0.1.0.0',
+    'depends': ['project'],
+    'data': ['security/ir.model.access.csv', 'views/site_diary_views.xml'],
+    'license': 'LGPL-3',
+    'installable': True,
+}</pre></li>
+      <li>Add it to <span class="mono">initial_database</span> and <strong>raise its version</strong>, so existing tenants upgrade the bootstrap module and receive the new dependency:
+<pre>    'version': <span class="del">'20.0.1.3.0'</span> <span class="add">'20.0.1.4.0'</span>,
+    'depends': ['base_account_budget', 'sdlc_project_task_dashboard', 'mdx_backup_lite',
+                <span class="add">'construction_site_diary'</span>],</pre></li>
+      <li>Push to <span class="mono">STG-1</span>. In the build log the module plan shows <span class="mono">"upgrade": ["initial_database"]</span>; during that upgrade Odoo installs <span class="mono">construction_site_diary</span>. Check the new menu in the Staging Odoo, then <strong>Merge into PRD</strong>.</li>
+      <li>Pin the new <span class="mono">PRD</span> commit (6.6) and roll it out (6.7 to 6.10), disposable tenant first. Also order a new disposable subscription to confirm a fresh database installs it.</li>
+    </ol>
+    <div class="warn"><strong>If you skip step 2.</strong> New sign-ups do not get the module, and on existing tenants it is only listed in Apps (the build reports it as available, with a yellow warning if a test install fails). Someone would have to install it by hand in each tenant.</div>
   </div>
 
   <div class="step">
-    <h3><span class="n">6.2</span>Review the Updates page</h3>
+    <h3><span class="n">6.5</span>Change or remove a module</h3>
+    <table class="ref">
+      <tr><th>Change</th><th>What to do</th></tr>
+      <tr><td>Fix or improve an installed module</td><td>Change the code and bump that module's version, for example <span class="mono">base_account_budget</span> <span class="mono">20.0.1.0.0</span> → <span class="mono">20.0.1.0.1</span> (the November 2026 test release). <span class="mono">initial_database</span> does not change.</td></tr>
+      <tr><td>Python-only change (no fields, views or data files)</td><td>A bump is still recommended so the tenant records the new version; without one the code is served but no upgrade runs.</td></tr>
+      <tr><td>Optional module, not for everyone</td><td>Add the folder but <em>not</em> to <span class="mono">initial_database</span>. It appears in Apps; install it per tenant on request.</td></tr>
+      <tr><td>Stop giving a module to new customers</td><td>Remove it from <span class="mono">depends</span> and bump <span class="mono">initial_database</span>. This does <em>not</em> uninstall it from existing tenants.</td></tr>
+      <tr><td>Remove a module from tenants</td><td>Uninstall it in each tenant's Odoo (Apps) after a backup, and only then delete the folder. Never delete the folder of a module that is still installed somewhere.</td></tr>
+    </table>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.6</span>Pin a Kit release (portal → Settings → SaaS Packages)</h3>
+    <p>In the portal open <strong>Settings → SaaS Packages</strong>. For the Kit, check the <strong>GitHub repository</strong>, <strong>Branch or commit</strong> (normally <span class="mono">PRD</span>) and <strong>Odoo version</strong>, choose the reviewed commit in <strong>Commit</strong> and select <strong>Pin and save</strong>. The current pin is shown as <em>Pinned commit</em>. The pin applies to future approvals and appears in Store Admin → Updates; it does not start any rollout. Unlinked Kits use <strong>Save mapping</strong> to link a repository first.</p>
+    <figure><img src="images/admin/50-saas-packages.jpg" alt=""><figcaption>SaaS Packages in the portal.</figcaption></figure>
+    <div class="note"><strong>Before you pin.</strong> Complete the checklist in 6.2. Pinning changes what every new subscription receives from then on.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">6.7</span>Review the Updates page</h3>
     <p>Open <strong>Updates</strong> and choose the Kit. The latest rollout is shown at the top with each tenant's result. The table lists every tenant with its <strong>Serving commit</strong>, <strong>Installed Kit release</strong> and <strong>Pinned Kit release</strong>. Status is <strong>Current</strong>, <strong>Update available</strong>, or <strong>Review needed</strong> when history diverged and needs GitHub review. Expand the result under a status to see the build and whether a rollback snapshot was retained.</p>
     <figure><img src="images/admin/13-updates.jpg" alt=""><figcaption>SaaS Kit updates for the Construction Kit.</figcaption></figure>
   </div>
 
   <div class="step">
-    <h3><span class="n">6.3</span>Update one tenant</h3>
+    <h3><span class="n">6.8</span>Update one tenant</h3>
     <p>Select <strong>Review update</strong> on a tenant with <em>Update available</em>. Read the summary (isolated checks, Odoo stopped for the backup and upgrade, automatic restore if the upgrade fails), type the tenant's exact Odoo hostname and select <strong>Upgrade subscription</strong>. Do this in an agreed maintenance window. <strong>Cancel</strong> closes the form.</p>
     <figure><img src="images/admin/14-update-one.jpg" alt=""><figcaption>Review update for one tenant (cancelled in this example).</figcaption></figure>
   </div>
 
   <div class="step">
-    <h3><span class="n">6.4</span>Roll out to several tenants</h3>
+    <h3><span class="n">6.9</span>Roll out to several tenants</h3>
     <p>Tick the tenants in <strong>Select</strong> (up to 50, same release) and choose <strong>Review rollout</strong>. Check the order, choose <strong>Upgrade now</strong> or <strong>Schedule upgrade</strong> (date and time in your browser's time zone; it starts even if the browser is closed) and select <strong>Approve and start</strong> or <strong>Approve and schedule</strong>. Tenants upgrade one at a time; HMLAB pauses the rollout if any update fails. <strong>Clear selection</strong> discards the selection.</p>
     <figure><img src="images/admin/15-update-rollout.jpg" alt=""><figcaption>Review rollout for two tenants (not approved in this example).</figcaption></figure>
   </div>
 
   <div class="step">
-    <h3><span class="n">6.5</span>Check the result</h3>
+    <h3><span class="n">6.10</span>Check the result</h3>
     <p>A paused, failed or rolled-back tenant stops the rollout. Review that tenant's build and backup, then <strong>Cancel rollout</strong> and approve a new selection for the remaining tenants. After each upgrade check HTTPS login, the changed workflow and the logs. In the portal the tenant project's History shows the <em>Promote Construction Kit &lt;commit&gt;</em> build (section 8.2).</p>
   </div>
 </section>

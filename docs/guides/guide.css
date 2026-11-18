@@ -50,3 +50,9 @@ table.ref { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin: 2m
 table.ref th, table.ref td { border: 1px solid var(--line); padding: 1.6mm 2.5mm; text-align: left; vertical-align: top; }
 table.ref th { background: var(--accent-soft); }
 .small { font-size: 9pt; color: var(--muted); }
+pre { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4pt; line-height: 1.4; background: #f4f1f6; border: 1px solid var(--line);
+  border-radius: 2mm; padding: 2.2mm 3mm; margin: 1.5mm 0 2.5mm; white-space: pre-wrap; page-break-inside: avoid; }
+pre .add { color: #1d6b2f; font-weight: bold; }
+pre .del { color: #a3242a; text-decoration: line-through; }
+pre .cm { color: #6b6670; }
+.step.long { page-break-inside: auto; break-inside: auto; }

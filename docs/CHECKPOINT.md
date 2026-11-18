@@ -12,6 +12,8 @@ note and that action preserve deployment and verification history.
 real customers were blurred or renamed before capture, and no dialog was confirmed.
 `scripts/check-repository.py` now allows PDFs and JPEG/PNG images only under `docs/guides/`.
 Rebuild instructions: `docs/guides/README.md`. Refresh the screenshots when the UI changes.
+The admin guide's section 6 (2026-11-18) also explains how to prepare a Kit release (diff review,
+version bumps, migrations, rehearsal), the `initial_database` bootstrap module, and adding a new module.
 
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
