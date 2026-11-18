@@ -243,6 +243,15 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 
 ## Operation guides with screenshots (docs only)
 
+2026-11-18 (evening): guides refreshed for PRs #120 and #140–#145. Portal guide: subscription
+codes set 1–24 months and the environment limits (1.2), new step 2.2 on per-project Staging and
+Development limits with the refused-push build, Staging limit wording in 4.1 and 7.4. Admin guide:
+Connect and Open Odoo sign the portal owner in automatically (8.1), new 8.3 Settings → Subscriptions
+(codes, Save limits, Extend, enforcement), and the 12-month retention after deleting a retired
+subscription in the 4.3 note. Customer guide: backup policy note (3.2) and the Retired status row.
+New screenshots come from the locally built React portal in demo mode with fictional projects and a
+fictional code; no code was generated and no limits were saved on the live portal. PDFs re-rendered.
+
 2026-11-18 (later): both SaaS guides now cover the Store features merged since they were written
 (PRs #116–#135). Admin guide: Active requests default (2.1), licence columns and the Licence issues
 filter (3, 3.4), the Overview Licence panel, enforcement modes, grace extension and Resume access
