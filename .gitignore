@@ -51,3 +51,7 @@ id_ed25519*
 # Separate React preview build output (package on each laptop before rendering).
 /apps/ui/dist/
 /apps/ui/chart/runtime/
+
+# Load-test output (scripts/loadtest)
+scripts/loadtest/results/
+scripts/loadtest/.venv/
