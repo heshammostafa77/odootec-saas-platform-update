@@ -145,7 +145,7 @@ export function MetricCharts({metrics, usageOnly=false}) {
     {!usageOnly && <h3 className="monitoring-range">Last 24 hours</h3>}
     {groups.map(([group,definitions])=><React.Fragment key={group || 'monitoring'}>
       {group && <h3>{group}</h3>}
-      <div className="instance-metrics">{definitions.map(render)}</div>
+      <div className="instance-metrics chart-pairs">{definitions.map(render)}</div>
     </React.Fragment>)}
   </>;
 }
