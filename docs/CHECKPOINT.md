@@ -5976,3 +5976,10 @@ pending the customers' contact emails.
 - The portal then finished both retirements by itself (workloads, routes, policies, DNS) and set `retired`. Store shows both subscriptions as retired. No PV, PVC, pod, job or cluster for either project remains; the portal log has no further retirement errors. Talabat and Aqary still use their four `hmlab-saas-capped-local` volumes, untouched.
 - Removed PVs: `hmlab-c-2gi-postgres`, `hmlab-c-2gi-rollback`, `hmlab-restore-drill-2gi-postgres`, `hmlab-restore-drill-2gi-rollback`, `hmlab-isolation-20261114-w01-1`, `hmlab-isolation-20261114-w01-2`, `hmlab-project-local-w02-01`, `hmlab-project-local-w02-21`.
 - Still open: the now-empty drill mounts and their loop backing files on the nodes (`/var/lib/hmlab-volumes/c-2gi-rehearsal` on `k8s-w01`, `/var/lib/hmlab-volumes/restore-drill-2gi` on `k8s-w02`) and the now unused `hmlab-c-2gi-rehearsal` StorageClass need node access to remove. Store Admin shows only "Retirement in progress" while the portal is blocked; surfacing the portal's error there is a follow-up.
+
+## Store admin Requests list shows active requests by default (2026-11-18)
+
+- PR #129 merged as `4e368cb`: the Subscription requests filter opens on **Active requests**, hiding retired, deleted and declined requests; they remain under All statuses or their own status, and a direct link still opens a retired request.
+- `odootec-store` upgraded from revision 61 to 62 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 61 (another session, image `sha256:99c4a4d2…` from `a0fe2f8`) is included; the only Store change on top of it is this PR.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:e05d5fbd2519082ce97c3b0dc5be2c7c57c84c21109d549856c9bd5d8568539b` (publish run 44283635391).
+- Verified through the gateway: `/healthz` 200 and the live bundle contains the new filter. Mock check: default 8 of 12, All statuses 12 of 12, no page errors. Rollback: Store revision 61.
