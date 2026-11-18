@@ -16,14 +16,17 @@ class Retention(unittest.TestCase):
     def test_multiple_backups_same_day_do_not_consume_daily_slots(self):
         records=[{'id':str(i),'createdAt':'2026-11-07T%02d:00:00+00:00'%i} for i in range(20)]
         self.assertEqual(worker.retained_automatic(records),{'19'})
-    def test_saas_cutoff_counts_days_and_preserves_final_backups(self):
+    def test_one_policy_for_every_project_and_final_backups_are_never_pruned(self):
         now = datetime(2026, 11, 14, tzinfo=timezone.utc)
         records = [
             {'id': f'{kind}-{days}', 'type': kind, 'createdAt': (now-timedelta(days=days)).isoformat()}
-            for kind in ('automatic', 'manual', 'rollback', 'update', 'final') for days in (9, 10, 11)
+            for kind in ('automatic', 'manual', 'rollback', 'update', 'final') for days in (6, 8, 40)
         ]
-        self.assertEqual({r['id'] for r in worker.expired_backups(records, now, 10)},
-                         {'automatic-11', 'manual-11', 'rollback-11', 'update-11'})
+        expired = {r['id'] for r in worker.expired_backups(records, now)}
+        self.assertEqual({i for i in expired if not i.startswith('automatic')},
+                         {'manual-8', 'manual-40', 'rollback-8', 'rollback-40', 'update-8', 'update-40'})
+        self.assertNotIn('automatic-6', expired)
+        self.assertFalse(any(i.startswith('final') for i in expired))
     def test_pre_update_backups_expire_after_seven_days_like_manual_ones(self):
         now = datetime(2026, 11, 14, tzinfo=timezone.utc)
         records = [{'id': f'update-{days}', 'type': 'update', 'createdAt': (now-timedelta(days=days)).isoformat()} for days in (6, 8)]

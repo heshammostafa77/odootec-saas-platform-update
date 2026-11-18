@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## One backup policy for SaaS tenants (deployed)
+
+2026-11-18. PR #120 (merge `8df48b1`) removed the per-subscription **Backup retention** field.
+Every SaaS tenant now uses the portal project policy: daily backups kept 7 daily, 4 weekly and
+3 monthly; manual, update and rollback backups kept 7 days; final retirement backups are never
+pruned by the schedule (deleting a retired subscription still keeps three for 12 months).
+
+- Deployed: portal `platform-setup` revision **216**, Store `odootec-store` revision **58**
+  (image `sha256:f48e47d28fdf36e7709404c0a543017e84ec1328c94f88f02afba70dfbb42258`). Render diffs
+  showed only this change; `/healthz` 200; the admin Defaults page shows Compute and Storage only.
+- Backup Jobs no longer receive `BACKUP_RETENTION_DAYS`, and a stored `saasRetentionDays` or
+  `saasSizing.retentionDays` value is ignored. `saas-7cf5…` and `saas-5b2b…` (created with 10 days)
+  switch to the GFS policy at their next backup. No catalog data was changed.
+- Not yet checked: the first 01:00 UTC backup run after the deploy. The PDF guides in PR #115 may
+  still show the removed field.
+
 ## Operation guides with screenshots (docs only)
 
 2026-11-17. Repository only; nothing deployed or changed on HMLAB.
@@ -5906,3 +5922,25 @@ Open: the owner's Store account (`hesham.mostafa@gmail.com`, a customer account)
 owns the talabat and عقارى subscriptions and a retired legacy order; planned fix:
 separate customer accounts and a Store Admin "transfer subscription" action,
 pending the customers' contact emails.
+
+## Store phone menu: Sign in and Admin links (2026-11-18)
+
+- PR #116 merged as `0ac8dcc`. Under 640px the Store header hid its text links, so signed-out visitors had no Sign in and admins had no Admin link; both are now in the menu panel at phone width only.
+- `odootec-store` upgraded from revision 56 to 57 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed).
+- Store image `registry.dev.odootec.com/odootec-store@sha256:bae0720fa743fa48e5146cbdf98f6218bed4e7f476338e2308440ff0da68fcf0` (publish run 44263711357). Revision 56 image `sha256:53e0e53a…` was built from `dab6946`, which this build includes.
+- Verified through the gateway: `/healthz` 200, live bundle contains the new menu link, headless Chromium at 390px shows Sign in in the menu with no page errors.
+- Not checked: admin view on a real phone (mock-verified only).
+
+## Portal branch sidebar and drag-to-merge redesign (2026-11-18)
+
+- PR #118 merged as `668d977`: Staging + button aligned with its heading and visible in light mode; selected branch is a single card with an accent bar; dragging shows a faded source row, a Production drop zone with a Drop here / Release to merge hint and a floating card; merge dialog shows a Source → Production flow and stat tiles. Animations are off under `prefers-reduced-motion`. No API change.
+- `platform-ui-preview` upgraded from revision 74 to 75 (`--reset-then-reuse-values`). Before the upgrade, `668d977^1` was built and produced the live bundle names (`index-CBfOXT35.js`, `index-DK3ZufdX.css`), so revision 74 matched main and only this change was rolled out; the rendered ConfigMap diff touched only the bundle files.
+- Verified through the gateway: `/projects` serves `index-ChHcnzOp.js` / `index-DAGvS5Av.css` on repeated requests, and the CSS contains the new merge-flow rules.
+- Not checked: a signed-in drag and merge on a real project (mock screenshots only). Rollback: `helm rollback platform-ui-preview 74 -n hmlab-platform`.
+
+## Store admin usage charts two per row (2026-11-18)
+
+- PR #122 merged as `d5014d1`: subscription Usage and expanded monitoring charts show two per row (one below 860 px) with 190 px plots instead of 132 px.
+- `odootec-store` upgraded from revision 58 to 59 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 58 (another session, image `sha256:f48e47d2…` from `8df48b1`) is included in this build.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:cdf5cb1413b0046c9de55679cd1dd63049cd5e47dabbe9120c55f54f9fd91902` (publish run 44269113145).
+- Verified through the gateway: `/healthz` 200 and the live CSS contains the new chart grid rule. Not checked: a signed-in admin view with real metrics (mock screenshots only). Rollback: Store revision 58.

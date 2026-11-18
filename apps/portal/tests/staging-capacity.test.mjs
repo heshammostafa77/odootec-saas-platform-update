@@ -127,7 +127,7 @@ test('Production CPU admission counts the larger PostgreSQL request and preserve
 
 test('new SaaS reservations use their own volume requests and compute limits',async()=>{
  const objects=[];
- const sizing={databaseGiB:2,backupGiB:2,retentionDays:10,odooCpuMillis:1250,odooMemoryMiB:1536,
+ const sizing={databaseGiB:2,backupGiB:2,odooCpuMillis:1250,odooMemoryMiB:1536,
    postgresCpuMillis:1500,postgresMemoryMiB:2048};
  await provisionProject(async(_,object)=>{objects.push(object);return{status:201};},
    {owner:'admin',provisioning:{odooImage:'image',storageSize:'10Gi',buildBackupSize:'10Gi',databaseInstances:1,buildsEnabled:true}},

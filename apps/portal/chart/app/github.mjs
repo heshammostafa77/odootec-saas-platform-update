@@ -633,7 +633,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const current = await catalogRequest(path);
     if (current.status !== 200) throw Error('Could not read SaaS defaults.');
     const version = current.data.metadata.resourceVersion;
-    if (!input) return {status:200,body:{values:{...saasSizingDefaults,...current.data.data.saasSizingDefaults},version}};
+    if (!input) return {status:200,body:{values:validSaasSizing({...saasSizingDefaults,...current.data.data.saasSizingDefaults}) ?? saasSizingDefaults,version}};
     const values = validSaasSizing(input.values);
     if (!values) return {status:422,body:{error:'Enter valid storage, compute and retention values.'}};
     const saved = await catalogRequest(path,{metadata:{resourceVersion:input.version},data:{saasSizingDefaults:values}},'PATCH');
@@ -665,12 +665,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if ([deployment,database,backup].some(item=>item.status!==200)) return unavailable;
       const app = deployment.data.spec.template.spec.containers.find(container=>container.name==='odoo');
       if (!app) return unavailable;
-      const sizing = record.data.saasSizing && JSON.parse(record.data.saasSizing);
       const toGiB = value => quantity(value)/2**30;
       const values = {
         databaseGiB:toGiB(database.data.spec.storage.size),
         backupGiB:toGiB(backup.data.spec.resources.requests.storage),
-        retentionDays:Number(record.data.saasRetentionDays ?? sizing?.retentionDays) || null,
         odooCpuMillis:Math.round(quantity(app.resources?.limits?.cpu)*1000),
         odooMemoryMiB:quantity(app.resources?.limits?.memory)/2**20,
         postgresCpuMillis:Math.round(quantity(database.data.spec.resources?.limits?.cpu)*1000),
@@ -689,8 +687,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (expired(record.data) || deployment.data.metadata.annotations?.[buildLock] ||
           await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project) || await backups?.running(pilot.project))
         return [409,{error:'Wait for active operations to finish before changing subscription settings.'}];
-      const desired = validSaasSizing({...values,...input.values},{legacyRetention:values.retentionDays===null});
-      if (!desired) return [422,{error:'Enter valid compute limits and backup retention days.'}];
+      const desired = validSaasSizing({...values,...input.values});
+      if (!desired) return [422,{error:'Enter valid compute limits.'}];
       if (desired.databaseGiB!==values.databaseGiB || desired.backupGiB!==values.backupGiB)
         return [422,{error:'Changing a bound volume requires a storage migration.'}];
       const resources = saasWorkloadResources(desired);
@@ -708,11 +706,6 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
       for (const target of compute) {
         if ((await patch(target)).status!==200) return [409,{error:'A workload changed while saving. Reload to see which settings took effect.'}];
-      }
-      if (values.retentionDays!==desired.retentionDays) {
-        const saved = await catalogRequest(projectMaps+'/'+record.metadata.name,
-          {metadata:{resourceVersion:record.metadata.resourceVersion},data:{saasRetentionDays:String(desired.retentionDays)}},'PATCH');
-        if (saved.status!==200) return [409,{error:'Subscription changed while saving. Reload to see which settings took effect.'}];
       }
       return [200,{values:desired}];
     }
