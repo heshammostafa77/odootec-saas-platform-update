@@ -230,7 +230,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   const odooReset=await post(odooPassword,{},admin.cookie);
   assert.equal(odooReset.status,200);
   assert.deepEqual(odooReset.body,{email:'managed@example.test'});
-  assert.deepEqual(passwordResets,['managed-'+id]);
+  assert.deepEqual(passwordResets,[id]);
   const {rows:[afterReset]}=await db.query('SELECT id,account_id,ready_at,access_reset_at FROM subscriptions WHERE id=$1',[id]);
   assert.ok(afterReset.access_reset_at);
   assert.equal((await post(customerAccess,{token:readyLink},owner.cookie)).status,403);
