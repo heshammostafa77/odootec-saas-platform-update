@@ -3,9 +3,9 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store Profile page and optional customer sign-in codes (pull request, not deployed)
+## Store Profile page and optional customer sign-in codes (deployed)
 
-2026-11-18. Branch `claude/store-profile-mfa-130b7b`. Customers and administrators get a
+2026-11-18. PR #126 (merge `a0fe2f8`). Customers and administrators get a
 **Profile** page (`/profile`, `/admin/profile`; a Profile link in both sidebars) with name,
 company (editable), email and role (read-only), created date and previous sign-in.
 
@@ -21,8 +21,19 @@ company (editable), email and role (read-only), created date and previous sign-i
   `last_sign_in_at`, `previous_sign_in_at`, `admin_mfa.pending_secret_enc`.
 - `server/reset-admin-mfa.mjs <email>` now also resets a customer who lost their device.
 - Tests: `tests/profile-mfa.test.mjs` (profile edits, enable, confirm, sign-in with a code, new
-  device, disable, lockout, administrator cannot disable). Not deployed; deploying is a separate
-  approved step (Store `helm upgrade --reset-then-reuse-values` with the new image digest).
+  device, disable, lockout, administrator cannot disable).
+- Deployed: Store `odootec-store` revision **61** (from 60, which was `2f5bbd2`, already in this
+  merge), image `sha256:99c4a4d24a865af69842d4d900b2f237c78e03a30ff0c7d7929b95cd7cf275d5`
+  (Publish images run for `a0fe2f8`, Trivy gate passed), `--reset-then-reuse-values`. The dry-run
+  render diff showed only the image. Pre-migration backup `odootec-store-db-pre-profile-mfa`
+  (`20261118T094405`).
+- Verified: web and worker run the new digest; the schema hook added the four columns; 11 accounts
+  and the one administrator authenticator are intact; `/api/health` 200; `/profile` and
+  `/admin/profile` serve the new bundle; `/api/profile` and `/api/mfa/setup` return 401 without a
+  session; no web errors after the rollout.
+- Not yet checked live: a signed-in walk-through (turning codes on for a disposable customer, and
+  the administrator Profile page). Rollback: `helm rollback odootec-store 60 -n odootec-store`; the
+  added columns are unused by the older code.
 
 ## One backup policy for SaaS tenants (deployed)
 
