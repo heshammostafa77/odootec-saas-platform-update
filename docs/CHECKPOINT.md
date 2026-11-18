@@ -5906,3 +5906,10 @@ pending the customers' contact emails.
 - `platform-ui-preview` upgraded from revision 74 to 75 (`--reset-then-reuse-values`). Before the upgrade, `668d977^1` was built and produced the live bundle names (`index-CBfOXT35.js`, `index-DK3ZufdX.css`), so revision 74 matched main and only this change was rolled out; the rendered ConfigMap diff touched only the bundle files.
 - Verified through the gateway: `/projects` serves `index-ChHcnzOp.js` / `index-DAGvS5Av.css` on repeated requests, and the CSS contains the new merge-flow rules.
 - Not checked: a signed-in drag and merge on a real project (mock screenshots only). Rollback: `helm rollback platform-ui-preview 74 -n hmlab-platform`.
+
+## Store admin usage charts two per row (2026-11-18)
+
+- PR #122 merged as `d5014d1`: subscription Usage and expanded monitoring charts show two per row (one below 860 px) with 190 px plots instead of 132 px.
+- `odootec-store` upgraded from revision 58 to 59 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 58 (another session, image `sha256:f48e47d2…` from `8df48b1`) is included in this build.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:cdf5cb1413b0046c9de55679cd1dd63049cd5e47dabbe9120c55f54f9fd91902` (publish run 44269113145).
+- Verified through the gateway: `/healthz` 200 and the live CSS contains the new chart grid rule. Not checked: a signed-in admin view with real metrics (mock screenshots only). Rollback: Store revision 58.
