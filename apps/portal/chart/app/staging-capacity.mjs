@@ -173,13 +173,14 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       return data.data.result.filter(x=>Number.isFinite(Number(x.value[1]))&&Number(x.value[1])>=0);
     } catch {throw Error('Capacity monitoring is unavailable; Staging creation is paused.');}
   }
-  return async ({project,stages=[],projects,production=false,overrides})=>{
+  return async ({project,stages=[],projects,production=false,overrides,limit})=>{
     if(production ? !settings.projectCapacity?.enabled : !policy?.enabled)return null;
     const csi=storageMode(settings)==='csi';
     if(!csi&&settings.databaseInstances!==1)throw Error('This local Staging capacity policy requires a single-instance database. Configure a multi-node placement policy before enabling replicas.');
-    if(!production && stages.length>=(policy.maxPerProject||2))throw Error('This project has reached its limit of '+(policy.maxPerProject||2)+' Staging environments. Delete an unused environment before creating another.');
+    const perProject=Number.isInteger(limit)?limit:(policy.maxPerProject||2);
+    if(!production && stages.length>=perProject)throw Error('This project has reached its limit of '+perProject+' Staging environments. Delete an unused environment before creating another.');
     const allStages=projects.flatMap(p=>JSON.parse(p.record.data.stagingEnvironments||'[]').concat(p.record.data.stagingName?[{name:p.record.data.stagingName}]:[]));
-    if(!production && allStages.length>=(policy.maxTotal||12))throw Error('The platform Staging environment limit has been reached. Delete an unused environment before creating another.');
+    // No platform-wide count cap: per-project limits plus the CPU, memory and disk admission below decide.
     await operatorReady(k,policy);
     const none=Promise.resolve([]);
     const [nodes,pods,volumes,claims,clusters,deployments]=await Promise.all([

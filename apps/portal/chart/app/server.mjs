@@ -1,7 +1,7 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
 import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
-import { subscriptions } from './subscriptions.mjs';
+import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
 import { registerHooks } from 'node:module';
 import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
@@ -211,7 +211,7 @@ if (internalPort) {
 // L1: enforced CSP on the portal's HTML; inline scripts allowed only by hash.
 const cspMode = process.env.PORTAL_CSP || 'enforce';
 if (!cspModes.has(cspMode)) throw new Error('PORTAL_CSP must be enforce, report-only or off');
-const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'projects', 'infrastructure', 'subscriptions']
+const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'projects', 'infrastructure']
   .map(page => gunzipSync(asset(page + '.html.gz')).toString('utf8'))));
 const cspReports = createCspReportReceiver();
 setInterval(cspReports.flush, 300000).unref();
@@ -291,24 +291,35 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
     return res.end(index);
   }
   if (req.url === '/subscriptions' && req.method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(gunzipSync(asset('subscriptions.html.gz')));
+    // The page moved to the React portal (Settings → Subscriptions).
+    res.writeHead(303, { Location: '/projects?screen=subscriptions' });
+    return res.end();
   }
   const subscriptionUrl = new URL(req.url, 'http://localhost');
   if (subscriptionUrl.pathname === '/api/subscriptions' && projectSubscriptions) {
     try {
       if (req.method === 'GET') {
         const records = await projectSubscriptions.list();
-        return send(200, { projects: records.map(({ data }) => ({
-          name: data.name, code: data.subscriptionCode || null, expiresAt: data.expiresAt || null
-        })) });
+        return send(200, { bounds: termBounds, defaults: subscriptionDefaults,
+          projects: records.filter(({ data }) => !data.deleting).map(({ data, metadata }) => ({
+            name: data.name, code: data.subscriptionCode || null, expiresAt: data.expiresAt || null,
+            saas: Boolean(data.saasOrderId), version: metadata.resourceVersion,
+            limits: projectLimits(data), staging: stagingEnvironments(data).filter(stage => !stage.deleting).length
+          })) });
       }
       if (req.method !== 'POST') return send(405, { error: 'Method not allowed.' });
       if (req.headers.origin !== githubConfig.origin || req.headers['x-hmlab-subscription'] !== '1') {
         return send(403, { error: 'Invalid subscription request.' });
       }
-      if (subscriptionUrl.searchParams.get('action') === 'issue') {
-        return send(201, { code: await projectSubscriptions.issue() });
+      const params = subscriptionUrl.searchParams;
+      if (params.get('action') === 'issue') {
+        const issued = await projectSubscriptions.issue({ months: params.get('months'), staging: params.get('staging'), development: params.get('development') });
+        return issued ? send(201, issued) : send(400, { error: 'Choose 1–24 months, 0–5 Staging and 0–10 Development branches.' });
+      }
+      if (params.get('action') === 'limits') {
+        const result = await projectSubscriptions.setLimits(params.get('project'), params.get('version'),
+          { staging: params.get('staging') ?? undefined, development: params.get('development') ?? undefined });
+        return send(result.status, result.body);
       }
       const result = await projectSubscriptions.renew(subscriptionUrl.searchParams.get('project'),
         subscriptionUrl.searchParams.get('expiresAt') || null,

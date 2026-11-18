@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createCspReportReceiver, inlineScriptHashes, portalPolicy, withPolicy } from '../chart/app/csp.mjs';
 
 const page = name => gunzipSync(readFileSync(new URL('../chart/app/' + name + '.html.gz', import.meta.url))).toString('utf8');
-const pages = ['index', 'login', 'projects', 'infrastructure', 'subscriptions'];
+const pages = ['index', 'login', 'projects', 'infrastructure'];
 
 test('portal pages have no inline event handlers or javascript: URLs', () => {
   for (const name of pages) {
@@ -18,7 +18,7 @@ test('portal pages have no inline event handlers or javascript: URLs', () => {
 test('the policy allows exactly the inline scripts the portal serves, by hash', () => {
   const hashes = inlineScriptHashes(...pages.map(page));
   const inline = pages.flatMap(name => [...page(name).matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]));
-  assert.ok(inline.length >= 3);
+  assert.ok(inline.length >= 2);
   for (const body of inline) assert.ok(hashes.includes("'sha256-" + createHash('sha256').update(body).digest('base64') + "'"));
   const policy = portalPolicy(hashes);
   const script = policy.split('; ').find(part => part.startsWith('script-src '));

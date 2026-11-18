@@ -158,3 +158,28 @@ test('signed GitHub branch deletion queues environment cleanup, while PRD deleti
   let unauthorized;await f.handler({method:'DELETE',url:'/api/project-branch?project=sample&branch=STG-test',headers:{}},{},status=>{unauthorized=status;});assert.equal(unauthorized,403);
  }finally{globalThis.fetch=original;}
 });
+test('a push to a new Development branch is refused once the project has its Development limit',async()=>{
+ const f=fixture();const original=globalThis.fetch;let branchLists=0;
+ f.parent.data.developmentLimit='1';
+ globalThis.fetch=async url=>{
+  if(url.endsWith('/app/installations/1'))return {ok:true,json:async()=>({account:{login:'owner'}})};
+  if(url.includes('/access_tokens'))return {ok:true,json:async()=>({token:'synthetic-installation'})};
+  if(url.includes('/branches?')){branchLists++;return {ok:true,json:async()=>[{name:'PRD'},{name:'main'},{name:'STG-test'},{name:'feature'}]};}
+  throw Error('Unexpected fetch '+url);
+ };
+ try{
+  assert.equal((await f.webhook(f.event('main'))).status,202);
+  assert.equal(branchLists,0,'GitHub is not asked while the project is under its limit');
+  const refused=await f.webhook(f.event('feature',newer));
+  assert.equal(refused.status,202);assert.equal(refused.body.refused,true);
+  assert.match(refused.body.message,/Development branch limit reached \(1\)\. Delete a Development branch on GitHub \(main\)/);
+  const state=[...f.records.values()].map(r=>JSON.parse(r.data.state)).find(s=>s.branch==='feature');
+  assert.equal(state.phase,'failed');assert.equal(state.refused,true);
+  // A branch that is already counted keeps building.
+  assert.equal((await f.webhook(f.event('main',newer))).body.refused,undefined);
+  // Once the counted branch is gone from GitHub, the new branch builds.
+  globalThis.fetch=async url=>url.includes('/branches?')?{ok:true,json:async()=>[{name:'PRD'},{name:'feature'}]}:
+   url.includes('/access_tokens')?{ok:true,json:async()=>({token:'synthetic-installation'})}:{ok:true,json:async()=>({account:{login:'owner'}})};
+  assert.equal((await f.webhook(f.event('feature','c'.repeat(40)))).body.refused,undefined);
+ }finally{globalThis.fetch=original;}
+});
