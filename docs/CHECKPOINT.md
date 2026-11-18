@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store admin: email a customer a password reset link (deployed)
+
+2026-11-18. PR #152 (merge `f0d0387`).
+
+- Store Admin → Customers → a customer now has **Reset password**. After a confirm step that names the
+  email, `POST /api/admin/customers/:id/password-reset` (administrators only, `role='customer'` only)
+  queues the same 30-minute reset email as Forgot password (shared `sendPasswordReset`). The response
+  carries only the email address. The administrator never sees or sets the password; the old one works
+  until the customer sets a new one, which also clears a sign-in lock and signs out other sessions.
+- This is the Store sign-in password only. The customer's Odoo tenant password is not touched.
+- Deployed: Store revision **68** (from 67, whose image `68faebed…` was built from `318cb34`, already in
+  this merge), image `sha256:b2eb13ae4426cba6b977a06c7ac46e0d7ed6049d06999f377dcdb58c5918f73a`, with
+  `--reset-then-reuse-values --set image=…`. Web and worker pods run the new digest.
+- Verified: without a session the route answers 403 (an unknown route answers 404); the served bundle
+  `index-r-IEttiB.js` contains the button. Not clicked live (it would email a real customer); the
+  managed-flow CI test covers 403/404/200, the queued token and the delivered reset email.
+- Rollback: `helm rollback odootec-store 67 -n odootec-store`.
+
 ## Merge dialog explains why promotion is blocked (deployed)
 
 2026-11-18. PR #148 (merge `945a3b2`). Found by a hand-made test on `build-e2e-test`. `STG-1`'s latest
