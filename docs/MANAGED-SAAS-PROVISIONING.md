@@ -100,6 +100,23 @@ order, roll back only to a version that understands managed instance IDs. Wait
 for pending managed orders to finish before removing a release. Use the normal managed project deletion workflow for a
 disposable test project; it preserves the GitHub repository.
 
+## Reset a customer's Odoo password
+
+Store Admin → Customers → subscription → **Reset Odoo password** (ready subscriptions only). This is the
+customer's Odoo login on their instance (`base.user_admin`, login = the customer's email), not their
+Store sign-in; that one has **Reset password** on the customer page and uses the normal emailed link.
+
+- The Store calls `POST /api/internal/managed-saas/managed-<order>/password`. The portal refuses while a
+  build, restore or import is active, writes a new random `saas-password` to `<project>-connect` first
+  (so a later restore applies the same value), then writes Odoo's `pbkdf2_sha512` hash (600 000 rounds)
+  for `base.user_admin` through `psql` in the tenant database primary. The SQL goes over exec stdin, so
+  the hash is not in the exec request. The password never appears in a response or a log.
+- Changing the hash ends the user's Odoo sessions. Two-factor settings in Odoo are unchanged.
+- The Store sets `subscriptions.access_reset_at` and emails the customer an access link valid for 24
+  hours; it shows the new password through the existing `/access` call. Earlier access links stop working.
+- If the Secret was updated but Odoo was not, the reply says so and the old password still works; run
+  the reset again.
+
 ## Delete a retired subscription
 
 **Store Admin → subscription → danger zone → Delete retired subscription** (type the

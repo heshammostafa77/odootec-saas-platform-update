@@ -5,7 +5,7 @@ import { email } from './mail.mjs';
 import { tenantAccessToken } from './tenant-access.mjs';
 
 const licenceKinds = ['licence-warning','licence-expiry','licence-suspended'];
-export const mailKinds = ['received','ready','reset','verify','exists','invite','admin-alert',...licenceKinds];
+export const mailKinds = ['received','ready','reset','verify','exists','invite','admin-alert','odoo-access',...licenceKinds];
 
 // A short, safe description of a failure for the log and jobs.error: error codes only, never
 // recipients, links, tokens or server replies (which can echo addresses).
@@ -97,10 +97,13 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         'SELECT 1 FROM admin_invitations WHERE token_hash=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL',
         [job.dedupe_key.slice(7)])).rowCount :
         // Licence emails: only for a live subscription whose violation is still at this stage.
+        // An Odoo access email only for the latest reset of a live subscription.
+        job.kind === 'odoo-access' ? request.status==='ready' && !request.deleted_at &&
+          request.access_reset_at?.toISOString?.() === job.payload.resetAt :
         licenceKinds.includes(job.kind) ? request.status==='ready' && !request.deleted_at && (await db.query(
         'SELECT 1 FROM licence_violations WHERE id=$1 AND subscription_id=$2 AND state=$3',
         [job.payload.violationId,request.id,job.kind==='licence-suspended'?'suspended':'open'])).rowCount : true;
-      const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
+      const accessToken = ['ready','odoo-access'].includes(job.kind) ? tenantAccessToken(tenantAccessKey, request) : null;
       if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken,...(licenceKinds.includes(job.kind) && job.payload)},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }

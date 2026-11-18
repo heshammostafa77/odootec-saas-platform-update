@@ -87,7 +87,8 @@ export function hmlab(env) {
     updates: (id,input,solution='construction') => instance(id,'/updates?'+new URLSearchParams({solution}),input ? {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     } : undefined),
-    access: id => instance(id, '/access', {method:'POST'})
+    access: id => instance(id, '/access', {method:'POST'}),
+    password: id => instance(id, '/password', {method:'POST'})
   };
 }
 

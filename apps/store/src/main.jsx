@@ -401,10 +401,10 @@ function TenantAccess({order}) {
   return <section className="panel"><h2>Odoo access</h2><ErrorNotice message={state.error}/>
     {state.credentials ? <>
       <p>Username <code>{state.credentials.login}</code></p>
-      <p>Initial password <code style={{overflowWrap:'anywhere'}}>{state.credentials.password}</code></p>
-      <p>Change this password after your first Odoo sign-in.</p>
+      <p>Password <code style={{overflowWrap:'anywhere'}}>{state.credentials.password}</code></p>
+      <p>You can change this password in Odoo after you sign in.</p>
       <a className="button primary" href={state.credentials.url} target="_blank" rel="noreferrer">Open Odoo ↗</a>
-    </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show initial credentials'}</button>}
+    </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show Odoo sign-in'}</button>}
   </section>;
 }
 function ProvisioningActivity({request}) {
@@ -1017,6 +1017,16 @@ function AdminSubscription({order,company,reload:reloadOrder}) {
   const status=order.deleted_at?'deleted':retirement==='retired'?'retired':retirement==='discarding'?order.status:retirement?'suspended':lifecycle?.suspended?'suspended':lifecycle?.expired?'expired':order.status;
   const runtime=lifecycle?.suspended?(lifecycle.paused?'Odoo access blocked':'Suspending…'):
     lifecycle?.expired?'Subscription expired':lifecycle?.ready?'Operational':'Odoo unavailable or starting';
+  async function resetOdooPassword() {
+    if (!await confirm({title:'Reset the Odoo password?',icon:'shield',tone:'bad',confirm:'Reset Odoo password',
+      message:'The customer\'s Odoo login on '+(host || 'this instance')+' gets a new random password and is signed out of Odoo. The previous password stops working. The customer receives an email with a 24-hour link to view the new password; you will not see it.'})) return;
+    setState({busy:true,error:'',notice:''});
+    try {
+      const result=await api('/admin/subscriptions/'+order.id+'/odoo-password',{method:'POST',body:'{}'});
+      setState({busy:false,error:'',notice:'Odoo password reset. The new sign-in link was emailed to '+result.email+'.'});
+      reloadOrder?.();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
   async function change(action) {
     if (action==='suspend' && !await confirm({title:'Suspend Odoo access?',icon:'pause',tone:'bad',confirm:'Suspend access',
       message:'The customer can no longer use '+(host || 'this instance')+'. The database and backups are kept, and you can resume access at any time.'})) return;
@@ -1046,6 +1056,8 @@ function AdminSubscription({order,company,reload:reloadOrder}) {
       {!retirement && lifecycle && <div className="actions">
         <button className={'button '+(lifecycle.suspended?'secondary':'danger')} disabled={state.busy || Boolean(error)}
           onClick={()=>change(lifecycle.suspended?'resume':'suspend')}><Icon name={lifecycle.suspended?'play':'pause'}/>{lifecycle.suspended?'Resume access':'Suspend'}</button>
+        {order.status==='ready' && <button className="button secondary" disabled={state.busy || Boolean(error)} onClick={resetOdooPassword}>
+          <Icon name="shield"/>Reset Odoo password</button>}
         {lifecycle.ready && <OdooLink url={order.instance_url}/>}
       </div>}
     </div>

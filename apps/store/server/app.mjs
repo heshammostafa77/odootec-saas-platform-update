@@ -434,7 +434,7 @@ export function storeApp({ db, provider, env = process.env }) {
   app.post('/api/subscriptions/:id/access', account, signedIn, limitAuth, async (req,res) => {
     if (!uuid.test(req.params.id) || !provider?.access) return error(res,404,'Tenant access unavailable.');
     const {rows:[order]} = await db.query(
-      "SELECT id,account_id,instance_id,instance_url,ready_at FROM subscriptions WHERE id=$1 AND account_id=$2 AND status='ready'",
+      "SELECT id,account_id,instance_id,instance_url,ready_at,access_reset_at FROM subscriptions WHERE id=$1 AND account_id=$2 AND status='ready'",
       [req.params.id,req.account.id]);
     if (!order) return error(res,404,'Tenant access unavailable.');
     if (!validTenantAccess(env.STORE_TENANT_ACCESS_KEY,order,req.body?.token)) {
@@ -598,6 +598,29 @@ export function storeApp({ db, provider, env = process.env }) {
       error(res,502,'HMLAB could not complete the subscription request.');
     }
   }
+  // Odoo password reset: HMLAB sets a new random password on the customer's Odoo login, then the
+  // customer gets a new 24-hour access link by email. Administrators never see the password.
+  app.post('/api/admin/subscriptions/:id/odoo-password', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
+    const {rows:[row]} = await db.query(
+      "SELECT s.status,s.instance_id,s.deleted_at,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1",[req.params.id]);
+    if (!row || row.status!=='ready' || row.deleted_at || row.instance_id!=='managed-'+req.params.id || !provider?.password)
+      return error(res,409,'Odoo password reset requires a provisioned HMLAB subscription.');
+    try {
+      const result = await provider.password(row.instance_id);
+      if (typeof result?.login !== 'string') throw Error('Invalid password reset reply.');
+    } catch (failure) {
+      if ([404,409].includes(failure.status)) return error(res,409,failure.detail || 'The Odoo password could not be reset now.');
+      return error(res,502,failure.detail || 'HMLAB could not reset the Odoo password.');
+    }
+    await transaction(db, async client => {
+      const {rows:[order]} = await client.query(
+        "UPDATE subscriptions SET access_reset_at=now() WHERE id=$1 RETURNING access_reset_at",[req.params.id]);
+      await enqueue(client,'odoo-access','odoo-access:'+req.params.id+':'+order.access_reset_at.toISOString(),
+        {subscriptionId:req.params.id,resetAt:order.access_reset_at.toISOString()});
+    });
+    res.json({email:row.email});
+  });
   app.get('/api/admin/subscriptions/:id/lifecycle', account, admin, (req,res) => adminLifecycle(req,res));
   app.post('/api/admin/subscriptions/:id/lifecycle', account, admin, async (req,res) => {
     const {action} = req.body || {};
