@@ -98,7 +98,8 @@ def render(args):
         'disable_root': False,
         'ssh_pwauth': False,
         'ssh_deletekeys': True,
-        'ssh_genkeytypes': [],
+        # Schema needs a non-empty list; the supplied ed25519 key is kept, nothing else is generated.
+        'ssh_genkeytypes': ['ed25519'],
         'ssh_keys': {'ed25519_private': host_private, 'ed25519_public': host_public},
         'package_update': True,
         'package_upgrade': True,

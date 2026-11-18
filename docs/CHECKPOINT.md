@@ -6256,3 +6256,20 @@ cost, security and rollback are in [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md
   with Administration read/write and the `CI_RUNS_ON` variable). The VM side (dind, the
   PostgreSQL service through the shared network namespace, Trivy and Buildx through
   `DOCKER_HOST`) has not run yet; only the offline tests passed.
+
+## Proxmox CI runner VM created on hmlab2 (2026-11-18)
+
+At the owner's request, the CI runner VM went on `hmlab2` (not `hmlab`: this laptop only trusts
+`hmlab2`, which has 80 threads and about 218 GiB free).
+- `local` storage now allows `snippets`.
+- Template 9000 (Ubuntu 24.04, checksum verified) was created with `create-template.sh`.
+- The controller was installed but **not started** (no token yet).
+- VM **210** `hmlab-ci-runner` runs at 10.0.0.80 (4 vCPU / 8 GiB, 60 GB `local-lvm`, autostart).
+
+Checks: Docker, the nftables firewall and the runner image work; the Docker Hub mirror runs; the
+pinned host key works and the forced command accepts only `status`/`start`. First-boot pulls timed
+out intermittently, then recovered. Next: the owner creates the fine-grained token
+(`/etc/hmlab-ci/github-token` on `hmlab2`), then starts `hmlab-ci-controller` and sets
+`CI_RUNS_ON` ([PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md#setup) steps 4–5). Rollback:
+`qm stop 210 && qm destroy 210`; template 9000 and the controller files can stay or be removed
+as described there.

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Run as root on the Proxmox host hmlab, after install-controller.sh. Prints the plan unless
-# --apply is given. Clones the Ubuntu cloud template into a new CI runner VM.
+# Run as root on the HMLAB Proxmox host (hmlab2 in use), after install-controller.sh. Prints the plan unless
+# --apply is given. Clones the Ubuntu cloud template (create-template.sh) into a new CI runner VM.
 #   VMID=... STORAGE=... IPCONFIG='ip=<addr>/24,gw=<router>' DNS='<resolver>' sh create-vm.sh [--apply]
 # Optional: TEMPLATE=9000 SNIPPETS=local BRIDGE=vmbr0 CORES=4 MEMORY=8192 DISK=60G LAN=10.0.0.0/24
 #           JOB_MEMORY=3g JOB_CPUS=2
@@ -8,11 +8,14 @@ set -eu
 cd "$(dirname "$0")"
 apply=0
 [ "${1:-}" = --apply ] && apply=1
-[ "$(id -u)" = 0 ] || { echo 'Run as root on hmlab' >&2; exit 1; }
-[ "$(hostname -s)" = hmlab ] || { echo 'Create the CI VM on the Proxmox host hmlab' >&2; exit 1; }
-controller_address=10.0.0.50
+[ "$(id -u)" = 0 ] || { echo 'Run as root on the Proxmox host' >&2; exit 1; }
+case "$(hostname -s)" in
+  hmlab) controller_address=10.0.0.50 ;;
+  hmpve) controller_address=10.0.0.70 ;;
+  *) echo 'Run on an HMLAB Proxmox host (hmlab or hmlab2/hmpve)' >&2; exit 1 ;;
+esac
 ip -o -4 address show | awk -v a="$controller_address" '{split($4,x,"/"); if(x[1]==a) f=1} END {exit !f}' ||
-  { echo "hmlab does not own $controller_address" >&2; exit 1; }
+  { echo "This host does not own $controller_address" >&2; exit 1; }
 
 : "${VMID:?set VMID (an unused Proxmox VM ID)}"
 : "${STORAGE:?set STORAGE (Proxmox storage for the VM disk)}"
@@ -47,6 +50,7 @@ echo "Address $vm_address; jobs blocked from $LAN except DNS $DNS; SSH only from
 if [ ! -f /etc/hmlab-ci/vm_host_ed25519 ]; then
   run ssh-keygen -q -t ed25519 -N '' -C "hmlab-ci-runner-$VMID" -f /etc/hmlab-ci/vm_host_ed25519
 fi
+run mkdir -p "$(dirname "$snippet_path")"
 run python3 -I render-user-data.py --controller-key /etc/hmlab-ci/id_ed25519.pub \
   --controller-address "$controller_address" --host-key /etc/hmlab-ci/vm_host_ed25519 \
   --lan "$LAN" --dns "$DNS" --job-memory "$JOB_MEMORY" --job-cpus "$JOB_CPUS" --output "$snippet_path"
