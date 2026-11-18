@@ -23,3 +23,9 @@ export function odooHref(item: SaasLinkItem) {
   const project = managedProject(item);
   return project ? '/github/connect?' + new URLSearchParams({project}) : instanceLink(item.instance_url);
 }
+
+// Hostname to display for a ready instance. odooHref may be a relative portal path, so never parse it.
+export function instanceHost(item: SaasLinkItem) {
+  const link = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+  return link ? new URL(link).hostname : null;
+}
