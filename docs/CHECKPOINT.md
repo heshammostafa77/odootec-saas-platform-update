@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Merge dialog explains why promotion is blocked (deployed)
+
+2026-11-18. PR #148 (merge `945a3b2`). Found by a hand-made test on `build-e2e-test`. `STG-1`'s latest
+commit `6c380ac` failed its check with an `IndentationError`, so Staging kept serving `e084ed0`.
+**Merge into PRD** was correctly blocked, but the dialog only said "Wait until Production and
+Staging are Ready at their current GitHub revisions".
+
+- `notReadyReason` in `apps/portal/chart/app/project-merge.mjs` now names the environment and
+  branch and gives the reason:
+  - the latest commit failed its build (first line of the build message)
+  - still building (with its phase), or not deployed
+  - a build in progress
+  - stopped (0 replicas), or not Ready (`n of m replicas available`)
+- The rules for blocking a merge are unchanged.
+- Deployed: portal `platform-setup` revision 219 → **220**, upgraded from a clean export of
+  `945a3b2` with `--reset-then-reuse-values`.
+  - Before the upgrade, the live manifest matched the `945a3b2^1` render exactly, and the render diff
+    showed only `project-merge.mjs` and `checksum/app`.
+  - No build was active, and the user values were unchanged, including the installation ID.
+- Verified:
+  - The live ConfigMap file equals the merged file, and `/healthz` returns `{"ok":true}`.
+  - Run against the live `STG-1` deployment and build records, the function returns: `Staging
+    (STG-1) is still running e084ed0; its latest commit 6c380ac failed its build (Checks failed:
+    IndentationError: unexpected indent in e2e_probe/models/probe.py line 8). Fix STG-1 and push again.`
+- Not checked: the message in a signed-in browser dialog.
+- `build-e2e-test` `STG-1` was left on the broken commit for the owner's test; fix it before the next
+  `scripts/build-regression.py` run.
+- Rollback: `helm rollback platform-setup 219 -n hmlab-platform`.
+
 ## Store email failure alerting (deployed)
 
 2026-11-18. PR #137 (merge `c650c11`) and #138 (merge `318cb34`). After the silent relay outage (revision 65):
