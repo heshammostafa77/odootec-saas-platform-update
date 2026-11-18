@@ -212,9 +212,10 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
   assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
 
-  // Used verification links are skipped, not mailed; the request emails go out.
+  // Used verification links are skipped, not mailed; the request emails and the admin-sent reset link go out.
   while (await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])})) {}
-  assert.equal(delivered.length,2);
+  assert.equal(delivered.length,3);
+  assert.equal(delivered.filter(([,message])=>JSON.stringify(message).includes('/reset-password#')).length,1);
   assert.ok(delivered.every(([email])=>email==='managed@example.test'));
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
   const backupList='/admin/subscriptions/'+id+'/backups';
