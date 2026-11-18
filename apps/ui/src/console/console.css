@@ -207,3 +207,71 @@ body.console .site-menu-panel .sign-out-button { display: flex; align-items: cen
 body.console .site-menu-panel .sign-out-button:hover { background: var(--bad-bg); color: var(--bad); }
 body.console .workspace-head .sign-out-button { color: var(--fg-2); margin: 0; }
 body.console .workspace-head .sign-out-button:hover { color: var(--bad); }
+
+/* Branch sidebar: section headings, selected branch, drag to merge, merge dialog. */
+body.console .branches .branch-group h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; }
+body.console .branches .branch-add { float: none; display: inline-grid; place-items: center; width: 26px; height: 26px; margin: -6px -4px -6px 0; padding: 0; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--accent); line-height: 0; cursor: pointer; transition: background .16s var(--ease), border-color .16s var(--ease), transform .2s var(--ease); }
+body.console .branches .branch-add:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-line); transform: rotate(90deg); }
+body.console .branches .branch-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.console .branches .branch-add:disabled { opacity: .4; cursor: not-allowed; }
+
+body.console .branches .branch-entry { position: relative; margin: 1px 8px; border-radius: var(--r-md); background: transparent; transition: background .18s var(--ease), box-shadow .18s var(--ease), opacity .18s var(--ease); }
+body.console .branches .branch-entry::before { content: ""; position: absolute; left: 4px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--accent); opacity: 0; transform: scaleY(.2); transition: transform .24s var(--ease), opacity .24s var(--ease); }
+body.console .branches .branch-entry:hover { background: var(--surface-3); }
+body.console .branches .branch-entry:has([aria-current=page]) { background: var(--surface); box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
+body.console .branches .branch-entry:has([aria-current=page])::before { opacity: 1; transform: scaleY(1); }
+body.console .branches .branch-entry .branch-button,
+body.console .branches .branch-entry .branch-button:hover,
+body.console .branches .branch-entry .branch-button[aria-current=page] { background: transparent; box-shadow: none; border-left: 0; border-radius: inherit; padding: 9px 12px 9px 14px; }
+body.console .branches .branch-entry .branch-grip + .branch-button { padding-left: 4px; }
+body.console .branches .branch-entry .branch-button[aria-current=page] { color: var(--accent); }
+body.console .branches .branch-entry .branch-button[aria-current=page] .branch-name { font-weight: 700; }
+body.console .branches .branch-entry .branch-button[aria-current=page] .branch-status--ready { box-shadow: 0 0 0 3px var(--ok-bg); }
+body.console .branches .branch-entry .branch-grip { color: var(--fg-3); opacity: .55; padding: 0 0 0 10px; border-radius: var(--r-sm); transition: opacity .16s var(--ease), color .16s var(--ease); }
+body.console .branches .branch-entry:hover .branch-grip, body.console .branches .branch-entry .branch-grip:focus-visible { opacity: 1; }
+body.console .branches .branch-entry .branch-grip:hover { color: var(--accent); }
+body.console .branches .branch-entry.is-dragging { opacity: .45; background: transparent; box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -2px; }
+
+body.console .branches .branch-drop-target { outline: 0; border-radius: var(--r-lg); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-line); animation: branch-drop-breathe 1.6s var(--ease) infinite; transition: background .2s var(--ease), box-shadow .2s var(--ease); }
+body.console .branches .branch-drop-target.is-over { animation: none; background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px var(--focus); }
+body.console .branches .branch-drop-target .branch-entry { background: var(--surface); box-shadow: var(--sh-1); }
+body.console .branches .branch-drop-target.is-over .branch-entry { transform: scale(1.02); transition: transform .2s var(--ease); }
+body.console .branch-drop-hint { padding: 3px 9px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-fg); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; animation: branch-fade-in .2s var(--ease); }
+@keyframes branch-drop-breathe { 50% { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+@keyframes branch-fade-in { from { opacity: 0; transform: translateY(2px); } }
+
+body.console .branch-drag-label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 8px 14px 8px 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg); box-shadow: var(--sh-3); transform: rotate(-2deg); animation: branch-lift .18s var(--ease); transition: transform .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease); }
+body.console .branch-drag-label strong { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+body.console .branch-drag-icon { grid-row: span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); transition: background .18s var(--ease), color .18s var(--ease); }
+body.console .branch-drag-hint { font-size: 11px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
+body.console .branch-drag-label.is-over { transform: rotate(0) scale(1.04); border-color: var(--accent); box-shadow: var(--sh-3), 0 0 0 4px var(--focus); }
+body.console .branch-drag-label.is-over .branch-drag-icon { background: var(--accent); color: var(--accent-fg); }
+body.console .branch-drag-label.is-over .branch-drag-hint { color: var(--accent); }
+@keyframes branch-lift { from { transform: rotate(0) scale(.94); opacity: 0; } }
+
+body.console .branch-action-dialog[open] { animation: branch-dialog-in .24s var(--ease); }
+body.console .branch-action-dialog[open]::backdrop { backdrop-filter: blur(3px); animation: branch-fade-in .24s var(--ease); }
+@keyframes branch-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+body.console .merge-flow { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr); align-items: center; gap: 10px; margin: 6px 0 16px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: linear-gradient(135deg, var(--surface-2), var(--accent-soft)); }
+body.console .merge-node { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--sh-1); animation: merge-node-in .45s var(--ease) both; }
+body.console .merge-node small { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-3); }
+body.console .merge-node strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.console .merge-node--target { border-color: var(--accent-line); animation-delay: .12s; }
+body.console .merge-node--target strong { color: var(--accent); }
+body.console .merge-path { position: relative; height: 2px; border-radius: 2px; background: var(--accent-line); }
+body.console .merge-path::after { content: ""; position: absolute; right: -2px; top: -4px; border: 5px solid transparent; border-left: 7px solid var(--accent); border-right: 0; }
+body.console .merge-path i { position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--focus); opacity: 0; animation: merge-travel 1.8s var(--ease) infinite; }
+body.console .merge-path i:nth-child(2) { animation-delay: .6s; }
+body.console .merge-path i:nth-child(3) { animation-delay: 1.2s; }
+@keyframes merge-travel { 0% { left: 0; opacity: 0; } 20%, 75% { opacity: 1; } 100% { left: calc(100% - 10px); opacity: 0; } }
+@keyframes merge-node-in { from { opacity: 0; transform: translateY(6px); } }
+body.console .merge-shas { font-size: 12.5px; color: var(--fg-2); }
+body.console .branch-action-dialog .merge-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: none; margin: 12px 0; padding: 0; list-style: none; }
+body.console .merge-stats li { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); font-size: 12px; color: var(--fg-2); }
+body.console .merge-stats strong { display: block; font: 700 20px/1.2 var(--font); font-variant-numeric: tabular-nums; color: var(--fg); }
+@media (max-width: 480px) { body.console .merge-flow { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); padding: 12px; } body.console .branch-action-dialog .merge-stats { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) {
+  body.console .branches .branch-drop-target, body.console .branch-drag-label, body.console .branch-action-dialog[open], body.console .merge-node, body.console .merge-path i { animation: none; }
+  body.console .merge-path i:first-child { opacity: 1; left: calc(50% - 4px); }
+  body.console .branches .branch-add:hover:not(:disabled) { transform: none; }
+}
