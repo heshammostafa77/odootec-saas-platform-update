@@ -26,7 +26,10 @@ env:
 jobs:
   publish:
     name: Publish ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    # PUBLISH_RUNNER=hmlab: an on-demand runner on the Proxmox publishing VM, labelled for this run
+    # only, so no other workflow can be scheduled onto the machine that receives the registry login
+    # (docs/PROXMOX-CI-RUNNERS.md). Unset: GitHub-hosted.
+    runs-on: ${{ vars.PUBLISH_RUNNER == 'hmlab' && format('hmlab-publish-{0}', github.run_id) || 'ubuntu-latest' }}
     timeout-minutes: 30
     environment: registry-publish
     strategy:

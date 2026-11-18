@@ -1,6 +1,6 @@
 #!/bin/sh
 # SSH forced command for the controller key (authorized_keys "restrict,command=").
-# Accepts exactly two requests: "status" and "start <runner-name>" (JIT config on stdin).
+# Accepts exactly: "status", "start <runner-name>" (JIT config on stdin) and "stop <runner-name>".
 set -eu
 set -f
 umask 077
@@ -9,11 +9,15 @@ set -- ${SSH_ORIGINAL_COMMAND:-}
 case "${1:-}:$#" in
   status:1)
     systemctl list-units --plain --no-legend --all --state=active,activating 'hmlab-ci-job@*' |
-      awk '{print $1}' | sed -n 's/^hmlab-ci-job@\(hmlab-ci-[a-z0-9-]*\)\.service$/\1/p'
+      awk '{print $1}' | sed -n 's/^hmlab-ci-job@\(hmlab-\(ci\|pub\)-[a-z0-9-]*\)\.service$/\1/p'
+    ;;
+  stop:2)
+    printf '%s\n' "$2" | grep -Eqx 'hmlab-(ci|pub)-[a-z0-9-]{1,40}' || { echo 'invalid runner name' >&2; exit 64; }
+    systemctl stop "hmlab-ci-job@$2.service"
     ;;
   start:2)
     name=$2
-    if ! printf '%s\n' "$name" | grep -Eqx 'hmlab-ci-[a-z0-9-]{1,40}'; then
+    if ! printf '%s\n' "$name" | grep -Eqx 'hmlab-(ci|pub)-[a-z0-9-]{1,40}'; then
       echo 'invalid runner name' >&2
       exit 64
     fi
@@ -32,7 +36,7 @@ case "${1:-}:$#" in
     systemctl start --no-block "hmlab-ci-job@$name.service"
     ;;
   *)
-    echo 'usage: status | start <hmlab-ci-name>' >&2
+    echo 'usage: status | start <runner-name> | stop <runner-name>' >&2
     exit 64
     ;;
 esac

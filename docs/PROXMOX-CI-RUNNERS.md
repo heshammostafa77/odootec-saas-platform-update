@@ -7,7 +7,7 @@ switch is one repository variable, so it can be undone without changing the code
 | Workload | Where it runs |
 | --- | --- |
 | `ci.yml` (guard, portal, UI, Store, SFTP, installer, charts, npm audit, image build and scan) | Proxmox runners when `CI_RUNS_ON` is set, otherwise GitHub-hosted |
-| `publish-images.yml` (holds the registry password) | Always GitHub-hosted (see [Security](#security)) |
+| `publish-images.yml` (holds the registry password) | On-demand runners on the separate publishing VM 211 when `PUBLISH_RUNNER=hmlab`, otherwise GitHub-hosted (see [Publishing runner](#publishing-runner)) |
 | Odoo addon build and check jobs (`build-runner.py`, `builds.mjs`) | Unchanged: they already run in the HMLAB cluster on Proxmox (`hmlab2`) |
 
 Code: [`providers/hmlab/ci-runner/`](../providers/hmlab/ci-runner/). The live HMLAB cluster,
@@ -101,8 +101,8 @@ address) from a copy of `providers/hmlab/ci-runner`. **Steps 1–3 were done on 
 
 4. **GitHub token.** Create a fine-grained personal access token with resource owner
    `heshammostafa77`, only the repository `odootec-saas-platform`, and repository permission
-   **Administration: Read and write**. This permission is needed to create JIT runners and delete
-   stale ones. Set a 90-day expiry. On `hmlab2`, store it without echoing it, and never in Git:
+   **Administration: Read and write** (create JIT runners, delete stale ones) and **Actions:
+   Read-only** (the publishing controller reads queued workflow jobs). Set a 90-day expiry. On `hmlab2`, store it without echoing it, and never in Git:
 
    ```bash
    (umask 077; read -rs TOKEN; printf '%s\n' "$TOKEN" > /etc/hmlab-ci/github-token); chown hmlab-ci:hmlab-ci /etc/hmlab-ci/github-token
@@ -121,6 +121,39 @@ address) from a copy of `providers/hmlab/ci-runner`. **Steps 1–3 were done on 
    ```
 
    Open a test pull request and compare its CI with a GitHub-hosted run.
+
+## Publishing runner
+
+`publish-images.yml` receives the registry login, so it never shares a machine with CI, which runs
+pull-request and Dependabot code. It has its own VM and its own controller on `hmlab2`:
+
+| | CI | Publishing |
+| --- | --- | --- |
+| VM | 210 `hmlab-ci-runner`, 10.0.0.80, 16 vCPU / 32 GiB | 211 `hmlab-ci-publish`, 10.0.0.81, 8 vCPU / 16 GiB / 60 GB |
+| Controller | `hmlab-ci-controller` (`MODE=pool`, 8 runners always waiting) | `hmlab-ci-publish-controller` (`MODE=on-demand`, at most 3) |
+| Runner names / labels | `hmlab-ci-…` / `self-hosted, linux, x64, hmlab-ci` | `hmlab-pub-<run id>-…` / only `hmlab-publish-<run id>` |
+| Switch | `CI_RUNS_ON` | `PUBLISH_RUNNER=hmlab` |
+
+How the publishing controller works:
+- It starts a runner only when `publish-images.yml` has a **queued job on `main`** (a push or
+  manual run) that asks for `hmlab-publish-<that run's id>`. No runner waits idle.
+- Each runner is labelled for that run only. A JIT runner gets exactly the labels it is given,
+  with no `self-hosted`, `linux` or `x64` (checked on 2026-11-18). A workflow from a branch cannot
+  be scheduled onto it unless it names that exact run id while the runner exists, and no runner
+  is started for branch runs.
+- Runners of finished runs that are still idle are stopped (`hmlab-ci-launch stop`).
+- The registry login lives in the job and is deleted with the runner container; nothing is
+  stored on the VM. The VM reaches `registry.dev.odootec.com` through its public address (HTTP 401
+  from inside), so its LAN-blocking firewall needs no exception.
+
+The publishing controller also reads workflow runs and jobs, so the token needs
+**Actions: Read-only** in addition to Administration: Read and write.
+
+Setup (done on 2026-11-18): `sh install-publish-controller.sh 10.0.0.81 3`, then
+`ROLE=publish VMID=211 STORAGE=local-lvm IPCONFIG='ip=10.0.0.81/24,gw=10.0.0.1' DNS=1.1.1.1 sh create-vm.sh --apply`,
+then `systemctl start hmlab-ci-publish-controller` and `gh variable set PUBLISH_RUNNER --body hmlab`.
+Rollback: `gh variable delete PUBLISH_RUNNER` (back to GitHub-hosted), then optionally
+`systemctl disable --now hmlab-ci-publish-controller` and `qm stop 211 && qm destroy 211`.
 
 ## Fallback and rollback
 
