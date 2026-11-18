@@ -119,3 +119,14 @@ invoice PDF is the heaviest action (median 2.8 s, p95 5.9 s). The 1-CPU limit is
 from 75 users. One simulated action is one request; a real click in the web client usually makes
 several, so real concurrent users per instance are likely a half to a third of these figures:
 comfortably about 25 (p95 under 200 ms equivalent), up to about 35-50 before it feels slow.
+
+**2026-11-18, loadtest1 with 2 HTTP workers: deadlock on PDF printing.** loadtest1 was switched to
+`--workers=2 --gevent-port=8072` with a direct, reverted `kubectl patch` (SaaS projects have no
+worker setting in the portal or the Store). The 10-user step was normal (p95 160 ms). At 19:47:43,
+two invoice prints arrived together: each worker ran wkhtmltopdf, which fetches the report's CSS
+from Odoo itself, and no worker was free to answer, so both waited forever. Odoo stopped serving,
+the readiness probe failed and requests got 503 until the test stopped itself at 20 users and the
+deployment was reverted to threaded mode. Threaded mode cannot deadlock this way. Any project
+switched to 2-4 workers in the portal can hit this when users print PDFs at the same time; a fix
+(for example pointing report rendering at the evented port, or more workers plus a hard request
+time limit) needs its own test before workers are recommended.
