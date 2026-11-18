@@ -10,7 +10,7 @@ import { bootstrapModule, githubRepository } from './saas-packages.mjs';
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     if (!['construction', 'property', 'fund'].includes(name)) return null;
@@ -187,6 +187,15 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
               const result=await retirement(match[2],input?.action,input?.confirmation);
               send(result.status,result.body);
             }
+          }
+          return true;
+        }
+        if (match?.[3] === '/users') {
+          if (!users) send(404,{error:'User counts are unavailable.'});
+          else if (req.method !== 'GET') send(405,{error:'Method not allowed.'});
+          else {
+            const result = await users(match[2]);
+            send(result.status,result.body);
           }
           return true;
         }

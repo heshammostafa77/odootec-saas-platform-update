@@ -4,9 +4,11 @@ import { safeInstanceUrl } from './hmlab.mjs';
 import { email } from './mail.mjs';
 import { tenantAccessToken } from './tenant-access.mjs';
 
+const licenceKinds = ['licence-warning','licence-expiry','licence-suspended'];
+
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
-  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset','verify','exists','invite','admin-alert'] : [])];
+  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset','verify','exists','invite','admin-alert',...licenceKinds] : [])];
   if (!kinds.length) return false;
   const { rows:[job] } = await db.query(
     `UPDATE jobs SET lease_token=$1,lease_until=now()+interval '90 seconds',attempts=attempts+1
@@ -84,9 +86,13 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         "SELECT 1 FROM pending_signups WHERE token_hash=$1 AND expires_at>now()", [job.dedupe_key.slice(7)])).rowCount :
         job.kind === 'invite' ? (await db.query(
         'SELECT 1 FROM admin_invitations WHERE token_hash=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL',
-        [job.dedupe_key.slice(7)])).rowCount : true;
+        [job.dedupe_key.slice(7)])).rowCount :
+        // Licence emails: only for a live subscription whose violation is still at this stage.
+        licenceKinds.includes(job.kind) ? request.status==='ready' && !request.deleted_at && (await db.query(
+        'SELECT 1 FROM licence_violations WHERE id=$1 AND subscription_id=$2 AND state=$3',
+        [job.payload.violationId,request.id,job.kind==='licence-suspended'?'suspended':'open'])).rowCount : true;
       const accessToken = job.kind === 'ready' ? tenantAccessToken(tenantAccessKey, request) : null;
-      if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken},origin),job.id);
+      if (currentReset && (job.kind!=='ready' || request.status==='ready')) await deliver(request.email,email(job.kind,{...request,accessToken,...(licenceKinds.includes(job.kind) && job.payload)},origin),job.id);
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }
   } catch (failure) {

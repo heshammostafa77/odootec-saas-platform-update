@@ -24,3 +24,5 @@
 
 - **[assumed]** No external accounting system, invoice reconciliation or actual payment workflow was inspected. The billing constraints here are those in the deployed-source Store and Portal flow. Evidence — `3579f14:store/README.md`, `store/server/app.mjs`, `store/db/schema.psql`.
 - **[assumed]** Live request availability flags, registered package coverage and account-specific charges were not queried. Evidence — `3579f14:store/server/app.mjs`, `c59af69:chart/app/saas-packages.mjs`.
+
+Licence enforcement (seats and expiry, warnings, grace and suspension): [LICENCE-ENFORCEMENT.md](../LICENCE-ENFORCEMENT.md).

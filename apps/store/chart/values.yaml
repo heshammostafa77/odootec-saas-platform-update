@@ -26,6 +26,12 @@ gateway:
   namespace: metallb-test
   listener: https-dev
   hsts: ""
+# Licence enforcement for managed SaaS subscriptions (docs/LICENCE-ENFORCEMENT.md).
+# monitor: count billable Odoo users and read expiry dates for the admin views, send nothing.
+# enforce: also email over-limit and expiry warnings and suspend after the 7-day grace period.
+licence:
+  enforcement: monitor
+  checkMinutes: 60
 # HMLAB API base URLs. When set they override the provider Secrets' values, so the Store
 # can call in-cluster Services (http://<service>.<namespace>.svc[:port]) instead of public hosts.
 hmlabApi:
