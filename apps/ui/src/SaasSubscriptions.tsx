@@ -6,6 +6,7 @@ import {Shell} from './Shell';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
 import {projectsPath} from './ui-location';
+import {managedProject, odooHref} from './saas-links';
 
 const subscriptionsEndpoint = '/api/saas-subscriptions';
 const viewersEndpoint = '/api/admin/saas-subscription-viewers';
@@ -33,13 +34,6 @@ function parseViewers(value: unknown) {
   const result = value as {viewers: Viewer[]} | null;
   if (!Array.isArray(result?.viewers)) throw Error('Viewer access settings are unavailable.');
   return result;
-}
-function instanceLink(value: string | null) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
 }
 function displayDate(value: string | null) {
   const timestamp = value ? Date.parse(value) : NaN;
@@ -92,13 +86,12 @@ function ViewerAccess() {
 }
 
 function managedProjectHref(item: Subscription) {
-  return item.managed_project && /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/.test(item.managed_project)
-    ? projectsPath() + '?' + new URLSearchParams({project: item.managed_project})
-    : null;
+  const project = managedProject(item);
+  return project ? projectsPath() + '?' + new URLSearchParams({project}) : null;
 }
 
 function SubscriptionCard({item, administrator}: {item: Subscription; administrator: boolean}) {
-  const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+  const href = odooHref(item);
   const workspace = administrator && managedProjectHref(item) || subscriptionHref(item.id);
   return <article className="saas-card">
     <header><div className="cell-person"><Avatar name={item.company}/><div className="cell-main"><span dir="auto">{item.company}</span>
@@ -172,7 +165,7 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
       {shown.length > 0 && view === 'list' && <div className="data-wrap" role="region" aria-label="Customer instances" tabIndex={0}><table className="data-table">
         <thead><tr><th scope="col">Customer</th><th scope="col">Status</th><th scope="col">Solution</th><th scope="col">Term</th><th scope="col" className="num">Users</th><th scope="col">Ready since</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
         <tbody>{shown.map(item=>{
-          const href = item.status === 'ready' ? instanceLink(item.instance_url) : null;
+          const href = odooHref(item);
           const workspace = administrator && managedProjectHref(item) || subscriptionHref(item.id);
           return <tr key={item.id}>
             <th scope="row"><div className="cell-person"><Avatar name={item.company} small/><div className="cell-main">
@@ -267,7 +260,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
   const toolTabs = {shell: shell && usesPilot, monitor: runtime && usesPilot, logs: runtime && usesPilot};
   const tab: WorkspaceTab = tabs.find(value => value === view && (!(value in toolTabs) ||
     toolTabs[value as keyof typeof toolTabs])) ?? 'history';
-  const connect = item?.status === 'ready' ? instanceLink(item.instance_url) : null;
+  const connect = item ? odooHref(item) : null;
   return <section className="workspace workspace-compact saas-workspace" aria-label={item ? item.company + ' workspace' : 'SaaS workspace'}>
     <div className="workspace-head">
       <a className="workspace-brand" href={subscriptionHref()} aria-label="OdooTec — SaaS Subscriptions"><img src={logoUrl} alt="" width="69" height="32"/></a>
