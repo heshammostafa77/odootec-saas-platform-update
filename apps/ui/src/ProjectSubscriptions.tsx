@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {useRemote} from './useRemote';
+import {projectsPath} from './ui-location';
 import {endOfDay, expiryState, monthLabel, parseSubscriptions, postSubscriptions, subscriptionsEndpoint,
   type Bounds, type IssuedCode, type SubscriptionProject} from './project-subscriptions';
 
@@ -80,6 +81,7 @@ function ProjectRow({item, bounds, onChanged}: {item: SubscriptionProject; bound
         <span className={'subscription-expiry is-' + state.tone}>{state.label}</span>
       </div>
       {item.code && <small className="mono">{item.code}</small>}
+      {!item.code && item.order && <small>Store subscription <a className="mono" href={projectsPath() + '?' + new URLSearchParams({screen: 'saas-subscriptions', subscription: item.order})}>{item.order}</a></small>}
     </div>
     <div className="subscription-limits">
       <label>Staging

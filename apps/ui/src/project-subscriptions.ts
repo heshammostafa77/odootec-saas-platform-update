@@ -1,7 +1,7 @@
 // Data helpers for Settings → Subscriptions (portal /api/subscriptions).
 export type Limits = {staging: number; development: number};
 export type Bounds = {months: [number, number]; staging: [number, number]; development: [number, number]};
-export type SubscriptionProject = {name: string; code: string | null; expiresAt: string | null; saas: boolean;
+export type SubscriptionProject = {name: string; code: string | null; order?: string | null; expiresAt: string | null; saas: boolean;
   version: string; limits: Limits; staging: number};
 export type SubscriptionSettings = {projects: SubscriptionProject[]; bounds: Bounds; defaults: {months: number} & Limits};
 export type IssuedCode = {code: string; months: number} & Limits;
