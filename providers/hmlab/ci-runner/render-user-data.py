@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Render the cloud-init user data for the HMLAB CI runner VM.
+
+The output carries the VM's SSH host key (so the controller pins it without trust-on-first-use)
+and the controller's public key, restricted to the hmlab-ci-launch forced command. It never
+contains a GitHub token: the VM only ever receives single-use JIT runner configs.
+"""
+import argparse
+import ipaddress
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+VM = HERE / 'vm'
+
+SCRIPTS = {
+    '/usr/local/sbin/hmlab-ci-launch': 'hmlab-ci-launch',
+    '/usr/local/sbin/hmlab-ci-job': 'hmlab-ci-job',
+    '/usr/local/sbin/hmlab-ci-refresh': 'hmlab-ci-refresh',
+}
+FILES = {
+    '/etc/systemd/system/hmlab-ci-job@.service': 'hmlab-ci-job@.service',
+    '/etc/systemd/system/hmlab-ci-refresh.service': 'hmlab-ci-refresh.service',
+    '/etc/systemd/system/hmlab-ci-refresh.timer': 'hmlab-ci-refresh.timer',
+    '/etc/systemd/system/hmlab-ci-firewall.service': 'hmlab-ci-firewall.service',
+    '/etc/hmlab-ci/runner/Dockerfile': 'Dockerfile',
+}
+SSHD = """# HMLAB CI runner: only the controller's forced-command key may log in.
+PermitRootLogin forced-commands-only
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowUsers root
+AllowTcpForwarding no
+X11Forwarding no
+"""
+
+
+def ipv4_list(text, kind):
+    values = [v.strip() for v in text.split(',') if v.strip()]
+    if not values:
+        raise ValueError(f'{kind} must list at least one address')
+    for value in values:
+        ipaddress.IPv4Network(value, strict=False)
+    return values
+
+
+def render(args):
+    lan = ipv4_list(args.lan, '--lan')
+    dns = ipv4_list(args.dns, '--dns')
+    controller = str(ipaddress.IPv4Address(args.controller_address))
+    for name, value in (('--job-memory', args.job_memory), ('--job-cpus', args.job_cpus),
+                        ('--dind-image', args.dind_image), ('--mirror-image', args.mirror_image)):
+        if not value or any(c.isspace() or c in '"\'$`\\' for c in value):
+            raise ValueError(f'{name} has an unsafe value')
+    controller_key = pathlib.Path(args.controller_key).read_text().strip()
+    if not controller_key.startswith('ssh-ed25519 ') or '\n' in controller_key:
+        raise ValueError('--controller-key must be one ssh-ed25519 public key')
+    host_private = pathlib.Path(args.host_key).read_text()
+    host_public = pathlib.Path(args.host_key + '.pub').read_text().strip()
+    if 'PRIVATE KEY' not in host_private or not host_public.startswith('ssh-ed25519 '):
+        raise ValueError('--host-key must be an ed25519 private key with its .pub next to it')
+
+    substitutions = {
+        '@LAN_CIDRS@': ', '.join(lan),
+        '@DNS_SERVERS@': ', '.join(dns),
+        '@CONTROLLER_ADDRESS@': controller,
+        '@DIND_IMAGE@': args.dind_image,
+        '@MIRROR_IMAGE@': args.mirror_image,
+        '@JOB_MEMORY@': args.job_memory,
+        '@JOB_CPUS@': args.job_cpus,
+    }
+
+    def fill(text):
+        for key, value in substitutions.items():
+            text = text.replace(key, value)
+        if re.search(r'@[A-Z_]+@', text):
+            raise ValueError('unrendered placeholder')
+        return text
+
+    write_files = []
+    for target, source in SCRIPTS.items():
+        write_files.append({'path': target, 'permissions': '0755', 'content': (VM / source).read_text()})
+    for target, source in FILES.items():
+        write_files.append({'path': target, 'permissions': '0644', 'content': (VM / source).read_text()})
+    write_files += [
+        {'path': '/etc/hmlab-ci/firewall.nft', 'permissions': '0644', 'content': fill((VM / 'firewall.nft').read_text())},
+        {'path': '/etc/hmlab-ci/vm.env', 'permissions': '0644', 'content': fill((VM / 'vm.env').read_text())},
+        {'path': '/etc/ssh/sshd_config.d/10-hmlab-ci.conf', 'permissions': '0644', 'content': SSHD},
+        {'path': '/root/.ssh/authorized_keys', 'permissions': '0600',
+         'content': f'restrict,command="/usr/local/sbin/hmlab-ci-launch" {controller_key}\n'},
+    ]
+    config = {
+        'hostname': args.hostname,
+        'manage_etc_hosts': True,
+        'users': [],
+        'disable_root': False,
+        'ssh_pwauth': False,
+        'ssh_deletekeys': True,
+        'ssh_genkeytypes': [],
+        'ssh_keys': {'ed25519_private': host_private, 'ed25519_public': host_public},
+        'package_update': True,
+        'package_upgrade': True,
+        'packages': ['docker.io', 'docker-buildx', 'nftables', 'qemu-guest-agent', 'unattended-upgrades'],
+        'write_files': write_files,
+        'runcmd': [
+            ['systemctl', 'daemon-reload'],
+            ['systemctl', 'enable', '--now', 'hmlab-ci-firewall.service'],
+            ['systemctl', 'enable', '--now', 'qemu-guest-agent', 'docker'],
+            ['systemctl', 'restart', 'ssh'],
+            ['systemctl', 'enable', '--now', 'hmlab-ci-refresh.timer'],
+            ['systemctl', 'start', '--no-block', 'hmlab-ci-refresh.service'],
+        ],
+    }
+    # JSON is valid YAML; it avoids hand-indenting the embedded files.
+    return '#cloud-config\n' + json.dumps(config, indent=2) + '\n'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--hostname', default='hmlab-ci-runner')
+    parser.add_argument('--controller-key', required=True, help='controller SSH public key file')
+    parser.add_argument('--controller-address', required=True, help='Proxmox host LAN address allowed to SSH in')
+    parser.add_argument('--host-key', required=True, help='VM SSH host private key file (ed25519)')
+    parser.add_argument('--lan', required=True, help='comma-separated CIDRs the jobs must not reach')
+    parser.add_argument('--dns', required=True, help='comma-separated DNS resolvers the VM may use')
+    parser.add_argument('--dind-image', default='docker:29-dind')
+    parser.add_argument('--mirror-image', default='registry:3')
+    parser.add_argument('--job-memory', default='3g')
+    parser.add_argument('--job-cpus', default='2')
+    parser.add_argument('--output', required=True)
+    args = parser.parse_args(argv)
+    try:
+        text = render(args)
+    except (ValueError, OSError) as error:
+        print(f'render-user-data: {error}', file=sys.stderr)
+        return 2
+    out = pathlib.Path(args.output)
+    out.touch(mode=0o600, exist_ok=True)
+    out.chmod(0o600)
+    out.write_text(text)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

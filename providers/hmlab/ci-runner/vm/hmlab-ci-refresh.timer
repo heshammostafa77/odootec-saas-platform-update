@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the HMLAB CI runner image daily
+
+[Timer]
+OnBootSec=2min
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

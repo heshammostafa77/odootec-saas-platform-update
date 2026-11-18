@@ -1,0 +1,38 @@
+#!/bin/sh
+# SSH forced command for the controller key (authorized_keys "restrict,command=").
+# Accepts exactly two requests: "status" and "start <runner-name>" (JIT config on stdin).
+set -eu
+set -f
+umask 077
+# shellcheck disable=SC2086
+set -- ${SSH_ORIGINAL_COMMAND:-}
+case "${1:-}:$#" in
+  status:1)
+    systemctl list-units --plain --no-legend --all --state=active,activating 'hmlab-ci-job@*' |
+      awk '{print $1}' | sed -n 's/^hmlab-ci-job@\(hmlab-ci-[a-z0-9-]*\)\.service$/\1/p'
+    ;;
+  start:2)
+    name=$2
+    if ! printf '%s\n' "$name" | grep -Eqx 'hmlab-ci-[a-z0-9-]{1,40}'; then
+      echo 'invalid runner name' >&2
+      exit 64
+    fi
+    if ! docker image inspect hmlab-ci-runner:current >/dev/null 2>&1; then
+      echo 'runner image not built yet (hmlab-ci-refresh)' >&2
+      exit 69
+    fi
+    mkdir -p /run/hmlab-ci
+    chmod 700 /run/hmlab-ci
+    head -c 65536 > "/run/hmlab-ci/$name.jit"
+    if [ ! -s "/run/hmlab-ci/$name.jit" ]; then
+      rm -f "/run/hmlab-ci/$name.jit"
+      echo 'empty JIT config' >&2
+      exit 65
+    fi
+    systemctl start --no-block "hmlab-ci-job@$name.service"
+    ;;
+  *)
+    echo 'usage: status | start <hmlab-ci-name>' >&2
+    exit 64
+    ;;
+esac

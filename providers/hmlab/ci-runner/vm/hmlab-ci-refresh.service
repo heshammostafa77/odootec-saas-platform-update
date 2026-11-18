@@ -1,0 +1,9 @@
+[Unit]
+Description=HMLAB CI runner image and Docker Hub mirror refresh
+Requires=docker.service
+After=docker.service network-online.target hmlab-ci-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hmlab-ci-refresh
