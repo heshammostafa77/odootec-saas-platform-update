@@ -206,4 +206,13 @@ BEGIN
   END IF;
 END;
 $$;
+-- Store job health metrics (infra/monitoring-queries.yaml) run as CloudNativePG's exporter role.
+-- It may read only these columns: never payloads, which can hold one-time links.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') THEN
+    GRANT SELECT (kind, completed_at, error) ON jobs TO cnpg_metrics_exporter;
+  END IF;
+END;
+$$;
 COMMIT;
