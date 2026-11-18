@@ -122,7 +122,9 @@ refused.
 Retired orders of the earlier provider (no HMLAB instance, no backups) are
 deleted the same way by typing the subscription ID; only the Store view changes.
 
-Backup retention before deletion (unchanged): daily backups keep 7 daily, 4
-weekly and 3 monthly points; manual and pre-update backups 7 days (a tenant's
-SaaS sizing may set a fixed number of days instead). Retirement keeps the final
+Backup retention before deletion: every SaaS tenant uses the same policy as a
+portal project. Daily backups keep 7 daily, 4 weekly and 3 monthly points;
+manual, pre-update and rollback backups 7 days. There is no per-subscription
+retention setting (removed from New subscription defaults; a stored
+`saasRetentionDays` or `retentionDays` value is ignored). Retirement keeps the final
 backup, and pruning stops at retirement, which is why deletion prunes.

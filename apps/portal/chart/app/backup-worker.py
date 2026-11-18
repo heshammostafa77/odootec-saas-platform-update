@@ -37,14 +37,16 @@ def retained_automatic(records):
     return keep
 
 
-def expired_backups(records, now, days=None):
-    cutoff = now - timedelta(days=7 if days is None else days)
-    keep = retained_automatic([r for r in records if r.get('type') == 'automatic']) if days is None else set()
+def expired_backups(records, now):
+    # One policy for every project, SaaS tenants included: GFS for automatic backups,
+    # 7 days for manual, rollback and update backups. Final backups are never pruned here.
+    cutoff = now - timedelta(days=7)
+    keep = retained_automatic([r for r in records if r.get('type') == 'automatic'])
     for record in records:
         kind = record.get('type')
         if kind not in ('automatic', 'manual', 'rollback', 'update'):
             continue
-        if days is None and kind == 'automatic':
+        if kind == 'automatic':
             if record['id'] not in keep:
                 yield record
         elif datetime.fromisoformat(record['createdAt'].replace('Z', '+00:00')) < cutoff:
@@ -57,10 +59,6 @@ def main():
     import psycopg2
     root = Path('/work'); root.mkdir(exist_ok=True)
     project, backup_id = os.environ['BACKUP_PROJECT'], os.environ['BACKUP_JOB_NAME']
-    retention = os.environ.get('BACKUP_RETENTION_DAYS')
-    days = int(retention) if retention is not None else None
-    if days is not None and not 1 <= days <= 365:
-        raise ValueError('Invalid backup retention period')
     prefix = os.environ['BACKUP_PREFIX'].strip('/') + '/' + project + '/'
     bucket = os.environ['BACKUP_BUCKET']
     s3 = boto3.client('s3', endpoint_url=os.environ['BACKUP_ENDPOINT'], region_name=os.environ.get('BACKUP_REGION', 'us-east-1'),
@@ -130,7 +128,7 @@ def main():
                             item['Key'] == prefix+value['id']+'.json' and value.get('key') == prefix+value['id']+'.zip'):
                         records.append(value)
                 except (ValueError, KeyError): continue
-    for old in expired_backups(records, datetime.now(timezone.utc), days):
+    for old in expired_backups(records, datetime.now(timezone.utc)):
         if old['id'] != backup_id:
             s3.delete_objects(Bucket=bucket, Delete={'Objects':[{'Key':old['key']},{'Key':prefix+old['id']+'.json'}]})
 
