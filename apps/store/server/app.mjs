@@ -604,7 +604,8 @@ export function storeApp({ db, provider, env = process.env }) {
     if (!uuid.test(req.params.id)) return error(res,404,'Subscription unavailable.');
     const {rows:[row]} = await db.query(
       "SELECT s.status,s.instance_id,s.deleted_at,a.email FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1",[req.params.id]);
-    if (!row || row.status!=='ready' || row.deleted_at || row.instance_id!=='managed-'+req.params.id || !provider?.password)
+    if (!row) return error(res,404,'Subscription unavailable.');
+    if (row.status!=='ready' || row.deleted_at || row.instance_id!=='managed-'+req.params.id || !provider?.password)
       return error(res,409,'Odoo password reset requires a provisioned HMLAB subscription.');
     try {
       const result = await provider.password(row.instance_id);
