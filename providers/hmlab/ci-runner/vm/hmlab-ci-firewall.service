@@ -1,0 +1,13 @@
+[Unit]
+Description=HMLAB CI runner egress firewall (blocks the HMLAB LAN)
+Before=network-pre.target docker.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/hmlab-ci/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet hmlab_ci
+
+[Install]
+WantedBy=multi-user.target

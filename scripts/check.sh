@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 sh scripts/python.sh scripts/check-repository.py
 node --test apps/portal/tests/*.test.mjs
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
+# Proxmox CI runner controller and cloud-init renderer (docs/PROXMOX-CI-RUNNERS.md).
+sh scripts/python.sh -m unittest discover -s providers/hmlab/ci-runner/tests -p 'test_*.py'
 if command -v helm >/dev/null 2>&1; then
   helm lint ./apps/portal/chart -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml
   # Helm stores each revision in a 1 MiB Secret; keep the portal and its Shell assets under budget.
