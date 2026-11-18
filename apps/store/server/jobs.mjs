@@ -5,10 +5,19 @@ import { email } from './mail.mjs';
 import { tenantAccessToken } from './tenant-access.mjs';
 
 const licenceKinds = ['licence-warning','licence-expiry','licence-suspended'];
+export const mailKinds = ['received','ready','reset','verify','exists','invite','admin-alert',...licenceKinds];
+
+// A short, safe description of a failure for the log and jobs.error: error codes only, never
+// recipients, links, tokens or server replies (which can echo addresses).
+export function failureSummary(failure) {
+  const safe = value => value !== undefined && value !== null && /^[\w.-]{1,40}$/.test(String(value));
+  const parts = [failure?.code, failure?.responseCode, failure?.status].filter(safe);
+  return parts.length ? parts.join(' ') : safe(failure?.name) ? failure.name : 'unknown';
+}
 
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
-  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? ['received','ready','reset','verify','exists','invite','admin-alert',...licenceKinds] : [])];
+  const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? mailKinds : [])];
   if (!kinds.length) return false;
   const { rows:[job] } = await db.query(
     `UPDATE jobs SET lease_token=$1,lease_until=now()+interval '90 seconds',attempts=attempts+1
@@ -96,13 +105,17 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       await db.query("UPDATE jobs SET completed_at=now(),payload='{}',lease_token=NULL,lease_until=NULL,error=NULL WHERE id=$1 AND lease_token=$2",[job.id,lease]);
     }
   } catch (failure) {
+    const mail = mailKinds.includes(job.kind);
+    const summary = (mail ? 'Email delivery failed: ' : 'Delivery or provisioning attempt failed: ') + failureSummary(failure);
+    console.error('Store job failed', job.kind, 'attempt', job.attempts, summary);
     await transaction(db, async client => {
       const terminal = job.kind!=='retirement' && ((!job.payload.restore || awaitingRestoreReservation) && job.attempts >= maxAttempts ||
         job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status));
       const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
         available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
-        payload=CASE WHEN $4 AND kind IN ('reset','verify','exists','invite','admin-alert') THEN '{}' ELSE payload END,error='Delivery or provisioning attempt failed'
-        WHERE id=$1 AND lease_token=$2`, [job.id,lease,Math.min(300,2**job.attempts),terminal]);
+        payload=CASE WHEN $4 AND kind IN ('reset','verify','exists','invite','admin-alert') THEN '{}' ELSE payload END,error=$5
+        WHERE id=$1 AND lease_token=$2`, [job.id,lease,Math.min(300,2**job.attempts),terminal,summary]);
+      if (rowCount && terminal) console.error('Store job gave up', job.kind, 'after', job.attempts, 'attempts');
       if (rowCount && terminal && job.kind==='provision') await client.query(
         "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
     });

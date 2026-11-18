@@ -5,10 +5,19 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { storeApp } from '../server/app.mjs';
 import { connect } from '../server/db.mjs';
-import { workOnce } from '../server/jobs.mjs';
+import { failureSummary, workOnce } from '../server/jobs.mjs';
 import { email as mailFor } from '../server/mail.mjs';
 import { hashPassword } from '../server/security.mjs';
 import { codeFor, enrollAdmin, testMfaKey } from './mfa-helper.mjs';
+
+test('failure summaries keep error codes and drop anything else', () => {
+  assert.equal(failureSummary(Object.assign(new Error('421 Try again later for someone@example.test'),
+    { code: 'ECONNECTION', responseCode: 421, response: '421 someone@example.test' })), 'ECONNECTION 421');
+  assert.equal(failureSummary({ status: 502 }), '502');
+  assert.equal(failureSummary({ code: 'bad value with spaces <a@b.c>' }), 'unknown');
+  assert.equal(failureSummary(new TypeError('x')), 'TypeError');
+  assert.equal(failureSummary(undefined), 'unknown');
+});
 
 test('invitation and alert emails link to the right pages', () => {
   const invite = mailFor('invite', { token: 't'.repeat(43), invitedBy: 'boss@example.test' }, 'https://store.example');
@@ -162,4 +171,34 @@ test('administrators invite, accept, revoke and remove other administrators', { 
   assert.equal((await post('/mfa/verify', { code: codeFor(inviteeSecret, 1) }, again)).status, 200);
   assert.equal((await call('/subscriptions', { cookie: again })).status, 200);
   assert.equal((await call('/admin/requests', { cookie: again })).status, 403);
+
+  // A failing relay: the job keeps only the error code, admins see a banner, and giving up is reported.
+  const pendingInvite = await post('/admin/invitations/' + (await (async () => {
+    await resetStep();
+    const made = await post('/admin/invitations', { email: 'mailfail-' + run + '@example.test', code: codeFor(secret) });
+    assert.equal(made.status, 201);
+    return made.body.invitation.id;
+  })()) + '/resend', {});
+  assert.equal(pendingInvite.status, 200);
+  const failing = async () => { throw Object.assign(new Error('421 for mailfail@example.test'), { code: 'ECONNECTION', responseCode: 421 }); };
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  try { while (await workOnce({ db, deliver: failing, origin: env.STORE_ORIGIN, tenantAccessKey: 'local' })) {} }
+  finally { console.error = originalError; }
+  assert.ok(logged.some(line => line === 'Store job failed invite attempt 1 Email delivery failed: ECONNECTION 421'), logged.join('\n'));
+  assert.ok(logged.every(line => !line.includes('@')));
+  const { rows: failedJobs } = await db.query("SELECT error FROM jobs WHERE kind='invite' AND completed_at IS NULL");
+  assert.deepEqual(failedJobs.map(row => row.error), ['Email delivery failed: ECONNECTION 421']);
+  let health = (await call('/admin/requests', { cookie: owner })).body.mail;
+  assert.deepEqual(health, { retrying: 1, failed: 0, lastError: 'Email delivery failed: ECONNECTION 421' });
+  // After the last attempt the worker gives up and the banner counts it for 24 hours.
+  await db.query("UPDATE jobs SET attempts=15,available_at=now() WHERE kind='invite' AND completed_at IS NULL");
+  console.error = (...args) => logged.push(args.join(' '));
+  try { while (await workOnce({ db, deliver: failing, origin: env.STORE_ORIGIN, tenantAccessKey: 'local' })) {} }
+  finally { console.error = originalError; }
+  assert.ok(logged.includes('Store job gave up invite after 16 attempts'));
+  health = (await call('/admin/requests', { cookie: owner })).body.mail;
+  assert.deepEqual(health, { retrying: 0, failed: 1, lastError: 'Email delivery failed: ECONNECTION 421' });
+  assert.equal((await db.query("SELECT payload FROM jobs WHERE kind='invite' AND error IS NOT NULL")).rows[0].payload.token, undefined);
 });

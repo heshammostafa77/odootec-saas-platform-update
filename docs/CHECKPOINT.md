@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store email failure alerting (pull request, not deployed)
+
+2026-11-18. Branch `feat/store-mail-alerting`. After the silent relay outage (revision 65):
+
+- The worker logs every failed job (`Store job failed <kind> attempt <n> Email delivery failed: <code>`)
+  and `Store job gave up` at the end; `jobs.error` keeps the same code. Codes only, no recipients.
+- Admin pages show an "Emails are not being delivered" banner while an email is being retried or was
+  given up in the last 24 hours (`mail` in `/api/admin/requests`).
+- Prometheus: Store database exporter query `store_jobs` (`apps/store/infra/monitoring-queries.yaml`),
+  PodMonitor `odootec-store-postgres` (`scrapes.yaml`), alerts `StoreJobsRetrying`, `StoreJobsGaveUp`,
+  `StoreJobMetricsMissing` (`alerts.yaml`, group `odootec-store`). Store values open port 9187 to
+  Prometheus (`networkPolicy.database.metrics`).
+- Rollout (each step separately approved): Store Helm upgrade with the new image and
+  `--set networkPolicy.database.metrics.namespace=hmlab-monitoring`; apply the ConfigMap and patch the
+  Cluster's `customQueriesConfigMap` (commands in `apps/store/README.md`, "Email delivery alerts"; do
+  not re-apply `hmlab-database.yaml`); `kubectl diff` then apply `scrapes.yaml` and `alerts.yaml`.
+- Checked: Alertmanager's own e-mail through the relay works (15 sent, 0 failed), but it shares the
+  relay, so the banner is the fallback when the relay refuses everything.
+
 ## Store email delivery fixed: SMTP greeting name (deployed)
 
 2026-11-18. PR #135 (merge `3b2fef0`). No Store email was being delivered: `smtp-relay.gmail.com`

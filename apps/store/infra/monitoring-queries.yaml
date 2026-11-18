@@ -1,0 +1,33 @@
+# Store background-job health as Prometheus metrics, collected by the CloudNativePG exporter (port 9187)
+# on the primary only. Scraped by PodMonitor odootec-store-postgres (providers/hmlab/manifests/monitoring/
+# scrapes.yaml); alerts StoreJobsRetrying and StoreJobsGaveUp (alerts.yaml) e-mail the owner.
+# Apply: kubectl apply -f apps/store/infra/monitoring-queries.yaml, then add it to the Cluster's
+# spec.monitoring.customQueriesConfigMap (see the patch command in apps/store/README.md, "Alerts").
+# Counts only: no recipients, payloads or error texts leave the database.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: odootec-store-monitoring
+  namespace: odootec-store
+  labels:
+    cnpg.io/reload: "true"
+data:
+  queries: |
+    store_jobs:
+      primary: true
+      target_databases: [odootec_store]
+      query: |
+        SELECT kind,
+          count(*) FILTER (WHERE completed_at IS NULL AND error IS NOT NULL) AS retrying,
+          count(*) FILTER (WHERE completed_at > now() - interval '24 hours' AND error IS NOT NULL) AS failed_24h
+        FROM jobs GROUP BY kind
+      metrics:
+        - kind:
+            usage: LABEL
+            description: Store job kind (an email type, provision or retirement)
+        - retrying:
+            usage: GAUGE
+            description: Jobs that failed at least once and are waiting to be retried
+        - failed_24h:
+            usage: GAUGE
+            description: Jobs the worker gave up on in the last 24 hours

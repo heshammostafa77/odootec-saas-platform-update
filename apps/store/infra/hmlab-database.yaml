@@ -54,6 +54,12 @@ spec:
   instances: 2
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
   enableSuperuserAccess: false
+  # Store job health metrics (monitoring-queries.yaml) next to the operator's default queries.
+  # Live clusters get this through `kubectl patch`, not by re-applying this file (see apps/store/README.md).
+  monitoring:
+    customQueriesConfigMap:
+      - {name: cnpg-default-monitoring, key: queries}
+      - {name: odootec-store-monitoring, key: queries}
   affinity:
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required

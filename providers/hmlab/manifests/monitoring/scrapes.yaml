@@ -43,3 +43,25 @@ spec:
         - sourceLabels: [envoy_cluster_name]
           regex: httproute/hmlab-projects/.+
           action: keep
+---
+# Store PostgreSQL exporter: Store job health (apps/store/infra/monitoring-queries.yaml). Needs the Store
+# release value networkPolicy.database.metrics.namespace=hmlab-monitoring to open port 9187.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: odootec-store-postgres
+  namespace: hmlab-monitoring
+spec:
+  namespaceSelector:
+    matchNames: [odootec-store]
+  selector:
+    matchLabels:
+      cnpg.io/cluster: odootec-store-db
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: cnpg_store_jobs_.+|cnpg_collector_up
+          action: keep
+

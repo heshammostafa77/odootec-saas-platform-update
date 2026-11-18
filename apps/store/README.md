@@ -176,6 +176,31 @@ the name of a Kubernetes Secret in `odootec-store` containing
 worker requires STARTTLS. Verify delivery to an internal test mailbox before
 opening the pilot to customers.
 
+### Email delivery alerts
+
+A failed send is logged by the worker as `Store job failed <kind> attempt <n> Email delivery failed:
+<code>` (no recipients or links), and the job's `error` holds the same code. Emails retry for about an
+hour; then the worker logs `Store job gave up` and the email is dropped.
+
+- **Admin banner:** every admin page shows "Emails are not being delivered" while an email is waiting
+  to be retried or was given up in the last 24 hours, with the last error code.
+- **Prometheus:** `apps/store/infra/monitoring-queries.yaml` exposes `cnpg_store_jobs_retrying` and
+  `cnpg_store_jobs_failed_24h` (per job kind) from the database exporter on the primary. Alerts in
+  `providers/hmlab/manifests/monitoring/alerts.yaml` (group `odootec-store`): `StoreJobsRetrying`
+  (warning, 10 minutes), `StoreJobsGaveUp` (critical) and `StoreJobMetricsMissing`. Alertmanager
+  e-mails them through the same relay, so a full relay outage silences them too; the banner still shows.
+- **Rollout:** apply the ConfigMap, then add it to the database cluster without re-applying
+  `hmlab-database.yaml`:
+
+  ```bash
+  kubectl apply -f apps/store/infra/monitoring-queries.yaml
+  kubectl -n odootec-store patch cluster odootec-store-db --type merge -p '{"spec":{"monitoring":{"customQueriesConfigMap":[{"name":"cnpg-default-monitoring","key":"queries"},{"name":"odootec-store-monitoring","key":"queries"}]}}}'
+  ```
+
+  Upgrade the Store release with `networkPolicy.database.metrics.namespace=hmlab-monitoring` (in
+  `values-hmlab.yaml`) so Prometheus may reach port 9187, then apply `scrapes.yaml` and `alerts.yaml`
+  from `providers/hmlab/manifests/monitoring/`.
+
 ## HMLAB provider contract
 
 In the HMLAB portal, open **Projects → Settings → SaaS Packages**. The platform
