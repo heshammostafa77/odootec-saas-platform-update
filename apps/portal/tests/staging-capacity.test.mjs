@@ -31,11 +31,14 @@ test('resource reservation handles restartable init sidecars, sequential init an
 test('operator availability and observed generation gate database operations',async()=>{
  await assert.rejects(operatorReady(async()=>({status:200,data:{metadata:{generation:2},status:{observedGeneration:1,availableReplicas:1}}}),{}),/Database service/);
 });
-test('per-project and platform staging limits reject before touching infrastructure',async()=>{
+test('the per-project staging limit rejects before touching infrastructure; there is no platform count cap',async()=>{
  const config={provisioning:{namespace:'test',databaseInstances:1,stagingCapacity:{enabled:true,maxPerProject:2,maxTotal:2}}};
  const admit=stagingAdmission(()=>{throw Error('unexpected call');},config);
- await assert.rejects(admit({project:'p',stages:[{},{}],projects:[]}),/project has reached/);
- await assert.rejects(admit({project:'p',stages:[],projects:[{record:{data:{stagingEnvironments:'[{"name":"a"},{"name":"b"}]'}}}]}),/platform Staging/);
+ await assert.rejects(admit({project:'p',stages:[{},{}],projects:[]}),/project has reached its limit of 2/);
+ await assert.rejects(admit({project:'p',stages:[{}],limit:1,projects:[]}),/project has reached its limit of 1/);
+ // Many Staging environments elsewhere no longer stop admission by count; it goes on to the live capacity checks.
+ const many=JSON.stringify(Array.from({length:20},(_,i)=>({name:'s'+i})));
+ await assert.rejects(admit({project:'p',stages:[],limit:5,projects:[{record:{data:{stagingEnvironments:many}}}]}),/unexpected call/);
 });
 test('full admission requires current metrics and never mutates infrastructure',async()=>{
  const f=fixture();let stale=false;

@@ -329,7 +329,9 @@ keeping its GitHub branch. **Delete Project** keeps the GitHub repository.
 Enforcement:
 
 - **Staging**: a new fork is refused when the project already has its Staging limit. The project
-  limit replaces the capacity policy's `maxPerProject`; the platform total (`maxTotal`) still applies.
+  limit replaces the capacity policy's `maxPerProject`. There is no platform-wide count cap
+  (`maxTotal` is ignored since 2026-11-18); the live CPU, memory and disk admission checks still refuse
+  a Staging environment the cluster has no room for.
 - **Development**: a push to a branch that is not Production or Staging is refused once the project
   already has its limit of Development branches, counted as branches that still exist on GitHub and
   have Development builds (`main` counts). The refused push appears in the branch history as a failed
