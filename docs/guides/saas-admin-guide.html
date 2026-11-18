@@ -11,13 +11,13 @@
   <div class="brand">OdooTec Store Admin · HMLAB portal</div>
   <div>
     <h1>SaaS Admin Guide</h1>
-    <p class="subtitle">Approving requests, operating customer subscriptions, restoring backups, rolling out SaaS Kit updates and retiring subscriptions safely.</p>
+    <p class="subtitle">Approving requests, operating customer subscriptions and licences, restoring backups, rolling out SaaS Kit updates, retiring subscriptions safely and managing administrators.</p>
   </div>
   <div class="meta">
     <div>Audience: OdooTec Store administrators and the platform owner</div>
     <div>Store Admin: https://store.dev.odootec.com/admin · Portal: https://portal.dev.odootec.com</div>
     <div>Training video (SaaS Kit updates): https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</div>
-    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”).</div>
+    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning screenshots (3.4, 4.7) use fictional data (“Nile Foods”, “Delta Builders”).</div>
   </div>
 </section>
 
@@ -28,9 +28,9 @@
     <li><a href="#requests">Approve or decline requests</a>
       <ol><li>Requests list</li><li>Review one request</li></ol></li>
     <li><a href="#customers">Customers and filters</a>
-      <ol><li>Ready</li><li>Retired</li><li>Deleted</li></ol></li>
+      <ol><li>Ready</li><li>Retired</li><li>Deleted</li><li>Licence issues</li></ol></li>
     <li><a href="#subscription">Operate a subscription</a>
-      <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li></ol></li>
+      <ol><li>Overview</li><li>Usage</li><li>Backups</li><li>Logs</li><li>Resources (sizing)</li><li>Suspend and resume</li><li>Licence: warnings, grace and suspension</li></ol></li>
     <li><a href="#restore">Restore from a backup</a></li>
     <li><a href="#updates">SaaS Kit updates</a>
       <ol><li>How a Kit release reaches tenants</li><li>Before pinning: prepare and review the release</li><li>The initial_database module</li><li>Example: add a new module</li><li>Change or remove a module</li><li>Pin a Kit release (portal: SaaS Packages)</li><li>Review the Updates page</li><li>Update one tenant</li><li>Roll out to several tenants</li><li>Check the result</li></ol></li>
@@ -39,19 +39,23 @@
     <li><a href="#portal">Portal views for SaaS</a>
       <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li></ol></li>
     <li><a href="#defaults">New subscription defaults</a></li>
+    <li><a href="#admins">Administrators and your profile</a>
+      <ol><li>Your profile and sign-in codes</li><li>Invite an administrator</li><li>Accept an invitation</li><li>Resend, revoke or remove</li></ol></li>
   </ol>
 </nav>
 
 <section class="part" id="signin">
   <h2>1. Sign in and find your way</h2>
-  <p class="intro">Store Admin lives at <strong>https://store.dev.odootec.com/admin</strong>. Sign in with your administrator account; multi-factor authentication (MFA) is required before any admin page opens. Never share or store passwords or MFA codes in tickets or chats.</p>
+  <p class="intro">Store Admin lives at <strong>https://store.dev.odootec.com/admin</strong>. Sign in with your administrator account, then enter the 6-digit code from your authenticator app: sign-in codes are required for every administrator before any admin page opens. Never share or store passwords or sign-in codes in tickets or chats. On a phone, the header links move into the menu panel, which then also shows <strong>Admin</strong> (and <strong>Sign in</strong> for signed-out visitors).</p>
   <table class="ref">
     <tr><th style="width:22%">Menu</th><th>Use it to</th></tr>
     <tr><td><strong>Requests</strong></td><td>Approve, decline or delete new subscription requests and follow provisioning. The badge counts requests waiting for you.</td></tr>
-    <tr><td><strong>Customers</strong></td><td>Find a customer account and operate its subscriptions (tabs, suspend, restore, danger zone).</td></tr>
+    <tr><td><strong>Customers</strong></td><td>Find a customer account, check users and expiry against the licence, and operate its subscriptions (tabs, suspend, restore, danger zone).</td></tr>
     <tr><td><strong>Instances</strong></td><td>Compare resource usage across all running instances.</td></tr>
     <tr><td><strong>Updates</strong></td><td>Roll a pinned SaaS Kit release out to existing tenants.</td></tr>
-    <tr><td><strong>Defaults</strong></td><td>Set compute, storage and backup retention for new subscriptions.</td></tr>
+    <tr><td><strong>Defaults</strong></td><td>Set compute limits and volume sizes for new subscriptions.</td></tr>
+    <tr><td><strong>Administrators</strong></td><td>Invite, resend, revoke or remove administrators and see recent changes (section 10).</td></tr>
+    <tr><td><strong>Profile</strong></td><td>Edit your name and company, and move your sign-in codes to a new phone (section 10.1).</td></tr>
   </table>
 </section>
 
@@ -60,8 +64,8 @@
 
   <div class="step">
     <h3><span class="n">2.1</span>Open Requests</h3>
-    <p>The tiles count requests <strong>Awaiting review</strong>, <strong>Provisioning</strong>, <strong>Ready</strong> and <strong>Needs attention</strong>; select a tile to filter. Use the search box (customer, email, solution or request ID) or the status list, which also offers Declined, Retired, Deleted, Suspended and Expired. The list refreshes every 10 seconds. Select a row to review it.</p>
-    <figure><img src="images/admin/01-requests.jpg" alt=""><figcaption>Subscription requests.</figcaption></figure>
+    <p>The tiles count requests <strong>Awaiting review</strong>, <strong>Provisioning</strong>, <strong>Ready</strong> and <strong>Needs attention</strong>; select a tile to filter. Use the search box (customer, email, solution or request ID) or the status list. The list opens on <strong>Active requests</strong>, which hides finished ones (Retired, Deleted and Declined); the counter shows how many of all requests are listed, for example <em>2 of 8</em>. Choose <strong>All statuses</strong> or a single status to see the finished ones, and select a tile again to go back to Active requests. The list refreshes every 10 seconds. Select a row to review it.</p>
+    <figure><img src="images/admin/01-requests.jpg" alt=""><figcaption>Subscription requests, showing Active requests.</figcaption></figure>
   </div>
 
   <div class="step">
@@ -79,7 +83,7 @@
 
 <section class="part" id="customers">
   <h2>3. Customers and filters</h2>
-  <p class="intro">Customers lists each account with its instances and status badges. Search by name, email or company and narrow the list with the <strong>Subscription status</strong> filter: All, Ready, Awaiting review, Provisioning, Needs attention, Declined, Retired and Deleted.</p>
+  <p class="intro">Customers lists each account with its instances and status badges. Search by name, email or company and narrow the list with the <strong>Subscription status</strong> filter: All, Ready, Awaiting review, Provisioning, Needs attention, Declined, Retired, Deleted and <strong>Licence issues</strong>. For each ready instance the table shows <strong>Users</strong> (active Odoo users / included users), the <strong>Expires</strong> date (orange within 14 days) and a <strong>Licence</strong> label: <em>Within licence</em>, <em>Over user limit</em>, <em>Expires in N days</em>, <em>Expired</em>, <em>Suspended: user limit</em> or <em>Suspended: expired</em>. On a phone each customer is shown as a card.</p>
 
   <div class="step">
     <h3><span class="n">3.1</span>Ready</h3>
@@ -98,6 +102,13 @@
     <p><strong>Deleted</strong> subscriptions are hidden from the customer and from the other filters. Administrators still see them here with their history and the retained final backup.</p>
     <figure><img src="images/admin/05-customers-deleted.jpg" alt=""><figcaption>Customers filtered to Deleted.</figcaption></figure>
   </div>
+
+  <div class="step">
+    <h3><span class="n">3.4</span>Licence issues</h3>
+    <p><strong>Licence issues</strong> lists only subscriptions that have more active users than they include, expire within 14 days, or are suspended because of their licence. A customer with a problem also gets a red <strong>Licence issue</strong> mark. Check this filter regularly, and always before switching licence enforcement on (section 4.7).</p>
+    <figure><img src="images/admin/22-licence-issues.jpg" alt=""><figcaption>Licence issues filter (fictional customers).</figcaption></figure>
+    <div class="note"><strong>Who counts as a user.</strong> Active internal Odoo users, including the customer's own administrator login. Portal and public users and Odoo's built-in service users (OdooBot and the public, default and portal templates) are not counted. The Store checks each ready subscription about every hour; <em>Not checked yet</em> means the first check has not run.</div>
+  </div>
 </section>
 
 <section class="part" id="subscription">
@@ -106,13 +117,13 @@
 
   <div class="step">
     <h3><span class="n">4.1</span>Overview</h3>
-    <p>Solution, term, users, request date, Odoo address, Odoo access (for example <em>Operational</em>), expiry, database state, portal project and deployed revision. <strong>Edit name</strong> changes the customer's display name.</p>
-    <figure><img src="images/admin/06-sub-overview.jpg" alt=""><figcaption>Subscription Overview.</figcaption></figure>
+    <p>Solution, term, users, request date, Odoo address, Odoo access (for example <em>Operational</em>), expiry, database state, portal project and deployed revision. Below them the <strong>Licence</strong> panel shows active users against included users, when users were last checked and the expiry date (section 4.7). <strong>Edit name</strong> changes the customer's display name.</p>
+    <figure><img src="images/admin/06-sub-overview.jpg" alt=""><figcaption>Subscription Overview with the Licence panel.</figcaption></figure>
   </div>
 
   <div class="step">
     <h3><span class="n">4.2</span>Usage</h3>
-    <p>CPU and memory for Odoo and PostgreSQL, database size and filestore size, for the chosen <strong>Time range</strong>. Use it to spot a tenant that needs more resources (section 4.5).</p>
+    <p>CPU and memory for Odoo and PostgreSQL, database size and filestore size, for the chosen <strong>Time range</strong>. Charts are shown two per row (one per row on narrow screens). Use it to spot a tenant that needs more resources (section 4.5).</p>
     <figure><img src="images/admin/07-sub-usage.jpg" alt=""><figcaption>Usage graphs.</figcaption></figure>
   </div>
 
@@ -120,7 +131,7 @@
     <h3><span class="n">4.3</span>Backups</h3>
     <p>All <strong>Scheduled</strong> (daily), <strong>Manual</strong>, <strong>Backup</strong> (pre-update) and final backups, with status and size. Each completed backup offers <strong>Restore to new instance</strong> (section 5). <strong>Refresh</strong> reloads the list.</p>
     <figure><img src="images/admin/08-sub-backups.jpg" alt=""><figcaption>Backups of a subscription.</figcaption></figure>
-    <div class="note"><strong>Retention.</strong> Daily backups keep 7 daily, 4 weekly and 3 monthly points; manual and pre-update backups are kept 7 days, unless the subscription's sizing sets a fixed number of days.</div>
+    <div class="note"><strong>Retention.</strong> Every tenant follows the same platform policy, which cannot be changed per subscription: daily backups keep 7 daily, 4 weekly and 3 monthly points; manual, pre-update and rollback backups are kept 7 days; final retirement backups are never removed by the schedule (section 7.2 covers deletion).</div>
   </div>
 
   <div class="step">
@@ -131,7 +142,7 @@
 
   <div class="step">
     <h3><span class="n">4.5</span>Resources (sizing)</h3>
-    <p>Set Odoo and PostgreSQL CPU and RAM limits within the ranges shown, and the backup retention in days (1–365; empty keeps the standard policy). Volume sizes are fixed after provisioning. Saving compute limits can restart Odoo or PostgreSQL, so do it in a quiet period.</p>
+    <p>Set Odoo and PostgreSQL CPU and RAM limits within the ranges shown. Volume sizes are fixed after provisioning, and backups follow the platform policy (section 4.3), so there is no retention setting here. Saving compute limits can restart Odoo or PostgreSQL, so do it in a quiet period.</p>
     <figure><img src="images/admin/10-sub-resources.jpg" alt=""><figcaption>Resources tab.</figcaption></figure>
   </div>
 
@@ -139,6 +150,27 @@
     <h3><span class="n">4.6</span>Suspend and resume</h3>
     <p><strong>Suspend</strong> asks for confirmation: <em>the customer can no longer use the Odoo address; the database and backups are kept, and you can resume access at any time.</em> Choose <strong>Suspend access</strong> to confirm or <strong>Cancel</strong>. A suspended subscription shows <strong>Resume access</strong> in the same place; the customer sees <em>Suspended</em>.</p>
     <figure><img src="images/admin/11-suspend-dialog.jpg" alt=""><figcaption>Suspend confirmation (cancelled in this example).</figcaption></figure>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">4.7</span>Licence: warnings, grace and suspension</h3>
+    <p>A subscription is sold for a number of users and a term. The Store compares them with the tenant every hour. What happens next depends on the enforcement mode, set by the platform operator in the Store chart (<span class="mono">licence.enforcement</span>):</p>
+    <table class="ref">
+      <tr><th style="width:18%">Mode</th><th>Behaviour</th></tr>
+      <tr><td><strong>monitor</strong> (current)</td><td>Records users and expiry and shows the labels above. No emails and no automatic suspension.</td></tr>
+      <tr><td><strong>enforce</strong></td><td>Also emails the customer, gives a grace period and suspends Odoo automatically when it ends.</td></tr>
+      <tr><td><strong>off</strong></td><td>No checks.</td></tr>
+    </table>
+    <p>With <strong>enforce</strong>:</p>
+    <table class="ref">
+      <tr><th style="width:18%">Problem</th><th>Customer is warned</th><th>Suspended on</th><th>Clears by itself when</th></tr>
+      <tr><td>More users than included</td><td>Email with the count, the limit and the deadline</td><td>7 days after the first warning</td><td>A check finds no more users than included</td></tr>
+      <tr><td>Subscription ends</td><td>Emails 14, 7 and 1 days before the expiry date</td><td>The expiry date, or 7 days after the first notice if that is later</td><td>The subscription is renewed (later expiry date)</td></tr>
+    </table>
+    <p>Each warning is emailed once. Retired and deleted subscriptions get nothing, and a failed user count never suspends a tenant. The customer sees the same warning on <em>My subscription</em>.</p>
+    <p>In the <strong>Licence</strong> panel an open warning shows when it was first sent and when the tenant will be suspended. To give the customer more time, choose 3, 7, 14 or 30 days under <strong>Extend grace period by</strong> and select <strong>Extend</strong>. After an automatic suspension the header button becomes <strong>Resume access</strong>; resuming lifts the suspension, but if the problem is still there the next check starts a new warning and grace period. A suspension you made yourself (section 4.6) is respected: no licence warnings are opened while it lasts.</p>
+    <figure><img src="images/admin/23-licence-panel.jpg" alt=""><figcaption>Licence panel with an open user-limit warning and Extend grace period (fictional data).</figcaption></figure>
+    <div class="warn"><strong>Before switching to enforce.</strong> Review Customers → Licence issues first: every subscription that is already over its limit gets a warning at the first check. Full rules: <span class="mono">docs/LICENCE-ENFORCEMENT.md</span>.</div>
   </div>
 </section>
 
@@ -340,6 +372,7 @@ def migrate(cr, version):
       <li>keeps the three backups for <strong>12 months</strong>, then removes them. Restore from the final backup works until then.</li>
     </ol>
     <figure><img src="images/admin/17-delete-retired.jpg" alt=""><figcaption>Delete retired subscription on a retired disposable tenant (nothing typed).</figcaption></figure>
+    <p>After you confirm a deletion (here, in <em>Delete retired subscription</em> or in <em>Retire failed subscription</em>), Store Admin returns to <strong>Customers</strong> and shows a one-time green notice, for example <em>“nile-foods.dev.odootec.com is being deleted. The verified final backup is kept in private storage.”</em> Reloading the page does not show it again. <em>Prepare final backup</em> keeps you on the page, because it needs the second confirmation.</p>
   </div>
 </section>
 
@@ -363,10 +396,57 @@ def migrate(cr, version):
   <h2>9. New subscription defaults</h2>
   <div class="step">
     <h3><span class="n">9.1</span>Defaults</h3>
-    <p><strong>Defaults</strong> sets the compute limits, volume sizes and backup retention used when a new subscription is provisioned. Changes apply only to subscriptions approved afterwards; change an existing tenant in its Resources tab.</p>
+    <p><strong>Defaults</strong> sets the compute limits and volume sizes used when a new subscription is provisioned. Backups always follow the platform policy (section 4.3). Changes apply only to subscriptions approved afterwards; change an existing tenant in its Resources tab.</p>
     <figure><img src="images/admin/18-defaults.jpg" alt=""><figcaption>New subscription defaults.</figcaption></figure>
   </div>
-  <p class="small">Related runbooks: <span class="mono">docs/MANAGED-SAAS-PROVISIONING.md</span>, <span class="mono">docs/CONSTRUCTION-KIT-UPGRADES.md</span>, <span class="mono">docs/ENVIRONMENT-LIFECYCLE.md</span>.</p>
+</section>
+
+<section class="part" id="admins">
+  <h2>10. Administrators and your profile</h2>
+  <p class="intro">All administrators have the same rights. Every administrator must use an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar) to sign in.</p>
+
+  <div class="step">
+    <h3><span class="n">10.1</span>Your profile and sign-in codes</h3>
+    <p>Open <strong>Profile</strong> (under Account). <strong>Edit details</strong> changes your name and company; your email address and role are fixed. The page also shows when the account was created and your previous sign-in.</p>
+    <p>Under <strong>Two-factor authentication</strong> you see when sign-in codes were turned on and how many recovery codes are left. Administrators cannot turn codes off. To move them to a new phone:</p>
+    <ol>
+      <li>Select <strong>Set up a new device</strong> and enter a current code from your old phone, or a recovery code.</li>
+      <li>Scan the QR code with the new phone (or type the setup key) and enter the code it shows. Select <strong>Use this device</strong>.</li>
+      <li>Save the 10 new recovery codes in a password manager. Older recovery codes stop working, and your other sessions are signed out.</li>
+    </ol>
+    <p>Your old phone keeps working until the new one is confirmed.</p>
+    <figure><img src="images/admin/21-admin-profile.jpg" alt=""><figcaption>Administrator Profile: sign-in codes are Required.</figcaption></figure>
+    <div class="note"><strong>Lost phone and no recovery code?</strong> Another administrator cannot reset it in the browser. The platform operator runs <span class="mono">node server/reset-admin-mfa.mjs &lt;email&gt;</span> in the Store web pod; the next sign-in then sets up a new authenticator. The same command resets a customer who lost their phone.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.2</span>Invite an administrator</h3>
+    <p>Open <strong>Administrators</strong> (under Configure). It lists each administrator with whether sign-in codes are on, their last sign-in and when they were added, then <strong>Pending invitations</strong> and <strong>Recent changes</strong>.</p>
+    <figure><img src="images/admin/19-administrators.jpg" alt=""><figcaption>Administrators page.</figcaption></figure>
+    <ol>
+      <li>Select <strong>Invite administrator</strong>.</li>
+      <li>Enter their <strong>Email address</strong>, an optional <strong>Name</strong> and <strong>your current 6-digit code</strong>. The code is required again here, as a safety check.</li>
+      <li>Select <strong>Send invitation</strong>. They receive a link that works once, for 72 hours.</li>
+    </ol>
+    <figure><img src="images/admin/20-invite.jpg" alt=""><figcaption>Invite an administrator (form opened, not sent).</figcaption></figure>
+    <p>An email that already belongs to a customer account cannot be invited, so customer and administrator accounts stay separate; ask the person to use another address. At most 10 invitations can be pending at once.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.3</span>Accept an invitation</h3>
+    <p>The invited person opens the link, chooses a name and a password (at least 12 characters) and selects <strong>Create administrator account</strong>. Before any admin page opens they must set up an authenticator app: scan the QR code, enter a code and save their recovery codes. Every other administrator gets an email when someone joins.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">10.4</span>Resend, revoke or remove</h3>
+    <ul>
+      <li><strong>Resend</strong> on a pending invitation emails a new link; the old link stops working. Use it when the email did not arrive or the link expired.</li>
+      <li><strong>Revoke</strong> cancels a pending invitation.</li>
+      <li><strong>Remove</strong>, then your current code and <strong>Remove access</strong>, takes administrator access away. The account becomes a customer account and is signed out everywhere. You cannot remove yourself, so at least one administrator always remains. The removed person and the other administrators are emailed.</li>
+    </ul>
+    <p>Every change is listed under <strong>Recent changes</strong> with who made it and when.</p>
+  </div>
+  <p class="small">Related runbooks: <span class="mono">docs/MANAGED-SAAS-PROVISIONING.md</span>, <span class="mono">docs/CONSTRUCTION-KIT-UPGRADES.md</span>, <span class="mono">docs/ENVIRONMENT-LIFECYCLE.md</span>, <span class="mono">docs/LICENCE-ENFORCEMENT.md</span>.</p>
 </section>
 
 </body>

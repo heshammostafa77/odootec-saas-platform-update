@@ -17,6 +17,12 @@ and account names appear as "owner". Keep it that way when replacing a screensho
 No dialog was confirmed to take a screenshot: Approve, Suspend, Restore, Update,
 Rollout, Merge and Delete forms were opened and cancelled.
 
+Screens that need a state no test tenant has (licence warnings, the customer Profile and
+sign-in-code setup, recovery codes and the code step at sign-in) were captured from the Store
+UI built locally with fictional API data ("Nile Foods", "Delta Builders", an example setup key
+and example recovery codes). Their captions say "fictional data". No sign-in code was turned on
+or off, and no invitation was sent, to take a screenshot.
+
 ## Training video
 
 `saas-kit-updates-simulation.mp4` (6 min 20 s) walks through SaaS Kit updates with the

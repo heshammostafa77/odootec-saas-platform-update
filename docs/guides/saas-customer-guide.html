@@ -11,12 +11,12 @@
   <div class="brand">OdooTec Store</div>
   <div>
     <h1>SaaS Customer Guide</h1>
-    <p class="subtitle">How to create an account, request a hosted Odoo subscription, follow its approval and open your Odoo at <strong>store.dev.odootec.com</strong>.</p>
+    <p class="subtitle">How to create an account, request a hosted Odoo subscription, follow its approval, open your Odoo, stay within your licence and protect your account with sign-in codes at <strong>store.dev.odootec.com</strong>.</p>
   </div>
   <div class="meta">
     <div>Audience: customers of the OdooTec Store</div>
     <div>Environment: developer pilot (demo prices, no payment collected)</div>
-    <div>Screenshots: November 2026. Company names and emails are examples.</div>
+    <div>Screenshots: November 2026. Company names and emails are examples; the Profile and licence screenshots use fictional data (“Nile Foods”).</div>
   </div>
 </section>
 
@@ -28,9 +28,11 @@
     <li><a href="#request">Request a subscription</a>
       <ol><li>Choose a Kit</li><li>Users and period</li><li>Company workspace and Odoo address</li><li>Review and submit</li><li>Wait for approval</li></ol></li>
     <li><a href="#manage">Use your subscription</a>
-      <ol><li>My subscription</li><li>Instance health</li><li>Open Odoo</li></ol></li>
+      <ol><li>My subscription</li><li>Instance health</li><li>Open Odoo</li><li>Users, expiry and licence warnings</li></ol></li>
     <li><a href="#passwords">Passwords</a>
       <ol><li>Reset your Store password</li><li>Reset your Odoo password</li></ol></li>
+    <li><a href="#profile">Your profile and sign-in codes</a>
+      <ol><li>Profile</li><li>Turn on sign-in codes</li><li>Sign in with a code</li><li>New phone, turning codes off, lost phone</li></ol></li>
     <li><a href="#status">What each status means</a></li>
   </ol>
 </nav>
@@ -65,7 +67,7 @@
 
   <div class="step">
     <h3><span class="n">1.4</span>Sign in</h3>
-    <p>Next time, use <strong>Sign in</strong> (top right of the Store) with your email and password. After signing in you land on <strong>My subscriptions</strong>.</p>
+    <p>Next time, use <strong>Sign in</strong> (top right of the Store; on a phone, open the menu) with your email and password. If you turned on sign-in codes (section 5), the Store then asks for the 6-digit code from your phone. After signing in you land on <strong>My subscriptions</strong>.</p>
     <figure class="narrow"><img src="images/customer/03-sign-in.png" alt=""><figcaption>Sign in, or reset a forgotten password.</figcaption></figure>
   </div>
 </section>
@@ -118,10 +120,11 @@
     <p><strong>My subscription</strong> shows one subscription at a time; if you have several, pick one in the <strong>Subscription</strong> list. You see:</p>
     <ul>
       <li>the Kit, company, and a status badge (for example <strong>Ready</strong>);</li>
-      <li><strong>Included users</strong>, <strong>Subscription term</strong>, <strong>Plan price</strong> and <strong>Ready since</strong>;</li>
+      <li><strong>Included users</strong>, <strong>Active users</strong> (how many Odoo users you have now, shown in red when above the included number), <strong>Subscription term</strong>, <strong>Expires</strong>, <strong>Plan price</strong> and <strong>Ready since</strong>;</li>
       <li><strong>Your instance</strong>: the Odoo address and the <strong>Open Odoo</strong> button;</li>
       <li><strong>Subscription request</strong>: Submitted → Approved → Ready, each with its date.</li>
     </ul>
+    <p>Active users and expiry appear after the Store's first hourly check. A subscription that OdooTec has deleted no longer appears here.</p>
     <figure><img src="images/customer/08-my-subscription.jpg" alt=""><figcaption>My subscription for a ready instance.</figcaption></figure>
   </div>
 
@@ -134,8 +137,20 @@
   <div class="step">
     <h3><span class="n">3.3</span>Open Odoo</h3>
     <p><strong>First sign-in.</strong> When your instance is ready you receive the email <em>“Your Odoo instance is ready”</em>. Select <strong>Get Odoo access</strong> in it (the link is valid for 24 hours); it opens My subscription with an <strong>Odoo access</strong> panel. Select <strong>Show initial credentials</strong> to see your Odoo username and initial password, then <strong>Open Odoo</strong>. Change this password after your first Odoo sign-in.</p>
-    <p><strong>Later.</strong> Select <strong>Open Odoo</strong> (on My subscription or Instance health) or type your address, for example <span class="mono">https://example-builders.dev.odootec.com</span>. Inside Odoo, invite your colleagues up to the number of included users.</p>
+    <p><strong>Later.</strong> Select <strong>Open Odoo</strong> (on My subscription or Instance health) or type your address, for example <span class="mono">https://example-builders.dev.odootec.com</span>. Inside Odoo, invite your colleagues up to the number of included users (section 3.4).</p>
     <figure><img src="images/customer/11-odoo-login.jpg" alt=""><figcaption>The Odoo sign-in page of your instance.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.4</span>Users, expiry and licence warnings</h3>
+    <p>Your subscription includes a number of Odoo users for a period. OdooTec checks both about every hour.</p>
+    <ul>
+      <li><strong>Who counts.</strong> Every active internal Odoo user, including your own administrator login. Portal users (customers and suppliers who only see their own documents) and Odoo's built-in system users do not count. Archived users do not count.</li>
+      <li><strong>Too many users.</strong> You receive an email and a red notice on My subscription with the number of users, the limit and a deadline, normally 7 days later. Before the deadline, archive users you no longer need in Odoo (<em>Settings → Users</em>, select the user, <em>Action → Archive</em>) or contact OdooTec to add users. The warning clears by itself at the next check once you are within the limit.</li>
+      <li><strong>End of subscription.</strong> You receive reminders 14, 7 and 1 days before the expiry date, and the notice shows when access ends. Contact OdooTec to renew; the reminder clears once the subscription is renewed.</li>
+      <li><strong>After the deadline.</strong> Odoo access is suspended. Your data and backups are kept. Contact OdooTec to add users or renew, and access is restored.</li>
+    </ul>
+    <figure><img src="images/customer/16-licence-notice.jpg" alt=""><figcaption>My subscription with more active users than included (fictional data).</figcaption></figure>
   </div>
 </section>
 
@@ -156,8 +171,48 @@
   </div>
 </section>
 
+<section class="part" id="profile">
+  <h2>5. Your profile and sign-in codes</h2>
+  <p class="intro">Sign-in codes (two-factor authentication) are optional for customers, but recommended: with them on, someone who learns your password still cannot sign in without your phone.</p>
+
+  <div class="step">
+    <h3><span class="n">5.1</span>Profile</h3>
+    <p>Select <strong>Profile</strong> in the left menu (under Account). <strong>Edit details</strong> changes your full name and company; select <strong>Save details</strong>. Your email address and role cannot be changed here; contact OdooTec to change them. The page also shows when your account was created and your previous sign-in, so you can spot a sign-in that was not you.</p>
+    <figure><img src="images/customer/12-profile.jpg" alt=""><figcaption>Profile with sign-in codes Off (fictional data).</figcaption></figure>
+  </div>
+
+  <div class="step long">
+    <h3><span class="n">5.2</span>Turn on sign-in codes</h3>
+    <ol>
+      <li>Install an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.</li>
+      <li>On Profile, under <strong>Two-factor authentication</strong>, select <strong>Turn on</strong>.</li>
+      <li>Scan the QR code with the app. If you cannot scan it, add an account in the app and type the setup key shown under the QR code.</li>
+      <li>Enter the 6-digit code the app shows and select <strong>Turn on sign-in codes</strong>.</li>
+    </ol>
+    <figure><img src="images/customer/13-mfa-setup.jpg" alt=""><figcaption>Scan the QR code, then enter the code from the app (example key).</figcaption></figure>
+    <p>The Store then shows <strong>10 recovery codes</strong>. Save them somewhere safe, such as a password manager. Each one works once, if you lose your phone. They are shown only now. Select <strong>I saved my recovery codes</strong>. Your other signed-in browsers are signed out and must sign in again with a code.</p>
+    <figure><img src="images/customer/14-recovery-codes.jpg" alt=""><figcaption>Recovery codes, shown once (example codes).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">5.3</span>Sign in with a code</h3>
+    <p>After your email and password, the Store shows <strong>Verify it's you</strong>. Open the authenticator app, enter the current 6-digit code and select <strong>Verify</strong>. Without your phone, select <strong>Use a recovery code</strong> and enter one of your unused recovery codes.</p>
+    <figure><img src="images/customer/15-sign-in-code.jpg" alt=""><figcaption>The second sign-in step.</figcaption></figure>
+    <div class="note"><strong>Too many wrong codes.</strong> After five wrong codes, sign-in codes are locked for 15 minutes. Wait, then try again with a fresh code. Check that your phone's clock is set automatically.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">5.4</span>New phone, turning codes off, lost phone</h3>
+    <ul>
+      <li><strong>New phone.</strong> On Profile select <strong>Set up a new device</strong>, enter a current code from the old phone (or a recovery code), select <strong>Continue</strong>, scan the new QR code with the new phone, enter its code and select <strong>Use this device</strong>. You get new recovery codes; the old ones stop working. The old phone keeps working until the new one is confirmed.</li>
+      <li><strong>Turn off.</strong> Select <strong>Turn off</strong>, enter a current code or a recovery code and select <strong>Turn off sign-in codes</strong>. Your recovery codes stop working too.</li>
+      <li><strong>Lost phone and no recovery codes.</strong> Contact OdooTec support from your account's email address. After checking it is you, OdooTec resets sign-in codes on your account; you can then sign in with your password and turn them on again.</li>
+    </ul>
+  </div>
+</section>
+
 <section class="part" id="status">
-  <h2>5. What each status means</h2>
+  <h2>6. What each status means</h2>
   <table class="ref">
     <tr><th style="width:24%">Status</th><th>Meaning and what to do</th></tr>
     <tr><td><strong>Awaiting review</strong></td><td>Your request was submitted and is waiting for OdooTec to approve it.</td></tr>
@@ -165,7 +220,7 @@
     <tr><td><strong>Ready</strong></td><td>Your Odoo is running. Use <strong>Open Odoo</strong>.</td></tr>
     <tr><td><strong>Needs attention</strong></td><td>The instance could not be provisioned. OdooTec is notified; contact support if it stays this way.</td></tr>
     <tr><td><strong>Declined</strong></td><td>OdooTec did not approve the request. You can submit a new one.</td></tr>
-    <tr><td><strong>Suspended</strong></td><td>Odoo access is paused by OdooTec. Your data is kept. <em>“Contact your administrator to restore access.”</em></td></tr>
+    <tr><td><strong>Suspended</strong></td><td>Odoo access is paused by OdooTec, or automatically after a licence deadline passed (section 3.4). Your data is kept. The notice says why; contact OdooTec to add users, renew or restore access.</td></tr>
     <tr><td><strong>Expired</strong></td><td>The subscription period ended. Odoo is not available until it is renewed; your data is kept. <em>“Contact your administrator to renew access.”</em></td></tr>
     <tr><td><strong>Retired</strong></td><td>The Odoo instance has been shut down at the end of the subscription. OdooTec keeps a final backup; contact OdooTec if you need your data back.</td></tr>
   </table>
