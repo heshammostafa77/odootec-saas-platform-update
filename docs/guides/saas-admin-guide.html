@@ -17,7 +17,7 @@
     <div>Audience: OdooTec Store administrators and the platform owner</div>
     <div>Store Admin: https://store.dev.odootec.com/admin · Portal: https://portal.dev.odootec.com</div>
     <div>Training video (SaaS Kit updates): https://github.com/heshammostafa77/odootec-saas-platform/releases/tag/guide-video-2026-11-18</div>
-    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning screenshots (3.4, 4.7) use fictional data (“Nile Foods”, “Delta Builders”).</div>
+    <div>Screenshots: November 2026, disposable test tenants. Real customers are blurred or renamed (“Sample Trading”, “Example Builders”). The licence-warning screenshots (3.4, 4.7) and the portal Subscriptions screenshots (8.3) use fictional data (“Nile Foods”, “Delta Builders”, <span class="mono">example-enterprise</span>).</div>
   </div>
 </section>
 
@@ -37,7 +37,7 @@
     <li><a href="#danger">Danger zone: retire and delete</a>
       <ol><li>Prepare the final backup and delete</li><li>Delete retired subscription</li></ol></li>
     <li><a href="#portal">Portal views for SaaS</a>
-      <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li></ol></li>
+      <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li><li>Subscription codes and environment limits</li></ol></li>
     <li><a href="#defaults">New subscription defaults</a></li>
     <li><a href="#admins">Administrators and your profile</a>
       <ol><li>Your profile and sign-in codes</li><li>Invite an administrator</li><li>Accept an invitation</li><li>Resend, revoke or remove</li></ol></li>
@@ -131,7 +131,7 @@
     <h3><span class="n">4.3</span>Backups</h3>
     <p>All <strong>Scheduled</strong> (daily), <strong>Manual</strong>, <strong>Backup</strong> (pre-update) and final backups, with status and size. Each completed backup offers <strong>Restore to new instance</strong> (section 5). <strong>Refresh</strong> reloads the list.</p>
     <figure><img src="images/admin/08-sub-backups.jpg" alt=""><figcaption>Backups of a subscription.</figcaption></figure>
-    <div class="note"><strong>Retention.</strong> Every tenant follows the same platform policy, which cannot be changed per subscription: daily backups keep 7 daily, 4 weekly and 3 monthly points; manual, pre-update and rollback backups are kept 7 days; final retirement backups are never removed by the schedule (section 7.2 covers deletion).</div>
+    <div class="note"><strong>Retention.</strong> Every tenant follows the same platform policy, which cannot be changed per subscription: daily backups keep 7 daily, 4 weekly and 3 monthly points; manual, pre-update and rollback backups are kept 7 days; final retirement backups are kept separately and never removed by the schedule. Deleting a retired subscription keeps the final backup and the two newest other backups for 12 months (section 7.2).</div>
   </div>
 
   <div class="step">
@@ -381,7 +381,7 @@ def migrate(cr, version):
 
   <div class="step">
     <h3><span class="n">8.1</span>SaaS Subscriptions</h3>
-    <p>In the portal (<strong>https://portal.dev.odootec.com</strong>) open <strong>SaaS Subscriptions</strong>. It lists approved subscriptions and their managed Odoo instances with status, Kit, term, users and ready date (List or Cards view, search, status filters). The arrow opens the tenant's portal project; the link icon opens its Odoo. <strong>Viewer access</strong> grants a GitHub user read-only access to all SaaS subscriptions.</p>
+    <p>In the portal (<strong>https://portal.dev.odootec.com</strong>) open <strong>SaaS Subscriptions</strong>. It lists approved subscriptions and their managed Odoo instances with status, Kit, term, users and ready date (List or Cards view, search, status filters). The arrow opens the tenant's portal project. <strong>Connect</strong> and <strong>Open Odoo</strong> sign you, the portal owner, in to the tenant's Odoo automatically with a single-use ticket, the same as Connect in a project; you do not see the Odoo login page. Other viewers get the plain Odoo address and sign in as usual. <strong>Viewer access</strong> grants a GitHub user read-only access to all SaaS subscriptions.</p>
     <figure><img src="images/admin/51-saas-subscriptions.jpg" alt=""><figcaption>SaaS Subscriptions in the portal (real customers blurred).</figcaption></figure>
   </div>
 
@@ -389,6 +389,19 @@ def migrate(cr, version):
     <h3><span class="n">8.2</span>Tenant project in the portal</h3>
     <p>Each subscription is a portal project named <span class="mono">saas-&lt;id&gt;</span> with a Production branch <span class="mono">PRD</span>. Its History shows every Kit promotion with the checks result, and Builds, Monitor, Logs and Settings work as for any project (see the Portal Project Guide). Change tenant code only through Store Admin → Updates.</p>
     <figure><img src="images/admin/52-saas-project-history.jpg" alt=""><figcaption>A tenant project's History with Kit promotions.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">8.3</span>Subscription codes and environment limits</h3>
+    <p>In the portal open <strong>Settings → Subscriptions</strong> (platform administrator only). It issues the codes customers enter in <em>Create Project</em> and lists every project, portal or SaaS, with its limits.</p>
+    <ul>
+      <li><strong>New subscription code.</strong> Choose the <strong>Duration</strong> (1 to 24 months), <strong>Staging environments</strong> (0 to 5) and <strong>Development branches</strong> (0 to 10); the defaults are 1 month, 2 and 2. Select <strong>Generate code</strong>. The code is shown <strong>once</strong>, with a <strong>Copy</strong> button, and stored only as a hash, so send it to the customer straight away. It is single use; activating it starts the period and applies the limits to the new project.</li>
+      <li><strong>Projects.</strong> Each row shows the expiry (amber when 14 days or fewer are left), the subscription code or, for a SaaS instance, a link to its <strong>Store subscription</strong>, and how many Staging environments are in use. Change <strong>Staging</strong> or <strong>Development</strong> and select <strong>Save limits</strong>. Projects with no stored limits use 2 and 2; Production is always included.</li>
+      <li><strong>Extend.</strong> For a portal project pick a <strong>New expiry date</strong> and select <strong>Extend</strong>. A SaaS instance's expiry follows the Store subscription, so extend it in Store Admin instead.</li>
+    </ul>
+    <figure><img src="images/admin/53-portal-subscriptions.jpg" alt=""><figcaption>Settings → Subscriptions with a new-code form and three projects (fictional data).</figcaption></figure>
+    <figure><img src="images/admin/54-new-code.jpg" alt=""><figcaption>A 12-month code with 2 Staging and 3 Development, shown once (fictional code).</figcaption></figure>
+    <div class="note"><strong>How the limits are enforced.</strong> A Staging fork beyond the project's limit is refused; there is no platform-wide count cap any more, but the live CPU, memory and disk checks can still refuse a fork. A push to a new Development branch beyond the limit is refused and shows as a failed build with the reason. Development branches count while they exist on GitHub and have been built, <span class="mono">main</span> included; deleting a branch on GitHub frees its place. Lowering a limit never deletes existing environments; it only stops new ones.</div>
   </div>
 </section>
 

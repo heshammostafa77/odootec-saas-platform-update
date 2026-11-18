@@ -25,7 +25,8 @@
   <ol>
     <li><a href="#create">Create a project</a>
       <ol><li>Your Projects</li><li>New repository</li><li>Existing repository</li><li>Repository layout</li></ol></li>
-    <li><a href="#branches">Branches: Production, Staging, Development</a></li>
+    <li><a href="#branches">Branches: Production, Staging, Development</a>
+      <ol><li>Branch History</li><li>How many Staging and Development branches</li></ol></li>
     <li><a href="#builds">Builds and their statuses</a>
       <ol><li>Project builds</li><li>Failures and rollbacks</li><li>Yellow warnings</li><li>Errors and warnings</li><li>Code-only rollouts vs full upgrades</li></ol></li>
     <li><a href="#staging">Staging and merging</a>
@@ -49,7 +50,7 @@
 
   <div class="step">
     <h3><span class="n">1.2</span>New repository</h3>
-    <p>Choose <strong>New repository</strong> and enter a <strong>New private repository name</strong>; the portal creates it on GitHub. Enter your <strong>Subscription code</strong> (<span class="mono">SUB-…</span>, single use; the one-month period starts when the project is activated). Choose the <strong>Odoo version</strong> (Enterprise needs your own Odoo Enterprise licence) and <strong>Hosting location</strong>. The Production address appears below, for example <span class="mono">https://example-odoo.dev.odootec.com</span>. Select <strong>Deploy</strong>.</p>
+    <p>Choose <strong>New repository</strong> and enter a <strong>New private repository name</strong>; the portal creates it on GitHub. Enter your <strong>Subscription code</strong> (<span class="mono">SUB-…</span>, single use). The code sets how long the subscription runs (1 to 24 months, counted from activation) and how many Staging environments and Development branches the project may have; ask the platform administrator if you need a longer period or higher limits. Choose the <strong>Odoo version</strong> (Enterprise needs your own Odoo Enterprise licence) and <strong>Hosting location</strong>. The Production address appears below, for example <span class="mono">https://example-odoo.dev.odootec.com</span>. Select <strong>Deploy</strong>.</p>
     <figure><img src="images/portal/02-create-new-repo.jpg" alt=""><figcaption>Create a project with a new repository.</figcaption></figure>
   </div>
 
@@ -84,6 +85,17 @@
     <h3><span class="n">2.1</span>Branch History</h3>
     <p><strong>History</strong> lists the pushes to a branch by date, with their commits. The right side shows the result: <strong>Checks passed</strong>, <strong>Build failed</strong> or <strong>Rolled back</strong>, <strong>Errors / warnings</strong>, and <strong>Connect ↗</strong> with <em>Deployment ready</em> on the serving deployment. Drag a branch's ≡ handle to Production, or click it, to review a merge.</p>
     <figure><img src="images/portal/04-branches-staging.jpg" alt=""><figcaption>The STG-1 Staging branch History.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.2</span>How many Staging and Development branches</h3>
+    <p>Each project has its own limits, set by its subscription code: usually <strong>2 Staging environments</strong> and <strong>2 Development branches</strong>. Production is always included and never counts.</p>
+    <ul>
+      <li><strong>Staging.</strong> Creating a Staging branch beyond the limit is refused with <em>“This project has reached its limit of 2 Staging environments. Delete an unused environment before creating another.”</em> Delete a Staging environment you no longer need (Branch Settings → <strong>Delete Staging</strong>), then try again. The platform can still refuse a new Staging environment while the cluster has no free CPU, memory or disk.</li>
+      <li><strong>Development.</strong> A Development branch counts once it has been built and still exists on GitHub; <span class="mono">main</span> counts too. A push to a <em>new</em> branch beyond the limit is not built: it appears in History and Builds as a <strong>failed</strong> build whose message names the branches that count, for example <em>“Development branch limit reached (2). Delete a Development branch on GitHub (…) or ask the administrator for a higher limit, then push again.”</em> Branches already counted keep building normally.</li>
+      <li><strong>Freeing a place.</strong> Delete a finished Development branch on GitHub, then push the new branch again. To raise a limit, ask the platform administrator.</li>
+    </ul>
+    <figure><img src="images/portal/22-dev-limit.jpg" alt=""><figcaption>A push to a third Development branch refused at the limit of 2 (sample data).</figcaption></figure>
   </div>
 </section>
 
@@ -141,7 +153,7 @@
 
   <div class="step">
     <h3><span class="n">4.1</span>Create a Staging branch from Production</h3>
-    <p>Select <strong>+</strong> next to <em>STAGING</em> (Create Staging branch). The dialog copies code and Production data from <span class="mono">PRD</span> into an isolated, neutralized Staging environment. Enter the new branch name under <strong>To</strong> and select <strong>Create branch</strong>. Platform capacity and Staging limits apply.</p>
+    <p>Select <strong>+</strong> next to <em>STAGING</em> (Create Staging branch). The dialog copies code and Production data from <span class="mono">PRD</span> into an isolated, neutralized Staging environment. Enter the new branch name under <strong>To</strong> and select <strong>Create branch</strong>. The project's Staging limit (step 2.2) and the cluster's free capacity apply.</p>
     <figure><img src="images/portal/10-create-staging.jpg" alt=""><figcaption>Create Staging branch (cancelled in this example).</figcaption></figure>
   </div>
 
@@ -219,7 +231,7 @@
 
   <div class="step">
     <h3><span class="n">7.4</span>Activation and deleting a project</h3>
-    <p><strong>Activation</strong> shows the platform subscription status and expiry (Enterprise licensing is separate). <strong>Delete Project</strong> permanently removes the project and its Production and Staging data after a confirmation; the GitHub repository is kept. Download a backup first.</p>
+    <p><strong>Activation</strong> shows the platform subscription status and expiry (Enterprise licensing is separate). The platform administrator can extend the expiry or change the project's Staging and Development limits. <strong>Delete Project</strong> permanently removes the project and its Production and Staging data after a confirmation; the GitHub repository is kept. Download a backup first.</p>
     <figure><img src="images/portal/19-settings-delete.jpg" alt=""><figcaption>Activation and Delete Project.</figcaption></figure>
   </div>
 </section>

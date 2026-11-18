@@ -131,6 +131,7 @@
   <div class="step">
     <h3><span class="n">3.2</span>Instance health</h3>
     <p><strong>Instance health</strong> shows whether your Odoo is <strong>Operational</strong>, its availability over the last 24 hours, the <strong>latest backup</strong> (OdooTec backs up your database every day) and recent Odoo logs. The tabs <strong>Monitoring</strong>, <strong>Backups</strong> and <strong>Logs</strong> give more detail.</p>
+    <div class="note"><strong>How long backups are kept.</strong> Every subscription follows the same policy: daily backups are kept as 7 daily, 4 weekly and 3 monthly copies, and backups taken before an update or a rollback are kept 7 days. When a subscription ends, a verified final backup is kept separately.</div>
     <figure><img src="images/customer/10-instance-health.jpg" alt=""><figcaption>Instance health: status, availability and latest backup.</figcaption></figure>
   </div>
 
@@ -222,7 +223,7 @@
     <tr><td><strong>Declined</strong></td><td>OdooTec did not approve the request. You can submit a new one.</td></tr>
     <tr><td><strong>Suspended</strong></td><td>Odoo access is paused by OdooTec, or automatically after a licence deadline passed (section 3.4). Your data is kept. The notice says why; contact OdooTec to add users, renew or restore access.</td></tr>
     <tr><td><strong>Expired</strong></td><td>The subscription period ended. Odoo is not available until it is renewed; your data is kept. <em>“Contact your administrator to renew access.”</em></td></tr>
-    <tr><td><strong>Retired</strong></td><td>The Odoo instance has been shut down at the end of the subscription. OdooTec keeps a final backup; contact OdooTec if you need your data back.</td></tr>
+    <tr><td><strong>Retired</strong></td><td>The Odoo instance has been shut down at the end of the subscription. OdooTec keeps a verified final backup; if the subscription is later deleted, it is still kept for 12 months. Contact OdooTec if you need your data back.</td></tr>
   </table>
   <p class="small">Need help? Contact OdooTec support with your company name and Odoo address (never send your password).</p>
 </section>
