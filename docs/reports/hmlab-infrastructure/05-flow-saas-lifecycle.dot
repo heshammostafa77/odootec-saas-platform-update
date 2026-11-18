@@ -1,0 +1,51 @@
+// Flow: managed SaaS subscription from Store order to retirement.
+digraph flow_saas {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=10, nodesep=0.28, ranksep=0.55, pad=0.15, newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=9.5, fillcolor="white", color="#5b6b7f", margin="0.10,0.05"];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#5b6b7f", arrowsize=0.6, penwidth=1.1];
+
+  subgraph cluster_order { label="A · Order (odootec-store)"; style="rounded,filled"; fillcolor="#f3ecfa"; color="#a98bcf";
+    a1 [label="A1  customer at store.dev.odootec.com\nsign up · verify e-mail · choose package", fillcolor="#e6d9f5"];
+    a2 [label="A2  subscription request stored\nin odootec-store-db", fillcolor="#e6d9f5"];
+    a3 [label="A3  Store administrator approves\n→ provisioning job queued", fillcolor="#e6d9f5"];
+    a4 [label="A4  store-worker calls\nplatform-setup-internal :8081\n/api/internal/managed-saas (bearer token)", fillcolor="#e6d9f5"];
+    a1 -> a2 -> a3 -> a4;
+  }
+
+  subgraph cluster_prov { label="B · Provisioning (portal → hmlab-projects)"; style="rounded,filled"; fillcolor="#eaf6ee"; color="#7dbb8f";
+    b1 [label="B1  reserve pinned package release\n(Kit repo + SHA + Odoo image)", fillcolor="#d6efdd"];
+    b2 [label="B2  GitHub API: new private repo,\ncopy approved tree to main + PRD", fillcolor="#d6efdd"];
+    b3 [label="B3  Cloudflare API: A record\n<tenant>.dev.odootec.com → WAN IP (DNS-only)", fillcolor="#d6efdd"];
+    b4 [label="B4  create saas-<hex>-db (CNPG), Deployment,\nService, HTTP + WS routes, Envoy and\nNetwork policies, daily backup CronJob", fillcolor="#d6efdd"];
+    b5 [label="B5  pinned build: bootstrap addon on empty DB,\ntenant admin set, mail servers disabled", fillcolor="#d6efdd"];
+    b6 [label="B6  Ready = build OK + pod Ready\n+ HTTPS login endpoint verified", fillcolor="#c4e8cf", color="#2f8a4a"];
+    b1 -> b2 -> b3 -> b4 -> b5 -> b6;
+  }
+
+  a5 [label="A5  worker polls status → e-mails access\nlink via SMTP relay :587", fillcolor="#e6d9f5"];
+
+  subgraph cluster_run { label="C · Operation"; style="rounded,filled"; fillcolor="#fdf1e4"; color="#d9a35f";
+    c1 [label="C1  customer browser → Envoy\n→ saas-<hex>-odoo (Figure 6)", fillcolor="#fae0bf"];
+    c2 [label="C2  daily 01:00 UTC: saas-<hex>-daily Job\npg_dump → RustFS prefix (S3 :9000)\nkeep 7 daily · 4 weekly · 3 monthly", fillcolor="#fae0bf"];
+    c3 [label="C3  Kit update: Store Admin → Updates → Review\n→ managed API → merge Kit pin into tenant repo\n→ Production build with pre-update backup", fillcolor="#fae0bf"];
+    c4 [label="C4  suspend / expire: Odoo scaled to 0,\nroute → subscription-suspended / -expired", fillcolor="#fae0bf"];
+  }
+
+  subgraph cluster_ret { label="D · Retirement"; style="rounded,filled"; fillcolor="#f2f2f2"; color="#b0b0b0";
+    d1 [label="D1  Retired: final backup kept", fillcolor="#e4e4e4"];
+    d2 [label="D2  Delete retired subscription:\nverify final + 2 newest backups (size, SHA-256)\ndelete other backups · archive GitHub repo", fillcolor="#e4e4e4"];
+    d3 [label="D3  Store hides subscription;\nkept backups expire after 12 months", fillcolor="#e4e4e4"];
+    d1 -> d2 -> d3;
+  }
+
+  a4 -> b1 [color="#7a4fb0", penwidth=1.4];
+  b6 -> a5 [label="status", color="#7a4fb0", penwidth=1.4];
+  a5 -> c1;
+  c1 -> c2 [style=invis]; c2 -> c3 [style=invis]; c3 -> c4 [style=invis];
+  b1 -> a5 [style=invis]; c1 -> d1 [style=invis];
+  c4 -> d1 [label="subscription ends"];
+  {rank=same; a1; a2; a3; a4}
+  {rank=same; b1; b2; b3; b4; b5; b6}
+  {rank=same; a5; c1; c2; c3; c4}
+  {rank=same; d1; d2; d3}
+}

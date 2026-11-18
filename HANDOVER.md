@@ -501,6 +501,12 @@ Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/ar
 The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed
 proxy settings at portal revision 105 (2026-11-09).
 
+Infrastructure report: [HMLAB Kubernetes infrastructure](docs/reports/hmlab-infrastructure.pdf)
+(read-only snapshot 2026-11-18, portal 217 / UI 78 / Store 67). It covers nodes and namespaces,
+the communication map with the NetworkPolicy that allows or denies each path, and the portal
+Connect, push/build/rollout, managed SaaS lifecycle and tenant browser flows. It ends with a
+component table. Graphviz sources and the build script are in `docs/reports/hmlab-infrastructure/`.
+
 This repository contains implementation and non-secret configuration, not the full
 Codex chat history or a backup of Kubernetes data. The original Mac can be off
 when another authorized laptop connects directly to the servers.

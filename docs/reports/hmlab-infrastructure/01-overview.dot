@@ -1,0 +1,123 @@
+// HMLAB infrastructure overview: inbound traffic on the left, cluster in the middle,
+// outbound services and storage on the right. Every call is listed in 02-communication.dot.
+digraph overview {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=11, nodesep=0.18, ranksep=0.7, pad=0.15,
+         bgcolor="white", splines=spline, labelloc=t];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="white",
+         color="#5b6b7f", penwidth=1, margin="0.10,0.05"];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#5b6b7f", arrowsize=0.6, penwidth=1];
+
+  subgraph cluster_in {
+    label="Inbound (Internet)"; style="rounded,filled"; fillcolor="#f4f6f8"; color="#c3ccd6"; fontcolor="#33475b";
+    users   [label="Browsers\nportal users · Store customers\ntenant Odoo users", shape=oval];
+    ghhook  [label="GitHub\nwebhooks (push)", fillcolor="#eef0f3"];
+    sftpcli [label="SFTP client\n(one allowlisted /32)", shape=oval];
+    dns     [label="Cloudflare DNS (DNS-only)\n*.dev.odootec.com → 41.32.30.29\nsftp.dev.odootec.com → 41.32.30.30", fillcolor="#fff4e5", fontsize=9];
+  }
+
+  wan [label="FortiGate WAN NAT\n41.32.30.29 → 10.0.0.60 :80/:443\n41.32.30.30 → 10.0.0.61 :2222", fillcolor="#fff8d6", color="#a8962e"];
+
+  subgraph cluster_k8s {
+    label="HMLAB Kubernetes v1.37.2 — k8s-cp01 10.0.0.51 (control plane) · k8s-w01 10.0.0.52 · k8s-w02 10.0.0.53\nCalico VXLAN · MetalLB L2 pool 10.0.0.60–69 · local PVs (no-provisioner, Retain)";
+    style="rounded,filled"; fillcolor="#ffffff"; color="#7a8ca3"; penwidth=1.4; fontcolor="#1f3a5a"; fontsize=11;
+
+    subgraph cluster_envoy {
+      label="envoy-gateway-system · metallb-test"; style="rounded,filled"; fillcolor="#e8f1fb"; color="#7aa2cf";
+      envoy [label="Envoy proxy · LB 10.0.0.60\nGateway hmlab-gateway\nhttp :80 (→ HTTPS) · https-dev :443\nwildcard cert *.dev.odootec.com", fillcolor="#d4e6fa", color="#3d79b8", penwidth=1.4];
+    }
+    subgraph cluster_transfer {
+      label="hmlab-transfer"; style="rounded,filled"; fillcolor="#eef7f8"; color="#7fb8bf";
+      sftp [label="hmlab-sftp gateway\nLB 10.0.0.61 :2222 · API :9443", fillcolor="#d5edf0"];
+    }
+
+    subgraph cluster_platform {
+      label="hmlab-platform"; style="rounded,filled"; fillcolor="#eaf6ee"; color="#7dbb8f";
+      ui       [label="platform-ui-preview\nReact portal UI :8080", fillcolor="#d6efdd"];
+      portal   [label="platform-setup (portal)\npublic :8080 · internal :8081\nGitHub, build, backup, SaaS controllers", fillcolor="#c4e8cf", color="#2f8a4a", penwidth=1.4];
+      registry [label="hmlab-registry\nregistry:3 + nginx :8080", fillcolor="#d6efdd"];
+      pdb      [label="platform-db\nCNPG · 2 instances\nportal catalog", shape=cylinder, fillcolor="#d6efdd"];
+    }
+
+    subgraph cluster_store {
+      label="odootec-store"; style="rounded,filled"; fillcolor="#f3ecfa"; color="#a98bcf";
+      storeweb [label="odootec-store-web\npublic :4173 · internal :4174", fillcolor="#e6d9f5", color="#7a4fb0", penwidth=1.4];
+      storewk  [label="odootec-store-worker\nprovisioning + e-mail queue", fillcolor="#e6d9f5"];
+      sdb      [label="odootec-store-db\nCNPG · 2 instances", shape=cylinder, fillcolor="#e6d9f5"];
+    }
+
+    subgraph cluster_projects {
+      label="hmlab-projects"; style="rounded,filled"; fillcolor="#fdf1e4"; color="#d9a35f";
+      odoo  [label="Odoo environments\nProduction · Staging (STG-N) · SaaS saas-<hex>\nService :80 → 8069 · WebSocket 8072", fillcolor="#fae0bf", color="#b8752a", penwidth=1.4];
+      pages [label="Placeholder pages\nmaintenance · stopped · expired · suspended", fontsize=9, fillcolor="#fbe9d2"];
+      jobs  [label="Jobs\nbuild checks · daily backups 01:00 UTC\nimports · Staging copies", fillcolor="#fbe9d2"];
+      odb   [label="<env>-db\nCNPG · 1 instance each", shape=cylinder, fillcolor="#fae0bf"];
+    }
+
+    subgraph cluster_mon {
+      label="hmlab-monitoring"; style="rounded,filled"; fillcolor="#fbeef0"; color="#d38a96";
+      prom [label="Prometheus :9090\nkube-state-metrics · node-exporter\nAlloy Odoo log counters", fillcolor="#f6d6db"];
+      graf [label="Grafana :3000\n(port-forward only)", fillcolor="#f6d6db"];
+      am   [label="Alertmanager :9093", fillcolor="#f6d6db"];
+    }
+
+    subgraph cluster_sys {
+      label="Control plane and operators"; style="rounded,filled"; fillcolor="#f2f2f2"; color="#b0b0b0";
+      api   [label="kube-apiserver · etcd · CoreDNS\n(k8s-cp01)", fillcolor="#e4e4e4"];
+      cnpg  [label="cnpg-system\nCNPG operator · Barman Cloud plugin", fillcolor="#e4e4e4"];
+      certm [label="cert-manager\nClusterIssuer letsencrypt-prod", fillcolor="#e4e4e4"];
+      etcdsn[label="CronJob etcd-offhost-snapshot\n02:30 UTC", fillcolor="#e4e4e4", fontsize=9];
+    }
+
+    retained [label="Isolated namespaces (deny-all policies)\nhmlab-failover-pilot · hmlab-odoov20-restore\nhmlab-restore-test · hmlab-c-2gi-rehearsal", fontsize=9, style="rounded,dashed,filled", fillcolor="#f7f7f7", color="#aaaaaa"];
+  }
+
+  subgraph cluster_out {
+    label="Outbound and LAN services"; style="rounded,filled"; fillcolor="#fbfbf7"; color="#c9c6a8"; fontcolor="#5a5530";
+    rustfs  [label="RustFS object storage (S3)\nVM hmlab-backup 10.0.0.54 :9000\nbucket hmlab-postgres", shape=cylinder, fillcolor="#fde7d9", color="#b86b3c", penwidth=1.4];
+    proxmox [label="Proxmox hosts\nhmlab 10.0.0.50 · hmlab2 10.0.0.70\nnode exporter :9100", fillcolor="#fff8d6"];
+    ghapi   [label="GitHub API\nApp token · OAuth · tarballs\nrepo create / archive", fillcolor="#eef0f3"];
+    cfapi   [label="Cloudflare API\nproject DNS · ACME DNS-01", fillcolor="#fff4e5"];
+    le      [label="Let's Encrypt ACME", fillcolor="#fff4e5"];
+    smtp    [label="Google Workspace\nSMTP relay :587 (STARTTLS)", fillcolor="#fff4e5"];
+  }
+
+  // Inbound
+  users -> dns [style=dashed, color="#c08a2e", label="resolve"];
+  users -> wan [label="HTTPS", color="#3d79b8", penwidth=1.6];
+  ghhook -> wan [label="HTTPS", color="#3d79b8"];
+  sftpcli -> wan [label="SSH", color="#2b8c99"];
+  wan -> envoy [color="#3d79b8", penwidth=1.6];
+  wan -> sftp [color="#2b8c99"];
+
+  // Gateway routes
+  envoy -> ui       [label="portal /projects,\n/infrastructure", color="#3d79b8"];
+  envoy -> portal   [label="portal /", color="#3d79b8"];
+  envoy -> registry [label="registry.dev…", color="#3d79b8"];
+  envoy -> storeweb [label="store.dev…", color="#3d79b8"];
+  envoy -> odoo     [label="<env>.dev…", color="#3d79b8", penwidth=1.4];
+  envoy -> pages    [label="paused", style=dashed, color="#3d79b8"];
+
+  // Application calls
+  storewk -> portal [label=":8081 managed SaaS", color="#7a4fb0", constraint=false];
+  portal -> pdb [label="5432"];
+  storeweb -> sdb [label="5432"]; storewk -> sdb [label="5432"];
+  odoo -> odb [label="5432"]; jobs -> odb [label="5432"];
+  portal -> api [label="6443", color="#2f8a4a"];
+  portal -> sftp [label=":9443", constraint=false];
+  cnpg -> odb [style=dotted];
+  graf -> prom; prom -> am;
+
+  // Outbound
+  jobs -> rustfs [label="S3", color="#b86b3c"];
+  portal -> rustfs [label="S3", color="#b86b3c"];
+  pdb -> rustfs [label="Barman", color="#b86b3c"];
+  sdb -> rustfs [label="Barman", color="#b86b3c"];
+  etcdsn -> rustfs [color="#b86b3c"];
+  prom -> proxmox [label=":9100"];
+  portal -> ghapi [color="#555555"];
+  portal -> cfapi [color="#c08a2e"];
+  certm -> cfapi [color="#c08a2e"]; certm -> le [color="#c08a2e"];
+  storewk -> smtp [color="#c08a2e"]; am -> smtp [color="#c08a2e"];
+
+  api -> retained [style=invis];
+}
