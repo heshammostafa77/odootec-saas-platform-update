@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store email delivery fixed: SMTP greeting name (deployed)
+
+2026-11-18. PR #135 (merge `3b2fef0`). No Store email was being delivered: `smtp-relay.gmail.com`
+refused the worker with `421 4.7.0 Try again later` at EHLO. The egress IP was unchanged
+(`41.32.30.30`). Without a `name` option nodemailer greets with `[127.0.0.1]` when the pod hostname
+has no dot, and Google now refuses that greeting. `requireTLS` and the timeouts were also passed as
+message defaults (createTransport's second argument), so they were ignored.
+
+- Fix: `smtpOptions(env)` in `apps/store/server/mail.mjs` passes `url`, `name` (the `STORE_ORIGIN`
+  hostname), `requireTLS` (production) and the timeouts as transport options.
+- Deployed: Store revision **65** (from 64, whose code this merge includes), image
+  `sha256:ad3bee7eb329b7750822161a52bfbe0a252565562bf28df486c393b192923e3d`; the dry-run diff showed
+  only the image; no schema change, so no backup was needed.
+- Verified: the shipped transport verifies against the relay from the worker pod; both queued
+  invitation jobs completed without error (the worker skips the link replaced by Resend);
+  `/api/health` 200. Rollback: `helm rollback odootec-store 64 -n odootec-store` (mail stops again).
+- If Google changes relay rules again, the worker logs nothing about failed sends; check
+  `jobs.error` and run a transport `verify()` from the worker pod.
+
 ## Store administrator invitations (deployed)
 
 2026-11-18. PR #131 (merge `e08e52e`). A new **Administrators** page
