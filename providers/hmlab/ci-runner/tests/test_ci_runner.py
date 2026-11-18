@@ -96,6 +96,84 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual([r['id'] for r in gh.runners()], [1])
 
 
+class OnDemandGitHub(FakeGitHub):
+    def __init__(self, runners, queued, unfinished):
+        super().__init__(runners)
+        self._queued, self._unfinished = queued, unfinished
+
+    def queued_jobs(self, workflow, branch, label_prefix):
+        self.asked = (workflow, branch, label_prefix)
+        return dict(self._queued), set(self._unfinished)
+
+
+class StoppableVM(FakeVM):
+    def __init__(self, active):
+        super().__init__(active)
+        self.stopped = []
+
+    def stop(self, name):
+        self.stopped.append(name)
+
+
+class OnDemandTest(unittest.TestCase):
+    P = 'hmlab-pub-'
+
+    def run_once(self, gh, vm, max_runners=3):
+        return controller.reconcile_on_demand(gh, vm, max_runners, 'publish-images.yml', 'main', 'hmlab-publish-', self.P)
+
+    def test_nothing_queued_starts_nothing(self):
+        gh, vm = OnDemandGitHub([], {}, set()), StoppableVM(set())
+        self.assertEqual(self.run_once(gh, vm), (0, 0, 0, 0))
+        self.assertEqual(vm.started, [])
+        self.assertEqual(gh.asked, ('publish-images.yml', 'main', 'hmlab-publish-'))
+
+    def test_starts_one_runner_per_queued_job_with_run_label(self):
+        gh, vm = OnDemandGitHub([], {123: 2}, {123}), StoppableVM(set())
+        self.assertEqual(self.run_once(gh, vm), (0, 2, 0, 0))
+        for name, jit in vm.started:
+            self.assertTrue(name.startswith('hmlab-pub-123-'))
+        self.assertEqual({labels for _, labels in gh.jit_for}, {('hmlab-publish-123',)})
+
+    def test_idle_runner_for_the_run_counts_and_cap_applies(self):
+        gh = OnDemandGitHub([{'id': 9, 'name': 'hmlab-pub-123-aaaaaa', 'status': 'online', 'busy': False}], {123: 3}, {123})
+        vm = StoppableVM({'hmlab-pub-123-aaaaaa'})
+        self.assertEqual(self.run_once(gh, vm, max_runners=2), (1, 1, 0, 0))
+
+    def test_stops_idle_runners_of_finished_runs_only(self):
+        gh = OnDemandGitHub([
+            {'id': 1, 'name': 'hmlab-pub-100-aaaaaa', 'status': 'online', 'busy': False},
+            {'id': 2, 'name': 'hmlab-pub-200-bbbbbb', 'status': 'online', 'busy': True},
+        ], {}, {200})
+        vm = StoppableVM({'hmlab-pub-100-aaaaaa', 'hmlab-pub-200-bbbbbb'})
+        self.assertEqual(self.run_once(gh, vm), (2, 0, 0, 1))
+        self.assertEqual(vm.stopped, ['hmlab-pub-100-aaaaaa'])
+
+    def test_queued_jobs_filters_branch_event_and_label(self):
+        gh = controller.GitHub('owner/repo', '/nonexistent', prefix=self.P)
+        runs = {'queued': [
+            {'id': 1, 'head_branch': 'main', 'event': 'push'},
+            {'id': 2, 'head_branch': 'feature', 'event': 'push'},
+            {'id': 3, 'head_branch': 'main', 'event': 'pull_request'},
+        ], 'in_progress': [{'id': 4, 'head_branch': 'main', 'event': 'workflow_dispatch'}]}
+        jobs = {1: [{'status': 'queued', 'labels': ['hmlab-publish-1']},
+                    {'status': 'queued', 'labels': ['hmlab-publish-999']},
+                    {'status': 'in_progress', 'labels': ['hmlab-publish-1']}],
+                4: [{'status': 'queued', 'labels': ['ubuntu-latest']}]}
+        def request(method, path, body=None):
+            if '/workflows/' in path:
+                return {'workflow_runs': runs['queued' if 'status=queued' in path else 'in_progress']}
+            run_id = int(path.split('/runs/')[1].split('/')[0])
+            return {'jobs': jobs[run_id]}
+        gh.request = request
+        queued, unfinished = gh.queued_jobs('publish-images.yml', 'main', 'hmlab-publish-')
+        self.assertEqual(queued, {1: 1})
+        self.assertEqual(unfinished, {1, 4})
+
+    def test_run_of(self):
+        self.assertEqual(controller.run_of('hmlab-pub-44399403947-abc123', self.P), 44399403947)
+        self.assertIsNone(controller.run_of('hmlab-pub-x-1', self.P))
+
+
 class RenderTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -6331,3 +6331,16 @@ On the Proxmox runners a CI run outlasted the gap between merges from parallel s
 `cancel-in-progress` cancelled four `main` runs in a row; none had a failing job. `ci.yml` now
 cancels only superseded pull-request runs. Pushes to `main` and manual runs use one concurrency
 group per commit, so every merge commit gets a full result (owner approved).
+
+## Publishing runner VM 211 (2026-11-18, waiting for a token permission)
+
+Owner approved Option 1: `publish-images.yml` runs on its own on-demand runners.
+- VM **211** `hmlab-ci-publish` (10.0.0.81, 8 vCPU / 16 GiB / 60 GB `local-lvm`) is running on
+  `hmlab2`: Docker, firewall and runner image are working, and the registry answers 401 from inside.
+- `hmlab-ci-publish-controller` (`MODE=on-demand`) starts a runner labelled `hmlab-publish-<run id>`
+  only for queued jobs of `publish-images.yml` on `main`. A JIT runner gets only that label (checked).
+- The CI controller was restarted on the shared `controller.py` (pool mode unchanged).
+- **Blocked:** the token returns 403 on workflow runs. The owner must add **Actions: Read-only** to the
+  fine-grained token; the token value does not change. Until then `PUBLISH_RUNNER` stays unset and
+  publishing stays GitHub-hosted. Then set the variable, watch the first publish on `main`, and
+  delete the variable if it fails. See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md#publishing-runner).

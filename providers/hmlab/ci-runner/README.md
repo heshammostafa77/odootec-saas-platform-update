@@ -7,6 +7,7 @@ cost, security and rollback: [docs/PROXMOX-CI-RUNNERS.md](../../../docs/PROXMOX-
 | --- | --- | --- |
 | `create-template.sh` | Proxmox host (root) | Ubuntu 24.04 cloud template, checksum-verified |
 | `install-controller.sh` | Proxmox host (root) | user `hmlab-ci`, SSH key, controller service |
+| `install-publish-controller.sh`, `hmlab-ci-publish-controller.service` | Proxmox host (root) | on-demand controller for the publishing VM (`ROLE=publish create-vm.sh`) |
 | `create-vm.sh` | Proxmox host (root) | clone template 9000 into the CI VM (dry run unless `--apply`) |
 | `render-user-data.py` | Proxmox host | cloud-init for the VM (called by `create-vm.sh`) |
 | `controller.py`, `hmlab-ci-controller.service` | Proxmox host (`hmlab-ci`) | keeps the runner pool alive with JIT configs |
