@@ -263,6 +263,10 @@ only in `objectStore`/`csi` mode), so they can ride along with the next normal p
   $23.73 per SaaS instance. Estimate B (one cluster, build backups in Spaces): $41.98 → $35.59 and
   $25.93 → $21.98. Prices read from DigitalOcean's pages on 2026-11-17. The user has not yet chosen
   a starting size or region.
+- **Per-scenario estimates** [digitalocean-estimates/](digitalocean-estimates/): one PDF each for
+  10+10 … 50+50 on one cluster (estimate B), with the bill line by line, monthly and yearly, and the
+  CPU, memory and volume working that sets the node count. 10+10: 6 × s-8vcpu-16gb, $679.10 a
+  month; 50+50: 28 nodes, $2,878.70. Memory is the limit in every scenario.
 - **Installer portal copy retired by design.** The installer's frozen `vendor/hmlab` copy (old repo
   `4422beb`) and its text patches could not follow main (17 of the first 49 patch anchors fail on main, then the render aborts). The user
   chose to move the cloud differences into `apps/portal` as settings: [PORTAL-PROVIDERS.md](PORTAL-PROVIDERS.md)
