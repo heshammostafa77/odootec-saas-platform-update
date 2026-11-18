@@ -86,7 +86,6 @@ function ProjectRow({item, bounds, onChanged}: {item: SubscriptionProject; bound
         <select value={staging} onChange={event => setStaging(Number(event.target.value))} disabled={busy}>
           {range(bounds.staging).map(value => <option key={value} value={value}>{value}</option>)}
         </select>
-        <small>{item.staging} in use</small>
       </label>
       <label>Development
         <select value={development} onChange={event => setDevelopment(Number(event.target.value))} disabled={busy}>
@@ -94,6 +93,7 @@ function ProjectRow({item, bounds, onChanged}: {item: SubscriptionProject; bound
         </select>
       </label>
       <button type="button" className="secondary" disabled={busy || !changedLimits} onClick={() => void saveLimits()}>Save limits</button>
+      <small className="subscription-usage">{item.staging} Staging environment{item.staging === 1 ? '' : 's'} in use</small>
     </div>
     <div className="subscription-extend">
       {item.saas ? <p className="subscription-note">Expiry follows the Store subscription.</p> : <>

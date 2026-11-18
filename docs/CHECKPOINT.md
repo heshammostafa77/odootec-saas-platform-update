@@ -119,6 +119,32 @@ company (editable), email and role (read-only), created date and previous sign-i
   the administrator Profile page). Rollback: `helm rollback odootec-store 60 -n odootec-store`; the
   added columns are unused by the older code.
 
+## Subscriptions page, environment limits and SaaS Connect (deployed)
+
+2026-11-18.
+
+**Subscriptions (PR #143, merge `9f5c88c`): portal `platform-setup` revision 218, UI `platform-ui-preview` revision 79.**
+- **Settings → Subscriptions** is now a React screen (`/projects?screen=subscriptions`); `/subscriptions`
+  redirects there and the static `subscriptions.html` was removed.
+- New codes carry 1–24 months, 0–5 Staging and 0–10 Development (defaults 1 / 2 / 2), stored as
+  `terms-<hash>` in the `subscription-activation-codes` registry and applied on activation
+  (`expiresAt`, `stagingLimit`, `developmentLimit`). Projects without stored limits use 2 / 2.
+- Staging forks stop at the project limit. The **platform-wide count cap (`maxTotal`, 12) was removed** at
+  the user's request; per-project limits plus the live CPU, memory and disk admission decide.
+- A push to a new Development branch is refused (recorded as a failed build with the reason) once the
+  project has its limit of existing, built Development branches; `main` counts.
+- Live registry cleanup before the PR, with approval: the 5 unused and 24 retired codes were deleted;
+  3 active project codes and 4 claimed entries remain. Deleted projects' codes are now removed, not retired.
+- Verified: the page loads with all 6 projects and no console errors. Not yet exercised live: generating a
+  code, saving limits, a refused Staging fork or Development push.
+- Follow-up (this PR): the Staging "in use" note moved below the limit fields so the fields line up.
+
+**SaaS Connect (PRs #140 and #141): UI revision 78.** Connect and Open Odoo on the SaaS Subscriptions
+pages used the tenant address directly (Odoo login page). For the portal owner they now use
+`/github/connect?project=<saas-…>` (single-use ticket, signs in as the tenant administrator). UI 76
+(#140) blanked the subscription page because the hostname was parsed from the relative link; it was
+rolled back to 75 (revision 77) within minutes, fixed in #141 and verified on the KFC tenant.
+
 ## One backup policy for SaaS tenants (deployed)
 
 2026-11-18. PR #120 (merge `8df48b1`) removed the per-subscription **Backup retention** field.
