@@ -8,9 +8,12 @@ import { readFileSync } from 'node:fs';
 const allowlist = JSON.parse(readFileSync(new URL('./npm-audit-allowlist.json', import.meta.url), 'utf8'));
 const allowed = new Set(allowlist.map(entry => entry.advisory));
 // A stalled connection to the registry must not hang the CI job until its own timeout (seen on
-// the Proxmox runners): each attempt is capped, and a timeout or network error is retried.
+// the Proxmox runners): each attempt is capped, and a timeout or network error is retried
+// (worst case 3 x 120 s + 90 s of pauses, inside the job's 10 minutes).
 const attempts = 3;
-const attemptMs = Number(process.env.NPM_AUDIT_ATTEMPT_MS) || 150_000;
+const attemptMs = Number(process.env.NPM_AUDIT_ATTEMPT_MS) || 120_000;
+// Pauses between attempts (30 s, then 60 s) so the retries outlast a short network outage.
+const pauseMs = Number(process.env.NPM_AUDIT_PAUSE_MS ?? 30_000);
 function audit() {
   try {
     return execFileSync('npm', ['audit', '--json', '--fetch-timeout=60000', '--fetch-retries=1'],
@@ -31,7 +34,8 @@ for (let attempt = 1; ; attempt++) {
     break;
   } catch (error) {
     if (!error.retry || attempt === attempts) throw error;
-    console.log(`Attempt ${attempt} of ${attempts}: ${error.message}; retrying.`);
+    console.log(`Attempt ${attempt} of ${attempts}: ${error.message}; retrying in ${pauseMs * attempt / 1000} s.`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pauseMs * attempt);
   }
 }
 
