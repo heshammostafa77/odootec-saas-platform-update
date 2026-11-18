@@ -117,7 +117,7 @@ class OdooUser(HttpUser):
         if random.random()<0.5:self.open_list('project.task',['name','project_id','stage_id','user_ids','priority','date_deadline'])
         else:self.open_record('project.task',['name','project_id','stage_id','user_ids','description','priority'])
 
-    @task(1)
+    @task(int(os.environ.get('LOADTEST_PDF_WEIGHT','1')))
     def print_invoice(self):
         """The heaviest common action: render a posted invoice as PDF."""
         if 'account' not in self.apps or getattr(self,'no_pdf',False):return
