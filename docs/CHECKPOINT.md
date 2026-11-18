@@ -137,7 +137,14 @@ company (editable), email and role (read-only), created date and previous sign-i
   3 active project codes and 4 claimed entries remain. Deleted projects' codes are now removed, not retired.
 - Verified: the page loads with all 6 projects and no console errors. Not yet exercised live: generating a
   code, saving limits, a refused Staging fork or Development push.
-- Follow-up (this PR): the Staging "in use" note moved below the limit fields so the fields line up.
+- Follow-ups, verified in the browser:
+  - PR #144 (merge `a5f5a19`), UI revision 80: the Staging "in use" note moved below the limit fields;
+    Staging, Development and expiry fields now line up in every row.
+  - PR #145 (merge `866bb75`), portal revision 219 and UI revision 81: SaaS instances have no
+    subscription code (the Store creates them), so their row shows **Store subscription `<saasOrderId>`**,
+    linked to the instance's SaaS Subscriptions page. `/api/subscriptions` returns it as `order`.
+- Registry after cleanup: only the 3 portal projects' codes remain (build-e2e-test, construction-saas-kit,
+  hmlab-ee20-verify). The fourth non-link entry counted earlier is a settings value, not a code.
 
 **SaaS Connect (PRs #140 and #141): UI revision 78.** Connect and Open Odoo on the SaaS Subscriptions
 pages used the tenant address directly (Odoo login page). For the portal owner they now use
