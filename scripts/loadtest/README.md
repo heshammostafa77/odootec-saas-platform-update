@@ -130,3 +130,16 @@ deployment was reverted to threaded mode. Threaded mode cannot deadlock this way
 switched to 2-4 workers in the portal can hit this when users print PDFs at the same time; a fix
 (for example pointing report rendering at the evented port, or more workers plus a hard request
 time limit) needs its own test before workers are recommended.
+
+**2026-11-18, loadtest1 with 2 HTTP workers after the PDF fix (PR #161).** Same data and steps, no
+errors and no stall (146 PDF prints), but slower than threaded mode from 30 users:
+
+| Concurrent users | 10 | 20 | 30 | 50 | 75 | 100 |
+|---|---|---|---|---|---|---|
+| Threaded: p95 | 150 ms | 180 ms | 190 ms | 200 ms | 620 ms | 1,300 ms |
+| 2 workers: p95 | 150 ms | 180 ms | 880 ms | 1,200 ms | 1,300 ms | 2,500 ms |
+| 2 workers: Odoo CPU avg / throttled | 0.09 / 3% | 0.12 / 4% | 0.17 / 6% | 0.28 / 8% | 0.37 / 11% | 0.46 / 17% |
+
+Two workers handle two requests at a time, so a PDF or a login occupies a worker and other clicks
+queue; Odoo memory was 530 MiB (threaded 330 MiB). Keep threaded mode at 1 CPU. The full write-up
+with the DigitalOcean sizing impact is `docs/odoo-capacity-and-digitalocean-sizing.pdf`.
