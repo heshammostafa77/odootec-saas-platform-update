@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## HTTP workers: PDF deadlock fixed (repository only, not deployed)
+## HTTP workers: PDF deadlock fixed (deployed)
 
 A load test on the disposable `loadtest1` SaaS instance (2026-11-18) showed that with 2 HTTP
 workers two simultaneous PDF prints stop Odoo: wkhtmltopdf fetches report CSS from
@@ -13,8 +13,18 @@ port (8072) removed it: 0 failures in 175 PDF prints at 10-20 users. The Odoo co
 starts through `reportUrlStart` (`apps/portal/chart/app/project-workload.mjs`), which sets the
 in-pod `report.url` to 8069 or the `--gevent-port` from its own arguments, then runs
 `/entrypoint.sh` unchanged; the portal's worker switch adds it to older deployments. Threaded mode
-(every SaaS instance) was never affected. Deploy with the next portal rollout; existing
-Production pods pick it up when rebuilt or when their worker setting is changed.
+(every SaaS instance) was never affected. Existing Production pods pick it up when rebuilt or when
+their worker setting is changed.
+
+- PR #161 (merge `c413ca8`). Deployed 2026-11-18: portal `platform-setup` revision 221 → **222**
+  from a clean export of `c413ca8` with `--reset-then-reuse-values`.
+  - Before: the live manifest matched the `c413ca8^1` render (trailing blank lines only); the render
+    diff showed only `project-workload.mjs`, `github.mjs` and `checksum/app`. No build was running.
+  - After: user values unchanged (installation ID included), the live ConfigMap files equal the
+    merged files, `/healthz` returns `{"ok":true}`.
+- Not checked: switching workers through the portal UI after the rollout (the start step itself was
+  verified on `loadtest1` before merge).
+- Rollback: `helm rollback platform-setup 221 -n hmlab-platform`.
 
 ## Store admin: reset a customer's Odoo password (deployed)
 
