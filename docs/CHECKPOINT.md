@@ -5891,3 +5891,11 @@ Open: the owner's Store account (`hesham.mostafa@gmail.com`, a customer account)
 owns the talabat and عقارى subscriptions and a retired legacy order; planned fix:
 separate customer accounts and a Store Admin "transfer subscription" action,
 pending the customers' contact emails.
+
+## Store phone menu: Sign in and Admin links (2026-11-18)
+
+- PR #116 merged as `0ac8dcc`. Under 640px the Store header hid its text links, so signed-out visitors had no Sign in and admins had no Admin link; both are now in the menu panel at phone width only.
+- `odootec-store` upgraded from revision 56 to 57 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed).
+- Store image `registry.dev.odootec.com/odootec-store@sha256:bae0720fa743fa48e5146cbdf98f6218bed4e7f476338e2308440ff0da68fcf0` (publish run 44263711357). Revision 56 image `sha256:53e0e53a…` was built from `dab6946`, which this build includes.
+- Verified through the gateway: `/healthz` 200, live bundle contains the new menu link, headless Chromium at 390px shows Sign in in the menu with no page errors.
+- Not checked: admin view on a real phone (mock-verified only).
