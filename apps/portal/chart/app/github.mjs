@@ -18,7 +18,7 @@ import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
 import { expired, extendMonth, pausedAnnotation, projectLimits, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
-import { provisionProject } from './project-workload.mjs';
+import { provisionProject, reportUrlStart } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
@@ -1953,6 +1953,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           odoo.args = odoo.args.filter(arg => !arg.startsWith('--workers=') && !arg.startsWith('--gevent-port='));
           const multiprocess = workers !== '0';
           if (multiprocess) odoo.args.push('--workers=' + workers, '--gevent-port=8072');
+          // Deployments created before the report.url start step get it here, before workers can deadlock on PDFs.
+          odoo.command = reportUrlStart;
           let rollbackRoute;
           if(proxyMode(deployment)==='envoy-only')rollbackRoute=await setEnvoyWorkerRoute(kubernetes,pilot.workloadNamespace,pilot.project,Number(workers));
           else gateway.configMap.name = multiprocess ? 'project-odoo-worker-gateway' : 'project-odoo-gateway';
