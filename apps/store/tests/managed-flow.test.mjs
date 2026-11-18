@@ -187,6 +187,15 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await rename(owner.cookie,'Another name')).status,403);
   assert.equal((await rename(admin.cookie,'x'.repeat(101))).status,422);
   assert.equal((await rename(admin.cookie,'  أحمد حسن  ')).status,200);
+  // An administrator can email the customer a reset link; owners cannot, and nobody sees the token.
+  const resetPath = customers+'/'+listed.body.customers[0].id+'/password-reset';
+  assert.equal((await post(resetPath,{},owner.cookie)).status,403);
+  assert.equal((await post(customers+'/'+crypto.randomUUID()+'/password-reset',{},admin.cookie)).status,404);
+  const reset = await post(resetPath,{},admin.cookie);
+  assert.equal(reset.status,200);
+  assert.deepEqual(Object.keys(reset.body),['email']);
+  const {rows:[resetJob]} = await db.query("SELECT payload FROM jobs WHERE kind='reset' AND payload->>'email'=$1",[reset.body.email]);
+  assert.match(resetJob.payload.token,/^[\w-]{43}$/);
   const readyCustomer = await get(customers+'?'+new URLSearchParams({status:'ready',q:'أحمد حسن'}),admin.cookie);
   assert.equal(readyCustomer.body.customers[0].full_name,'أحمد حسن');
   assert.deepEqual(readyCustomer.body.customers[0].instances.map(({id,company,status})=>({id,company,status})),[{id,company:tenantCompany,status:'ready'}]);

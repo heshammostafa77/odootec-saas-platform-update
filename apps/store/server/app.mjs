@@ -326,16 +326,18 @@ export function storeApp({ db, provider, env = process.env }) {
   app.post('/api/password/request', openForRequests, limitAuth, async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const { rows } = await db.query('SELECT id FROM accounts WHERE email=$1', [email]);
-    if (rows.length) {
-      const token = newToken();
-      const key = digest(token);
-      await transaction(db, async client => {
-        await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key,rows[0].id]);
-        await enqueue(client,'reset','reset:'+key,{ email, token });
-      });
-    }
+    if (rows.length) await sendPasswordReset(rows[0].id, email);
     res.sendStatus(202);
   });
+  // The customer chooses the new password from the emailed link; nobody else ever sees it.
+  async function sendPasswordReset(accountId, email) {
+    const token = newToken();
+    const key = digest(token);
+    await transaction(db, async client => {
+      await client.query('INSERT INTO password_resets(token_hash,account_id) VALUES ($1,$2)', [key,accountId]);
+      await enqueue(client,'reset','reset:'+key,{ email, token });
+    });
+  }
   app.post('/api/password/reset', limitAuth, async (req, res) => {
     const { token, password } = req.body || {};
     if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token) || !validPassword(password)) {
@@ -548,6 +550,14 @@ export function storeApp({ db, provider, env = process.env }) {
       [req.params.id,fullName || null]);
     if (!customer) return error(res,404,'Customer unavailable.');
     res.json({customer});
+  });
+  // Administrators send the customer the same reset link as Forgot password.
+  app.post('/api/admin/customers/:id/password-reset', account, admin, async (req,res) => {
+    if (!uuid.test(req.params.id)) return error(res,404,'Customer unavailable.');
+    const {rows:[customer]} = await db.query("SELECT id,email FROM accounts WHERE id=$1 AND role='customer'",[req.params.id]);
+    if (!customer) return error(res,404,'Customer unavailable.');
+    await sendPasswordReset(customer.id, customer.email);
+    res.json({email:customer.email});
   });
   for (const method of ['get','post']) {
     app[method]('/api/admin/sizing-defaults',account,admin,async(req,res)=>{
