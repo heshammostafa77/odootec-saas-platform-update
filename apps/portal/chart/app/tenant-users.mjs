@@ -1,0 +1,61 @@
+// Licence enforcement: count the billable Odoo users of one managed SaaS tenant.
+// Billable = active internal users (res_users.active AND NOT share). Excluded: portal and public
+// users (share=true), and Odoo's own service records by XML id: base.user_root (__system__ /
+// OdooBot), base.public_user, base.default_user and base.template_portal_user. Managed tenants have
+// no separate platform login (the portal connects as base.user_admin, which is the customer's own
+// login), so the customer's administrator counts as one user. Read-only; returns only a number.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
+export const serviceUsers = ['user_root', 'public_user', 'default_user', 'template_portal_user'];
+export const activeUsersQuery = 'SELECT count(*) FROM res_users u WHERE u.active AND NOT coalesce(u.share, false) ' +
+  "AND u.login <> '__system__' AND u.id <> 1 AND u.id NOT IN (SELECT res_id FROM ir_model_data " +
+  "WHERE model = 'res.users' AND module = 'base' AND name IN (" + serviceUsers.map(name => "'" + name + "'").join(',') + '))';
+
+export function parseActiveUsers(output) {
+  const match = /^(\d{1,6})\s*$/.exec(output);
+  return match ? Number(match[1]) : null;
+}
+
+// Same exec channel as the Production Runtime facts (project-runtime.mjs): psql in the tenant's
+// PostgreSQL primary, read-only transaction, no credentials leave the pod.
+export function postgresActiveUsers(namespace, pod) {
+  const WebSocket = createRequire(import.meta.url)('/terminal/ws.cjs').WebSocket;
+  const query = new URLSearchParams({ container: 'postgres', stdout: 'true', stderr: 'true' });
+  for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', 'odoo', '-At', '-v', 'ON_ERROR_STOP=1',
+    '-c', 'SET default_transaction_read_only = on', '-c', activeUsersQuery]) query.append('command', arg);
+  const path = '/api/v1/namespaces/' + encodeURIComponent(namespace) + '/pods/' + encodeURIComponent(pod) + '/exec?' + query;
+  return new Promise(resolve => {
+    const socket = new WebSocket('wss://kubernetes.default.svc' + path, 'v5.channel.k8s.io', {
+      headers: { Authorization: 'Bearer ' + readFileSync(account + 'token', 'utf8').trim() },
+      ca: readFileSync(account + 'ca.crt'), handshakeTimeout: 3000, maxPayload: 4096
+    });
+    let output = '', succeeded = false;
+    const timer = setTimeout(() => socket.terminate(), 12000);
+    socket.on('error', () => socket.terminate());
+    socket.on('message', frame => {
+      if (frame[0] === 1) output += frame.subarray(1).toString();
+      if (frame[0] === 3) { try { succeeded = JSON.parse(frame.subarray(1)).status === 'Success'; } catch { socket.terminate(); } }
+      if (output.length > 1024) socket.terminate();
+    });
+    socket.on('close', () => {
+      clearTimeout(timer);
+      // psql prints "SET" for the first command; the count is the last line.
+      const last = output.trim().split('\n').pop() ?? '';
+      resolve(succeeded ? parseActiveUsers(last) : null);
+    });
+  });
+}
+
+// pilot: {workloadNamespace, project}. Reads the CNPG cluster's current primary, then counts.
+export function tenantUsers({ kubernetes, count = postgresActiveUsers, now = () => new Date() }) {
+  return async pilot => {
+    const cluster = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+    const primary = cluster.status === 200 && cluster.data?.status?.currentPrimary;
+    if (!primary || !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(primary)) return { status: 409, body: { error: 'The subscription database is unavailable.' } };
+    const activeUsers = await count(pilot.workloadNamespace, primary);
+    if (!Number.isSafeInteger(activeUsers)) return { status: 502, body: { error: 'Could not count Odoo users.' } };
+    return { status: 200, body: { activeUsers, checkedAt: now().toISOString() } };
+  };
+}

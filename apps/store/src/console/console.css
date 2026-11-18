@@ -219,6 +219,42 @@
 .customer-companies a:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .customer-companies .status { height: 20px; font-size: var(--text-xs); }
 .sub-list { display: grid; gap: var(--s2); }
+/* Licence enforcement: users against seats, expiry and warning labels (Customers, subscription, account). */
+.licence-flags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.users-count { font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+.users-count[data-over="true"] { color: var(--bad); }
+.console .customer-table .th-sub { display: block; font-size: 10px; letter-spacing: .04em; text-transform: none; font-weight: 500; }
+.console .customer-table tbody.customer-group > tr > * { border-bottom-color: transparent; }
+.console .customer-table tbody.customer-group > tr:last-child > * { border-bottom-color: var(--line); }
+.console .customer-table tbody.customer-group:last-of-type > tr:last-child > * { border-bottom: 0; }
+.console .customer-table .customer-cell { vertical-align: top; border-bottom: 1px solid var(--line); }
+.console .customer-table tbody[data-attention="true"] .customer-cell { box-shadow: inset 3px 0 0 var(--bad); }
+.console .customer-table .customer-cell .badge { justify-self: start; margin-top: 4px; }
+.console .customer-table .instance-link { color: var(--fg); font-weight: 600; text-decoration: none; margin-right: 6px; }
+.console .customer-table .instance-link:hover { color: var(--accent); text-decoration: underline; }
+.console .customer-table .status { height: 20px; font-size: var(--text-xs); vertical-align: middle; }
+.console .customer-table .expiry-soon { color: var(--warn); font-weight: 600; white-space: nowrap; }
+.console .customer-table td { white-space: nowrap; }
+.sub-item .licence-flags .badge { height: 22px; font-size: var(--text-xs); }
+.licence-panel { display: grid; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.licence-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.licence-head h3 { margin: 0; }
+.licence-extend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.licence-extend label { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-md); }
+.licence-extend select { width: auto; }
+/* Phones: each customer becomes a card, each instance a block with labelled values. */
+@media (max-width: 720px) {
+  .console .customer-table, .console .customer-table :is(tbody, tr, th, td) { display: block; width: 100%; }
+  .console .customer-table thead { display: none; }
+  .console .customer-table tbody.customer-group { border-bottom: 1px solid var(--line); padding-bottom: var(--s2); }
+  .console .customer-table tbody.customer-group > tr > * { border: 0; padding: var(--s1) var(--s4); white-space: normal; }
+  .console .customer-table .customer-cell { padding-top: var(--s3); }
+  .console .customer-table tbody > tr:not(:first-child) .instance-cell, .console .customer-table tbody > tr .customer-cell + .instance-cell { margin-top: var(--s2); }
+  .console .customer-table td.num { text-align: left; }
+  .console .customer-table td[data-label] { display: flex; gap: var(--s3); align-items: center; }
+  .console .customer-table td[data-label]::before { content: attr(data-label); min-width: 72px; color: var(--fg-3); font-size: var(--text-xs); letter-spacing: .06em; text-transform: uppercase; font-weight: 650; }
+  .console .customer-table .cell-actions { display: none; }
+}
 .sub-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); width: 100%; padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s var(--ease), background .15s var(--ease); }
 .sub-item:hover { border-color: var(--line-strong); }
 .sub-item[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
@@ -301,3 +337,12 @@
 .console .plan-thumb { width: 190px; flex: none; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .console .plan-kit { margin: 0 0 2px !important; color: var(--accent); font-size: var(--text-sm); font-weight: 700; letter-spacing: .02em; }
 @media (max-width: 640px) { .console .plan-card .instance { flex-wrap: wrap; } .console .plan-thumb { width: 100%; } }
+/* Profile page */
+.console .profile-form { width: min(100%, 26rem); margin-top: var(--s4); }
+.console .profile-mfa { display: grid; gap: var(--s3); margin-top: var(--s4); justify-items: start; }
+.console .profile-mfa > p { max-width: 60ch; }
+.console .profile-mfa > .dashboard-facts { justify-self: stretch; }
+/* Administrators page */
+.console .admin-events { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
+.console .admin-events li { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; padding-block: var(--s2); border-bottom: 1px dashed var(--line); }
+.console .admin-events li:last-child { border-bottom: 0; }

@@ -3,6 +3,88 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store email delivery fixed: SMTP greeting name (deployed)
+
+2026-11-18. PR #135 (merge `3b2fef0`). No Store email was being delivered: `smtp-relay.gmail.com`
+refused the worker with `421 4.7.0 Try again later` at EHLO. The egress IP was unchanged
+(`41.32.30.30`). Without a `name` option nodemailer greets with `[127.0.0.1]` when the pod hostname
+has no dot, and Google now refuses that greeting. `requireTLS` and the timeouts were also passed as
+message defaults (createTransport's second argument), so they were ignored.
+
+- Fix: `smtpOptions(env)` in `apps/store/server/mail.mjs` passes `url`, `name` (the `STORE_ORIGIN`
+  hostname), `requireTLS` (production) and the timeouts as transport options.
+- Deployed: Store revision **65** (from 64, whose code this merge includes), image
+  `sha256:ad3bee7eb329b7750822161a52bfbe0a252565562bf28df486c393b192923e3d`; the dry-run diff showed
+  only the image; no schema change, so no backup was needed.
+- Verified: the shipped transport verifies against the relay from the worker pod; both queued
+  invitation jobs completed without error (the worker skips the link replaced by Resend);
+  `/api/health` 200. Rollback: `helm rollback odootec-store 64 -n odootec-store` (mail stops again).
+- If Google changes relay rules again, the worker logs nothing about failed sends; check
+  `jobs.error` and run a transport `verify()` from the worker pod.
+
+## Store administrator invitations (deployed)
+
+2026-11-18. PR #131 (merge `e08e52e`). A new **Administrators** page
+(`/admin/administrators`, under Configure) lets an administrator invite another administrator by
+email. All administrators have the same rights.
+
+- Invitation: one-time link `/accept-invitation#<token>`, valid 72 hours. Only the token hash is
+  stored (`admin_invitations`). Resend makes a new link; revoke stops it. At most 10 pending.
+- Accepting creates an `admin` account (name and password chosen by the invitee). The new session
+  must set up an authenticator before any admin page opens, as for every administrator.
+- Inviting and removing an administrator need a current sign-in code (step-up), reusing the
+  existing TOTP check and its 15-minute lock. An email that already has a customer account cannot
+  be invited: customer and administrator accounts stay separate.
+- Removing administrator access turns the account into a customer account and signs it out
+  everywhere. Nobody can remove themselves, so at least one administrator always remains.
+- Every administrator except the one who acted gets an email when someone joins or is removed (the
+  removed person too). Changes are listed under **Recent changes** (`admin_events`).
+- Schema (additive): `admin_invitations`, `admin_events`, job kinds `invite` and `admin-alert`.
+- Tests: `tests/admin-invitations.test.mjs` (own throwaway database, because it drains the email
+  queue and test files run in parallel).
+- Deployed: Store `odootec-store` revision **63** (from 62, `4e368cb`, already in this merge), image
+  `sha256:24eca7ee628b8428612cc62d57cb44632a5ba9b5e78ef4eba62c9f469e4c96dd` (Publish images run for
+  `e08e52e`), `--reset-then-reuse-values`; the dry-run render diff showed only the image.
+  Pre-migration backup `odootec-store-db-pre-admin-invitations` (`20261118T102537`).
+- Verified: web and worker run the new digest; the schema hook created both tables and the job kinds;
+  accounts unchanged (1 administrator, 10 customers, 1 authenticator); `/api/health` 200; the live
+  bundle serves the Administrators and invitation screens; `/api/admin/administrators` 403 without a
+  verified admin session; no web or worker errors after the rollout.
+- Not yet checked live: a real invitation (send, accept, authenticator setup, alert email). Rollback:
+  `helm rollback odootec-store 62 -n odootec-store`; the new tables are unused by the older code.
+
+## Store Profile page and optional customer sign-in codes (deployed)
+
+2026-11-18. PR #126 (merge `a0fe2f8`). Customers and administrators get a
+**Profile** page (`/profile`, `/admin/profile`; a Profile link in both sidebars) with name,
+company (editable), email and role (read-only), created date and previous sign-in.
+
+- Two-factor authentication reuses the admin TOTP code and storage (`server/account-mfa.mjs`,
+  renamed from `admin-mfa.mjs`; tables `admin_mfa` and `admin_recovery_codes` now hold both roles,
+  sealed with the same `STORE_MFA_KEY`). **Optional for customers:** they turn it on from the
+  profile (QR code, setup key, a first 6-digit code, 10 recovery codes) and off with a current or
+  recovery code. Once on, every sign-in asks for a code before any customer API answers.
+  Administrators stay required: they cannot turn it off, but can move to a new device after a
+  current code. Same limits as before: 12 attempts a minute per address, 15-minute lock after five
+  wrong codes.
+- Schema (additive): `accounts.created_at` (empty for existing accounts, shown as "Not recorded"),
+  `last_sign_in_at`, `previous_sign_in_at`, `admin_mfa.pending_secret_enc`.
+- `server/reset-admin-mfa.mjs <email>` now also resets a customer who lost their device.
+- Tests: `tests/profile-mfa.test.mjs` (profile edits, enable, confirm, sign-in with a code, new
+  device, disable, lockout, administrator cannot disable).
+- Deployed: Store `odootec-store` revision **61** (from 60, which was `2f5bbd2`, already in this
+  merge), image `sha256:99c4a4d24a865af69842d4d900b2f237c78e03a30ff0c7d7929b95cd7cf275d5`
+  (Publish images run for `a0fe2f8`, Trivy gate passed), `--reset-then-reuse-values`. The dry-run
+  render diff showed only the image. Pre-migration backup `odootec-store-db-pre-profile-mfa`
+  (`20261118T094405`).
+- Verified: web and worker run the new digest; the schema hook added the four columns; 11 accounts
+  and the one administrator authenticator are intact; `/api/health` 200; `/profile` and
+  `/admin/profile` serve the new bundle; `/api/profile` and `/api/mfa/setup` return 401 without a
+  session; no web errors after the rollout.
+- Not yet checked live: a signed-in walk-through (turning codes on for a disposable customer, and
+  the administrator Profile page). Rollback: `helm rollback odootec-store 60 -n odootec-store`; the
+  added columns are unused by the older code.
+
 ## One backup policy for SaaS tenants (deployed)
 
 2026-11-18. PR #120 (merge `8df48b1`) removed the per-subscription **Backup retention** field.
@@ -5944,3 +6026,58 @@ pending the customers' contact emails.
 - `odootec-store` upgraded from revision 58 to 59 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 58 (another session, image `sha256:f48e47d2…` from `8df48b1`) is included in this build.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:cdf5cb1413b0046c9de55679cd1dd63049cd5e47dabbe9120c55f54f9fd91902` (publish run 44269113145).
 - Verified through the gateway: `/healthz` 200 and the live CSS contains the new chart grid rule. Not checked: a signed-in admin view with real metrics (mock screenshots only). Rollback: Store revision 58.
+
+## Store admin returns to Customers after delete (2026-11-18)
+
+- PR #124 merged as `2f5bbd2`: after a confirmed permanent delete, retired-subscription delete or failed-subscription retirement, the admin lands on `/admin/customers` with a one-time notice (removed from the address so a reload does not repeat it). Preparing the final backup still stays on the page. No API change.
+- `odootec-store` upgraded from revision 59 to 60 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). The only Store change between the revision 59 build (`d5014d1`) and `2f5bbd2` is this PR.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:f56566ac8e9a45af28b60c5bdb70bbc15950c26ed01b33b96e62abb61b837ebb` (publish run 44276676958).
+- Verified through the gateway: `/healthz` 200 and the live bundle contains the new notice. Mock test: POST `action: delete`, redirect to Customers, notice shown, gone after reload. Not checked: a real delete on the live Store. Rollback: Store revision 59.
+
+## Stuck retirements of two drill subscriptions cleaned up by hand (2026-11-18)
+
+- The deletes of **Disposable isolation 58a6ec1e c** (`saas-1d76ed31cc8e4879a5a39fc95`) and **Disposable Construction restore drill** (`saas-b7f4a310fd824e1da9ab1aa94`) were started from Store Admin at 09:21 and 09:24 UTC and stayed in the `deleting` phase. The portal retried every few seconds and stopped at its safety check: "This project has retained storage that requires administrator cleanup." Their 2 GiB volumes had been moved by hand onto the drill StorageClasses `hmlab-c-2gi-rehearsal` and `hmlab-saas-capped-local` (see the capped-storage notes above), which the cleanup path does not delete. Each loop verified the final backup before stopping, so both final backups stayed verified.
+- With the owner's approval, for each subscription: hibernated its PostgreSQL cluster (Odoo was already at 0 replicas); emptied the two drill volumes with a one-off Job running the portal's own scrub command; removed the finished build pods that held the rollback claim, the CNPG cluster, both claims and both drill PVs. The two older 10 GiB `hmlab-project-local` volumes from before the 14 Nov move (Released, Retain) were each bound to a temporary claim, scrubbed the same way, then deleted. Sizes before scrubbing: C 656 MiB + 13 MiB (drill) and 246 MiB + 12 KiB (old); restore drill 487 MiB + 14 MiB (drill) and 660 MiB + 114 MiB (old).
+- The portal then finished both retirements by itself (workloads, routes, policies, DNS) and set `retired`. Store shows both subscriptions as retired. No PV, PVC, pod, job or cluster for either project remains; the portal log has no further retirement errors. Talabat and Aqary still use their four `hmlab-saas-capped-local` volumes, untouched.
+- Removed PVs: `hmlab-c-2gi-postgres`, `hmlab-c-2gi-rollback`, `hmlab-restore-drill-2gi-postgres`, `hmlab-restore-drill-2gi-rollback`, `hmlab-isolation-20261114-w01-1`, `hmlab-isolation-20261114-w01-2`, `hmlab-project-local-w02-01`, `hmlab-project-local-w02-21`.
+- Still open: the now-empty drill mounts and their loop backing files on the nodes (`/var/lib/hmlab-volumes/c-2gi-rehearsal` on `k8s-w01`, `/var/lib/hmlab-volumes/restore-drill-2gi` on `k8s-w02`) and the now unused `hmlab-c-2gi-rehearsal` StorageClass need node access to remove. Store Admin shows only "Retirement in progress" while the portal is blocked; surfacing the portal's error there is a follow-up.
+
+## Store admin Requests list shows active requests by default (2026-11-18)
+
+- PR #129 merged as `4e368cb`: the Subscription requests filter opens on **Active requests**, hiding retired, deleted and declined requests; they remain under All statuses or their own status, and a direct link still opens a retired request.
+- `odootec-store` upgraded from revision 61 to 62 with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 61 (another session, image `sha256:99c4a4d2…` from `a0fe2f8`) is included; the only Store change on top of it is this PR.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:e05d5fbd2519082ce97c3b0dc5be2c7c57c84c21109d549856c9bd5d8568539b` (publish run 44283635391).
+- Verified through the gateway: `/healthz` 200 and the live bundle contains the new filter. Mock check: default 8 of 12, All statuses 12 of 12, no page errors. Rollback: Store revision 61.
+
+## Licence enforcement for SaaS subscriptions (2026-11-18, deployed in monitor mode)
+
+- Branch `feat/licence-enforcement`: the portal counts billable Odoo users per managed tenant
+  (`GET /api/internal/managed-saas/managed-<id>/users`, read-only psql in the CNPG primary); the
+  Store worker records users and expiry, and in `enforce` mode emails over-limit and expiry
+  (14/7/1 days) warnings, gives 7 days of grace and suspends through the lifecycle API. Details,
+  what counts as a user and the admin overrides: `docs/LICENCE-ENFORCEMENT.md`.
+- Admin **Customers** now shows active / included users, expiry and licence labels per instance,
+  with a **Licence issues** filter; the subscription Overview has a Licence panel with **Extend
+  grace period**. The customer account page shows users, expiry and the deadline notice.
+- Chart default `licence.enforcement: monitor` (record only, no email or suspension). Deploy order:
+  portal first (new `/users` route), then Store with the schema hook; switch to `enforce` only after
+  reviewing the Licence issues filter, since tenants already over their limit are warned at once.
+- Verified locally: Store tests 22/22 against PostgreSQL (new `tests/licence.test.mjs` covers
+  detection, warning, expiry notices, grace deadline, auto-clear, suspension, overrides and
+  retired subscriptions), portal tests, `scripts/check.sh`, and headless screenshots of Customers
+  (desktop and 390px), subscription detail and account page with fictional data. Not checked:
+  a count on a real tenant (never test on customers' instances).
+- Deployed (owner approval): PR #133 merged as `1782e48`. Portal `platform-setup` revision 216 →
+  **217** (`--reset-then-reuse-values`; render diff showed only `tenant-users.mjs`, the three
+  regenerated `.gz` files and the app checksum; installation ID unchanged). Store `odootec-store`
+  revision 63 → **64**, image `sha256:0f316b5a4b0bf503c55d9d395601d2278f0d735d1dc77776095c7fd5ad267c2e`
+  (Publish images run 44289106870); render diff showed only the image and the worker's
+  `STORE_LICENCE_ENFORCEMENT=monitor`, `STORE_LICENCE_CHECK_MINUTES=60`. Pre-migration backup
+  `odootec-store-db-pre-licence` (`20261118T105204`).
+- Verified: portal `/healthz` 200; Store `/api/health` 200; schema hook created the licence tables;
+  11 accounts intact; the worker checked both ready subscriptions within a minute with no error
+  (1 active user each, expiry 2026-12-13 and 2027-11-12); 0 violations and 0 licence emails; the
+  live bundle contains the Customers licence columns and filter.
+- Still `monitor`: switching to `enforce` (`--set licence.enforcement=enforce`) is a separate owner
+  decision. Rollback: `helm rollback odootec-store 63 -n odootec-store` (new tables unused by the
+  older code) and `helm rollback platform-setup 216 -n hmlab-platform`.

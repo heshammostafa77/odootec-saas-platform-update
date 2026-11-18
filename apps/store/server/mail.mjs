@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 const names = { construction:'Odoo Construction', property:'Odoo Property Management', fund:'Odoo Fund Management' };
+const when = value => value ? new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeStyle:'short',timeZone:'UTC'}).format(new Date(value))+' UTC' : 'the deadline';
+const plural = (count,word) => count+' '+word+(count===1?'':'s');
 const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 export function email(kind, data, origin) {
@@ -26,6 +28,42 @@ export function email(kind, data, origin) {
       body:'Your email already has an account, so nothing was created. If this was you, sign in or reset your password. If not, you can ignore this email.',
       link:new URL('/forgot-password',origin).href, action:'Reset password', secondary:new URL('/sign-in',origin).href, secondaryLabel:'Sign in'
     },
+    invite: {
+      title:'You are invited to administer the OdooTec Store',
+      body:(data.invitedBy || 'An administrator')+' invited you to become an OdooTec Store administrator. Use this link within 72 hours to choose your password, then set up an authenticator app for sign-in codes. If you did not expect this, ignore this email.',
+      link:new URL('/accept-invitation#'+encodeURIComponent(data.token || ''),origin).href, action:'Accept invitation'
+    },
+    'admin-alert': data.action === 'removed' ? {
+      title:'OdooTec Store administrator removed',
+      body:(data.actorEmail || 'An administrator')+' removed administrator access for '+data.subjectEmail+'. If this was not expected, review the Store administrators now.',
+      link:new URL('/admin/administrators',origin).href, action:'Review administrators'
+    } : {
+      title:'A new OdooTec Store administrator joined',
+      body:data.subjectEmail+' accepted an administrator invitation from '+(data.actorEmail || 'an administrator')+' and now has full administrator access. If this was not expected, review the Store administrators now.',
+      link:new URL('/admin/administrators',origin).href, action:'Review administrators'
+    },
+    'licence-warning': {
+      title:'Your Odoo subscription has more users than it includes',
+      body:(data.company || 'Your company')+' has '+plural(data.activeUsers,'active Odoo user')+', but the '+(names[data.solution] || 'Odoo')+' subscription includes '+plural(data.seats,'user')+
+        '. Deactivate '+plural(Math.max(1,data.activeUsers-data.seats),'user')+' in Odoo or ask us to add users before '+when(data.deadline)+
+        '. If the subscription still has more active users than it includes then, Odoo access will be suspended. Your data is kept.',
+      link:dashboard, action:'View subscription'
+    },
+    'licence-expiry': {
+      title:'Your Odoo subscription expires in '+plural(data.days,'day'),
+      body:'The '+(names[data.solution] || 'Odoo')+' subscription for '+(data.company || 'your company')+' ends on '+when(data.expiresAt)+
+        '. Renew it before then to keep using Odoo without interruption. If it is not renewed, Odoo access stops when it expires'+
+        (data.deadline && data.deadline!==data.expiresAt ? ' and the subscription is suspended on '+when(data.deadline) : '')+'. Your data is kept.',
+      link:dashboard, action:'View subscription'
+    },
+    'licence-suspended': {
+      title:'Your Odoo subscription is suspended',
+      body:(data.reason==='seats'
+        ? (data.company || 'Your company')+' still had '+plural(data.activeUsers,'active Odoo user')+' for '+plural(data.seats,'included user')+' after '+when(data.deadline)
+        : 'The '+(names[data.solution] || 'Odoo')+' subscription for '+(data.company || 'your company')+' expired on '+when(data.expiresAt)+' and was not renewed')+
+        ', so Odoo access is suspended. Your data and backups are kept. Contact us to restore access.',
+      link:dashboard, action:'View subscription'
+    },
     reset: {
       title:'Reset your OdooTec Store password',
       body:'Use this link within 30 minutes to choose a new password.',
@@ -39,9 +77,17 @@ export function email(kind, data, origin) {
   };
 }
 
+// Connection options go in the first argument; createTransport's second argument holds message
+// defaults only. name is the EHLO greeting: without it nodemailer sends "[127.0.0.1]" for a pod
+// hostname without a dot, which Google's SMTP relay refuses with "421 4.7.0 Try again later".
+export const smtpOptions = env => ({
+  url:env.SMTP_URL, name:new URL(env.STORE_ORIGIN).hostname,
+  requireTLS:env.NODE_ENV==='production', connectionTimeout:10000, socketTimeout:20000
+});
+
 export function smtp(env) {
   if (!env.SMTP_URL || !env.STORE_MAIL_FROM) return null;
-  const transport = nodemailer.createTransport(env.SMTP_URL, { requireTLS:env.NODE_ENV==='production', connectionTimeout:10000, socketTimeout:20000 });
+  const transport = nodemailer.createTransport(smtpOptions(env));
   return (to, message, id) => transport.sendMail({
     ...message, from:env.STORE_MAIL_FROM, to,
     messageId:'<'+id+'@'+new URL(env.STORE_ORIGIN).hostname+'>'

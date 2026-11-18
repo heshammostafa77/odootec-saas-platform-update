@@ -22,6 +22,7 @@ import { provisionProject } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
+import { tenantUsers } from './tenant-users.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -931,6 +932,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const password = await readTenantSecret(kubernetes, config.provisioning.namespace, record.data.name, 'saas-password');
     if (!password) return {status:404,body:{error:'Managed project access unavailable.'}};
     return {status:200,body:{login:record.data.saasEmail,password}};
+  }
+
+  // Licence enforcement (Store): billable Odoo users of a ready tenant; works while suspended or expired.
+  const countTenantUsers = tenantUsers({kubernetes});
+  async function managedUsers(id) {
+    const record = await managedRecord(id);
+    if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting || record.data.saasRetirement)
+      return {status:404,body:{error:'Managed subscription unavailable.'}};
+    return countTenantUsers(dynamicPilot(record));
   }
 
   async function managedLifecycle(id, action) {
@@ -2289,6 +2299,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
   handler.managedLifecycle = managedLifecycle;
+  handler.managedUsers = managedUsers;
   handler.managedRetirement = retirement.action;
   handler.managedRestore = managedRestore;
   handler.managedOperations = managedOperations;

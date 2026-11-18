@@ -124,4 +124,86 @@ CREATE TABLE IF NOT EXISTS pending_signups (
   expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
 );
 CREATE INDEX IF NOT EXISTS pending_signups_email ON pending_signups (email);
+-- Profile page: account dates. Accounts created before this have no created_at (shown as not recorded).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS created_at timestamptz;
+ALTER TABLE accounts ALTER COLUMN created_at SET DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS previous_sign_in_at timestamptz;
+-- admin_mfa and admin_recovery_codes now hold the optional customer authenticator too.
+-- pending_secret_enc is a new device waiting for its first code (same sealing as secret_enc).
+ALTER TABLE admin_mfa ADD COLUMN IF NOT EXISTS pending_secret_enc text;
+-- Administrator invitations (email link, 72 hours, only the token hash is stored) and the
+-- history of administrator changes. Emails are kept as text so history outlives the accounts.
+CREATE TABLE IF NOT EXISTS admin_invitations (
+  id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  token_hash text PRIMARY KEY,
+  email text NOT NULL,
+  full_name text,
+  invited_by uuid REFERENCES accounts ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  accepted_at timestamptz,
+  accepted_account uuid REFERENCES accounts ON DELETE SET NULL,
+  revoked_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS admin_invitations_email ON admin_invitations (email);
+CREATE TABLE IF NOT EXISTS admin_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  at timestamptz NOT NULL DEFAULT now(),
+  actor_email text,
+  action text NOT NULL CHECK (action IN ('invited','resent','revoked','joined','removed')),
+  subject_email text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_events_at ON admin_events (at DESC);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''invite''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists','invite','admin-alert'));
+  END IF;
+END;
+$$;
+-- Licence enforcement (docs/LICENCE-ENFORCEMENT.md). licence_checks keeps the last observation of each
+-- ready managed subscription (billable Odoo users and the portal's expiry date). A violation is one
+-- seats or expiry breach; its emails are jobs keyed by the violation id, so each stage is sent once.
+CREATE TABLE IF NOT EXISTS licence_checks (
+  subscription_id uuid PRIMARY KEY REFERENCES subscriptions ON DELETE CASCADE,
+  active_users integer CHECK (active_users >= 0),
+  users_checked_at timestamptz,
+  expires_at timestamptz,
+  suspended boolean,
+  checked_at timestamptz,
+  lease_until timestamptz,
+  error text
+);
+CREATE TABLE IF NOT EXISTS licence_violations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subscription_id uuid NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+  reason text NOT NULL CHECK (reason IN ('seats','expiry')),
+  state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','suspended','cleared')),
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  deadline timestamptz NOT NULL,
+  active_users integer,
+  seats integer,
+  expires_at timestamptz,
+  extended_by uuid REFERENCES accounts ON DELETE SET NULL,
+  extended_at timestamptz,
+  suspended_at timestamptz,
+  closed_at timestamptz,
+  closed_reason text CHECK (closed_reason IN ('fixed','renewed','resumed','retired'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS licence_violation_current ON licence_violations (subscription_id, reason) WHERE state <> 'cleared';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jobs'::regclass
+                 AND conname = 'store_job_kind_check' AND pg_get_constraintdef(oid) LIKE '%''licence-warning''%') THEN
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS store_job_kind_check;
+    ALTER TABLE jobs ADD CONSTRAINT store_job_kind_check
+      CHECK (kind IN ('provision','received','ready','reset','retirement','verify','exists','invite','admin-alert',
+                      'licence-warning','licence-expiry','licence-suspended'));
+  END IF;
+END;
+$$;
 COMMIT;

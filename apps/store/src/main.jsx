@@ -13,6 +13,8 @@ const products = {
   property:{ name:'Odoo Property Management Kit', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
   fund:{ name:'Odoo Fund Management Kit', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
+// Finished requests: hidden from the Requests queue by default, still listed under All statuses.
+const closedStatuses = ['retired','deleted','declined'];
 const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', deleted:'Deleted', suspended:'Suspended', expired:'Expired' };
 const moneylessTerms = [1,3,6,12,24];
 const hostname = value => {
@@ -20,7 +22,29 @@ const hostname = value => {
   catch { return ''; }
 };
 const date = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
-
+const shortDate = value => value ? new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(new Date(value)) : '—';
+const daysUntil = value => Math.ceil((new Date(value).getTime()-Date.now())/86400000);
+const plural = (count,word) => count+' '+word+(count===1?'':'s');
+// Licence labels (docs/LICENCE-ENFORCEMENT.md): over the user limit, expiring within 14 days, expired, suspended.
+function licenceFlags({seats,activeUsers,expiresAt,violations}) {
+  const flags=[], list=violations || [];
+  const seatsV=list.find(v=>v.reason==='seats'), expiryV=list.find(v=>v.reason==='expiry');
+  if (seatsV?.state==='suspended') flags.push({label:'Suspended: user limit',tone:'bad'});
+  else if (seatsV || (activeUsers ?? 0)>seats) flags.push({label:'Over user limit',tone:'bad',
+    detail:(activeUsers ?? seatsV?.activeUsers)+' active users for '+seats+' included'+(seatsV?' · suspends '+date(seatsV.deadline):'')});
+  if (expiryV?.state==='suspended') flags.push({label:'Suspended: expired',tone:'bad'});
+  else if (expiresAt && daysUntil(expiresAt)<=0) flags.push({label:'Expired',tone:'bad',detail:'Expired '+date(expiresAt)+(expiryV?' · suspends '+date(expiryV.deadline):'')});
+  else if (expiresAt && daysUntil(expiresAt)<=14) flags.push({label:'Expires in '+plural(daysUntil(expiresAt),'day'),tone:'warn',detail:'Expires '+date(expiresAt)});
+  return flags;
+}
+function LicenceFlags({flags}) {
+  return flags.length ? <span className="licence-flags">{flags.map(flag=><span key={flag.label} className="badge" data-tone={flag.tone} title={flag.detail}>{flag.label}</span>)}</span> : null;
+}
+function UsersCount({activeUsers,seats}) {
+  const over=activeUsers!=null && activeUsers>seats;
+  return <span className="users-count" data-over={over} title="Active Odoo users / included users">
+    {activeUsers ?? '—'}<span className="muted"> / {seats}</span>{over && <span className="visually-hidden"> (over the limit)</span>}</span>;
+}
 
 function useData(path, interval=0) {
   const [state,setState] = useState({ data:null,error:'' });
@@ -282,7 +306,7 @@ function ActivitySteps({steps}) {
 function Account({account}) {
   const {data,error}=useData('/subscriptions',10000);
   const [id,setId]=useState(new URLSearchParams(location.search).get('subscription'));
-  const [screen,setScreen]=useState('My subscription');
+  const [screen,setScreen]=useState(new URLSearchParams(location.search).get('view')==='health'?'Instance health':'My subscription');
   const rows=data?.subscriptions || [];
   const selected=rows.find(row=>row.id===id) || rows[0];
   const lifecyclePath=selected?.status==='ready'?'/subscriptions/'+selected.id+'/lifecycle':null;
@@ -304,12 +328,24 @@ function Account({account}) {
     ready:lifecycle.error || (currentLifecycle && !ready ? 'Odoo is starting or temporarily unavailable.' : null)
   };
   const launch=screen==='Instance health' && <OdooLink url={url}/>;
+  const licence=selected?.licence;
+  const seatsWarning=licence?.violations.find(v=>v.reason==='seats');
+  const expiryWarning=licence?.violations.find(v=>v.reason==='expiry');
+  const licenceNotices=licence ? [
+    seatsWarning?.state==='open' && ['bad','Your Odoo has '+plural(seatsWarning.activeUsers,'active user')+' but this subscription includes '+plural(seatsWarning.seats,'user')+
+      '. Deactivate users in Odoo or contact us to add users before '+date(seatsWarning.deadline)+', or Odoo access will be suspended.'],
+    seatsWarning?.state==='suspended' && ['bad','Odoo access is suspended because the subscription had more active users than it includes. Contact us to add users and restore access.'],
+    expiryWarning?.state==='open' && ['warn','This subscription '+(daysUntil(expiryWarning.expiresAt)>0?'expires on ':'expired on ')+date(expiryWarning.expiresAt)+
+      '. Renew it to keep using Odoo'+(new Date(expiryWarning.deadline)>new Date(expiryWarning.expiresAt)?'; without renewal it is suspended on '+date(expiryWarning.deadline):'')+'.'],
+    expiryWarning?.state==='suspended' && ['bad','Odoo access is suspended because the subscription expired. Contact us to renew it.']
+  ].filter(Boolean) : [];
   return <Workspace account={account} crumbs={[{label:'OdooTec Cloud'},{label:screen}]} nav={[
     {label:'Subscription',items:[
       {label:'My subscription',icon:'layers',current:screen==='My subscription',onClick:()=>setScreen('My subscription')},
       {label:'Instance health',icon:'activity',current:screen==='Instance health',onClick:()=>setScreen('Instance health')}
     ]},
-    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]}
+    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]},
+    customerAccountNav(false)
   ]}>
     <WorkspaceHeading section={screen==='My subscription'?'Subscription':'Instances'} title={screen}
       description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
@@ -326,11 +362,15 @@ function Account({account}) {
       {screen==='My subscription' ? <>
         <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
           <Facts items={[
-            ['Included users',selected.seats],['Subscription term',termLabel(selected.term)],
+            ['Included users',selected.seats],
+            ...(licence?.activeUsers!=null ? [['Active users',<UsersCount activeUsers={licence.activeUsers} seats={selected.seats}/>]] : []),
+            ['Subscription term',termLabel(selected.term)],
+            ...(licence?.expiresAt ? [['Expires',date(licence.expiresAt)]] : []),
             ...(kits[selected.solution] ? [['Plan price',money(planPrice(selected.solution,selected.seats,selected.term).monthly)+' / month (demo)']] : []),
             ...(selected.ready_at ? [['Ready since',date(selected.ready_at)]] : []),
             ...(selected.restore_monthly_usd_cents ? [['Monthly charge',restoreCharge.format(selected.restore_monthly_usd_cents/100)]] : [])
           ]}/>
+          {licenceNotices.map(([tone,text])=><p key={text} className="notice" data-tone={tone} role="status">{text}</p>)}
         </section>
         {ready && <section className="panel"><div className="instance"><div><h3>Your instance</h3><p className="muted">{url ? hostname(url) : 'Managed Odoo instance'}</p></div><OdooLink url={url}/></div></section>}
         {ready && <TenantAccess key={selected.id} order={selected}/>}
@@ -394,7 +434,7 @@ function ProvisioningActivity({request}) {
 }
 const adminPages = {
   requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
-  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults']
+  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], administrators:['Administrators','shield','/admin/administrators'], profile:['Profile','user','/admin/profile']
 };
 // Admin shell: grouped navigation with live counts of work waiting for an administrator.
 function AdminWorkspace({account, page, crumbs=[], children}) {
@@ -406,7 +446,8 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
   return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
     {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
     {label:'Change',items:[item('updates')]},
-    {label:'Configure',items:[item('defaults')]}
+    {label:'Configure',items:[item('defaults'),item('administrators')]},
+    {label:'Account',items:[item('profile')]}
   ]}>{children}</Workspace>;
 }
 
@@ -622,6 +663,11 @@ function Retirement({order,onChange}) {
     try {
       await api(path,{method:'POST',body:JSON.stringify({action,confirmation})});
       setConfirmation('');
+      // Deleting or retiring ends the work on this subscription: go back to the customer list.
+      if (action!=='prepare') {
+        location.assign('/admin/customers?'+new URLSearchParams({notice:action,host:data.hostname}));
+        return;
+      }
       reload();
     } catch (e) { setFailure(e.message); }
     finally { setBusy(false); }
@@ -914,7 +960,46 @@ function AdminDefaults({account}) {
   </AdminWorkspace>;
 }
 
-function AdminSubscription({order,company}) {
+// Licence state for administrators: users against seats, expiry, open warnings and their deadline.
+function LicencePanel({order,reload}) {
+  const licence=order.licence;
+  const [days,setDays]=useState(7);
+  const [state,setState]=useState({busy:false,error:'',notice:''});
+  if (!licence) return null;
+  const flags=licenceFlags({seats:order.seats,...licence});
+  const open=licence.violations.filter(v=>v.state==='open');
+  async function extend(event) {
+    event.preventDefault();
+    setState({busy:true,error:'',notice:''});
+    try {
+      const result=await api('/admin/subscriptions/'+order.id+'/licence',{method:'POST',body:JSON.stringify({action:'extend',days})});
+      setState({busy:false,error:'',notice:'Grace period extended to '+date(result.violations[0]?.deadline)+'.'});
+      reload?.();
+    } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
+  }
+  const reasons={seats:'More active users than included',expiry:'Subscription end date'};
+  return <section className="licence-panel" aria-label="Licence">
+    <div className="licence-head"><h3>Licence</h3><LicenceFlags flags={flags}/>{!flags.length && <span className="badge" data-tone="ok">Within licence</span>}</div>
+    <Facts items={[
+      ['Active users',<UsersCount activeUsers={licence.activeUsers} seats={order.seats}/>],
+      ['Users checked',date(licence.usersCheckedAt)],
+      ['Expires',date(licence.expiresAt)]
+    ]}/>
+    {licence.violations.map(v=><p key={v.reason} className="notice" data-tone={v.state==='suspended'?'bad':'warn'} role="status">
+      <strong>{reasons[v.reason]}</strong>{v.reason==='seats' && ': '+v.activeUsers+' active users for '+v.seats+' included'}.{' '}
+      {v.state==='suspended' ? 'Suspended automatically. Resume access to lift the suspension; a persisting breach starts a new warning and grace period.' :
+        'First warning '+date(v.openedAt)+'; suspends automatically on '+date(v.deadline)+(v.extendedAt?' (extended '+date(v.extendedAt)+')':'')+'.'}</p>)}
+    {open.length>0 && <form className="licence-extend" onSubmit={extend}>
+      <label>Extend grace period by <select value={days} onChange={event=>setDays(Number(event.target.value))}>
+        {[3,7,14,30].map(value=><option key={value} value={value}>{plural(value,'day')}</option>)}</select></label>
+      <button className="button secondary" disabled={state.busy}>Extend</button>
+    </form>}
+    <ErrorNotice message={state.error}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+  </section>;
+}
+
+function AdminSubscription({order,company,reload:reloadOrder}) {
   const path='/admin/subscriptions/'+order.id+'/lifecycle';
   const {data,error,reload}=useData(path,5000);
   const [state,setState]=useState({busy:false,error:'',notice:''});
@@ -934,6 +1019,7 @@ function AdminSubscription({order,company}) {
       await api(path,{method:'POST',body:JSON.stringify({action})});
       setState({busy:false,error:'',notice:action==='suspend'?'Suspension requested.':'Resume requested.'});
       reload();
+      reloadOrder?.();
     } catch (failure) { setState({busy:false,error:failure.message,notice:''}); }
   }
   const operations=['ready','retired'].includes(order.status);
@@ -977,6 +1063,7 @@ function AdminSubscription({order,company}) {
         ...(lifecycle ? [['Odoo access',runtime],['Expires',date(lifecycle.expiresAt)],['Database',lifecycle.databaseReady?'Ready':'Unavailable'],
           ['Project',lifecycle.project],['Deployed revision',lifecycle.revision?.slice(0,12) || '—']] : [])
       ]}/>
+      <LicencePanel order={order} reload={reloadOrder}/>
     </div>
     {current==='usage' && <div {...panel('usage')}><SubscriptionUsage id={order.id}/></div>}
     {current==='backups' && <div {...panel('backups')}><SubscriptionBackups id={order.id} status={order.status}/></div>}
@@ -1176,6 +1263,12 @@ function CustomerNameForm({customer,reload}) {
   </form> : <button type="button" className="button small" onClick={()=>setEditing(true)}>Edit name</button>;
 }
 
+const retirementNotices={
+  delete:host=>host+' is being deleted. The verified final backup is kept in private storage.',
+  purge:host=>'Deleting '+host+' from the customer\'s view. The kept backups expire after 12 months.',
+  discard:host=>host+' is retired. Its Odoo address is free again.'
+};
+
 function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
   const showDeleted=new URLSearchParams(location.search).get('deleted')==='1';
@@ -1183,6 +1276,12 @@ function Customers({account}) {
   const [status,setStatus]=useState('ready');
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
+  // One-time message after deleting a subscription; dropped from the address so a reload does not repeat it.
+  const [notice]=useState(()=>{
+    const params=new URLSearchParams(location.search), key=params.get('notice'), message=Object.hasOwn(retirementNotices,key||'') && retirementNotices[key];
+    return message ? message(params.get('host') || 'The subscription') : '';
+  });
+  useEffect(()=>{if (notice) history.replaceState(null,'',location.pathname);},[notice]);
   const path=id?'/admin/customers/'+encodeURIComponent(id)+(showDeleted?'?deleted=1':''):
     '/admin/customers?'+new URLSearchParams({q:search,status,page:String(page)});
   const result=useData(path,id?10000:0);
@@ -1195,6 +1294,7 @@ function Customers({account}) {
   return <AdminWorkspace account={account} page="customers" crumbs={customer?[{label:name}]:[]}>
     {!id && <PageHead eyebrow="Operate" title="Customers" description="Accounts that requested OdooTec Cloud subscriptions and the instances they own."/>}
     {id && <a className="back-link" href="/admin/customers"><Icon name="chevronLeft"/>All customers</a>}
+    {notice && !id && <p className="notice" data-tone="ok" role="status">{notice}</p>}
     <ErrorNotice message={error}/>
     {!id && <section className="panel flush" aria-label="Customers">
       <div className="data-toolbar">
@@ -1205,25 +1305,41 @@ function Customers({account}) {
           <option value="all">All statuses</option>
           {['ready','review','provisioning','failed','declined','retired','deleted'].map(value=>
             <option key={value} value={value}>{statusLabels[value]}</option>)}
+          <option value="licence">Licence issues</option>
         </select>
       </div>
       {!data && !error && <Loading label="Loading customers…"/>}
-      {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers">
-        <thead><tr><th scope="col">Customer</th><th scope="col">Instances</th><th scope="col" className="num">Subscriptions</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
-        <tbody>{data.customers.map(item=><tr key={item.id}>
-          <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
-            <a className="row-link" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')}><bdi>{item.full_name || item.email}</bdi></a>
-            {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
-          <td>{item.instances?.length ? <ul className="customer-companies">
-            {item.instances.map(instance=><li key={instance.id}>
-              <a href={'/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id,...(instance.status==='deleted'&&{deleted:'1'})})}>
-                <bdi>{instance.company}</bdi><Status value={instance.status}/></a>
-            </li>)}
-          </ul> : <span className="muted">No subscriptions</span>}</td>
-          <td className="num"><strong>{item.subscriptions}</strong></td>
-          <td className="cell-actions"><a className="icon-button" href={'/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'')} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td>
-        </tr>)}</tbody></table></div>
-        : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : 'Try a different search or status.'}</Empty>}
+      {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers" className="customer-table">
+        <thead><tr><th scope="col">Customer</th><th scope="col">Instance</th><th scope="col" className="num">Users<span className="th-sub">active / included</span></th>
+          <th scope="col">Expires</th><th scope="col">Licence</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
+        {data.customers.map(item=>{
+          const instances=item.instances || [];
+          const customerHref='/admin/customers?customer='+item.id+(status==='deleted'?'&deleted=1':'');
+          const flagged=instances.map(instance=>instance.status==='ready' ? licenceFlags({...instance,violations:instance.licence}) : []);
+          const issues=flagged.filter(flags=>flags.some(flag=>flag.tone==='bad')).length;
+          const person=<th scope="rowgroup" rowSpan={Math.max(1,instances.length)} className="customer-cell"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
+            <a className="row-link" href={customerHref}><bdi>{item.full_name || item.email}</bdi></a>
+            {item.full_name && <small dir="ltr">{item.email}</small>}
+            <small>{plural(item.subscriptions,'subscription')}</small>
+            {issues>0 && <span className="badge" data-tone="bad">{issues===1?'Licence issue':issues+' licence issues'}</span>}</div></div></th>;
+          return <tbody key={item.id} className="customer-group" data-attention={issues>0}>
+            {instances.length ? instances.map((instance,index)=>{
+              const href='/admin/customers?'+new URLSearchParams({customer:item.id,subscription:instance.id,...(instance.status==='deleted'&&{deleted:'1'})});
+              const ready=instance.status==='ready';
+              return <tr key={instance.id}>
+                {index===0 && person}
+                <td className="instance-cell"><a className="instance-link" href={href}><bdi>{instance.company}</bdi></a> <Status value={instance.licence?.some(v=>v.state==='suspended') ? 'suspended' : instance.status}/></td>
+                <td className="num" data-label="Users">{ready ? <UsersCount activeUsers={instance.activeUsers} seats={instance.seats}/> : <span className="muted">{instance.seats}</span>}</td>
+                <td data-label="Expires" className={ready && instance.expiresAt && daysUntil(instance.expiresAt)<=14 ? 'expiry-soon' : 'muted'}>{ready ? shortDate(instance.expiresAt) : '—'}</td>
+                <td data-label="Licence">{!ready ? <span className="muted">—</span> : flagged[index].length ? <LicenceFlags flags={flagged[index]}/> :
+                  instance.activeUsers!=null || instance.expiresAt ? <span className="badge" data-tone="ok">Within licence</span> : <span className="muted">Not checked yet</span>}</td>
+                <td className="cell-actions"><a className="icon-button" href={href} aria-label={'Open '+instance.company}><Icon name="chevronRight"/></a></td>
+              </tr>;
+            }) : <tr>{person}<td colSpan={4} className="muted">No subscriptions</td>
+              <td className="cell-actions"><a className="icon-button" href={customerHref} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td></tr>}
+          </tbody>;
+        })}</table></div>
+        : data && <Empty icon="users" title="No matching customers">{status==='ready' ? 'No customers with Ready instances match. Try “All statuses”.' : status==='licence' ? 'No subscription is over its user limit, expiring within 14 days or suspended for its licence.' : 'Try a different search or status.'}</Empty>}
       <div className="table-foot">{(page>1 || data?.hasMore) && <Pagination page={page} hasMore={data?.hasMore} onChange={setPage}/>}</div>
     </section>}
     {id && !data && !error && <div className="panel flush"><Loading label="Loading customer…"/></div>}
@@ -1238,10 +1354,10 @@ function Customers({account}) {
         {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>
           <span className="cell-main"><span dir="auto">{companyOf(item)}</span>
             <small>{products[item.solution]?.name || item.solution} · {termLabel(item.term)} · requested {date(item.requested_at)}</small></span>
-          <Status value={item.deleted_at?'deleted':item.status}/>
+          <span className="licence-flags">{item.licence && <LicenceFlags flags={licenceFlags({seats:item.seats,...item.licence})}/>}<Status value={item.deleted_at?'deleted':item.licence?.violations.some(v=>v.state==='suspended')?'suspended':item.status}/></span>
         </button>)}
       </div> : <div className="panel"><Empty icon="layers" title="No subscriptions yet">This customer has an account but has not requested a subscription.</Empty></div>}
-      {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)}/>}
+      {order && <AdminSubscription key={order.id} order={order} company={companyOf(order)} reload={result.reload}/>}
     </>}
   </AdminWorkspace>;
 }
@@ -1250,12 +1366,12 @@ function Admin({account,domain}) {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
   const [search,setSearch]=useState('');
-  const [status,setStatus]=useState('all');
+  const [status,setStatus]=useState('active');
   const [state,setState]=useState({busy:false,error:'',id:null});
   const [dialog,confirm]=useConfirm();
   const rows=data?.requests || [];
   const query=search.trim().toLowerCase();
-  const filtered=rows.filter(row=>(status==='all'||row.status===status) &&
+  const filtered=rows.filter(row=>(status==='all'||(status==='active'?!closedStatuses.includes(row.status):row.status===status)) &&
     [row.company,row.email,row.id,products[row.solution]?.name].some(value=>value?.toLowerCase().includes(query)));
   const current=rows.find(row=>row.id===selected);
   const reviewBack=useRef(null);
@@ -1294,7 +1410,7 @@ function Admin({account,domain}) {
       {data && <>
         <div className="kpis" role="group" aria-label="Filter by status">
           {tiles.map(([value,label,tone])=><button key={value} type="button" className="kpi" data-tone={tone}
-            data-alert={value==='failed' && rows.some(row=>row.status==='failed')} aria-pressed={status===value} onClick={()=>setStatus(status===value?'all':value)}>
+            data-alert={value==='failed' && rows.some(row=>row.status==='failed')} aria-pressed={status===value} onClick={()=>setStatus(status===value?'active':value)}>
             <span className="kpi-label">{label}</span><span className="kpi-value">{rows.filter(row=>row.status===value).length}</span>
             <span className="kpi-sub">{status===value?'Showing only these · click to clear':'Click to filter'}</span>
           </button>)}
@@ -1305,7 +1421,7 @@ function Admin({account,domain}) {
               <input type="search" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/></label>
             <label className="visually-hidden" htmlFor="request-status">Request status</label>
             <select id="request-status" value={status} onChange={event=>setStatus(event.target.value)}>
-              <option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              <option value="active">Active requests</option><option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
             <span className="data-toolbar-meta">{filtered.length} of {rows.length}</span>
           </div>
@@ -1318,7 +1434,7 @@ function Admin({account,domain}) {
             <td className="muted">{date(row.requested_at)}</td><td><Status value={row.status}/></td>
             <td className="cell-actions"><button type="button" className="icon-button" tabIndex={-1} aria-hidden="true" onClick={()=>setSelected(row.id)}><Icon name="chevronRight"/></button></td>
           </tr>)}</tbody></table></div> : <Empty icon="inbox" title={rows.length?'No requests match':'No requests yet'}>
-            {rows.length?'Clear the search or status filter to see all requests.':'New subscription requests from the Store appear here for review.'}</Empty>}
+            {rows.length?(status==='active'?'No active requests match. Retired, deleted and declined requests are under “All statuses”.':'Clear the search or status filter to see all requests.'):'New subscription requests from the Store appear here for review.'}</Empty>}
         </section>
       </>}
     </> : <>
@@ -1349,8 +1465,259 @@ function Admin({account,domain}) {
   </AdminWorkspace>;
 }
 
-// Administrator second factor: set up an authenticator app (TOTP) or verify this sign-in.
-function AdminMfa({mfa}) {
+// Administrators: everyone listed has full administrator access. Inviting or removing someone
+// needs a current sign-in code; the other administrators get an email when someone joins or leaves.
+const adminEventText = {
+  invited:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> invited <bdi>{event.subject_email}</bdi></>,
+  resent:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> resent the invitation to <bdi>{event.subject_email}</bdi></>,
+  revoked:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> revoked the invitation to <bdi>{event.subject_email}</bdi></>,
+  joined:event=><><bdi>{event.subject_email}</bdi> joined{event.actor_email && <>, invited by <bdi>{event.actor_email}</bdi></>}</>,
+  removed:event=><><bdi>{event.actor_email || 'An administrator'}</bdi> removed <bdi>{event.subject_email}</bdi></>
+};
+function StepUpCode({autoFocus=false}) {
+  return <label>Your current 6-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} required autoFocus={autoFocus}/></label>;
+}
+function Administrators({account}) {
+  const {data,error,reload}=useData('/admin/administrators');
+  const [state,setState]=useState({mode:null,target:null,busy:false,error:'',notice:''});
+  const [dialog,confirm]=useConfirm();
+  const close=()=>setState(previous=>({...previous,mode:null,target:null,busy:false,error:''}));
+  async function act(path,options,notice) {
+    setState(previous=>({...previous,busy:true,error:'',notice:''}));
+    try { await api(path,options); setState({mode:null,target:null,busy:false,error:'',notice}); reload(); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  const fields=event=>{ event.preventDefault(); const values=Object.fromEntries(new FormData(event.currentTarget)); return {...values,code:String(values.code||'').replace(/\s/g,'')}; };
+  const invite=event=>{ const body=fields(event); void act('/admin/invitations',{method:'POST',body:JSON.stringify(body)},'Invitation sent to '+body.email.trim().toLowerCase()+'.'); };
+  const remove=event=>{ const body=fields(event); void act('/admin/administrators/'+state.target.id+'/remove',{method:'POST',body:JSON.stringify(body)},'Administrator access removed for '+state.target.email+'.'); };
+  async function revoke(item) {
+    if (await confirm({title:'Revoke invitation?',message:'The link sent to '+item.email+' stops working.',confirm:'Revoke invitation',tone:'bad',icon:'trash'}))
+      void act('/admin/invitations/'+item.id,{method:'DELETE'},'Invitation to '+item.email+' revoked.');
+  }
+  const admins=data?.administrators || [], invitations=data?.invitations || [], events=data?.events || [];
+  return <AdminWorkspace account={account} page="administrators">
+    {dialog}
+    <PageHead eyebrow="Configure" title="Administrators" description="Everyone listed has full administrator access to the Store. Each administrator must use an authenticator app to sign in."
+      actions={state.mode!=='invite' && <button type="button" className="button primary" onClick={()=>setState(previous=>({...previous,mode:'invite',target:null,error:'',notice:''}))}><Icon name="plus"/>Invite administrator</button>}/>
+    {state.notice && <p className="notice" data-tone="ok" role="status">{state.notice}</p>}
+    <ErrorNotice message={error}/>
+    {state.mode==='invite' && <section className="panel" aria-labelledby="invite-title">
+      <h3 id="invite-title">Invite an administrator</h3>
+      <p className="muted">We email a link that works once, for 72 hours. They choose a password and must set up an authenticator app before they see anything. The other administrators get an email when they join.</p>
+      <form className="customer-name-form profile-form" onSubmit={invite}>
+        <label>Email address<input name="email" type="email" maxLength={254} autoComplete="off" required autoFocus/></label>
+        <label><span>Name <span className="muted">(optional)</span></span><input name="fullName" dir="auto" maxLength={100} autoComplete="off"/></label>
+        <StepUpCode/>
+        <ErrorNotice message={state.error}/>
+        <div className="actions"><button className="button primary" disabled={state.busy}>{state.busy?'Sending…':'Send invitation'}</button>
+          <button type="button" className="button outline" disabled={state.busy} onClick={close}>Cancel</button></div>
+      </form>
+    </section>}
+    {state.mode==='remove' && <section className="panel" aria-labelledby="remove-title">
+      <h3 id="remove-title">Remove administrator access for <bdi>{state.target.full_name || state.target.email}</bdi>?</h3>
+      <p className="muted">They are signed out everywhere and their account becomes a customer account. The other administrators and they get an email.</p>
+      <form className="customer-name-form profile-form" onSubmit={remove}>
+        <StepUpCode autoFocus/>
+        <ErrorNotice message={state.error}/>
+        <div className="actions"><button className="button danger" disabled={state.busy}>{state.busy?'Removing…':'Remove access'}</button>
+          <button type="button" className="button outline" disabled={state.busy} onClick={close}>Cancel</button></div>
+      </form>
+    </section>}
+    <section className="panel flush" aria-label="Administrators">
+      <div className="panel-head"><h3>Administrators</h3><p>{admins.length} {admins.length===1?'person':'people'}</p></div>
+      {!data && !error && <Loading label="Loading administrators…"/>}
+      {data && <div className="table-wrap"><table aria-label="Administrators">
+        <thead><tr><th scope="col">Administrator</th><th scope="col">Sign-in codes</th><th scope="col">Last sign-in</th><th scope="col">Added</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{admins.map(item=><tr key={item.id}>
+          <th scope="row"><div className="cell-person"><Avatar name={item.full_name || item.email}/><div className="cell-main">
+            <strong><bdi>{item.full_name || item.email}</bdi>{item.self && <span className="muted"> (you)</span>}</strong>
+            {item.full_name && <small dir="ltr">{item.email}</small>}</div></div></th>
+          <td><span className="badge" data-tone={item.mfa_enrolled?'ok':'warn'}>{item.mfa_enrolled?'On':'Not set up yet'}</span></td>
+          <td>{date(item.last_sign_in_at)}</td>
+          <td>{item.created_at?date(item.created_at):'—'}</td>
+          <td className="cell-actions">{!item.self && <button type="button" className="button small" disabled={state.busy}
+            onClick={()=>setState(previous=>({...previous,mode:'remove',target:item,error:'',notice:''}))}>Remove</button>}</td>
+        </tr>)}</tbody></table></div>}
+    </section>
+    {data && <section className="panel flush" aria-label="Pending invitations">
+      <div className="panel-head"><h3>Pending invitations</h3></div>
+      {invitations.length ? <div className="table-wrap"><table aria-label="Pending invitations">
+        <thead><tr><th scope="col">Invited</th><th scope="col">Invited by</th><th scope="col">Link expires</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{invitations.map(item=><tr key={item.id}>
+          <th scope="row"><div className="cell-main"><strong><bdi>{item.full_name || item.email}</bdi></strong>{item.full_name && <small dir="ltr">{item.email}</small>}</div></th>
+          <td><bdi>{item.invited_by || '—'}</bdi></td>
+          <td>{item.expired ? <span className="badge" data-tone="warn">Expired</span> : date(item.expires_at)}</td>
+          <td className="cell-actions"><div className="actions">
+            <button type="button" className="button small" disabled={state.busy}
+              onClick={()=>act('/admin/invitations/'+item.id+'/resend',{method:'POST',body:'{}'},'A new invitation link was sent to '+item.email+'.')}>Resend</button>
+            <button type="button" className="button small danger" disabled={state.busy} onClick={()=>revoke(item)}>Revoke</button></div></td>
+        </tr>)}</tbody></table></div> : <Empty icon="mail" title="No pending invitations">Invite someone to give them full administrator access.</Empty>}
+    </section>}
+    {events.length>0 && <section className="panel" aria-labelledby="admin-activity">
+      <h3 id="admin-activity">Recent changes</h3>
+      <ul className="admin-events">{events.map((event,index)=><li key={index}>
+        <span>{adminEventText[event.action]?.(event) || event.action}</span><small className="muted">{date(event.at)}</small></li>)}</ul>
+    </section>}
+  </AdminWorkspace>;
+}
+// Invitation link: /accept-invitation#<token>. Creates the administrator account, then the
+// sign-in code setup screen appears before any admin page.
+function AcceptInvitation() {
+  const token=decodeURIComponent(location.hash.slice(1));
+  const [state,setState]=useState({invitation:null,error:'',busy:false,loading:true});
+  useEffect(()=>{
+    api('/invitations/lookup',{method:'POST',body:JSON.stringify({token})})
+      .then(result=>setState({invitation:result.invitation,error:'',busy:false,loading:false}))
+      .catch(failure=>setState({invitation:null,error:failure.message,busy:false,loading:false}));
+  },[token]);
+  async function submit(event) {
+    event.preventDefault();
+    const {fullName,password}=Object.fromEntries(new FormData(event.currentTarget));
+    setState(previous=>({...previous,busy:true,error:''}));
+    try { await api('/invitations/accept',{method:'POST',body:JSON.stringify({token,fullName,password})}); location.replace('/admin'); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  const invitation=state.invitation;
+  return <AuthShell title="Join OdooTec Store administration" subtitle={invitation ? (invitation.invitedBy || 'An administrator')+' invited you to become an administrator.' : undefined}>
+    {state.loading ? <p role="status">Checking your invitation…</p> : !invitation ? <><ErrorNotice message={state.error}/><a className="auth-alt" href="/sign-in">Sign in</a></> :
+      <form className="form" onSubmit={submit}>
+        <label>Email address<input value={invitation.email} readOnly dir="ltr"/></label>
+        <label>Full name<input name="fullName" defaultValue={invitation.fullName || ''} dir="auto" autoComplete="name" maxLength={100} required/></label>
+        <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required/></label>
+        <p className="muted">Next, you set up an authenticator app such as Google Authenticator. Administrators need a sign-in code every time.</p>
+        <ErrorNotice message={state.error}/>
+        <button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':'Create administrator account'}</button>
+      </form>}
+  </AuthShell>;
+}
+
+// Profile: account details for every signed-in person, plus their authenticator-app sign-in codes.
+const customerAccountNav = current => ({label:'Account',items:[{label:'Profile',icon:'user',href:'/profile',current}]});
+function Profile({account,admin=false}) {
+  const {data,error,reload}=useData('/profile');
+  const body=<>
+    <WorkspaceHeading section="Account" title="Profile" description="Your account details and sign-in security."/>
+    <ErrorNotice message={error}/>
+    {!data && !error && <div className="panel flush"><Loading label="Loading profile…"/></div>}
+    {data && <div className="dashboard-stack">
+      <ProfileDetails profile={data.profile}/>
+      <TwoFactor mfa={data.mfa} reload={reload}/>
+    </div>}
+  </>;
+  if (admin) return <AdminWorkspace account={account} page="profile">{body}</AdminWorkspace>;
+  return <Workspace account={account} crumbs={[{label:'OdooTec Cloud',href:'/account'},{label:'Profile'}]} nav={[
+    {label:'Subscription',items:[{label:'My subscription',icon:'layers',href:'/account'},{label:'Instance health',icon:'activity',href:'/account?view=health'}]},
+    {label:'Get more',items:[{label:'New subscription',icon:'plus',href:'/request'},{label:'Browse solutions',icon:'bag',href:'/#solutions'}]},
+    customerAccountNav(true)
+  ]}>{body}</Workspace>;
+}
+function ProfileDetails({profile}) {
+  const [state,setState]=useState({editing:false,busy:false,error:''});
+  async function save(event) {
+    event.preventDefault();
+    const {fullName,company}=Object.fromEntries(new FormData(event.currentTarget));
+    setState(previous=>({...previous,busy:true,error:''}));
+    // Reload so the sidebar shows the new name too.
+    try { await api('/profile',{method:'PATCH',body:JSON.stringify({fullName,company})}); location.reload(); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  }
+  return <section className="panel">
+    <div className="instance"><div><h3>Account details</h3>
+      <p className="muted">You can change your name and company. Your email address and role are fixed; contact OdooTec to change them.</p></div>
+      {!state.editing && <button type="button" className="button small" onClick={()=>setState({editing:true,busy:false,error:''})}>Edit details</button>}</div>
+    {state.editing ? <form className="customer-name-form profile-form" onSubmit={save}>
+      <label><span>Full name <span className="muted">(optional)</span></span>
+        <input name="fullName" defaultValue={profile.fullName || ''} dir="auto" maxLength={100} autoComplete="name"/></label>
+      <label>Company<input name="company" defaultValue={profile.company} dir="auto" minLength={2} maxLength={100} autoComplete="organization" required/></label>
+      <ErrorNotice message={state.error}/>
+      <div className="actions"><button className="button primary" disabled={state.busy}>{state.busy?'Saving…':'Save details'}</button>
+        <button type="button" className="button outline" disabled={state.busy} onClick={()=>setState({editing:false,busy:false,error:''})}>Cancel</button></div>
+    </form> : <Facts items={[
+      ['Full name',<span dir="auto">{profile.fullName || '—'}</span>],
+      ['Company',<span dir="auto">{profile.company}</span>],
+      ['Email',<span dir="ltr">{profile.email}</span>],
+      ['Account role',profile.role==='admin'?'Administrator':'Customer'],
+      ['Created',profile.createdAt?date(profile.createdAt):'Not recorded'],
+      ['Previous sign-in',profile.previousSignInAt?date(profile.previousSignInAt):'None recorded']
+    ]}/>}
+  </section>;
+}
+// Turn on (customers), move to a new device (everyone) or turn off (customers only) sign-in codes.
+function TwoFactor({mfa,reload}) {
+  const blank={mode:null,setup:null,codes:null,busy:false,error:'',recovery:false};
+  const [state,setState]=useState(blank);
+  const reset=()=>{ setState(blank); reload(); };
+  const run=async (path,body,done)=>{
+    setState(previous=>({...previous,busy:true,error:''}));
+    try { done(await api(path,{method:'POST',body:JSON.stringify(body)})); }
+    catch (failure) { setState(previous=>({...previous,busy:false,error:failure.message})); }
+  };
+  const read=(event,allowRecovery)=>{
+    event.preventDefault();
+    const value=new FormData(event.currentTarget).get('code').trim();
+    return allowRecovery && state.recovery ? {recoveryCode:value} : {code:value.replace(/\s/g,'')};
+  };
+  const showCodes=result=>setState(previous=>({...previous,busy:false,codes:result.recoveryCodes}));
+  const showSetup=setup=>setState(previous=>({...previous,busy:false,recovery:false,setup}));
+  const recovery=state.recovery;
+  const codeField=(allowRecovery,label)=><label>{allowRecovery && recovery?'Recovery code':label}<input name="code" autoComplete="one-time-code"
+    inputMode={allowRecovery && recovery?'text':'numeric'} pattern={allowRecovery && recovery?undefined:'[0-9 ]{6,7}'}
+    maxLength={allowRecovery && recovery?13:7} required autoFocus/></label>;
+  const toggle=<button type="button" className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
+    {recovery?'Use the authenticator app instead':'Use a recovery code'}</button>;
+  const cancel=<button type="button" className="button outline" disabled={state.busy} onClick={()=>setState(blank)}>Cancel</button>;
+  const submitLabel=text=>state.busy?'Please wait…':text;
+  const badge=mfa.required ? <span className="badge" data-tone={mfa.enrolled?'ok':'warn'}>Required</span>
+    : <span className="badge" data-tone={mfa.enrolled?'ok':undefined}>{mfa.enrolled?'On':'Off'}</span>;
+  const scan=(path,label)=><>
+    <p>Scan this QR code with Google Authenticator, Microsoft Authenticator, 1Password or another authenticator app, then enter the 6-digit code it shows.</p>
+    <img className="mfa-qr" src={state.setup.qr} alt="QR code for your authenticator app" width="200" height="200"/>
+    <p className="muted">Can't scan? Enter this setup key: <code className="setup-key">{state.setup.secret.match(/.{1,4}/g).join(' ')}</code></p>
+    <form className="form profile-form" onSubmit={event=>{ const body=read(event,false); void run(path,body,showCodes); }}>
+      {codeField(false,'6-digit code')}<ErrorNotice message={state.error}/>
+      <div className="actions"><button className="button primary" disabled={state.busy}>{submitLabel(label)}</button>{cancel}</div></form>
+  </>;
+  const currentCode=(path,label,danger,done)=><form className="form profile-form" onSubmit={event=>{ const body=read(event,true); void run(path,body,done); }}>
+    {codeField(true,'Current 6-digit code')}<ErrorNotice message={state.error}/>
+    <div className="actions"><button className={'button '+(danger?'danger':'primary')} disabled={state.busy}>{submitLabel(label)}</button>{cancel}</div>
+    {toggle}</form>;
+  let content;
+  if (!mfa.configured) content=<p className="notice" data-tone="warn" role="status">Sign-in codes are not available on this Store yet.</p>;
+  else if (state.codes) content=<>
+    <p>Save these recovery codes somewhere safe, such as a password manager. Each one works once if you lose your phone. They are shown only now, and any older codes no longer work.</p>
+    <ul className="recovery-codes" aria-label="Recovery codes">{state.codes.map(code=><li key={code}><code>{code}</code></li>)}</ul>
+    <button type="button" className="button primary" onClick={reset}>I saved my recovery codes</button>
+  </>;
+  else if (state.mode==='setup' && state.setup) content=scan('/mfa/enable','Turn on sign-in codes');
+  else if (state.mode==='replace' && state.setup) content=scan('/mfa/replace/confirm','Use this device');
+  else if (state.mode==='replace') content=<><p>Enter a current code from your existing authenticator app, or a recovery code, to set up a new device. Your current device keeps working until the new one is confirmed.</p>
+    {currentCode('/mfa/replace','Continue',false,showSetup)}</>;
+  else if (state.mode==='disable') content=<><p>Enter a current code from your authenticator app, or a recovery code, to turn off sign-in codes. Your recovery codes stop working too.</p>
+    {currentCode('/mfa/disable','Turn off sign-in codes',true,reset)}</>;
+  else if (mfa.enrolled) content=<>
+    <Facts items={[['Turned on',mfa.enabledAt?date(mfa.enabledAt):'—'],['Recovery codes left',mfa.recoveryCodesRemaining ?? '—']]}/>
+    {mfa.required && <p className="muted">Administrator accounts must keep sign-in codes on. You can move them to a new device.</p>}
+    <div className="actions">
+      <button type="button" className="button" onClick={()=>setState({...blank,mode:'replace'})}>Set up a new device</button>
+      {!mfa.required && <button type="button" className="button danger" onClick={()=>setState({...blank,mode:'disable'})}>Turn off</button>}
+    </div>
+  </>;
+  else content=<>
+    <p>Sign-in codes are optional. When they are on, every sign-in also asks for a 6-digit code from an authenticator app on your phone.</p>
+    <ErrorNotice message={state.error}/>
+    <div className="actions"><button type="button" className="button primary" disabled={state.busy}
+      onClick={()=>{ setState({...blank,mode:'setup',busy:true}); void run('/mfa/setup',{},showSetup); }}>{submitLabel('Turn on')}</button></div>
+  </>;
+  return <section className="panel">
+    <div className="instance"><div><h3>Two-factor authentication</h3>
+      <p className="muted">Authenticator app (TOTP), compatible with Google Authenticator.</p></div>{badge}</div>
+    <div className="profile-mfa">{content}</div>
+  </section>;
+}
+
+// Second sign-in step: administrators set up an authenticator app (TOTP) or verify; customers who
+// turned codes on in their profile verify.
+function MfaGate({account,mfa}) {
   const [state,setState]=useState({busy:false,error:'',setup:null,codes:null,recovery:false});
   const run = async (path, body, done) => {
     setState(previous=>({...previous,busy:true,error:''}));
@@ -1366,7 +1733,7 @@ function AdminMfa({mfa}) {
   const codeField = <label>{state.recovery?'Recovery code':'6-digit code'}<input name="code" autoComplete="one-time-code"
     inputMode={state.recovery?'text':'numeric'} pattern={state.recovery?undefined:'[0-9 ]{6,7}'} maxLength={state.recovery?13:7} required autoFocus/></label>;
   let body;
-  if (!mfa.configured) body=<p className="error" role="alert">Administrator sign-in codes are not configured on this Store. Ask the platform operator to set STORE_MFA_KEY.</p>;
+  if (!mfa.configured) body=<p className="error" role="alert">Sign-in codes are not configured on this Store. Ask the platform operator to set STORE_MFA_KEY.</p>;
   else if (state.codes) body=<>
     <p>Save these recovery codes somewhere safe, such as a password manager. Each one works once if you lose your phone. They are shown only now.</p>
     <ul className="recovery-codes" aria-label="Recovery codes">{state.codes.map(code=><li key={code}><code>{code}</code></li>)}</ul>
@@ -1392,7 +1759,7 @@ function AdminMfa({mfa}) {
     <button className="row-link" onClick={()=>setState(previous=>({...previous,error:'',recovery:!previous.recovery}))}>
       {state.recovery?'Use the authenticator app instead':'Use a recovery code'}</button>
   </>;
-  return <AuthShell title={mfa.enrolled?'Verify it’s you':'Secure your admin account'}>{body}
+  return <AuthShell title={mfa.enrolled?'Verify it’s you':'Secure your admin account'} subtitle={mfa.enrolled?account.email:undefined}>{body}
       <p className="auth-links"><button className="link-button" onClick={signOut}>Sign out</button></p></AuthShell>;
 }
 
@@ -1404,25 +1771,31 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults'].includes(path);
+  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/profile','/admin/administrators'].includes(path);
+  // Administrators always verify a sign-in code; customers only after turning codes on in their profile.
+  const mfaPending=Boolean(account && data.mfa?.pending);
   let content;
   if (acceptingRequests === false && ['/request','/create-account','/verify-email','/forgot-password'].includes(path)) content=<main className="shell page"><h1>Subscriptions open soon</h1><p>Explore the solutions while we prepare the first hosted Odoo environments.</p><a href="/#solutions">Browse solutions</a></main>;
   else if (protectedRoute && !data) content=<main className="shell page">{error?<ErrorNotice message={error}/>:<p role="status">Loading…</p>}</main>;
   else if (protectedRoute && !account) content=<Auth mode="sign-in"/>;
-  else if (path.startsWith('/admin') && account.role==='admin' && !data.mfa?.verified) content=<AdminMfa mfa={data.mfa || {}}/>;
+  else if (protectedRoute && mfaPending) content=<MfaGate account={account} mfa={data.mfa}/>;
+  else if (path==='/profile') content=<Profile account={account}/>;
+  else if (path==='/admin/profile') content=account.role==='admin'?<Profile account={account} admin/>:<main className="shell page"><h1>Access denied</h1><a href="/profile">Profile</a></main>;
   else if (path==='/request') content=<RequestWizard account={account} domain={data.odooDomain}/>;
   else if (path==='/account') content=<Account account={account}/>;
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/defaults') content=account.role==='admin'?<AdminDefaults account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/administrators') content=account.role==='admin'?<Administrators account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (mode==='verify-email') content=<VerifyEmail/>;
+  else if (mode==='accept-invitation') content=<AcceptInvitation/>;
   else if (['sign-in','create-account','forgot-password','reset-password'].includes(mode)) content=<Auth mode={mode} domain={data?.odooDomain}/>;
   else if (Object.hasOwn(kits,solution)) content=<SolutionPage id={solution}/>;
   else if (path==='/') content=<Home/>;
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
-  const workspace=account && (path==='/account' || (path.startsWith('/admin') && account.role==='admin' && data.mfa?.verified));
+  const workspace=account && !mfaPending && (path==='/account' || path==='/profile' || (path.startsWith('/admin') && account.role==='admin'));
   if (workspace) return content;
   return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests are reviewed by OdooTec. Prices are demo prices; no payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</div>;
 }

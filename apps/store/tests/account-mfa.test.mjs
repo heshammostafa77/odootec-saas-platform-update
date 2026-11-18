@@ -64,7 +64,9 @@ test('Store admin APIs require a verified second factor', { skip: !process.env.S
 
   // Signed in with a password only: admin APIs are closed and the session reports setup needed.
   const first = await signIn();
-  assert.deepEqual((await call('/session', { cookie: first })).body.mfa, { configured: true, enrolled: false, verified: false });
+  assert.deepEqual((await call('/session', { cookie: first })).body.mfa, { configured: true, required: true, enrolled: false, verified: false, pending: true });
+  // Customer APIs and the profile also wait for the second factor.
+  assert.equal((await call('/profile', { cookie: first })).body.mfa, 'required');
   const closed = await call('/admin/requests', { cookie: first });
   assert.equal(closed.status, 403);
   assert.equal(closed.body.mfa, 'required');
@@ -75,7 +77,9 @@ test('Store admin APIs require a verified second factor', { skip: !process.env.S
   await db.query("DELETE FROM admin_mfa WHERE account_id=(SELECT id FROM accounts WHERE email=$1)", [adminEmail]);
   const { secret, recoveryCodes } = await enrollAdmin(post(first));
   const status = (await call('/session', { cookie: first })).body.mfa;
-  assert.deepEqual(status, { configured: true, enrolled: true, verified: true, recoveryCodesRemaining: 10 });
+  const { enabledAt, ...rest } = status;
+  assert.ok(Date.parse(enabledAt));
+  assert.deepEqual(rest, { configured: true, required: true, enrolled: true, verified: true, pending: false, recoveryCodesRemaining: 10 });
   assert.equal((await call('/admin/requests', { cookie: first })).status, 200);
   assert.equal((await post(first)('/mfa/setup', {})).status, 409);
   const stored = (await db.query("SELECT secret_enc FROM admin_mfa WHERE account_id=(SELECT id FROM accounts WHERE email=$1)", [adminEmail])).rows[0];
@@ -106,10 +110,12 @@ test('Store admin APIs require a verified second factor', { skip: !process.env.S
   assert.equal((await post(fourth)('/mfa/verify', { recoveryCode: recoveryCodes[1] })).status, 429);
   assert.equal((await call('/admin/requests', { cookie: fourth })).status, 403);
 
-  // Customers cannot enroll, and without STORE_MFA_KEY admin pages stay locked.
+  // A customer without an authenticator is fully signed in; codes are optional for customers.
   const customer = await signIn(customerEmail);
-  assert.equal((await post(customer)('/mfa/setup', {})).status, 403);
-  assert.equal((await call('/session', { cookie: customer })).body.mfa, undefined);
+  assert.equal((await call('/session', { cookie: customer })).body.mfa.pending, false);
+  assert.equal((await call('/subscriptions', { cookie: customer })).status, 200);
+  assert.equal((await call('/admin/requests', { cookie: customer })).status, 403);
+  // Without STORE_MFA_KEY admin pages stay locked.
   const noKey = request(servers[1]);
   const unconfigured = await signIn(adminEmail, noKey);
   assert.equal((await noKey('/mfa/verify', { method: 'POST', body: { code: '123456' }, cookie: unconfigured })).status, 503);
