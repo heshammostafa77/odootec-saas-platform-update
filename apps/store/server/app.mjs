@@ -8,6 +8,7 @@ import { safeInstanceUrl } from './hmlab.mjs';
 import { customerMetrics } from './monitoring.mjs';
 import { createCspReportReceiver } from './csp-reports.mjs';
 import { registerMfa } from './account-mfa.mjs';
+import { registerAdminTeam } from './admin-team.mjs';
 
 const solutions = new Set(['construction', 'property', 'fund']);
 const terms = new Set([1, 3, 6, 12, 24]);
@@ -192,7 +193,8 @@ export function storeApp({ db, provider, env = process.env }) {
     await db.query('SELECT 1 FROM subscriptions LIMIT 1');
     res.json({ ok:true });
   });
-  const mfaStatus = registerMfa(app, { db, env, account, sessionOnly, signedIn, limitAuth, sessionKey: sessionToken });
+  const { mfaStatus, confirmCode } = registerMfa(app, { db, env, account, sessionOnly, signedIn, limitAuth, sessionKey: sessionToken });
+  registerAdminTeam(app, { db, account, admin, limitAuth, confirmCode, signIn });
   app.get('/api/session', account, async (req, res) => {
     const mfa = await mfaStatus(req);
     res.json({ account: req.account || null, preview, acceptingRequests, ...(mfa && {mfa}),

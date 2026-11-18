@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store administrator invitations (pull request, not deployed)
+
+2026-11-18. Branch `feat/store-admin-invitations`. A new **Administrators** page
+(`/admin/administrators`, under Configure) lets an administrator invite another administrator by
+email. All administrators have the same rights.
+
+- Invitation: one-time link `/accept-invitation#<token>`, valid 72 hours. Only the token hash is
+  stored (`admin_invitations`). Resend makes a new link; revoke stops it. At most 10 pending.
+- Accepting creates an `admin` account (name and password chosen by the invitee). The new session
+  must set up an authenticator before any admin page opens, as for every administrator.
+- Inviting and removing an administrator need a current sign-in code (step-up), reusing the
+  existing TOTP check and its 15-minute lock. An email that already has a customer account cannot
+  be invited: customer and administrator accounts stay separate.
+- Removing administrator access turns the account into a customer account and signs it out
+  everywhere. Nobody can remove themselves, so at least one administrator always remains.
+- Every administrator except the one who acted gets an email when someone joins or is removed (the
+  removed person too). Changes are listed under **Recent changes** (`admin_events`).
+- Schema (additive): `admin_invitations`, `admin_events`, job kinds `invite` and `admin-alert`.
+- Tests: `tests/admin-invitations.test.mjs` (own throwaway database, because it drains the email
+  queue and test files run in parallel).
+
 ## Store Profile page and optional customer sign-in codes (deployed)
 
 2026-11-18. PR #126 (merge `a0fe2f8`). Customers and administrators get a

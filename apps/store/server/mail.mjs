@@ -26,6 +26,20 @@ export function email(kind, data, origin) {
       body:'Your email already has an account, so nothing was created. If this was you, sign in or reset your password. If not, you can ignore this email.',
       link:new URL('/forgot-password',origin).href, action:'Reset password', secondary:new URL('/sign-in',origin).href, secondaryLabel:'Sign in'
     },
+    invite: {
+      title:'You are invited to administer the OdooTec Store',
+      body:(data.invitedBy || 'An administrator')+' invited you to become an OdooTec Store administrator. Use this link within 72 hours to choose your password, then set up an authenticator app for sign-in codes. If you did not expect this, ignore this email.',
+      link:new URL('/accept-invitation#'+encodeURIComponent(data.token || ''),origin).href, action:'Accept invitation'
+    },
+    'admin-alert': data.action === 'removed' ? {
+      title:'OdooTec Store administrator removed',
+      body:(data.actorEmail || 'An administrator')+' removed administrator access for '+data.subjectEmail+'. If this was not expected, review the Store administrators now.',
+      link:new URL('/admin/administrators',origin).href, action:'Review administrators'
+    } : {
+      title:'A new OdooTec Store administrator joined',
+      body:data.subjectEmail+' accepted an administrator invitation from '+(data.actorEmail || 'an administrator')+' and now has full administrator access. If this was not expected, review the Store administrators now.',
+      link:new URL('/admin/administrators',origin).href, action:'Review administrators'
+    },
     reset: {
       title:'Reset your OdooTec Store password',
       body:'Use this link within 30 minutes to choose a new password.',
