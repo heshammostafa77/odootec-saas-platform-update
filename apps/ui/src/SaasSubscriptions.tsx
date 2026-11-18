@@ -6,7 +6,7 @@ import {Shell} from './Shell';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
 import {projectsPath} from './ui-location';
-import {managedProject, odooHref} from './saas-links';
+import {instanceHost, managedProject, odooHref} from './saas-links';
 
 const subscriptionsEndpoint = '/api/saas-subscriptions';
 const viewersEndpoint = '/api/admin/saas-subscription-viewers';
@@ -170,7 +170,7 @@ export function SaasSubscriptions({administrator}: {administrator: boolean}) {
           return <tr key={item.id}>
             <th scope="row"><div className="cell-person"><Avatar name={item.company} small/><div className="cell-main">
               <a href={workspace} dir="auto">{item.company}</a>
-              <small className="mono" dir="ltr">{href ? new URL(href).hostname : 'No Odoo address yet'}</small></div></div></th>
+              <small className="mono" dir="ltr">{instanceHost(item) ?? 'No Odoo address yet'}</small></div></div></th>
             <td><StatusBadge status={item.status} label={statuses[item.status] || item.status}/></td>
             <td>{solutions[item.solution] || item.solution}</td>
             <td>{item.term} {item.term===1?'month':'months'}</td>
@@ -298,7 +298,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
           })}
           <a className="menu-item" href={subscriptionHref(id,'settings')} aria-current={tab==='settings'?'page':undefined}>Settings</a>
         </nav>
-        <div className="branch-toolbar"><span>Production</span>{connect && <span>{new URL(connect).hostname}</span>}</div>
+        <div className="branch-toolbar"><span>Production</span>{item && instanceHost(item) && <span>{instanceHost(item)}</span>}</div>
         {!item && !remote.error && <p className="project-data" role="status">Loading subscription…</p>}
         {remote.error && <p className="project-data status error" role="alert">{remote.error}</p>}
         {item && (tab==='history'?<SubscriptionHistory item={item} connect={connect}/>:

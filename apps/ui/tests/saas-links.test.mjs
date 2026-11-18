@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {odooHref} from '../src/saas-links.ts';
+import {instanceHost, odooHref} from '../src/saas-links.ts';
 
 const item = {status: 'ready', instance_url: 'https://kfc.dev.odootec.com/'};
 
@@ -19,4 +19,10 @@ test('without a managed project the instance address is used, and only over http
 
 test('no link until the instance is ready', () => {
   assert.equal(odooHref({...item, status: 'provisioning', managed_project: 'saas-x'}), null);
+});
+
+test('the displayed hostname comes from the instance address, not the relative Connect link', () => {
+  assert.equal(instanceHost({...item, managed_project: 'saas-x'}), 'kfc.dev.odootec.com');
+  assert.equal(instanceHost({...item, status: 'provisioning'}), null);
+  assert.equal(instanceHost({...item, instance_url: null}), null);
 });
