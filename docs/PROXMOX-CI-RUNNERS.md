@@ -247,5 +247,11 @@ The controller started with the owner's token, and `CI_RUNS_ON` was set to
   online with `growpart /dev/sda 1 && resize2fs /dev/sda1`. `MAX_RUNNERS` went from 3 to 8. The
   script defaults now match: `create-vm.sh` 16 / 32768 / 120G, `install-controller.sh` and
   `controller.py` 8.
+- **Main runs no longer cancel each other.** With eight runners a run takes about 9–10 minutes,
+  and merges from parallel sessions arrived about every 8 minutes. Four `main` runs in a row were
+  cancelled by the next push (none had a failing job), leaving `main` without a full result after
+  `d24ad86`. `ci.yml` now cancels only superseded pull-request runs. Push and manual runs get one
+  concurrency group per commit, so they can queue behind each other on the runners but always
+  finish.
 - **A PR stuck in the queue:** start CI by hand with `github_hosted` ticked on the PR branch. That
   checks the same commit on GitHub-hosted runners in about 1.5 minutes (done for PR #159).

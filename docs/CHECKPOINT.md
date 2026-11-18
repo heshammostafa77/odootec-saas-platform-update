@@ -6314,3 +6314,10 @@ online) and `MAX_RUNNERS=8`. It was drained first, so no job was cancelled.
 The controller unit sets `SyslogLevel=warning`, because `hmlab2`'s journald drops info-level
 messages (PR #159). Rollback: `gh variable delete CI_RUNS_ON` (back to GitHub-hosted). To cut
 capacity, lower `MAX_RUNNERS` in `/etc/hmlab-ci/controller.env` and restart the controller.
+
+## Main CI runs always finish (2026-11-18)
+
+On the Proxmox runners a CI run outlasted the gap between merges from parallel sessions, and
+`cancel-in-progress` cancelled four `main` runs in a row; none had a failing job. `ci.yml` now
+cancels only superseded pull-request runs. Pushes to `main` and manual runs use one concurrency
+group per commit, so every merge commit gets a full result (owner approved).

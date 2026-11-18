@@ -18,9 +18,13 @@ on:
 permissions:
   contents: read
 
+# Pull requests cancel their superseded runs. Pushes to main and manual runs never cancel each
+# other: on the Proxmox runners a run outlasts the gap between merges, and every main commit needs
+# a full result. They get one group per commit because a shared group keeps only one queued run
+# and cancels the older ones (docs/PROXMOX-CI-RUNNERS.md).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: '24'
