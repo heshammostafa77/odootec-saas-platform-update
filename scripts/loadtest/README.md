@@ -12,12 +12,29 @@ database, all named with a run tag, and `cleanup.py` removes them afterwards.
 
 Logs in once, then every 5–15 seconds does one of: open the contacts list or a contact, search
 contacts, open products, open quotations or a quotation, open invoices, open transfers, create a
-contact, or create a draft quotation (about 1 action in 6 writes). Apps that are not installed are
+contact, or create a draft quotation (about 1 action in 6 writes). With Helpdesk and Project it also
+opens and creates tickets and tasks, and it prints invoice PDFs. Apps that are not installed are
 skipped. One simulated user is one person actively working, i.e. one concurrent user.
 
 Load rises in steps: 5, 10, 15, 20, 30, 40, 50 users, three minutes each. After each step it
 records requests, failures and the 95th-percentile response time in `results/steps.csv`, and it
 stops on its own when p95 passes 4 seconds or more than 5% of requests fail.
+
+## Test instance with the apps under test
+
+A realistic result needs the apps customers use and realistic data. Use a **disposable SaaS
+instance made for load testing**, never a customer's: `seed.py` installs Sales, Invoicing,
+Inventory, Helpdesk and Project (not cleanly reversible) and adds about 2,000 customers, 500
+products with stock, 800 quotations and orders (70% confirmed, with deliveries), 1,000 invoices
+(80% posted), 1,500 helpdesk tickets and 2,000 project tasks. It needs an administrator login.
+
+```sh
+python3 seed.py --install
+python3 seed.py --seed            # --scale 0.5 for half the data, 2 for double
+```
+
+The test then also opens tickets and tasks, creates tickets and tasks, and prints invoice PDFs
+(the heaviest common action).
 
 ## Run
 
@@ -63,3 +80,23 @@ HTTP workers (the portal's worker setting) to see whether that environment serve
 the same limits.
 
 Named users are usually 5–10 times the concurrent figure, depending on how the customer works.
+
+## Results
+
+**2026-11-18, talabt (SaaS, HMLAB), baseline.** Odoo 20 Enterprise, threaded mode, 1 CPU / 1 GiB;
+only Invoicing and Project installed, almost no data (3 contacts, no products or invoices), so this
+is a best case for the Odoo process itself, not for a working company.
+
+| Concurrent users | Requests | Errors | p95 (working actions) | Odoo CPU (steady) |
+|---|---|---|---|---|
+| 30 | 509 | 0 | 98 ms | about 0.1 |
+| 50 | 945 | 0 | 89 ms | about 0.1 |
+| 75 | 1,363 | 0 | 90 ms | about 0.15 |
+| 100 | 1,825 | 0 | 88 ms | about 0.18 |
+
+Memory stayed at 270 MiB, PostgreSQL under 0.15 CPU, no restarts. The one weak point is login:
+Odoo hashes passwords slowly on purpose (about 0.85 s uncontended). When 10 users logged in within
+the same second, Odoo hit its CPU limit (82% throttled), logins queued for up to 20 s and, because
+threaded mode is one process, everyone else's requests slowed for those seconds. Next: the same
+test on a disposable instance with Sales, Invoicing, Inventory, Helpdesk and Project and seeded
+data (`seed.py`), then with 2 HTTP workers.

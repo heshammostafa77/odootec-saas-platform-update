@@ -25,6 +25,8 @@ STEP_SECONDS=int(os.environ.get('LOADTEST_STEP_SECONDS','180'))
 MAX_P95_MS=int(os.environ.get('LOADTEST_MAX_P95_MS','4000'))
 MAX_ERROR_RATIO=float(os.environ.get('LOADTEST_MAX_ERROR_RATIO','0.05'))
 STEP_LOG=os.environ.get('LOADTEST_STEP_LOG','results/steps.csv')
+# New users join at this many per second (people log in spread out, not all in the same second).
+SPAWN_RATE=float(os.environ.get('LOADTEST_SPAWN_RATE','0.5'))
 WRITE_SHARE=float(os.environ.get('LOADTEST_WRITE_SHARE','1'))  # 0 = read-only run
 
 ids=itertools.count(1)
@@ -58,7 +60,7 @@ class OdooUser(HttpUser):
             if not result.get('uid'):r.failure('login refused');self.stop(force=True);return
             r.success()
         self.odoo_ctx={'lang':result.get('user_context',{}).get('lang','en_US'),'tz':'UTC'}
-        installed=self.rpc('ir.module.module','search_read',[[['state','=','installed'],['name','in',['sale','account','stock']]]],
+        installed=self.rpc('ir.module.module','search_read',[[['state','=','installed'],['name','in',['sale','account','stock','helpdesk','project']]]],
                            {'fields':['name']},name='setup: modules') or []
         self.apps={m['name'] for m in installed}
         self.client.get('/odoo',name='open web client')
@@ -103,12 +105,45 @@ class OdooUser(HttpUser):
     def stock(self):
         if 'stock' in self.apps:self.open_list('stock.picking',['name','partner_id','scheduled_date','state'])
 
+    @task(4)
+    def helpdesk(self):
+        if 'helpdesk' not in self.apps:return
+        if random.random()<0.5:self.open_list('helpdesk.ticket',['name','partner_id','team_id','stage_id','user_id','priority'],[['stage_id.fold','=',False]])
+        else:self.open_record('helpdesk.ticket',['name','partner_id','team_id','stage_id','user_id','description','priority'])
+
+    @task(4)
+    def project_tasks(self):
+        if 'project' not in self.apps:return
+        if random.random()<0.5:self.open_list('project.task',['name','project_id','stage_id','user_ids','priority','date_deadline'])
+        else:self.open_record('project.task',['name','project_id','stage_id','user_ids','description','priority'])
+
+    @task(1)
+    def print_invoice(self):
+        """The heaviest common action: render a posted invoice as PDF."""
+        if 'account' not in self.apps or getattr(self,'no_pdf',False):return
+        found=self.rpc('account.move','search',[[['move_type','=','out_invoice'],['state','=','posted']]],{'limit':50},name='find posted invoice')
+        if not found:return
+        with self.client.get(f'/report/pdf/account.report_invoice/{random.choice(found)}',name='print invoice PDF',catch_response=True) as r:
+            if r.ok and r.content[:4]==b'%PDF':r.success()
+            else:r.failure(f'HTTP {r.status_code}, not a PDF')
+
     # --- writing: a smaller share, tagged for cleanup ------------------------------------------
     @task(2)
     def create_contact(self):
         if random.random()>=WRITE_SHARE:return
         self.rpc('res.partner','create',[[{'name':f'{RUN_TAG} contact {next(ids)}','email':f'loadtest{next(ids)}@example.invalid',
                                           'comment':RUN_TAG}]],name='create contact')
+
+    @task(1)
+    def create_ticket(self):
+        if 'helpdesk' not in self.apps or random.random()>=WRITE_SHARE:return
+        self.rpc('helpdesk.ticket','create',[[{'name':f'{RUN_TAG} ticket {next(ids)}','description':RUN_TAG}]],name='create ticket')
+
+    @task(1)
+    def create_task(self):
+        if 'project' not in self.apps or random.random()>=WRITE_SHARE:return
+        project=self.rpc('project.project','search',[[]],{'limit':20},name='pick project') or []
+        if project:self.rpc('project.task','create',[[{'name':f'{RUN_TAG} task {next(ids)}','project_id':random.choice(project)}]],name='create task')
 
     @task(1)
     def create_quotation(self):
@@ -132,12 +167,12 @@ class Steps(LoadTestShape):
         if step!=self.step:
             if self.step>=0 and self.over_limits():return None
             self.step=step
-            self.mark=snapshot(self.runner.stats.total)
+            self.mark=snapshot(self.runner.stats)
         if step>=len(STEPS):return None
-        users=STEPS[step];return (users,max(1,users))
+        users=STEPS[step];return (users,SPAWN_RATE)
 
     def over_limits(self):
-        total=self.runner.stats.total;requests,failures,p95=since(self.mark,total)
+        requests,failures,p95=since(self.mark,self.runner.stats)
         users=STEPS[self.step];print(f'Step {users} users: {requests} requests, {failures} failed, p95 {p95} ms')
         new=not os.path.exists(STEP_LOG)
         with open(STEP_LOG,'a') as f:
@@ -148,17 +183,30 @@ class Steps(LoadTestShape):
         return False
 
 
-def snapshot(total):
-    return {'requests':total.num_requests,'failures':total.num_failures,'times':dict(total.response_times)}
+# Once-a-session actions (login hashes the password on purpose; the first page load) are reported by
+# Locust but left out of the step limits: they say nothing about working speed and spike as users join.
+ONCE=('login','setup: modules','open web client')
 
 
-def since(mark,total):
-    """Requests, failures and p95 (ms) for the current step only, from Locust's cumulative counters."""
-    times={k:v-mark['times'].get(k,0) for k,v in total.response_times.items() if v-mark['times'].get(k,0)>0}
+def working(stats):
+    return [e for (name,_),e in stats.entries.items() if name not in ONCE]
+
+
+def snapshot(stats):
+    times={}
+    for e in working(stats):
+        for k,v in e.response_times.items():times[k]=times.get(k,0)+v
+    return {'requests':sum(e.num_requests for e in working(stats)),'failures':sum(e.num_failures for e in working(stats)),'times':times}
+
+
+def since(mark,stats):
+    """Working requests, failures and p95 (ms) for the current step only, from Locust's cumulative counters."""
+    now=snapshot(stats)
+    times={k:v-mark['times'].get(k,0) for k,v in now['times'].items() if v-mark['times'].get(k,0)>0}
     count=sum(times.values())
     if not count:return 0,0,0
     seen=0
     for rounded in sorted(times):
         seen+=times[rounded]
         if seen>=0.95*count:break
-    return total.num_requests-mark['requests'],total.num_failures-mark['failures'],rounded
+    return now['requests']-mark['requests'],now['failures']-mark['failures'],rounded

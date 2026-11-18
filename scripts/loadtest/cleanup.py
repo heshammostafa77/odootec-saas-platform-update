@@ -25,12 +25,16 @@ def kw(model,method,args,**kwargs):
 
 if not call('/web/session/authenticate',{'db':os.environ.get('ODOO_DB','odoo'),'login':os.environ['ODOO_LOGIN'],
                                           'password':os.environ['ODOO_PASSWORD']}).get('uid'):sys.exit('Login refused')
-installed={m['name'] for m in kw('ir.module.module','search_read',[[['state','=','installed'],['name','=','sale']]],fields=['name'])}
+installed={m['name'] for m in kw('ir.module.module','search_read',[[['state','=','installed'],['name','in',['sale','helpdesk','project']]]],fields=['name'])}
 orders=kw('sale.order','search',[[['client_order_ref','=like',a.tag+'%']]]) if 'sale' in installed else []
 partners=kw('res.partner','search',[[['name','=like',a.tag+'%']]],context={'active_test':False})
-print(f'{len(orders)} quotation(s) and {len(partners)} contact(s) tagged {a.tag}')
+tickets=kw('helpdesk.ticket','search',[[['name','=like',a.tag+'%']]]) if 'helpdesk' in installed else []
+tasks=kw('project.task','search',[[['name','=like',a.tag+'%']]],context={'active_test':False}) if 'project' in installed else []
+print(f'{len(orders)} quotation(s), {len(tickets)} ticket(s), {len(tasks)} task(s) and {len(partners)} contact(s) tagged {a.tag}')
 if not a.delete:print('Nothing removed. Add --delete to remove them.');sys.exit()
 for i in range(0,len(orders),200):
     chunk=orders[i:i+200];kw('sale.order','action_cancel',[chunk]);kw('sale.order','unlink',[chunk])
+for model,found in [('helpdesk.ticket',tickets),('project.task',tasks)]:
+    for i in range(0,len(found),200):kw(model,'unlink',[found[i:i+200]])
 for i in range(0,len(partners),200):kw('res.partner','unlink',[partners[i:i+200]])
 print('Removed.')
