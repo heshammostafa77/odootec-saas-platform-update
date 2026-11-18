@@ -89,3 +89,15 @@ test('verification and notice emails point to the right pages', () => {
   assert.match(notice.html, />Sign in</);
   assert.doesNotMatch(notice.text, /verify-email/);
 });
+
+test('the SMTP transport greets with the Store hostname and requires TLS in production', async () => {
+  const { default: nodemailer } = await import('nodemailer');
+  const { smtpOptions } = await import('../server/mail.mjs');
+  const env = { SMTP_URL:'smtp://smtp-relay.example:587', STORE_ORIGIN:'https://store.example.com', NODE_ENV:'production' };
+  const transport = nodemailer.createTransport(smtpOptions(env));
+  assert.equal(transport.transporter.options.host, 'smtp-relay.example');
+  assert.equal(transport.transporter.options.port, 587);
+  assert.equal(transport.transporter.options.name, 'store.example.com');
+  assert.equal(transport.transporter.options.requireTLS, true);
+  assert.equal(transport.transporter.options.connectionTimeout, 10000);
+});

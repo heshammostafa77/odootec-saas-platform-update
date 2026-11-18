@@ -77,9 +77,17 @@ export function email(kind, data, origin) {
   };
 }
 
+// Connection options go in the first argument; createTransport's second argument holds message
+// defaults only. name is the EHLO greeting: without it nodemailer sends "[127.0.0.1]" for a pod
+// hostname without a dot, which Google's SMTP relay refuses with "421 4.7.0 Try again later".
+export const smtpOptions = env => ({
+  url:env.SMTP_URL, name:new URL(env.STORE_ORIGIN).hostname,
+  requireTLS:env.NODE_ENV==='production', connectionTimeout:10000, socketTimeout:20000
+});
+
 export function smtp(env) {
   if (!env.SMTP_URL || !env.STORE_MAIL_FROM) return null;
-  const transport = nodemailer.createTransport(env.SMTP_URL, { requireTLS:env.NODE_ENV==='production', connectionTimeout:10000, socketTimeout:20000 });
+  const transport = nodemailer.createTransport(smtpOptions(env));
   return (to, message, id) => transport.sendMail({
     ...message, from:env.STORE_MAIL_FROM, to,
     messageId:'<'+id+'@'+new URL(env.STORE_ORIGIN).hostname+'>'
