@@ -62,6 +62,7 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `ui-69` | `f3e93d7` | React UI revision 69: account menu and Sign out (PR #70); includes revision 68 (PR #66) |
 | `store-54` | `4f34e8c` | Store revision 54 (image `sha256:aed731af…`): public Store, kit pages, pricing and subscription wizard in the odootec.com brand (PR #75) |
 | `store-57` | `0ac8dcc` | Store revision 57 (image `sha256:bae0720f…`): Sign in and Admin dashboard links in the phone menu (PR #116); includes revisions 55–56 |
+| `ui-75` | `668d977` | React UI revision 75: branch sidebar (+ aligned, selected card), drag-to-merge effects and merge dialog flow (PR #118); includes revisions 70–74 |
 
 ## Checks
 

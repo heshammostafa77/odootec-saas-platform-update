@@ -5899,3 +5899,10 @@ pending the customers' contact emails.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:bae0720fa743fa48e5146cbdf98f6218bed4e7f476338e2308440ff0da68fcf0` (publish run 44263711357). Revision 56 image `sha256:53e0e53a…` was built from `dab6946`, which this build includes.
 - Verified through the gateway: `/healthz` 200, live bundle contains the new menu link, headless Chromium at 390px shows Sign in in the menu with no page errors.
 - Not checked: admin view on a real phone (mock-verified only).
+
+## Portal branch sidebar and drag-to-merge redesign (2026-11-18)
+
+- PR #118 merged as `668d977`: Staging + button aligned with its heading and visible in light mode; selected branch is a single card with an accent bar; dragging shows a faded source row, a Production drop zone with a Drop here / Release to merge hint and a floating card; merge dialog shows a Source → Production flow and stat tiles. Animations are off under `prefers-reduced-motion`. No API change.
+- `platform-ui-preview` upgraded from revision 74 to 75 (`--reset-then-reuse-values`). Before the upgrade, `668d977^1` was built and produced the live bundle names (`index-CBfOXT35.js`, `index-DK3ZufdX.css`), so revision 74 matched main and only this change was rolled out; the rendered ConfigMap diff touched only the bundle files.
+- Verified through the gateway: `/projects` serves `index-ChHcnzOp.js` / `index-DAGvS5Av.css` on repeated requests, and the CSS contains the new merge-flow rules.
+- Not checked: a signed-in drag and merge on a real project (mock screenshots only). Rollback: `helm rollback platform-ui-preview 74 -n hmlab-platform`.
