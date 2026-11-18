@@ -13,6 +13,8 @@ const products = {
   property:{ name:'Odoo Property Management Kit', summary:'Organize property operations in one hosted Odoo workspace.', workflow:'Lease and maintenance workflows' },
   fund:{ name:'Odoo Fund Management Kit', summary:'Bring fund operations and reporting into one hosted Odoo workspace.', workflow:'Fund operations and portfolio reporting' }
 };
+// Finished requests: hidden from the Requests queue by default, still listed under All statuses.
+const closedStatuses = ['retired','deleted','declined'];
 const statusLabels = { review:'Awaiting review', declined:'Declined', provisioning:'Provisioning', ready:'Ready', failed:'Needs attention', retired:'Retired', deleted:'Deleted', suspended:'Suspended', expired:'Expired' };
 const moneylessTerms = [1,3,6,12,24];
 const hostname = value => {
@@ -1270,12 +1272,12 @@ function Admin({account,domain}) {
   const {data,error,reload}=useData('/admin/requests',10000);
   const [selected,setSelected]=useState(null);
   const [search,setSearch]=useState('');
-  const [status,setStatus]=useState('all');
+  const [status,setStatus]=useState('active');
   const [state,setState]=useState({busy:false,error:'',id:null});
   const [dialog,confirm]=useConfirm();
   const rows=data?.requests || [];
   const query=search.trim().toLowerCase();
-  const filtered=rows.filter(row=>(status==='all'||row.status===status) &&
+  const filtered=rows.filter(row=>(status==='all'||(status==='active'?!closedStatuses.includes(row.status):row.status===status)) &&
     [row.company,row.email,row.id,products[row.solution]?.name].some(value=>value?.toLowerCase().includes(query)));
   const current=rows.find(row=>row.id===selected);
   const reviewBack=useRef(null);
@@ -1314,7 +1316,7 @@ function Admin({account,domain}) {
       {data && <>
         <div className="kpis" role="group" aria-label="Filter by status">
           {tiles.map(([value,label,tone])=><button key={value} type="button" className="kpi" data-tone={tone}
-            data-alert={value==='failed' && rows.some(row=>row.status==='failed')} aria-pressed={status===value} onClick={()=>setStatus(status===value?'all':value)}>
+            data-alert={value==='failed' && rows.some(row=>row.status==='failed')} aria-pressed={status===value} onClick={()=>setStatus(status===value?'active':value)}>
             <span className="kpi-label">{label}</span><span className="kpi-value">{rows.filter(row=>row.status===value).length}</span>
             <span className="kpi-sub">{status===value?'Showing only these · click to clear':'Click to filter'}</span>
           </button>)}
@@ -1325,7 +1327,7 @@ function Admin({account,domain}) {
               <input type="search" placeholder="Search customer, email, solution or request ID" value={search} onChange={event=>setSearch(event.target.value)}/></label>
             <label className="visually-hidden" htmlFor="request-status">Request status</label>
             <select id="request-status" value={status} onChange={event=>setStatus(event.target.value)}>
-              <option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              <option value="active">Active requests</option><option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
             <span className="data-toolbar-meta">{filtered.length} of {rows.length}</span>
           </div>
@@ -1338,7 +1340,7 @@ function Admin({account,domain}) {
             <td className="muted">{date(row.requested_at)}</td><td><Status value={row.status}/></td>
             <td className="cell-actions"><button type="button" className="icon-button" tabIndex={-1} aria-hidden="true" onClick={()=>setSelected(row.id)}><Icon name="chevronRight"/></button></td>
           </tr>)}</tbody></table></div> : <Empty icon="inbox" title={rows.length?'No requests match':'No requests yet'}>
-            {rows.length?'Clear the search or status filter to see all requests.':'New subscription requests from the Store appear here for review.'}</Empty>}
+            {rows.length?(status==='active'?'No active requests match. Retired, deleted and declined requests are under “All statuses”.':'Clear the search or status filter to see all requests.'):'New subscription requests from the Store appear here for review.'}</Empty>}
         </section>
       </>}
     </> : <>
