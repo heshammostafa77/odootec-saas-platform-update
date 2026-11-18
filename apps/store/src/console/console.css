@@ -214,6 +214,10 @@
 .console .provisioning-activity h3 { font-size: var(--text-md); }
 .console .customer-name-form { display: grid; gap: var(--s3); width: min(100%, 26rem); }
 .console .customer-name-form label { display: grid; gap: 6px; font-size: var(--text-md); font-weight: 600; }
+.console .customer-actions { display: grid; justify-items: end; gap: var(--s3); width: min(100%, 26rem); }
+.console .customer-password-reset { display: grid; justify-items: end; gap: var(--s2); }
+.console .customer-password-reset .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.console .customer-password-reset .actions span { flex-basis: 100%; font-size: var(--text-sm); color: var(--fg-3); text-align: end; }
 .customer-companies { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .customer-companies a { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--fg); text-decoration: none; font-size: var(--text-sm); font-weight: 600; background: var(--surface); }
 .customer-companies a:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }

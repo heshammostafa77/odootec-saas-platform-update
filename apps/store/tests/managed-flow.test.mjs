@@ -187,6 +187,15 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await rename(owner.cookie,'Another name')).status,403);
   assert.equal((await rename(admin.cookie,'x'.repeat(101))).status,422);
   assert.equal((await rename(admin.cookie,'  أحمد حسن  ')).status,200);
+  // An administrator can email the customer a reset link; owners cannot, and nobody sees the token.
+  const resetPath = customers+'/'+listed.body.customers[0].id+'/password-reset';
+  assert.equal((await post(resetPath,{},owner.cookie)).status,403);
+  assert.equal((await post(customers+'/'+crypto.randomUUID()+'/password-reset',{},admin.cookie)).status,404);
+  const reset = await post(resetPath,{},admin.cookie);
+  assert.equal(reset.status,200);
+  assert.deepEqual(Object.keys(reset.body),['email']);
+  const {rows:[resetJob]} = await db.query("SELECT payload FROM jobs WHERE kind='reset' AND payload->>'email'=$1",[reset.body.email]);
+  assert.match(resetJob.payload.token,/^[\w-]{43}$/);
   const readyCustomer = await get(customers+'?'+new URLSearchParams({status:'ready',q:'أحمد حسن'}),admin.cookie);
   assert.equal(readyCustomer.body.customers[0].full_name,'أحمد حسن');
   assert.deepEqual(readyCustomer.body.customers[0].instances.map(({id,company,status})=>({id,company,status})),[{id,company:tenantCompany,status:'ready'}]);
@@ -203,9 +212,10 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await post(adminPath,{action:'resume'},admin.cookie)).status,202);
   assert.equal((await get(adminPath,admin.cookie)).body.lifecycle.ready,true);
 
-  // Used verification links are skipped, not mailed; the request emails go out.
+  // Used verification links are skipped, not mailed; the request emails and the admin-sent reset link go out.
   while (await workOnce({...work,deliver:async (email,message)=>delivered.push([email,message])})) {}
-  assert.equal(delivered.length,2);
+  assert.equal(delivered.length,3);
+  assert.equal(delivered.filter(([,message])=>JSON.stringify(message).includes('/reset-password#')).length,1);
   assert.ok(delivered.every(([email])=>email==='managed@example.test'));
   assert.equal((await db.query("SELECT count(*)::int n FROM jobs WHERE kind='ready' AND completed_at IS NOT NULL")).rows[0].n,1);
   const backupList='/admin/subscriptions/'+id+'/backups';

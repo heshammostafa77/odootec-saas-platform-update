@@ -1269,6 +1269,35 @@ function CustomerNameForm({customer,reload}) {
   </form> : <button type="button" className="button small" onClick={()=>setEditing(true)}>Edit name</button>;
 }
 
+function CustomerPasswordReset({customer}) {
+  const [confirming,setConfirming]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [sent,setSent]=useState('');
+  const [error,setError]=useState('');
+  async function send() {
+    setBusy(true);
+    setError('');
+    try {
+      const result=await api('/admin/customers/'+customer.id+'/password-reset',{method:'POST',body:'{}'});
+      setSent(result.email);
+      setConfirming(false);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="customer-password-reset">
+    {confirming ? <div className="actions">
+      <span>Email a password reset link to <bdi>{customer.email}</bdi>? The link works for 30 minutes; the current password keeps working until the customer sets a new one.</span>
+      <button type="button" className="button primary small" disabled={busy} onClick={send}>Send reset link</button>
+      <button type="button" className="button outline small" disabled={busy} onClick={()=>{setError('');setConfirming(false);}}>Cancel</button>
+    </div> : <button type="button" className="button small" onClick={()=>{setSent('');setConfirming(true);}}>Reset password</button>}
+    {sent && <p className="notice" role="status">A password reset link was sent to <bdi>{sent}</bdi>.</p>}
+    <ErrorNotice message={error}/>
+  </div>;
+}
+
 const retirementNotices={
   delete:host=>host+' is being deleted. The verified final backup is kept in private storage.',
   purge:host=>'Deleting '+host+' from the customer\'s view. The kept backups expire after 12 months.',
@@ -1354,7 +1383,10 @@ function Customers({account}) {
         <div className="cell-person"><Avatar name={name}/><div className="cell-main">
           <h1 style={{fontSize:'var(--text-2xl)'}}><bdi>{name}</bdi></h1>
           <small dir="ltr">{customer.email} · {subscriptions.length} {subscriptions.length===1?'subscription':'subscriptions'}</small></div></div>
-        <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
+        <div className="customer-actions">
+          <CustomerNameForm key={customer.id} customer={customer} reload={result.reload}/>
+          <CustomerPasswordReset key={'reset-'+customer.id} customer={customer}/>
+        </div>
       </div></div>
       {subscriptions.length ? <div className="sub-list" role="group" aria-label="Customer subscriptions">
         {subscriptions.map(item=><button key={item.id} type="button" className="sub-item" aria-pressed={order?.id===item.id} onClick={()=>setSelected(item.id)}>
