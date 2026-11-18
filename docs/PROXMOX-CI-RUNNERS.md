@@ -60,7 +60,10 @@ CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
 - The controller keeps `MAX_RUNNERS` runners active. It deletes its own offline runners on
   GitHub when they no longer run on the VM, for example after a VM reset.
 - Runner image: `ghcr.io/actions/actions-runner:latest`, plus git, Python, `psql`, unzip and
-  zstd. These are the tools `ci.yml` uses from `ubuntu-latest`. Node, Python versions, Helm and
+  zstd. The image also holds the latest Node 24 (checked against nodejs.org's SHASUMS256) and
+  Python 3.12 (the actions/python-versions build) in `/opt/hostedtoolcache`, so `setup-node` and
+  `setup-python` do not download them over the HMLAB link. Downloads that stalled there for 10
+  minutes cancelled two jobs on 2026-11-18. These are the tools `ci.yml` uses from `ubuntu-latest`. Node, Python versions, Helm and
   gitleaks are installed by the workflow steps as before.
 - Caches work on both runner kinds: npm and pip through `setup-node`/`setup-python`, and Docker
   layers through `type=gha` in the CI image builds. The Docker Hub mirror avoids repeat pulls
