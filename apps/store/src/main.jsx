@@ -622,6 +622,11 @@ function Retirement({order,onChange}) {
     try {
       await api(path,{method:'POST',body:JSON.stringify({action,confirmation})});
       setConfirmation('');
+      // Deleting or retiring ends the work on this subscription: go back to the customer list.
+      if (action!=='prepare') {
+        location.assign('/admin/customers?'+new URLSearchParams({notice:action,host:data.hostname}));
+        return;
+      }
       reload();
     } catch (e) { setFailure(e.message); }
     finally { setBusy(false); }
@@ -1176,6 +1181,12 @@ function CustomerNameForm({customer,reload}) {
   </form> : <button type="button" className="button small" onClick={()=>setEditing(true)}>Edit name</button>;
 }
 
+const retirementNotices={
+  delete:host=>host+' is being deleted. The verified final backup is kept in private storage.',
+  purge:host=>'Deleting '+host+' from the customer\'s view. The kept backups expire after 12 months.',
+  discard:host=>host+' is retired. Its Odoo address is free again.'
+};
+
 function Customers({account}) {
   const id=new URLSearchParams(location.search).get('customer');
   const showDeleted=new URLSearchParams(location.search).get('deleted')==='1';
@@ -1183,6 +1194,12 @@ function Customers({account}) {
   const [status,setStatus]=useState('ready');
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState(()=>new URLSearchParams(location.search).get('subscription'));
+  // One-time message after deleting a subscription; dropped from the address so a reload does not repeat it.
+  const [notice]=useState(()=>{
+    const params=new URLSearchParams(location.search), key=params.get('notice'), message=Object.hasOwn(retirementNotices,key||'') && retirementNotices[key];
+    return message ? message(params.get('host') || 'The subscription') : '';
+  });
+  useEffect(()=>{if (notice) history.replaceState(null,'',location.pathname);},[notice]);
   const path=id?'/admin/customers/'+encodeURIComponent(id)+(showDeleted?'?deleted=1':''):
     '/admin/customers?'+new URLSearchParams({q:search,status,page:String(page)});
   const result=useData(path,id?10000:0);
@@ -1195,6 +1212,7 @@ function Customers({account}) {
   return <AdminWorkspace account={account} page="customers" crumbs={customer?[{label:name}]:[]}>
     {!id && <PageHead eyebrow="Operate" title="Customers" description="Accounts that requested OdooTec Cloud subscriptions and the instances they own."/>}
     {id && <a className="back-link" href="/admin/customers"><Icon name="chevronLeft"/>All customers</a>}
+    {notice && !id && <p className="notice" data-tone="ok" role="status">{notice}</p>}
     <ErrorNotice message={error}/>
     {!id && <section className="panel flush" aria-label="Customers">
       <div className="data-toolbar">
