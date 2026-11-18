@@ -852,14 +852,12 @@ function SubscriptionLogs({data}) {
 const sizingFields = [
   ['databaseGiB','PostgreSQL volume (GiB)',2,1024], ['backupGiB','Rollback backup volume (GiB)',2,1024],
   ['odooCpuMillis','Odoo CPU limit (millicores)',250,16000], ['odooMemoryMiB','Odoo RAM limit (MiB)',512,65536],
-  ['postgresCpuMillis','PostgreSQL CPU limit (millicores)',500,16000], ['postgresMemoryMiB','PostgreSQL RAM limit (MiB)',1024,65536],
-  ['retentionDays','Backup retention (days)',1,365]
+  ['postgresCpuMillis','PostgreSQL CPU limit (millicores)',500,16000], ['postgresMemoryMiB','PostgreSQL RAM limit (MiB)',1024,65536]
 ];
 
 const sizingGroups = [
   ['Compute',['odooCpuMillis','odooMemoryMiB','postgresCpuMillis','postgresMemoryMiB']],
-  ['Storage',['databaseGiB','backupGiB']],
-  ['Backups',['retentionDays']]
+  ['Storage',['databaseGiB','backupGiB']]
 ];
 function ResourceSizing({id}) {
   const path = id ? '/admin/subscriptions/'+id+'/sizing' : '/admin/sizing-defaults';
@@ -884,7 +882,7 @@ function ResourceSizing({id}) {
   return <div className="dashboard-stack">
     <p className="muted">{id ? 'Volume sizes are the requested sizes; changing a bound volume needs a storage migration. Saving compute limits can restart Odoo or PostgreSQL.' :
       'These settings apply when a new HMLAB subscription is reserved. CPU and memory requests stay at 0.75 vCPU and 1.5 GiB for the standard instance.'}
-      {' '}Retention applies to scheduled, manual and rollback backups; final retirement backups are kept separately.</p>
+      {' '}Backups follow the platform policy: daily backups kept 7 daily, 4 weekly and 3 monthly; manual, update and rollback backups kept 7 days; final retirement backups kept separately.</p>
     <ErrorNotice message={failure || error}/>
     {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
     {id && data && <p className="hint">Bound capacity · PostgreSQL {data.postgresCapacityGiB?.length ? data.postgresCapacityGiB.map(size=>size+' GiB').join(', ') : '—'} · Rollback backups {data.backupCapacityGiB==null?'—':data.backupCapacityGiB+' GiB'}</p>}
@@ -897,8 +895,7 @@ function ResourceSizing({id}) {
           const [,name,unit]=label.match(/^(.*) \((.*)\)$/) || [null,label,''];
           const fixed = id && ['databaseGiB','backupGiB'].includes(key);
           return <label key={key}>{name}<span className="input-unit"><input type="number" min={min} max={max} step="1"
-            required={!fixed && (key!=='retentionDays' || data.values[key]!==null || key in edited)}
-            readOnly={Boolean(fixed)} placeholder={key==='retentionDays'?'Legacy policy':undefined}
+            required={!fixed} readOnly={Boolean(fixed)}
             value={edited[key] ?? data.values[key] ?? ''}
             onChange={event=>setEdited({...edited,[key]:event.target.value})}/><em>{unit}</em></span>
             <span className="hint">{fixed ? 'Fixed after provisioning' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
@@ -912,7 +909,7 @@ function ResourceSizing({id}) {
 
 function AdminDefaults({account}) {
   return <AdminWorkspace account={account} page="defaults">
-    <PageHead eyebrow="Configure" title="New subscription defaults" description="Compute limits, volume sizes and backup retention used when a new subscription is provisioned."/>
+    <PageHead eyebrow="Configure" title="New subscription defaults" description="Compute limits and volume sizes used when a new subscription is provisioned."/>
     <section className="panel"><ResourceSizing/></section>
   </AdminWorkspace>;
 }

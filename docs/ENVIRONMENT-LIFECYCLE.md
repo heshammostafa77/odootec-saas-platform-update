@@ -38,7 +38,7 @@ database writes two backups while Odoo is stopped, before the upgrade:
 - an off-node **pre-update backup**: Job `update-<build hash>`, type `update`,
   comment `Before update to <sha>`, uploaded to the project's RustFS prefix like
   a manual backup. It is listed as "Before update", downloadable and
-  restorable, and expires after 7 days (or the SaaS retention period).
+  restorable, and expires after 7 days.
 
 The upgrade starts only after both succeed. If either fails, or the backup Job
 cannot be created, the unchanged previous revision is restarted and the build

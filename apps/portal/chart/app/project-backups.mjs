@@ -19,7 +19,6 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
   async function template(pilot,type,comment='') {
     const project=pilot.project;
     const data=pilot.record.data;
-    const retentionDays=data.saasOrderId && (data.saasRetentionDays ?? (data.saasSizing && JSON.parse(data.saasSizing).retentionDays));
     const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
     const cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+project+'-db');
     await ensureJobDatabasePolicy(k,ns,project);
@@ -33,7 +32,6 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
             BACKUP_BRANCH:pilot.record.data.branch,ODOO_VERSION:pilot.record.data.odooVersion||'20.0',
             BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,
             BACKUP_ENDPOINT:settings.endpoint,BACKUP_BUCKET:settings.bucket,BACKUP_REGION:settings.region||'us-east-1',BACKUP_PREFIX:settings.prefix,
-            ...(retentionDays && {BACKUP_RETENTION_DAYS:String(retentionDays)}),
             AWS_EC2_METADATA_DISABLED:'true',TMPDIR:'/work'}).map(([name,value])=>({name,value})),
             {name:'BACKUP_JOB_NAME',valueFrom:{fieldRef:{fieldPath:"metadata.labels['batch.kubernetes.io/job-name']"}}},
             {name:'PGPASSWORD',valueFrom:{secretKeyRef:{name:project+'-db-app',key:'password'}}},
