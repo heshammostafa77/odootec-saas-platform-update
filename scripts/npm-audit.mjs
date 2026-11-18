@@ -7,16 +7,33 @@ import { readFileSync } from 'node:fs';
 
 const allowlist = JSON.parse(readFileSync(new URL('./npm-audit-allowlist.json', import.meta.url), 'utf8'));
 const allowed = new Set(allowlist.map(entry => entry.advisory));
-let report;
-try {
-  report = execFileSync('npm', ['audit', '--json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-} catch (error) {
-  // npm audit exits non-zero when it finds anything; the JSON is still on stdout.
-  if (!error.stdout) throw error;
-  report = error.stdout;
+// A stalled connection to the registry must not hang the CI job until its own timeout (seen on
+// the Proxmox runners): each attempt is capped, and a timeout or network error is retried.
+const attempts = 3;
+const attemptMs = Number(process.env.NPM_AUDIT_ATTEMPT_MS) || 150_000;
+function audit() {
+  try {
+    return execFileSync('npm', ['audit', '--json', '--fetch-timeout=60000', '--fetch-retries=1'],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: attemptMs, killSignal: 'SIGKILL' });
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT' || error.signal) throw Object.assign(Error('npm audit timed out after ' + attemptMs + ' ms'), { retry: true });
+    // npm audit exits non-zero when it finds anything; the JSON is still on stdout.
+    if (!error.stdout) throw error;
+    return error.stdout;
+  }
 }
-const { vulnerabilities = {}, error } = JSON.parse(report);
-if (error) throw Error('npm audit failed: ' + (error.summary || error.code));
+let vulnerabilities;
+for (let attempt = 1; ; attempt++) {
+  try {
+    const parsed = JSON.parse(audit());
+    if (parsed.error) throw Object.assign(Error('npm audit failed: ' + (parsed.error.summary || parsed.error.code)), { retry: true });
+    vulnerabilities = parsed.vulnerabilities || {};
+    break;
+  } catch (error) {
+    if (!error.retry || attempt === attempts) throw error;
+    console.log(`Attempt ${attempt} of ${attempts}: ${error.message}; retrying.`);
+  }
+}
 
 const blocking = new Map();
 const ignored = new Set();
