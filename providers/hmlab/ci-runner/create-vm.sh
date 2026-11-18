@@ -2,7 +2,7 @@
 # Run as root on the HMLAB Proxmox host (hmlab2 in use), after install-controller.sh. Prints the plan unless
 # --apply is given. Clones the Ubuntu cloud template (create-template.sh) into a new CI runner VM.
 #   VMID=... STORAGE=... IPCONFIG='ip=<addr>/24,gw=<router>' DNS='<resolver>' sh create-vm.sh [--apply]
-# Optional: TEMPLATE=9000 SNIPPETS=local BRIDGE=vmbr0 CORES=4 MEMORY=8192 DISK=60G LAN=10.0.0.0/24
+# Optional: TEMPLATE=9000 SNIPPETS=local BRIDGE=vmbr0 CORES=16 MEMORY=32768 DISK=120G LAN=10.0.0.0/24
 #           JOB_MEMORY=3g JOB_CPUS=2
 set -eu
 cd "$(dirname "$0")"
@@ -24,9 +24,9 @@ ip -o -4 address show | awk -v a="$controller_address" '{split($4,x,"/"); if(x[1
 TEMPLATE=${TEMPLATE:-9000}
 SNIPPETS=${SNIPPETS:-local}
 BRIDGE=${BRIDGE:-vmbr0}
-CORES=${CORES:-4}
-MEMORY=${MEMORY:-8192}
-DISK=${DISK:-60G}
+CORES=${CORES:-16}
+MEMORY=${MEMORY:-32768}
+DISK=${DISK:-120G}
 LAN=${LAN:-10.0.0.0/24}
 JOB_MEMORY=${JOB_MEMORY:-3g}
 JOB_CPUS=${JOB_CPUS:-2}

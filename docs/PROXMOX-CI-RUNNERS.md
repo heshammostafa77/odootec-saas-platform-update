@@ -32,8 +32,8 @@ Measured from the GitHub API for 15–18 November 2026, the first four days of t
 | `publish-images.yml`, still on GitHub-hosted | ≈ 750 billed min a month (≈ $4.50), normally within the included allowance |
 
 The trade-off is slower feedback. GitHub-hosted runs all ~13 CI jobs in parallel (about 1.5 minutes
-per run). With three Proxmox runners, the jobs run in about five waves. Raise `MAX_RUNNERS` if
-`hmlab2` has spare memory (it has 80 threads and about 218 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
+per run). With three runners, a run took about 18.5 minutes, so the pool now has eight
+runners on a 16 vCPU / 32 GiB VM (`hmlab2` has 80 threads and about 218 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
 Proxmox runners and cuts the minutes billed whenever CI falls back to GitHub-hosted.
 
 ## How it works
@@ -46,7 +46,7 @@ hmlab2 / hmpve (Proxmox host, 10.0.0.70)
    hmlab-ci-controller.service (user hmlab-ci; holds the GitHub token)
    │ ssh root@VM with a forced command: "status" | "start <name>" (JIT on stdin)
    ▼
-CI VM 210 (10.0.0.80, 4 vCPU / 8 GiB, 60 GB local-lvm, Ubuntu 24.04 template 9000,
+CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 9000,
         nftables blocks 10.0.0.0/24)
    hmlab-ci-job@<name>.service, one per job:
      per-job bridge network
@@ -82,7 +82,7 @@ address) from a copy of `providers/hmlab/ci-runner`. **Steps 1–3 were done on 
 2. **Controller** (creates user `hmlab-ci`, its SSH key and the systemd unit; does not start yet):
 
    ```bash
-   sh install-controller.sh 10.0.0.80 3
+   sh install-controller.sh 10.0.0.80 8
    ```
 
 3. **VM.** Dry run without `--apply` first:
@@ -112,7 +112,7 @@ address) from a copy of `providers/hmlab/ci-runner`. **Steps 1–3 were done on 
    systemctl start hmlab-ci-controller && journalctl -u hmlab-ci-controller -n 20
    ```
 
-   **Settings → Actions → Runners** should list three `hmlab-ci-…` runners as Idle.
+   **Settings → Actions → Runners** should list eight `hmlab-ci-…` runners as Idle.
 
 5. **Switch CI** (repository variable, which the repository owner sets):
 
@@ -204,7 +204,8 @@ unavailable self-hosted label.
 On 2026-11-18, steps 1–3 were done on `hmlab2` at the owner's request:
 - `local` storage now allows `snippets`.
 - Template **9000** `ubuntu-2404-cloud` is on `local-lvm`; the image matched Ubuntu's SHA256SUMS.
-- VM **210** `hmlab-ci-runner` runs at 10.0.0.80 with 4 vCPU / 8 GiB and 60 GB on `local-lvm`.
+- VM **210** `hmlab-ci-runner` runs at 10.0.0.80. It was created with 4 vCPU / 8 GiB and 60 GB on `local-lvm`, and resized
+  the same day (see [In use](#in-use-since-2026-11-18)).
   It has autostart enabled and the snippet `/var/lib/vz/snippets/hmlab-ci-runner-210.yaml` (0600).
 
 Checks on the VM:
@@ -223,9 +224,28 @@ The controller service is enabled but **not started**: there is no `/etc/hmlab-c
 yet, so no runner is registered on GitHub and `CI_RUNS_ON` is unset. CI still runs on
 GitHub-hosted runners. Next: steps 4 and 5 (token, then the variable).
 
-## Not yet verified
+## In use since 2026-11-18
 
-No job has run on these runners yet. The first real run must confirm the following:
-dind starts with the given flags, the Store job's PostgreSQL service is reachable on `localhost`
-through the shared network namespace, Trivy and Buildx work through `DOCKER_HOST`, and
-`setup-python` 3.12 installs on the runner image's Ubuntu release.
+The controller started with the owner's token, and `CI_RUNS_ON` was set to
+`["self-hosted","hmlab-ci"]`.
+- **First full run on the Proxmox runners:**
+  [run 44383648169](https://github.com/heshammostafa77/odootec-saas-platform/actions/runs/44383648169)
+  on `main` passed all 13 jobs. These include the Store with its PostgreSQL service, all three
+  image builds with Trivy through `DOCKER_HOST`, gitleaks over the full history, and the
+  installer's `setup-python`. The items previously listed as not verified are covered by this run.
+- **Wall time with three runners:** about 18.5 minutes, against about 1.5 minutes on GitHub-hosted
+  runners. Jobs queued for runners, and downloads over the HMLAB WAN are slow: the guard job took
+  about 6 minutes and image builds 3–5 minutes each. When several sessions had PRs open, runs also
+  waited for each other.
+- **Network drops:** intermittent DNS and TLS timeouts were seen on `hmlab2` and the laptop at the
+  same time. Jobs survived them; the runner retries its connection to GitHub.
+- **Logging:** `hmlab2`'s journald stores only warnings and above (`MaxLevelStore=warning`), so the
+  controller unit sets `SyslogLevel=warning` to keep its status lines.
+- **Resized the same evening (owner approved).** The controller was stopped and the three busy jobs
+  were left to finish, so none was cancelled. VM 210 was then shut down and set to 16 vCPU /
+  32 GiB with a 120 GB disk. Cloud-init did not grow the partition on that boot, so it was grown
+  online with `growpart /dev/sda 1 && resize2fs /dev/sda1`. `MAX_RUNNERS` went from 3 to 8. The
+  script defaults now match: `create-vm.sh` 16 / 32768 / 120G, `install-controller.sh` and
+  `controller.py` 8.
+- **A PR stuck in the queue:** start CI by hand with `github_hosted` ticked on the PR branch. That
+  checks the same commit on GitHub-hosted runners in about 1.5 minutes (done for PR #159).
