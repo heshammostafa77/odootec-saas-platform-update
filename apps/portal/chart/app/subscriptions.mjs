@@ -1,11 +1,11 @@
 import { setEnvironmentBackend } from './project-envoy.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
-export function extendMonth(timestamp, now = Date.now()) {
+export function extendMonth(timestamp, now = Date.now(), months = 1) {
   const date = new Date(Math.max(Date.parse(timestamp) || 0, now));
   const day = date.getUTCDate();
   date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + 1);
+  date.setUTCMonth(date.getUTCMonth() + months);
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, lastDay));
   return date.toISOString();
@@ -17,6 +17,27 @@ export const newSubscription = () => ({
   subscriptionCode: generateCode(),
   expiresAt: extendMonth()
 });
+
+// Terms carried by a subscription code, and per-project environment limits.
+export const subscriptionDefaults = { months: 1, staging: 2, development: 2 };
+export const termBounds = { months: [1, 24], staging: [0, 5], development: [0, 10] };
+
+export function validTerms(input) {
+  const terms = { ...subscriptionDefaults, ...Object.fromEntries(Object.entries(input || {})
+    .filter(([key, value]) => key in termBounds && value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => [key, Number(value)])) };
+  return Object.entries(termBounds).every(([key, [min, max]]) => Number.isInteger(terms[key]) && terms[key] >= min && terms[key] <= max)
+    ? terms : null;
+}
+
+export function projectLimits(data) {
+  const read = (value, fallback, [min, max]) => {
+    const number = Number(value);
+    return value !== undefined && value !== '' && Number.isInteger(number) && number >= min && number <= max ? number : fallback;
+  };
+  return { staging: read(data?.stagingLimit, subscriptionDefaults.staging, termBounds.staging),
+    development: read(data?.developmentLimit, subscriptionDefaults.development, termBounds.development) };
+}
 
 export const expired = data => Boolean(data?.expiresAt && Date.parse(data.expiresAt) <= Date.now());
 export const subscriptionPaused = data => data?.saasSuspended === 'true' || expired(data);
@@ -68,12 +89,41 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     throw new Error('Activation codes are busy. Please retry.');
   }
 
-  async function issue() {
+  async function issue(input = {}) {
+    const terms = validTerms(input);
+    if (!terms) return null;
     const code = generateCode();
-    if (!await updateCodes(data => !data[digest(code)] && { [digest(code)]: 'unused' }, true)) {
+    const key = digest(code);
+    if (!await updateCodes(data => !data[key] && { [key]: 'unused', ['terms-' + key]: JSON.stringify(terms) }, true)) {
       throw new Error('Could not generate a unique activation code. Please retry.');
     }
-    return code;
+    return { code, ...terms };
+  }
+
+  // Terms of a claimed or unused code; codes issued before terms existed get the defaults.
+  async function terms(code) {
+    if (!/^SUB-[A-F0-9]{24}$/.test(code)) return { ...subscriptionDefaults };
+    const current = await catalogRequest(registry);
+    const stored = current.status === 200 ? current.data.data?.['terms-' + digest(code)] : null;
+    try { return validTerms(stored ? JSON.parse(stored) : {}) || { ...subscriptionDefaults }; }
+    catch { return { ...subscriptionDefaults }; }
+  }
+
+  async function setLimits(project, expectedVersion, input) {
+    const limits = validTerms({ staging: input?.staging, development: input?.development });
+    if (!limits || input?.staging === undefined || input?.development === undefined)
+      return { status: 400, body: { error: 'Enter 0–5 Staging and 0–10 Development branches.' } };
+    const record = (await list()).find(item => item.data.name === project);
+    if (!record || record.data.deleting) return { status: 404, body: { error: 'Project not found.' } };
+    if (record.metadata.resourceVersion !== expectedVersion)
+      return { status: 409, body: { error: 'Project changed. Refresh before saving limits.' } };
+    const result = await catalogRequest(maps + '/' + record.metadata.name, {
+      metadata: { resourceVersion: record.metadata.resourceVersion },
+      data: { stagingLimit: String(limits.staging), developmentLimit: String(limits.development) }
+    }, 'PATCH');
+    if (result.status === 409) return { status: 409, body: { error: 'Project changed. Refresh before saving limits.' } };
+    if (result.status !== 200) throw new Error('Could not save the environment limits.');
+    return { status: 200, body: { staging: limits.staging, development: limits.development } };
   }
 
   async function claim(code, project, repositoryId, created = false) {
@@ -165,8 +215,9 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
 
   async function retire(project) {
     const key = 'project-' + project;
-    await updateCodes(data => data[key] ? { [key]: null, [data[key]]: 'retired' } : true);
+    // Retired codes can never be claimed again, so their entries are removed outright.
+    await updateCodes(data => data[key] ? { [key]: null, [data[key]]: null, ['terms-' + data[key]]: null } : true);
   }
 
-  return { list, refresh, renew, issue, claim, retire };
+  return { list, refresh, renew, issue, terms, setLimits, claim, retire };
 }

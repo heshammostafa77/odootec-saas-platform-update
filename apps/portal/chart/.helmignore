@@ -11,7 +11,6 @@ app/infrastructure-ui.js
 app/infrastructure.html
 app/index.html
 app/login.html
-app/subscriptions.html
 app/project-monitor.json
 # Shell assets ship in apps/portal/terminal-chart (release size limit).
 terminal/

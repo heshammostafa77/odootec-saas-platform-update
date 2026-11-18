@@ -16,7 +16,7 @@ import { buildPipeline, buildLock } from './builds.mjs';
 import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
-import { expired, extendMonth, pausedAnnotation, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
+import { expired, extendMonth, pausedAnnotation, projectLimits, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
 import { provisionProject } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
@@ -232,6 +232,33 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   const noStorage = { error: 'No free PostgreSQL volume is available. Ask the platform administrator to add storage, then retry.' };
 
+  // A push to a new Development branch is refused once the project already has its limit of
+  // Development branches: branches that still exist on GitHub and have Development builds.
+  // Production and Staging branches never count; a branch already counted keeps building.
+  async function developmentLimitReached(pilot, event) {
+    if (pilot.parentStateName || /^0+$/.test(event.after || '')) return null;
+    const data = pilot.record.data;
+    const limit = projectLimits(data).development;
+    const branch = event.ref.slice('refs/heads/'.length);
+    const staging = new Set(stagingEnvironments(data).map(stage => stage.branch));
+    const built = new Set(await builds.builtDevelopmentBranches(data.name));
+    if (built.has(branch)) return null;
+    const candidates = [...built].filter(name => name !== data.branch && !staging.has(name));
+    if (candidates.length < limit) return null;
+    const existing = new Set();
+    const access = await installationToken();
+    for (let page = 1; page <= 10; page++) {
+      const names = (await apiRequest('/repos/' + data.fullName + '/branches?per_page=100&page=' + page, access)).map(item => item.name);
+      names.forEach(name => existing.add(name));
+      if (names.length < 100) break;
+    }
+    const active = candidates.filter(name => existing.has(name));
+    if (active.length < limit) return null;
+    return limit
+      ? 'Development branch limit reached (' + limit + '). Delete a Development branch on GitHub (' + active.slice(0, 5).join(', ') + ') or ask the administrator for a higher limit, then push again.'
+      : 'This project has no Development branches in its subscription.';
+  }
+
   async function forkStaging(pilot, source, branch) {
     const { data, metadata } = pilot.record;
     if (data.saasRestore && data.saasPhase!=='ready') return [409,{error:'Finish activating the restored instance before creating Staging.'}];
@@ -242,6 +269,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const stages = stagingEnvironments(data);
     let stage = stages.find(item => item.branch === branch);
     if (stage?.deleting) return [409, {error:'This Staging environment is being deleted. Finish cleanup before reusing its name.'}];
+    const stagingLimit = projectLimits(data).staging;
+    if (!stage && stages.length >= stagingLimit) return [409, {error: stagingLimit
+      ? 'This project has reached its limit of ' + stagingLimit + ' Staging environment' + (stagingLimit === 1 ? '' : 's') + '. Delete an unused environment before creating another.'
+      : 'This project has no Staging environments in its subscription.'}];
     if (stage?.legacy) return [409, { error: 'This branch is already configured for Staging.' }];
     const access = await installationToken();
     const repo = '/repos/' + data.fullName;
@@ -254,7 +285,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         return [409, { error: 'Wait for the current Production commit to finish deploying before copying its database.' }];
       }
       let capacityPlan;
-      try { capacityPlan = await admitStaging({project:pilot.project,stages,projects:await dynamicProjects()}); }
+      try { capacityPlan = await admitStaging({project:pilot.project,stages,limit:stagingLimit,projects:await dynamicProjects()}); }
       catch(error) { return [409,{error:error.message}]; }
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
@@ -535,9 +566,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     await provisionProject(kubernetes, config, pilot, credentials.projectKey, undefined, capacityPlan);
     await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, pilot.host);
     if (record.data.provisioned) return pilot;
+    const terms = await projectSubscriptions.terms(code);
     const update = await catalogRequest(path, {
       metadata: { resourceVersion: record.metadata.resourceVersion },
-      data: { provisioned: 'true', subscriptionCode: code, expiresAt: extendMonth() }
+      data: { provisioned: 'true', subscriptionCode: code, expiresAt: extendMonth(undefined, Date.now(), terms.months),
+        stagingLimit: String(terms.staging), developmentLimit: String(terms.development) }
     }, 'PATCH');
     if (update.status === 409 && (await catalogRequest(path)).data?.data.provisioned) return pilot;
     if (update.status !== 200) throw new Error('Could not save the project status. Retry from Create Project.');
@@ -1161,7 +1194,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const live = await kubernetes(deployment);
     if (live.status !== 200) throw new Error('Pilot workload is unavailable.');
     if (pilot.dynamic && config.provisioning.buildsEnabled) {
-      return send(202, await builds.enqueue(pilot, event, live.data, event.ref !== 'refs/heads/' + state.data.branch));
+      const development = event.ref !== 'refs/heads/' + state.data.branch;
+      const refused = development && await developmentLimitReached(pilot, event);
+      if (refused) return send(202, await builds.refuse(pilot, event, refused));
+      return send(202, await builds.enqueue(pilot, event, live.data, development));
     }
     if (pilot.dynamic && (live.data.spec.template.metadata.annotations?.['hmlab.io/build-id'] ||
         !live.data.spec.template.spec.volumes.some(volume => volume.name === 'custom-addon'))) {

@@ -191,6 +191,24 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (![201, 409].includes(result.status)) throw Error('Could not persist the push. GitHub may retry delivery.');
     return { message: 'Build queued.', build: id, commit: sha };
   }
+  // Records a push that was not built, so the branch history explains why.
+  async function refuse(pilot, event, message) {
+    const sha = event.after;
+    const branch = event.ref.slice('refs/heads/'.length);
+    const id = 'build-' + hash(pilot.stateName + ':' + branch + ':' + sha).slice(0, 32);
+    const now = new Date().toISOString();
+    const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
+      branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
+      phase: 'failed', message: String(message).slice(0, 300), createdAt: now, updatedAt: now, development: true, refused: true,
+      commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
+      author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
+      commits: [], version: pilot.record.data.odooVersion || '20.0', environmentType: 'development' };
+    const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
+      name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
+    }, data: { state: JSON.stringify(state) } });
+    if (![201, 409].includes(result.status)) throw Error('Could not record the refused push.');
+    return { message, build: id, commit: sha, refused: true };
+  }
   async function readmeOnly(state, access) {
     if (!state.development || !/^[a-f0-9]{40}$/.test(state.before || '')) return false;
     try {
@@ -1078,6 +1096,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return false;
   };
+  // Development branches that were actually built (refused pushes do not count toward the limit).
+  const builtDevelopmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development&&!s.refused).map(s=>s.branch))];
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
   // Newest non-Development build per environment, for the Staging idle stop.
   async function latestByEnvironment() {
@@ -1088,5 +1108,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return latest;
   }
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
 }

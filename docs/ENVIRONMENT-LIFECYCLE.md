@@ -312,6 +312,30 @@ serving workload. Staging cleanup removes its database and Odoo resources. The
 existing **Delete Staging** setting still removes only the environment while
 keeping its GitHub branch. **Delete Project** keeps the GitHub repository.
 
+## Subscription codes and environment limits
+
+**Settings → Subscriptions** (platform owner, React portal; `/subscriptions` redirects there):
+
+- **New subscription code**: choose a duration of 1–24 months, 0–5 Staging environments and
+  0–10 Development branches (defaults 1 month, 2 and 2). The code is shown once and stored only as a
+  hash with its terms (`terms-<hash>` in the `subscription-activation-codes` registry). Activating it
+  in Create Project sets `expiresAt` that many calendar months ahead and stores `stagingLimit` and
+  `developmentLimit` on the project record. Codes issued before terms existed activate with the
+  defaults. A deleted project's code entry is removed and can never be claimed again.
+- **Projects**: every project, portal or SaaS, shows its expiry, code, Staging in use and its
+  limits, which the owner can change. Projects without stored limits use 2 Staging and 2 Development.
+  Portal projects can be extended to a chosen date; a SaaS instance's expiry follows the Store.
+
+Enforcement:
+
+- **Staging**: a new fork is refused when the project already has its Staging limit. The project
+  limit replaces the capacity policy's `maxPerProject`; the platform total (`maxTotal`) still applies.
+- **Development**: a push to a branch that is not Production or Staging is refused once the project
+  already has its limit of Development branches, counted as branches that still exist on GitHub and
+  have Development builds (`main` counts). The refused push appears in the branch history as a failed
+  build with the reason; a branch already counted keeps building. Deleting a Development branch on
+  GitHub frees its place. GitHub is queried only when the project might be at its limit.
+
 ## Operational limits
 
 Local PV sizes remain declarations, not filesystem quotas. These checks reduce

@@ -126,7 +126,6 @@ binaryData:
   server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
   github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
   project-monitor.json.gz: {{ .Files.Get "app/project-monitor.json.gz" | b64enc | quote }}
-  subscriptions.html.gz: {{ .Files.Get "app/subscriptions.html.gz" | b64enc | quote }}
   login.html.gz: {{ .Files.Get "app/login.html.gz" | b64enc | quote }}
   index.html.gz: {{ .Files.Get "app/index.html.gz" | b64enc | quote }}
   infrastructure.html.gz: {{ .Files.Get "app/infrastructure.html.gz" | b64enc | quote }}

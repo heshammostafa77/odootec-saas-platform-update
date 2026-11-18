@@ -426,3 +426,32 @@ main.sftp-admin-container {
 .proxmox-column-track span[data-tone=high]{background:#be700b}
 .proxmox-column-track span[data-tone=critical]{background:#a83342}
 .proxmox-history{margin-block:16px}
+
+/* Settings → Subscriptions */
+.subscription-new {margin-bottom:20px}
+.subscription-fields {display:grid;grid-template-columns:repeat(3,minmax(9rem,1fr)) auto;gap:14px;align-items:end}
+.subscription-fields label, .subscription-limits label, .subscription-extend label {display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--fg-2)}
+.subscription-fields select, .subscription-limits select, .subscription-extend input {font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;min-width:0}
+.subscription-issued {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:16px;padding:12px 14px;border-radius:8px;background:var(--ok-bg)}
+.subscription-issued code {font-size:15px;font-weight:700;letter-spacing:.02em;color:var(--ok)}
+.subscription-issued span {flex-basis:100%;font-size:13px;color:var(--muted)}
+.subscription-list {display:grid;gap:0}
+.subscription-row {display:grid;grid-template-columns:minmax(12rem,1.3fr) minmax(15rem,1.2fr) minmax(14rem,1fr);gap:18px;align-items:end;padding:16px 0}
+.subscription-row + .subscription-row {border-top:1px solid var(--line)}
+.subscription-project {display:grid;gap:6px;align-self:start;overflow-wrap:anywhere}
+.subscription-project h3 {margin:0;font-size:16px}
+.subscription-project small {color:var(--muted);font-size:12px}
+.subscription-badges {display:flex;flex-wrap:wrap;gap:6px}
+.subscription-expiry {border-radius:5px;padding:4px 7px;font-size:12px;background:var(--surface-2)}
+.subscription-expiry.is-ok {background:var(--ok-bg);color:var(--ok)}
+.subscription-expiry.is-warning {background:#fff3d6;color:#8a5a00}
+.subscription-expiry.is-failed {background:#fde4e4;color:#a12020}
+.subscription-limits, .subscription-extend {display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.subscription-limits small {font-weight:400;color:var(--muted)}
+.subscription-note {margin:0;font-size:13px;color:var(--muted)}
+.subscription-error {grid-column:1/-1;margin:0}
+@media (max-width: 820px) {
+  .subscription-fields, .subscription-row {grid-template-columns:1fr}
+}
+button.secondary {color:var(--plum);background:transparent;border:1px solid var(--plum);border-radius:3px;padding:8px 14px;cursor:pointer;font-weight:600}
+button.secondary:disabled, button.primary:disabled {opacity:.5;cursor:not-allowed}
