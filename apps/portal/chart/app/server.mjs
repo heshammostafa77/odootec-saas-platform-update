@@ -121,9 +121,12 @@ if (projectSubscriptions) {
   void reconcileSubscriptions();
 }
 const managedSaasEnabled = Boolean(process.env.MANAGED_SAAS_TOKEN && postgresCatalog);
+// Demo engine (github.demos.enabled): templates and demo removal on the internal token API.
+const demoEngine = managedSaasEnabled && githubConfig.demos?.enabled === true;
 const projects = githubRoutes({
   managedSaasEnabled,
-  readKitRelease: postgresCatalog && (async solution=> (await postgresCatalog.saasPackages.resolveRepository(solution))?.source),
+  // Running demos never receive template updates (new demos use the newly pinned commit).
+  readKitRelease: postgresCatalog && !demoEngine && (async solution=> (await postgresCatalog.saasPackages.resolveRepository(solution))?.source),
   config: githubConfig,
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
@@ -171,8 +174,13 @@ const managedSaas = managedSaasRoutes({
   addressAvailable: projects.saasAddressAvailable,
   token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
   releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
-  mappedTemplate: id => postgresCatalog?.saasPackages.resolve(id),
+  mappedTemplate: id => demoEngine ? null : postgresCatalog?.saasPackages.resolve(id),
   mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
+  demo: demoEngine && {
+    templates: postgresCatalog.demoTemplates, remove: projects.removeDemo,
+    resolveSource: projects.resolveSaasRepository, listCommits: projects.listSaasRepositoryCommits,
+    odooReleases: projects.saasOdooReleases
+  },
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged, password: projects.resetManagedPassword,
   lifecycle: projects.managedLifecycle, users: projects.managedUsers, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
   updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,

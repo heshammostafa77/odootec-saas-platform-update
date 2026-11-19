@@ -972,3 +972,9 @@ test('a short GitHub outage keeps a queued build queued; a long one fails it', a
   assert.equal(expired.phase, 'failed');
   assert.equal(expired.message, 'fetch failed');
 });
+test('a pinned demo build keeps its exact template commit when the template branch moves on',async()=>{
+  const f=fixture('checked',{head:'c'.repeat(40),state:{pinned:true}});await f.pipeline.step(f.record);
+  assert.ok(f.writes.length>0);
+  assert.notEqual(JSON.parse(f.writes.find(w=>w.path.includes('/configmaps/'))?.body.data?.state ?? '{}').phase,'superseded');
+  assert.ok(f.writes.every(w=>!w.body?.data?.state || JSON.parse(w.body.data.state).phase!=='superseded'));
+});

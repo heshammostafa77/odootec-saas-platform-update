@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { smallJson } from './import-sftp.mjs';
-import { bootstrapModule, githubRepository } from './saas-packages.mjs';
+import { bootstrapModule, demoTemplateId, githubRepository } from './saas-packages.mjs';
 
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 
@@ -44,11 +44,12 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
-    if (!['construction', 'property', 'fund'].includes(name)) return null;
-    const mapping = await mappedRepository?.(name);
+    // Demo engine: templates are an editable list (demoTemplateCatalog); otherwise the three SaaS packages.
+    if (demo ? !demoTemplateId.test(name ?? '') : !['construction', 'property', 'fund'].includes(name)) return null;
+    const mapping = demo ? await demo.templates.resolveRepository(name) : await mappedRepository?.(name);
     if (!mapping) return undefined;
     const release = mapping.source;
     return release && githubRepository.test(release.repository) && /^[1-9][0-9]*$/.test(release.repositoryId) &&
@@ -62,6 +63,10 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       return true;
     }
     try {
+      if (demo && (url.pathname === base + '/packages' || url.pathname.startsWith(base + '/packages/'))) {
+        await demoTemplateRoute(demo, req, url, send, reserve);
+        return true;
+      }
       const match = instancePath.exec(url.pathname);
       const sizingAction = url.pathname === base + '/sizing-defaults' ? sizingDefaults :
         match?.[3] === '/sizing' && (input => sizing?.(match[2],input));
@@ -212,6 +217,16 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
           }
           return true;
         }
+        if (match?.[3] === '/remove') {
+          if (!demo) send(404,{error:'Managed SaaS instance unavailable.'});
+          else if (req.method !== 'POST') send(405,{error:'Method not allowed.'});
+          else {
+            const confirmation = (await smallJson(req))?.confirmation;
+            if (typeof confirmation !== 'string' || !confirmation || confirmation.length > 253) send(422,{error:'Type the exact demo hostname to confirm.'});
+            else { const result = await demo.remove(match[2],confirmation); send(result.status,result.body); }
+          }
+          return true;
+        }
         if (match?.[3] === '/password') {
           if (!password) send(404,{error:'Managed password reset unavailable.'});
           else if (req.method !== 'POST') send(405,{error:'Method not allowed.'});
@@ -279,4 +294,56 @@ export async function seedManagedRepository({ source, revision, target, initialH
   } catch {
     throw Error('Could not seed the private managed repository.');
   }
+}
+
+// Demo engine template administration on the internal token API (docs/demos-portal/ENGINE-API.md).
+const demoSource = source => source && typeof source === 'object' && typeof source.repository === 'string' &&
+  githubRepository.test(source.repository) && typeof source.ref === 'string' && /^[a-z0-9][a-z0-9._/-]{0,119}$/i.test(source.ref) &&
+  (source.commitSha === undefined || /^[a-f0-9]{40}$/.test(source.commitSha)) &&
+  typeof source.odooRelease === 'string' && /^[a-z0-9-]{1,40}$/.test(source.odooRelease);
+const demoUuid = new RegExp('^' + uuid + '$');
+
+export async function demoTemplateRoute(demo, req, url, send, reserve) {
+  const base = '/api/internal/managed-saas/packages';
+  const releases = () => demo.odooReleases().map(({ id, version, edition }) => ({ id, version, edition }));
+  if (url.pathname === base) {
+    if (req.method === 'GET') return send(200, { packages: await demo.templates.list(), releases: releases() });
+    if (req.method !== 'PATCH') return send(405, { error: 'Method not allowed.' });
+    const id = url.searchParams.get('package');
+    const input = await smallJson(req);
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    if (!demoTemplateId.test(id ?? '') || !name || name.length > 60 || typeof input.disabled !== 'boolean' ||
+        (input.source !== null && !demoSource(input.source)) ||
+        (input.revision !== null && (typeof input.revision !== 'string' || !demoUuid.test(input.revision))) ||
+        (input.source && !releases().some(release => release.id === input.source.odooRelease)))
+      return send(422, { error: 'Enter a template name, a GitHub repository, a branch or commit, and a supported Odoo version.' });
+    const pinned = input.source === null ? null : await demo.resolveSource(input.source);
+    if (!await demo.templates.save(id, { name, disabled: input.disabled, source: pinned }, input.revision))
+      return send(409, { error: 'The template changed. Reload the templates and try again.' });
+    return send(200, { saved: true, source: pinned });
+  }
+  if (url.pathname === base + '/commits') {
+    if (req.method !== 'GET') return send(405, { error: 'Method not allowed.' });
+    const repository = url.searchParams.get('repository'), ref = url.searchParams.get('ref');
+    const page = Number(url.searchParams.get('page') ?? 1);
+    if (!demoSource({ repository, ref, odooRelease: 'x' }) || !Number.isSafeInteger(page) || page < 1 || page > 1000)
+      return send(422, { error: 'Enter a GitHub repository and branch or commit.' });
+    return send(200, await demo.listCommits({ repository, ref, page }));
+  }
+  if (url.pathname === base + '/test') {
+    if (req.method !== 'POST') return send(405, { error: 'Method not allowed.' });
+    const order = await smallJson(req);
+    if (!order || typeof order.id !== 'string' || !demoUuid.test(order.id) || req.headers['idempotency-key'] !== order.id ||
+        !demoTemplateId.test(order.package ?? '') || !demoSource(order.source) ||
+        typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
+        typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
+        !validSaasSubdomain(order.odooSubdomain))
+      return send(422, { error: 'Invalid template test request.' });
+    if (!await demo.templates.get(order.package)) return send(404, { error: 'Unknown demo template.' });
+    const release = { ...await demo.resolveSource(order.source), package: order.package, bootstrapModule };
+    const result = await reserve({ id: order.id, template: 'test:' + order.package + '@' + release.revision,
+      company: order.company, customerEmail: order.customerEmail, term: 1, seats: 1, odooSubdomain: order.odooSubdomain }, release);
+    return send(result.status, result.body);
+  }
+  return send(404, { error: 'Page not found.' });
 }

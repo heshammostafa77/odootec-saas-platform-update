@@ -42,6 +42,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     credentials.appId && credentials.privateKey && credentials.webhookSecret &&
     config.owner && config.installationId && config.allowedUsers.length);
   assertStorageSettings(config.provisioning);
+  // Demo engine (docs/demos-portal/PLAN.md): managed instances build read-only from the template
+  // repository at its pinned commit, take no backups, and are removed without touching GitHub.
+  const demoMode = config.demos?.enabled === true;
+  const demoCap = Number(config.demos?.maxRunning ?? 20);
+  if (demoMode && (!Number.isInteger(demoCap) || demoCap < 1 || demoCap > 500)) throw Error('github.demos.maxRunning must be between 1 and 500.');
   if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
     throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
@@ -755,7 +760,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   async function reserveManagedProject(order, release) {
-    if (!managedSaasEnabled || !configured || !projectMaps || !builds || !credentials.projectKey || !backups)
+    if (!managedSaasEnabled || !configured || !projectMaps || !builds || !credentials.projectKey || !(backups || demoMode))
       return {status:503,body:{error:'Managed project provisioning is disabled.'}};
     const fingerprint = managedOrderFingerprint(order);
     const reply = record => record?.data.saasOrderId === order.id && record.data.saasFingerprint === fingerprint && !record.data.deleting
@@ -765,6 +770,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (existing) return reply(existing);
     if (!release || !releaseCatalog(config.provisioning).some(item => item.id === release.odooRelease && item.image === release.image))
       return {status:422,body:{error:'The approved SaaS template is unavailable.'}};
+    if (demoMode && (await dynamicProjects()).filter(p => p.record.data.saasOrderId && !p.record.data.deleting).length >= demoCap)
+      return {status:409,body:{error:'The demo capacity is full. Try again later.'}};
     if (order.odooSubdomain && !await saasAddressAvailable(order.odooSubdomain))
       return {status:409,body:{error:'This Odoo address is already in use.'}};
     const odoo = selectedRelease(config.provisioning,release.odooRelease);
@@ -850,6 +857,23 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const release = JSON.parse(data.saasSeed);
     if (selectedRelease(config.provisioning,release.odooRelease).image !== release.image) {
       await saveManaged(record,{saasPhase:'failed'});
+      return;
+    }
+    if (demoMode) {
+      // The template repository is only read: the exact pinned commit is built (builds.mjs `pinned`).
+      if (!data.saasRevision) {
+        access = await installationToken();
+        const source = await apiRequest('/repos/' + release.repository, access);
+        if (!release.bootstrapModule || String(source.id) !== release.repositoryId ||
+            source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !/^[a-f0-9]{40}$/.test(release.revision || '')) {
+          await saveManaged(record,{saasPhase:'failed'});
+          return;
+        }
+        record = await saveManaged(record,{repository:source.html_url,repositoryId:String(source.id),fullName:source.full_name,
+          saasDemo:'true',saasRevision:release.revision,saasPhase:'provisioning',saasKitRevision:release.revision});
+      }
+      await provisionProject(kubernetes,config,dynamicPilot(record),credentials.projectKey,undefined,capacityPlan);
+      await saveManaged(record,{provisioned:'true'});
       return;
     }
     const path = '/repos/' + config.owner + '/' + data.name;
@@ -949,7 +973,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         deploymentAvailability(config.prometheusUrl,pilot.workloadNamespace,pilot.workloadDeployment),
         config.prometheusUrl && projectMonitor({prometheusUrl:config.prometheusUrl,environment:pilot.project,hours:24,
           panelTitles:['CPU usage','Memory working set','Odoo database size','Filestore','Request rate by response class']}).catch(() => null),
-        backups.list(pilot.project,record.data.branch).catch(() => null)
+        backups ? backups.list(pilot.project,record.data.branch).catch(() => null) : null
       ]);
       body.monitoring = {status:subscriptionPaused(record.data) ? 'Suspended' : health.ready ? 'Operational' : 'Unavailable',
         availability:availability?.percent ?? null, readiness:availability, metrics};
@@ -1109,6 +1133,31 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return date.toISOString();
   }
 
+  // Demo engine: delete a demo instance outright. No final backup, and the template repository it was
+  // built from is never changed or archived (unlike managed SaaS retirement).
+  async function removeDemo(id, confirmation) {
+    const [status, body] = await provisionOne(async () => {
+      const record = await managedRecord(id);
+      if (!demoMode || record?.data.saasOrderId !== id) return [404, {error:'Demo unavailable.'}];
+      if (confirmation !== record.data.host) return [409, {error:'Type the exact demo hostname to confirm.'}];
+      const pilot = dynamicPilot(record);
+      if (builds && await builds.hasActive(pilot.project)) return [409, {error:'Wait for the demo build to finish, then retry.'}];
+      const live = await kubernetes(workload(pilot));
+      if (live.data?.metadata.annotations?.[buildLock]) return [409, {error:'Wait for the demo rollout to finish, then retry.'}];
+      const path = projectMaps + '/' + record.metadata.name;
+      if (!record.data.deleting) {
+        const marked = await catalogRequest(path, {metadata:{resourceVersion:record.metadata.resourceVersion},data:{deleting:'true'}}, 'PATCH');
+        if (marked.status !== 200) return [409, {error:'The demo changed. Retry.'}];
+      }
+      await deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, pilot);
+      await projectSubscriptions?.retire(record.data.name);
+      const removed = await catalogRequest(path, {preconditions:{uid:record.metadata.uid}}, 'DELETE');
+      if (![200,202,404].includes(removed.status)) throw Error('Could not remove the demo record. Retry.');
+      return [202, {phase:'removed'}];
+    });
+    return {status, body};
+  }
+
   async function deleteProject(name, confirmation) {
     if (!slug.test(name) || confirmation !== name) {
       return [400, { error: 'Type the exact project name to confirm deletion.' }];
@@ -1167,7 +1216,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
       return send(401, { error: 'Invalid webhook signature.' });
     }
-    if (req.headers['x-github-event'] !== 'push') return send(200, { message: 'Event ignored.' });
+    if (req.headers['x-github-event'] !== 'push' || demoMode) return send(200, { message: 'Event ignored.' });
     let event;
     try { event = JSON.parse(raw); }
     catch { return send(400, { error: 'Invalid webhook payload.' }); }
@@ -1580,7 +1629,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     void reconcileIdle();
   }
 
-  if (managedSaasEnabled && configured && projectMaps && builds && backups && credentials.projectKey) {
+  if (managedSaasEnabled && configured && projectMaps && builds && (backups || demoMode) && credentials.projectKey) {
     const tick = async () => {
       try {
         await provisionOne(async () => {
@@ -2343,6 +2392,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }});
   handler.upgrade=shells.upgrade;
   handler.reserveManaged = reserveManaged;
+  handler.removeDemo = demoMode ? removeDemo : null;
   handler.managedSizing = managedSizing;
   handler.managedSizingDefaults = managedSizingDefaults;
   handler.saasAddressAvailable = saasAddressAvailable;

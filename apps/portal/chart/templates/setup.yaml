@@ -424,9 +424,11 @@ spec:
               mountPath: /portal-catalog-ca
               readOnly: true
 {{- end }}
+{{- if or .Values.github.provisioning.shellEnabled .Values.terminal.configMap }}
             - name: terminal-assets
               mountPath: /terminal
               readOnly: true
+{{- end }}
             - name: app
               mountPath: /app
               readOnly: true
@@ -456,10 +458,12 @@ spec:
             items:
               - {key: ca.crt, path: ca.crt}
 {{- end }}
+{{- if or .Values.github.provisioning.shellEnabled .Values.terminal.configMap }}
         - name: terminal-assets
           configMap:
             # Installed by the separate apps/portal/terminal-chart release.
             name: {{ required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap | quote }}
+{{- end }}
         - name: app
           configMap:
             name: {{ $name }}-app
@@ -595,7 +599,8 @@ spec:
   policyTypes: [Ingress]
 {{- end }}
 {{- end }}
-{{- if .Values.gateway.enabled }}
+{{- /* portalRoute: false keeps instance routes but publishes no portal address (demo engine). */}}
+{{- if and .Values.gateway.enabled .Values.gateway.portalRoute }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
