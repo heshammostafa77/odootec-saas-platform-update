@@ -29,6 +29,10 @@
 .preview-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; padding: 11px 16px; text-align: center; background: var(--accent); color: var(--accent-fg); font-size: 14.5px; font-weight: 550; line-height: 1.45; box-shadow: inset 0 -1px 0 rgb(0 0 0 / .12); }
 .preview-banner strong { font-weight: 750; }
 .preview-tag { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--accent-fg); color: var(--accent); font-size: 11.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.pilot-ribbon { position: fixed; top: 0; left: 0; z-index: 60; width: 112px; height: 112px; overflow: hidden; pointer-events: none; }
+.pilot-ribbon span { position: absolute; top: 24px; left: -38px; width: 160px; padding: 6px 0; transform: rotate(-45deg); text-align: center; background: var(--accent); color: var(--accent-fg); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; box-shadow: 0 3px 10px rgb(0 0 0 / .28); border-block: 1px solid color-mix(in srgb, var(--accent-fg) 30%, transparent); }
+/* Shown only where the 1200px header leaves the corner free; otherwise the banner below carries the notice. */
+@media (max-width: 1439px), print { .pilot-ribbon { display: none; } }
 
 /* Hero */
 .site-hero { position: relative; overflow: hidden; background:
