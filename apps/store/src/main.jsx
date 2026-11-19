@@ -1848,7 +1848,7 @@ function App() {
   else content=<main className="shell page"><h1>Page unavailable</h1><a href="/">Back to the store</a></main>;
   const workspace=account && !mfaPending && (path==='/account' || path==='/profile' || (path.startsWith('/admin') && account.role==='admin'));
   if (workspace) return content;
-  return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner">{acceptingRequests ? 'Developer pilot · Requests are reviewed by OdooTec. Prices are demo prices; no payment is collected.' : 'Pilot preview · Subscription requests are not open yet.'}</div>}{content}</div>;
+  return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="preview-banner" role="note"><span className="preview-tag">{acceptingRequests ? 'Developer pilot' : 'Pilot preview'}</span><span>{acceptingRequests ? <>Requests are reviewed by OdooTec. Prices are demo prices; <strong>no payment is collected.</strong></> : 'Subscription requests are not open yet.'}</span></div>}{content}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
