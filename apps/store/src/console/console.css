@@ -237,6 +237,7 @@
 .console .customer-table .instance-link { color: var(--fg); font-weight: 600; text-decoration: none; margin-right: 6px; }
 .console .customer-table .instance-link:hover { color: var(--accent); text-decoration: underline; }
 .console .customer-table .status { height: 20px; font-size: var(--text-xs); vertical-align: middle; }
+.console .customer-table .status-cell { width: 1%; }
 .console .customer-table .expiry-soon { color: var(--warn); font-weight: 600; white-space: nowrap; }
 .console .customer-table td { white-space: nowrap; }
 .sub-item .licence-flags .badge { height: 22px; font-size: var(--text-xs); }
