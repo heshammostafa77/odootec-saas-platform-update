@@ -6379,3 +6379,12 @@ mirror and the link itself was down. As agreed, `PUBLISH_RUNNER` was deleted aga
 job re-ran on GitHub-hosted in about 1 minute, so the run is green. VM 211 and its controller stay
 ready, idle and costing nothing. To try again: `gh variable set PUBLISH_RUNNER --body hmlab`.
 
+## Publishing on VM 211 is live (2026-11-19)
+
+At the owner's request publishing was tried again: `PUBLISH_RUNNER=hmlab` set, and a manual
+publish of `main` (`1b81d37`,
+[44484131831](https://github.com/heshammostafa77/odootec-saas-platform/actions/runs/44484131831))
+published all three images on VM 211 runners in about 2 minutes (the Docker Hub mirror was warm).
+`PUBLISH_RUNNER` stays set. If a publish fails because of the HMLAB link, re-run the failed job;
+to move publishing back to GitHub-hosted, `gh variable delete PUBLISH_RUNNER`.
+
