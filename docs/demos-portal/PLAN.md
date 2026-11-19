@@ -1,6 +1,6 @@
 # OdooTec Demos portal: plan and design
 
-Status: **proposal for review, 2026-11-19; decisions D3, D4, D6 and the administrator email answered the same day.** Nothing has been built, installed or
+Status: **proposal for review, 2026-11-19; decisions D3, D4, D6, D7, D8 and the administrator email answered the same day.** Nothing has been built, installed or
 changed in the cluster, DNS, GitHub or Cloudflare. Building starts only after the
 decisions at the end are answered and this plan is approved.
 
@@ -371,6 +371,8 @@ None of these steps touch `hmlab-projects`, the Store or customer data.
 | D6 | Google Authenticator | Mandatory for the administrator; **optional** for consultants (offered on their Profile page). |
 | D7 (part) | Outgoing mail | **Disabled** in every demo (staging neutralization after seeding). |
 | D10 (part) | Administrator | `hmr@odootec.com`. |
+| D7 | Extra features | First version: consultant may **extend once, by up to 5 days**; **warning email 2 days before expiry**; the **prospect's name becomes the Odoo company name**. Later phase: automatic idle stop, "reset demo" button, template gallery, monthly usage report. |
+| D8 | After expiry | **Stop at expiry, delete 2 days later.** |
 | — | Menu placement | The template mapping is a fourth item, **OdooTec Demos**, in the Project portal's existing top-bar **Settings** menu, after Subscriptions, Production SFTP and SaaS Packages. It opens a full page, as SaaS Packages does (mockup updated). |
 
 ### Still open
@@ -381,8 +383,7 @@ None of these steps touch `hmlab-projects`, the Store or customer data.
 | D2 | Run on HMLAB, or wait for DigitalOcean. | HMLAB now. |
 | D4b | GitHub repository and Odoo version for each of the four templates. They can also be filled in on the Settings page after the build. | Odoo 19.0 Enterprise; repositories mapped later by the owner. |
 | D5 | Who can request an account: only `@odootec.com` emails? | Yes. |
-| D7 | Other suggestions for the first version (cap, idle stop, reset, gallery, company name, report, expiry banner). | Cap and company name now; the rest later. |
-| D8 | After expiry: stop and delete after 2 days, or delete at once? Consultant extension once, up to 5 days? | Stop, delete after 2 days, one extension. |
-| D9 | Global cap on running demos. | 20. |
+| D7b | Expiry banner inside Odoo ("This demo expires on …"). | Later phase, with the other extras. |
+| D9 | Global cap on running demos (protects customer projects; new demos wait when it is reached). | 20. |
 | D10b | Which SMTP account sends the Demos emails (sign-up confirmation, approval, expiry warnings)? | A dedicated sender such as `demos@odootec.com`. |
 | D11 | Store connection. | None. |
