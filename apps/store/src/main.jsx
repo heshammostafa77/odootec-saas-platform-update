@@ -1357,7 +1357,7 @@ function Customers({account}) {
       </div>
       {!data && !error && <Loading label="Loading customers…"/>}
       {data?.customers?.length ? <div className="table-wrap"><table aria-label="Customers" className="customer-table">
-        <thead><tr><th scope="col">Customer</th><th scope="col">Instance</th><th scope="col" className="num">Users<span className="th-sub">active / included</span></th>
+        <thead><tr><th scope="col">Customer</th><th scope="col">Instance</th><th scope="col">Status</th><th scope="col" className="num">Users<span className="th-sub">active / included</span></th>
           <th scope="col">Expires</th><th scope="col">Licence</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
         {data.customers.map(item=>{
           const instances=item.instances || [];
@@ -1375,14 +1375,15 @@ function Customers({account}) {
               const ready=instance.status==='ready';
               return <tr key={instance.id}>
                 {index===0 && person}
-                <td className="instance-cell"><a className="instance-link" href={href}><bdi>{instance.company}</bdi></a> <Status value={instance.licence?.some(v=>v.state==='suspended') ? 'suspended' : instance.status}/></td>
+                <td className="instance-cell"><a className="instance-link" href={href}><bdi>{instance.company}</bdi></a></td>
+                <td data-label="Status" className="status-cell"><Status value={instance.licence?.some(v=>v.state==='suspended') ? 'suspended' : instance.status}/></td>
                 <td className="num" data-label="Users">{ready ? <UsersCount activeUsers={instance.activeUsers} seats={instance.seats}/> : <span className="muted">{instance.seats}</span>}</td>
                 <td data-label="Expires" className={ready && instance.expiresAt && daysUntil(instance.expiresAt)<=14 ? 'expiry-soon' : 'muted'}>{ready ? shortDate(instance.expiresAt) : '—'}</td>
                 <td data-label="Licence">{!ready ? <span className="muted">—</span> : flagged[index].length ? <LicenceFlags flags={flagged[index]}/> :
                   instance.activeUsers!=null || instance.expiresAt ? <span className="badge" data-tone="ok">Within licence</span> : <span className="muted">Not checked yet</span>}</td>
                 <td className="cell-actions"><a className="icon-button" href={href} aria-label={'Open '+instance.company}><Icon name="chevronRight"/></a></td>
               </tr>;
-            }) : <tr>{person}<td colSpan={4} className="muted">No subscriptions</td>
+            }) : <tr>{person}<td colSpan={5} className="muted">No subscriptions</td>
               <td className="cell-actions"><a className="icon-button" href={customerHref} aria-label={'Open '+(item.full_name || item.email)}><Icon name="chevronRight"/></a></td></tr>}
           </tbody>;
         })}</table></div>
