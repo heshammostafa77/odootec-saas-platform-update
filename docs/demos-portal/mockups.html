@@ -70,6 +70,14 @@
   .input { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font: 14px var(--font); color: var(--fg); display: flex; align-items: center; gap: 4px; }
   .input.mono { font-family: var(--mono); font-size: 13px; }
   .input .suffix { color: var(--fg-3); margin-left: auto; }
+  .top.pt { position: relative; }
+  .top.pt nav { margin-left: 40px; }
+  .top.pt nav a { display: inline-flex; align-items: center; gap: 8px; }
+  .menu { position: absolute; top: 58px; left: 728px; z-index: 5; width: 250px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-2); }
+  .menu a { white-space: nowrap; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; font-weight: 550; }
+  .menu a svg { color: var(--fg-2); }
+  .menu a.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .menu a.on svg { color: var(--accent); }
   /* Auth screens */
   .auth { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 100vh; }
   .auth .hero { background: radial-gradient(ellipse 70% 60% at 90% 10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%), radial-gradient(ellipse 60% 60% at 0% 100%, color-mix(in srgb, var(--chart-2) 16%, transparent), transparent 70%), var(--bg-tint); padding: 48px 64px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
@@ -113,13 +121,13 @@
 
 <!-- 1. Project portal: Settings → OdooTec Demos (template mapping) -->
 <section class="screen" id="portal-settings">
-  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Projects</span>
-    <nav><a href="#">Projects</a><a href="#">Infrastructure</a><a href="#">SaaS Subscriptions</a><a class="on" href="#">Settings</a></nav>
-    <div class="who"><div class="avatar">HM</div>heshammostafa77</div></div>
-  <div class="pp">
-    <aside><small>Settings</small><a href="#">SaaS Packages</a><a class="on" href="#">OdooTec Demos<span class="new">NEW</span></a><a href="#">Odoo Releases</a><a href="#">Platform modules</a></aside>
-    <div class="page" style="max-width:none;margin:0">
-      <div class="head"><div><p class="eyebrow">Settings</p><h2>OdooTec Demos</h2>
+  <div class="top pt"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Platform</span>
+    <nav><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Projects</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>SaaS Subscriptions</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Infrastructure</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>Platform setup</a><a class="on" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Settings</a></nav>
+    <div class="who"><div class="avatar">HM</div>heshammostafa77</div>
+    <div class="menu"><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>Subscriptions</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>Production SFTP</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></svg>SaaS Packages</a><a class="on" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8 5 2-5 2z"/></svg>OdooTec Demos<span class="new">NEW</span></a></div></div>
+  <div>
+    <div class="page">
+      <div class="head"><div><p class="eyebrow">Settings</p><h1>OdooTec Demos</h1>
         <p class="muted" style="margin:6px 0 0;max-width:80ch">Map each demo template to a GitHub repository and pinned commit. The Demos portal at <b>portal.demos.odootec.com</b> offers only the templates mapped here. Each new demo database is created from the pinned commit and initialized by the repository's <code>initial_database</code> module.</p></div>
         <a class="btn" href="#">+ Add template</a></div>
       <div class="card"><table>

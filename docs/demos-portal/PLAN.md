@@ -1,6 +1,6 @@
 # OdooTec Demos portal: plan and design
 
-Status: **proposal for review, 2026-11-19.** Nothing has been built, installed or
+Status: **proposal for review, 2026-11-19; decisions D3, D4, D6 and the administrator email answered the same day.** Nothing has been built, installed or
 changed in the cluster, DNS, GitHub or Cloudflare. Building starts only after the
 decisions at the end are answered and this plan is approved.
 
@@ -152,6 +152,8 @@ pre-sales, but say so if it isn't.
 
 ### Project portal: Settings → OdooTec Demos (owner only)
 
+The page opens from a fourth item in the existing top-bar Settings menu (Subscriptions, Production SFTP, SaaS Packages, **OdooTec Demos**). Like SaaS Packages, it is shown to the platform administrator only.
+
 - One row per template: name, slug, GitHub repository, branch or commit resolved to
   a pinned commit, Odoo release, and the number of demos running. Add, edit and
   disable work like SaaS Packages, with an optimistic `revision` check.
@@ -175,7 +177,7 @@ pre-sales, but say so if it isn't.
   emailed. Declined or disabled accounts cannot sign in. Their demos are stopped
   and then deleted with the normal grace period.
 - **Administrator:**
-  - `hmr@odootec.com` is created with a one-time CLI command, like the Store's
+  - `hmr@odootec.com` (confirmed) is created with a one-time CLI command, like the Store's
     `create-admin.mjs`.
   - Google Authenticator is enrolled at first sign-in and is always required.
   - Ten recovery codes are shown once.
@@ -295,7 +297,7 @@ The changes are split into separate PRs, each with tests and passing CI.
    - Demo projects are excluded from the customer views, backups, SaaS
      subscriptions, licence checks and Store resource reports. They are shown to
      the owner under a "Demos" filter.
-2. **UI: Settings → OdooTec Demos** (`apps/ui`). A new page modelled on
+2. **UI: Settings → OdooTec Demos** (`apps/ui`). A fourth link in the `site-menu` Settings panel of `main.tsx` (`?screen=demo-templates`) and a new page modelled on
    `SaasPackages.tsx`, as in the mockup.
 3. **Demos app** (`apps/demos`, new)
    - Node and React, using the Store's patterns: accounts, sessions, MFA,
@@ -358,18 +360,29 @@ The changes are split into separate PRs, each with tests and passing CI.
 
 None of these steps touch `hmlab-projects`, the Store or customer data.
 
-## 11. Decisions needed
+## 11. Decisions
+
+### Answered by the user (2026-11-19)
+
+| # | Decision | Answer |
+| --- | --- | --- |
+| D3 | Demo address | `<name>.demos.odootec.com`, with one wildcard DNS record `*.demos` instead of a record per demo. |
+| D4 | Templates | Four: HR Demo, Construction Demo, Property Management Demo, Fund Management Demo. |
+| D6 | Google Authenticator | Mandatory for the administrator; **optional** for consultants (offered on their Profile page). |
+| D7 (part) | Outgoing mail | **Disabled** in every demo (staging neutralization after seeding). |
+| D10 (part) | Administrator | `hmr@odootec.com`. |
+| — | Menu placement | The template mapping is a fourth item, **OdooTec Demos**, in the Project portal's existing top-bar **Settings** menu, after Subscriptions, Production SFTP and SaaS Packages. It opens a full page, as SaaS Packages does (mockup updated). |
+
+### Still open
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
 | D1 | Architecture: Demos app plus the existing Project portal provisioning into `hmlab-demos`, **or** a second full portal installation. | Demos app plus the existing portal. |
 | D2 | Run on HMLAB, or wait for DigitalOcean. | HMLAB now. |
-| D3 | Demo address: `<label>.demos.odootec.com`, with a wildcard DNS record instead of per-demo records. | Yes. |
-| D4 | Templates: four (HR, Construction, Property Management, Fund Management)? You wrote "3 items" but listed four. Which repositories and Odoo version for each? | Four, Odoo 19.0 Enterprise, repositories to be named. |
+| D4b | GitHub repository and Odoo version for each of the four templates. They can also be filled in on the Settings page after the build. | Odoo 19.0 Enterprise; repositories mapped later by the owner. |
 | D5 | Who can request an account: only `@odootec.com` emails? | Yes. |
-| D6 | Google Authenticator for consultants too, or administrator only? | Administrator mandatory, consultants optional. |
-| D7 | Which suggestions to include in the first version (mail off, cap, idle stop, reset, gallery, company name, report, expiry banner)? | Mail off, cap and company name now; the rest later. |
+| D7 | Other suggestions for the first version (cap, idle stop, reset, gallery, company name, report, expiry banner). | Cap and company name now; the rest later. |
 | D8 | After expiry: stop and delete after 2 days, or delete at once? Consultant extension once, up to 5 days? | Stop, delete after 2 days, one extension. |
 | D9 | Global cap on running demos. | 20. |
-| D10 | Administrator email: confirm `hmr@odootec.com` (the message had `hmr@odootec,com`). Which SMTP account sends the Demos emails? | Confirm, and name the sender. |
+| D10b | Which SMTP account sends the Demos emails (sign-up confirmation, approval, expiry warnings)? | A dedicated sender such as `demos@odootec.com`. |
 | D11 | Store connection. | None. |
