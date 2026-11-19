@@ -6455,3 +6455,21 @@ FortiGate could clamp for the whole LAN.
 - `odootec-store` upgraded from revision 70 to **71** with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). No other Store change since revision 70.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:dba719b9fe02e58a3f321629f7d9bc8d592c91fd74922318bc536f1c8298fd3d` (publish run 44514943273; all three images published).
 - Verified on the live site (headless, gateway address): at 1600px both banner and ribbon visible, at 390px banner only, no page errors. Rollback: Store revision 70.
+
+## Builds retry through short GitHub outages (2026-11-19)
+
+- Incident: the managed SaaS order "Mango" failed provisioning at 12:09 UTC. Its first build could
+  not reach GitHub for a few seconds on the home line (`fetch failed`), and one failed request
+  moved the queued build, and with it the order, to `failed`.
+- Fix: PR #185 (merge `0b3fe76`). A queued build that hits a network error or a GitHub 5xx/429
+  stays queued ("GitHub is unreachable; retrying automatically") for up to 15 minutes, then fails
+  with the real error. Other errors still fail at once.
+- Deployed (owner approval): `platform-setup` revision 222 → **223** (`--reset-then-reuse-values`).
+  Before the upgrade the live manifest matched `main`; the render diff showed only `builds.mjs.gz`
+  and the app checksum. Verified: pod rolled out, `/healthz` 200, the new code is in the pod.
+  Rollback: `helm rollback platform-setup 222 -n hmlab-platform`.
+- Mango was discarded on the owner's request through the Store's retirement path (Store
+  `retirement` job plus the portal `discard` call); partial resources were removed and the Store
+  row is `retired`, so `mango.dev.odootec.com` is free. To do this in the UI: Store admin →
+  Customers → the customer → the subscription → **Danger zone** → type the Odoo address →
+  **Retire failed subscription**. The Requests page has no retire control.
