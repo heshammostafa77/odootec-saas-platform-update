@@ -99,7 +99,9 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   only read that cache (uploading it stalled for 12+ minutes: HMLAB is on home ADSL with a slow
   uplink), GitHub-hosted runs save it. For the same reason the Trivy steps use the GitHub cache
   only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
-  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The Docker Hub mirror avoids
+  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. `docker/build-push-action`
+  writes no build summary and uploads no build record there either (`DOCKER_BUILD_SUMMARY`,
+  `DOCKER_BUILD_RECORD_UPLOAD`): its post step once spent 16 minutes uploading 31 KB to GitHub. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
 - Checkout stalls: a connection to github.com sometimes hangs in the TLS handshake on the HMLAB
   link, and libcurl then waits its built-in 300-second connect timeout, which git cannot shorten
