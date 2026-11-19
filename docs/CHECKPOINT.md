@@ -6448,3 +6448,10 @@ to 1452 in the firewall (`chain clamp`, applied live, counter rising) and set
 `net.ipv4.tcp_mtu_probing=1`. Not proven to be the only cause; watch whether hangs stop. The
 FortiGate could clamp for the whole LAN.
 
+
+## Store developer pilot banner and corner ribbon (2026-11-19)
+
+- PR #181 merged as `ff05914`: the public Store's pilot notice is now a solid accent band (the Get started colours) with a **DEVELOPER PILOT** tag and "no payment is collected" in bold. A decorative diagonal **DEV PILOT** ribbon sits in the top-left corner from 1440px wide, where the 1200px header leaves the corner free; narrower screens show only the banner.
+- `odootec-store` upgraded from revision 70 to **71** with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). No other Store change since revision 70.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:dba719b9fe02e58a3f321629f7d9bc8d592c91fd74922318bc536f1c8298fd3d` (publish run 44514943273; all three images published).
+- Verified on the live site (headless, gateway address): at 1600px both banner and ribbon visible, at 390px banner only, no page errors. Rollback: Store revision 70.
