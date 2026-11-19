@@ -6641,7 +6641,13 @@ FortiGate could clamp for the whole LAN.
   the mirror's address on Proxmox runners in `ci.yml` and `publish-images.yml`. GitHub-hosted
   runs are unchanged. Tested on VM 210 with a job-shaped throwaway build: the layer came from the
   mirror in 0.5 s, and `library/node` is now in its cache.
+- Merged as PR #210 (`ffa5660`). Its own run showed the main cause was elsewhere: three of four
+  image jobs were fully cached from the GitHub Actions layer cache and downloaded every layer
+  from it to load the image (37 s to 9 minutes for the 57 MB layer); only the uncached job used
+  the mirror (0.3 s). Follow-up: CI on the Proxmox runners no longer reads the GitHub layer cache
+  (`cache-from` only on GitHub-hosted runs), so image builds there run from local caches.
 - Not done: warming the mirror on a timer (the first job per VM still downloads the layer once).
+  Packages fetched inside image builds (`apk`, `npm ci`) still come from the internet.
 
 ## FortiGate SD-WAN: copper first, Home 4G as failover (2026-11-19)
 
