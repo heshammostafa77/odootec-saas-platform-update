@@ -1,6 +1,6 @@
 # OdooTec Demos: plan and design
 
-Status: **proposal for review, 2026-11-19.** Revised twice the same day.
+Status: **approved 2026-11-19; build started.** Revised twice the same day before approval.
 
 - The user chose a **fully separate installation**, kept apart from the SaaS/Project
   portal `portal.dev.odootec.com`.
@@ -426,14 +426,16 @@ None of these steps touch `platform-setup`, `platform-ui-preview`,
 | D8 | After expiry | Stop at expiry, delete 2 days later. |
 | D10 | Administrator | `hmr@odootec.com`. |
 
-### Still open
+### Accepted on 2026-11-19 ("Accept all, start build")
 
-| # | Decision | Recommendation |
+| # | Decision | Answer |
 | --- | --- | --- |
-| D12 | Templates map straight to a repository and pinned commit, with no template Project, and are checked with **Test this commit**. | Yes. |
-| D13 | Repository updates reach **new demos only**, after the administrator pins the new commit. | Yes. |
-| D4b | GitHub repository and Odoo version for each template. These can also be filled in on Admin → Templates after the build. | Odoo 19.0 Enterprise; repositories mapped by the administrator. |
-| D5 | Only `@odootec.com` emails can request an account. | Yes. |
-| D9 | Global cap on running demos. | 20. |
-| D10b | Which email account sends the Demos emails (sign-up confirmation, approval, expiry warnings). | A dedicated sender such as `demos@odootec.com`. |
-| D11 | Store connection. | None. |
+| D12 | Templates | Straight to a repository and pinned commit, no template Project, checked with **Test this commit**. |
+| D13 | Repository updates | New demos only, after the administrator pins the new commit. |
+| D4b | Template sources | Odoo 19.0 Enterprise; repositories mapped by the administrator on Admin → Templates. |
+| D5 | Sign-up | Only `@odootec.com` emails. |
+| D9 | Running cap | 20 demos. |
+| D10b | Sender | `demos@odootec.com` (SMTP credentials supplied by the user as a Secret). |
+| D11 | Store | Not connected. |
+
+Build status is tracked in `docs/CHECKPOINT.md`.
