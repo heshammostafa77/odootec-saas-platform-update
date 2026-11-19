@@ -3,7 +3,7 @@
 # --apply is given. Clones the Ubuntu cloud template (create-template.sh) into a new CI runner VM.
 #   VMID=... STORAGE=... IPCONFIG='ip=<addr>/24,gw=<router>' DNS='<resolver>' sh create-vm.sh [--apply]
 # Optional: ROLE=ci|publish (publish: hmlab-ci-publish, 8 vCPU / 16 GiB / 60G, its own host key,
-#           known_hosts and publish.env)  TEMPLATE=9000 SNIPPETS=local BRIDGE=vmbr0 CORES=16 MEMORY=32768 DISK=120G LAN=10.0.0.0/24
+#           known_hosts and publish.env)  TEMPLATE=9000 SNIPPETS=local BRIDGE=vmbr0 CORES=24 MEMORY=49152 DISK=120G LAN=10.0.0.0/24
 #           JOB_MEMORY=3g JOB_CPUS=2
 set -eu
 cd "$(dirname "$0")"
@@ -28,7 +28,7 @@ BRIDGE=${BRIDGE:-vmbr0}
 ROLE=${ROLE:-ci}
 case "$ROLE" in
   ci) name=hmlab-ci-runner; files=vm; envfile=controller.env; known=known_hosts
-      CORES=${CORES:-16}; MEMORY=${MEMORY:-32768}; DISK=${DISK:-120G} ;;
+      CORES=${CORES:-24}; MEMORY=${MEMORY:-49152}; DISK=${DISK:-120G} ;;
   publish) name=hmlab-ci-publish; files=publish; envfile=publish.env; known=publish_known_hosts
       CORES=${CORES:-8}; MEMORY=${MEMORY:-16384}; DISK=${DISK:-60G} ;;
   *) echo 'ROLE must be ci or publish' >&2; exit 1 ;;

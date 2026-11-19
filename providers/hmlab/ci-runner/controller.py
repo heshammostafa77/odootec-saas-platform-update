@@ -193,7 +193,7 @@ def main(argv=None):
     mode = env.get('MODE', 'pool')
     if mode not in ('pool', 'on-demand'):
         raise SystemExit('MODE must be pool or on-demand')
-    max_runners = int(env.get('MAX_RUNNERS', '8'))
+    max_runners = int(env.get('MAX_RUNNERS', '14'))
     labels = ['self-hosted', 'linux', 'x64'] + [l for l in env.get('RUNNER_LABELS', 'hmlab-ci').split(',') if l]
     poll = int(env.get('POLL_SECONDS', '20'))
     delay = poll

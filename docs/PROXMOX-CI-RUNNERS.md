@@ -33,7 +33,8 @@ Measured from the GitHub API for 15–18 November 2026, the first four days of t
 
 The trade-off is slower feedback. GitHub-hosted runs all ~13 CI jobs in parallel (about 1.5 minutes
 per run). With three runners, a run took about 18.5 minutes, so the pool now has eight
-runners on a 16 vCPU / 32 GiB VM (`hmlab2` has 80 threads and about 218 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
+runners on a 16 vCPU / 32 GiB VM, and since 2026-11-19 fourteen runners on 24 vCPU / 48 GiB, so a
+full run (13 jobs) no longer waits for a free runner (`hmlab2` has 80 threads and about 180 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
 Proxmox runners and cuts the minutes billed whenever CI falls back to GitHub-hosted.
 
 ## How it works
@@ -46,7 +47,7 @@ hmlab2 / hmpve (Proxmox host, 10.0.0.70)
    hmlab-ci-controller.service (user hmlab-ci; holds the GitHub token)
    │ ssh root@VM with a forced command: "status" | "start <name>" (JIT on stdin)
    ▼
-CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 9000,
+CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 9000,
         nftables blocks 10.0.0.0/24)
    hmlab-ci-job@<name>.service, one per job:
      per-job bridge network
@@ -73,6 +74,10 @@ CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   all three providers are unreachable. The VM uses it first in `/etc/resolv.conf` (the configured
   `DNS` resolver is the fallback). The job's Docker daemon and every container it starts get
   `--dns 169.254.53.53`; the firewall accepts port 53 on that address from containers only.
+- GitHub cache downloads (npm and pip through `setup-node`/`setup-python`) can stall on the
+  HMLAB link: on 2026-11-19 one hung for 10 minutes and the job hit its time limit. `ci.yml` sets
+  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2`, so a stalled download is dropped and the job installs
+  packages without the cache.
 - Caches work on both runner kinds: npm and pip through `setup-node`/`setup-python`, and Docker
   layers through `type=gha` in the CI image builds. The Docker Hub mirror avoids repeat pulls
   and anonymous rate limits.
@@ -140,8 +145,8 @@ pull-request and Dependabot code. It has its own VM and its own controller on `h
 
 | | CI | Publishing |
 | --- | --- | --- |
-| VM | 210 `hmlab-ci-runner`, 10.0.0.80, 16 vCPU / 32 GiB | 211 `hmlab-ci-publish`, 10.0.0.81, 8 vCPU / 16 GiB / 60 GB |
-| Controller | `hmlab-ci-controller` (`MODE=pool`, 8 runners always waiting) | `hmlab-ci-publish-controller` (`MODE=on-demand`, at most 3) |
+| VM | 210 `hmlab-ci-runner`, 10.0.0.80, 24 vCPU / 48 GiB | 211 `hmlab-ci-publish`, 10.0.0.81, 8 vCPU / 16 GiB / 60 GB |
+| Controller | `hmlab-ci-controller` (`MODE=pool`, 14 runners always waiting) | `hmlab-ci-publish-controller` (`MODE=on-demand`, at most 3) |
 | Runner names / labels | `hmlab-ci-…` / `self-hosted, linux, x64, hmlab-ci` | `hmlab-pub-<run id>-…` / only `hmlab-publish-<run id>` |
 | Switch | `CI_RUNS_ON` | `PUBLISH_RUNNER=hmlab` |
 

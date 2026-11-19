@@ -13,7 +13,7 @@ esac
 ip -o -4 address show | awk -v a="$controller_address" '{split($4,x,"/"); if(x[1]==a) f=1} END {exit !f}' ||
   { echo "This host does not own $controller_address" >&2; exit 1; }
 vm_address=${1:?usage: install-controller.sh <vm-address> [max-runners]}
-max_runners=${2:-8}
+max_runners=${2:-14}
 python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$vm_address"
 case "$max_runners" in ''|*[!0-9]*) echo 'max-runners must be a number' >&2; exit 1 ;; esac
 
