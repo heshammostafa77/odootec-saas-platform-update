@@ -1,0 +1,53 @@
+# Demo instance volumes: 2 GiB capped local volumes, one database + one rollout-backup volume per demo,
+# from a pool prepared on the workers (README.md, "Volume pool"). Recycled by the engine like the
+# production and staging pools. Never shared with customer classes.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: demos-capped-local
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+# The two small application databases (engine catalog, Demos portal) on plain local directories.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hmlab-demos-db-local
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-demos-engine-catalog-w01
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-demos-db-local
+  local: {path: /var/lib/hmlab-volumes/demos-engine-catalog}
+  claimRef: {namespace: demos-engine, name: demos-engine-catalog-1}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-odootec-demos-db-w02
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-demos-db-local
+  local: {path: /var/lib/hmlab-volumes/odootec-demos-db}
+  claimRef: {namespace: odootec-demos, name: odootec-demos-db-1}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
