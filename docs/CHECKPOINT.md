@@ -3,14 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## External-disk backup plan (plan only)
+## External-disk backup: first copy taken (2026-11-19)
 
-2026-11-19. Read-only inventory and plan in `docs/handover/16-external-disk-backup-plan.md`. Odoo
-instances are excluded by owner decision. Findings: every VM is on standalone `hmlab2`, and the host
-has no vzdump job. Workers and the RustFS VM share one 16 TB desktop disk (`/dev/sdb`), so platform
-DB/etcd backups are not yet off that disk. Not done: no disk attached, no backup run, no host or
-cluster change. Next: the owner decides the open items in the plan, then `run.sh` gets written and
-reviewed.
+Plan: `docs/handover/16-external-disk-backup-plan.md`. Odoo instances are excluded by owner decision.
+The owner's 4 TB WD My Passport (exFAT, existing data kept) was attached to `hmlab2`. 20 GB were written to
+`HMLAB-backup/2026-11-19/`: host config, etcd and `/etc/kubernetes`, Secrets and Helm (these
+encrypted with the etcd snapshot key), Kubernetes objects, `platform`/`odootec_store` dumps
+(encrypted), registry 142/142 tags, Git mirrors, and VM 201 (encrypted) and 9000 images. All checks
+passed and the disk was unmounted. Read-only on the cluster except `kubectl exec pg_dump` on the two
+platform primaries and a vzdump snapshot of VM 201. Next: second disk with
+`providers/hmlab/ext-backup/run.sh` (not yet run end to end as a script). Open: DNS/FortiGate
+exports, Barman mirror, decisions in the plan.
 
 ## Small plan capacity test (records only)
 

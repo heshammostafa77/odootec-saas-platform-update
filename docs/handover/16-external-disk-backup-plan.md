@@ -2,9 +2,9 @@
 
 [Index](00-index.md) · [Infrastructure inventory](03-infrastructure-inventory.md) · [Operations runbook](11-operations-runbook.md)
 
-Status: **plan only, nothing set up yet.** No backup was run, no disk was attached or formatted and
-no host, VM or cluster setting was changed while writing this. Every step below needs the owner's
-approval before it runs.
+Status: **first backup taken 2026-11-19** (see [First run](#first-run-2026-11-19)). It went onto
+the owner's existing data disk in a plain folder; the rest of this document is the original plan.
+Repeat runs and the second disk use `providers/hmlab/ext-backup/run.sh`.
 
 Scope: an extra, local, encrypted copy of what is needed to **restore or rebuild the HMLAB platform**
 on an external hard disk. This copy comes on top of the existing RustFS/Barman backups.
@@ -21,6 +21,37 @@ Evidence tags follow the handover convention: **[live]** was checked read-only o
 `k8s-cp01` with `sudo -n kubectl/helm --kubeconfig /etc/kubernetes/admin.conf`, context
 `kubernetes-admin@kubernetes`, and by SSH to `hmlab2` with `qm`/`pvesm`/`lsblk`/`df`/`qm guest exec df|du`);
 **[docs]** comes from repo documents; **[assumed]** has not been verified.
+
+## First run (2026-11-19)
+
+The owner chose to use an existing 4 TB WD My Passport (exFAT, label `My Passport`, already holding
+their own data, 1.8 TB free). The plan changed accordingly: **no disk-level encryption, no
+formatting, no restic**. Everything goes in one dated folder, `HMLAB-backup/2026-11-19/`. Files
+holding credentials are still encrypted, one file at a time, with the existing etcd snapshot
+passphrase (`openssl enc -aes-256-cbc -pbkdf2 -iter 600000`). The key itself is **not** on the
+disk. It is at `hmlab2:/root/hmlab-etcd-snapshot.key`, in Secret `kube-system/etcd-snapshot-key`
+and in the owner's password manager.
+
+| Folder | Content | Size | Check |
+| --- | --- | --- | --- |
+| `plain/` | `hmlab2-inventory.txt`; Kubernetes objects without Secrets (17 namespaces, tenant namespaces excluded); bare mirrors of the 3 platform repos; registry as OCI layouts (5 repos, **142/142 tags**) | 6.9 GB | skopeo copy exit status per tag |
+| `encrypted/` | hmlab2 host config (`/etc/pve`, network, CI controller + token, snippets); etcd snapshot (rev 14445245, 2,985 keys, 286 MB) + `/etc/kubernetes`; Secrets + Helm values/manifests for 10 releases; `pg_dump -Fc` + globals of `platform` and `odootec_store` | 206 MB | Host config decrypted and listed (103 entries); each dump decrypted and listed by `pg_restore -l` (8 and 12 table-data entries) |
+| `vm-images/` | VM 201 `k8s-cp01` live snapshot (guest-agent freeze/thaw), encrypted; template 9000, plain | 12.6 GB + 0.55 GB | Decrypt + `zstd -t` passed for both |
+| `README-RESTORE.txt`, `SHA256SUMS` | Restore notes; checksums of all 1,090 files | — | — |
+
+Total **20 GB**. Wall time about 8 minutes of copying: the VM 201 image took 3 min 13 s, the
+registry 3 min 30 s, and the rest under a minute. Then the disk was unmounted on `hmlab2` (mounted
+temporarily at `/mnt/hmlab-ext`, mount point removed afterwards). VM 201 kept running throughout
+and holds no lock. The registry pull credential sat only in `hmlab2:/run` during the copy and
+was deleted. The temporary etcd snapshot file on `k8s-cp01` was deleted.
+
+**Not included in this run:** the Barman/RustFS mirror of the two platform databases (no S3 client
+on the hosts; the `pg_dump` copies cover them), and the DNS/FortiGate exports (manual, owner).
+
+**Second disk:** plug it into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
+`mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX1 /mnt/hmlab-ext`). Then on
+`k8s-cp01` run `providers/hmlab/ext-backup/run.sh` and unmount when it finishes. Space needed: about 25 GB
+for each dated run.
 
 ## 1. Key findings
 
