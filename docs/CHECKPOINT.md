@@ -7,7 +7,11 @@ note and that action preserve deployment and verification history.
 
 2026-11-19. The 24 `heshammostafa77` repositories that no platform uses were archived with
 `gh repo archive`, with the owner's approval. Nothing was deleted, and the cluster and code were
-not changed. Unarchive with `gh repo unarchive heshammostafa77/<name>`.
+not changed. The same day all 24 were transferred, still archived, to the owner's organization
+[`heshammostafa77-archive`](https://github.com/heshammostafa77-archive), so the personal account
+lists 33 repositories. GitHub redirects the old URLs. To restore one, unarchive it with
+`gh repo unarchive heshammostafa77-archive/<name>`, transfer it back to `heshammostafa77`, and
+reconnect it to the portal if needed.
 
 - Disposable test repositories (1-4 KB): build-e2e-test2, hmlab-auto-start-test,
   hmlab-cycle-test, hmlab-delete-smoke, hmlab-ee18-check, hmlab-ee19-check, hmlab-ee20-check,
