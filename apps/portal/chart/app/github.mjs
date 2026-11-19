@@ -587,7 +587,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return pilot;
   }
 
-  const managedResult = (id, status, host) => ({id:'managed-' + id, status,
+  // host in every answer (docs/demos-portal/ENGINE-API.md): a demo that failed before Ready can still be removed.
+  const managedResult = (id, status, host) => ({id:'managed-' + id, status, ...(host && {host}),
     ...(status === 'ready' && {url:'https://' + host + '/web/login'})});
 
   async function managedRecord(id) {
