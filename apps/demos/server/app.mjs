@@ -593,11 +593,11 @@ export function demosApp({ db, engine, env = process.env }) {
   }
   app.patch('/api/admin/templates/:id', account, admin, needsEngine, async (req, res) => {
     const id = req.params.id;
-    const name = cleanText(req.body?.name, 2, 80);
+    const name = cleanText(req.body?.name, 2, 60);
     const source = sourceInput(req.body?.source);
     const revision = req.body?.revision ?? null;
     if (!templateId.test(id)) return error(res, 422, 'Use a template id of 2–31 lowercase letters, digits or hyphens.');
-    if (!name) return error(res, 422, 'Enter a template name of 2–80 characters.');
+    if (!name) return error(res, 422, 'Enter a template name of 2–60 characters.');
     if (source === undefined) return error(res, 422, 'Enter a GitHub repository (owner/name), a branch or commit, and an Odoo version.');
     if (revision !== null && (typeof revision !== 'string' || !uuid.test(revision))) return error(res, 422, 'Reload the templates and try again.');
     const body = { name, disabled:Boolean(req.body?.disabled), source, revision };
@@ -629,7 +629,7 @@ export function demosApp({ db, engine, env = process.env }) {
       const created = await client.query(`INSERT INTO demos(id,owner_id,kind,template_id,template_name,template_commit,odoo_release,test_source,
           company,label,language,expires_at,warning_days,grace_days)
         VALUES ($1,$2,'test',$3,$4,$5,$6,$7,'Template test',$8,'en_US',now()+interval '1 day',0,0) RETURNING id,label`,
-        [demoId, req.account.id, id, cleanText(req.body?.name, 2, 80) || id, source.commitSha ?? null, source.odooRelease, source, label]);
+        [demoId, req.account.id, id, cleanText(req.body?.name, 2, 60) || id, source.commitSha ?? null, source.odooRelease, source, label]);
       await enqueue(client, 'provision', 'provision:' + demoId, { demoId });
       await event(client, 'template.test', { actor:req.account, demoId, subject:id, detail:{ source, label } });
       return created;
