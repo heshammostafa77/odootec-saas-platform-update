@@ -32,6 +32,11 @@ items:
                 matchLabels: {kubernetes.io/metadata.name: hmlab-platform}
               podSelector:
                 matchLabels: {app.kubernetes.io/instance: platform-setup}
+            # OdooTec Demos engine: worker disk headroom check before each demo build (builds.mjs).
+            - namespaceSelector:
+                matchLabels: {kubernetes.io/metadata.name: demos-engine}
+              podSelector:
+                matchLabels: {app.kubernetes.io/instance: demos-engine}
           ports: [{port: 9090, protocol: TCP}]
         - from:
             - podSelector:
