@@ -6448,3 +6448,21 @@ to 1452 in the firewall (`chain clamp`, applied live, counter rising) and set
 `net.ipv4.tcp_mtu_probing=1`. Not proven to be the only cause; watch whether hangs stop. The
 FortiGate could clamp for the whole LAN.
 
+
+## Builds retry through short GitHub outages (2026-11-19)
+
+- Incident: the managed SaaS order "Mango" failed provisioning at 12:09 UTC. Its first build could
+  not reach GitHub for a few seconds on the home line (`fetch failed`), and one failed request
+  moved the queued build, and with it the order, to `failed`.
+- Fix: PR #185 (merge `0b3fe76`). A queued build that hits a network error or a GitHub 5xx/429
+  stays queued ("GitHub is unreachable; retrying automatically") for up to 15 minutes, then fails
+  with the real error. Other errors still fail at once.
+- Deployed (owner approval): `platform-setup` revision 222 → **223** (`--reset-then-reuse-values`).
+  Before the upgrade the live manifest matched `main`; the render diff showed only `builds.mjs.gz`
+  and the app checksum. Verified: pod rolled out, `/healthz` 200, the new code is in the pod.
+  Rollback: `helm rollback platform-setup 222 -n hmlab-platform`.
+- Mango was discarded on the owner's request through the Store's retirement path (Store
+  `retirement` job plus the portal `discard` call); partial resources were removed and the Store
+  row is `retired`, so `mango.dev.odootec.com` is free. To do this in the UI: Store admin →
+  Customers → the customer → the subscription → **Danger zone** → type the Odoo address →
+  **Retire failed subscription**. The Requests page has no retire control.
