@@ -238,6 +238,10 @@ jobs:
           # minutes (2026-11-19), so only GitHub-hosted runs save it.
           cache-from: type=gha,scope=ci-${{ matrix.name }}
           cache-to: ${{ env.GITHUB_CACHE == 'true' && format('type=gha,mode=max,scope=ci-{0}', matrix.name) || '' }}
+      # Proxmox runners: Trivy from the runner image and the VM's vulnerability database.
+      - name: Use the runner VM's Trivy
+        if: env.GITHUB_CACHE != 'true'
+        run: scripts/ci/hmlab-trivy.sh
       - name: Trivy scan (fails on fixable critical findings)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -246,6 +250,7 @@ jobs:
           ignore-unfixed: true
           format: table
           exit-code: '0'
+          skip-setup-trivy: ${{ env.HMLAB_TRIVY == 'true' }}
           # Saving the vulnerability database to the GitHub cache is an upload over the HMLAB ADSL
           # link (14 minutes once); the Proxmox runners download it instead.
           cache: ${{ env.GITHUB_CACHE }}

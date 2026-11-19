@@ -1,8 +1,12 @@
 """Offline tests for the HMLAB CI runner controller and cloud-init renderer."""
+import importlib.machinery
 import importlib.util
+import io
 import json
 import pathlib
+import re
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -10,7 +14,9 @@ HERE = pathlib.Path(__file__).resolve().parents[1]
 
 
 def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, HERE / file)
+    # The VM scripts have no .py suffix, so name the loader explicitly.
+    loader = importlib.machinery.SourceFileLoader(name, str(HERE / file))
+    spec = importlib.util.spec_from_file_location(name, HERE / file, loader=loader)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -18,6 +24,7 @@ def load(name, file):
 
 controller = load('ci_controller', 'controller.py')
 renderer = load('ci_render', 'render-user-data.py')
+prefetch = load('ci_prefetch', 'vm/hmlab-ci-prefetch-actions')
 
 
 class FakeGitHub:
@@ -226,6 +233,19 @@ class RenderTest(unittest.TestCase):
         self.assertIn('max_size=20g', pkg)
         self.assertIn('resolver 169.254.53.53', pkg)
         self.assertEqual(files['/usr/local/sbin/hmlab-ci-job']['permissions'], '0755')
+        # Local copies: Trivy database and pinned actions, refreshed every 6 hours, read-only in jobs.
+        for script in ('hmlab-ci-cache-refresh', 'hmlab-ci-prefetch-actions'):
+            self.assertEqual(files['/usr/local/sbin/' + script]['permissions'], '0755')
+        self.assertIn('OnUnitActiveSec=6h', files['/etc/systemd/system/hmlab-ci-cache-refresh.timer']['content'])
+        self.assertIn(['systemctl', 'enable', 'hmlab-ci-cache-refresh.timer'], config['runcmd'])
+        job = files['/usr/local/sbin/hmlab-ci-job']['content']
+        self.assertIn('/var/lib/hmlab-ci/trivy:/opt/hmlab-ci/trivy:ro', job)
+        self.assertIn('ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE=/opt/hmlab-ci/actions', job)
+        actions = files['/etc/hmlab-ci/actions.list']['content'].splitlines()[1:]
+        self.assertTrue(actions)
+        self.assertTrue(all(re.fullmatch(r'[\w.-]+/[\w.-]+@[0-9a-f]{40}', line) for line in actions))
+        self.assertTrue(any(line.startswith('aquasecurity/trivy-action@') for line in actions))
+        self.assertIn('ARG TRIVY_VERSION=', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)
         self.assertNotIn('token', json.dumps(config['write_files']).lower().replace('tokens', ''))
 
@@ -238,6 +258,76 @@ class RenderTest(unittest.TestCase):
         self.controller_key.write_text('ssh-rsa AAAA other\n')
         self.assertEqual(self.render(), 2)
         self.assertFalse(self.out.exists())
+
+
+
+def tarball(top, files):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f'{top}/{name}')
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+class PrefetchActionsTest(unittest.TestCase):
+    A, B, C = 'a' * 40, 'b' * 40, 'c' * 40
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+        self.fetched = []
+        archives = {
+            ('o', 'outer', self.A): tarball('outer-' + self.A, {'action.yml': f'runs:\n  steps:\n    - uses: o/inner@{self.B} # v1\n'}),
+            ('o', 'inner', self.B): tarball('inner-' + self.B, {'action.yaml': 'runs: {using: node24}\n'}),
+        }
+        real = prefetch.download
+
+        def fake(owner, repo, sha):
+            self.fetched.append((owner, repo, sha))
+            return archives[(owner, repo, sha)]
+        prefetch.download = fake
+        self.addCleanup(setattr, prefetch, 'download', real)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_caches_listed_and_nested_actions_and_prunes_old_ones(self):
+        listing = self.dir / 'actions.list'
+        listing.write_text(f'# comment\no/outer@{self.A}\n')
+        cache = self.dir / 'cache'
+        (cache / 'o_old').mkdir(parents=True)
+        (cache / 'o_old' / (self.C + '.tar.gz')).write_bytes(b'stale')
+        self.assertEqual(prefetch.main(listing, cache), 0)
+        self.assertTrue((cache / 'o_outer' / (self.A + '.tar.gz')).is_file())
+        self.assertTrue((cache / 'o_inner' / (self.B + '.tar.gz')).is_file())
+        self.assertFalse((cache / 'o_old' / (self.C + '.tar.gz')).exists())
+        self.assertEqual(prefetch.main(listing, cache), 0)
+        self.assertEqual(len(self.fetched), 2)  # second run: everything already cached
+
+    def test_a_failed_download_is_reported_and_others_still_cached(self):
+        listing = self.dir / 'actions.list'
+        listing.write_text(f'o/missing@{self.C}\no/inner@{self.B}\n')
+        cache = self.dir / 'cache'
+        self.assertEqual(prefetch.main(listing, cache), 1)
+        self.assertTrue((cache / 'o_inner' / (self.B + '.tar.gz')).is_file())
+
+    def test_archive_layout_is_checked(self):
+        bad = tarball('something-else', {'action.yml': ''})
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+        real = prefetch.urllib.request.urlopen
+        prefetch.urllib.request.urlopen = lambda url, timeout: Response(bad)
+        self.addCleanup(setattr, prefetch.urllib.request, 'urlopen', real)
+        with self.assertRaises(ValueError):
+            type(self).real_download('o', 'outer', self.A)
+
+    real_download = staticmethod(prefetch.download)
 
 
 if __name__ == '__main__':

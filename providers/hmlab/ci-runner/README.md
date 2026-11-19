@@ -11,5 +11,5 @@ cost, security and rollback: [docs/PROXMOX-CI-RUNNERS.md](../../../docs/PROXMOX-
 | `create-vm.sh` | Proxmox host (root) | clone template 9000 into the CI VM (dry run unless `--apply`) |
 | `render-user-data.py` | Proxmox host | cloud-init for the VM (called by `create-vm.sh`) |
 | `controller.py`, `hmlab-ci-controller.service` | Proxmox host (`hmlab-ci`) | keeps the runner pool alive with JIT configs |
-| `vm/` | CI VM | forced SSH command, per-job runner + Docker daemon, firewall, caching DNS (Unbound), npm/PyPI cache (nginx), daily image refresh |
+| `vm/` | CI VM | forced SSH command, per-job runner + Docker daemon, firewall, caching DNS (Unbound), npm/PyPI cache (nginx), local Trivy database and pinned actions (every 6 hours), daily image refresh |
 | `tests/` | laptop/CI | offline tests, run by `scripts/check.sh` |

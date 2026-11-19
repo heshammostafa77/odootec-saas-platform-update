@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Keep the GitHub Actions the workflows pin in the runner's action archive cache.
+
+usage: hmlab-ci-prefetch-actions <actions.list> <cache dir>
+
+The runner (ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE) uses <owner>_<repo>/<sha>.tar.gz from the cache
+when present and downloads the action from GitHub otherwise. Archives are GitHub's own tarballs
+of the pinned commit, the same content the runner would download. Actions that those actions
+use (composite actions) are fetched too; archives no longer referenced are removed.
+"""
+import io
+import os
+import pathlib
+import re
+import sys
+import tarfile
+import urllib.request
+
+USES = re.compile(r'uses:\s*["\']?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/[^@\s"\']*)?@([0-9a-f]{40})\b')
+MAX_ARCHIVE = 100 * 1024 * 1024
+
+
+def download(owner, repo, sha):
+    url = f'https://codeload.github.com/{owner}/{repo}/tar.gz/{sha}'
+    with urllib.request.urlopen(url, timeout=120) as response:
+        data = response.read(MAX_ARCHIVE + 1)
+    if len(data) > MAX_ARCHIVE:
+        raise ValueError('archive too large')
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        tops = {name.split('/', 1)[0] for name in archive.getnames()}
+    # GitHub names the single top directory <repo>-<sha>.
+    if len(tops) != 1 or not tops.pop().endswith('-' + sha):
+        raise ValueError('unexpected archive layout')
+    return data
+
+
+def nested(data):
+    found = set()
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            if member.isfile() and member.name.rsplit('/', 1)[-1] in ('action.yml', 'action.yaml') \
+                    and member.size < 1_000_000:
+                found |= set(USES.findall(archive.extractfile(member).read().decode('utf-8', 'replace')))
+    return found
+
+
+def main(listfile, dest):
+    dest = pathlib.Path(dest)
+    dest.mkdir(mode=0o755, parents=True, exist_ok=True)
+    todo = set()
+    for line in pathlib.Path(listfile).read_text().splitlines():
+        todo |= set(USES.findall('uses: ' + line.strip()))
+    done, failed = set(), 0
+    while todo:
+        item = todo.pop()
+        done.add(item)
+        owner, repo, sha = item
+        target = dest / f'{owner}_{repo}' / f'{sha}.tar.gz'
+        try:
+            if target.exists():
+                data = target.read_bytes()
+            else:
+                data = download(owner, repo, sha)
+                target.parent.mkdir(mode=0o755, exist_ok=True)
+                partial = target.with_name(target.name + '.partial')
+                partial.write_bytes(data)
+                os.chmod(partial, 0o644)
+                partial.replace(target)
+                print(f'cached {owner}/{repo}@{sha[:12]}')
+            todo |= nested(data) - done
+        except Exception as error:  # one unavailable action must not stop the others
+            print(f'{owner}/{repo}@{sha[:12]}: {error}', file=sys.stderr)
+            failed += 1
+    keep = {dest / f'{o}_{r}' / f'{s}.tar.gz' for o, r, s in done}
+    for path in dest.glob('*/*'):
+        if path not in keep:
+            path.unlink()
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        sys.exit(__doc__.split('\n\n')[1])
+    sys.exit(main(sys.argv[1], sys.argv[2]))

@@ -8,6 +8,16 @@ RUN apt-get update \
       ca-certificates curl git jq unzip zstd xz-utils python3 python3-venv python3-pip postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
+# Trivy for the image scans: on these runners the workflows skip setup-trivy, which clones
+# Trivy's repository from GitHub on every job. Checked against the release checksums. Keep
+# TRIVY_VERSION at the version the pinned aquasecurity/trivy-action installs.
+ARG TRIVY_VERSION=0.70.0
+RUN set -eu; cd /tmp; f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"; \
+    u="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"; \
+    curl -fsSLO "$u/$f" \
+ && curl -fsSL "$u/trivy_${TRIVY_VERSION}_checksums.txt" | grep " $f\$" | sha256sum -c - \
+ && tar -xzf "$f" -C /usr/local/bin trivy && rm -f "$f" && trivy --version
+
 # Tool cache: the latest Node 24 and Python 3.12 (the versions ci.yml asks for), installed where
 # setup-node and setup-python look first, so jobs do not download them over the HMLAB link.
 # Node is checked against nodejs.org's SHASUMS256; Python comes from actions/python-versions,

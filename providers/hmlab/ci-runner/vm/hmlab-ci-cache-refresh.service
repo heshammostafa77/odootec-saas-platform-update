@@ -1,0 +1,9 @@
+[Unit]
+Description=HMLAB CI local copies: Trivy database and pinned GitHub Actions
+Requires=docker.service
+After=docker.service network-online.target hmlab-ci-firewall.service hmlab-ci-refresh.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hmlab-ci-cache-refresh

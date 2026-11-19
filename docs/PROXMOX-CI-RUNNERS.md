@@ -101,6 +101,27 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
   `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
+- Trivy and GitHub Actions come from local copies on the VM. Every image job used to install
+  Trivy by cloning its repository from GitHub, download its vulnerability database (~30 s) and
+  download 8 actions (~14 s); the Trivy install timed out twice on 2026-11-19 and failed the run.
+  - The runner image contains Trivy (`TRIVY_VERSION` in `vm/Dockerfile`, checked against the
+    release checksums; keep it at the version the pinned `trivy-action` installs).
+  - `hmlab-ci-cache-refresh` (timer: 5 minutes after boot, then every 6 hours, the database's
+    publishing interval) downloads the database into `/var/lib/hmlab-ci/trivy/db-<time>` and
+    switches the `current` link only after a complete download, keeping one previous copy. It
+    also runs `hmlab-ci-prefetch-actions`, which keeps GitHub's tarballs of the actions in
+    `/etc/hmlab-ci/actions.list` (rendered from `.github/workflows`), and the actions they use,
+    in `/var/lib/hmlab-ci/actions`, and removes archives no longer listed.
+  - `hmlab-ci-job` mounts both read-only into the runner and sets
+    `ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE`, so the runner reads those actions instead of downloading
+    them; any action not in the cache is downloaded as before.
+  - `scripts/ci/hmlab-trivy.sh` (Proxmox runners only, before the first Trivy step) has the Trivy
+    steps skip `setup-trivy` and copies the VM's database into the job with
+    `TRIVY_SKIP_DB_UPDATE=true`, only if it was built less than 24 hours ago. Otherwise Trivy
+    downloads it, so a failing refresh never makes a scan use an old database. What is scanned and
+    what fails a run do not change.
+  - Jobs cannot write either copy. After a workflow changes a pinned action, copy a freshly
+    rendered `actions.list` to the VMs; until then that action is downloaded per job.
 
 ## Setup
 
@@ -279,6 +300,11 @@ unavailable self-hosted label.
   served during outages); `ss -tn '( dport = :853 )'` shows the DNS-over-TLS connections.
   Rollback on a VM: remove the two `--dns "$DNS_RESOLVER"` flags from `/usr/local/sbin/hmlab-ci-job`,
   run `ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf`, then `systemctl disable --now unbound`.
+- Local copies: `systemctl status hmlab-ci-cache-refresh` and `journalctl -u hmlab-ci-cache-refresh`
+  in the VM; `readlink /var/lib/hmlab-ci/trivy/current` names the database in use. Jobs log
+  "Vulnerability database from the runner VM, built …" and the runner logs "Found action archive"
+  for each cached action. Rollback: `systemctl disable --now hmlab-ci-cache-refresh.timer` and
+  `rm -rf /var/lib/hmlab-ci/trivy /var/lib/hmlab-ci/actions`; jobs then download as before.
 - Tests: `scripts/check.sh` runs `providers/hmlab/ci-runner/tests` (controller reconcile logic,
   cloud-init rendering and input validation).
 

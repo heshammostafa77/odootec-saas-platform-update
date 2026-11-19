@@ -16,16 +16,23 @@ HERE = pathlib.Path(__file__).resolve().parent
 VM = HERE / 'vm'
 # Local Unbound address on a dummy interface; containers reach it, unlike 127.0.0.1.
 RESOLVER = '169.254.53.53'
+WORKFLOWS = HERE.parents[2] / '.github' / 'workflows'
+# A pinned action reference: owner/repo[/path]@<40-hex commit>.
+PINNED = re.compile(r'^\s*-?\s*uses:\s*["\']?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[^@\s"\']*)?@([0-9a-f]{40})\b', re.M)
 
 SCRIPTS = {
     '/usr/local/sbin/hmlab-ci-launch': 'hmlab-ci-launch',
     '/usr/local/sbin/hmlab-ci-job': 'hmlab-ci-job',
     '/usr/local/sbin/hmlab-ci-refresh': 'hmlab-ci-refresh',
+    '/usr/local/sbin/hmlab-ci-cache-refresh': 'hmlab-ci-cache-refresh',
+    '/usr/local/sbin/hmlab-ci-prefetch-actions': 'hmlab-ci-prefetch-actions',
 }
 FILES = {
     '/etc/systemd/system/hmlab-ci-job@.service': 'hmlab-ci-job@.service',
     '/etc/systemd/system/hmlab-ci-refresh.service': 'hmlab-ci-refresh.service',
     '/etc/systemd/system/hmlab-ci-refresh.timer': 'hmlab-ci-refresh.timer',
+    '/etc/systemd/system/hmlab-ci-cache-refresh.service': 'hmlab-ci-cache-refresh.service',
+    '/etc/systemd/system/hmlab-ci-cache-refresh.timer': 'hmlab-ci-cache-refresh.timer',
     '/etc/systemd/system/hmlab-ci-firewall.service': 'hmlab-ci-firewall.service',
     '/etc/systemd/system/unbound.service.d/hmlab-ci.conf': 'unbound-hmlab-ci.conf',
     '/etc/hmlab-ci/runner/Dockerfile': 'Dockerfile',
@@ -56,6 +63,14 @@ def ipv4_list(text, kind):
     for value in values:
         ipaddress.IPv4Network(value, strict=False)
     return values
+
+
+def pinned_actions(workflows=WORKFLOWS):
+    """The actions the workflows pin, for hmlab-ci-prefetch-actions (one owner/repo@sha a line)."""
+    found = set()
+    for path in sorted(workflows.glob('*.y*ml')):
+        found |= {f'{name}@{sha}' for name, sha in PINNED.findall(path.read_text())}
+    return sorted(found)
 
 
 def render(args):
@@ -115,6 +130,11 @@ def render(args):
         # Fallback for connections that still stall on the link's smaller packet size.
         {'path': '/etc/sysctl.d/60-hmlab-ci.conf', 'permissions': '0644',
          'content': '# Rendered by render-user-data.py.\nnet.ipv4.tcp_mtu_probing = 1\n'},
+        # Re-render (or copy this file) after workflows change their pinned actions; an action
+        # missing from the cache is simply downloaded by the runner.
+        {'path': '/etc/hmlab-ci/actions.list', 'permissions': '0644',
+         'content': '# Rendered by render-user-data.py from .github/workflows.\n'
+                    + ''.join(f'{line}\n' for line in pinned_actions())},
         {'path': '/etc/ssh/sshd_config.d/10-hmlab-ci.conf', 'permissions': '0644', 'content': SSHD},
         {'path': '/root/.ssh/authorized_keys', 'permissions': '0600',
          'content': f'restrict,command="/usr/local/sbin/hmlab-ci-launch" {controller_key}\n'},
@@ -145,6 +165,8 @@ def render(args):
             ['systemctl', 'restart', 'ssh'],
             ['systemctl', 'enable', '--now', 'hmlab-ci-refresh.timer'],
             ['systemctl', 'start', '--no-block', 'hmlab-ci-refresh.service'],
+            ['systemctl', 'enable', 'hmlab-ci-cache-refresh.timer'],
+            ['systemctl', 'start', '--no-block', 'hmlab-ci-cache-refresh.timer'],
         ],
     }
     # JSON is valid YAML; it avoids hand-indenting the embedded files.
