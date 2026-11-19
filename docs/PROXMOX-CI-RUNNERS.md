@@ -106,8 +106,8 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   download 8 actions (~14 s); the Trivy install timed out twice on 2026-11-19 and failed the run.
   - The runner image contains Trivy (`TRIVY_VERSION` in `vm/Dockerfile`, checked against the
     release checksums; keep it at the version the pinned `trivy-action` installs).
-  - `hmlab-ci-cache-refresh` (timer: 5 minutes after boot, then every 6 hours, the database's
-    publishing interval) downloads the database into `/var/lib/hmlab-ci/trivy/db-<time>` and
+  - `hmlab-ci-cache-refresh` (timer: 5 minutes after boot and at 01:30, 07:30, 13:30 and 19:30
+    UTC, after the database's 6-hourly publishing) downloads the database into `/var/lib/hmlab-ci/trivy/db-<time>` and
     switches the `current` link only after a complete download, keeping one previous copy. It
     also runs `hmlab-ci-prefetch-actions`, which keeps GitHub's tarballs of the actions in
     `/etc/hmlab-ci/actions.list` (rendered from `.github/workflows`), and the actions they use,
@@ -116,8 +116,11 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
     `ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE`, so the runner reads those actions instead of downloading
     them; any action not in the cache is downloaded as before.
   - `scripts/ci/hmlab-trivy.sh` (Proxmox runners only, before the first Trivy step) has the Trivy
-    steps skip `setup-trivy` and copies the VM's database into the job with
-    `TRIVY_SKIP_DB_UPDATE=true`, only if it was built less than 24 hours ago. Otherwise Trivy
+    steps skip `setup-trivy` and read the VM's database in place (it is 1.7 GB unpacked, too much
+    to copy per job): `cache-dir` points at the read-only copy, with `TRIVY_SKIP_DB_UPDATE=true`
+    and `TRIVY_CACHE_BACKEND=memory`, only if it was built less than 24 hours ago. An image that
+    needed Trivy's separate Java database would fail the scan visibly (it cannot be written
+    there); none of the current images does. Otherwise Trivy
     downloads it, so a failing refresh never makes a scan use an old database. What is scanned and
     what fails a run do not change.
   - Jobs cannot write either copy. After a workflow changes a pinned action, copy a freshly

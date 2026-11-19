@@ -236,7 +236,7 @@ class RenderTest(unittest.TestCase):
         # Local copies: Trivy database and pinned actions, refreshed every 6 hours, read-only in jobs.
         for script in ('hmlab-ci-cache-refresh', 'hmlab-ci-prefetch-actions'):
             self.assertEqual(files['/usr/local/sbin/' + script]['permissions'], '0755')
-        self.assertIn('OnUnitActiveSec=6h', files['/etc/systemd/system/hmlab-ci-cache-refresh.timer']['content'])
+        self.assertIn('OnCalendar=*-*-* 01/6:30:00', files['/etc/systemd/system/hmlab-ci-cache-refresh.timer']['content'])
         self.assertIn(['systemctl', 'enable', 'hmlab-ci-cache-refresh.timer'], config['runcmd'])
         job = files['/usr/local/sbin/hmlab-ci-job']['content']
         self.assertIn('/var/lib/hmlab-ci/trivy:/opt/hmlab-ci/trivy:ro', job)

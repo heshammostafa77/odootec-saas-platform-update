@@ -3,8 +3,10 @@ Description=Refresh the HMLAB CI local copies every 6 hours
 
 [Timer]
 OnBootSec=5min
-OnUnitActiveSec=6h
+# The vulnerability database is published every 6 hours.
+OnCalendar=*-*-* 01/6:30:00
 RandomizedDelaySec=10min
+Persistent=true
 
 [Install]
 WantedBy=timers.target
