@@ -8,6 +8,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -246,6 +247,8 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(all(re.fullmatch(r'[\w.-]+/[\w.-]+@[0-9a-f]{40}', line) for line in actions))
         self.assertTrue(any(line.startswith('aquasecurity/trivy-action@') for line in actions))
         self.assertIn('ARG TRIVY_VERSION=', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
+        self.assertIn('git.hmlab-real', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
+        self.assertIn('HMLAB_GIT_STALL_SECONDS', files['/etc/hmlab-ci/runner/git-watchdog']['content'])
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)
         self.assertNotIn('token', json.dumps(config['write_files']).lower().replace('tokens', ''))
 
@@ -328,6 +331,80 @@ class PrefetchActionsTest(unittest.TestCase):
             type(self).real_download('o', 'outer', self.A)
 
     real_download = staticmethod(prefetch.download)
+
+
+
+class GitWatchdogTest(unittest.TestCase):
+    """vm/git-watchdog, run as a process against a fake real git."""
+    WATCHDOG = HERE / 'vm' / 'git-watchdog'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.fake = pathlib.Path(self.tmp.name) / 'git-real'
+        # The fake records its arguments; "fetch" stalls silently or keeps doing I/O for 6 s.
+        self.fake.write_text(
+            '#!/usr/bin/env python3\n'
+            'import os, sys, time\n'
+            'args = sys.argv[1:]\n'
+            'open(os.environ["ARGS_FILE"], "w").write("\\n".join([sys.argv[0]] + args))\n'
+            'mode = os.environ.get("FAKE_MODE", "")\n'
+            'if "fetch" in args and mode == "stall":\n'
+            '    time.sleep(30)\n'
+            'if "fetch" in args and mode == "busy":\n'
+            '    end = time.time() + 6\n'
+            '    while time.time() < end:\n'
+            '        os.read(os.open("/dev/zero", os.O_RDONLY), 4096)\n'
+            '        time.sleep(0.5)\n'
+            'sys.stdout.write("out:" + " ".join(args))\n'
+            'sys.exit(int(os.environ.get("FAKE_EXIT", "0")))\n')
+        self.fake.chmod(0o755)
+        self.args_file = pathlib.Path(self.tmp.name) / 'args'
+
+    def run_git(self, *args, **env):
+        environ = {'PATH': '/usr/bin:/bin', 'HMLAB_GIT_REAL': str(self.fake), 'ARGS_FILE': str(self.args_file),
+                   'HMLAB_GIT_STALL_SECONDS': '5', **env}
+        started = time.monotonic()
+        result = subprocess.run([str(self.WATCHDOG), *args], capture_output=True, text=True, env=environ, timeout=40)
+        return result, time.monotonic() - started
+
+    def recorded(self):
+        # Arguments after argv[0] (a #! script always sees its own path as argv[0]).
+        return self.args_file.read_text().split('\n')[1:]
+
+    def test_other_commands_run_the_real_git_unchanged(self):
+        result, _ = self.run_git('config', '--local', 'gc.auto', '0', FAKE_EXIT='3')
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(result.stdout, 'out:config --local gc.auto 0')
+        self.assertEqual(self.recorded(), ['config', '--local', 'gc.auto', '0'])
+
+    def test_network_commands_get_low_speed_limits_and_keep_exit_code(self):
+        result, _ = self.run_git('-c', 'protocol.version=2', 'fetch', '--depth=1', 'origin', FAKE_EXIT='1')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.recorded(), ['-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30',
+                                           '-c', 'protocol.version=2', 'fetch', '--depth=1', 'origin'])
+
+    def test_a_silent_fetch_is_stopped(self):
+        result, took = self.run_git('-C', '/tmp', 'fetch', 'origin', FAKE_MODE='stall')
+        self.assertEqual(result.returncode, 128)
+        self.assertIn('hmlab git watchdog', result.stderr)
+        self.assertLess(took, 15)
+
+    def test_a_fetch_that_keeps_moving_is_not_stopped(self):
+        result, took = self.run_git('fetch', 'origin', FAKE_MODE='busy')
+        self.assertEqual(result.returncode, 0)
+        self.assertGreaterEqual(took, 6)
+
+    def test_the_watchdog_can_be_turned_off(self):
+        result, _ = self.run_git('fetch', 'origin', HMLAB_GIT_WATCHDOG='0')
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.recorded(), ['fetch', 'origin'])
+
+    def test_subcommand_parsing(self):
+        watchdog = load('ci_git_watchdog', 'vm/git-watchdog')
+        self.assertEqual(watchdog.subcommand(['-c', 'a=b', '-C', 'dir', '--no-pager', 'ls-remote', 'x']), 'ls-remote')
+        self.assertEqual(watchdog.subcommand(['--git-dir', 'fetch', 'log']), 'log')
+        self.assertIsNone(watchdog.subcommand(['--version']))
 
 
 if __name__ == '__main__':
