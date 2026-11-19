@@ -45,7 +45,8 @@ catalog:
   image: registry.dev.odootec.com/portal-catalog@sha256:f3136ec24a9903f6d68757be1d381622f8006dc2c80d6531dbd336a62a950c23
   imagePullSecret: hmlab-registry-pull
   host: demos-engine-catalog-rw.demos-engine.svc
-  existingSecret: demos-engine-catalog-app
+  # Not demos-engine-catalog-app: CloudNativePG creates that one for the database owner.
+  existingSecret: demos-engine-catalog-portal
   caSecret: demos-engine-catalog-ca
 resources:
   requests:
@@ -68,7 +69,8 @@ github:
   prometheusUrl: http://hmlab-monitor-kube-prometh-prometheus.hmlab-monitoring.svc:9090
   demos:
     enabled: true
-    maxRunning: 20
+    # Proof of concept: the HMLAB pool holds 4 demos (2 pairs per worker). Raise with the pool.
+    maxRunning: 4
   provisioning:
     proxy:
       mode: envoy-only
