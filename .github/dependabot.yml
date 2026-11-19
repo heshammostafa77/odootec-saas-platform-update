@@ -4,9 +4,9 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: npm
-    directories: [/apps/ui, /apps/store, /apps/sftp-gateway, /images/portal-catalog]
+    directories: [/apps/ui, /apps/store, /apps/demos, /apps/sftp-gateway, /images/portal-catalog]
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
   - package-ecosystem: docker
-    directories: [/apps/store, /apps/sftp-gateway, /images/portal-catalog]
+    directories: [/apps/store, /apps/demos, /apps/sftp-gateway, /images/portal-catalog]
     schedule: { interval: weekly }

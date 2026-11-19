@@ -1,0 +1,26 @@
+{
+  "name": "odootec-demos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node server/index.mjs",
+    "worker": "node server/worker.mjs",
+    "db:init": "node server/migrate.mjs",
+    "admin:create": "node server/create-admin.mjs",
+    "admin:reset-mfa": "node server/reset-admin-mfa.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "5.2.1",
+    "nodemailer": "10.5.0",
+    "pg": "8.23.1",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "vite": "8.3.7"
+  }
+}

@@ -1,0 +1,62 @@
+# OdooTec Demos portal (docs/demos-portal/PLAN.md). Release odootec-demos, namespace odootec-demos.
+# Every credential is a reference to an existing Secret; nothing secret belongs in values.
+image: ""
+imagePullSecret: ""
+host: portal.demos.odootec.com
+# Demo instances live at <label>.<demoDomain>.
+demoDomain: demos.odootec.com
+# CloudNativePG cluster of the portal database (its -app and -ca Secrets are used).
+cnpgCluster: odootec-demos-db
+# Alternatives to cnpgCluster: a Secret with DATABASE_URL and a Secret with ca.crt.
+databaseSecret: ""
+databaseCaSecret: ""
+initializeSchema: true
+secrets:
+  # Key "key": 32 or more random characters. Session tokens are stored as HMACs with it.
+  session: odootec-demos-session
+  # Key "key": 32 random bytes, base64. Seals Google Authenticator secrets; without it admin pages stay locked.
+  mfa: odootec-demos-mfa
+  # Key SMTP_URL (smtps:// or smtp:// with credentials). Read by the worker only.
+  smtp: odootec-demos-smtp
+  # Key "token": the demo engine bearer token (same Secret in namespace demos-engine).
+  engine: demos-provider
+mailFrom: OdooTec Demos <demos@odootec.com>
+# The demo engine's internal Service. It has no public route.
+engine:
+  url: http://demos-engine-internal.demos-engine.svc:8081
+# Proxies in front of the web pod that may set X-Forwarded-For: a hop count (1 behind one Envoy) or addresses.
+trustProxy: "1"
+# Content-Security-Policy set by the app: enforce, report-only or off.
+csp: enforce
+# Seconds between expiry timeline sweeps in the worker (warning, stop, delete, test cleanup).
+sweepSeconds: 60
+gateway:
+  name: hmlab-gateway
+  namespace: metallb-test
+  # Listener for *.demos.odootec.com (certificate hmlab-demos-wildcard-tls), added to the shared Gateway.
+  listener: https-demos
+  hsts: max-age=300
+resources:
+  requests: {cpu: 50m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  # Egress: only the engine's internal Service, the database, DNS and SMTP.
+  egress:
+    engine:
+      namespace: demos-engine
+      podLabels: {app.kubernetes.io/instance: demos-engine}
+      port: 8081
+    dns:
+      namespace: kube-system
+      podLabels: {k8s-app: kube-dns}
+    smtp:
+      ports: [465, 587]
+      cidr: 0.0.0.0/0
+      except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+  database:
+    enabled: true
+    operatorNamespace: cnpg-system
+  # Deny ingress to every pod in the namespace that has no policy of its own.
+  defaultDenyIngress: true

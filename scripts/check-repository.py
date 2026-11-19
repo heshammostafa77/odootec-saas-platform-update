@@ -27,6 +27,10 @@ patterns = {
 store_artwork = {
     f'apps/store/public/images/{name}.webp'
     for name in ('hero', 'construction', 'property', 'fund')
+} | {
+    # The Demos portal reuses the template illustrations (apps/demos/tests/unit.test.mjs keeps them identical).
+    f'apps/demos/public/images/{name}.webp'
+    for name in ('construction', 'property', 'fund')
 }
 # Console brand assets shared by the Store admin and the portal: the OdooTec logo (no metadata
 # chunks) and two SIL OFL fonts from Fontsource 5.3.0. Pinned by SHA-256 so any change is reviewed.
@@ -37,7 +41,7 @@ console_assets = {
 }
 console_assets = {
     f'apps/{app}/src/console/{asset}': digest
-    for app in ('store', 'ui') for asset, digest in console_assets.items()
+    for app in ('store', 'ui', 'demos') for asset, digest in console_assets.items()
 }
 for raw in names.split(b'\0'):
     if not raw:
