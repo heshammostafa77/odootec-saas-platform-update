@@ -67,6 +67,8 @@ def render(args):
                         ('--pkg-cache-image', args.pkg_cache_image)):
         if not value or any(c.isspace() or c in '"\'$`\\' for c in value):
             raise ValueError(f'{name} has an unsafe value')
+    if not 536 <= args.mss <= 1460:
+        raise ValueError('--mss must be between 536 and 1460')
     if not re.fullmatch(r'[1-9][0-9]{0,3}[mg]', args.pkg_cache_size):
         raise ValueError('--pkg-cache-size must look like 20g')
     controller_key = pathlib.Path(args.controller_key).read_text().strip()
@@ -82,6 +84,7 @@ def render(args):
         '@DNS_SERVERS@': ', '.join(dns),
         '@CONTROLLER_ADDRESS@': controller,
         '@RESOLVER@': RESOLVER,
+        '@MSS@': str(args.mss),
         '@DIND_IMAGE@': args.dind_image,
         '@MIRROR_IMAGE@': args.mirror_image,
         '@PKG_CACHE_IMAGE@': args.pkg_cache_image,
@@ -109,6 +112,9 @@ def render(args):
     write_files += [
         {'path': '/etc/hmlab-ci/resolv.conf', 'permissions': '0644',
          'content': '# Rendered by render-user-data.py.\n' + resolv + 'options timeout:2 attempts:2 edns0\n'},
+        # Fallback for connections that still stall on the link's smaller packet size.
+        {'path': '/etc/sysctl.d/60-hmlab-ci.conf', 'permissions': '0644',
+         'content': '# Rendered by render-user-data.py.\nnet.ipv4.tcp_mtu_probing = 1\n'},
         {'path': '/etc/ssh/sshd_config.d/10-hmlab-ci.conf', 'permissions': '0644', 'content': SSHD},
         {'path': '/root/.ssh/authorized_keys', 'permissions': '0600',
          'content': f'restrict,command="/usr/local/sbin/hmlab-ci-launch" {controller_key}\n'},
@@ -130,6 +136,7 @@ def render(args):
         'write_files': write_files,
         'runcmd': [
             ['systemctl', 'daemon-reload'],
+            ['sysctl', '--system'],
             ['systemctl', 'enable', '--now', 'hmlab-ci-firewall.service'],
             ['systemctl', 'enable', '--now', 'hmlab-ci-dns.service'],
             ['systemctl', 'restart', 'unbound'],
@@ -156,6 +163,8 @@ def main(argv=None):
     parser.add_argument('--mirror-image', default='registry:3')
     parser.add_argument('--pkg-cache-image', default='nginx:1.28-alpine')
     parser.add_argument('--pkg-cache-size', default='20g', help='npm/PyPI cache limit')
+    parser.add_argument('--mss', type=int, default=1452,
+                        help='TCP MSS clamp: the internet link MTU (1492 at HMLAB) minus 40')
     parser.add_argument('--job-memory', default='3g')
     parser.add_argument('--job-cpus', default='2')
     parser.add_argument('--output', required=True)

@@ -6437,3 +6437,14 @@ pypi.org and files.pythonhosted.org blocked, so everything goes through the cach
 indexes during an outage is configured (`proxy_cache_use_stale`) but was not observed yet. VM 211
 (publishing) does not run it; its jobs only build images.
 
+## Packet-size clamp on the runner VMs (2026-11-19)
+
+The owner suspected the local setup after an image build hung in `npm prune`. Downloads were fast
+at every layer (VM, job container, Docker-in-Docker container), but the path to the internet only
+carries 1492-byte packets (ISP router 41.32.30.25 replies "mtu = 1492") while every interface uses
+1500, so large transfers rely on ICMP "fragmentation needed" and hang when one is lost. That fits
+the mid-transfer hangs seen since CI moved to HMLAB. Owner approved: both VMs now clamp TCP MSS
+to 1452 in the firewall (`chain clamp`, applied live, counter rising) and set
+`net.ipv4.tcp_mtu_probing=1`. Not proven to be the only cause; watch whether hangs stop. The
+FortiGate could clamp for the whole LAN.
+

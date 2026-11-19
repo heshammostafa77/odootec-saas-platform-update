@@ -75,6 +75,15 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   all three providers are unreachable. The VM uses it first in `/etc/resolv.conf` (the configured
   `DNS` resolver is the fallback). The job's Docker daemon and every container it starts get
   `--dns 169.254.53.53`; the firewall accepts port 53 on that address from containers only.
+- Packet size: the HMLAB internet link carries at most 1492-byte packets (the ISP router at
+  41.32.30.25 answers "mtu = 1492"), while all interfaces use 1500. Large transfers then depend on
+  the router's "fragmentation needed" replies, and when one is lost the download hangs mid-way
+  (seen as cache downloads stuck at 0 bytes, a 17-minute `apk add` ending in a TLS error, a hung
+  `npm prune`). The VM firewall clamps the TCP MSS of every new connection from the VM, its jobs
+  and builds inside jobs to 1452 (`chain clamp`, `--mss` in `render-user-data.py`), and
+  `net.ipv4.tcp_mtu_probing=1` lets the VM's own connections recover. GitHub-hosted runners never
+  used this link, which is why it did not show before. Other HMLAB machines (laptop, Kubernetes
+  VMs) have the same exposure; the general fix is MSS clamping on the FortiGate.
 - npm and pip on the Proxmox runners come from the VM's package cache, not the GitHub cache.
   GitHub cache lookups and downloads stalled for 6–10 minutes on the HMLAB link on 2026-11-19 and
   cancelled jobs. `hmlab-ci-pkg-cache` (nginx, `vm/pkg-cache.conf`) is connected to each job network
