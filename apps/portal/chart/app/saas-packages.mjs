@@ -155,3 +155,37 @@ export function saasPackageRoutes({ catalog, isOwner, origin, resolveSource, lis
     return true;
   };
 }
+
+// Demo engine (github.demos.enabled): templates are an editable list stored with their pinned
+// source in one table (scripts/demo-templates.psql). Only the internal token API reaches it.
+export const demoTemplateId = /^[a-z][a-z0-9-]{1,30}$/;
+const demoTable = 'portal_catalog.demo_templates';
+export function demoTemplateCatalog(query) {
+  return {
+    async list() {
+      const { rows } = await query(`SELECT package, name, disabled, source, revision FROM ${demoTable} ORDER BY name`);
+      return rows.map(row => ({ id: row.package, name: row.name, disabled: row.disabled,
+        source: row.source ?? null, revision: row.revision }));
+    },
+    // Insert when revision is null and the id is new; otherwise update only at the expected revision.
+    async save(id, { name, disabled, source }, revision) {
+      const { rowCount } = revision === null
+        ? await query(`INSERT INTO ${demoTable} (package, name, disabled, source, revision)
+            VALUES ($1, $2, $3, $4, $5) ON CONFLICT (package) DO NOTHING`,
+            [id, name, disabled, source, randomUUID()])
+        : await query(`UPDATE ${demoTable} SET name = $2, disabled = $3, source = $4, revision = $5
+            WHERE package = $1 AND revision = $6`, [id, name, disabled, source, randomUUID(), revision]);
+      return rowCount === 1;
+    },
+    async get(id) {
+      const { rows } = await query(`SELECT package, name, disabled, source, revision FROM ${demoTable} WHERE package = $1`, [id]);
+      return rows[0] ? { id: rows[0].package, name: rows[0].name, disabled: rows[0].disabled,
+        source: rows[0].source ?? null, revision: rows[0].revision } : null;
+    },
+    // Same shape as saasPackageCatalog.resolveRepository: { source } for an enabled template.
+    async resolveRepository(id) {
+      const template = await this.get(id);
+      return template && !template.disabled ? { source: template.source } : null;
+    }
+  };
+}

@@ -22,6 +22,14 @@ if command -v helm >/dev/null 2>&1; then
     if helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml \
       --set "github.$local" >/dev/null 2>&1; then echo "storage.mode csi accepted github.$local"; exit 1; fi
   done
+  # Demo engine (docs/demos-portal/PLAN.md): a second install that publishes no portal address and has no Shell.
+  helm lint ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1
+  sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml \
+    --set-string github.installationId=1
+  engine=$(helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1)
+  if printf '%s\n' "$engine" | grep -q 'hostnames: \["engine.demos.odootec.com"\]'; then echo 'The demo engine must not publish a portal HTTPRoute'; exit 1; fi
+  if printf '%s\n' "$engine" | grep -q 'name: terminal-assets'; then echo 'The demo engine must not mount Shell assets'; exit 1; fi
+  printf '%s\n' "$engine" | grep -q '"demos":{"enabled":true' || { echo 'The demo engine values must enable demo mode'; exit 1; }
   helm lint ./apps/portal/terminal-chart
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/terminal-chart
   # M3: HMLAB values keep PostgreSQL ingress closed; the Store schema hook stays a database client.

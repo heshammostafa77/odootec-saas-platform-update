@@ -1,0 +1,109 @@
+# OdooTec Demos engine on HMLAB (docs/demos-portal/PLAN.md, ENGINE-API.md).
+# A second, separate install of apps/portal/chart: release demos-engine, namespace demos-engine.
+# It publishes no portal address (gateway.portalRoute: false); only the Demos portal
+# (namespace odootec-demos) calls its internal API. Demo instances run in demos-projects at
+# <name>.demos.odootec.com on the hmlab-gateway listener https-demos.
+#
+#   helm upgrade --install demos-engine ./apps/portal/chart -n demos-engine \
+#     -f environments/hmlab-demos/engine.yaml --set-string github.installationId=<OdooTec Demos installation id>
+#
+# Secrets are references only; create them from protected files (never commit their values).
+baseDomain: demos.odootec.com
+# Never published; it only names the engine (and reserves the label "engine").
+portalHost: engine.demos.odootec.com
+auth:
+  existingSecret: demos-engine-auth
+  sessionKeySecret: demos-engine-session
+gateway:
+  enabled: true
+  portalRoute: false
+  name: hmlab-gateway
+  namespace: metallb-test
+  httpsListener: https-demos
+  httpListener: http
+  redirect: false
+# No Shell in the engine, so no terminal-assets release.
+terminal:
+  configMap: ""
+# Bearer token shared with the Demos portal (key: token).
+managedSaasSecret: demos-provider
+internalApi:
+  port: 8081
+  publicFallback: false
+networkPolicy:
+  enabled: true
+  gatewayNamespace: envoy-gateway-system
+  internalClients:
+    - namespace: odootec-demos
+      podLabels: {app.kubernetes.io/name: odootec-demos}
+  database: {enabled: true, operatorNamespace: cnpg-system}
+  defaultDenyIngress: true
+catalog:
+  enabled: true
+  image: registry.dev.odootec.com/portal-catalog@sha256:f3136ec24a9903f6d68757be1d381622f8006dc2c80d6531dbd336a62a950c23
+  imagePullSecret: hmlab-registry-pull
+  host: demos-engine-catalog-rw.demos-engine.svc
+  existingSecret: demos-engine-catalog-app
+  caSecret: demos-engine-catalog-ca
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+github:
+  enabled: true
+  # GitHub App "OdooTec Demos": Contents read-only, webhook inactive, installed on the template repositories only.
+  existingSecret: demos-github-app
+  owner: heshammostafa77
+  ownerId: 86922782
+  personal: true
+  allowedUsers: [heshammostafa77]
+  workloadNamespace: ""
+  workloadDeployment: ""
+  host: ""
+  addonPilot: false
+  prometheusUrl: http://hmlab-monitor-kube-prometh-prometheus.hmlab-monitoring.svc:9090
+  demos:
+    enabled: true
+    maxRunning: 20
+  provisioning:
+    proxy:
+      mode: envoy-only
+      trustedProxyCIDRs: [192.168.0.0/16]
+      maxUploadMiB: 128
+      envoyPolicy: true
+      redirectHTTP: true
+    shellEnabled: false
+    namespace: demos-projects
+    # Builds install the pinned template commit; pushes are ignored in demo mode.
+    buildsEnabled: true
+    buildBackupSize: 2Gi
+    buildTestDatabaseSize: 4Gi
+    buildTimeoutSeconds: 900
+    buildSourceArchiveMaxMiB: 32
+    existingSecret: demos-connect
+    storageClass: demos-capped-local
+    storageSize: 2Gi
+    checkLocalCapacity: true
+    localVolumeRecycling:
+      enabled: true
+      rootPath: /var/lib/hmlab-volumes
+      nodes: [k8s-w01, k8s-w02]
+    databaseInstances: 1
+    postgresImage: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+    odooImage: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+    odooReleases:
+      - id: 19-enterprise
+        version: "19.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:788c57f1cb0f49dd2e7f7ddca2ffcaf0c4a2d2ae6ea1de513186d8aac4ed73ab
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        sharedStateConfigMap: project-shared-state-19
+    nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    gatewayDataPlaneNamespace: envoy-gateway-system
+    reservedNames: [portal, engine]
+    # No cloudflareDns: the *.demos wildcard record covers every demo.
+    # No backups: demos are short-lived and never restored.
+    # No productionRuntime.smtpEgress: Odoo cannot send mail from a demo.

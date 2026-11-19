@@ -192,6 +192,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
       version: pilot.record.data.odooVersion || '20.0',
+      // Demo engine: the exact pinned template commit is built; the template branch may move on.
+      ...(pilot.record.data.saasDemo === 'true' && !development && !pilot.parentStateName && { pinned: true }),
       environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production',
       ...(!development && pilot.parentStateName && !pilot.stagingPending && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
     const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
@@ -614,8 +616,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         return {deferred: true};
       }
       const access = await installationToken();
-      const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
-      if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
+      if (!state.pinned) {
+        const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
+        if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
+      }
       if (await readmeOnly(state, access)) return save(record, state, 'skipped', readmeSkipMessage);
       const deployment = await checked(deployments + '/' + state.environment + '-odoo');
       // A push to a Staging stopped for inactivity starts it again before the checks; the rollout then
@@ -769,8 +773,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           return state.message === waiting ? undefined : save(record, state, 'checked', waiting);
         }
       }
-      const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
-      if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
+      if (!state.pinned) {
+        const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
+        if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
+      }
       if (liveRollout(state)) {
         state.live = true;
         await setDeployment(state, {});
