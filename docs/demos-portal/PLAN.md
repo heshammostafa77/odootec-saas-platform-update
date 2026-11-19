@@ -1,6 +1,6 @@
 # OdooTec Demos portal: plan and design
 
-Status: **proposal for review, 2026-11-19; decisions D3, D4, D6, D7, D8 and the administrator email answered the same day.** Nothing has been built, installed or
+Status: **proposal for review, 2026-11-19; decisions D2–D4, D6–D8, the location and the administrator email answered the same day.** Nothing has been built, installed or
 changed in the cluster, DNS, GitHub or Cloudflare. Building starts only after the
 decisions at the end are answered and this plan is approved.
 
@@ -142,6 +142,8 @@ This is decision D1.
 
 ### Somewhere other than HMLAB?
 
+Decided: HMLAB now, DigitalOcean later (section 5a).
+
 DigitalOcean is the planned production target and is not created yet. Putting
 pre-sales demos there would add a monthly cost before production exists. HMLAB has
 capacity for about 20 small demos (section 7). Running there keeps the home-lab
@@ -239,6 +241,66 @@ These features weren't in the brief. Each is optional (decision D7).
 7. **Activity and usage report** per consultant and template, monthly, for the
    pre-sales lead.
 8. **Expiry warning in Odoo itself:** a banner "This demo expires on …".
+
+## 5a. HMLAB now, DigitalOcean later
+
+The build is kept portable so the move is a redeploy, not a rewrite.
+
+- Everything environment-specific is a Helm value: base domain, listener, namespace,
+  StorageClass, Secret names, portal internal URL and capacity cap. A DigitalOcean
+  values file replaces the HMLAB one; no code changes.
+- The demo address stays `<name>.demos.odootec.com`. Moving means pointing the
+  `portal.demos` and `*.demos` records at the DigitalOcean load balancer and issuing
+  the wildcard certificate there.
+- Demos are short-lived, so they are **not migrated**. Close new demos on HMLAB, open
+  them on DigitalOcean, and let the HMLAB demos expire (at most 15 days), or ask
+  consultants to recreate the ones they still need.
+- Only the Demos app database moves: consultants, approvals, limits, settings and
+  the activity log. Move it with `pg_dump` and restore during a short maintenance
+  window. The template mappings move with the Project portal catalog.
+- On HMLAB the demo instances depend on the home internet line. That is acceptable
+  for pre-sales demos, and is one reason to move later.
+
+## 5b. Templates, projects and repository updates
+
+### Does a template need a Project in the Project portal?
+
+**No.** Recommended: each template maps straight to a GitHub repository, a branch and
+a pinned commit, the way SaaS Packages does today
+(`portal_catalog.saas_package_repositories`).
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Repository and pinned commit only** (recommended) | No idle Odoo running per template. Nothing to maintain. The owner decides exactly which commit consultants get. | A broken commit is found only when a demo is created, unless it is tested first. |
+| A template Project (Production plus Staging) per template | Every push is built and checked by the existing pipeline. The owner can open a "golden" copy. | Four extra Odoo instances and databases running all the time. Their data is not what a new demo gets anyway, because a demo is seeded fresh by `initial_database`. It also mixes demo templates with real projects. |
+
+To get the main benefit of a template project without one, the Settings page gets a
+**Test this commit** button. It creates a throwaway demo from the candidate commit,
+owned by the administrator, outside every consultant's limit. The owner opens it,
+checks it, and only then clicks **Pin**. The test demo is deleted after a day.
+
+Each demo is still a project record inside the portal, because that is how the portal
+creates the database, route and workload. Those records are hidden from Projects,
+SaaS Subscriptions and backups, and are listed only under the Demos portal.
+
+### Do repository updates reach running demos?
+
+**No. Updates reach new demos only.** Recommended rules:
+
+1. **Pushing to the repository changes nothing by itself.** New demos keep using the
+   pinned commit until the owner pins a newer one in Settings → OdooTec Demos, ideally
+   after **Test this commit**. A broken push therefore never breaks every new demo.
+2. **Running demos keep the commit they were created from.** A consultant may have
+   spent an hour preparing data for tomorrow's meeting. Upgrading under them could
+   change screens or fail halfway, and demos live 15 days at most.
+3. **The consultant can see it and choose.** A demo on an older commit shows
+   "Template updated on <date>". **Reset demo** recreates it from the current commit
+   with the same name and address, losing the demo's data. Reset is in the later
+   phase; until then, delete and create again.
+4. **Optional later:** "Update this demo". It runs the portal's existing upgrade
+   pipeline on that one demo: snapshot, module upgrade, check, and restore on failure.
+   It is worth adding only if consultants keep long-running demos, so it is not
+   planned for now.
 
 ## 6. Resources and values
 
@@ -373,14 +435,16 @@ None of these steps touch `hmlab-projects`, the Store or customer data.
 | D10 (part) | Administrator | `hmr@odootec.com`. |
 | D7 | Extra features | First version: consultant may **extend once, by up to 5 days**; **warning email 2 days before expiry**; the **prospect's name becomes the Odoo company name**. Later phase: automatic idle stop, "reset demo" button, template gallery, monthly usage report. |
 | D8 | After expiry | **Stop at expiry, delete 2 days later.** |
+| D1, D2 | Where it runs | The Demos portal and the demo instances run on **HMLAB for now** and **move to DigitalOcean later** (section 5a). |
 | — | Menu placement | The template mapping is a fourth item, **OdooTec Demos**, in the Project portal's existing top-bar **Settings** menu, after Subscriptions, Production SFTP and SaaS Packages. It opens a full page, as SaaS Packages does (mockup updated). |
 
 ### Still open
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
-| D1 | Architecture: Demos app plus the existing Project portal provisioning into `hmlab-demos`, **or** a second full portal installation. | Demos app plus the existing portal. |
-| D2 | Run on HMLAB, or wait for DigitalOcean. | HMLAB now. |
+| D1a | Architecture: a new Demos app, with the existing Project portal creating demo instances in `hmlab-demos`, **or** a second full portal installation. | The new Demos app with the existing Project portal. |
+| D12 | Does a template need its own Project in the Project portal? (section 5b) | No. Map each template straight to a GitHub repository and pinned commit, and test a candidate commit with a throwaway demo before pinning it. |
+| D13 | Do repository updates reach running demos? (section 5b) | No. They reach **new demos only**, after the owner pins the new commit. A consultant who wants the new version recreates the demo ("reset demo"). |
 | D4b | GitHub repository and Odoo version for each of the four templates. They can also be filled in on the Settings page after the build. | Odoo 19.0 Enterprise; repositories mapped later by the owner. |
 | D5 | Who can request an account: only `@odootec.com` emails? | Yes. |
 | D7b | Expiry banner inside Odoo ("This demo expires on …"). | Later phase, with the other extras. |
