@@ -234,8 +234,10 @@ jobs:
           tags: ci/${{ matrix.name }}:${{ github.sha }}
           # Layer cache in the GitHub Actions cache (works on both runner kinds). Publishing
           # (publish-images.yml) deliberately builds without it, so CI caches never feed releases.
+          # The Proxmox runners only read it: uploading layers over the HMLAB link stalled for 12+
+          # minutes (2026-11-19), so only GitHub-hosted runs save it.
           cache-from: type=gha,scope=ci-${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=ci-${{ matrix.name }}
+          cache-to: ${{ env.GITHUB_CACHE == 'true' && format('type=gha,mode=max,scope=ci-{0}', matrix.name) || '' }}
       - name: Trivy scan (fails on fixable critical findings)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
