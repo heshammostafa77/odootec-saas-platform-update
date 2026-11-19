@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## OdooTec Demos stack: build in progress (2026-11-19)
+
+The owner approved a **fully separate** demos stack. Plan, mockups and decisions are in
+PR #198 (`docs/demos-portal/PLAN.md`). The engine contract is `docs/demos-portal/ENGINE-API.md`.
+**Nothing is deployed yet.**
+
+- **Shape:** a single address, `portal.demos.odootec.com`, for consultants and the
+  admin `hmr@odootec.com`.
+  - It is backed by an internal-only second install of the portal chart, the
+    **demo engine** (`demos-engine`).
+  - Demos run in `demos-projects` at `<name>.demos.odootec.com`.
+  - A new read-only GitHub App, **OdooTec Demos**, reads the templates.
+  - The stack runs on HMLAB now and moves to DigitalOcean later.
+  - The Store is not connected.
+- **Decisions:**
+  - templates HR, Construction, Property Management and Fund Management (Odoo 19.0 EE);
+  - 3 demos per consultant, a 10-day life, one extension of up to 5 days, a warning
+    2 days before, then stop and delete 2 days later;
+  - a cap of 20 running demos;
+  - sign-up for `@odootec.com` emails only, with optional consultant TOTP;
+  - outgoing mail off;
+  - repository updates reach new demos only;
+  - sender `demos@odootec.com`.
+- **Build PRs:**
+  - PR #199 adds **demo engine mode** (`github.demos.enabled`): templates table,
+    read-only builds of the pinned commit with no per-demo repository, `remove`,
+    `gateway.portalRoute`, `gateway.projectRedirectRoute`, and an overlap check against
+    `platform-setup`.
+  - The infra PR adds `providers/hmlab/manifests/demos/` with its runbook.
+  - The `apps/demos` consultant app is proposed as a separate session.
+- **Next action:** review and merge the PRs (owner approval). Then follow
+  `providers/hmlab/manifests/demos/README.md` step by step, with each step approved.
+  - The user registers the GitHub App and creates the `*.demos` DNS record.
+  - The worker volume pool needs 40 GiB per worker for 20 demos (10 pairs of 2 GiB).
+
 ## Required status checks on `main` (GitHub setting)
 
 2026-11-19, with the owner's approval. `main` had no branch protection and no rulesets, so PR #193

@@ -1,0 +1,59 @@
+# One-instance CloudNativePG clusters for the demo engine catalog and the Demos portal.
+# Both archive WAL and take a daily base backup to RustFS (backups.yaml).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: demos-engine-catalog
+  namespace: demos-engine
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: platform
+      owner: platform
+      # The portal connects as portal_catalog_app (Secret demos-engine-catalog-app, created by hand);
+      # scripts/platform-catalog-fresh.psql and scripts/demo-templates.psql are applied after creation.
+  managed:
+    roles:
+      - name: portal_catalog_app
+        ensure: present
+        login: true
+        passwordSecret: {name: demos-engine-catalog-app}
+  storage:
+    storageClass: hmlab-demos-db-local
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: hmlab-rustfs
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: odootec-demos-db
+  namespace: odootec-demos
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: odootec_demos
+      owner: odootec_demos
+  storage:
+    storageClass: hmlab-demos-db-local
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: hmlab-rustfs

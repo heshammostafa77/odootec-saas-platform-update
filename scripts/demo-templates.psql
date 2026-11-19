@@ -1,0 +1,15 @@
+\set ON_ERROR_STOP on
+-- Demo engine only (github.demos.enabled): editable demo templates and their pinned sources.
+-- Apply after scripts/platform-catalog-fresh.psql on the engine's own catalog database.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.demo_templates (
+    package text PRIMARY KEY CHECK (package ~ '^[a-z][a-z0-9-]{1,30}$'),
+    name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 60),
+    disabled boolean NOT NULL DEFAULT false,
+    source jsonb CHECK (source IS NULL OR jsonb_typeof(source) = 'object'),
+    revision uuid NOT NULL
+);
+REVOKE ALL ON portal_catalog.demo_templates FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON portal_catalog.demo_templates TO portal_catalog_app;
+COMMIT;

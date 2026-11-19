@@ -1,0 +1,22 @@
+# OdooTec Demos (docs/demos-portal/PLAN.md). Separate from hmlab-platform, hmlab-projects and odootec-store.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demos-engine
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# Demo Odoo instances and their databases (same profile as hmlab-projects).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demos-projects
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: odootec-demos
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

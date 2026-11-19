@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OdooTec Demos mockups</title>
+<!-- Design mockups only. Uses the shared OdooTec console tokens so colours and fonts match the Store and portal.
+     Render one screen with mockups.html#<screen id>; headless Chromium (--screenshot, 1440x900) writes the PNGs to docs/guides/images/demos-portal/. -->
+<link rel="stylesheet" href="../../apps/store/src/console/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body.console { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: var(--text-base); }
+  section.screen { display: none; min-height: 100vh; }
+  section.screen.on { display: block; }
+  h1, h2 { font-family: var(--display); font-weight: 600; margin: 0; }
+  h1 { font-size: var(--text-3xl); } h2 { font-size: var(--text-2xl); }
+  p { line-height: 1.55; }
+  .muted { color: var(--fg-3); }
+  .top { display: flex; align-items: center; gap: 16px; padding: 12px 32px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .top img { height: 40px; }
+  .top .tag { color: var(--fg-3); font-size: 12px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }
+  .top nav { display: flex; gap: 4px; margin-left: 24px; }
+  .top nav a { padding: 8px 12px; border-radius: var(--r-sm); color: var(--fg-2); text-decoration: none; font-weight: 600; }
+  .top nav a.on { background: var(--accent-soft); color: var(--accent); }
+  .top .who { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--fg-2); font-weight: 600; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-weight: 750; font-size: 13px; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 32px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+  .eyebrow { color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 6px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); font: 600 14px var(--font); cursor: pointer; text-decoration: none; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--fg-2); }
+  .btn.danger { color: #b42318; border-color: #f2c4bf; }
+  .btn.sm { padding: 6px 10px; font-size: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--sh-1); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--r-pill); font-size: 12px; font-weight: 700; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-line); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-line); }
+  .pill.info { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); }
+  .pill.grey { background: var(--surface-2); color: var(--fg-2); border: 1px solid var(--line); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+  .stat { padding: 18px 20px; }
+  .stat b { display: block; font-size: 28px; font-weight: 750; margin-top: 4px; }
+  .stat small { color: var(--fg-3); font-weight: 600; }
+  .meter { height: 8px; border-radius: 99px; background: var(--surface-2); margin-top: 10px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .demo { overflow: hidden; }
+  .demo .art { height: 108px; background-size: cover; background-position: center; position: relative; }
+  .demo .art .pill { position: absolute; top: 12px; left: 12px; }
+  .demo .body { padding: 16px 18px 18px; }
+  .demo h3 { margin: 0 0 4px; font-size: 17px; }
+  .demo .url { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+  .demo dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 14px 0; font-size: 13px; }
+  .demo dt { color: var(--fg-3); } .demo dd { margin: 0; font-weight: 600; }
+  .demo .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { border: 2px dashed var(--line-strong); border-radius: var(--r-lg); display: grid; place-items: center; text-align: center; padding: 24px; color: var(--fg-3); min-height: 320px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--fg-3); padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  td { white-space: nowrap; padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .tabs a { padding: 10px 14px; color: var(--fg-2); font-weight: 600; text-decoration: none; border-bottom: 2px solid transparent; }
+  .tabs a.on { color: var(--accent); border-color: var(--accent); }
+  .field { display: grid; gap: 6px; margin-bottom: 16px; }
+  .field label { font-weight: 650; font-size: 13px; }
+  .field .hint { color: var(--fg-3); font-size: 12.5px; }
+  .input { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font: 14px var(--font); color: var(--fg); display: flex; align-items: center; gap: 4px; }
+  .input.mono { font-family: var(--mono); font-size: 13px; }
+  .input .suffix { color: var(--fg-3); margin-left: auto; }
+  .top.pt { position: relative; }
+  .top.pt nav { margin-left: 40px; }
+  .top.pt nav a { display: inline-flex; align-items: center; gap: 8px; }
+  .menu { position: absolute; top: 58px; left: 560px; z-index: 5; width: 250px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-2); }
+  .menu a { white-space: nowrap; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; font-weight: 550; }
+  .menu a svg { color: var(--fg-2); }
+  .menu a.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .menu a.on svg { color: var(--accent); }
+  /* Auth screens */
+  .auth { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 100vh; }
+  .auth .hero { background: radial-gradient(ellipse 70% 60% at 90% 10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%), radial-gradient(ellipse 60% 60% at 0% 100%, color-mix(in srgb, var(--chart-2) 16%, transparent), transparent 70%), var(--bg-tint); padding: 48px 64px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  .auth .hero img { height: 48px; align-self: flex-start; }
+  .auth .hero h1 { font-size: 52px; line-height: 1.05; margin: auto 0 16px; max-width: 14ch; }
+  .auth .hero p { color: var(--fg-2); font-size: 17px; max-width: 46ch; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+  .auth .form { display: grid; place-items: center; padding: 48px; }
+  .auth .box { width: 100%; max-width: 400px; }
+  .otp { display: flex; gap: 10px; margin: 16px 0 20px; }
+  .otp span { width: 52px; height: 60px; border: 1px solid var(--line-strong); border-radius: var(--r-md); display: grid; place-items: center; font-size: 26px; font-weight: 700; background: var(--surface); }
+  .otp span.f { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* Modal */
+  .shade { position: fixed; inset: 0; background: rgb(30 10 24 / .45); display: grid; place-items: center; }
+  .modal { width: 860px; padding: 28px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--sh-3); }
+  .tpl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0 20px; }
+  .tpl .card { overflow: hidden; }
+  .tpl .card .art { height: 76px; background-size: cover; background-position: center; }
+  .tpl .card div.t { padding: 10px 12px; font-weight: 650; font-size: 13.5px; }
+  .tpl .card div.t small { display: block; color: var(--fg-3); font-weight: 500; margin-top: 2px; }
+  .tpl .card.sel { border: 2px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .note { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); color: var(--fg-2); font-size: 13px; }
+  /* Project portal look (apps/ui) */
+  .pp { display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 65px); }
+  .pp aside { border-right: 1px solid var(--line); background: var(--surface); padding: 20px 12px; }
+  .pp aside a { display: block; padding: 9px 12px; border-radius: var(--r-sm); color: var(--fg-2); font-weight: 600; text-decoration: none; margin-bottom: 2px; }
+  .pp aside a.on { background: var(--accent-soft); color: var(--accent); }
+  .pp aside small { display: block; padding: 14px 12px 6px; color: var(--fg-3); font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+  .new { background: var(--accent-soft); color: var(--accent); font-size: 10px; padding: 1px 6px; border-radius: 99px; margin-left: 6px; font-weight: 800; }
+  .art-hr { background-image: linear-gradient(135deg, #2f5b98 0%, #6d8fc4 100%); }
+  .art-con { background-image: url(../../apps/store/public/images/construction.webp); }
+  .art-pro { background-image: url(../../apps/store/public/images/property.webp); }
+  .art-fund { background-image: url(../../apps/store/public/images/fund.webp); }
+  .art-hr::after { content: "HR"; position: absolute; right: 16px; bottom: 6px; font: 600 54px var(--display); color: rgb(255 255 255 / .35); }
+  .tpl .art-hr { position: relative; }
+  .tpl .art-hr::after { font-size: 40px; bottom: 2px; }
+</style>
+</head>
+<body class="console">
+
+<!-- 1. Demos portal admin: Templates (template mapping) -->
+<section class="screen" id="admin-templates">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
+    <nav><a href="#">Overview</a><a href="#">Consultants</a><a href="#">All demos</a><a class="on" href="#">Templates</a><a href="#">Settings</a><a href="#">Activity</a></nav>
+    <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
+  <div>
+    <div class="page">
+      <div class="head"><div><p class="eyebrow">Administration</p><h1>Demo templates</h1>
+        <p class="muted" style="margin:6px 0 0;max-width:80ch">Map each demo template to a GitHub repository and pinned commit. Consultants see only the templates mapped here. Each new demo database is created from the pinned commit and initialized by the repository's <code>initial_database</code> module.</p></div>
+        <span style="display:flex;gap:8px"><a class="btn" href="#">Test this commit</a><a class="btn" href="#">+ Add template</a></span></div>
+      <div class="card"><table>
+        <thead><tr><th>Template</th><th>GitHub repository</th><th>Branch · pinned commit</th><th>Odoo</th><th>Demos running</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><b>HR Demo</b><div class="muted">hr</div></td><td><code>odootec/hr-demo-kit</code></td><td><code>main</code> · <code>4f1c9a2</code></td><td>19.0 EE</td><td>3</td><td><span class="pill ok"><span class="dot"></span>Ready</span></td><td><a class="btn sm" href="#">Edit</a></td></tr>
+          <tr><td><b>Construction Demo</b><div class="muted">construction</div></td><td><code>odootec/construction-saas-kit</code></td><td><code>main</code> · <code>c59af69</code></td><td>19.0 EE</td><td>4</td><td><span class="pill ok"><span class="dot"></span>Ready</span></td><td><a class="btn sm" href="#">Edit</a></td></tr>
+          <tr><td><b>Property Management Demo</b><div class="muted">property</div></td><td><code>odootec/property-saas-kit</code></td><td><code>main</code> · <code>8d03e17</code></td><td>19.0 EE</td><td>1</td><td><span class="pill ok"><span class="dot"></span>Ready</span></td><td><a class="btn sm" href="#">Edit</a></td></tr>
+          <tr><td><b>Fund Management Demo</b><div class="muted">fund</div></td><td><code>odootec/fund-saas-kit</code></td><td><code>release</code> · <code>—</code></td><td>19.0 EE</td><td>0</td><td><span class="pill warn"><span class="dot"></span>Not mapped</span></td><td><a class="btn sm primary" href="#">Map</a></td></tr>
+        </tbody></table></div>
+      <div class="row2" style="margin-top:24px">
+        <div class="card" style="padding:20px"><h3 style="margin:0 0 8px">Edit · Construction Demo</h3>
+          <div class="field"><label>GitHub repository</label><div class="input mono">odootec/construction-saas-kit</div></div>
+          <div class="row2"><div class="field"><label>Branch or commit</label><div class="input mono">main</div></div>
+          <div class="field"><label>Odoo version</label><div class="input">19.0 Enterprise<span class="suffix">▾</span></div></div></div>
+          <div class="field"><label>Pinned commit</label><div class="input mono">c59af69 · "Construction kit 1.4" · 2 days ago<span class="suffix">▾</span></div><span class="hint">New demos use this commit. Running demos keep the commit they were created from.</span></div>
+          <div style="display:flex;gap:8px"><a class="btn primary" href="#">Save mapping</a><a class="btn ghost" href="#">Cancel</a></div></div>
+        <div class="card" style="padding:20px"><h3 style="margin:0 0 8px">Demos environment</h3>
+          <dl style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0">
+            <dt class="muted">Demo engine</dt><dd style="margin:0">Internal only <span class="pill ok">Connected</span></dd>
+            <dt class="muted">Demo addresses</dt><dd style="margin:0"><code>&lt;name&gt;.demos.odootec.com</code></dd>
+            <dt class="muted">Namespace</dt><dd style="margin:0"><code>demos-projects</code></dd>
+            <dt class="muted">Running</dt><dd style="margin:0">8 of 20 demos (cluster cap)</dd>
+            <dt class="muted">GitHub App</dt><dd style="margin:0">OdooTec Demos (4 repositories)</dd>
+            <dt class="muted">Outgoing mail</dt><dd style="margin:0">Disabled in every demo (neutralized)</dd>
+          </dl>
+          <p class="muted" style="margin:14px 0 0">Separate from portal.dev.odootec.com. Limits and expiry are on the Settings tab.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Demos portal: sign in -->
+<section class="screen" id="sign-in">
+  <div class="auth">
+    <div class="hero"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec">
+      <h1>Pre-sales demos in minutes.</h1>
+      <p>Spin up a ready-to-present Odoo for your next prospect from an approved OdooTec template. Each demo gets its own address and is cleaned up automatically.</p>
+      <div class="chips"><span class="pill info">HR</span><span class="pill info">Construction</span><span class="pill info">Property Management</span><span class="pill info">Fund Management</span></div>
+      <p class="muted" style="font-size:13px;margin-top:40px">For OdooTec consultants only · portal.demos.odootec.com</p></div>
+    <div class="form"><div class="box">
+      <p class="eyebrow">OdooTec Demos</p><h2 style="margin-bottom:6px">Sign in</h2><p class="muted" style="margin-top:0">Use your OdooTec work email.</p>
+      <div class="field"><label>Email</label><div class="input">sara.consultant@odootec.com</div></div>
+      <div class="field"><label>Password</label><div class="input">••••••••••••</div></div>
+      <a class="btn primary" style="width:100%;justify-content:center" href="#">Sign in</a>
+      <p style="text-align:center;margin-top:20px" class="muted">New consultant? <a href="#" style="color:var(--accent);font-weight:650">Request an account</a></p>
+      <div class="note" style="margin-top:24px">New accounts must be approved by the OdooTec Demos administrator before you can sign in.</div>
+    </div></div>
+  </div>
+</section>
+
+<!-- 3. Sign up: request account -> waiting for approval -->
+<section class="screen" id="sign-up">
+  <div class="auth">
+    <div class="hero"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec">
+      <h1>Request a consultant account.</h1>
+      <p>Verify your email, then the administrator approves your account. You will get an email when you can sign in.</p>
+      <ol style="color:var(--fg-2);line-height:2;font-weight:600;padding-left:18px;margin-top:24px"><li>Request account</li><li>Confirm your email</li><li style="color:var(--accent)">Administrator approval</li><li>Sign in and create demos</li></ol></div>
+    <div class="form"><div class="box">
+      <div class="card" style="padding:28px;text-align:center">
+        <div style="width:56px;height:56px;border-radius:50%;background:var(--warn-bg);color:var(--warn);display:grid;place-items:center;margin:0 auto 14px;font-size:26px">⏳</div>
+        <h2 style="margin-bottom:8px">Waiting for approval</h2>
+        <p class="muted">Your email <b>sara.consultant@odootec.com</b> is confirmed. The administrator has been notified and will review your request.</p>
+        <span class="pill warn"><span class="dot"></span>Pending approval</span>
+        <p class="muted" style="font-size:13px;margin-top:20px">You can't sign in until your account is approved. We'll email you.</p>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<!-- 4. Admin sign-in second factor -->
+<section class="screen" id="admin-mfa">
+  <div class="auth">
+    <div class="hero"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec">
+      <h1>Administrator verification.</h1>
+      <p>The administrator account always needs a code from Google Authenticator. Recovery codes are issued once when the authenticator is set up.</p></div>
+    <div class="form"><div class="box">
+      <p class="eyebrow">Two-step verification</p><h2 style="margin-bottom:6px">Enter your code</h2>
+      <p class="muted" style="margin-top:0">Open Google Authenticator and enter the 6-digit code for <b>OdooTec Demos (hmr@odootec.com)</b>.</p>
+      <div class="otp"><span>4</span><span>8</span><span>2</span><span class="f">1</span><span></span><span></span></div>
+      <a class="btn primary" style="width:100%;justify-content:center" href="#">Verify</a>
+      <p style="text-align:center;margin-top:18px"><a href="#" style="color:var(--accent);font-weight:650">Use a recovery code</a></p>
+    </div></div>
+  </div>
+</section>
+
+<!-- 5. Consultant dashboard -->
+<section class="screen" id="dashboard">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos</span>
+    <nav><a class="on" href="#">My demos</a><a href="#">Templates</a><a href="#">Profile</a></nav>
+    <div class="who"><div class="avatar">SA</div>Sara A.</div></div>
+  <div class="page">
+    <div class="head"><div><p class="eyebrow">Welcome back, Sara</p><h1>My demos</h1></div><a class="btn primary" href="#">+ New demo</a></div>
+    <div class="stats">
+      <div class="card stat"><small>Demos in use</small><b>2 <span class="muted" style="font-size:18px">of 3</span></b><div class="meter"><i style="width:66%"></i></div></div>
+      <div class="card stat"><small>Next expiry</small><b>2 days</b><small>al-noor-hr · 21 Nov</small></div>
+      <div class="card stat"><small>Demo lifetime</small><b>10 days</b><small>Extend once, by up to 5 days</small></div>
+      <div class="card stat"><small>Templates</small><b>3</b><small>Fund Management not yet available</small></div>
+    </div>
+    <div class="grid3">
+      <div class="card demo"><div class="art art-con"><span class="pill ok"><span class="dot"></span>Ready</span></div><div class="body">
+        <h3>Gulf Build Co. — site walk-through</h3><div class="url">gulfbuild.demos.odootec.com</div>
+        <dl><dt>Template</dt><dd>Construction Demo · 19.0 EE</dd><dt>Created</dt><dd>17 Nov 2026</dd><dt>Expires</dt><dd>27 Nov 2026 <span class="pill grey">in 8 days</span></dd></dl>
+        <div class="actions"><a class="btn primary sm" href="#">Open Odoo ↗</a><a class="btn sm" href="#">Copy login</a><a class="btn sm" href="#">Extend</a><a class="btn sm danger" href="#">Delete</a></div></div></div>
+      <div class="card demo"><div class="art art-hr"><span class="pill warn"><span class="dot"></span>Expires in 2 days</span></div><div class="body">
+        <h3>Al Noor Group — HR</h3><div class="url">al-noor-hr.demos.odootec.com</div>
+        <dl><dt>Template</dt><dd>HR Demo · 19.0 EE</dd><dt>Created</dt><dd>11 Nov 2026</dd><dt>Expires</dt><dd>21 Nov 2026 <span class="pill warn">in 2 days</span></dd></dl>
+        <div class="actions"><a class="btn primary sm" href="#">Open Odoo ↗</a><a class="btn sm" href="#">Copy login</a><a class="btn sm" href="#">Extend</a><a class="btn sm danger" href="#">Delete</a></div></div></div>
+      <div class="empty"><div><div style="font-size:30px;font-weight:300">+</div><b style="color:var(--fg)">1 demo slot free</b><p style="margin:6px 0 14px">Create a demo from an approved template.</p><a class="btn primary" href="#">New demo</a></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. New demo dialog -->
+<section class="screen" id="new-demo">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos</span>
+    <nav><a class="on" href="#">My demos</a><a href="#">Templates</a><a href="#">Profile</a></nav>
+    <div class="who"><div class="avatar">SA</div>Sara A.</div></div>
+  <div class="page"><div class="head"><div><p class="eyebrow">Welcome back, Sara</p><h1>My demos</h1></div></div></div>
+  <div class="shade"><div class="modal">
+    <p class="eyebrow">New demo · slot 3 of 3</p><h2>Create a demo</h2>
+    <p class="muted" style="margin:4px 0 0">Choose a template. The demo is ready in about 3–5 minutes and expires after 10 days.</p>
+    <div class="tpl">
+      <div class="card"><div class="art art-hr"></div><div class="t">HR Demo<small>19.0 Enterprise</small></div></div>
+      <div class="card sel"><div class="art art-pro"></div><div class="t">Property Management<small>19.0 Enterprise</small></div></div>
+      <div class="card"><div class="art art-con"></div><div class="t">Construction<small>19.0 Enterprise</small></div></div>
+      <div class="card" style="opacity:.45"><div class="art art-fund"></div><div class="t">Fund Management<small>Not available yet</small></div></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>Prospect or demo name</label><div class="input">Emaar Lettings</div><span class="hint">Shown on your dashboard and as the Odoo company name.</span></div>
+      <div class="field"><label>Demo address</label><div class="input mono">emaar-lettings<span class="suffix">.demos.odootec.com</span></div><span class="hint" style="color:var(--ok)">✓ Available</span></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>Language</label><div class="input">English<span class="suffix">▾</span></div></div>
+      <div class="field"><label>Expires</label><div class="input">29 Nov 2026 (10 days)<span class="suffix">fixed</span></div></div>
+    </div>
+    <div class="note">Outgoing email is disabled in demos so prospects are never contacted. Don't put real customer data in a demo.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:20px"><a class="btn ghost" href="#">Cancel</a><a class="btn primary" href="#">Create demo</a></div>
+  </div></div>
+</section>
+
+<!-- 7. Admin: consultants and approvals -->
+<section class="screen" id="admin-consultants">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
+    <nav><a href="#">Overview</a><a class="on" href="#">Consultants</a><a href="#">All demos</a><a href="#">Templates</a><a href="#">Settings</a><a href="#">Activity</a></nav>
+    <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
+  <div class="page">
+    <div class="head"><div><p class="eyebrow">Administration</p><h1>Consultants</h1></div></div>
+    <div class="tabs"><a class="on" href="#">Pending approval (2)</a><a href="#">Active (6)</a><a href="#">Disabled (1)</a></div>
+    <div class="card" style="margin-bottom:24px"><table>
+      <thead><tr><th>Consultant</th><th>Email</th><th>Requested</th><th>Email confirmed</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>Sara A.</b></td><td>sara.consultant@odootec.com</td><td>Today, 10:42</td><td><span class="pill ok">Yes</span></td><td style="text-align:right"><a class="btn sm primary" href="#">Approve</a> <a class="btn sm" href="#">Decline</a></td></tr>
+        <tr><td><b>Omar K.</b></td><td>omar.k@odootec.com</td><td>Yesterday, 16:05</td><td><span class="pill ok">Yes</span></td><td style="text-align:right"><a class="btn sm primary" href="#">Approve</a> <a class="btn sm" href="#">Decline</a></td></tr>
+      </tbody></table></div>
+    <h2 style="font-size:22px;margin-bottom:12px">Active consultants</h2>
+    <div class="card"><table>
+      <thead><tr><th>Consultant</th><th>Demos in use</th><th>Demo limit</th><th>Last sign-in</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>Lina M.</b><div class="muted">lina.m@odootec.com</div></td><td>3</td><td><span class="pill grey">Default (3)</span></td><td>Today</td><td style="text-align:right"><a class="btn sm" href="#">Change limit</a> <a class="btn sm danger" href="#">Disable</a></td></tr>
+        <tr><td><b>Youssef H.</b><div class="muted">youssef.h@odootec.com</div></td><td>4</td><td><span class="pill info">Custom (5)</span></td><td>2 days ago</td><td style="text-align:right"><a class="btn sm" href="#">Change limit</a> <a class="btn sm danger" href="#">Disable</a></td></tr>
+        <tr><td><b>Nadia R.</b><div class="muted">nadia.r@odootec.com</div></td><td>1</td><td><span class="pill grey">Default (3)</span></td><td>5 days ago</td><td style="text-align:right"><a class="btn sm" href="#">Change limit</a> <a class="btn sm danger" href="#">Disable</a></td></tr>
+      </tbody></table></div>
+  </div>
+</section>
+
+<!-- 8. Admin: settings -->
+<section class="screen" id="admin-settings">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
+    <nav><a href="#">Overview</a><a href="#">Consultants</a><a href="#">All demos</a><a href="#">Templates</a><a class="on" href="#">Settings</a><a href="#">Activity</a></nav>
+    <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
+  <div class="page">
+    <div class="head"><div><p class="eyebrow">Administration</p><h1>Demo settings</h1></div><a class="btn primary" href="#">Save settings</a></div>
+    <div class="row2">
+      <div class="card" style="padding:24px"><h3 style="margin-top:0">Limits</h3>
+        <div class="field"><label>Demos per consultant (default)</label><div class="input">3<span class="suffix">demos at a time</span></div><span class="hint">You can override this for one consultant on the Consultants page.</span></div>
+        <div class="field"><label>Total running demos (cluster cap)</label><div class="input">20<span class="suffix">demos</span></div><span class="hint">Protects the cluster. New demos wait when the cap is reached.</span></div>
+        <div class="field"><label>Who can request an account</label><div class="input">Emails ending in @odootec.com<span class="suffix">▾</span></div></div>
+      </div>
+      <div class="card" style="padding:24px"><h3 style="margin-top:0">Lifetime</h3>
+        <div class="field"><label>Demo lifetime</label><div class="input">10<span class="suffix">days</span></div><span class="hint">Applies to new demos. Existing demos keep their expiry date.</span></div>
+        <div class="field"><label>Consultant extension</label><div class="input">Once, up to 5 days<span class="suffix">▾</span></div></div>
+        <div class="field"><label>Expiry warning email</label><div class="input">2 days before<span class="suffix">▾</span></div></div>
+        <div class="field"><label>After expiry</label><div class="input">Stop at once, delete after 2 days<span class="suffix">▾</span></div><span class="hint">A stopped demo can still be extended by the administrator before deletion.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const id = (location.hash || '#dashboard').slice(1);
+  (document.getElementById(id) || document.getElementById('dashboard')).classList.add('on');
+</script>
+</body>
+</html>

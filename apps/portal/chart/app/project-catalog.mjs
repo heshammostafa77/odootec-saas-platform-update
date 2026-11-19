@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { saasPackageCatalog } from './saas-packages.mjs';
+import { demoTemplateCatalog, saasPackageCatalog } from './saas-packages.mjs';
 import { saasSubscriptionProjects, saasSubscriptionViewers } from './saas-subscriptions.mjs';
 
 const registry = 'subscription-activation-codes';
@@ -103,6 +103,7 @@ export function openPostgresCatalog(namespace) {
   return {
     request: postgresCatalog(query, namespace),
     saasPackages: saasPackageCatalog(query),
+    demoTemplates: demoTemplateCatalog(query),
     saasProjects: saasSubscriptionProjects(query),
     saasViewers: saasSubscriptionViewers(query),
     ready: async () => (await query(
