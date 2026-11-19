@@ -277,11 +277,13 @@ jobs:
           load: true
           push: false
           tags: ci/${{ matrix.name }}:${{ github.sha }}
-          # Layer cache in the GitHub Actions cache (works on both runner kinds). Publishing
+          # Layer cache in the GitHub Actions cache, GitHub-hosted runs only. Publishing
           # (publish-images.yml) deliberately builds without it, so CI caches never feed releases.
-          # The Proxmox runners only read it: uploading layers over the HMLAB link stalled for 12+
-          # minutes (2026-11-19), so only GitHub-hosted runs save it.
-          cache-from: type=gha,scope=ci-${{ matrix.name }}
+          # The Proxmox runners neither save nor read it: uploading layers over the HMLAB link
+          # stalled for 12+ minutes, and even a fully cached build downloads every layer from it
+          # to load the image (the 57 MB base layer took up to 15 minutes on 2026-11-19). They
+          # build from the VM's Docker Hub mirror instead, in about a minute.
+          cache-from: ${{ env.GITHUB_CACHE == 'true' && format('type=gha,scope=ci-{0}', matrix.name) || '' }}
           cache-to: ${{ env.GITHUB_CACHE == 'true' && format('type=gha,mode=max,scope=ci-{0}', matrix.name) || '' }}
       # Proxmox runners: Trivy from the runner image and the VM's vulnerability database.
       - name: Use the runner VM's Trivy

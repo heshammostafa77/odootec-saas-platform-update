@@ -95,9 +95,11 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   `npm ci` still checks every package against `package-lock.json`. Lockfiles keep their
   registry.npmjs.org URLs. If the container is missing, jobs use the registries directly.
 - `ci.yml` uses the GitHub npm/pip cache only on GitHub-hosted runners (`GITHUB_CACHE`, same rule
-  as `runs-on`). Docker layers still use `type=gha` in the CI image builds; the Proxmox runners
-  only read that cache (uploading it stalled for 12+ minutes: HMLAB is on home ADSL with a slow
-  uplink), GitHub-hosted runs save it. For the same reason the Trivy steps use the GitHub cache
+  as `runs-on`). Docker layers use `type=gha` in the CI image builds on GitHub-hosted runs only.
+  The Proxmox runners neither save that cache (uploading it stalled for 12+ minutes: HMLAB is on
+  home ADSL with a slow uplink) nor read it: a fully cached build still downloads every layer
+  from it to load the image, and on 2026-11-19 the 57 MB base layer took up to 15 minutes. They
+  rebuild from the VM's Docker Hub mirror instead (about a minute per image). For the same reason the Trivy steps use the GitHub cache
   only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
   `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. `docker/build-push-action`
   writes no build summary and uploads no build record there either (`DOCKER_BUILD_SUMMARY`,
@@ -112,7 +114,9 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   BuildKit cannot resolve the name `mirror` itself (its resolver is the VM's Unbound). Tested on
   VM 210: the layer came from the mirror in 0.5 s. Without a mirror the step writes no
   configuration; if the mirror fails mid-build BuildKit falls back to Docker Hub. Base images are
-  pinned by digest, so the mirror cannot change what is built or published.
+  pinned by digest, so the mirror cannot change what is built or published. In the first run,
+  three of the four image jobs still downloaded the layer slowly: from the GitHub layer cache
+  (`cache-from: type=gha`), which the Proxmox runners therefore no longer read.
 - Checkout stalls: a connection to github.com sometimes hangs in the TLS handshake on the HMLAB
   link, and libcurl then waits its built-in 300-second connect timeout, which git cannot shorten
   (`http.lowSpeedTime` only applies once data flows; tested). On 2026-11-19 three checkouts hung
