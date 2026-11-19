@@ -8,13 +8,18 @@ if command -v trivy >/dev/null 2>&1; then
   echo 'HMLAB_TRIVY=true' >> "$GITHUB_ENV"
   echo "Trivy from the runner image: $(trivy --version | head -n 1)"
 fi
-db=/opt/hmlab-ci/trivy/current/db
-if [ -s "$db/trivy.db" ] && updated=$(jq -er .UpdatedAt "$db/metadata.json" 2>/dev/null) &&
+# Resolve the link once: the refresh may switch "current" during the job, but keeps the
+# previous copy until the next refresh, 6 hours later.
+dir=$(readlink -f /opt/hmlab-ci/trivy/current 2>/dev/null || true)
+if [ -n "$dir" ] && [ -s "$dir/db/trivy.db" ] && updated=$(jq -er .UpdatedAt "$dir/db/metadata.json" 2>/dev/null) &&
    age=$(( $(date +%s) - $(date -d "$updated" +%s) )) && [ "$age" -ge 0 ] && [ "$age" -lt 86400 ]; then
-  # trivy-action's default cache directory; the copy keeps the shared database read-only.
-  mkdir -p "$GITHUB_WORKSPACE/.cache/trivy"
-  cp -R "$db" "$GITHUB_WORKSPACE/.cache/trivy/"
-  echo 'TRIVY_SKIP_DB_UPDATE=true' >> "$GITHUB_ENV"
+  # The database (1.7 GB unpacked) is read in place from the read-only mount; the scan cache
+  # stays in memory, so Trivy writes nothing there.
+  {
+    echo "HMLAB_TRIVY_CACHE_DIR=$dir"
+    echo 'TRIVY_CACHE_BACKEND=memory'
+    echo 'TRIVY_SKIP_DB_UPDATE=true'
+  } >> "$GITHUB_ENV"
   echo "Vulnerability database from the runner VM, built $updated"
 else
   echo '::notice::No vulnerability database under 24 hours old on this runner VM; Trivy downloads it.'

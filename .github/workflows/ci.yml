@@ -251,6 +251,7 @@ jobs:
           format: table
           exit-code: '0'
           skip-setup-trivy: ${{ env.HMLAB_TRIVY == 'true' }}
+          cache-dir: ${{ env.HMLAB_TRIVY_CACHE_DIR || format('{0}/.cache/trivy', github.workspace) }}
           # Saving the vulnerability database to the GitHub cache is an upload over the HMLAB ADSL
           # link (14 minutes once); the Proxmox runners download it instead.
           cache: ${{ env.GITHUB_CACHE }}
@@ -263,4 +264,5 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           skip-setup-trivy: true
+          cache-dir: ${{ env.HMLAB_TRIVY_CACHE_DIR || format('{0}/.cache/trivy', github.workspace) }}
           cache: ${{ env.GITHUB_CACHE }}
