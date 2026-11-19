@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## External-disk backup plan (plan only)
+
+2026-11-19. Read-only inventory and plan in `docs/handover/16-external-disk-backup-plan.md`. Odoo
+instances are excluded by owner decision. Findings: every VM is on standalone `hmlab2`, and the host
+has no vzdump job. Workers and the RustFS VM share one 16 TB desktop disk (`/dev/sdb`), so platform
+DB/etcd backups are not yet off that disk. Not done: no disk attached, no backup run, no host or
+cluster change. Next: the owner decides the open items in the plan, then `run.sh` gets written and
+reviewed.
+
 ## Small plan capacity test (records only)
 
 2026-11-19. `loadtest1` was temporarily set to Odoo 0.5 CPU / 768 MiB and PostgreSQL 1 CPU / 768 MiB
