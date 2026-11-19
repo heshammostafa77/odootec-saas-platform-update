@@ -101,8 +101,15 @@ github:
       nodes: [k8s-w01, k8s-w02]
     databaseInstances: 1
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
-    odooImage: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c
+    # No odooImage: without it the portal adds no 20-community release, so demos offer Enterprise only.
     odooReleases:
+      - id: 18-enterprise
+        version: "18.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:0ad14da5cae302bd11caff7d9262811808c72a007bfc6e45eacdcf05c01bb113
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        sharedStateConfigMap: project-shared-state-18
       - id: 19-enterprise
         version: "19.0"
         edition: Enterprise
