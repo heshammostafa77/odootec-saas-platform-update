@@ -101,6 +101,17 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
   `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
+- Checkout stalls: a connection to github.com sometimes hangs in the TLS handshake on the HMLAB
+  link, and libcurl then waits its built-in 300-second connect timeout, which git cannot shorten
+  (`http.lowSpeedTime` only applies once data flows; tested). On 2026-11-19 three checkouts hung
+  exactly 5 minutes before `actions/checkout`'s retry succeeded in seconds. The runner image
+  installs `vm/git-watchdog` as `/usr/bin/git` (the real git is `/usr/bin/git.hmlab-real`;
+  `actions/checkout` calls git by that path). For `fetch`, `clone`, `ls-remote` and `pull` it
+  adds `http.lowSpeedLimit=1000`/`http.lowSpeedTime=30` and stops the command (exit 128) when git
+  and its helpers have read or written nothing for 60 seconds (`/proc/<pid>/io`); GitHub sends
+  keep-alive data while it prepares a pack, so a working fetch keeps moving. `actions/checkout`
+  then retries. Other git commands run the real git directly. `HMLAB_GIT_WATCHDOG=0` turns it
+  off; `HMLAB_GIT_STALL_SECONDS` changes the limit.
 - Trivy and GitHub Actions come from local copies on the VM. Every image job used to install
   Trivy by cloning its repository from GitHub, download its vulnerability database (~30 s) and
   download 8 actions (~14 s); the Trivy install timed out twice on 2026-11-19 and failed the run.

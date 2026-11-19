@@ -36,6 +36,7 @@ FILES = {
     '/etc/systemd/system/hmlab-ci-firewall.service': 'hmlab-ci-firewall.service',
     '/etc/systemd/system/unbound.service.d/hmlab-ci.conf': 'unbound-hmlab-ci.conf',
     '/etc/hmlab-ci/runner/Dockerfile': 'Dockerfile',
+    '/etc/hmlab-ci/runner/git-watchdog': 'git-watchdog',
 }
 # Files with placeholders.
 TEMPLATES = {

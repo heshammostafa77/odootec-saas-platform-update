@@ -8,6 +8,13 @@ RUN apt-get update \
       ca-certificates curl git jq unzip zstd xz-utils python3 python3-venv python3-pip postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
+# git with a stall watchdog (git-watchdog): a fetch whose connection stalls is stopped after 60 s
+# of no activity instead of libcurl's 300-second connect timeout, so actions/checkout retries.
+# actions/checkout runs /usr/bin/git by path, so the watchdog takes that name.
+COPY --chmod=0755 git-watchdog /usr/local/lib/hmlab/git-watchdog
+RUN mv /usr/bin/git /usr/bin/git.hmlab-real \
+ && ln -s /usr/local/lib/hmlab/git-watchdog /usr/bin/git && git --version
+
 # Trivy for the image scans: on these runners the workflows skip setup-trivy, which clones
 # Trivy's repository from GitHub on every job. Checked against the release checksums. Keep
 # TRIVY_VERSION at the version the pinned aquasecurity/trivy-action installs.

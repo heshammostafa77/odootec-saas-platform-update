@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+"""git with a stall watchdog, installed as /usr/bin/git in the HMLAB CI runner image.
+
+On the HMLAB internet link a connection to github.com sometimes stalls in the TLS handshake;
+libcurl then waits its built-in 300-second connect timeout, which git cannot shorten
+(http.lowSpeedTime only applies once data flows). actions/checkout retries a failed fetch, so
+failing fast turns a 5-minute hang into about a minute.
+
+fetch, clone, ls-remote and pull run with a watchdog: if git and its helpers (git-remote-https,
+index-pack) read or write no bytes at all for HMLAB_GIT_STALL_SECONDS (default 60), the command
+is killed and exits 128 like any failed fetch. GitHub sends keep-alive data while it prepares a
+pack, and index-pack does disk I/O, so a working fetch keeps moving. Every other git command
+runs the real git directly. HMLAB_GIT_WATCHDOG=0 turns the watchdog off.
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+
+REAL = os.environ.get('HMLAB_GIT_REAL', '/usr/bin/git.hmlab-real')
+NETWORK = {'fetch', 'clone', 'ls-remote', 'pull'}
+# Global options that take their value as the next argument.
+WITH_VALUE = {'-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
+              '--exec-path', '--attr-source'}
+
+
+def subcommand(args):
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in WITH_VALUE:
+            i += 2
+        elif arg.startswith('-'):
+            i += 1
+        else:
+            return arg
+    return None
+
+
+def group_io(pgid):
+    """Bytes read plus written by every process in the group, or None if unreadable."""
+    total, seen = 0, False
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f'/proc/{pid}/stat') as stat:
+                fields = stat.read().rsplit(')', 1)[1].split()
+            if int(fields[2]) != pgid:  # field 5 of stat: process group
+                continue
+            with open(f'/proc/{pid}/io') as io:
+                counters = dict(line.split(':', 1) for line in io.read().splitlines())
+            total += int(counters['rchar']) + int(counters['wchar'])
+            seen = True
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+    return total if seen else None
+
+
+def watched(argv, stall):
+    # argv[0] stays 'git', as callers and git itself expect.
+    command = ['git', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30'] + argv
+    child = subprocess.Popen(command, executable=REAL, start_new_session=True)
+
+    def forward(signum, _frame):
+        try:
+            os.killpg(child.pid, signum)
+        except ProcessLookupError:
+            pass
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, forward)
+
+    last, moved = None, time.monotonic()
+    while child.poll() is None:
+        current = group_io(child.pid)
+        now = time.monotonic()
+        if current is None or current != last:
+            # Unreadable counters mean no evidence of a stall: never kill on them.
+            last, moved = current, now
+        elif now - moved >= stall:
+            sys.stderr.write(f'hmlab git watchdog: no network or disk activity for {stall} s; '
+                             'stopping git so the caller can retry\n')
+            sys.stderr.flush()
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            return 128
+        time.sleep(1)
+    code = child.returncode
+    return 128 + -code if code < 0 else code
+
+
+def main(argv):
+    if os.environ.get('HMLAB_GIT_WATCHDOG', '1') == '0' or subcommand(argv) not in NETWORK:
+        os.execv(REAL, ['git'] + argv)
+    try:
+        stall = max(5, int(os.environ.get('HMLAB_GIT_STALL_SECONDS', '60')))
+    except ValueError:
+        stall = 60
+    return watched(argv, stall)
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
