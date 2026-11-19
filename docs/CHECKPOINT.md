@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Large plan capacity test (records only)
+
+2026-11-19. `loadtest1` was temporarily raised to Odoo 2 CPU / 2 GiB (direct `kubectl patch`,
+reverted; containers verified identical to before, `report.url` back on 8069, test records
+removed). Threaded: 0 errors to 200 users, p95 190 ms at 150; 4 HTTP workers about the same.
+About 75 concurrent people smoothly per Large instance (Standard about 25). Every instance Large on
+one s-8vcpu-16gb cluster: 10+10 = 7 nodes, $775.10/month (Standard 6, $679.10); 50+50 = 32 nodes,
+$3,262.70. Report: `docs/odoo-large-plan-capacity-and-digitalocean-sizing.pdf`; numbers in
+`scripts/loadtest/README.md`. Not built: a Large size in the Store and portal (SaaS instances have no
+size or worker setting today). Nothing deployed.
+
 ## HTTP workers: PDF deadlock fixed (deployed)
 
 A load test on the disposable `loadtest1` SaaS instance (2026-11-18) showed that with 2 HTTP

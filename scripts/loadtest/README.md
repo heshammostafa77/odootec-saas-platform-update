@@ -143,3 +143,21 @@ errors and no stall (146 PDF prints), but slower than threaded mode from 30 user
 Two workers handle two requests at a time, so a PDF or a login occupies a worker and other clicks
 queue; Odoo memory was 530 MiB (threaded 330 MiB). Keep threaded mode at 1 CPU. The full write-up
 with the DigitalOcean sizing impact is `docs/odoo-capacity-and-digitalocean-sizing.pdf`.
+
+**2026-11-19, loadtest1 as a Large instance: Odoo 2 CPU / 2 GiB.** Same apps, data and method;
+steps up to 200 users; Odoo limits raised with a direct, reverted `kubectl patch` (PostgreSQL
+unchanged). Both runs had 0 errors and no restarts.
+
+| Concurrent users | 10 | 20 | 30 | 50 | 75 | 100 | 150 | 200 |
+|---|---|---|---|---|---|---|---|---|
+| Threaded: p95 | 140 ms | 150 ms | 120 ms | 130 ms | 140 ms | 150 ms | 190 ms | 670 ms |
+| Threaded: Odoo CPU avg / throttled | 0.07 / 1% | 0.09 / 1% | 0.12 / 1% | 0.21 / 1% | 0.38 / 3% | 0.49 / 4% | 0.87 / 11% | 1.30 / 33% |
+| 4 workers: p95 | 140 ms | 140 ms | 130 ms | 120 ms | 130 ms | 130 ms | 390 ms | 600 ms |
+| 4 workers: Odoo CPU avg / throttled | 0.06 / 0% | 0.09 / 0% | 0.14 / 0% | 0.20 / 0% | 0.38 / 0% | 0.43 / 0% | 0.76 / 3% | 0.92 / 6% |
+
+Odoo memory: threaded 240 MiB, 4 workers 770 MiB; PostgreSQL at most 0.48 CPU / 430 MiB. With 4
+workers 301 PDFs printed with 0 failures (the PR #161 fix). A Large instance serves about three
+times the Standard instance: about 75 concurrent people smoothly, about 100 acceptable. At 2 CPU
+threaded and 4 workers are about equal; threaded stays the default. Full write-up with the
+one-cluster DigitalOcean costs when every instance is Large (10+10 to 50+50):
+`docs/odoo-large-plan-capacity-and-digitalocean-sizing.pdf`.
