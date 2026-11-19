@@ -16,6 +16,15 @@ export const buildJobRetention = settings => {
   return value;
 };
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
+const networkRetryMs = 15 * 60000;
+const transientCodes = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET', 'UND_ERR_CLOSED']);
+// Network failures and GitHub's own outages (5xx, rate limiting) are worth retrying; anything else is a real error.
+export function transientNetworkError(error) {
+  const code = error?.cause?.code || error?.code;
+  return error?.message === 'fetch failed' || ['TimeoutError', 'AbortError'].includes(error?.name) || transientCodes.has(code) ||
+    error?.status === 429 || (error?.status >= 500 && error?.status < 600);
+}
 const readmeSkipMessage = 'README-only push; Odoo checks skipped';
 // Build sources (`<build>-src-N`, `<build>-runner`) live in etcd. Once a build is finished and no
 // project Deployment or running pod mounts them, they are pruned so etcd does not fill up.
@@ -983,7 +992,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         } catch (error) {
           const state = JSON.parse(record.data.state);
           console.error('Build reconciliation:', state.id, error.message);
-          if (state.phase === 'queued') await save(record, state, 'failed', error.message);
+          if (state.phase === 'queued') {
+            // A short internet drop (GitHub unreachable) must not fail a build that has not started:
+            // keep it queued and retry for a while, then report the real error.
+            const since = state.networkErrorSince || new Date().toISOString();
+            if (transientNetworkError(error) && Date.now() - Date.parse(since) < networkRetryMs)
+              await save(record, { ...state, networkErrorSince: since }, 'queued', 'GitHub is unreachable; retrying automatically');
+            else await save(record, state, 'failed', error.message);
+          }
           // During rollout retain the phase; never run old code on a partially upgraded DB.
         }
         break;

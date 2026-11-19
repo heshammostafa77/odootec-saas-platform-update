@@ -941,3 +941,34 @@ test('object-stored fresh Staging copies are downloaded for the refresh and dele
     'python3 -c \\"$SNAPSHOT_STORE\\" get '+id+'-source.dump /backups/'+id+'-source.dump; '));
   assert.equal(Object.fromEntries(refresh.env.filter(e=>e.value).map(e=>[e.name,e.value])).SNAPSHOT_PREFIX,'portal-project-backups/build-snapshots/sample-stg/');
 });
+test('a short GitHub outage keeps a queued build queued; a long one fails it', async () => {
+  const { transientNetworkError } = await import('../chart/app/builds.mjs');
+  assert.ok(transientNetworkError(new TypeError('fetch failed')));
+  assert.ok(transientNetworkError(Object.assign(Error('x'), { status: 502 })));
+  assert.ok(!transientNetworkError(Object.assign(Error('Not Found'), { status: 404 })));
+  assert.ok(!transientNetworkError(Error('Invalid build identifier')));
+  const run = async (state) => {
+    const record = { metadata: { name: state.id, resourceVersion: '1' }, data: { state: JSON.stringify(state) } };
+    const writes = [];
+    const k = async (path, body, method = body ? 'POST' : 'GET') => {
+      if (body) { writes.push(body); return { status: 200, data: body }; }
+      if (path.includes('labelSelector=hmlab.io%2Fbuild-record')) return { status: 200, data: { items: [record] } };
+      throw Error('Unexpected read ' + path);
+    };
+    const pipeline = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'test', postgresImage: 'postgres' } },
+      resolveEnvironment: async () => ({ record: { data: { name: 'sample' } } }), installationToken: async () => 'test-token',
+      apiRequest: async () => { throw new TypeError('fetch failed'); } });
+    const errors = console.error; console.error = () => {};
+    try { await pipeline.refresh(); } finally { console.error = errors; }
+    return JSON.parse(writes.at(-1).data.state);
+  };
+  const base = { id: 'build-' + 'c'.repeat(32), environment: 'sample', project: 'sample', branch: 'PRD', sha, fullName: 'o/sample',
+    phase: 'queued', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  const retried = await run(base);
+  assert.equal(retried.phase, 'queued');
+  assert.match(retried.message, /retrying/);
+  assert.ok(retried.networkErrorSince);
+  const expired = await run({ ...base, networkErrorSince: new Date(Date.now() - 16 * 60000).toISOString() });
+  assert.equal(expired.phase, 'failed');
+  assert.equal(expired.message, 'fetch failed');
+});
