@@ -1,0 +1,178 @@
+# OdooTec Demos on HMLAB: infrastructure and install runbook
+
+This runbook covers the infrastructure for the OdooTec Demos stack. The plan and API are in
+`docs/demos-portal/PLAN.md` and `docs/demos-portal/ENGINE-API.md`.
+
+The stack is fully separate from the SaaS/Project portal (`platform-setup`), the Store
+and customer projects. **Nothing here is applied automatically.** Each numbered step
+is a separate, approved operation.
+
+## Rules for every step
+
+- **Cluster access:** use
+  `sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf` and
+  `sudo -n helm --kubeconfig /etc/kubernetes/admin.conf`. Confirm the context is
+  `kubernetes-admin@kubernetes`.
+- **Before you start:** record `helm list -A` and
+  `kubectl get gateway hmlab-gateway -n metallb-test -o yaml`.
+- **Releases that must not change:** `platform-setup`, `platform-ui-preview`,
+  `hmlab-terminal-assets` and `odootec-store` keep their revisions. Compare them again
+  at the end.
+- **Secrets:** create them from protected files. Never print a Secret value or put it
+  in Git, shell history or logs.
+
+## What gets created
+
+| Object | Where | File |
+| --- | --- | --- |
+| Namespaces `demos-engine`, `demos-projects`, `odootec-demos` | cluster | `namespaces.yaml` |
+| StorageClasses `demos-capped-local` (demo instances) and `hmlab-demos-db-local` (the two app databases), plus the two app-database PVs | cluster | `storage.yaml` |
+| Demo volume pool PVs, `hmlab-demos-<worker>-pool-NN` | cluster | `pool-pvs.py` (generated) |
+| CNPG `demos-engine-catalog` and `odootec-demos-db` | `demos-engine`, `odootec-demos` | `databases.yaml` |
+| RustFS ObjectStores and daily ScheduledBackups for the two app databases | same | `backups.yaml` |
+| Certificate `hmlab-demos-wildcard` for `*.demos.odootec.com` | `metallb-test` | `certificate.yaml` |
+| **Shared:** a new `https-demos` listener on `hmlab-gateway`; the existing listeners are unchanged | `metallb-test` | `gateway-listener.json` |
+| DNS: A `*.demos` → `41.32.30.29`, DNS only | Cloudflare zone `odootec.com` | by hand |
+
+## Install order
+
+1. **GitHub App (the user).**
+   - Register a private App named **OdooTec Demos**.
+     - Permission: Repository contents, read-only.
+     - Webhook: inactive.
+     - Callback URL: an unused placeholder.
+   - Install it on the template repositories only.
+   - Save these credential files privately: App ID, client ID, client secret,
+     private key, and a random webhook secret.
+   - Note the installation ID.
+
+2. **DNS (approved).** In Cloudflare zone `odootec.com`, create A `*.demos` →
+   `41.32.30.29`, proxy off (DNS only). Then check that `dig +short x.demos.odootec.com`
+   returns `41.32.30.29`.
+
+3. **Volume pool on the workers (approved; run on each of `k8s-w01` and `k8s-w02`).**
+   - Each demo needs **two** 2 GiB volumes on the same worker. At the cap of 20 demos,
+     that is 10 pairs per worker: 20 volumes and 40 GiB of fully allocated files on each
+     worker.
+   - Before you start, check that each worker still has more than 60 GiB free.
+   - Use the same layout as the production pool (`docs/CHECKPOINT.md`, "Production
+     storage pool expansion"): one fully allocated backing file per volume, ext4, a
+     systemd mount enabled at boot, and the volume data in a `data` directory inside the
+     mount.
+   - **Before running the commands below, compare them with an existing
+     `production-capped` pool unit on the worker** and adapt them if they differ.
+
+   ```sh
+   # As root on the worker; NN = 01..20
+   for NN in $(seq -w 1 20); do
+     dir=/var/lib/hmlab-volumes/demos-capped/pool-$NN
+     img=/var/lib/hmlab-volumes/demos-capped/pool-$NN.img
+     mkdir -p "$dir"
+     fallocate -l 2G "$img" && mkfs.ext4 -q -F "$img"
+     unit=$(systemd-escape -p --suffix=mount "$dir")
+     printf '[Unit]\nDescription=OdooTec Demos volume pool-%s\n[Mount]\nWhat=%s\nWhere=%s\nType=ext4\nOptions=loop,nodev,nosuid\n[Install]\nWantedBy=local-fs.target\n' \
+       "$NN" "$img" "$dir" > "/etc/systemd/system/$unit"
+     systemctl daemon-reload && systemctl enable --now "$unit"
+     mkdir -p "$dir/data"
+   done
+   ```
+
+   Then generate and apply the PVs:
+
+   ```sh
+   python3 pool-pvs.py --per-worker 20 > /tmp/demos-pool.yaml
+   kubectl apply -f /tmp/demos-pool.yaml
+   ```
+
+   Also create the two app-database directories:
+   - `/var/lib/hmlab-volumes/demos-engine-catalog` on `k8s-w01`;
+   - `/var/lib/hmlab-volumes/odootec-demos-db` on `k8s-w02`.
+
+4. **Namespaces, storage, certificate (approved).**
+
+   ```sh
+   kubectl apply -f namespaces.yaml -f storage.yaml -f certificate.yaml
+   ```
+
+   Wait for `kubectl get certificate hmlab-demos-wildcard -n metallb-test` to show
+   `READY True`.
+
+5. **Gateway listener (approved; shared object).**
+
+   ```sh
+   kubectl get gateway hmlab-gateway -n metallb-test -o json > /tmp/gateway-before.json
+   kubectl patch gateway hmlab-gateway -n metallb-test --type=json --patch-file gateway-listener.json
+   ```
+
+   - The patch's `test` operation fails safely if the listener order is not the one
+     recorded on 2026-11-19 (`http`, `https-dev`).
+   - Diff the spec before and after: only the `https-demos` listener may be added.
+   - Check that `https-dev` still serves `portal.dev.odootec.com` and a customer
+     address.
+
+6. **Secrets (approved; values from protected files).**
+
+   | Namespace | Secret | Keys |
+   | --- | --- | --- |
+   | `demos-engine` | `demos-engine-auth` | `password` |
+   | `demos-engine` | `demos-engine-session` | `session-key` (at least 32 characters) |
+   | `demos-engine` | `demos-github-app` | `app-id`, `client-id`, `client-secret`, `private-key`, `webhook-secret` |
+   | `demos-engine` | `demos-connect` | as `project-connect` in `hmlab-platform` (new random value) |
+   | `demos-engine` | `demos-engine-catalog-app` | `username` (`portal_catalog_app`), `password`; type `kubernetes.io/basic-auth` |
+   | `demos-engine` | `demos-engine-catalog-ca` | `ca.crt`, copied from the CNPG `demos-engine-catalog-ca` Secret after step 7 |
+   | `demos-engine` and `odootec-demos` | `demos-provider` | `token`; the **same** random token in both |
+   | `demos-engine`, `demos-projects` and `odootec-demos` | `hmlab-registry-pull` | copy of the registry pull Secret |
+   | `demos-engine` and `odootec-demos` | `hmlab-rustfs` | copy, as for `odootec-store` |
+   | `odootec-demos` | `odootec-demos-session`, `odootec-demos-mfa`, `odootec-demos-smtp` | see `apps/demos` chart values; SMTP for `demos@odootec.com` |
+
+7. **Databases (approved).**
+
+   ```sh
+   kubectl apply -f databases.yaml -f backups.yaml
+   ```
+
+   - Wait until both clusters are healthy.
+   - On the engine catalog's primary, apply `scripts/platform-catalog-fresh.psql` and
+     then `scripts/demo-templates.psql` with `psql`, as the database owner.
+
+8. **Demo engine (approved).** After PR "Portal: demo engine mode" is merged:
+
+   ```sh
+   helm upgrade --install demos-engine ./apps/portal/chart -n demos-engine \
+     -f environments/hmlab-demos/engine.yaml --set-string github.installationId=<id>
+   ```
+
+   - The engine must have no public route: `kubectl get httproute -A` shows only
+     `demos-https-redirect` in `metallb-test` for it.
+   - `/healthz` must answer 200 on the Pod.
+
+9. **Demos portal (approved).** Install `odootec-demos` from `apps/demos/chart` (its own
+   PR). Then **the user** creates `hmr@odootec.com` with the admin CLI and enrolls
+   Google Authenticator.
+
+10. **Verify:**
+    - `https://portal.demos.odootec.com` loads.
+    - In Admin → Templates, map one template and run **Test this commit**.
+    - With an example consultant account, a demo becomes Ready at
+      `<label>.demos.odootec.com`, Odoo cannot send mail, and removing the demo deletes
+      its objects and frees its volumes.
+    - `helm list -A` shows the four protected releases unchanged, and customer login
+      pages answer 200.
+
+## Rollback and removal
+
+Work in reverse order:
+
+1. `helm uninstall odootec-demos -n odootec-demos` and
+   `helm uninstall demos-engine -n demos-engine`.
+2. Delete namespaces `odootec-demos`, `demos-projects` and `demos-engine`. Take a final
+   `pg_dump` first if wanted.
+3. Remove the listener: find its index in `spec.listeners`, then
+   `kubectl patch gateway hmlab-gateway -n metallb-test --type=json -p '[{"op":"remove","path":"/spec/listeners/<index>"}]'`.
+   Delete Certificate `hmlab-demos-wildcard` and Secret `hmlab-demos-wildcard-tls`.
+4. Delete the pool and app-database PVs (`hmlab-demos-*`) and both StorageClasses. On
+   each worker, disable the `demos-capped` mount units and delete their backing files.
+5. Delete the `*.demos` DNS record. The user removes the **OdooTec Demos** GitHub App.
+
+None of these steps touch `hmlab-platform`, `hmlab-projects`, `odootec-store`, the
+`https-dev` listener or customer data.

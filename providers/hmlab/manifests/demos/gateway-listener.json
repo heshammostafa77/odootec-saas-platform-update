@@ -1,0 +1,13 @@
+[
+  {"op": "test", "path": "/spec/listeners/1/name", "value": "https-dev"},
+  {"op": "add", "path": "/spec/listeners/-", "value": {
+    "name": "https-demos",
+    "hostname": "*.demos.odootec.com",
+    "port": 443,
+    "protocol": "HTTPS",
+    "tls": {"mode": "Terminate", "certificateRefs": [{"name": "hmlab-demos-wildcard-tls"}]},
+    "allowedRoutes": {"namespaces": {"from": "Selector", "selector": {"matchExpressions": [
+      {"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["demos-projects", "odootec-demos"]}
+    ]}}}
+  }}
+]
