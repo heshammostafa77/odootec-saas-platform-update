@@ -29,6 +29,10 @@ concurrency:
 env:
   NODE_VERSION: '24'
   PYTHON_VERSION: '3.12'
+  # actions/cache (used by setup-node and setup-python) waits up to 10 minutes on a stalled
+  # download; on the HMLAB link that hit the 10-minute job limit. Give up after 2 minutes and
+  # continue without the cache instead.
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
 
 jobs:
   guard:

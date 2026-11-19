@@ -6399,3 +6399,13 @@ published all three images on VM 211 runners in about 2 minutes (the Docker Hub 
 `PUBLISH_RUNNER` stays set. If a publish fails because of the HMLAB link, re-run the failed job;
 to move publishing back to GitHub-hosted, `gh variable delete PUBLISH_RUNNER`.
 
+## CI bottlenecks: cache timeout and 14 runners (2026-11-19)
+
+Job timings showed two bottlenecks. (1) GitHub cache downloads stall on the HMLAB link: a `main`
+run (`fb18e93`) was cancelled after `setup-node`'s npm cache download hung for 10 minutes, and a
+Trivy cache save took 14 minutes in another run. `ci.yml` now sets
+`SEGMENT_DOWNLOAD_TIMEOUT_MINS=2`. (2) A full run has 13 jobs but VM 210 ran 8, so the guard,
+installer and image jobs waited 3–4 minutes. Owner approved: VM 210 drained (controller stopped,
+busy jobs finished), resized to 24 vCPU / 48 GiB, `MAX_RUNNERS=14`. Only the guard job fetches
+full Git history (gitleaks; 662 commits, 5.6 MiB, about 7 s).
+
