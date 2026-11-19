@@ -11,8 +11,9 @@ The owner's 4 TB WD My Passport (exFAT, existing data kept) was attached to `hml
 encrypted with the etcd snapshot key), Kubernetes objects, `platform`/`odootec_store` dumps
 (encrypted), registry 142/142 tags, Git mirrors, and VM 201 (encrypted) and 9000 images. All checks
 passed and the disk was unmounted. Read-only on the cluster except `kubectl exec pg_dump` on the two
-platform primaries and a vzdump snapshot of VM 201. Next: second disk with
-`providers/hmlab/ext-backup/run.sh` (not yet run end to end as a script). Open: DNS/FortiGate
+platform primaries and a vzdump snapshot of VM 201. The second disk (2 TB Seagate,
+exFAT `Transcend`) was filled by `providers/hmlab/ext-backup/run.sh` end to end in 9 min, with
+the same checks (19 GB), then unmounted. Next: keep one disk offsite and repeat with the script. Open: DNS/FortiGate
 exports, Barman mirror, decisions in the plan.
 
 ## Small plan capacity test (records only)

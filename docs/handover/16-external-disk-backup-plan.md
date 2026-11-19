@@ -48,10 +48,16 @@ was deleted. The temporary etcd snapshot file on `k8s-cp01` was deleted.
 **Not included in this run:** the Barman/RustFS mirror of the two platform databases (no S3 client
 on the hosts; the `pg_dump` copies cover them), and the DNS/FortiGate exports (manual, owner).
 
-**Second disk:** plug it into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
-`mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX1 /mnt/hmlab-ext`). Then on
-`k8s-cp01` run `providers/hmlab/ext-backup/run.sh` and unmount when it finishes. Space needed: about 25 GB
-for each dated run.
+**Second disk (same day, 17:45–17:55 UTC):** a 2 TB Seagate ST2000LM003 (exFAT, label `Transcend`,
+partition 2) was filled by `providers/hmlab/ext-backup/run.sh` end to end in **9 min 14 s**
+with the same contents and checks (etcd rev 14459016, registry 142/142, VM images verified by
+decrypt + `zstd -t`, 1,090 checksummed files, 19 GB). It was then unmounted.
+
+**Next runs:** plug the disk into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
+`mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX<n> /mnt/hmlab-ext`). On
+`k8s-cp01`, run `providers/hmlab/ext-backup/run.sh`; it refuses to overwrite an existing dated
+folder. Then `ssh hmlab2 'cd / && sync && umount /mnt/hmlab-ext'`. Space: about 20 GB per run.
+Delete old dated folders by hand. Keep one disk away from the lab.
 
 ## 1. Key findings
 
