@@ -6558,3 +6558,20 @@ FortiGate could clamp for the whole LAN.
   would remove that upload.
 - Rollback: on a VM, remove the `git-watchdog` lines from `/etc/hmlab-ci/runner/Dockerfile` and
   run `systemctl start hmlab-ci-refresh.service`.
+
+## FortiGate SD-WAN: copper first, Home 4G as failover (2026-11-19)
+
+- Found (read-only review): the FortiGate (51G, FortiOS 7.0.19) already had a second line, Home 4G
+  (`We4G` on `lan3`, behind a 4G router), in one SD-WAN zone with the copper `wan`. Its only rule
+  used **Best Quality / latency** (Google DNS check), so new connections moved to 4G whenever the
+  copper line's latency rose, for example during uploads; the SD-WAN log showed a switch to 4G and
+  back within 7 seconds at 19:56 local. Connections that started on 4G used another public IP and
+  path. Whether this contributed to earlier CI or provisioning failures was not established.
+- Changed by the owner (~20:05 local): the rule is now **Lowest Cost (SLA)**, `wan` preferred,
+  required SLA "Google DNS" (latency 250 ms, jitter 50 ms, packet loss 5%). Copper carries all
+  traffic while it meets that; 4G takes over only when it does not. Verified afterwards: rule
+  criteria `SLA` with `wan` selected; copper ~42 ms / 0% loss, 4G ~73 ms / 0% loss.
+- Not covered: inbound access to the sites still uses copper's public IP, so a copper outage still
+  takes the public sites down (a Cloudflare Tunnel or the DigitalOcean move would address that).
+  "Default_DNS" out-of-SLA log entries come from a check the rule does not use.
+- Rollback: set the rule back to Best Quality, Google DNS, Latency.
