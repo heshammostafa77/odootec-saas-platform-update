@@ -6473,3 +6473,25 @@ FortiGate could clamp for the whole LAN.
   row is `retired`, so `mango.dev.odootec.com` is free. To do this in the UI: Store admin →
   Customers → the customer → the subscription → **Danger zone** → type the Odoo address →
   **Retire failed subscription**. The Requests page has no retire control.
+
+## CI runners: local Trivy, vulnerability database and pinned actions (2026-11-19)
+
+- Why: every image job installed Trivy from GitHub (`setup-trivy` clones Trivy's repository),
+  downloaded the vulnerability database (~30 s) and 8 actions (~14 s) over the HMLAB link; the
+  Trivy install timed out twice on 2026-11-19 (curl exit 28, `SSL connection timeout`).
+- Code: PR #187 (`ae1b80a`) and PR #188 (`d438b3e`); see `docs/PROXMOX-CI-RUNNERS.md`. Trivy 0.70.0
+  in the runner image; `hmlab-ci-cache-refresh` (5 minutes after boot and 01:30/07:30/13:30/19:30
+  UTC) keeps `/var/lib/hmlab-ci/trivy/current` (1.7 GB unpacked, read in place by the jobs) and
+  `/var/lib/hmlab-ci/actions` (11 archives, 17 MB); `hmlab-ci-job` mounts both read-only and sets
+  `ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE`. A database older than 24 hours is ignored (Trivy downloads).
+- Applied (owner approval) to VM 210 and VM 211. VM 211's job script kept its own form (no
+  package cache, by design); only the read-only mounts were added. The first image rebuild on 211
+  failed on a DNS drop (curl exit 6) and succeeded on retry. Both VMs: database built
+  2026-11-19 13:02 UTC, next refresh about 19:30 UTC.
+- Verified on PR #188's run (44562762963): all three image jobs used Trivy from the image and the
+  VM's database; action setup ~3 s (was ~14 s); both Trivy steps 5–13 s together (was ~70 s).
+- Still exposed: `actions/checkout` itself. In the same run a `git fetch` hung for exactly 5 minutes
+  (curl's default connect timeout, `SSL connection timeout`) before its retry succeeded; the
+  `main` run for PR #187 had two such 5-minute checkouts. Not fixed yet.
+- Rollback on a VM: `systemctl disable --now hmlab-ci-cache-refresh.timer`,
+  `rm -rf /var/lib/hmlab-ci/trivy /var/lib/hmlab-ci/actions`; jobs then download as before.

@@ -43,7 +43,7 @@ else
 fi
 
 # Local copies kept by hmlab-ci-cache-refresh, read-only: Trivy's vulnerability database (the
-# workflows copy it in when it is fresh) and the pinned GitHub Actions, which the runner then
+# workflows read it in place when it is fresh) and the pinned GitHub Actions, which the runner then
 # reads instead of downloading.
 if [ -d /var/lib/hmlab-ci/trivy ]; then
   set -- "$@" -v /var/lib/hmlab-ci/trivy:/opt/hmlab-ci/trivy:ro
