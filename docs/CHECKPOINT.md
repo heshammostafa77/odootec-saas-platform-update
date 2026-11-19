@@ -6409,3 +6409,12 @@ installer and image jobs waited 3–4 minutes. Owner approved: VM 210 drained (c
 busy jobs finished), resized to 24 vCPU / 48 GiB, `MAX_RUNNERS=14`. Only the guard job fetches
 full Git history (gitleaks; 662 commits, 5.6 MiB, about 7 s).
 
+## No DNS cache on hmlab2 itself (2026-11-19)
+
+Tried Unbound on the Proxmox host as well. Debian's Unbound AppArmor profile does not work with the
+Proxmox 7.0 kernel: every unix socket, including the `socketpair` its worker threads need, is
+denied ("failed protocol match"), even with `unix,` in the local override. The owner chose not to
+disable the profile on the hypervisor, so Unbound was purged and the host keeps `1.1.1.1`. The
+controllers only call the GitHub API and retry on the next poll, and the jobs run on the VMs,
+which do have the cache. Do not retry without a fixed AppArmor profile.
+
