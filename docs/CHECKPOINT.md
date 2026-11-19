@@ -6418,3 +6418,9 @@ disable the profile on the hypervisor, so Unbound was purged and the host keeps 
 controllers only call the GitHub API and retry on the next poll, and the jobs run on the VMs,
 which do have the cache. Do not retry without a fixed AppArmor profile.
 
+## Store admin Customers status column (2026-11-19)
+
+- PR #176 merged as `d1cde00`: the admin **Customers** list shows each instance's status badge in its own **Status** column instead of right after the instance name, so the badges line up; on phones it is a labelled Status row.
+- `odootec-store` upgraded from revision 69 to **70** with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 69 (another session, image `sha256:3e36ab38…` from `49c3938`) is included; the only Store change on top of it is this PR.
+- Store image `registry.dev.odootec.com/odootec-store@sha256:61154f4aee3497898be8a83d739df8a9929e95d3c8f9ed4c46d15c343a0ace1f` (publish run 44495431594). In the same run the `portal-catalog` image failed (`apk add --no-cache git` exited 1 in the base image); it was not deployed and is unrelated to this change.
+- Verified through the gateway: `/admin/customers` 200 and the live bundle contains the new column. Mock check: every badge at the same x on desktop and 390px, no page errors. Rollback: Store revision 69.
