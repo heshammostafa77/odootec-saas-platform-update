@@ -6355,3 +6355,16 @@ daemons and their containers use `169.254.53.53` (a dummy interface); the firewa
 the LAN. Applied live to both VMs without stopping jobs and checked from the VM, a job-style
 Docker-in-Docker daemon and containers inside it. New VMs get it from `render-user-data.py`.
 
+## Publishing runner trial (2026-11-19): back on GitHub-hosted
+
+The owner added **Actions: Read-only** to the token; the publish controller's 403s stopped. With
+`PUBLISH_RUNNER=hmlab`, a manual publish of `main`
+([44440758982](https://github.com/heshammostafa77/odootec-saas-platform/actions/runs/44440758982))
+ran all three jobs on VM 211 runners started on demand. `odootec-store` published in about 4
+minutes and `hmlab-sftp-import` in about 19. `portal-catalog` failed: at 02:00 UTC the HMLAB link
+dropped (also seen by the controller on `hmlab2`), and `apk add` inside the build hung for 17
+minutes before a TLS error. Unbound could not help, since nothing was cached yet for the Alpine
+mirror and the link itself was down. As agreed, `PUBLISH_RUNNER` was deleted again, and the failed
+job re-ran on GitHub-hosted in about 1 minute, so the run is green. VM 211 and its controller stay
+ready, idle and costing nothing. To try again: `gh variable set PUBLISH_RUNNER --body hmlab`.
+
