@@ -9,7 +9,7 @@ approval before it runs.
 Scope: an extra, local, encrypted copy of what is needed to **restore or rebuild the HMLAB platform**
 on an external hard disk. This copy comes on top of the existing RustFS/Barman backups.
 
-**Excluded by owner decision (2026-11-19): the Odoo instances.** The disk copy leaves out every
+**Excluded by owner decision (2026-11-19, confirmed): the Odoo instances.** The disk copy leaves out every
 managed SaaS and project Odoo instance: their CNPG databases in `hmlab-projects`, their
 filestores and PVs, their backup archives in RustFS (`portal-project-backups/`), the worker VM disk
 images that hold those volumes, and the Odoo test/drill instances (`hmlab-failover-pilot`,
@@ -294,10 +294,9 @@ first full copy, then quarterly (the database ones monthly).
 
 ## Decisions for the owner
 
-1. **Odoo instance exclusion confirmed?** As requested, tenant databases, filestores and backup
-   archives (KFC, talabat, aqary and all projects) are left off the disk. They then have no copy
-   off `/dev/sdb`. Alternative: add only the RustFS `portal-project-backups/` prefix (small, already
-   encrypted at rest on the disk).
+1. **Odoo instance exclusion: confirmed by the owner on 2026-11-19.** Tenant databases, filestores
+   and backup archives (KFC, talabat, aqary and all projects) stay off the disk. Their only copies
+   remain in RustFS on `/dev/sdb`.
 2. **Tenant metadata in etcd/Secret exports:** accept it (recommended, needed for a working etcd
    restore), or strip `hmlab-projects` Secrets from the YAML export only.
 3. **Manual or scheduled runs**, and therefore whether a LUKS keyfile is kept on `hmlab2`.
