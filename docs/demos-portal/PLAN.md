@@ -438,4 +438,4 @@ None of these steps touch `platform-setup`, `platform-ui-preview`,
 | D10b | Sender | `demos@odootec.com` (SMTP credentials supplied by the user as a Secret). |
 | D11 | Store | Not connected. |
 
-Build status is tracked in `docs/CHECKPOINT.md`.
+Build status is tracked in `docs/CHECKPOINT.md`. The engine API that the Demos portal calls is specified in [ENGINE-API.md](ENGINE-API.md). The engine reuses the managed-SaaS API and adds demo mode: builds from the template commit with no per-demo repository, mail neutralized, no backups, a `remove` action that never touches GitHub, and stored templates.
