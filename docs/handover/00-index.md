@@ -87,7 +87,7 @@
 | [14-decision-log.md](14-decision-log.md) | **[assumed]** Documented decisions, dates, rationale, and what was superseded. Start with `git log`, `HANDOVER.md`, `docs/CHECKPOINT.md`, and installer decision records. |
 | [15-live-verification-2026-11-15.md](15-live-verification-2026-11-15.md) | **[cluster]** Independent read-only verification of documents 00–14 against the live cluster and both source repositories, with the gaps they missed (Store database backup, etcd, installer drift, SFTP image provenance). |
 | [16-external-disk-backup-plan.md](16-external-disk-backup-plan.md) | **[live]** Plan (not yet run) for an encrypted external-disk backup of the HMLAB platform on `hmlab2`, excluding Odoo instances: inventory with sizes, tools, schedule, rotation, restore tests and rebuild order. |
-| [../demos-portal/PLAN.md](../demos-portal/PLAN.md) | **[code]** Proposal (2026-11-19, not built) for the OdooTec Demos portal `portal.demos.odootec.com`: consultant sign-up with approval, demo instances at `<name>.demos.odootec.com`, Settings → OdooTec Demos template mapping, mockups and open decisions. |
+| [../demos-portal/PLAN.md](../demos-portal/PLAN.md) | **[code]** Proposal (2026-11-19, not built) for a fully separate OdooTec Demos stack: demo platform `platform.demos.odootec.com` (second portal install, own GitHub App) and consultant portal `portal.demos.odootec.com`, demo instances at `<name>.demos.odootec.com`; mockups and open decisions. |
 
 ## Unverified
 
