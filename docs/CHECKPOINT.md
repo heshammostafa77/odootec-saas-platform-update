@@ -6495,3 +6495,23 @@ FortiGate could clamp for the whole LAN.
   `main` run for PR #187 had two such 5-minute checkouts. Not fixed yet.
 - Rollback on a VM: `systemctl disable --now hmlab-ci-cache-refresh.timer`,
   `rm -rf /var/lib/hmlab-ci/trivy /var/lib/hmlab-ci/actions`; jobs then download as before.
+
+## CI runners: git stall watchdog live (2026-11-19)
+
+- Why: `actions/checkout` fetches hung exactly 5 minutes (libcurl's built-in connect timeout during
+  a stalled TLS handshake; git has no setting for it, `http.lowSpeedTime` tested and does not
+  apply) before the retry succeeded. Three such hangs on 2026-11-19.
+- Code: PR #190 (`c3179fa`). The runner image installs `vm/git-watchdog` as `/usr/bin/git` (real
+  git: `/usr/bin/git.hmlab-real`); fetch/clone/ls-remote/pull are stopped after 60 s without any
+  I/O so checkout retries. `HMLAB_GIT_WATCHDOG=0` turns it off.
+- Applied (owner approval): runner image rebuilt on VM 210 (16:32 UTC) and VM 211 (16:40 UTC);
+  in both images a clone and fetch from GitHub worked through the wrapper (git 2.56.1).
+- Verified on VM 210: manual CI run 44567482841 on `main`, 13/13 jobs passed in 5.9 minutes,
+  checkouts 6–21 s (including the full-history checkout), the watchdog never fired. VM 211 is
+  exercised by the next publish run.
+- Also seen: publish run 44562307856 took 19.5 minutes; `docker/build-push-action`'s post step
+  spent ~16 minutes uploading a 31 KB build record and summary to GitHub (a 6-minute request
+  timeout, then silence). Not changed yet: `DOCKER_BUILD_SUMMARY=false` on the Proxmox runners
+  would remove that upload.
+- Rollback: on a VM, remove the `git-watchdog` lines from `/etc/hmlab-ci/runner/Dockerfile` and
+  run `systemctl start hmlab-ci-refresh.service`.
