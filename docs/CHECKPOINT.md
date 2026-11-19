@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Small plan capacity test (records only)
+
+2026-11-19. `loadtest1` was temporarily set to Odoo 0.5 CPU / 768 MiB and PostgreSQL 1 CPU / 768 MiB
+(`shared_buffers` 192 MB) with direct patches to the deployment and the CloudNativePG cluster, then
+reverted (both verified identical, `shared_buffers` back to 512 MB, test records removed). 0 errors to
+30 users; p95 120-160 ms to 10 users, 900 ms at 30. About 10 concurrent people smoothly. Every
+instance Small on one s-8vcpu-16gb cluster: 10+10 = 5 nodes, $583.10/month; 50+50 = 21 nodes,
+$2,206.70. With Small reservations the 15-volumes-per-node limit, not memory, sets the node count.
+Report: `docs/odoo-small-plan-capacity-and-digitalocean-sizing.pdf`. Not built: plan sizes in the
+Store and portal. Nothing deployed.
+
 ## Large plan capacity test (records only)
 
 2026-11-19. `loadtest1` was temporarily raised to Odoo 2 CPU / 2 GiB (direct `kubectl patch`,
