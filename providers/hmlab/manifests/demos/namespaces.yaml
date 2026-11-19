@@ -5,14 +5,7 @@ metadata:
   name: demos-engine
   labels:
     pod-security.kubernetes.io/enforce: restricted
----
-# Demo Odoo instances and their databases (same profile as hmlab-projects).
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: demos-projects
-  labels:
-    pod-security.kubernetes.io/enforce: baseline
+# demos-projects (demo instances) is created by the demos-engine Helm release itself.
 ---
 apiVersion: v1
 kind: Namespace

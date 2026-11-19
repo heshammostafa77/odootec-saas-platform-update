@@ -4,6 +4,7 @@
 # (namespace odootec-demos) calls its internal API. Demo instances run in demos-projects at
 # <name>.demos.odootec.com on the hmlab-gateway listener https-demos.
 #
+#   helm upgrade --install demos-terminal-assets ./apps/portal/terminal-chart -n demos-engine
 #   helm upgrade --install demos-engine ./apps/portal/chart -n demos-engine \
 #     -f environments/hmlab-demos/engine.yaml --set-string github.installationId=<OdooTec Demos installation id>
 #
@@ -24,9 +25,10 @@ gateway:
   redirect: false
   # The dev portal owns project-https-redirect in metallb-test.
   projectRedirectRoute: demos-https-redirect
-# No Shell in the engine, so no terminal-assets release.
+# The portal always loads the WebSocket library from the terminal assets, even with the Shell off,
+# so the engine has its own copy: release demos-terminal-assets (apps/portal/terminal-chart) in demos-engine.
 terminal:
-  configMap: ""
+  configMap: hmlab-terminal-assets
 # Bearer token shared with the Demos portal (key: token).
 managedSaasSecret: demos-provider
 internalApi:
@@ -40,12 +42,16 @@ networkPolicy:
       podLabels: {app.kubernetes.io/name: odootec-demos}
   database: {enabled: true, operatorNamespace: cnpg-system}
   defaultDenyIngress: true
+# The engine's own PostgreSQL cluster: its NetworkPolicy and setup page target this name.
+postgres:
+  clusterName: demos-engine-catalog
 catalog:
   enabled: true
   image: registry.dev.odootec.com/portal-catalog@sha256:f3136ec24a9903f6d68757be1d381622f8006dc2c80d6531dbd336a62a950c23
   imagePullSecret: hmlab-registry-pull
   host: demos-engine-catalog-rw.demos-engine.svc
-  existingSecret: demos-engine-catalog-app
+  # Not demos-engine-catalog-app: CloudNativePG creates that one for the database owner.
+  existingSecret: demos-engine-catalog-portal
   caSecret: demos-engine-catalog-ca
 resources:
   requests:
@@ -68,7 +74,8 @@ github:
   prometheusUrl: http://hmlab-monitor-kube-prometh-prometheus.hmlab-monitoring.svc:9090
   demos:
     enabled: true
-    maxRunning: 20
+    # Proof of concept: the HMLAB pool holds 4 demos (2 pairs per worker). Raise with the pool.
+    maxRunning: 4
   provisioning:
     proxy:
       mode: envoy-only

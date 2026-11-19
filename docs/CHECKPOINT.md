@@ -5,6 +5,30 @@ note and that action preserve deployment and verification history.
 
 ## OdooTec Demos stack: build in progress (2026-11-19)
 
+**Install progress (2026-11-19, evening):** PRs #198–#201 and #204 are merged, and
+`odootec_hr_demo` #1 makes the HR repository a minimal Odoo 20 template.
+
+- **GitHub:** the App **OdooTec Demos** is installed as `183804655` with Contents read on
+  `odootec_hr_demo` only. Its credential files are on `k8s-cp01` in `~/demos-github-app`
+  (mode 600, not in Git). DNS `*.demos.odootec.com` → `41.32.30.29` resolves.
+- **Worker pool:** the owner ran the runbook script from the MacBook. Each worker has
+  `demos-capped/pool-01..04`, 2 GiB each, mounted at boot.
+- **Created on the cluster** (new objects only):
+  - namespaces `demos-engine`, `demos-projects` and `odootec-demos`;
+  - both StorageClasses, plus 8 pool PVs and the 2 app-database PVs;
+  - the Certificate `hmlab-demos-wildcard`;
+  - copies of `hmlab-rustfs` and `hmlab-registry-pull`;
+  - the Secret `demos-engine-catalog-portal`;
+  - CNPG `demos-engine-catalog` and `odootec-demos-db`, both healthy, with daily backups;
+  - the catalog schema, from `platform-catalog-fresh.psql` and `demo-templates.psql`.
+- **Not done yet:**
+  - the `https-demos` Gateway listener;
+  - the remaining Secrets;
+  - the `demos-engine` and `odootec-demos` installs;
+  - the Demos portal image.
+- **Unchanged:** `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets` 1
+  and `odootec-store` 71. The demo cap is set to 4 to match the pool.
+
 The owner approved a **fully separate** demos stack. Plan, mockups and decisions are in
 PR #198 (`docs/demos-portal/PLAN.md`). The engine contract is `docs/demos-portal/ENGINE-API.md`.
 **Nothing is deployed yet.**

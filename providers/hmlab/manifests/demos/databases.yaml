@@ -13,14 +13,15 @@ spec:
     initdb:
       database: platform
       owner: platform
-      # The portal connects as portal_catalog_app (Secret demos-engine-catalog-app, created by hand);
+      # The portal connects as portal_catalog_app (Secret demos-engine-catalog-portal, created by hand;
+      # CloudNativePG itself creates demos-engine-catalog-app for the owner, so that name is taken);
       # scripts/platform-catalog-fresh.psql and scripts/demo-templates.psql are applied after creation.
   managed:
     roles:
       - name: portal_catalog_app
         ensure: present
         login: true
-        passwordSecret: {name: demos-engine-catalog-app}
+        passwordSecret: {name: demos-engine-catalog-portal}
   storage:
     storageClass: hmlab-demos-db-local
     size: 2Gi
