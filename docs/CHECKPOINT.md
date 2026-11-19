@@ -3,6 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Required status checks on `main` (GitHub setting)
+
+2026-11-19, with the owner's approval. `main` had no branch protection and no rulesets, so PR #193
+merged before its CI finished. A repository ruleset, **"main: CI must pass"** (id `27662539`), now
+targets the default branch. It requires all 13 `CI` jobs from GitHub Actions: the guard, portal, UI,
+Store, SFTP, installer, chart lint, three npm audits and three image scans. The policy is
+non-strict (no rebase required), with no bypass actors. Every job runs on every PR, with no path
+filters or skip conditions. Direct pushes to `main` are now refused as well. None had been made
+since the repository started. Renaming a CI job means updating the ruleset in the same change, or
+merges block. Change it under Settings → Rules → Rulesets, or with
+`gh api repos/heshammostafa77/odootec-saas-platform/rulesets/27662539`.
+
 ## External-disk backup: first copy taken (2026-11-19)
 
 Plan: `docs/handover/16-external-disk-backup-plan.md`. Odoo instances are excluded by owner decision.
