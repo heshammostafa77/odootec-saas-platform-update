@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## External-disk backup: first copy taken (2026-11-19)
+
+Plan: `docs/handover/16-external-disk-backup-plan.md`. Odoo instances are excluded by owner decision.
+The owner's 4 TB WD My Passport (exFAT, existing data kept) was attached to `hmlab2`. 20 GB were written to
+`HMLAB-backup/2026-11-19/`: host config, etcd and `/etc/kubernetes`, Secrets and Helm (these
+encrypted with the etcd snapshot key), Kubernetes objects, `platform`/`odootec_store` dumps
+(encrypted), registry 142/142 tags, Git mirrors, and VM 201 (encrypted) and 9000 images. All checks
+passed and the disk was unmounted. Read-only on the cluster except `kubectl exec pg_dump` on the two
+platform primaries and a vzdump snapshot of VM 201. The second disk (2 TB Seagate,
+exFAT `Transcend`) was filled by `providers/hmlab/ext-backup/run.sh` end to end in 9 min, with
+the same checks (19 GB), then unmounted. Next: keep one disk offsite and repeat with the script. Open: DNS/FortiGate
+exports, Barman mirror, decisions in the plan.
+
 ## GitHub repository cleanup (GitHub only)
 
 2026-11-19. The 24 `heshammostafa77` repositories that no platform uses were archived with

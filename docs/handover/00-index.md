@@ -86,6 +86,7 @@
 | [13-known-issues-and-shortcuts.md](13-known-issues-and-shortcuts.md) | **[assumed]** Exhaustive inventory of mocks, stubs, hardcoded values, insecure or incomplete behavior, missing tests, and home-lab dependencies, with impact and evidence. Start with implementation branches, test doubles, checkpoint gaps and live drift. |
 | [14-decision-log.md](14-decision-log.md) | **[assumed]** Documented decisions, dates, rationale, and what was superseded. Start with `git log`, `HANDOVER.md`, `docs/CHECKPOINT.md`, and installer decision records. |
 | [15-live-verification-2026-11-15.md](15-live-verification-2026-11-15.md) | **[cluster]** Independent read-only verification of documents 00–14 against the live cluster and both source repositories, with the gaps they missed (Store database backup, etcd, installer drift, SFTP image provenance). |
+| [16-external-disk-backup-plan.md](16-external-disk-backup-plan.md) | **[live]** Plan (not yet run) for an encrypted external-disk backup of the HMLAB platform on `hmlab2`, excluding Odoo instances: inventory with sizes, tools, schedule, rotation, restore tests and rebuild order. |
 
 ## Unverified
 
