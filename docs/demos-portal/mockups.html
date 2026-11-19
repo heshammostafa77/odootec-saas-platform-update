@@ -119,17 +119,16 @@
 </head>
 <body class="console">
 
-<!-- 1. Project portal: Settings → OdooTec Demos (template mapping) -->
-<section class="screen" id="portal-settings">
-  <div class="top pt"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos platform</span>
-    <nav><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Projects</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Infrastructure</a><a href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/></svg>Platform setup</a><a class="on" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Settings</a></nav>
-    <div class="who"><div class="avatar">HM</div>heshammostafa77</div>
-    <div class="menu"><a class="on" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8 5 2-5 2z"/></svg>OdooTec Demos<span class="new">NEW</span></a></div></div>
+<!-- 1. Demos portal admin: Templates (template mapping) -->
+<section class="screen" id="admin-templates">
+  <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
+    <nav><a href="#">Overview</a><a href="#">Consultants</a><a href="#">All demos</a><a class="on" href="#">Templates</a><a href="#">Settings</a><a href="#">Activity</a></nav>
+    <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
   <div>
     <div class="page">
-      <div class="head"><div><p class="eyebrow">Settings</p><h1>OdooTec Demos</h1>
-        <p class="muted" style="margin:6px 0 0;max-width:80ch">Map each demo template to a GitHub repository and pinned commit. Consultants on <b>portal.demos.odootec.com</b> see only the templates mapped here. Each new demo database is created from the pinned commit and initialized by the repository's <code>initial_database</code> module.</p></div>
-        <a class="btn" href="#">+ Add template</a></div>
+      <div class="head"><div><p class="eyebrow">Administration</p><h1>Demo templates</h1>
+        <p class="muted" style="margin:6px 0 0;max-width:80ch">Map each demo template to a GitHub repository and pinned commit. Consultants see only the templates mapped here. Each new demo database is created from the pinned commit and initialized by the repository's <code>initial_database</code> module.</p></div>
+        <span style="display:flex;gap:8px"><a class="btn" href="#">Test this commit</a><a class="btn" href="#">+ Add template</a></span></div>
       <div class="card"><table>
         <thead><tr><th>Template</th><th>GitHub repository</th><th>Branch · pinned commit</th><th>Odoo</th><th>Demos running</th><th>Status</th><th></th></tr></thead>
         <tbody>
@@ -147,15 +146,14 @@
           <div style="display:flex;gap:8px"><a class="btn primary" href="#">Save mapping</a><a class="btn ghost" href="#">Cancel</a></div></div>
         <div class="card" style="padding:20px"><h3 style="margin:0 0 8px">Demos environment</h3>
           <dl style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0">
-            <dt class="muted">This platform</dt><dd style="margin:0">platform.demos.odootec.com (separate from portal.dev)</dd>
-            <dt class="muted">Demos portal</dt><dd style="margin:0">portal.demos.odootec.com <span class="pill ok">Connected</span></dd>
+            <dt class="muted">Demo engine</dt><dd style="margin:0">Internal only <span class="pill ok">Connected</span></dd>
             <dt class="muted">Demo addresses</dt><dd style="margin:0"><code>&lt;name&gt;.demos.odootec.com</code></dd>
             <dt class="muted">Namespace</dt><dd style="margin:0"><code>demos-projects</code></dd>
             <dt class="muted">Running</dt><dd style="margin:0">8 of 20 demos (cluster cap)</dd>
             <dt class="muted">GitHub App</dt><dd style="margin:0">OdooTec Demos (4 repositories)</dd>
             <dt class="muted">Outgoing mail</dt><dd style="margin:0">Disabled in every demo (neutralized)</dd>
           </dl>
-          <p class="muted" style="margin:14px 0 0">Consultant limits and expiry are set by the Demos portal administrator.</p></div>
+          <p class="muted" style="margin:14px 0 0">Separate from portal.dev.odootec.com. Limits and expiry are on the Settings tab.</p></div>
       </div>
     </div>
   </div>
@@ -273,7 +271,7 @@
 <!-- 7. Admin: consultants and approvals -->
 <section class="screen" id="admin-consultants">
   <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
-    <nav><a href="#">Overview</a><a class="on" href="#">Consultants</a><a href="#">All demos</a><a href="#">Settings</a><a href="#">Activity</a></nav>
+    <nav><a href="#">Overview</a><a class="on" href="#">Consultants</a><a href="#">All demos</a><a href="#">Templates</a><a href="#">Settings</a><a href="#">Activity</a></nav>
     <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
   <div class="page">
     <div class="head"><div><p class="eyebrow">Administration</p><h1>Consultants</h1></div></div>
@@ -298,7 +296,7 @@
 <!-- 8. Admin: settings -->
 <section class="screen" id="admin-settings">
   <div class="top"><img src="../../apps/store/src/console/odootec-logo.png" alt="OdooTec"><span class="tag">Demos · Admin</span>
-    <nav><a href="#">Overview</a><a href="#">Consultants</a><a href="#">All demos</a><a class="on" href="#">Settings</a><a href="#">Activity</a></nav>
+    <nav><a href="#">Overview</a><a href="#">Consultants</a><a href="#">All demos</a><a href="#">Templates</a><a class="on" href="#">Settings</a><a href="#">Activity</a></nav>
     <div class="who"><div class="avatar">HR</div>hmr@odootec.com</div></div>
   <div class="page">
     <div class="head"><div><p class="eyebrow">Administration</p><h1>Demo settings</h1></div><a class="btn primary" href="#">Save settings</a></div>
