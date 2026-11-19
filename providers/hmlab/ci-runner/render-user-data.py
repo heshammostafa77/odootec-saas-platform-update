@@ -34,6 +34,7 @@ FILES = {
 TEMPLATES = {
     '/etc/hmlab-ci/firewall.nft': 'firewall.nft',
     '/etc/hmlab-ci/vm.env': 'vm.env',
+    '/etc/hmlab-ci/pkg-cache.conf': 'pkg-cache.conf',
     '/etc/systemd/system/hmlab-ci-dns.service': 'hmlab-ci-dns.service',
     # Written before the unbound package installs, so it starts with this configuration.
     '/etc/unbound/unbound.conf.d/hmlab-ci.conf': 'unbound.conf',
@@ -62,9 +63,12 @@ def render(args):
     dns = ipv4_list(args.dns, '--dns')
     controller = str(ipaddress.IPv4Address(args.controller_address))
     for name, value in (('--job-memory', args.job_memory), ('--job-cpus', args.job_cpus),
-                        ('--dind-image', args.dind_image), ('--mirror-image', args.mirror_image)):
+                        ('--dind-image', args.dind_image), ('--mirror-image', args.mirror_image),
+                        ('--pkg-cache-image', args.pkg_cache_image)):
         if not value or any(c.isspace() or c in '"\'$`\\' for c in value):
             raise ValueError(f'{name} has an unsafe value')
+    if not re.fullmatch(r'[1-9][0-9]{0,3}[mg]', args.pkg_cache_size):
+        raise ValueError('--pkg-cache-size must look like 20g')
     controller_key = pathlib.Path(args.controller_key).read_text().strip()
     if not controller_key.startswith('ssh-ed25519 ') or '\n' in controller_key:
         raise ValueError('--controller-key must be one ssh-ed25519 public key')
@@ -80,6 +84,8 @@ def render(args):
         '@RESOLVER@': RESOLVER,
         '@DIND_IMAGE@': args.dind_image,
         '@MIRROR_IMAGE@': args.mirror_image,
+        '@PKG_CACHE_IMAGE@': args.pkg_cache_image,
+        '@PKG_CACHE_SIZE@': args.pkg_cache_size,
         '@JOB_MEMORY@': args.job_memory,
         '@JOB_CPUS@': args.job_cpus,
     }
@@ -148,6 +154,8 @@ def main(argv=None):
     parser.add_argument('--dns', required=True, help='comma-separated DNS resolvers the VM may use')
     parser.add_argument('--dind-image', default='docker:29-dind')
     parser.add_argument('--mirror-image', default='registry:3')
+    parser.add_argument('--pkg-cache-image', default='nginx:1.28-alpine')
+    parser.add_argument('--pkg-cache-size', default='20g', help='npm/PyPI cache limit')
     parser.add_argument('--job-memory', default='3g')
     parser.add_argument('--job-cpus', default='2')
     parser.add_argument('--output', required=True)

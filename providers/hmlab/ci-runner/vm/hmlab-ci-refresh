@@ -7,6 +7,7 @@ set -eu
 docker build --pull -t hmlab-ci-runner:current /etc/hmlab-ci/runner
 docker pull "$DIND_IMAGE" >/dev/null
 docker pull "$MIRROR_IMAGE" >/dev/null
+docker pull "$PKG_CACHE_IMAGE" >/dev/null
 if ! docker inspect hmlab-ci-mirror >/dev/null 2>&1; then
   docker network create hmlab-ci-mirror-egress >/dev/null 2>&1 || true
   # Pull-through cache only (proxy mode refuses pushes), so a job cannot poison it.
@@ -17,5 +18,18 @@ if ! docker inspect hmlab-ci-mirror >/dev/null 2>&1; then
     -v hmlab-ci-mirror:/var/lib/registry "$MIRROR_IMAGE" >/dev/null
 fi
 docker start hmlab-ci-mirror >/dev/null
+
+# npm and PyPI cache (pkg-cache.conf). Recreated only when its configuration or image changes.
+pkg_id=$(sha256sum < /etc/hmlab-ci/pkg-cache.conf | cut -c1-16)-$(docker image inspect -f '{{.Id}}' "$PKG_CACHE_IMAGE" | cut -c8-19)
+if [ "$(docker inspect -f '{{index .Config.Labels "hmlab.config"}}' hmlab-ci-pkg-cache 2>/dev/null)" != "$pkg_id" ]; then
+  docker rm -f hmlab-ci-pkg-cache >/dev/null 2>&1 || true
+  docker network create hmlab-ci-pkg-cache-egress >/dev/null 2>&1 || true
+  docker run -d --name hmlab-ci-pkg-cache --restart unless-stopped --network hmlab-ci-pkg-cache-egress \
+    --dns "$DNS_RESOLVER" --label "hmlab.config=$pkg_id" --memory 1g --pids-limit 512 \
+    -v /etc/hmlab-ci/pkg-cache.conf:/etc/nginx/nginx.conf:ro \
+    -v /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
+    -v hmlab-ci-pkg-cache:/var/cache/nginx/pkg "$PKG_CACHE_IMAGE" >/dev/null
+fi
+docker start hmlab-ci-pkg-cache >/dev/null
 docker image prune -f >/dev/null
 docker builder prune -f --filter until=168h >/dev/null

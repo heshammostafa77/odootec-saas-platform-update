@@ -6424,3 +6424,16 @@ which do have the cache. Do not retry without a fixed AppArmor profile.
 - `odootec-store` upgraded from revision 69 to **70** with `--reset-then-reuse-values`; only the image changed (rendered chart diffed against the live manifest, server dry-run passed). Revision 69 (another session, image `sha256:3e36ab38…` from `49c3938`) is included; the only Store change on top of it is this PR.
 - Store image `registry.dev.odootec.com/odootec-store@sha256:61154f4aee3497898be8a83d739df8a9929e95d3c8f9ed4c46d15c343a0ace1f` (publish run 44495431594). In the same run the `portal-catalog` image failed (`apk add --no-cache git` exited 1 in the base image); it was not deployed and is unrelated to this change.
 - Verified through the gateway: `/admin/customers` 200 and the live bundle contains the new column. Mock check: every badge at the same x on desktop and 390px, no page errors. Rollback: Store revision 69.
+
+## Package cache on CI VM 210 (2026-11-19)
+
+PR 177's first CI attempt lost three jobs: GitHub's cache *lookup* took 6 minutes before the
+download even started, which `SEGMENT_DOWNLOAD_TIMEOUT_MINS` does not cover. Owner approved a local
+cache: `hmlab-ci-pkg-cache` (nginx read-only proxy for npm and PyPI) runs on VM 210, every job
+gets `NPM_CONFIG_REGISTRY`/`PIP_INDEX_URL` pointing at it, and `ci.yml` uses the GitHub npm/pip
+cache only on GitHub-hosted runners. Applied live (job script replaced, idle runners recycled with
+no job running). Checked on the VM: `npm ci` and `pip download` succeed with registry.npmjs.org,
+pypi.org and files.pythonhosted.org blocked, so everything goes through the cache. Serving stale
+indexes during an outage is configured (`proxy_cache_use_stale`) but was not observed yet. VM 211
+(publishing) does not run it; its jobs only build images.
+

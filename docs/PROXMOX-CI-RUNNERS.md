@@ -55,6 +55,7 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
      <name>         runner container (shares that network namespace), runs one job, exits
    then the containers, their volumes and the network are deleted
    hmlab-ci-mirror  Docker Hub pull-through cache (read-only proxy)
+   hmlab-ci-pkg-cache  npm and PyPI cache (nginx, read-only proxy; VM 210 only)
    hmlab-ci-refresh daily: rebuild runner image on latest official runner, prune
    unbound          caching resolver on 127.0.0.1 and 169.254.53.53 (dummy interface hmlab-dns)
 ```
@@ -74,13 +75,20 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   all three providers are unreachable. The VM uses it first in `/etc/resolv.conf` (the configured
   `DNS` resolver is the fallback). The job's Docker daemon and every container it starts get
   `--dns 169.254.53.53`; the firewall accepts port 53 on that address from containers only.
-- GitHub cache downloads (npm and pip through `setup-node`/`setup-python`) can stall on the
-  HMLAB link: on 2026-11-19 one hung for 10 minutes and the job hit its time limit. `ci.yml` sets
-  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2`, so a stalled download is dropped and the job installs
-  packages without the cache.
-- Caches work on both runner kinds: npm and pip through `setup-node`/`setup-python`, and Docker
-  layers through `type=gha` in the CI image builds. The Docker Hub mirror avoids repeat pulls
-  and anonymous rate limits.
+- npm and pip on the Proxmox runners come from the VM's package cache, not the GitHub cache.
+  GitHub cache lookups and downloads stalled for 6–10 minutes on the HMLAB link on 2026-11-19 and
+  cancelled jobs. `hmlab-ci-pkg-cache` (nginx, `vm/pkg-cache.conf`) is connected to each job network
+  as `pkgcache`, and `hmlab-ci-job` sets `NPM_CONFIG_REGISTRY=http://pkgcache:4873/` and
+  `PIP_INDEX_URL=http://pkgcache:3141/simple/`. It fetches from registry.npmjs.org, pypi.org and
+  files.pythonhosted.org over verified HTTPS, keeps package files for 30 days and indexes for 10
+  minutes, and serves stale indexes while upstream fails (limit 20 GB). Jobs can only make it fetch
+  from those registries; they cannot store content, so it cannot be poisoned by a pull request, and
+  `npm ci` still checks every package against `package-lock.json`. Lockfiles keep their
+  registry.npmjs.org URLs. If the container is missing, jobs use the registries directly.
+- `ci.yml` uses the GitHub npm/pip cache only on GitHub-hosted runners (`GITHUB_CACHE`, same rule
+  as `runs-on`). Docker layers still use `type=gha` in the CI image builds, with
+  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The Docker Hub mirror avoids
+  repeat pulls and anonymous rate limits.
 
 ## Setup
 
@@ -250,6 +258,11 @@ unavailable self-hosted label.
 - Capacity: `MAX_RUNNERS` is set in `/etc/hmlab-ci/controller.env` (restart the controller after a
   change). The per-job caps are `JOB_MEMORY` (default 3g) and `JOB_CPUS` (default 2) in the VM's
   `/etc/hmlab-ci/vm.env`, rendered by `create-vm.sh`.
+- Package cache: `docker logs hmlab-ci-pkg-cache` on VM 210; responses carry `X-Hmlab-Cache`
+  (`HIT`, `MISS`, `STALE`). The daily refresh recreates it when `pkg-cache.conf` or the image
+  changes. Rollback: remove the `pkgcache` block from `/usr/local/sbin/hmlab-ci-job` (new jobs use
+  the registries) and `docker rm -f hmlab-ci-pkg-cache`. Jobs then install straight from the
+  registries: slower, but correct.
 - DNS: `qm guest exec <id> -- unbound-control stats_noreset` (cache hits, `num.expired` answers
   served during outages); `ss -tn '( dport = :853 )'` shows the DNS-over-TLS connections.
   Rollback on a VM: remove the two `--dns "$DNS_RESOLVER"` flags from `/usr/local/sbin/hmlab-ci-job`,

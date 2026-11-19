@@ -218,6 +218,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(files['/etc/hmlab-ci/resolv.conf']['content'].splitlines()[1:3],
                          ['nameserver 127.0.0.1', 'nameserver 10.0.0.1'])
         self.assertIn('unbound', config['packages'])
+        self.assertIn('PKG_CACHE_IMAGE=nginx:1.28-alpine', files['/etc/hmlab-ci/vm.env']['content'])
+        pkg = files['/etc/hmlab-ci/pkg-cache.conf']['content']
+        self.assertIn('max_size=20g', pkg)
+        self.assertIn('resolver 169.254.53.53', pkg)
         self.assertEqual(files['/usr/local/sbin/hmlab-ci-job']['permissions'], '0755')
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)
         self.assertNotIn('token', json.dumps(config['write_files']).lower().replace('tokens', ''))
@@ -226,6 +230,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.render(**{'--lan': 'not-a-network'}), 2)
         self.assertEqual(self.render(**{'--dns': ''}), 2)
         self.assertEqual(self.render(**{'--job-memory': '3g; rm -rf /'}), 2)
+        self.assertEqual(self.render(**{'--pkg-cache-size': '20g; x'}), 2)
         self.controller_key.write_text('ssh-rsa AAAA other\n')
         self.assertEqual(self.render(), 2)
         self.assertFalse(self.out.exists())
