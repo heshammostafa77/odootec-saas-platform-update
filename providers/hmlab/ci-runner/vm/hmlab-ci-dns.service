@@ -1,0 +1,14 @@
+[Unit]
+Description=HMLAB CI: address of the local caching DNS resolver
+Before=unbound.service docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A dummy interface: the address is reachable from every container, unlike 127.0.0.1.
+ExecStart=/bin/sh -c 'ip link show hmlab-dns >/dev/null 2>&1 || ip link add hmlab-dns type dummy'
+ExecStart=/usr/sbin/ip addr replace @RESOLVER@/32 dev hmlab-dns
+ExecStart=/usr/sbin/ip link set hmlab-dns up
+
+[Install]
+WantedBy=multi-user.target

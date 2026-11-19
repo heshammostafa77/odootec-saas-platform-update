@@ -6344,3 +6344,14 @@ Owner approved Option 1: `publish-images.yml` runs on its own on-demand runners.
   fine-grained token; the token value does not change. Until then `PUBLISH_RUNNER` stays unset and
   publishing stays GitHub-hosted. Then set the variable, watch the first publish on `main`, and
   delete the variable if it fails. See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md#publishing-runner).
+
+## Caching DNS on the runner VMs (2026-11-19)
+
+Every CI failure since 2026-11-18 was a DNS outage on the HMLAB link ("Could not resolve host" for
+about a minute; pings kept working). The VMs used only 1.1.1.1 over plain DNS. Owner approved a
+caching resolver: Unbound on VMs 210 and 211, DNS-over-TLS to Cloudflare, Google and Quad9,
+`serve-expired` for names already seen, and recursion from the root servers as a last resort. Job
+daemons and their containers use `169.254.53.53` (a dummy interface); the firewall still blocks
+the LAN. Applied live to both VMs without stopping jobs and checked from the VM, a job-style
+Docker-in-Docker daemon and containers inside it. New VMs get it from `render-user-data.py`.
+

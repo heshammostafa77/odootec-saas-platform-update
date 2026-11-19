@@ -34,9 +34,11 @@ else
 fi
 
 # shellcheck disable=SC2086
-docker run -d --name "$name-dind" --network "$name" --privileged \
+# --dns: the job daemon and every container it starts use the VM's caching resolver.
+docker run -d --name "$name-dind" --network "$name" --dns "$DNS_RESOLVER" --privileged \
   --memory "$JOB_MEMORY" --cpus "$JOB_CPUS" --pids-limit 4096 \
   "$DIND_IMAGE" dockerd --host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2375 --tls=false \
+  --dns "$DNS_RESOLVER" \
   $mirror_flags >/dev/null
 
 ready=0

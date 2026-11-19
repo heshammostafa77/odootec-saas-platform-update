@@ -55,6 +55,7 @@ CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
    then the containers, their volumes and the network are deleted
    hmlab-ci-mirror  Docker Hub pull-through cache (read-only proxy)
    hmlab-ci-refresh daily: rebuild runner image on latest official runner, prune
+   unbound          caching resolver on 127.0.0.1 and 169.254.53.53 (dummy interface hmlab-dns)
 ```
 
 - The controller keeps `MAX_RUNNERS` runners active. It deletes its own offline runners on
@@ -65,6 +66,13 @@ CI VM 210 (10.0.0.80, 16 vCPU / 32 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   `setup-python` do not download them over the HMLAB link. Downloads that stalled there for 10
   minutes cancelled two jobs on 2026-11-18. These are the tools `ci.yml` uses from `ubuntu-latest`. Node, Python versions, Helm and
   gitleaks are installed by the workflow steps as before.
+- DNS: each VM runs Unbound. The HMLAB link loses plain DNS for about a minute at a time, which
+  failed `actions/checkout` and downloads with "Could not resolve host". Unbound asks Cloudflare,
+  Google and Quad9 over DNS-over-TLS (port 853), keeps answering names it has seen from its cache
+  during an outage (`serve-expired`, up to a day), and resolves from the root servers itself if
+  all three providers are unreachable. The VM uses it first in `/etc/resolv.conf` (the configured
+  `DNS` resolver is the fallback). The job's Docker daemon and every container it starts get
+  `--dns 169.254.53.53`; the firewall accepts port 53 on that address from containers only.
 - Caches work on both runner kinds: npm and pip through `setup-node`/`setup-python`, and Docker
   layers through `type=gha` in the CI image builds. The Docker Hub mirror avoids repeat pulls
   and anonymous rate limits.
@@ -232,6 +240,10 @@ unavailable self-hosted label.
 - Capacity: `MAX_RUNNERS` is set in `/etc/hmlab-ci/controller.env` (restart the controller after a
   change). The per-job caps are `JOB_MEMORY` (default 3g) and `JOB_CPUS` (default 2) in the VM's
   `/etc/hmlab-ci/vm.env`, rendered by `create-vm.sh`.
+- DNS: `qm guest exec <id> -- unbound-control stats_noreset` (cache hits, `num.expired` answers
+  served during outages); `ss -tn '( dport = :853 )'` shows the DNS-over-TLS connections.
+  Rollback on a VM: remove the two `--dns "$DNS_RESOLVER"` flags from `/usr/local/sbin/hmlab-ci-job`,
+  run `ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf`, then `systemctl disable --now unbound`.
 - Tests: `scripts/check.sh` runs `providers/hmlab/ci-runner/tests` (controller reconcile logic,
   cloud-init rendering and input validation).
 
