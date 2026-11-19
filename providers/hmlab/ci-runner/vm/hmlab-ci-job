@@ -42,6 +42,17 @@ else
   echo 'Package cache unavailable; this job uses the registries directly' >&2
 fi
 
+# Local copies kept by hmlab-ci-cache-refresh, read-only: Trivy's vulnerability database (the
+# workflows copy it in when it is fresh) and the pinned GitHub Actions, which the runner then
+# reads instead of downloading.
+if [ -d /var/lib/hmlab-ci/trivy ]; then
+  set -- "$@" -v /var/lib/hmlab-ci/trivy:/opt/hmlab-ci/trivy:ro
+fi
+if [ -d /var/lib/hmlab-ci/actions ]; then
+  set -- "$@" -v /var/lib/hmlab-ci/actions:/opt/hmlab-ci/actions:ro \
+    -e ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE=/opt/hmlab-ci/actions
+fi
+
 # shellcheck disable=SC2086
 # --dns: the job daemon and every container it starts use the VM's caching resolver.
 docker run -d --name "$name-dind" --network "$name" --dns "$DNS_RESOLVER" --privileged \

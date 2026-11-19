@@ -50,6 +50,10 @@ jobs:
           load: true
           push: false
           tags: ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
+      # Proxmox publishing VM: Trivy from the runner image and the VM's vulnerability database.
+      - name: Use the runner VM's Trivy
+        if: vars.PUBLISH_RUNNER == 'hmlab'
+        run: scripts/ci/hmlab-trivy.sh
       # Stricter than CI: nothing HIGH or CRITICAL with a fix is published.
       - name: Trivy gate (HIGH and CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -58,6 +62,9 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+          skip-setup-trivy: ${{ env.HMLAB_TRIVY == 'true' }}
+          # No GitHub cache upload of the database over the HMLAB link.
+          cache: ${{ vars.PUBLISH_RUNNER != 'hmlab' }}
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ${{ env.REGISTRY }}

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Every 6 hours (and after boot): keep local copies of what every job would otherwise download
+# over the HMLAB internet link. Jobs get both read-only (hmlab-ci-job); a missing or stale copy
+# only means a job downloads as before.
+#   /var/lib/hmlab-ci/trivy/current   Trivy's vulnerability database (published every 6 hours)
+#   /var/lib/hmlab-ci/actions         the GitHub Actions the workflows pin (actions.list)
+set -u
+# shellcheck disable=SC1091
+. /etc/hmlab-ci/vm.env
+base=/var/lib/hmlab-ci
+status=0
+install -d -m 0755 "$base"
+# The runner image's user (uid 1001) writes the database.
+install -d -m 0755 -o 1001 -g 1001 "$base/trivy"
+
+# Download into a new directory, then switch the "current" link atomically, so a job never
+# copies a half-written database. The runner image carries the Trivy binary.
+new=db-$(date -u +%Y%m%dT%H%M%SZ)
+if docker run --rm --dns "$DNS_RESOLVER" --memory 1g --pids-limit 256 -v "$base/trivy:/trivy" \
+     --entrypoint trivy hmlab-ci-runner:current \
+     --cache-dir "/trivy/$new" image --download-db-only --no-progress \
+   && [ -s "$base/trivy/$new/db/trivy.db" ] && [ -s "$base/trivy/$new/db/metadata.json" ]; then
+  ln -sfn "$new" "$base/trivy/current.tmp" && mv -T "$base/trivy/current.tmp" "$base/trivy/current"
+  # Keep the current copy and the previous one (a job may still be copying it).
+  find "$base/trivy" -mindepth 1 -maxdepth 1 -type d -name 'db-*' | sort | head -n -2 | xargs -r rm -rf
+else
+  echo 'Trivy database refresh failed; jobs keep the previous copy or download it' >&2
+  rm -rf "${base:?}/trivy/$new"
+  status=1
+fi
+
+/usr/local/sbin/hmlab-ci-prefetch-actions /etc/hmlab-ci/actions.list "$base/actions" || status=1
+exit "$status"
