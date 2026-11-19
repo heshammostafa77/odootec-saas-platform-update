@@ -163,6 +163,10 @@ The publishing controller also reads workflow runs and jobs, so the token needs
 Setup (done on 2026-11-18): `sh install-publish-controller.sh 10.0.0.81 3`, then
 `ROLE=publish VMID=211 STORAGE=local-lvm IPCONFIG='ip=10.0.0.81/24,gw=10.0.0.1' DNS=1.1.1.1 sh create-vm.sh --apply`,
 then `systemctl start hmlab-ci-publish-controller` and `gh variable set PUBLISH_RUNNER --body hmlab`.
+In use since 2026-11-19: the first trial lost one image to a HMLAB link outage and was rolled
+back; the second
+([44484131831](https://github.com/heshammostafa77/odootec-saas-platform/actions/runs/44484131831))
+published all three images on VM 211 in about 2 minutes.
 Rollback: `gh variable delete PUBLISH_RUNNER` (back to GitHub-hosted), then optionally
 `systemctl disable --now hmlab-ci-publish-controller` and `qm stop 211 && qm destroy 211`.
 
@@ -201,8 +205,9 @@ unavailable self-hosted label.
   secrets, and blocks the HMLAB LAN (Kubernetes API, RustFS, Proxmox UIs, the other VMs) except
   DNS to the configured resolvers. SSH is accepted only from `10.0.0.70` and only for the forced
   command. For this reason, **never give a job on these runners a secret**: a job that escaped
-  could watch later jobs on the same VM. `publish-images.yml` stays on GitHub-hosted for the same
-  reason, and the CI layer cache is never used for publishing.
+  could watch later jobs on the same VM. For the same reason `publish-images.yml`, which holds the
+  registry password, never runs on the CI VM: it uses GitHub-hosted runners or the separate
+  publishing VM 211, and the CI layer cache is never used for publishing.
 - **Who can run code.** The repository is private, so only collaborators and Dependabot
   trigger runs. Dependabot PRs install new dependency code, which is the main reason jobs are
   isolated this way. Pull requests from forks always use GitHub-hosted runners (the `runs-on`
