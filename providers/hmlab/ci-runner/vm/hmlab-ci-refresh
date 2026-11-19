@@ -11,6 +11,7 @@ if ! docker inspect hmlab-ci-mirror >/dev/null 2>&1; then
   docker network create hmlab-ci-mirror-egress >/dev/null 2>&1 || true
   # Pull-through cache only (proxy mode refuses pushes), so a job cannot poison it.
   docker run -d --name hmlab-ci-mirror --restart unless-stopped --network hmlab-ci-mirror-egress \
+    --dns "$DNS_RESOLVER" \
     -e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
     -e REGISTRY_PROXY_TTL=168h \
     -v hmlab-ci-mirror:/var/lib/registry "$MIRROR_IMAGE" >/dev/null

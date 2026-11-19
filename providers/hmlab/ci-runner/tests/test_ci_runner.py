@@ -211,6 +211,13 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn('flush ruleset', [l.strip() for l in firewall.splitlines()])
         self.assertNotRegex(text, r'@[A-Z_]+@')
         self.assertIn('JOB_MEMORY=3g', files['/etc/hmlab-ci/vm.env']['content'])
+        self.assertIn('DNS_RESOLVER=169.254.53.53', files['/etc/hmlab-ci/vm.env']['content'])
+        self.assertIn('ip daddr 169.254.53.53 ip saddr != @lan', firewall)
+        self.assertIn('interface: 169.254.53.53', files['/etc/unbound/unbound.conf.d/hmlab-ci.conf']['content'])
+        self.assertIn('169.254.53.53/32', files['/etc/systemd/system/hmlab-ci-dns.service']['content'])
+        self.assertEqual(files['/etc/hmlab-ci/resolv.conf']['content'].splitlines()[1:3],
+                         ['nameserver 127.0.0.1', 'nameserver 10.0.0.1'])
+        self.assertIn('unbound', config['packages'])
         self.assertEqual(files['/usr/local/sbin/hmlab-ci-job']['permissions'], '0755')
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)
         self.assertNotIn('token', json.dumps(config['write_files']).lower().replace('tokens', ''))

@@ -1,6 +1,7 @@
 # Rendered by render-user-data.py. Own table only: no "flush ruleset", so Docker's rules stay.
 # Jobs reach the internet (GitHub, npm, PyPI, Docker Hub, registry.dev.odootec.com through its
-# public address) but nothing on the HMLAB LAN except DNS on the listed resolvers.
+# public address) but nothing on the HMLAB LAN except DNS on the listed resolvers. DNS normally
+# goes to the VM's own Unbound (@RESOLVER@), which uses DNS-over-TLS on port 853.
 table inet hmlab_ci {}
 delete table inet hmlab_ci
 table inet hmlab_ci {
@@ -15,7 +16,9 @@ table inet hmlab_ci {
     ip protocol icmp accept
     udp sport 67 udp dport 68 accept
     ip saddr @CONTROLLER_ADDRESS@ tcp dport 22 accept
-    # Nothing else: jobs and the mirror are containers, so they never need the VM's own ports.
+    # The caching resolver, for containers only (Unbound also refuses other sources).
+    ip daddr @RESOLVER@ ip saddr != @lan meta l4proto { tcp, udp } th dport 53 accept
+    # Nothing else: jobs and the mirror are containers, so they never need other VM ports.
   }
 
   chain lan_egress {

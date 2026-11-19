@@ -14,6 +14,8 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 VM = HERE / 'vm'
+# Local Unbound address on a dummy interface; containers reach it, unlike 127.0.0.1.
+RESOLVER = '169.254.53.53'
 
 SCRIPTS = {
     '/usr/local/sbin/hmlab-ci-launch': 'hmlab-ci-launch',
@@ -25,7 +27,16 @@ FILES = {
     '/etc/systemd/system/hmlab-ci-refresh.service': 'hmlab-ci-refresh.service',
     '/etc/systemd/system/hmlab-ci-refresh.timer': 'hmlab-ci-refresh.timer',
     '/etc/systemd/system/hmlab-ci-firewall.service': 'hmlab-ci-firewall.service',
+    '/etc/systemd/system/unbound.service.d/hmlab-ci.conf': 'unbound-hmlab-ci.conf',
     '/etc/hmlab-ci/runner/Dockerfile': 'Dockerfile',
+}
+# Files with placeholders.
+TEMPLATES = {
+    '/etc/hmlab-ci/firewall.nft': 'firewall.nft',
+    '/etc/hmlab-ci/vm.env': 'vm.env',
+    '/etc/systemd/system/hmlab-ci-dns.service': 'hmlab-ci-dns.service',
+    # Written before the unbound package installs, so it starts with this configuration.
+    '/etc/unbound/unbound.conf.d/hmlab-ci.conf': 'unbound.conf',
 }
 SSHD = """# HMLAB CI runner: only the controller's forced-command key may log in.
 PermitRootLogin forced-commands-only
@@ -66,6 +77,7 @@ def render(args):
         '@LAN_CIDRS@': ', '.join(lan),
         '@DNS_SERVERS@': ', '.join(dns),
         '@CONTROLLER_ADDRESS@': controller,
+        '@RESOLVER@': RESOLVER,
         '@DIND_IMAGE@': args.dind_image,
         '@MIRROR_IMAGE@': args.mirror_image,
         '@JOB_MEMORY@': args.job_memory,
@@ -84,9 +96,13 @@ def render(args):
         write_files.append({'path': target, 'permissions': '0755', 'content': (VM / source).read_text()})
     for target, source in FILES.items():
         write_files.append({'path': target, 'permissions': '0644', 'content': (VM / source).read_text()})
+    for target, source in TEMPLATES.items():
+        write_files.append({'path': target, 'permissions': '0644', 'content': fill((VM / source).read_text())})
+    # The VM itself asks Unbound first; the configured resolvers answer only if Unbound is down.
+    resolv = ''.join(f'nameserver {server}\n' for server in ['127.0.0.1'] + dns[:2])
     write_files += [
-        {'path': '/etc/hmlab-ci/firewall.nft', 'permissions': '0644', 'content': fill((VM / 'firewall.nft').read_text())},
-        {'path': '/etc/hmlab-ci/vm.env', 'permissions': '0644', 'content': fill((VM / 'vm.env').read_text())},
+        {'path': '/etc/hmlab-ci/resolv.conf', 'permissions': '0644',
+         'content': '# Rendered by render-user-data.py.\n' + resolv + 'options timeout:2 attempts:2 edns0\n'},
         {'path': '/etc/ssh/sshd_config.d/10-hmlab-ci.conf', 'permissions': '0644', 'content': SSHD},
         {'path': '/root/.ssh/authorized_keys', 'permissions': '0600',
          'content': f'restrict,command="/usr/local/sbin/hmlab-ci-launch" {controller_key}\n'},
@@ -103,11 +119,15 @@ def render(args):
         'ssh_keys': {'ed25519_private': host_private, 'ed25519_public': host_public},
         'package_update': True,
         'package_upgrade': True,
-        'packages': ['docker.io', 'docker-buildx', 'nftables', 'qemu-guest-agent', 'unattended-upgrades'],
+        'packages': ['docker.io', 'docker-buildx', 'nftables', 'qemu-guest-agent', 'unattended-upgrades',
+                     'unbound'],
         'write_files': write_files,
         'runcmd': [
             ['systemctl', 'daemon-reload'],
             ['systemctl', 'enable', '--now', 'hmlab-ci-firewall.service'],
+            ['systemctl', 'enable', '--now', 'hmlab-ci-dns.service'],
+            ['systemctl', 'restart', 'unbound'],
+            ['ln', '-sf', '/etc/hmlab-ci/resolv.conf', '/etc/resolv.conf'],
             ['systemctl', 'enable', '--now', 'qemu-guest-agent', 'docker'],
             ['systemctl', 'restart', 'ssh'],
             ['systemctl', 'enable', '--now', 'hmlab-ci-refresh.timer'],
