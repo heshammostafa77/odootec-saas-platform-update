@@ -103,6 +103,14 @@ github:
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state-19
+      # The template repositories (odootec_hr_demo, construction-saas-kit) are Odoo 20.0 modules.
+      - id: 20-enterprise
+        version: "20.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:0874db018c76043dc1c3bfae524fca76bdab945e2591808d492c4bcbf53245ec
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
+        sharedStateConfigMap: project-shared-state
     nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     gatewayDataPlaneNamespace: envoy-gateway-system
     reservedNames: [portal, engine]
