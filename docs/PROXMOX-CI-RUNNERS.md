@@ -103,6 +103,16 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   writes no build summary and uploads no build record there either (`DOCKER_BUILD_SUMMARY`,
   `DOCKER_BUILD_RECORD_UPLOAD`): its post step once spent 16 minutes uploading 31 KB to GitHub. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
+- Base images for image builds: the job's Docker daemon uses the mirror, but the image builder
+  (BuildKit, started by `docker/setup-buildx-action` in its own container) did not, so every
+  image job downloaded `node:24-alpine` (a 57 MB layer) from Docker Hub. On the evening of
+  2026-11-19, with the copper line losing packets, that one download took 8–15 minutes per job.
+  `scripts/ci/hmlab-buildkit-mirror.sh` (Proxmox runners only, before `setup-buildx-action`)
+  resolves the mirror's address in the job network and passes it as `buildkitd-config-inline`;
+  BuildKit cannot resolve the name `mirror` itself (its resolver is the VM's Unbound). Tested on
+  VM 210: the layer came from the mirror in 0.5 s. Without a mirror the step writes no
+  configuration; if the mirror fails mid-build BuildKit falls back to Docker Hub. Base images are
+  pinned by digest, so the mirror cannot change what is built or published.
 - Checkout stalls: a connection to github.com sometimes hangs in the TLS handshake on the HMLAB
   link, and libcurl then waits its built-in 300-second connect timeout, which git cannot shorten
   (`http.lowSpeedTime` only applies once data flows; tested). On 2026-11-19 three checkouts hung
