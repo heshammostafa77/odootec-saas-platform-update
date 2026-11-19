@@ -256,7 +256,14 @@ jobs:
           - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Proxmox runners: base images through the runner VM's Docker Hub mirror.
+      - name: Use the runner VM's Docker Hub mirror
+        id: buildkit
+        if: env.GITHUB_CACHE != 'true'
+        run: scripts/ci/hmlab-buildkit-mirror.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config-inline: ${{ steps.buildkit.outputs.config }}
       # Built locally only; .github/workflows/publish-images.yml publishes the HMLAB images from main.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         # Proxmox runners: no build summary or build-record upload to GitHub. On 2026-11-19 this

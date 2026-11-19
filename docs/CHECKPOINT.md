@@ -6630,6 +6630,19 @@ FortiGate could clamp for the whole LAN.
 - Rollback: on a VM, remove the `git-watchdog` lines from `/etc/hmlab-ci/runner/Dockerfile` and
   run `systemctl start hmlab-ci-refresh.service`.
 
+## Image builds read base images from the runner VM's mirror (2026-11-19)
+
+- Found: from ~20:40 UTC the copper line had latency spikes to 250–320 ms and up to 12% packet
+  loss (FortiGate SD-WAN SLA graphs). Four CI runs passed but took 9–19 minutes; each time one
+  image job spent 8–15 minutes downloading the 57 MB `node:24-alpine` layer from Docker Hub.
+  The runner VMs' Docker Hub mirror was not used for it: BuildKit runs in its own container and
+  cannot resolve the name `mirror`.
+- Changed (workflows only, no VM change): `scripts/ci/hmlab-buildkit-mirror.sh` gives BuildKit
+  the mirror's address on Proxmox runners in `ci.yml` and `publish-images.yml`. GitHub-hosted
+  runs are unchanged. Tested on VM 210 with a job-shaped throwaway build: the layer came from the
+  mirror in 0.5 s, and `library/node` is now in its cache.
+- Not done: warming the mirror on a timer (the first job per VM still downloads the layer once).
+
 ## FortiGate SD-WAN: copper first, Home 4G as failover (2026-11-19)
 
 - Found (read-only review): the FortiGate (51G, FortiOS 7.0.19) already had a second line, Home 4G
