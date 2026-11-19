@@ -161,3 +161,18 @@ times the Standard instance: about 75 concurrent people smoothly, about 100 acce
 threaded and 4 workers are about equal; threaded stays the default. Full write-up with the
 one-cluster DigitalOcean costs when every instance is Large (10+10 to 50+50):
 `docs/odoo-large-plan-capacity-and-digitalocean-sizing.pdf`.
+
+**2026-11-19, loadtest1 as a Small instance: Odoo 0.5 CPU / 768 MiB.** Same apps, data and method.
+Odoo limit 0.5 CPU / 768 MiB (reserved 0.1 / 384 MiB), PostgreSQL limit 1 CPU / 768 MiB (reserved
+0.25 / 512 MiB, `shared_buffers` 192 MB), threaded; direct, reverted patches (deployment and
+CloudNativePG cluster verified identical afterwards). 0 errors, no restarts, 50 PDFs printed.
+
+| Concurrent users | 2 | 5 | 10 | 15 | 20 | 30 |
+|---|---|---|---|---|---|---|
+| p95 | 150 ms | 160 ms | 120 ms | 480 ms | 180 ms | 900 ms |
+| Odoo CPU avg / throttled | 0.02 / 10% | 0.02 / 2% | 0.04 / 5% | 0.09 / 20% | 0.07 / 9% | 0.16 / 32% |
+| Odoo / PostgreSQL memory | 174 / 96 MiB | 174 / 106 MiB | 175 / 112 MiB | 190 / 138 MiB | 178 / 139 MiB | 193 / 170 MiB |
+
+About 10 concurrent people smoothly, about 15 acceptable: the plan for customers with fewer than 10
+people working at once. Full write-up with the one-cluster DigitalOcean costs when every instance is
+Small (10+10 to 50+50): `docs/odoo-small-plan-capacity-and-digitalocean-sizing.pdf`.
