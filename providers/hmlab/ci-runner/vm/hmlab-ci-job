@@ -10,6 +10,7 @@ printf '%s\n' "$name" | grep -Eqx 'hmlab-(ci|pub)-[a-z0-9-]{1,40}' || { echo 'in
 cleanup() {
   docker rm -f -v "$name" "$name-dind" >/dev/null 2>&1 || true
   docker network disconnect -f "$name" hmlab-ci-mirror >/dev/null 2>&1 || true
+  docker network disconnect -f "$name" hmlab-ci-pkg-cache >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
   rm -f "/run/hmlab-ci/$name.jit"
 }
@@ -32,6 +33,14 @@ if docker network connect --alias mirror "$name" hmlab-ci-mirror >/dev/null 2>&1
 else
   echo 'Docker Hub mirror unavailable; this job pulls directly' >&2
 fi
+# npm and PyPI through the VM's package cache (pkg-cache.conf); without it jobs use the registries.
+set --
+if docker network connect --alias pkgcache "$name" hmlab-ci-pkg-cache >/dev/null 2>&1; then
+  set -- -e NPM_CONFIG_REGISTRY=http://pkgcache:4873/ \
+    -e PIP_INDEX_URL=http://pkgcache:3141/simple/ -e PIP_TRUSTED_HOST=pkgcache
+else
+  echo 'Package cache unavailable; this job uses the registries directly' >&2
+fi
 
 # shellcheck disable=SC2086
 # --dns: the job daemon and every container it starts use the VM's caching resolver.
@@ -51,5 +60,5 @@ done
 # JIT comes from the environment, not argv, so it never appears in a process list.
 docker run --rm --name "$name" --network "container:$name-dind" \
   --memory "$JOB_MEMORY" --cpus "$JOB_CPUS" --pids-limit 4096 \
-  -e JIT -e DOCKER_HOST=tcp://127.0.0.1:2375 \
+  -e JIT -e DOCKER_HOST=tcp://127.0.0.1:2375 "$@" \
   hmlab-ci-runner:current sh -c 'exec ./run.sh --jitconfig "$JIT"'

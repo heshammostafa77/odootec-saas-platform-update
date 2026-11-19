@@ -33,6 +33,10 @@ env:
   # download; on the HMLAB link that hit the 10-minute job limit. Give up after 2 minutes and
   # continue without the cache instead.
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
+  # 'true' when the jobs run on GitHub-hosted runners (same rule as runs-on). Only those use the
+  # GitHub npm/pip cache; the Proxmox runners get packages from the VM's own cache (pkgcache),
+  # because GitHub cache lookups stall for minutes on the HMLAB link.
+  GITHUB_CACHE: ${{ (inputs.github_hosted || github.event.pull_request.head.repo.fork || !vars.CI_RUNS_ON) && 'true' || 'false' }}
 
 jobs:
   guard:
@@ -88,7 +92,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          cache: ${{ env.GITHUB_CACHE == 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ env.GITHUB_CACHE }}
           cache-dependency-path: apps/ui/package-lock.json
       - run: npm ci --ignore-scripts
       # TypeScript, tests, Vite build and the chart package size budget.
@@ -119,7 +124,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          cache: ${{ env.GITHUB_CACHE == 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ env.GITHUB_CACHE }}
           cache-dependency-path: apps/store/package-lock.json
       - name: Create the second disposable database
         run: PGPASSWORD=ci-only-disposable psql -h localhost -U store -d store_flow -c 'CREATE DATABASE store_managed'
@@ -139,7 +145,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          cache: ${{ env.GITHUB_CACHE == 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ env.GITHUB_CACHE }}
           cache-dependency-path: apps/sftp-gateway/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm test
@@ -159,7 +166,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
+          cache: ${{ env.GITHUB_CACHE == 'true' && 'pip' || '' }}
           cache-dependency-path: providers/digitalocean/installer/dependencies/validation-requirements.txt
       - run: python -m pip install -r dependencies/validation-requirements.txt
       - run: python ../../../scripts/ci/install-helm.py
