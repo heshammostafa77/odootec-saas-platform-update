@@ -246,6 +246,9 @@ jobs:
           ignore-unfixed: true
           format: table
           exit-code: '0'
+          # Saving the vulnerability database to the GitHub cache is an upload over the HMLAB ADSL
+          # link (14 minutes once); the Proxmox runners download it instead.
+          cache: ${{ env.GITHUB_CACHE }}
       - name: Trivy gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -255,3 +258,4 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           skip-setup-trivy: true
+          cache: ${{ env.GITHUB_CACHE }}

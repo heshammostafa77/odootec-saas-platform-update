@@ -87,7 +87,9 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   registry.npmjs.org URLs. If the container is missing, jobs use the registries directly.
 - `ci.yml` uses the GitHub npm/pip cache only on GitHub-hosted runners (`GITHUB_CACHE`, same rule
   as `runs-on`). Docker layers still use `type=gha` in the CI image builds; the Proxmox runners
-  only read that cache (uploading it stalled for 12+ minutes), GitHub-hosted runs save it, with
+  only read that cache (uploading it stalled for 12+ minutes: HMLAB is on home ADSL with a slow
+  uplink), GitHub-hosted runs save it. For the same reason the Trivy steps use the GitHub cache
+  only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
   `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
 
