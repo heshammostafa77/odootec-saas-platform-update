@@ -28,14 +28,24 @@ table inet hmlab_ci {
     ip daddr @lan counter drop
   }
 
+  # The HMLAB internet link carries at most 1492-byte packets (the ISP router reports
+  # "mtu = 1492") while every interface here uses 1500. Without clamping, large downloads hang
+  # whenever the router's "fragmentation needed" reply is lost. New TCP connections from the VM,
+  # its jobs and builds inside jobs therefore announce at most @MSS@ bytes per segment.
+  chain clamp {
+    tcp flags & (syn | rst) == syn tcp option maxseg size > @MSS@ counter tcp option maxseg size set @MSS@
+  }
+
   chain output {
     type filter hook output priority 0; policy accept;
+    jump clamp
     ct state established,related accept
     jump lan_egress
   }
 
   chain forward {
     type filter hook forward priority 0; policy accept;
+    jump clamp
     ct state established,related accept
     jump lan_egress
   }

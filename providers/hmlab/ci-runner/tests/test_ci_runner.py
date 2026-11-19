@@ -213,6 +213,9 @@ class RenderTest(unittest.TestCase):
         self.assertIn('JOB_MEMORY=3g', files['/etc/hmlab-ci/vm.env']['content'])
         self.assertIn('DNS_RESOLVER=169.254.53.53', files['/etc/hmlab-ci/vm.env']['content'])
         self.assertIn('ip daddr 169.254.53.53 ip saddr != @lan', firewall)
+        self.assertIn('tcp option maxseg size set 1452', firewall)
+        self.assertEqual(firewall.count('jump clamp'), 2)
+        self.assertIn('tcp_mtu_probing = 1', files['/etc/sysctl.d/60-hmlab-ci.conf']['content'])
         self.assertIn('interface: 169.254.53.53', files['/etc/unbound/unbound.conf.d/hmlab-ci.conf']['content'])
         self.assertIn('169.254.53.53/32', files['/etc/systemd/system/hmlab-ci-dns.service']['content'])
         self.assertEqual(files['/etc/hmlab-ci/resolv.conf']['content'].splitlines()[1:3],
@@ -231,6 +234,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.render(**{'--dns': ''}), 2)
         self.assertEqual(self.render(**{'--job-memory': '3g; rm -rf /'}), 2)
         self.assertEqual(self.render(**{'--pkg-cache-size': '20g; x'}), 2)
+        self.assertEqual(self.render(**{'--mss': '1500'}), 2)
         self.controller_key.write_text('ssh-rsa AAAA other\n')
         self.assertEqual(self.render(), 2)
         self.assertFalse(self.out.exists())
