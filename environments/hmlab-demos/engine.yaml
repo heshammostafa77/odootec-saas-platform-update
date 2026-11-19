@@ -22,6 +22,8 @@ gateway:
   httpsListener: https-demos
   httpListener: http
   redirect: false
+  # The dev portal owns project-https-redirect in metallb-test.
+  projectRedirectRoute: demos-https-redirect
 # No Shell in the engine, so no terminal-assets release.
 terminal:
   configMap: ""

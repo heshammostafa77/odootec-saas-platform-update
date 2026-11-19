@@ -26,7 +26,8 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: project-https-redirect
+  # Lives in the shared gateway namespace: a second install (demo engine) needs its own name.
+  name: {{ $.Values.gateway.projectRedirectRoute | default "project-https-redirect" }}
   namespace: {{ $.Values.gateway.namespace | default $.Release.Namespace }}
 spec:
   hostnames: [{{ printf "*.%s" $.Values.baseDomain | quote }}]

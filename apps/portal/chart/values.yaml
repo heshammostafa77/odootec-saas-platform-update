@@ -11,6 +11,8 @@ gateway:
   enabled: false
   # false: keep project routes and redirects but publish no portal HTTPRoute (internal-only demo engine).
   portalRoute: true
+  # Name of the project HTTP->HTTPS redirect route in the gateway namespace; unique per install.
+  projectRedirectRoute: project-https-redirect
   name: ""
   namespace: ""
   httpsListener: https
