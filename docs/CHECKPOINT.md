@@ -16,6 +16,36 @@ exFAT `Transcend`) was filled by `providers/hmlab/ext-backup/run.sh` end to end 
 the same checks (19 GB), then unmounted. Next: keep one disk offsite and repeat with the script. Open: DNS/FortiGate
 exports, Barman mirror, decisions in the plan.
 
+## GitHub repository cleanup (GitHub only)
+
+2026-11-19. The 24 `heshammostafa77` repositories that no platform uses were archived with
+`gh repo archive`, with the owner's approval. Nothing was deleted, and the cluster and code were
+not changed. The same day all 24 were transferred, still archived, to the owner's organization
+[`heshammostafa77-archive`](https://github.com/heshammostafa77-archive), so the personal account
+lists 33 repositories. GitHub redirects the old URLs. To restore one, unarchive it with
+`gh repo unarchive heshammostafa77-archive/<name>`, transfer it back to `heshammostafa77`, and
+reconnect it to the portal if needed.
+
+- Disposable test repositories (1-4 KB): build-e2e-test2, hmlab-auto-start-test,
+  hmlab-cycle-test, hmlab-delete-smoke, hmlab-ee18-check, hmlab-ee19-check, hmlab-ee20-check,
+  hmlab-install-timeout-check, hmlab-lifecycle-check, hmlab-modules-addon-test,
+  hmlab-new-repo-test, hmlab-prd-start-test, hmlab-root-addon-check, hmlab-timeout-test,
+  hmlab-webhook-startup-check, sizing-regular-1114, lotfy-custum-addons, titi-custom-addons.
+- Removed projects (not in `portal_catalog.records`, no workload): hmlab-ee18-verify,
+  hmlab-ee19-verify, hmlab-project-test, shada-custom-addons, odoov20, odoov20-addon-test.
+  Stale ConfigMaps still name them (`hmlab-projects/project-*` for the first four,
+  `hmlab-platform/platform-setup-project[-addon]` for the odoov20 pair); the portal no longer
+  reads them. They were left in place.
+
+Kept: odootec-saas-platform, construction-saas-kit (Kit release, `platform-setup` values),
+build-e2e-test and hmlab-ee20-verify (catalog, live workloads), hmlab-odoo-modules (platform
+modules source), every `saas-*` repository (live and retired tenants; `saas-3a94…` was already
+archived), `talabat` (customer source), and the smoke tenant `saas-f325cdbe…` (retained on
+2026-11-13). Not archived by owner choice: the predecessors hmlab-odoo-platform and
+odoo-kubernetes-platform (archive only, never delete; old docs link them) and five personal
+course/landing-page repositories. The GitHub App installation's repository list could not be read
+with the user token and was not checked.
+
 ## Small plan capacity test (records only)
 
 2026-11-19. `loadtest1` was temporarily set to Odoo 0.5 CPU / 768 MiB and PostgreSQL 1 CPU / 768 MiB
