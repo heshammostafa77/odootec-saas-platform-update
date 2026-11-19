@@ -3,6 +3,8 @@ set -eu
 cd "$(dirname "$0")/.."
 sh scripts/python.sh scripts/check-repository.py
 node --test apps/portal/tests/*.test.mjs
+# Demos portal checks that need no database or installed packages (CI runs the full suite with PostgreSQL).
+if [ -d apps/demos/node_modules ]; then (cd apps/demos && node --test tests/unit.test.mjs tests/demos-flow.test.mjs tests/security.test.mjs); fi
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
 # Proxmox CI runner controller and cloud-init renderer (docs/PROXMOX-CI-RUNNERS.md).
 sh scripts/python.sh -m unittest discover -s providers/hmlab/ci-runner/tests -p 'test_*.py'
@@ -53,6 +55,18 @@ if command -v helm >/dev/null 2>&1; then
   done
   printf '%s\n' "$store" | grep -q 'labels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: schema}' ||
     { echo 'Store schema hook must carry the database client label'; exit 1; }
+  # Demos portal (apps/demos): one public host on listener https-demos, database and egress policies,
+  # Secret references only, and the schema hook as a database client.
+  helm lint ./apps/demos/chart
+  demos=$(helm template odootec-demos ./apps/demos/chart -n odootec-demos --set image=registry.invalid/odootec-demos@sha256:0000000000000000000000000000000000000000000000000000000000000000)
+  for expected in 'name: odootec-demos-database' 'name: odootec-demos-egress' 'name: odootec-demos-default-deny-ingress'; do
+    printf '%s\n' "$demos" | grep -qx "  $expected" || { echo "Demos chart is missing $expected"; exit 1; }
+  done
+  [ "$(printf '%s\n' "$demos" | grep -c '^kind: HTTPRoute')" = 1 ] && printf '%s\n' "$demos" | grep -q 'sectionName: "https-demos"' &&
+    printf '%s\n' "$demos" | grep -q 'hostnames: \["portal.demos.odootec.com"\]' || { echo 'Demos chart must publish only portal.demos.odootec.com on https-demos'; exit 1; }
+  printf '%s\n' "$demos" | grep -q 'labels: {app.kubernetes.io/name: odootec-demos, app.kubernetes.io/component: schema}' ||
+    { echo 'Demos schema hook must carry the database client label'; exit 1; }
+  if printf '%s\n' "$demos" | grep -qE '^kind: Secret'; then echo 'Demos chart must not create Secrets'; exit 1; fi
 else
   echo 'Helm not installed locally; run Helm lint on the control-plane host before deploying.'
 fi
