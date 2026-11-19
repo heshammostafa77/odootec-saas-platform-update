@@ -25,7 +25,7 @@ is a separate, approved operation.
 
 | Object | Where | File |
 | --- | --- | --- |
-| Namespaces `demos-engine`, `demos-projects`, `odootec-demos` | cluster | `namespaces.yaml` |
+| Namespaces `demos-engine` and `odootec-demos` (`demos-projects` belongs to the engine release) | cluster | `namespaces.yaml` |
 | StorageClasses `demos-capped-local` (demo instances) and `hmlab-demos-db-local` (the two app databases), plus the two app-database PVs | cluster | `storage.yaml` |
 | Demo volume pool PVs, `hmlab-demos-<worker>-pool-NN` | cluster | `pool-pvs.py` (generated) |
 | CNPG `demos-engine-catalog` and `odootec-demos-db` | `demos-engine`, `odootec-demos` | `databases.yaml` |
@@ -149,6 +149,7 @@ is a separate, approved operation.
 8. **Demo engine (approved).** After PR "Portal: demo engine mode" is merged:
 
    ```sh
+   helm upgrade --install demos-terminal-assets ./apps/portal/terminal-chart -n demos-engine
    helm upgrade --install demos-engine ./apps/portal/chart -n demos-engine \
      -f environments/hmlab-demos/engine.yaml --set-string github.installationId=<id>
    ```
