@@ -51,52 +51,36 @@ is a separate, approved operation.
    returns `41.32.30.29`.
 
 3. **Volume pool on the workers (approved; run on each of `k8s-w01` and `k8s-w02`).**
-   - Each demo needs **two** 2 GiB volumes on the same worker. At the cap of 20 demos,
-     that is 10 pairs per worker: 20 volumes and 40 GiB of fully allocated files on each
-     worker.
-   - Before you start, check that each worker still has more than 60 GiB free.
-   - Use the same layout as the production pool (`docs/CHECKPOINT.md`, "Production
-     storage pool expansion"): one fully allocated backing file per volume, ext4, a
-     systemd mount enabled at boot, and the volume data in a `data` directory inside the
-     mount.
-   - Applied on 2026-11-19 for the proof of concept with 4 volumes per worker (2 demos per worker),
-     exactly matching the production pool unit (`Options=loop,nosuid,nodev`, `data` as `root:tape` 2770
-     inside a `root:tape` 710 parent). Raise `n` and `maxRunning` together to grow the pool.
+   - Each demo needs **two** volumes on the same worker (database and build backup). Since
+     2026-11-20 they are **1 GiB** each (`github.demos.sizing` in the engine values; past HR
+     demos used under 300 MiB).
+   - The layout matches the production pool (`docs/CHECKPOINT.md`, "Production storage pool
+     expansion"): one fully allocated ext4 backing file per volume, a systemd mount enabled at
+     boot (`Options=loop,nosuid,nodev`), and the volume data in `data` (`root:tape` 2770) inside a
+     `root:tape` 710 parent.
+   - History: created 2026-11-19 with 4 volumes of 2 GiB per worker; rebuilt 2026-11-20 as
+     8 volumes of 1 GiB per worker (same disk use, room for 4 demos per worker). Raise the
+     volume count and `maxRunning` together to grow the pool.
+   - `pool-worker.sh <volumes> <GiB> [--rebuild]` does the worker side. `--rebuild` removes the
+     existing pool first and refuses if any volume is in use or has data, so delete that
+     worker's pool PVs first, with no demo on it.
 
    ```sh
-   # From a machine with SSH to the workers. The argument is that worker's app-database folder.
-   cat > /tmp/demos-pool.sh <<'SCRIPT'
-   set -eu
-   db="$1"
-   root=/var/lib/hmlab-volumes/demos-capped
-   install -d -m 0710 -o root -g tape "$root"
-   for n in 01 02 03 04; do
-     p="$root/pool-$n"; img="$p.img"; u=$(systemd-escape -p --suffix=mount "$p")
-     if [ ! -e "$img" ]; then fallocate -l 2G "$img"; chmod 600 "$img"; mkfs.ext4 -q "$img"; fi
-     install -d -m 0755 "$p"
-     printf '[Unit]\nDescription=OdooTec Demos capped volume\n\n[Mount]\nWhat=%s\nWhere=%s\nType=ext4\nOptions=loop,nosuid,nodev\n\n[Install]\nWantedBy=local-fs.target\n' "$img" "$p" > "/etc/systemd/system/$u"
-   done
-   systemctl daemon-reload
-   for n in 01 02 03 04; do
-     p="$root/pool-$n"
-     systemctl enable --now "$(systemd-escape -p --suffix=mount "$p")"
-     install -d -m 2770 -o root -g tape "$p/data"
-   done
-   install -d -m 2770 -o root -g tape "/var/lib/hmlab-volumes/$db"
-   SCRIPT
-   ssh k8s-w01 'sudo bash -s demos-engine-catalog' < /tmp/demos-pool.sh
-   ssh k8s-w02 'sudo bash -s odootec-demos-db' < /tmp/demos-pool.sh
+   # From a machine with SSH to the workers, in this folder.
+   ssh k8s-w01 'sudo bash -s -- 8 1' < pool-worker.sh      # add --rebuild to replace a pool
+   ssh k8s-w02 'sudo bash -s -- 8 1' < pool-worker.sh
    ```
 
-   Then generate and apply the PVs:
+   Then generate and apply the PVs (from a machine with cluster access):
 
    ```sh
-   python3 pool-pvs.py --per-worker 4 > /tmp/demos-pool.yaml
+   python3 pool-pvs.py --per-worker 8 --size-gib 1 > /tmp/demos-pool.yaml
    kubectl apply -f /tmp/demos-pool.yaml
    ```
 
-   The script also creates the two app-database folders (`demos-engine-catalog` on `k8s-w01`,
-   `odootec-demos-db` on `k8s-w02`).
+   A first install also needs the two app-database folders, `root:tape` 2770:
+   `/var/lib/hmlab-volumes/demos-engine-catalog` on `k8s-w01` and
+   `/var/lib/hmlab-volumes/odootec-demos-db` on `k8s-w02`.
 
 4. **Namespaces, storage, certificate (approved).**
 
