@@ -62,6 +62,13 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
 
 - The controller keeps `MAX_RUNNERS` runners active. It deletes its own offline runners on
   GitHub when they no longer run on the VM, for example after a VM reset.
+- Each runner unit stops after 6 hours (`RuntimeMaxSec`). The controller removes an idle runner
+  from GitHub and stops it once it is `RECYCLE_SECONDS` old (default 5 hours; `0` turns this
+  off), one per pass, oldest first, and starts a replacement. Before this, a pool started in one
+  burst sat idle and expired all at once: on 2026-11-20 at 10:38 UTC three image jobs were
+  assigned to runners in their last seconds and failed with "lost communication with the
+  server". A runner that GitHub reports busy is never retired; if a job reaches it between the
+  list and the removal, GitHub refuses the removal (422) and the runner is left alone.
 - Runner image: `ghcr.io/actions/actions-runner:latest`, plus git, Python, `psql`, unzip and
   zstd. The image also holds the latest Node 24 (checked against nodejs.org's SHASUMS256) and
   Python 3.12 (the actions/python-versions build) in `/opt/hostedtoolcache`, so `setup-node` and
