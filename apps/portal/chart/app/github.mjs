@@ -1273,27 +1273,30 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // creator can reach the repository on GitHub yet (an accepted collaborator; a pending invitation
   // does not count). A confirmed "granted" is cached for good, other answers for a minute.
   const creatorAccess = new Map();
+  // `refresh` (the creator's "Check again") re-asks GitHub when the last answer is over 10 s old.
+  async function creatorGithubAccess(d, refresh = false) {
+    const key = d.fullName + '#' + d.createdById;
+    let known = creatorAccess.get(key);
+    if (!known || known.value !== 'granted' && Date.now() - known.at > (refresh ? 10000 : 60000)) {
+      let value = 'unknown';
+      if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(d.fullName || '') && /^[a-z\d-]{1,39}$/i.test(d.createdBy || '')) {
+        try {
+          await apiRequest('/repos/' + d.fullName + '/collaborators/' + encodeURIComponent(d.createdBy), await installationToken());
+          value = 'granted';
+        } catch (error) { if (error.status === 404) value = 'missing'; }
+      }
+      known = { value, at: Date.now() };
+      creatorAccess.set(key, known);
+    }
+    return known;
+  }
   async function creatorNotifications() {
     const created = (await dynamicProjects()).map(p => p.record.data)
       .filter(d => /^[1-9][0-9]*$/.test(d.createdById || '') && typeof d.createdBy === 'string' && !d.retiredHost)
       .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 50);
-    let access = null;
     const notifications = [];
     for (const d of created) {
-      const key = d.fullName + '#' + d.createdById;
-      let known = creatorAccess.get(key);
-      if (!known || known.value !== 'granted' && Date.now() - known.at > 60000) {
-        let value = 'unknown';
-        if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(d.fullName || '') && /^[a-z\d-]{1,39}$/i.test(d.createdBy)) {
-          try {
-            access ??= await installationToken();
-            await apiRequest('/repos/' + d.fullName + '/collaborators/' + encodeURIComponent(d.createdBy), access);
-            value = 'granted';
-          } catch (error) { if (error.status === 404) value = 'missing'; }
-        }
-        known = { value, at: Date.now() };
-        creatorAccess.set(key, known);
-      }
+      const known = await creatorGithubAccess(d);
       notifications.push({ id: 'project-created:' + d.name + ':' + (d.createdAt || ''), type: 'project-created',
         creator: d.createdBy, project: d.name, repository: d.fullName || null,
         repositoryUrl: d.repository || null, accessUrl: d.repository ? d.repository + '/settings/access' : null,
@@ -1920,7 +1923,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -1967,6 +1970,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const projectAdministrator=ownerSession(session)||role==='admin';
       if(path==='/api/project-collaborators'||path==='/api/github-users'){
         const [code,body]=await collaborators(req,url,accessPilot,session);send(code,body);
+      } else if(path==='/api/project-github-access'){
+        // The signed-in creator's own access to their project's repository (waiting banner).
+        res.setHeader('Cache-Control','no-store');
+        const d=accessPilot?.record?.data;
+        if(req.method!=='GET')send(405,{error:'Method not allowed.'});
+        else if(!d||d.createdById!==String(session.id))send(200,{required:false});
+        else{const known=await creatorGithubAccess(d,url.searchParams.get('refresh')==='1');
+          send(200,{required:true,repository:d.fullName||null,githubAccess:known.value,checkedAt:new Date(known.at).toISOString()});}
       } else if(path==='/api/project-ssh-access'){
         res.setHeader('Cache-Control','no-store');
         if(!projectAdministrator)send(403,{error:'Only project administrators can manage SSH access.'});

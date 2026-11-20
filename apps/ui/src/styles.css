@@ -487,3 +487,18 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .notice-status.ok { background: var(--ok-bg); color: var(--ok); }
 .notice-status.warn { background: var(--warn-bg); color: var(--warn); }
 .notice-empty { margin: 0; padding: 16px 14px; color: var(--fg-3); font-size: var(--text-md); font-weight: 450; }
+
+/* Project creator waiting for GitHub access (banner and locked Clone) */
+.github-wait { display: flex; gap: 16px; align-items: flex-start; margin: 14px 18px 4px; padding: 16px 18px; border: 1px solid var(--warn-line); border-radius: 14px; background: var(--warn-bg); color: var(--fg-2); }
+.github-wait-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--surface); color: var(--warn); }
+.github-wait-text { flex: 1; min-width: 0; }
+.github-wait h3 { margin: 0 0 4px; color: var(--warn); font-size: 16px; }
+.github-wait p { margin: 0; font-size: 13.5px; }
+.github-wait code { padding: 1px 6px; border: 1px solid var(--warn-line); border-radius: 6px; background: var(--surface); font-size: 12.5px; overflow-wrap: anywhere; }
+.github-wait-note { margin-top: 6px !important; color: var(--fg-3); }
+.github-wait-error { margin-top: 6px !important; color: var(--bad); }
+.github-wait-actions { display: grid; gap: 6px; justify-items: end; flex: none; }
+.github-wait-actions small { color: var(--fg-3); font-size: 12px; }
+.clone-locked { opacity: .65; cursor: not-allowed; border-style: dashed !important; }
+.clone-locked-note { margin: 6px 0 0; color: var(--fg-3); font-size: 12.5px; }
+@media (max-width: 640px) { .github-wait { flex-direction: column; } .github-wait-actions { justify-items: start; } }

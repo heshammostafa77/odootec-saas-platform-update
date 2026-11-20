@@ -226,3 +226,18 @@ test('owner notifications name the creator, project and repository, and whether 
  assert.ok(asked.some(u=>u.endsWith('/repos/owner/other/collaborators/creator')));
  collaborator=204;assert.equal((await f.handler.creatorNotifications())[0].githubAccess,'missing','a negative answer is cached for a minute');
 });
+test('a creator sees whether they can reach their own repository; others never get the waiting banner',async t=>{
+ const f=fixture(),creator={login:'creator',id:50};
+ Object.assign(f.other.data,{createdBy:'creator',createdById:'50',createdAt:'2026-11-20T10:00:00Z',fullName:'owner/other',
+  collaborators:JSON.stringify([{id:50,login:'creator',role:'admin'}])});
+ let collaborator=404;
+ t.mock.method(globalThis,'fetch',async url=>{const u=String(url);
+  if(u.includes('/collaborators/'))return new Response(collaborator===204?null:'{}',{status:collaborator});
+  return new Response(JSON.stringify(u.includes('/access_tokens')?{token:'synthetic'}:{account:{login:'owner'}}),{status:200});});
+ const waiting=await f.call('/api/project-github-access?project=other',creator);
+ assert.equal(waiting.status,200);assert.equal(waiting.body.required,true);assert.equal(waiting.body.repository,'owner/other');assert.equal(waiting.body.githubAccess,'missing');
+ collaborator=204;assert.equal((await f.call('/api/project-github-access?project=other&refresh=1',creator)).body.githubAccess,'missing','re-asked at most every 10 seconds');
+ assert.deepEqual((await f.call('/api/project-github-access?project=sample',{login:'owner'})).body,{required:false},'the owner and other Admins never wait');
+ assert.equal((await f.call('/api/project-github-access?project=other')).status,403,'no access to another project');
+ assert.equal((await f.call('/api/project-github-access?project=other',creator,'POST')).status,405);
+});
