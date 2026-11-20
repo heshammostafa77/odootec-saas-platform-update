@@ -45,6 +45,16 @@ export function projectCreatorRoutes({ store, projects, origin }) {
       ({ ...creator, used: await projects.creatorUsage(Number(creator.id)) }))), limits: creatorLimit };
   };
   const route = async (req, url, send) => {
+    if (url.pathname === '/api/admin/notifications') {
+      // Owner bell: who created which project, and whether they can reach its repository yet.
+      if (!projects.isOwner(req)) send(403, { error: 'Only the platform owner can read notifications.' });
+      else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
+      else {
+        try { send(200, { notifications: await projects.creatorNotifications() }); }
+        catch (error) { console.error('Notifications:', error.message); send(503, { error: 'Notifications are temporarily unavailable.' }); }
+      }
+      return true;
+    }
     if (url.pathname !== '/api/admin/project-creators') return false;
     res: try {
       if (!projects.isOwner(req)) { send(403, { error: 'Only the platform owner can manage project creators.' }); break res; }

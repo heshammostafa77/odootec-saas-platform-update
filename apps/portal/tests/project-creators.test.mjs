@@ -44,3 +44,9 @@ test('only the owner manages project creators, with a same-origin request and a 
  assert.equal((await call('PUT',{})).status,405);
  assert.deepEqual((await call('DELETE',{id:'40'})).body.creators,[]);
 });
+test('notifications are owner only and read-only',async()=>{
+ const call=async(owner,method='GET')=>{let out;const {route}=projectCreatorRoutes({store:memoryStore(),origin,projects:{isOwner:()=>owner,creatorNotifications:async()=>[{id:'n'}]}});
+  await route({method,headers:{}},new URL('http://portal/api/admin/notifications'),(status,body)=>{out={status,body};});return out;};
+ assert.equal((await call(false)).status,403);assert.equal((await call(true,'POST')).status,405);
+ assert.deepEqual((await call(true)).body,{notifications:[{id:'n'}]});
+});
