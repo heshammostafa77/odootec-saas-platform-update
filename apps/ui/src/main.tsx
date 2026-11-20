@@ -60,7 +60,7 @@ function App(){
  const projectSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='subscriptions';
  const saasSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-subscriptions';
  const saasId=saasSubscriptions?new URLSearchParams(location.search).get('subscription'):null;
- useEffect(()=>{document.title=(saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':projectSubscriptions?'Subscriptions':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'Projects')+' · OdooTec';},[saasSubscriptions,saasPackages,projectSubscriptions,productionSftp,infrastructure,route.project]);
+ useEffect(()=>{document.title=((saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':projectSubscriptions?'Subscriptions':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'')+' · OdooTec Projects').replace(/^ · /,'');},[saasSubscriptions,saasPackages,projectSubscriptions,productionSftp,infrastructure,route.project]);
  const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
  if(!loading&&!catalog?.user&&!error)return <Landing configured={Boolean(catalog?.configured)} live={live} onRefresh={()=>void refresh()}/>;
  return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>

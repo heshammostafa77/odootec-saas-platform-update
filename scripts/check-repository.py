@@ -36,6 +36,8 @@ store_artwork = {
 # chunks) and two SIL OFL fonts from Fontsource 5.3.0. Pinned by SHA-256 so any change is reviewed.
 console_assets = {
     'odootec-logo.png': 'a2f7c5f6eef8894729e2636a044255f8a24c2f19e163e31d21e70dcdae7a3997',
+    # 180px tab and home-screen icon (purple T and swoosh from the logo); IHDR, sRGB, IDAT, IEND only.
+    'odootec-icon.png': '0083ae19dc4a19a8d8c30d1603b8d45c4b3f99998d3979d43d52f36fef2b2cfd',
     'fonts/cormorant-garamond-latin-600.woff2': 'ae062b6d5ae308e7edf61b28b07b9984bbb6e961b1f34d9b2c2f4389c33f21ea',
     'fonts/plus-jakarta-sans-latin-wght.woff2': '153fc85b70298beeb1d61a5f723331649e7f23bb77302a66e61cb3e2fbdb5e79',
 }
