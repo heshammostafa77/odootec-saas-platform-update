@@ -610,6 +610,26 @@ export function demosApp({ db, engine, env = process.env }) {
     await event(db, 'template.saved', { actor:req.account, subject:id, detail:{ name, disabled:body.disabled, source } });
     res.json({ saved:true });
   });
+  // Repository and branch pickers: what the GitHub App can read on each allowed account.
+  app.get('/api/admin/templates/repositories', account, admin, needsEngine, async (_req, res) => {
+    const data = await viaEngine(res, () => engine.repositories(), 'Could not list GitHub repositories.');
+    if (!data) return;
+    const login = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+    const repositories = (Array.isArray(data.repositories) ? data.repositories : [])
+      .filter(item => repositoryName.test(item?.repository || '') && login.test(item?.account || ''))
+      .map(item => ({ account:item.account, accountType:item.accountType === 'Organization' ? 'Organization' : 'User', repository:item.repository,
+        private:Boolean(item.private), defaultBranch:gitRef.test(item.defaultBranch || '') ? item.defaultBranch : 'main' }));
+    const accounts = (Array.isArray(data.accounts) ? data.accounts : []).filter(item => login.test(item || ''));
+    res.json({ accounts, repositories });
+  });
+  app.get('/api/admin/templates/branches', account, admin, needsEngine, async (req, res) => {
+    const { repository } = req.query;
+    if (!repositoryName.test(repository || '')) return error(res, 422, 'Choose a GitHub repository first.');
+    const data = await viaEngine(res, () => engine.branches(repository), 'Could not list branches.');
+    if (!data) return;
+    const branches = (Array.isArray(data.branches) ? data.branches : []).filter(name => gitRef.test(name || '')).slice(0, 500);
+    res.json({ defaultBranch:gitRef.test(data.defaultBranch || '') ? data.defaultBranch : branches[0] ?? null, branches });
+  });
   app.get('/api/admin/templates/commits', account, admin, needsEngine, async (req, res) => {
     const { repository, ref } = req.query;
     const page = req.query.page ?? '1';

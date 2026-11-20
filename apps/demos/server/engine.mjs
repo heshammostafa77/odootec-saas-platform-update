@@ -53,6 +53,8 @@ export function engine(env) {
     // Templates
     packages: () => call('/packages'),
     savePackage: (id, input) => call('/packages?' + new URLSearchParams({package:id}), { method:'PATCH', body:input }),
+    repositories: () => call('/packages/repositories'),
+    branches: repository => call('/packages/branches?' + new URLSearchParams({repository})),
     commits: (repository, ref, page) => call('/packages/commits?' + new URLSearchParams({repository, ref, page:String(page)})),
     async source(id) {
       try {

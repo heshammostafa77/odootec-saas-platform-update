@@ -160,3 +160,13 @@ It answers like **Create a demo**. The Demos portal removes the test demo after 
 - **Storage:** when local storage is short, the demo stays `queued` and is retried.
 - **Expected handling:** the Demos portal enforces its own per-consultant limits and the
   same cap before calling. It treats these engine answers as the final word.
+
+### Template pickers (demo engine only)
+
+- `GET /api/internal/managed-saas/packages/repositories` returns `{ "accounts", "repositories": [{ "account",
+  "accountType", "repository", "private", "defaultBranch" }] }`. It lists every repository the
+  "OdooTec Demos" App can read on each allowed account (`github.demos.accounts`), skipping archived ones.
+- `GET /api/internal/managed-saas/packages/branches?repository=owner/name` returns
+  `{ "repository", "defaultBranch", "branches" }`, with the default branch first.
+- A template repository owned by another allowed account is read with that account's installation
+  of the same App. Accounts that are not listed are refused even if they install the App.

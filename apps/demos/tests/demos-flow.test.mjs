@@ -33,6 +33,14 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     const empty = await admin.get('/admin/templates');
     assert.equal(empty.status, 200, JSON.stringify(empty.body));
     assert.deepEqual(empty.body.templates, []);
+    // The pickers list the repositories the GitHub App can read on each allowed account, then branches.
+    const repos = await admin.get('/admin/templates/repositories');
+    assert.equal(repos.status, 200, JSON.stringify(repos.body));
+    assert.deepEqual(repos.body.accounts, ['odootec', 'consultant-org']);
+    assert.ok(repos.body.repositories.some(entry => entry.repository === 'odootec/hr-demo-kit' && entry.defaultBranch === 'main'));
+    const branches = await admin.get('/admin/templates/branches?repository=odootec/hr-demo-kit');
+    assert.deepEqual(branches.body, { defaultBranch:'main', branches:['main', 'feature'] });
+    assert.equal((await admin.get('/admin/templates/branches?repository=not a repo')).status, 422);
     const commits = await admin.get('/admin/templates/commits?repository=odootec/hr-demo-kit&ref=main');
     assert.equal(commits.status, 200);
     assert.deepEqual(commits.body.commits.map(c => c.sha), [sha(4), sha(3)]);

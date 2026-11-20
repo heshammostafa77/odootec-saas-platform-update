@@ -84,6 +84,14 @@ export async function startFakeEngine({ token = 'fake-engine-token', domain = 'd
         state.packages.set(id, { id, name:body.name, disabled:Boolean(body.disabled), source, revision:randomUUID() });
         return send(200, { saved:true });
       }
+      if (path === base + '/packages/repositories' && req.method === 'GET') {
+        return send(200, { accounts:['odootec', 'consultant-org'], repositories:[...state.commits.keys()].map(repository => ({
+          account:repository.split('/')[0], accountType:'Organization', repository, private:true, defaultBranch:'main' })) });
+      }
+      if (path === base + '/packages/branches' && req.method === 'GET') {
+        if (!state.commits.has(url.searchParams.get('repository'))) return send(422, { error:'Repository unavailable.' });
+        return send(200, { repository:url.searchParams.get('repository'), defaultBranch:'main', branches:['main', 'feature'] });
+      }
       if (path === base + '/packages/commits' && req.method === 'GET') {
         const commits = state.commits.get(url.searchParams.get('repository'));
         if (!commits) return send(422, { error:'Repository unavailable.' });

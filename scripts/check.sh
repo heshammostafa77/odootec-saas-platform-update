@@ -31,7 +31,7 @@ if command -v helm >/dev/null 2>&1; then
   engine=$(helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1)
   if printf '%s\n' "$engine" | grep -q 'hostnames: \["engine.demos.dev.odootec.com"\]'; then echo 'The demo engine must not publish a portal HTTPRoute'; exit 1; fi
   if printf '%s\n' "$engine" | grep -q 'name: project-https-redirect'; then echo 'The demo engine must not reuse the dev portal redirect route name'; exit 1; fi
-  printf '%s\n' "$engine" | grep -q '"demos":{"enabled":true' || { echo 'The demo engine values must enable demo mode'; exit 1; }
+  printf '%s\n' "$engine" | grep -Eq '"demos":\{("accounts":\[[^]]*\],)?"enabled":true' || { echo 'The demo engine values must enable demo mode'; exit 1; }
   overlap=$(mktemp -d)
   printf '%s\n' "$engine" > "$overlap/engine.yaml"
   helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \

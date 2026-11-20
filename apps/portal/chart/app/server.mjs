@@ -179,7 +179,7 @@ const managedSaas = managedSaasRoutes({
   demo: demoEngine && {
     templates: postgresCatalog.demoTemplates, remove: projects.removeDemo,
     resolveSource: projects.resolveSaasRepository, listCommits: projects.listSaasRepositoryCommits,
-    odooReleases: projects.saasOdooReleases
+    odooReleases: projects.saasOdooReleases, repositories: projects.demoRepositories, branches: projects.demoBranches
   },
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged, password: projects.resetManagedPassword,
   lifecycle: projects.managedLifecycle, users: projects.managedUsers, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
