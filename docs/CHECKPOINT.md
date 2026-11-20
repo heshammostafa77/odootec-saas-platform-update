@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Store admin: step-by-step provisioning log (2026-11-20, PR pending, not deployed)
+## Store admin: step-by-step provisioning log (deployed 2026-11-20)
 
 - Requests → a subscription now shows a step log in place of the three milestones. It covers Store
   steps (request, receipt email, approval, provisioning job, HMLAB call, ready, access email, access
@@ -17,8 +17,19 @@ note and that action preserve deployment and verification history.
   (at most 24). Older records show steps without times. Repository failures now set `saasError`.
 - Store: `server/provisioning-steps.mjs` re-validates the HMLAB response (known fields only, ISO
   times, single lines). Screenshots with sample data: `docs/guides/images/store-admin/provisioning-steps-*.png`.
-- Deploy needs both `platform-setup` (portal backend) and the Store image. With an older portal the
-  Store shows "HMLAB has no step log for this subscription yet." and still lists its own steps.
+- PR #245 merged as `9a950c5`. CI on the PR first failed because four portal `.mjs.gz` files were
+  stale. Regenerating them showed `saas-steps.mjs` was missing from the ConfigMap list in
+  `templates/setup.yaml`; both are fixed in `d0d8047`.
+- `platform-setup` 228 → **229** (`--reset-then-reuse-values`). The render diff showed only
+  `saas-steps.mjs` added, four `.mjs.gz` files and the app checksum. The deployed manifest matches
+  the render and the values are unchanged. `/api/projects` 200, `/github/login` 303.
+- `odootec-store` 72 → **73**, image `sha256:876c06c4dc5373f1f5a0d2824ecab2832899d71ed0d42b9679d352b4b5be8ad2`
+  (publish run 44763253863). Only the two images changed (the schema Job is a hook); other values unchanged.
+- Verified end to end from the Store web pod on the test subscription Mango (read-only `/steps`):
+  every section and step came back `done`. Records created before this deploy have no
+  `saasTimeline` or build `history`, so most of their steps show no times.
+- Not verified in a browser (admin needs MFA). Rollback: `helm rollback platform-setup 228 -n hmlab-platform`
+  and `helm rollback odootec-store 72 -n odootec-store`. Data added by 229 is harmless to 228.
 
 ## Monitoring: KubeContainerWaiting skips finished build pods (2026-11-20)
 
