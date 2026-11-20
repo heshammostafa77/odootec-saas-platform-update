@@ -7,6 +7,7 @@ Step-by-step guides with real screenshots, written as HTML and rendered to A4 PD
 | SaaS Customer Guide | Store customers (`store.dev.odootec.com`) | `saas-customer-guide.html` | `saas-customer-guide.pdf` |
 | SaaS Admin Guide | Store Admin and the platform owner | `saas-admin-guide.html` | `saas-admin-guide.pdf` |
 | Portal Project Guide | Project owners and developers (`portal.dev.odootec.com`) | `portal-project-guide.html` | `portal-project-guide.pdf` |
+| Demos Guide | Consultants and Demos administrators (`portal.demos.dev.odootec.com`) | `demos-guide.html` | `demos-guide.pdf` |
 
 Screenshots live in `images/<guide>/` and were taken in November 2026 on the dev
 environment. They show only disposable test projects and tenants
@@ -22,6 +23,11 @@ sign-in-code setup, recovery codes and the code step at sign-in) were captured f
 UI built locally with fictional API data ("Nile Foods", "Delta Builders", an example setup key
 and example recovery codes). Their captions say "fictional data". No sign-in code was turned on
 or off, and no invitation was sent, to take a screenshot.
+
+The Demos Guide screenshots, the portal Project creators, notification and GitHub-access screens,
+and the refreshed Store home and Customers list come from locally built UIs with fictional data
+("Laila Fahmy", "Cairo Clinics", `odootec.example`, `sara-dev`, `omar-builds`). No demo, grant or
+invitation was created on the live portals to take them.
 
 ## Training video
 

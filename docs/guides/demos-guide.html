@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OdooTec Demos Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">OdooTec Demos</div>
+  <div>
+    <h1>Demos Guide</h1>
+    <p class="subtitle">How consultants create short-lived pre-sales Odoo demos from approved templates, and how administrators approve consultants, map templates, set limits and follow activity at <strong>portal.demos.dev.odootec.com</strong>.</p>
+  </div>
+  <div class="meta">
+    <div>Audience: OdooTec consultants (sections 1–3) and Demos administrators (sections 4–7)</div>
+    <div>Demo addresses: <span class="mono">&lt;name&gt;.demos.dev.odootec.com</span>. Separate from the Store and the Projects portal: no shared accounts or data.</div>
+    <div>Screenshots: November 2026, from the Demos UI built locally with fictional data (“Laila Fahmy”, “Cairo Clinics”, <span class="mono">odootec.example</span>). Limits shown are examples; your administrator's Settings page has the real values.</div>
+  </div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#account">Get an account</a>
+      <ol><li>Request an account</li><li>Sign in</li><li>Invited consultants</li></ol></li>
+    <li><a href="#demos">My demos</a>
+      <ol><li>The dashboard</li><li>Create a demo</li><li>Open Odoo and share the login</li><li>Extend a demo</li><li>Expiry, stop and deletion</li><li>Delete a demo</li></ol></li>
+    <li><a href="#templates">Templates and Profile</a></li>
+    <li><a href="#admin-overview">Administration: Overview and consultants</a>
+      <ol><li>Overview</li><li>Approve consultants</li><li>Limits, disabling and invitations</li></ol></li>
+    <li><a href="#admin-demos">Administration: All demos</a></li>
+    <li><a href="#admin-templates">Administration: Templates</a>
+      <ol><li>Map a template to a pinned commit</li><li>Test a commit before pinning</li></ol></li>
+    <li><a href="#admin-settings">Administration: Settings, administrators and Activity</a></li>
+    <li><a href="#status">What each demo status means</a></li>
+  </ol>
+</nav>
+
+<section class="part" id="account">
+  <h2>1. Get an account</h2>
+  <p class="intro">OdooTec Demos is for OdooTec consultants who need a fresh Odoo to show a prospect. Each demo is a separate Odoo instance created from an approved template, with outgoing email disabled. It runs for a fixed time and is then deleted.</p>
+
+  <div class="step">
+    <h3><span class="n">1.1</span>Request an account</h3>
+    <p>Open <strong>https://portal.demos.dev.odootec.com</strong> and choose <strong>Request an account</strong>. Enter your full name, your <strong>work email</strong> (only the domain your administrator allows, normally <span class="mono">@odootec.com</span>) and a password of at least 12 characters. You receive <em>“Confirm your OdooTec Demos account request”</em>: open the link within 24 hours. An administrator then reviews the request, and you get an email when it is approved or declined.</p>
+    <figure><img src="images/demos/02-request.jpg" alt=""><figcaption>Request a consultant account (fictional domain).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.2</span>Sign in</h3>
+    <p>Sign in with your work email and password. If you turned on Google Authenticator (step 3.2), enter the 6-digit code next. After several wrong passwords the account is locked for 15 minutes; use <strong>Forgot password</strong> to get a reset link valid for 30 minutes.</p>
+    <figure><img src="images/demos/01-sign-in.jpg" alt=""><figcaption>Sign in.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.3</span>Invited consultants</h3>
+    <p>Freelancers and partners without a work email are invited by an administrator. The email <em>“You are invited to OdooTec Demos”</em> contains a link valid for 72 hours: choose your password and you are approved straight away, with the default demo limit.</p>
+  </div>
+</section>
+
+<section class="part" id="demos">
+  <h2>2. My demos</h2>
+
+  <div class="step">
+    <h3><span class="n">2.1</span>The dashboard</h3>
+    <p><strong>My demos</strong> shows how many demos you are using against your limit (<em>2 of 3</em>), the next expiry, the demo lifetime and how often you can extend, and which templates are available. Each card shows the demo's address, template and Odoo version, creation date and expiry, with <strong>Open Odoo</strong>, <strong>Copy login</strong>, <strong>Extend</strong> and <strong>Delete</strong>. A free slot appears as a dashed card.</p>
+    <figure><img src="images/demos/03-dashboard.jpg" alt=""><figcaption>My demos: two demos, one expiring tomorrow, one slot free (fictional data).</figcaption></figure>
+    <div class="note"><strong>Every demo counts</strong> until it is deleted, including stopped and failed ones. Delete demos you no longer need to free a slot. <strong>+ New demo</strong> is also unavailable while the platform's running-demo capacity is full: try again later.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.2</span>Create a demo</h3>
+    <ol>
+      <li>Select <strong>+ New demo</strong> and choose a template. Templates marked <em>Not available yet</em> have not been approved by an administrator.</li>
+      <li>Enter the <strong>Prospect or demo name</strong>; it becomes the Odoo company name.</li>
+      <li>The <strong>Demo address</strong> is suggested from the name (3–30 lowercase letters, digits or hyphens). Wait for <em>✓ Available</em>, or change it.</li>
+      <li>Choose the <strong>Language</strong> (English, Arabic or French). <strong>Expires</strong> is fixed by the demo lifetime.</li>
+      <li>Select <strong>Create demo</strong>. The demo is ready in about 3–5 minutes; you receive <em>“Your demo is ready”</em>.</li>
+    </ol>
+    <figure><img src="images/demos/04-new-demo.jpg" alt=""><figcaption>Create a demo: HR template, address available (fictional data).</figcaption></figure>
+    <div class="warn"><strong>No real customer data.</strong> Demos have no backups and outgoing email is disabled so prospects are never contacted. Never load real customer data into a demo.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.3</span>Open Odoo and share the login</h3>
+    <p><strong>Open Odoo</strong> shows the demo's Odoo login and password with <strong>Copy</strong> buttons, then <strong>Open Odoo ↗</strong> signs you in. <strong>Copy login</strong> copies the address, login and password together, ready to send to the prospect. Share them only with the prospect for this demo. <strong>New password</strong> gives the login a new password; the old one stops working at once.</p>
+    <figure class="narrow"><img src="images/demos/05-access.jpg" alt=""><figcaption>Open Odoo: the demo's login (fictional password).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.4</span>Extend a demo</h3>
+    <p>On a running demo select <strong>Extend</strong>, choose the number of days (up to the limit shown, for example 5) and confirm; the new expiry is shown before you save. You can extend a demo once (or as often as your administrator allows). After that, or once a demo has stopped, ask an administrator.</p>
+    <figure class="narrow"><img src="images/demos/06-extend.jpg" alt=""><figcaption>Extend a demo by up to 5 days.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.5</span>Expiry, stop and deletion</h3>
+    <ul>
+      <li>A couple of days before expiry (for example 2) the card turns amber and you receive <em>“Your demo expires on …”</em>.</li>
+      <li>At expiry the demo <strong>stops</strong>: Odoo is no longer reachable, and the card shows <em>Deleted on</em> with the date.</li>
+      <li>After the grace period (for example 2 days) the demo is <strong>deleted</strong> with its database. Until then an administrator can still extend it, which restarts it from today.</li>
+    </ul>
+    <p>A demo keeps the commit of the template it was created from. If the template has been updated since, the card says <em>Updated since this demo was created</em>; create a new demo to show the newer version.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.6</span>Delete a demo</h3>
+    <p>Select <strong>Delete</strong>, type the demo's address name to confirm and select <strong>Delete demo</strong>. The Odoo instance, its database and its address are removed. Demos have no backups, so this cannot be undone. A <strong>Failed</strong> demo shows the reason under <em>Problem</em>; delete it and create a new one.</p>
+    <figure class="narrow"><img src="images/demos/07-delete.jpg" alt=""><figcaption>Delete demo (cancelled in this example).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="templates">
+  <h2>3. Templates and Profile</h2>
+  <div class="step">
+    <h3><span class="n">3.1</span>Templates</h3>
+    <p><strong>Templates</strong> lists every demo template with its Odoo version and the pinned commit new demos use. <em>Not available yet</em> means an administrator has not mapped it.</p>
+    <figure><img src="images/demos/08-templates.jpg" alt=""><figcaption>Templates: HR and Construction available (fictional data).</figcaption></figure>
+  </div>
+  <div class="step">
+    <h3><span class="n">3.2</span>Profile and Google Authenticator</h3>
+    <p><strong>Profile</strong> lets you change your name and shows your previous sign-in. Google Authenticator is optional for consultants and recommended: select <strong>Turn on</strong>, scan the QR code, enter the 6-digit code and save the 10 recovery codes shown once. <strong>Move to a new phone</strong> and <strong>Turn off</strong> need a current code or a recovery code. After five wrong codes, sign-in codes are locked for 15 minutes.</p>
+    <figure><img src="images/demos/09-profile.jpg" alt=""><figcaption>Profile with Google Authenticator off (fictional consultant).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="admin-overview">
+  <h2>4. Administration: Overview and consultants</h2>
+  <p class="intro">Administrators sign in at the same address and always use Google Authenticator. The menu shows Overview, Consultants, All demos, Templates, Settings and Activity.</p>
+
+  <div class="step">
+    <h3><span class="n">4.1</span>Overview</h3>
+    <p>Running demos against the cluster cap, demos expiring soon and stopped ones waiting for deletion, active consultants and requests waiting, and whether the <strong>Demo engine</strong> is connected (with the number of failed demos). Below: the next expiries and recent activity.</p>
+    <figure><img src="images/demos/10-a-overview.jpg" alt=""><figcaption>Overview (fictional data).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.2</span>Approve consultants</h3>
+    <p><strong>Consultants → Pending approval</strong> lists requests whose email is confirmed. Select <strong>Approve</strong> or <strong>Decline</strong>; the consultant is emailed either way. Administrators are also emailed when a consultant is waiting.</p>
+    <figure><img src="images/demos/11-a-pending.jpg" alt=""><figcaption>A request waiting for approval (fictional consultant).</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.3</span>Limits, disabling and invitations</h3>
+    <ul>
+      <li><strong>Active</strong> shows demos in use, the demo limit (<em>Default</em> or <em>Custom</em>), whether the authenticator is on and the last sign-in. <strong>Change limit</strong> sets a custom number of demos at a time for one consultant, or returns them to the default.</li>
+      <li><strong>Disable</strong> signs the consultant out; their demos stop at the next sweep and are deleted after the grace period. <strong>Disabled</strong> lists them with <strong>Enable</strong>.</li>
+      <li><strong>Invite consultant</strong> emails anyone, such as a freelancer or partner, a link valid for 72 hours; they are approved when they accept. <strong>Invited</strong> lists open invitations with <strong>Revoke</strong>.</li>
+    </ul>
+    <figure><img src="images/demos/12-a-active.jpg" alt=""><figcaption>Active consultants with default and custom limits (fictional data).</figcaption></figure>
+    <figure class="narrow"><img src="images/demos/13-a-limit.jpg" alt=""><figcaption>Change limit: a custom limit of 5 (cancelled in this example).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="admin-demos">
+  <h2>5. Administration: All demos</h2>
+  <div class="step">
+    <p><strong>All demos</strong> lists every demo with its consultant, template and commit, status, creation date and expiry. Filter by <em>Current</em>, <em>Failed</em>, <em>Stopped</em>, <em>Deleted</em> or <em>All</em>. Per demo:</p>
+    <ul>
+      <li><strong>Errors</strong>: status, template commit, timestamps, the last problem and recent errors from the Odoo log.</li>
+      <li><strong>Login</strong>: the demo's Odoo login, as in section 2.3.</li>
+      <li><strong>Extend</strong>: up to 30 days, any number of times. Extending a <strong>stopped</strong> demo restarts it and runs from today.</li>
+      <li><strong>Delete</strong>: as in section 2.6.</li>
+    </ul>
+    <p>A <strong>Failed</strong> demo shows the engine's reason (for example capacity full, or a template that is not pinned). Failed demos are not retried: fix the cause, then delete it. <em>Template test</em> rows are test demos (section 6.2).</p>
+    <figure><img src="images/demos/14-a-demos.jpg" alt=""><figcaption>All demos with a failed demo and a template test (fictional data).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="admin-templates">
+  <h2>6. Administration: Templates</h2>
+  <div class="step">
+    <h3><span class="n">6.1</span>Map a template to a pinned commit</h3>
+    <p>Each template (HR, Construction, Property Management, Fund Management) is a GitHub repository whose <span class="mono">initial_database</span> module fills a new demo database. Select <strong>Map</strong> (or <strong>Edit</strong>), choose the <strong>GitHub account</strong> and <strong>repository</strong> (only those the OdooTec Demos GitHub App can read), the <strong>Branch</strong>, the <strong>Odoo version</strong> and the <strong>Pinned commit</strong>, then <strong>Pin and save mapping</strong>. New demos use the pinned commit; running demos keep the commit they were created from. <strong>Disabled</strong> hides a template from consultants.</p>
+    <figure><img src="images/demos/15-a-templates.jpg" alt=""><figcaption>Demo templates with the Construction editor open (fictional repositories).</figcaption></figure>
+  </div>
+  <div class="step">
+    <h3><span class="n">6.2</span>Test a commit before pinning</h3>
+    <p>In the editor choose a commit and select <strong>Test this commit</strong>. A test demo (<em>Template test</em>) is created from it without changing the pin, outside every limit, and removed after one day. Open it from <strong>All demos → Login</strong>, check it, then pin the commit. If a template change breaks new demos, pin the previous commit again.</p>
+  </div>
+</section>
+
+<section class="part" id="admin-settings">
+  <h2>7. Administration: Settings, administrators and Activity</h2>
+  <div class="step">
+    <h3><span class="n">7.1</span>Settings</h3>
+    <table class="ref">
+      <tr><th style="width:34%">Setting</th><th>Meaning</th></tr>
+      <tr><td>Demos per consultant (default)</td><td>Demos at a time for each consultant without a custom limit (default 3).</td></tr>
+      <tr><td>Total running demos (cluster cap)</td><td>Protects the cluster; new demos cannot be created while it is reached.</td></tr>
+      <tr><td>Who can request an account</td><td>The only email domain that can request a consultant account.</td></tr>
+      <tr><td>Demo lifetime</td><td>Days until a new demo expires (default 10).</td></tr>
+      <tr><td>Consultant extension / Extensions per demo</td><td>How many days a consultant may add (default 5), and how often (default once).</td></tr>
+      <tr><td>Expiry warning email</td><td>Days before expiry the warning is sent (default 2).</td></tr>
+      <tr><td>After expiry</td><td>Days a stopped demo is kept before deletion (default 2).</td></tr>
+    </table>
+    <p>Select <strong>Save settings</strong>. Lifetime, warning and grace apply to <strong>new demos only</strong>; existing demos keep theirs.</p>
+    <figure><img src="images/demos/16-a-settings.jpg" alt=""><figcaption>Demo settings and Administrators (fictional data).</figcaption></figure>
+  </div>
+  <div class="step">
+    <h3><span class="n">7.2</span>Administrators</h3>
+    <p>Below the settings, <strong>Administrators</strong> lists each administrator with the authenticator state and last sign-in. <strong>Invite administrator</strong> asks for the email, name and your current 6-digit code; the link is valid for 72 hours and the new administrator sets up Google Authenticator at first sign-in. After a lost phone, a platform operator resets the administrator's authenticator from the server.</p>
+  </div>
+  <div class="step">
+    <h3><span class="n">7.3</span>Activity</h3>
+    <p><strong>Activity</strong> records who created, extended or deleted which demo, approvals, logins viewed, password resets, template and settings changes. System steps (ready, warned, stopped, removed) show <em>system</em>. Use <strong>Older</strong> to page back.</p>
+    <figure><img src="images/demos/17-a-activity.jpg" alt=""><figcaption>Activity (fictional data).</figcaption></figure>
+  </div>
+</section>
+
+<section class="part" id="status">
+  <h2>What each demo status means</h2>
+  <table class="ref">
+    <tr><th style="width:22%">Status</th><th>Meaning</th></tr>
+    <tr><td><strong>Requested</strong> / <strong>Provisioning</strong></td><td>The demo is being created; it is usually ready in 3–5 minutes.</td></tr>
+    <tr><td><strong>Ready</strong></td><td>Odoo is running. Use <strong>Open Odoo</strong>.</td></tr>
+    <tr><td><strong>Expires in N days</strong></td><td>Ready, inside the warning period. Extend it if you still need it.</td></tr>
+    <tr><td><strong>Stopped</strong></td><td>Expired. Odoo is off; the demo is deleted on the date shown unless an administrator extends it.</td></tr>
+    <tr><td><strong>Failed</strong></td><td>The demo could not be created; the reason is shown. Delete it and try again, or ask an administrator.</td></tr>
+    <tr><td><strong>Deleting</strong> / <strong>Deleted</strong></td><td>The demo and its database are being removed, or are gone.</td></tr>
+  </table>
+  <p class="small">Need help? Contact a Demos administrator with the demo address.</p>
+</section>
+
+</body>
+</html>
