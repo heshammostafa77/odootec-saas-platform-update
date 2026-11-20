@@ -441,7 +441,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256}] : []),
         ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
         ...((seed || state.saasBootstrap) && mode === 'upgrade' ? ['LOGIN','COMPANY','PASSWORD'].map(key =>
-          secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : [])],
+          secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : []),
+        // Demo engine: the prospect name becomes the Odoo company name on the first build.
+        ...((seed || state.saasBootstrap) && mode === 'upgrade' && state.pinned ? [{name:'SAAS_RENAME_COMPANY',value:'true'}] : [])],
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '1', memory: '2Gi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }

@@ -320,6 +320,8 @@ if os.environ.get('SAAS_LOGIN'):
     env['res.users'].sudo().search([('id', 'not in', excluded)]).write({'active': False})
     admin.write({'name': os.environ['SAAS_COMPANY'], 'login': os.environ['SAAS_LOGIN'],
                  'email': os.environ['SAAS_LOGIN'], 'password': os.environ['SAAS_PASSWORD']})
+    if os.environ.get('SAAS_RENAME_COMPANY') == 'true':
+        env.ref('base.main_company').sudo().write({'name': os.environ['SAAS_COMPANY']})
     set('database.uuid', str(uuid4()))
     set('database.secret', uuid4().hex + uuid4().hex)
     set('web.base.url.freeze', 'True')
