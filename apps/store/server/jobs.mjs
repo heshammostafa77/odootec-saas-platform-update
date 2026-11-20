@@ -15,6 +15,17 @@ export function failureSummary(failure) {
   return parts.length ? parts.join(' ') : safe(failure?.name) ? failure.name : 'unknown';
 }
 
+// Every administrator gets an email when provisioning stops and needs a person (one line of reason).
+export async function alertAdmins(client, request, reason) {
+  const { rows } = await client.query("SELECT email FROM accounts WHERE role='admin'");
+  const company = request.company || (await client.query(
+    'SELECT coalesce(s.company_name,a.company) AS company FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE s.id=$1',[request.id])).rows[0]?.company;
+  const line = reason ? String(reason).split('\n')[0].slice(0,300) : null;
+  const at = Date.now();
+  for (const { email } of rows) await enqueue(client,'admin-alert','admin-alert:provisioning:'+request.id+':'+at+':'+email,
+    { email, action:'provisioning', company:company || null, reason:line, subscriptionId:request.id });
+}
+
 export async function workOnce({ db, provider, deliver, origin, tenantAccessKey }) {
   const lease = randomUUID();
   const kinds = [...(provider ? ['provision'] : []), ...(provider?.retirement ? ['retirement'] : []), ...(deliver ? mailKinds : [])];
@@ -26,7 +37,10 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       RETURNING *`, [lease,kinds]);
   if (!job) return false;
   const managed = job.kind === 'provision' && job.payload.managed === true;
+  // Errors reaching HMLAB give up after maxAttempts (about 4 hours with backoff). While HMLAB reports
+  // progress, or a failure it will retry on its own, the job keeps waiting: HMLAB owns the deadlines.
   const maxAttempts = managed ? 60 : 16;
+  const maxPolls = 720;
   let awaitingRestoreReservation = false;
   try {
     const { rows:[request] } = ['reset','verify','exists','invite','admin-alert'].includes(job.kind) ? {rows:[job.payload]} : await db.query(
@@ -74,14 +88,15 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         const { rows } = await client.query('SELECT id FROM jobs WHERE id=$1 AND lease_token=$2 FOR UPDATE',[job.id,lease]);
         if (!rows.length) return;
         // A verified restore can wait indefinitely for the administrator's activation decision.
-        const pending = ['queued','provisioning'].includes(instance.status) &&
-          (job.attempts < maxAttempts || restoring);
+        const pending = (['queued','provisioning'].includes(instance.status) || instance.status==='failed' && instance.retrying===true) &&
+          (job.attempts < maxPolls || restoring);
         const status = pending ? 'provisioning' : instance.status === 'ready' ? 'ready' : 'failed';
         await client.query(
           `UPDATE subscriptions SET instance_id=$2,status=$3,instance_url=$4,
            ready_at=CASE WHEN $3='ready' THEN now() ELSE NULL END WHERE id=$1`,
           [request.id,instance.id,status,status==='ready'?url:null]);
         if (status==='ready') await enqueue(client,'ready','ready:'+request.id,{subscriptionId:request.id});
+        if (status==='failed') await alertAdmins(client,request,typeof instance.error==='string' ? instance.error : null);
         await client.query(`UPDATE jobs SET completed_at=CASE WHEN $2 THEN NULL ELSE now() END,
            available_at=now()+interval '30 seconds',lease_token=NULL,lease_until=NULL,
            error=CASE WHEN $3 THEN 'Provisioning did not complete' ELSE NULL END WHERE id=$1`,
@@ -119,8 +134,11 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         payload=CASE WHEN $4 AND kind IN ('reset','verify','exists','invite','admin-alert') THEN '{}' ELSE payload END,error=$5
         WHERE id=$1 AND lease_token=$2`, [job.id,lease,Math.min(300,2**job.attempts),terminal,summary]);
       if (rowCount && terminal) console.error('Store job gave up', job.kind, 'after', job.attempts, 'attempts');
-      if (rowCount && terminal && job.kind==='provision') await client.query(
-        "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
+      if (rowCount && terminal && job.kind==='provision') {
+        const {rowCount:failed} = await client.query(
+          "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
+        if (failed) await alertAdmins(client,{id:job.payload.subscriptionId,company:job.payload.company},'HMLAB could not be reached ('+failureSummary(failure)+').');
+      }
     });
   }
   return true;

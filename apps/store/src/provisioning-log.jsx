@@ -59,12 +59,44 @@ function current(sections) {
   return null;
 }
 
-export function ProvisioningLog({request, initial=null}) {
+function Recovery({data,onRetry,busy}) {
+  const {retry,retries=[],actions={}}=data;
+  const history = retries.length > 0 && <p className="step-log-detail">Retried {retries.length===1?'once':retries.length+' times'}:{' '}
+    {retries.map(item=>clock(item.at)+' '+(item.automatic?'automatically':'by an administrator')+(item.mode==='release'?' with the current Kit release':'')).join(' · ')}</p>;
+  if (retry?.nextAt) return <div className="notice" data-tone="warn" role="status">
+    <strong>Retrying automatically at {clock(retry.nextAt)}</strong> (retry {retry.retries+1} of {retry.max}). This looks like an infrastructure problem; the customer still sees that their instance is being prepared.
+    {history}
+  </div>;
+  if (!actions.retry) return history || null;
+  return <div className="step-log-recovery">
+    <p>{retry?.kind==='needs-admin'
+      ? 'This failure needs an administrator. If it came from the Kit’s code, approve a fixed Kit release and retry with it; otherwise fix the cause and retry.'
+      : retry ? 'Automatic retries are used up. Check the failed step, then retry.' : 'HMLAB never accepted this order. Retry it once HMLAB is reachable.'}
+      {' '}The customer is emailed when Odoo is ready.</p>
+    {history}
+    <div className="actions">
+      <button type="button" className="button primary" disabled={busy} onClick={()=>onRetry('same')}><Icon name="refresh"/>{busy==='same'?'Retrying…':'Retry provisioning'}</button>
+      {actions.release && <button type="button" className="button" disabled={busy} onClick={()=>onRetry('release')}><Icon name="layers"/>{busy==='release'?'Retrying…':'Retry with the current Kit release'}</button>}
+    </div>
+  </div>;
+}
+
+export function ProvisioningLog({request, initial=null, onChanged}) {
   const {id,status,reviewed_at,ready_at,provisioning_finished_at}=request;
   const [state,setState]=useState({data:initial,error:'',busy:false});
   const [now,setNow]=useState(Date.now);
   const [version,setVersion]=useState(0);
   const live = status==='provisioning' || Boolean(state.data?.running);
+  const [retrying,setRetrying]=useState({busy:'',error:''});
+  async function retry(mode) {
+    setRetrying({busy:mode,error:''});
+    try {
+      await api('/admin/subscriptions/'+id+'/retry',{method:'POST',body:JSON.stringify({mode})});
+      setRetrying({busy:'',error:''});
+      onChanged?.();
+      setVersion(value=>value+1);
+    } catch (error) { setRetrying({busy:'',error:error.message}); }
+  }
   useEffect(() => {
     if (initial) return;
     let active = true;
@@ -98,11 +130,13 @@ export function ProvisioningLog({request, initial=null}) {
       <button type="button" className="button" disabled={state.busy} onClick={()=>setVersion(value=>value+1)}>
         <Icon name="refresh"/>{state.busy?'Refreshing…':'Refresh'}</button>
     </div>
-    {failure && <p className="notice" data-tone="bad" role="status">
+    {failure && !state.data?.retry?.nextAt && <p className="notice" data-tone="bad" role="status">
       <strong>Failed at {failure.step.label}{failure.child && ' › '+failure.child.label}.</strong>{' '}
       {(failure.child || failure.step).error || 'This step did not complete.'}</p>}
     {!failure && running && <p className="note" role="status">Running: <strong>{running.label}</strong>
       {running.startedAt && <> for {duration(now-Date.parse(running.startedAt))}</>}</p>}
+    {state.data && <Recovery data={state.data} onRetry={retry} busy={retrying.busy}/>}
+    {retrying.error && <p className="notice" data-tone="bad" role="alert">{retrying.error}</p>}
     {state.error && <p className="notice" data-tone="warn">{state.error}</p>}
     {state.data?.hmlabError && <p className="notice" data-tone="warn">{state.data.hmlabError}</p>}
     {!state.data && !state.error && <p className="note">Loading the step log…</p>}

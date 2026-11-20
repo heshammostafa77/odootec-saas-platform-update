@@ -2,6 +2,7 @@ import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloa
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {saasSteps} from './saas-steps.mjs';
+import {buildFailureKind,retryFields,retryState} from './saas-retry.mjs';
 import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
@@ -903,8 +904,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   async function reconcileManaged(record) {
     const data = record.data;
     const id = data.saasOrderId;
-    if (!data.provisioned && Date.now() - Date.parse(data.saasCreatedAt) > 15 * 60000) {
-      await saveManaged(record,{saasPhase:'failed',saasError:'The instance and its database were not ready within 15 minutes.'});
+    // Each attempt (the order, then every retry) gets its own 15 minutes to reach a ready database.
+    if (!data.provisioned && Date.now() - Date.parse(data.saasAttemptAt || data.saasCreatedAt) > 15 * 60000) {
+      await saveManaged(record,{saasPhase:'failed',saasFailure:'retryable',saasError:'The instance and its database were not ready within 15 minutes.'});
       return;
     }
     if (data.provisioned) {
@@ -914,7 +916,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (!build) {
         await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:data.saasRevision,head_commit:{message:'Seed the approved SaaS release'}});
       } else if (['failed','rolled_back','recovery_required','superseded'].includes(build.phase)) {
-        await saveManaged(record,{saasPhase:'failed',saasError:failureLine(build.message) || 'The first build ended as ' + build.phase + '.'});
+        await saveManaged(record,{saasPhase:'failed',saasFailure:buildFailureKind(build),
+          saasError:failureLine(build.message) || 'The first build ended as ' + build.phase + '.'});
+      } else if (build.phase === 'succeeded' && !data.saasRestore &&
+          Date.now() - Math.max(Date.parse(build.updatedAt) || 0, Date.parse(data.saasAttemptAt || '') || 0) > 20 * 60000) {
+        await saveManaged(record,{saasPhase:'failed',saasFailure:'retryable',
+          saasError:'Odoo did not answer on its public address within 20 minutes of a successful build.'});
       } else if (build.phase === 'succeeded' &&
           (data.saasRestorePhase==='importing' || (await describePilot(pilot)).ready)) {
         if (data.saasRestore) {
@@ -930,7 +937,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 moduleCount:report.moduleCount,partnerCount:report.partnerCount,attachmentCount:report.attachmentCount
               })});
             else if (['failed','rolled_back','recovery_required'].includes(phase))
-              await saveManaged(record,{saasRestorePhase:phase,saasPhase:'failed',saasError:'The backup restore ended as '+phase.replaceAll('_',' ')+'.'});
+              await saveManaged(record,{saasRestorePhase:phase,saasPhase:'failed',saasFailure:'needs-admin',saasError:'The backup restore ended as '+phase.replaceAll('_',' ')+'.'});
             return;
           }
           if (data.saasRestorePhase!=='activating') return;
@@ -960,7 +967,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let access = await installationToken();
     const release = JSON.parse(data.saasSeed);
     if (selectedRelease(config.provisioning,release.odooRelease).image !== release.image) {
-      await saveManaged(record,{saasPhase:'failed',saasError:'The selected Odoo release is no longer offered.'});
+      await saveManaged(record,{saasPhase:'failed',saasFailure:'needs-admin',saasError:'The selected Odoo release is no longer offered.'});
       return;
     }
     if (demoMode) {
@@ -970,7 +977,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const source = await apiRequest('/repos/' + release.repository, access);
         if (!release.bootstrapModule || String(source.id) !== release.repositoryId ||
             source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !/^[a-f0-9]{40}$/.test(release.revision || '')) {
-          await saveManaged(record,{saasPhase:'failed',saasError:'The template repository or its commit could not be verified.'});
+          await saveManaged(record,{saasPhase:'failed',saasFailure:'needs-admin',saasError:'The template repository or its commit could not be verified.'});
           return;
         }
         record = await saveManaged(record,{repository:source.html_url,repositoryId:String(source.id),fullName:source.full_name,
@@ -998,7 +1005,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         {name:data.name,private:true,auto_init:true,description:marker});
     }
     if (!eligible(repo) || repo.description !== marker || (data.repositoryId && data.repositoryId !== String(repo.id))) {
-      await saveManaged(record,{saasPhase:'failed',saasError:'The private repository could not be verified.'});
+      await saveManaged(record,{saasPhase:'failed',saasFailure:'needs-admin',saasError:'The private repository could not be verified.'});
       return;
     }
     if (!data.saasRevision) {
@@ -1006,7 +1013,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (release.bootstrapModule || data.saasRestore) {
         const source = await apiRequest('/repos/' + release.repository, access);
         if (String(source.id) !== release.repositoryId || source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !source.private) {
-          await saveManaged(record,{saasPhase:'failed',saasError:'The source repository could not be verified.'});
+          await saveManaged(record,{saasPhase:'failed',saasFailure:'needs-admin',saasError:'The source repository could not be verified.'});
           return;
         }
       }
@@ -1084,13 +1091,70 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       data.provisioned || data.saasDemoWorkload ? kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace +
         '/clusters/' + pilot.project + '-db').catch(() => null) : null
     ]);
-    const build = list.filter(item => item.sha === data.saasRevision && item.environment === pilot.project)
-      .sort((a,b) => a.createdAt.localeCompare(b.createdAt))[0] || null;
+    const attempts = list.filter(item => item.sha === data.saasRevision && item.environment === pilot.project)
+      .sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+    const build = attempts[0] || null;
     const condition = cluster?.status === 200 ? cluster.data.status?.conditions?.find(item => item.type === 'Ready') : null;
     const database = cluster?.status === 200 ? {ready:cluster.data.status?.readyInstances >= 1,
       readyAt:condition?.status === 'True' ? condition.lastTransitionTime : null} : null;
     const updateBuild = update?.build ? list.find(item => item.id === update.build) || null : null;
-    return {status:200,body:{id:'managed-' + id,...saasSteps({data,build,database,update,updateBuild})}};
+    const retry = retryState(data);
+    const pin = retry && data.provisioned && !data.saasDemo && !data.saasRestore && build && build.phase !== 'recovery_required'
+      ? await currentKitRelease(data).catch(() => null) : null;
+    const canUseRelease = Boolean(pin && pin.revision !== data.saasKitRevision);
+    return {status:200,body:{id:'managed-' + id,...saasSteps({data,build,database,update,updateBuild,buildAttempts:attempts.length}),
+      ...(retry && {retry:{kind:retry.kind,retries:retry.retries,max:retry.max,nextAt:retry.nextAt,
+        available:!data.saasRestore && build?.phase !== 'recovery_required',release:canUseRelease}})}};
+  }
+
+  const currentKitRelease = async data => {
+    const pin = await readKitRelease?.(data.saasPackage || 'construction');
+    if (data.saasKitRepositoryId && data.saasKitRepositoryId !== pin?.repositoryId) return null;
+    return /^[a-f0-9]{40}$/.test(pin?.revision || '') && pin.repository?.split('/')[0].toLowerCase() === config.owner.toLowerCase() ? pin : null;
+  };
+
+  // Restart a failed subscription from the step that failed, without the customer. 'same' repeats
+  // the step (a failed first build runs again for the same commit); 'release' first promotes the
+  // current approved Kit release onto PRD, for a first build that failed on the Kit's own code.
+  // Callers hold provisionOne.
+  async function retryManagedNow(id, {mode = 'same', automatic = false} = {}) {
+    if (!managedSaasEnabled || !projectMaps || !builds) return [503,{error:'Managed project provisioning is disabled.'}];
+    if (!['same','release'].includes(mode)) return [422,{error:'Choose Retry or Retry with the current release.'}];
+    const record = await managedRecord(id);
+    if (!record || record.data.saasOrderId !== id || record.data.deleting || record.data.saasRetirement)
+      return [404,{error:'Managed subscription unavailable.'}];
+    const data = record.data;
+    if (data.saasPhase !== 'failed') return [409,{error:'Only a failed subscription can be retried.'}];
+    if (data.saasRestore) return [409,{error:'Start the restore again to retry a failed restore.'}];
+    const pilot = dynamicPilot(record);
+    if (await builds.hasActive(pilot.project)) return [409,{error:'Wait for the running build to finish.'}];
+    const at = new Date().toISOString();
+    let fields = retryFields(data,{automatic,mode,at});
+    let failedBuild = null;
+    if (data.provisioned) {
+      const build = (await builds.list(pilot.project,data.branch))
+        .find(item => item.sha === data.saasRevision && item.environment === pilot.project);
+      if (build?.phase === 'recovery_required') return [409,{error:'The first build needs recovery in the portal before it can be retried.'}];
+      if (mode === 'release') {
+        if (data.saasDemo) return [409,{error:'Demo instances build their template commit as it is.'}];
+        const release = await currentKitRelease(data);
+        if (!release) return [409,{error:'No current Kit release is approved for this subscription.'}];
+        if (release.revision === data.saasKitRevision) return [409,{error:'This subscription already has the current Kit release. Approve a fixed release first.'}];
+        const input = {release,data,previous:data.saasRevision,access:await installationToken(),requestedAt:at};
+        const commit = await prepareKitPromotion(input);
+        if (!commit) return [409,{error:'The current Kit release has no changes for this subscription.'}];
+        await prepareKitPromotion({...input,expectedCommit:commit});
+        fields = {...fields,saasRevision:commit,saasKitRevision:release.revision};
+      } else if (build && build.phase !== 'succeeded') failedBuild = build;
+    } else if (mode === 'release') return [409,{error:'Retry with the current release applies to a failed first build.'}];
+    await saveManaged(record,fields);
+    if (failedBuild) await builds.retry(failedBuild.id,{firstBuild:true});
+    console.log('Managed SaaS: retry', automatic ? 'automatic' : 'requested', mode, managedProjectSlug(id));
+    return [202,managedResult(id,'provisioning',data.host)];
+  }
+  async function retryManaged(id, input) {
+    const [status,body] = await provisionOne(() => retryManagedNow(id,{mode:input?.mode,automatic:false}));
+    return {status,body};
   }
 
   async function statusManaged(id, details = false) {
@@ -1098,6 +1162,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!record || record.data.saasOrderId !== id || record.data.deleting)
       return {status:404,body:{error:'Managed project unavailable.'}};
     const body = managedResult(id,record.data.saasPhase,record.data.host,record.data.saasError);
+    // A failure that the portal will retry on its own is still in progress for the Store.
+    const retry = retryState(record.data);
+    if (retry) Object.assign(body,{failure:retry.kind,...(retry.nextAt && {retrying:true,nextRetryAt:retry.nextAt})});
     if (record.data.saasRestore) body.restorePhase=record.data.saasRestorePhase || record.data.saasPhase;
     if (details && body.status === 'ready') {
       const pilot = dynamicPilot(record);
@@ -1818,6 +1885,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             record.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase));
           // Round-robin lets new orders progress while a build is waiting for readiness.
           if (pending.length) await reconcileManaged(pending[cursor++ % pending.length]);
+          // Infrastructure failures retry on their own after 5, 15 and 30 minutes.
+          const due = (await dynamicProjects()).map(p => p.record).find(record => record.data.saasOrderId &&
+            !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due);
+          if (due) await retryManagedNow(due.data.saasOrderId,{mode:'same',automatic:true});
         });
       } catch { console.error('Managed SaaS: provisioning will retry.'); }
       finally { setTimeout(tick,5000).unref(); }
@@ -2606,6 +2677,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
   handler.managedSteps = managedSteps;
+  handler.retryManaged = retryManaged;
   handler.managedLifecycle = managedLifecycle;
   handler.managedUsers = managedUsers;
   handler.managedRetirement = retirement.action;

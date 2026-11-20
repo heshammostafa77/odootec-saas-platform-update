@@ -216,6 +216,10 @@
 .console .step-log-head > div { display: grid; gap: 4px; }
 .console .step-log-checked { color: var(--fg-3); font-size: var(--text-sm); }
 .console .step-log-sections { display: grid; gap: var(--s4); }
+.console .step-log-recovery { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--bad-line); border-radius: var(--r-md); background: var(--surface-2); }
+.console .step-log-recovery p { margin: 0; font-size: var(--text-md); color: var(--fg-2); }
+.console .step-log-recovery .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.console .notice .step-log-detail { margin-top: 4px; }
 .console .step-log-section h4 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--text-sm); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-3); }
 .console .step-log-section h4 span { font: 600 11px/1 var(--mono); letter-spacing: 0; text-transform: none; padding: 3px 6px; border-radius: 6px; background: var(--mute-bg); color: var(--mute); }
 .console .step-log { list-style: none; margin: 0; padding: 0; display: grid; }

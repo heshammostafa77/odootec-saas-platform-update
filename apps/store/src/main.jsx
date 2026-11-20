@@ -323,7 +323,8 @@ function Account({account}) {
     provisioning:'Your Odoo instance is being prepared.',
     declined:'Your subscription request was declined.',
     retired:'This Odoo instance has been retired.',
-    failed:'Your Odoo instance could not be provisioned.',
+    // Customers never see a failed order: the team is alerted and retries it.
+    failed:'Preparing your Odoo instance is taking longer than usual. Our team is on it, and we will email you as soon as it is ready. You do not need to do anything.',
     suspended:'Odoo access is suspended. Contact your administrator to restore access.',
     expired:'Your subscription has expired. Contact your administrator to renew access.',
     ready:lifecycle.error || (currentLifecycle && !ready ? 'Odoo is starting or temporarily unavailable.' : null)
@@ -361,7 +362,7 @@ function Account({account}) {
         </select>
       </label>
       {screen==='My subscription' ? <>
-        <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status}/></div>
+        <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status==='failed'?'provisioning':status}/></div>
           <Facts items={[
             ['Included users',selected.seats],
             ...(licence?.activeUsers!=null ? [['Active users',<UsersCount activeUsers={licence.activeUsers} seats={selected.seats}/>]] : []),
@@ -379,7 +380,7 @@ function Account({account}) {
           <ActivitySteps steps={[
             ['Submitted',date(selected.requested_at),'done'],
             ['Approved',selected.reviewed_at && date(selected.reviewed_at),['provisioning','ready','failed'].includes(selected.status)?'done':'pending'],
-            [selected.status==='failed'?'Provisioning failed':'Ready',selected.ready_at && date(selected.ready_at),ready?'done':selected.status==='failed'?'failed':'pending']
+            ['Ready',selected.ready_at && date(selected.ready_at),ready?'done':['provisioning','failed'].includes(selected.status)?'active':'pending']
           ]}/>
           {progressMessage[status] && <p className="note" role="status">{progressMessage[status]}</p>}
         </section>
@@ -1486,7 +1487,7 @@ function Admin({account,domain}) {
         ]}/>
         {state.id===current.id && <ErrorNotice message={state.error}/>}
         {current.status==='review' && <p className={current.approvalAvailable?'note':'notice'} data-tone={current.approvalAvailable?undefined:'warn'}>{current.approvalAvailable ? 'Approval queues provisioning for this subscription. The customer receives an access email when Odoo is ready.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
-        <ProvisioningLog key={current.id} request={current}/>
+        <ProvisioningLog key={current.id} request={current} onChanged={reload}/>
       </section>}
     </>}
   </AdminWorkspace>;

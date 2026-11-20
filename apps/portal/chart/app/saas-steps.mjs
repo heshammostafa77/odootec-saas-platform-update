@@ -64,19 +64,21 @@ function group(key, label, children, extra = {}) {
 
 // Steps are 'done', 'failed', 'running' (a build in progress) or 'waiting'. The first step that is not
 // done is the one running, or the one that failed when the subscription failed; later steps are pending.
-function settle(steps, phase, error, failedAt) {
+// After a retry the step being worked on is timed from the retry, not from the first attempt.
+function settle(steps, phase, error, failedAt, retriedAt = null) {
   let found = false;
+  const since = start => retriedAt && (!start || retriedAt > start) ? retriedAt : start;
   return steps.map(({ failure, ...item }) => {
     if (found) return { ...item, status: 'pending', startedAt: null, finishedAt: null };
     if (item.status === 'done') return item;
     found = true;
     if (item.status === 'failed') return item;
-    if (phase === 'failed') return { ...item, status: 'failed', finishedAt: time(failedAt), error: safeReason(error) || failure || 'This step did not complete.' };
-    return { ...item, status: 'running', finishedAt: null };
+    if (phase === 'failed') return { ...item, status: 'failed', startedAt: since(item.startedAt), finishedAt: time(failedAt), error: safeReason(error) || failure || 'This step did not complete.' };
+    return { ...item, status: 'running', startedAt: since(item.startedAt), finishedAt: null };
   });
 }
 
-export function saasSteps({ data, build = null, database = null, update = null, updateBuild = null }) {
+export function saasSteps({ data, build = null, database = null, update = null, updateBuild = null, buildAttempts = 1 }) {
   const times = (() => { try { return JSON.parse(data.saasTimeline || '{}') || {}; } catch { return {}; } })();
   const demo = data.saasDemo === 'true' || Boolean(times.demo);
   const restore = Boolean(data.saasRestore);
@@ -100,7 +102,7 @@ export function saasSteps({ data, build = null, database = null, update = null, 
     step('database', 'PostgreSQL ready', databaseReady ? 'done' : 'waiting', times.workload, databaseReadyAt,
       { failure: 'PostgreSQL did not become ready.' }),
     build || provisioned
-      ? group('build', 'First build', firstBuild.length ? firstBuild : [step('build:queued', 'Build queued', 'waiting', times.workload)], { detail: build?.sha ? 'Commit ' + build.sha.slice(0, 12) : undefined })
+      ? group('build', buildAttempts > 1 ? 'First build (attempt ' + buildAttempts + ')' : 'First build', firstBuild.length ? firstBuild : [step('build:queued', 'Build queued', 'waiting', times.workload)], { detail: build?.sha ? 'Commit ' + build.sha.slice(0, 12) : undefined })
       : step('build', 'First build', 'waiting', null, null, { steps: [] }),
     ...(restore ? [
       step('restore-import', 'Restore backup data', restorePhase === 'importing' ? 'waiting' : restoreDone ? 'done' : ['failed', 'rolled_back', 'recovery_required'].includes(restorePhase) ? 'failed' : 'waiting',
@@ -112,7 +114,8 @@ export function saasSteps({ data, build = null, database = null, update = null, 
       { failure: 'Odoo did not answer on its public address.' }),
     step('access', 'Access link', ready ? 'done' : 'waiting', times.ready, times.ready, ready ? { detail: 'https://' + data.host + '/web/login' } : {})
   ].map(item => item.status === 'pending' ? { ...item, status: 'waiting' } : item);
-  const settled = settle(steps, data.saasPhase, data.saasError, times.failed);
+  const lastRetry = Array.isArray(times.retries) ? time(times.retries.at(-1)?.at) : null;
+  const settled = settle(steps, data.saasPhase, data.saasError, times.failed, lastRetry);
   const sections = [{ key: 'provision', label: restore ? 'Restore on HMLAB' : 'Provisioning on HMLAB', steps: settled }];
 
   if (update) {
@@ -143,5 +146,7 @@ export function saasSteps({ data, build = null, database = null, update = null, 
       purge.phase === 'failed' ? { error: safeReason(purge.error) || 'Backup deletion failed.' } : {}));
     sections.push({ key: 'retirement', label: 'Retirement', steps: retireSteps });
   }
-  return { phase: data.saasPhase, ...(data.saasPhase === 'failed' && { error: safeReason(data.saasError) || null }), sections };
+  const retries = (Array.isArray(times.retries) ? times.retries : []).filter(item => time(item?.at))
+    .map(item => ({ at: time(item.at), automatic: item.automatic === true, mode: item.mode === 'release' ? 'release' : 'same' }));
+  return { phase: data.saasPhase, ...(data.saasPhase === 'failed' && { error: safeReason(data.saasError) || null }), sections, retries };
 }

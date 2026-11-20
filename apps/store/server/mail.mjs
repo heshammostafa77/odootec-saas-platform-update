@@ -33,7 +33,12 @@ export function email(kind, data, origin) {
       body:(data.invitedBy || 'An administrator')+' invited you to become an OdooTec Store administrator. Use this link within 72 hours to choose your password, then set up an authenticator app for sign-in codes. If you did not expect this, ignore this email.',
       link:new URL('/accept-invitation#'+encodeURIComponent(data.token || ''),origin).href, action:'Accept invitation'
     },
-    'admin-alert': data.action === 'removed' ? {
+    'admin-alert': data.action === 'provisioning' ? {
+      title:'Provisioning needs attention: '+(data.company || 'a subscription'),
+      body:'Provisioning for '+(data.company || 'a subscription')+' stopped'+(data.reason ? ': '+data.reason : '.')+
+        ' The customer still sees that their instance is being prepared. Open the request to see the failed step and retry it.',
+      link:new URL('/admin',origin).href, action:'Open requests'
+    } : data.action === 'removed' ? {
       title:'OdooTec Store administrator removed',
       body:(data.actorEmail || 'An administrator')+' removed administrator access for '+data.subjectEmail+'. If this was not expected, review the Store administrators now.',
       link:new URL('/admin/administrators',origin).href, action:'Review administrators'
