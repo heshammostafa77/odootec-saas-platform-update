@@ -107,3 +107,14 @@ test('remove needs the demo host as confirmation and exists only on the demo eng
   assert.equal((await call(plain, 'POST', '/api/internal/managed-saas/managed-' + id + '/remove', { confirmation: 'x' })).status, 404);
   assert.equal((await call(plain, 'GET', '/api/internal/managed-saas/packages')).status, 404);
 });
+
+test('a failed demo answer says why in one redacted line; other answers carry no error', async () => {
+  const { managedResult, failureLine } = await import('../chart/app/github.mjs');
+  const message = 'Initial deployment failed: ParseError: Invalid field hr.employee.x_grade (odootec_hr_demo)\ndatabase snapshot restored.';
+  assert.deepEqual(managedResult('abc', 'failed', 'x.demos.example.test', failureLine(message)),
+    { id: 'managed-abc', status: 'failed', host: 'x.demos.example.test', error: 'Initial deployment failed: ParseError: Invalid field hr.employee.x_grade (odootec_hr_demo)' });
+  assert.equal(failureLine('PGPASSWORD=hunter2 failed\n\nKeyError: x_grade'), 'KeyError: x_grade');
+  assert.equal(failureLine('x'.repeat(900)).length, 600);
+  assert.deepEqual(managedResult('abc', 'provisioning', 'x.demos.example.test', 'stale'), { id: 'managed-abc', status: 'provisioning', host: 'x.demos.example.test' });
+  assert.equal(managedResult('abc', 'ready', 'x.demos.example.test', 'stale').error, undefined);
+});

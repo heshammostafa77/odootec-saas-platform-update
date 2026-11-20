@@ -114,7 +114,7 @@ export async function startFakeEngine({ token = 'fake-engine-token', domain = 'd
       const action = match[2] || '';
       if (action === '' && req.method === 'GET') {
         if (demo.removing) { state.demos.delete(demo.id); return send(404, { error:'Demo unavailable.' }); }
-        return send(200, { id:'managed-' + demo.id, status:statusOf(demo), host:demo.host });
+        { const status = statusOf(demo); return send(200, { id:'managed-' + demo.id, status, host:demo.host, ...(status === 'failed' && state.failReason && { error:state.failReason }) }); }
       }
       if (action === '/details' && req.method === 'GET') return send(200, { id:'managed-' + demo.id, status:statusOf(demo), host:demo.host, monitoring:{ availability:1 } });
       if (action === '/logs' && req.method === 'GET') return send(200, { pod:'odoo', logs:state.logs.get(demo.id) ?? 'INFO ok\n' });

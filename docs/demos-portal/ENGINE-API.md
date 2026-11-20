@@ -119,6 +119,9 @@ or `xn--`, and must not be a reserved name.
 
 - An unknown or removed demo returns `404`.
 - Provisioning that is still not ready after 15 minutes becomes `failed`.
+- A `failed` answer may also carry `error`: one line, at most 600 characters, with lines that
+  look like secrets removed. For a failed first build it is the build's reason, usually the
+  Odoo module error. The Demos portal shows it to the consultant and in Admin → Demos.
 
 ### Lifecycle
 
