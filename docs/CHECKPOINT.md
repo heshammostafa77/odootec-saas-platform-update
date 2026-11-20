@@ -3,7 +3,54 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## OdooTec Demos stack: build in progress (2026-11-19)
+## OdooTec Demos stack: installed on HMLAB (2026-11-19)
+
+**Live** at `https://portal.demos.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
+to HTTPS). Releases are:
+- `demos-engine` revision 3 and `demos-terminal-assets` 1 in `demos-engine`, values
+  `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
+- `odootec-demos` revision 1 in `odootec-demos`, values `environments/hmlab-demos/portal.yaml`.
+
+**Admin:** `hmr@odootec.com` was created with `server/create-admin.mjs` and has Google
+Authenticator enrolled.
+
+**Engine:**
+- It has no public route; the only HTTPRoute is `demos-https-redirect` in `metallb-test`.
+- From `odootec-demos`, a wrong token gets 403 on its internal API.
+- **HR Demo** (`hr`) is pinned to `odootec_hr_demo@0701197` on `20-enterprise`; that pin
+  went through the **OdooTec Demos** GitHub App.
+- Running demos are capped at 4, the size of the pool.
+
+**Shared Gateway:** listener `https-demos` (`*.demos.odootec.com`, Secret
+`hmlab-demos-wildcard-tls`) was added, and all listeners are Programmed. Afterwards
+`portal.dev`, the Store, kfc, aqary, construction-saas-kit and mango still return 200. The
+releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets` 1 and
+`odootec-store` 71 are unchanged.
+
+**Fixes found during the install** (PR #205):
+- the engine needs its own terminal-assets release, because `project-shell.mjs` always loads
+  `ws.cjs`;
+- `postgres.clusterName: demos-engine-catalog` is needed for the database NetworkPolicy;
+- `demos-projects` belongs to the engine release (it was adopted with Helm labels);
+- the catalog role Secret is `demos-engine-catalog-portal`.
+
+**Open:**
+- **SMTP (mail is off).** Gmail answered `535 5.7.8 BadCredentials` for `demos@odootec.com`:
+  the stored password is not a 16-letter app password. Once a working value is in
+  `~/demos-smtp/smtp-url` on `k8s-cp01`, do the following:
+  1. Create Secret `odootec-demos-smtp` (key `SMTP_URL`).
+  2. Set `secrets.smtp: odootec-demos-smtp` in `portal.yaml`.
+  3. Upgrade `odootec-demos`.
+
+  Consultant sign-up needs mail.
+- **First demo:** run **Test this commit** for HR in Admin → Templates. It must reach Ready
+  at `<label>.demos.odootec.com` with mail blocked. Then check that removing it frees its
+  two pool volumes.
+- **Engine contract follow-ups** from PR #201: Connect ticket, a separate prospect login,
+  `language` on create, and status `url` versus `host`.
+
+### Build history
+
 
 **Install progress (2026-11-19, evening):** PRs #198–#201 and #204 are merged, and
 `odootec_hr_demo` #1 makes the HR repository a minimal Odoo 20 template.
