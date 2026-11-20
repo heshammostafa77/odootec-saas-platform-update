@@ -13,9 +13,13 @@ note and that action preserve deployment and verification history.
   `RECYCLE_SECONDS` old (default 18000, 5 h), online and not busy, the controller removes it
   on GitHub, stops its unit and starts a replacement; one per 20 s pass, oldest first. Age comes
   from the runner name's local MMDDHHMMSS. The publish controller (on-demand) is unchanged.
-- **Not done until deployed:** copy `controller.py` to hmlab2 as `/usr/local/lib/hmlab-ci/controller.py`
-  (used by both `hmlab-ci-controller` and the publish controller) and restart both. Needs
-  the owner's approval. Check its journal for `recycled idle runner` about 5 h after a burst.
+- **Deployed 2026-11-20 12:24 UTC** (PR 225, merge `31fdf08`): `controller.py` (sha256
+  `a67fe0a8…`) installed on hmlab2 as `/usr/local/lib/hmlab-ci/controller.py`, used by both
+  `hmlab-ci-controller` and `hmlab-ci-publish-controller`; both restarted and active. The old
+  file (repo commit `711d651`) is kept as `/root/controller.py.bak-20261120`; rollback is copying
+  it back and restarting both. `controller.env` is unchanged (default `RECYCLE_SECONDS`).
+- **Still to confirm:** the first `recycled idle runner` lines in
+  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled.
 
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
