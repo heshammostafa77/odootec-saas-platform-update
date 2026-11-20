@@ -978,3 +978,14 @@ test('a pinned demo build keeps its exact template commit when the template bran
   assert.notEqual(JSON.parse(f.writes.find(w=>w.path.includes('/configmaps/'))?.body.data?.state ?? '{}').phase,'superseded');
   assert.ok(f.writes.every(w=>!w.body?.data?.state || JSON.parse(w.body.data.state).phase!=='superseded'));
 });
+test('only a pinned demo build renames the Odoo company to the prospect name',async()=>{
+  const id='build-'+'b'.repeat(32),update=updateBackupName({id});
+  for (const [pinned,expected] of [[true,true],[false,false]]) {
+    const f=fixture('backing_up',{settings:backupSettings,state:{updateBackup:update,saasBootstrap:'initial_database',pinned},
+      read:jobReader({[id+'-backup']:'passed',[update]:'passed'})});
+    await f.pipeline.step(f.record);
+    const env=f.writes.find(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===id+'-upgrade').body.spec.template.spec.containers[0].env;
+    assert.ok(env.some(e=>e.name==='SAAS_COMPANY'));
+    assert.equal(env.some(e=>e.name==='SAAS_RENAME_COMPANY'&&e.value==='true'),expected);
+  }
+});
