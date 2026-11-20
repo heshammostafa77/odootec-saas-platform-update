@@ -41,7 +41,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -450,7 +450,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     });
   }
 
-  async function createRepository(name, code, releaseId) {
+  // creator: {id, login} when a project creator (not the owner) creates the project.
+  async function createRepository(name, code, releaseId, creator = null) {
     if (!slug.test(name) || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
@@ -464,6 +465,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     if (![200, 404].includes(state.status)) throw new Error('Could not check the project reservation.');
     if (state.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (creator && state.data && state.data.data.createdById !== String(creator.id)) return { error: 'This project name is already reserved.' };
     if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) {
       return { error: 'This project is already active.' };
     }
@@ -503,9 +505,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       await seedStarterAddon(repo, repositoryAccess, release);
     }
     const pilot = state.data?.data.provisioned ? dynamicPilot(state.data) :
-      await createDynamicProject(String(repo.id), fullName, code, release.id);
+      await createDynamicProject(String(repo.id), fullName, code, release.id, creator);
     if (!pilot || pilot.error) return pilot;
+    if (creator) await inviteCreator(fullName, creator, repositoryAccess);
     return deployInitialBranch(repo, pilot.record.data.branch, repositoryAccess);
+  }
+
+  // Best effort: share the new private repository with its creator so they can push. It needs the
+  // GitHub App's Administration permission; without it the owner adds them on GitHub.
+  async function inviteCreator(fullName, creator, access) {
+    try { await apiRequest('/repos/' + fullName + '/collaborators/' + encodeURIComponent(creator.login), access, 'PUT', { permission: 'push' }); }
+    catch (error) { console.error('Project creator repository invitation:', fullName, error.status || error.message); }
   }
 
   async function deployInitialBranch(repo, branch, access) {
@@ -536,7 +546,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
   }
 
-  async function createDynamicProject(id, fullName, code, releaseId) {
+  async function createDynamicProject(id, fullName, code, releaseId, creator = null) {
     if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
         !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName)) return null;
     const release = selectedRelease(config.provisioning, releaseId);
@@ -589,7 +599,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
       data: { name, proxyMode:config.provisioning.proxy?.mode||'nginx', ...(capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)}), host: name + '.' + config.provisioning.baseDomain,
         repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
-        odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition }
+        odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition,
+        // The creator is the project's first Admin; the owner keeps full access as always.
+        ...(creator && { createdBy: creator.login, createdById: String(creator.id), createdAt: new Date().toISOString(),
+          collaborators: JSON.stringify([{ id: creator.id, login: creator.login, name: '', avatar: null, url: 'https://github.com/' + creator.login,
+            role: 'admin', updatedAt: new Date().toISOString(), updatedBy: 'project creator' }]) }) }
     });
     const record = result.status === 409 ? (await catalogRequest(path)).data : result.data;
     if (![201, 409].includes(result.status) || record?.data?.repositoryId !== id ||
@@ -1241,6 +1255,18 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return [202, {phase:'removed'}];
     });
     return {status, body};
+  }
+
+  // A project creator's grant (never for the owner), or null. Errors fail closed.
+  async function creatorGrant(session) {
+    if (!session || ownerSession(session) || !projectCreators || !Number.isSafeInteger(session.id)) return null;
+    try { return await projectCreators.get(session.id); }
+    catch (error) { console.error('Project creators:', error.message); return null; }
+  }
+  // Projects a creator has now (deleted ones free their place); `except` skips a retried name.
+  async function creatorUsage(id, except) {
+    return (await dynamicProjects()).filter(p => p.record.data.createdById === String(id) &&
+      !p.record.data.deleting && p.project !== except).length;
   }
 
   async function deleteProject(name, confirmation) {
@@ -2023,6 +2049,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasShell: Boolean(resolveSaasShell && config.provisioning?.shellEnabled && ownerSession(session)),
         saasSubscriptions: ownerSession(session) || Boolean(session && await canViewSaas(session)),
         odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
+        // Project creators may create new repositories only, up to their limit.
+        creator: await (async () => { const grant = await creatorGrant(session);
+          return grant ? { maxProjects: grant.maxProjects, used: await creatorUsage(session.id) } : null; })(),
         user: session?.login ?? null, projects: visible });
       } else if (path === '/api/projects' && req.method === 'PATCH') {
         if (!projectMaps || !session || !projectAdministrator ||
@@ -2370,9 +2399,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         send(200, { branches });
       } else if (path === '/api/project-repositories' && req.method === 'GET') {
-        if (!session || !projectAdministrator) {
+        const creator = !ownerSession(session) && await creatorGrant(session);
+        if (!session || !ownerSession(session) && !creator) {
           send(403, { error: 'Sign in as the GitHub installation owner to create projects.' });
         } else if (!projectMaps || !credentials.projectKey) send(404, { error: 'Project provisioning is disabled.' });
+        // A creator never sees the installation's repositories: new repositories only.
+        else if (creator) send(200, { repositories: [], baseDomain: config.provisioning.baseDomain, installationUrl: null });
         else send(200, {
           repositories: await repositories(),
           baseDomain: config.provisioning.baseDomain,
@@ -2408,7 +2440,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             redirect_uri: callback, code, code_verifier: state.verifier })
         });
         const user = await apiRequest('/user', auth.access_token);
-        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data));
+        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data)) ||
+          Boolean(await creatorGrant(user));
         if (!projectAccess && !await canViewSaas(user)) {
           send(403, { error: 'This GitHub account has no HMLAB access.' });
           return true;
@@ -2417,12 +2450,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           cookie('hmlab_session', pack({ login: user.login, id:user.id, exp: Date.now() + 28800000 }), 28800)]);
         redirect(projectAccess ? '/projects' : '/projects?screen=saas-subscriptions');
       } else if (path === '/api/projects' && req.method === 'POST') {
-        if(session&&!ownerSession(session)){send(403,{error:'Only the platform owner can create projects.'});return true;}
+        const creator = session && !ownerSession(session) ? await creatorGrant(session) : null;
+        if (session && !ownerSession(session) && !creator) { send(403, { error: 'Only the platform owner can create projects.' }); return true; }
+        if (creator && !url.searchParams.has('newRepository')) { send(403, { error: 'Project creators can create new repositories only.' }); return true; }
         if (!session) send(401, { error: 'Sign in with an authorized GitHub account.' });
         else if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid project request.' });
         } else if (url.searchParams.has('repository') || url.searchParams.has('newRepository')) {
-          if (!projectMaps || !credentials.projectKey || !projectAdministrator) {
+          if (!projectMaps || !credentials.projectKey || !(projectAdministrator || creator)) {
             send(403, { error: 'Project provisioning is unavailable for this account.' });
           } else {
             let raw = '';
@@ -2445,8 +2480,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               return true;
             }
             const [status, body] = await provisionOne(async () => {
+              // Counted inside provisionOne, so two requests cannot both take the last place.
+              if (creator && await creatorUsage(session.id, url.searchParams.get('newRepository')) >= creator.maxProjects)
+                return [409, { error: 'You have reached your limit of ' + creator.maxProjects + ' projects. Ask the platform owner for more.' }];
               const pilot = url.searchParams.has('newRepository')
-                ? await createRepository(url.searchParams.get('newRepository'), code, releaseId)
+                ? await createRepository(url.searchParams.get('newRepository'), code, releaseId, creator && { id: session.id, login: session.login })
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
               if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
               if (pilot) return [201, { project: pilot.project }];
@@ -2506,6 +2544,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
   handler.isOwner = req => ownerSession(sessionFor(req));
+  handler.creatorUsage = id => creatorUsage(id);
   handler.identity = sessionFor;
   handler.isOwnerIdentity = ownerSession;
   handler.lookupGithubUser = async login => {

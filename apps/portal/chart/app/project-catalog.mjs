@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { demoTemplateCatalog, saasPackageCatalog } from './saas-packages.mjs';
 import { saasSubscriptionProjects, saasSubscriptionViewers } from './saas-subscriptions.mjs';
+import { projectCreatorStore } from './project-creators.mjs';
 
 const registry = 'subscription-activation-codes';
 const projectLabel = 'hmlab.io/project-record';
@@ -106,6 +107,7 @@ export function openPostgresCatalog(namespace) {
     demoTemplates: demoTemplateCatalog(query),
     saasProjects: saasSubscriptionProjects(query),
     saasViewers: saasSubscriptionViewers(query),
+    projectCreators: projectCreatorStore(query),
     ready: async () => (await query(
       'SELECT 1 FROM ' + table + ' WHERE name = $1', [registry])).rows.length === 1
   };

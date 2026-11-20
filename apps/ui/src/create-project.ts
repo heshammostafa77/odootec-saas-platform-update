@@ -28,7 +28,9 @@ export const requiresSubscription=(draft:ProjectDraft)=>draft.mode==='new'||!dra
 export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:string;init:RequestInit;expectedProject:string}{
  if(!catalog.user)throw Error('Sign in with GitHub before creating a project.');
  const isNew=draft.mode==='new',repo=draft.repository;
- if(isNew&&(!catalog.createEnabled||!validProjectName(draft.newName)))throw Error('Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.');
+ const creator=!catalog.createEnabled&&catalog.creator;
+ if(creator&&!isNew)throw Error('Project creators can create new repositories only.');
+ if(isNew&&(!(catalog.createEnabled||creator)||!validProjectName(draft.newName)))throw Error('Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.');
  if(!isNew&&(!repo||repo.reason))throw Error('Choose an eligible repository.');
  if(!isNew&&!repo?.project&&(!catalog.createEnabled||!/^\d+$/.test(repo?.id||'')))throw Error('Project creation is unavailable for this account.');
  const expectedProject=isNew?draft.newName:repo!.project||repo!.name.split('/').pop()!.toLowerCase();

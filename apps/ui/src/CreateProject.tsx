@@ -6,13 +6,15 @@ import {deploymentRequest,mergeRepositories,parseRepositories,pilotRepositories,
 export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;demo:boolean;onClose:()=>void;onCreated?:(name:string)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null),submitting=useRef(false);
  const [repositories,setRepositories]=useState<RepositoryCatalog>({repositories:pilotRepositories(catalog),baseDomain:'',installationUrl:null});
- const [mode,setMode]=useState<'existing'|'new'>('existing'),[newName,setNewName]=useState(''),[selected,setSelected]=useState(''),[code,setCode]=useState(''),[releaseId,setReleaseId]=useState(catalog.odooReleases[0]?.id||'');
+ // A project creator (not the owner) may only create new repositories.
+ const creator=!catalog.createEnabled&&catalog.creator?catalog.creator:null;
+ const [mode,setMode]=useState<'existing'|'new'>(creator?'new':'existing'),[newName,setNewName]=useState(''),[selected,setSelected]=useState(''),[code,setCode]=useState(''),[releaseId,setReleaseId]=useState(catalog.odooReleases[0]?.id||'');
  const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[listError,setListError]=useState(''),[error,setError]=useState('');
  const loadRepositories=useCallback(async()=>{
   request.current?.abort();const controller=new AbortController();request.current=controller;setLoading(true);setListError('');
   try{
    let next:RepositoryCatalog;
-   if(!catalog.createEnabled)next={repositories:pilotRepositories(catalog),baseDomain:'',installationUrl:null};
+   if(!catalog.createEnabled&&!creator)next={repositories:pilotRepositories(catalog),baseDomain:'',installationUrl:null};
    else{
     const data=import.meta.env.DEV&&demo?(await import('./demo')).demoRepositories:await readJson(await fetch('/api/project-repositories',{credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json'}}));
     const remote=parseRepositories(data);next={...remote,repositories:mergeRepositories(pilotRepositories(catalog),remote.repositories)};
@@ -20,7 +22,7 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
    if(!controller.signal.aborted)setRepositories(next);
   }catch(e){if(!controller.signal.aborted)setListError(e instanceof Error?e.message:'Could not load repositories.');}
   finally{if(!controller.signal.aborted)setLoading(false);}
- },[catalog,demo]);
+ },[catalog,demo,creator]);
  useEffect(()=>{dialog.current?.showModal();void loadRepositories();return()=>{request.current?.abort();};},[loadRepositories]);
  const repository=repositories.repositories.find(r=>r.name===selected)||null;
  const draft:ProjectDraft={mode,newName,repository,code,releaseId},needsCode=requiresSubscription(draft);
@@ -40,10 +42,11 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
    <h2 id="create-title">Deploy Your Platform</h2>
    <p className="info">Production deploys from PRD, created from main when needed. Main stays under Development. HMLAB installs its platform modules automatically. Your repository holds any custom addons.</p>
    <fieldset disabled={busy}><legend className="sr-only">Project configuration</legend>
-    <div className="repository-tabs" role="group" aria-label="Repository source"><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Use existing repository</button>{catalog.createEnabled&&<button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button>}</div>
+    <div className="repository-tabs" role="group" aria-label="Repository source">{creator?<><button type="button" aria-pressed="true">New repository</button><button type="button" disabled title="Only the platform owner can deploy an existing repository">Use existing repository · owner only</button></>:<><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Use existing repository</button>{catalog.createEnabled&&<button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button>}</>}</div>
     {mode==='existing'?<label>GitHub repository<select aria-label="GitHub repository" value={selected} onChange={event=>{setSelected(event.target.value);setError('');}} required disabled={loading}>
      <option value="">{loading?'Loading repositories…':'Choose a repository'}</option>{repositories.repositories.map(repo=><option key={repo.name} value={repo.name} disabled={Boolean(repo.reason)}>{repo.name}{repo.reason?' · '+repo.reason:''}</option>)}
     </select></label>:<label>New private repository name<input aria-label="New private repository name" className="project-input" value={newName} onChange={event=>{setNewName(event.target.value);setError('');}} maxLength={30} required pattern="[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="my-odoo-project"/></label>}
+    {creator&&<p className="status creator-allowance">{creator.used<creator.maxProjects?'You have used '+creator.used+' of '+creator.maxProjects+' projects. This one makes '+(creator.used+1)+'.':'You have used all '+creator.maxProjects+' of your projects. Ask the platform owner for more.'}</p>}
     {catalog.createEnabled&&<p className="repository-access status">{repositories.installationUrl&&<><a href={repositories.installationUrl} target="_blank" rel="noopener noreferrer">Manage repository access on GitHub ↗</a><span> · </span></>}<button type="button" className="link" onClick={()=>void loadRepositories()} disabled={loading}>{loading?'Loading repositories…':'Refresh list'}</button></p>}
     {listError&&<p className="status error" role="alert">{listError}</p>}
     {!loading&&!listError&&mode==='existing'&&!repositories.repositories.some(r=>!r.reason)&&<p className="status">Select an eligible private repository in GitHub, then refresh this list.</p>}
