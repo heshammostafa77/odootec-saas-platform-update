@@ -5,7 +5,7 @@ import {createHmac} from 'node:crypto';
 import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
-import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources} from '../chart/app/saas-sizing.mjs';
+import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources,demoSaasSizing} from '../chart/app/saas-sizing.mjs';
 function fixture(){
  const node={metadata:{name:'worker'},spec:{},status:{allocatable:{memory:'16Gi',cpu:'8'},conditions:[{type:'Ready',status:'True'}]}};
  const volume=name=>({metadata:{name},status:{phase:'Available'},spec:{local:{path:'/data/'+name},storageClassName:'local',accessModes:['ReadWriteOnce'],capacity:{storage:'10Gi'},nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'kubernetes.io/hostname',operator:'In',values:['worker']}]}]}}}});
@@ -142,6 +142,30 @@ test('new SaaS reservations use their own volume requests and compute limits',as
  assert.deepEqual(db.spec.resources,{requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'1500m',memory:'2048Mi'}});
  assert.equal(db.spec.storage.size,'2Gi');
  assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'2Gi');
+});
+
+test('demo sizing allows 1 GiB volumes, caps PostgreSQL and keeps WAL below a small volume',async()=>{
+ const sizing=demoSaasSizing({databaseGiB:1,backupGiB:1,postgresCpuMillis:1000});
+ assert.deepEqual(sizing,{...saasSizingDefaults,databaseGiB:1,backupGiB:1,postgresCpuMillis:1000});
+ assert.equal(demoSaasSizing(undefined),null);
+ assert.equal(demoSaasSizing({databaseGiB:0}),null);
+ assert.equal(demoSaasSizing({postgresCpuMillis:250}),null);
+ assert.equal(demoSaasSizing({diskGiB:1}),null);
+ const objects=[];
+ await provisionProject(async(_,object)=>{objects.push(object);return{status:201};},
+   {owner:'admin',provisioning:{odooImage:'image',storageSize:'2Gi',buildBackupSize:'2Gi',databaseInstances:1,buildsEnabled:true}},
+   {project:'saas-demo',workloadNamespace:'test',record:{data:{saasSizing:JSON.stringify(sizing)}}},'fixture');
+ const db=objects.find(o=>o.kind==='Cluster');
+ assert.equal(db.spec.storage.size,'1Gi');
+ assert.deepEqual(db.spec.resources.limits,{cpu:'1000m',memory:'1024Mi'});
+ assert.equal(db.spec.postgresql.parameters.max_wal_size,'256MB');
+ assert.equal(objects.find(o=>o.kind==='PersistentVolumeClaim').spec.resources.requests.storage,'1Gi');
+ // Regular 2 GiB SaaS volumes keep the PostgreSQL default WAL size.
+ const regular=[];
+ await provisionProject(async(_,object)=>{regular.push(object);return{status:201};},
+   {owner:'admin',provisioning:{odooImage:'image',storageSize:'2Gi',buildBackupSize:'2Gi',databaseInstances:1,buildsEnabled:true}},
+   {project:'saas-test',workloadNamespace:'test',record:{data:{saasSizing:JSON.stringify(saasSizingDefaults)}}},'fixture');
+ assert.equal(regular.find(o=>o.kind==='Cluster').spec.postgresql.parameters.max_wal_size,undefined);
 });
 
 test('default SaaS limits match Git production projects and larger reservations use the larger volume pool',()=>{
