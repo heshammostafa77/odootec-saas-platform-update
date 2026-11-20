@@ -117,6 +117,23 @@ spec:
               Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete.
               Removing failed job after investigation should clear this alert.
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+        # Replaces the kube-prometheus-stack KubeContainerWaiting rule (disabled in values.yaml). A build
+        # step that fails in its first init container (a syntax error in the pushed module) leaves its Odoo
+        # containers "waiting: PodInitializing" in a finished pod, kept with its Job for 7 days. Those pods
+        # are not stuck: the Job already failed and the build card names the cause. Build pods cannot wait
+        # an hour while running (activeDeadlineSeconds), restore pods and every other pod still alert.
+        - alert: KubeContainerWaiting
+          expr: |
+            kube_pod_container_status_waiting_reason{job="kube-state-metrics", reason!="CrashLoopBackOff", pod!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)-[a-z0-9]{5}"} > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Pod container waiting longer than 1 hour
+            description: >-
+              pod/{{ $labels.pod }} in namespace {{ $labels.namespace }} on container {{ $labels.container }}
+              has been in waiting state for longer than 1 hour. (reason: "{{ $labels.reason }}").
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubecontainerwaiting
     - name: odootec-store
       rules:
         # Store emails (and provisioning) that failed and are being retried. Emails retry for about an

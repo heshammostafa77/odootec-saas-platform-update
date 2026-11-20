@@ -78,6 +78,11 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   rolls it back and the build card names the cause. Failed build `-restore` Jobs (recovery required),
   off-site backup Jobs and all other Jobs still alert. Apply `alerts.yaml` before the Helm upgrade so
   there is no gap.
+- `KubeContainerWaiting` is replaced the same way (group `hmlab-jobs`, chart rule disabled). It leaves
+  out pods of those build steps: a step that fails in its first init container (for example a syntax
+  error in the pushed module) keeps its Odoo containers "waiting: PodInitializing" in a finished pod
+  for the 7 days its Job is kept. Running build pods cannot wait an hour (`activeDeadlineSeconds`), so
+  nothing real is hidden. Build `-restore` pods and all other pods still alert.
 - Silences and notification state live in an `emptyDir` and are lost if the pod restarts.
 - To silence an alert, port-forward `svc/hmlab-monitor-kube-prometh-alertmanager 9093` and use the UI,
   or add a silence through Grafana's Alertmanager datasource.
