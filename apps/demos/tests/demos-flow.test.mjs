@@ -6,7 +6,7 @@ import test from 'node:test';
 import { engine as engineClient } from '../server/engine.mjs';
 import { sweep } from '../server/jobs.mjs';
 import { startFakeEngine } from './fake-engine.mjs';
-import { adminClient, consultant, createAdmin, databaseUrl, drain, password, startPortal, testDb } from './helpers.mjs';
+import { adminClient, client, consultant, createAdmin, databaseUrl, drain, password, startPortal, testDb } from './helpers.mjs';
 
 const sha = n => String(n).repeat(40).slice(0, 40);
 
@@ -94,6 +94,50 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     assert.deepEqual(templates.body.templates.map(item => [item.id, item.available]).sort(), [['fund', false], ['hr', true]]);
     // Consultants cannot reach administration.
     assert.equal((await sara.person.get('/admin/consultants')).status, 403);
+  });
+
+  await t.test('an administrator invites a consultant with any email; accepting creates an approved account', async () => {
+    const outsider = 'partner@example.net';
+    assert.equal((await client(portal).post('/accounts', { fullName:'Pat Partner', email:outsider, password })).status, 422);
+    assert.equal((await admin.post('/admin/invitations', { role:'owner', email:outsider })).status, 422);
+    assert.equal((await admin.post('/admin/invitations', { role:'consultant', email:'sara.consultant@odootec.com' })).status, 409);
+    assert.equal((await sara.person.post('/admin/invitations', { role:'consultant', email:outsider })).status, 403);
+    const invited = await admin.post('/admin/invitations', { role:'consultant', email:outsider, fullName:'Pat Partner' });
+    assert.equal(invited.status, 201, JSON.stringify(invited.body));
+    const listed = await admin.get('/admin/consultants');
+    assert.deepEqual(listed.body.invitations.map(item => [item.email, item.invited_by]), [[outsider, 'hmr@odootec.com']]);
+    assert.ok(!(await admin.get('/admin/administrators')).body.invitations.some(item => item.email === outsider));
+    const { rows:[job] } = await db.query("SELECT payload->>'token' AS token FROM jobs WHERE kind='invite' AND payload->>'email'=$1", [outsider]);
+    await work();
+    const mail = sent.find(item => item.to === outsider);
+    assert.match(mail.subject, /invited to OdooTec Demos/);
+    assert.match(mail.text, /approved as soon as you accept/);
+    const pat = client(portal);
+    const lookup = await pat.post('/invitations/lookup', { token:job.token });
+    assert.deepEqual(lookup.body.invitation, { email:outsider, fullName:'Pat Partner', invitedBy:'hmr@odootec.com', role:'consultant' });
+    const accepted = await pat.post('/invitations/accept', { token:job.token, fullName:'Pat Partner', password });
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+    assert.equal(accepted.body.account.role, 'consultant');
+    assert.equal(accepted.body.mfa, undefined);
+    const session = await pat.get('/session');
+    assert.equal(session.body.account.status ?? 'active', 'active');
+    assert.equal(session.body.mfa.pending, false);
+    assert.equal((await pat.get('/templates')).status, 200);
+    assert.equal((await pat.get('/admin/consultants')).status, 403);
+    assert.equal((await client(portal).post('/invitations/accept', { token:job.token, fullName:'Again', password })).status, 410);
+    const after = (await admin.get('/admin/consultants')).body;
+    assert.deepEqual(after.invitations, []);
+    const person = after.consultants.find(item => item.email === outsider);
+    assert.equal(person.status, 'active');
+    const { rows:[reviewer] } = await db.query('SELECT b.email FROM accounts a JOIN accounts b ON b.id=a.reviewed_by WHERE a.email=$1', [outsider]);
+    assert.equal(reviewer.email, 'hmr@odootec.com');
+    const actions = (await admin.get('/admin/activity')).body.events.map(item => item.action);
+    assert.ok(actions.includes('consultant.invited') && actions.includes('consultant.joined'));
+    // A revoked consultant invitation stops working.
+    const second = await admin.post('/admin/invitations', { role:'consultant', email:'other@example.net' });
+    const { rows:[secondJob] } = await db.query("SELECT payload->>'token' AS token FROM jobs WHERE kind='invite' AND payload->>'email'='other@example.net'");
+    assert.equal((await admin.del('/admin/invitations/' + second.body.invitation.id)).status, 204);
+    assert.equal((await client(portal).post('/invitations/lookup', { token:secondJob.token })).status, 410);
   });
 
   await t.test('creating a demo checks the address, the template and the per-consultant limit', async () => {

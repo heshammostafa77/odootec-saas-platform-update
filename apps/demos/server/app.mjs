@@ -493,7 +493,11 @@ export function demosApp({ db, engine, env = process.env }) {
         (SELECT count(*)::int FROM demos d WHERE d.owner_id=a.id AND d.kind='demo' AND d.status IN ${LIVE}) AS demos_in_use,
         EXISTS (SELECT 1 FROM account_mfa m WHERE m.account_id=a.id AND m.enabled_at IS NOT NULL) AS mfa_enrolled
       FROM accounts a WHERE a.role='consultant' ORDER BY a.created_at DESC`);
-    res.json({ consultants:rows, defaultLimit:default_limit });
+    const { rows:invitations } = await db.query(
+      `SELECT i.id,i.email,i.full_name,i.created_at,i.expires_at,i.expires_at<=now() AS expired,b.email AS invited_by
+       FROM admin_invitations i LEFT JOIN accounts b ON b.id=i.invited_by
+       WHERE i.role='consultant' AND i.accepted_at IS NULL AND i.revoked_at IS NULL ORDER BY i.created_at DESC LIMIT 50`);
+    res.json({ consultants:rows, invitations, defaultLimit:default_limit });
   });
   async function consultantChange(req, res, change) {
     if (!uuid.test(req.params.id)) return error(res, 404, 'Consultant unavailable.');

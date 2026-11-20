@@ -75,7 +75,8 @@ export function RequestAccount({ domain }) {
       <p><Link to="/sign-in">Back to sign in</Link></p>
     </div> : <>
       <p className="eyebrow">OdooTec Demos</p><h2 style={{ marginBottom:6 }}>Request an account</h2>
-      <p className="muted" style={{ marginTop:0 }}>Only <b>@{domain}</b> work emails can request an account.</p>
+      <p className="muted" style={{ marginTop:0 }}>Only <b>@{domain}</b> work emails can request an account. Without one, ask an
+        OdooTec administrator to invite you.</p>
       <form onSubmit={submit}>
         <ErrorNotice message={state.error}/>
         <Field label="Full name" id="fullName"><input className="input" id="fullName" name="fullName" autoComplete="name" required minLength={2} maxLength={100}/></Field>
@@ -151,10 +152,13 @@ export function AcceptInvitation({ onSignedIn }) {
     api('/invitations/lookup', { method:'POST', body:{ token } }).then(result => setInvitation(result.invitation), failure => setError(failure.message));
   }, []);
   const [state, submit] = useSubmit(async form => {
-    await api('/invitations/accept', { method:'POST', body:{ token, fullName:form.get('fullName'), password:form.get('password') } });
-    await onSignedIn();
+    const result = await api('/invitations/accept', { method:'POST', body:{ token, fullName:form.get('fullName'), password:form.get('password') } });
+    await onSignedIn(result.account.role);
   });
-  return <AuthLayout title="Administrator invitation." text="Choose a password, then set up Google Authenticator. Administrators always sign in with a code.">
+  const consultant = invitation?.role === 'consultant';
+  return <AuthLayout title={consultant ? 'Consultant invitation.' : 'Administrator invitation.'}
+    text={consultant ? 'Choose a password to start creating Odoo demos. Google Authenticator is optional; you can turn it on later in your profile.' :
+      'Choose a password, then set up Google Authenticator. Administrators always sign in with a code.'}>
     <ErrorNotice message={error || state.error}/>
     {invitation && <form onSubmit={submit}>
       <p className="muted">{invitation.invitedBy || 'An administrator'} invited <b>{invitation.email}</b>.</p>
