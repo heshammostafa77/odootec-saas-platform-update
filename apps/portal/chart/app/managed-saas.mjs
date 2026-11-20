@@ -10,7 +10,7 @@ import { bootstrapModule, demoTemplateId, githubRepository } from './saas-packag
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove|/steps)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove|/steps|/retry)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, demo = null }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     // Demo engine: templates are an editable list (demoTemplateCatalog); otherwise the three SaaS packages.
@@ -192,6 +192,16 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
               const result=await retirement(match[2],input?.action,input?.confirmation);
               send(result.status,result.body);
             }
+          }
+          return true;
+        }
+        if (match?.[3] === '/retry') {
+          if (!retry) send(404,{error:'Provisioning retry is unavailable.'});
+          else if (req.method !== 'POST') send(405,{error:'Method not allowed.'});
+          else {
+            const input = await smallJson(req);
+            if (!['same','release'].includes(input?.mode)) send(422,{error:'Choose Retry or Retry with the current release.'});
+            else { const result = await retry(match[2],{mode:input.mode}); send(result.status,result.body); }
           }
           return true;
         }

@@ -1079,16 +1079,21 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const logs = sections.join('\n').slice(-60000) || 'No build pod logs are available yet.';
     return { phase: state.phase, logs, diagnostics: diagnostics.slice(-200) };
   }
-  async function retry(id) {
+  // `firstBuild` (managed SaaS recovery): a subscription's first Production build may also be run
+  // again after it was rolled back or superseded; the database was restored or never served anyone.
+  async function retry(id, { firstBuild = false } = {}) {
     if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
     const previous = await checked(maps + '/' + id);
     if (previous.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
     const old = JSON.parse(previous.data.state);
-    if (old.phase !== 'failed' && !(old.development && old.phase === 'skipped')) throw Error('Checks can only be run again for failed or skipped builds');
+    const allowed = old.phase === 'failed' || (old.development && old.phase === 'skipped') ||
+      (firstBuild && !old.development && ['rolled_back', 'superseded'].includes(old.phase));
+    if (!allowed) throw Error('Checks can only be run again for failed or skipped builds');
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['history', 'before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase']) delete state[key];
+    for (const key of ['history', 'before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase',
+      ...(firstBuild ? ['jobType', 'backup', 'updateBackup', 'databaseWaitStartedAt', 'dependencyCheck'] : [])]) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }

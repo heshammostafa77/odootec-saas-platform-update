@@ -27,6 +27,7 @@ test('Store provisions a managed subscription and restores active and retired ba
   let resourceRows = [];
   const token = 'local-managed-test';
   let statusAttempts = 0;
+  const statusScript = [], retried = [];
   const route = managedSaasRoutes({
     resources:async()=>({instances:resourceRows,checkedAt:'2026-11-14T10:00:00Z',partial:false}),
     token,releases:{[uid]:release},mappedTemplate:async name=>name==='construction'?'project:'+uid:null,
@@ -94,6 +95,7 @@ test('Store provisions a managed subscription and restores active and retired ba
         {status:200,body:{login:'managed@example.test'}};
     },
     access:async () => ({status:200,body:{login:'managed@example.test',password:'p'.repeat(43)}}),
+    retry:async (id,input) => { retried.push(input.mode); return {status:202,body:{id:'managed-'+id,status:'provisioning'}}; },
     steps:async () => ({status:200,body:{phase:'ready',sections:[{key:'provision',label:'Provisioning on HMLAB',steps:[
       {key:'reservation',label:'Reservation',status:'done',startedAt:'2026-11-19T15:55:00.000Z',finishedAt:'2026-11-19T15:55:00.000Z',password:'leak'},
       {key:'build',label:'First build',status:'failed',startedAt:'2026-11-19T15:56:00.000Z',finishedAt:'2026-11-19T15:58:00.000Z',
@@ -108,6 +110,7 @@ test('Store provisions a managed subscription and restores active and retired ba
       if (restored) return {status:200,body:{id:'managed-'+id,
         ...(restored.phase==='activated' ? {status:'ready',url:'https://'+restored.address+'.example.test/web/login'} : {status:'provisioning'})}};
       statusAttempts += 1;
+      if (statusScript.length) return statusScript.shift();
       if (statusAttempts === 1) return {status:503,body:{}};
       return {status:200,body:{id:'managed-'+id,status:'ready',url:'https://'+projects.get(id).address+'.example.test/web/login'}};
     }
@@ -189,6 +192,31 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.deepEqual(log.body.sections[1].steps[1].steps,[]);
   assert.doesNotMatch(JSON.stringify(log.body),/leak|second line/);
   assert.deepEqual(log.body.sections[2].steps.map(step=>[step.key,step.status]),[['store-ready','done'],['access-email','running']]);
+  // Recovery: HMLAB retrying on its own keeps the order in Provisioning; a failure that needs a
+  // person alerts every administrator, and an administrator's retry restarts the Store's job.
+  const retryPath = '/admin/subscriptions/'+id+'/retry';
+  assert.equal((await post(retryPath,{mode:'same'},admin.cookie)).status,409,'a ready subscription is not retried');
+  await db.query("UPDATE subscriptions SET status='failed' WHERE id=$1",[id]);
+  assert.equal((await post(retryPath,{mode:'same'},owner.cookie)).status,403);
+  assert.equal((await post(retryPath,{mode:'everything'},admin.cookie)).status,422);
+  assert.equal((await post(retryPath,{mode:'same'},admin.cookie)).status,202);
+  assert.deepEqual((await db.query("SELECT s.status,j.completed_at,j.attempts FROM subscriptions s JOIN jobs j ON j.dedupe_key='provision:'||s.id WHERE s.id=$1",[id])).rows[0],
+    {status:'provisioning',completed_at:null,attempts:0});
+  const failure = {id:'managed-'+id,status:'failed',error:"odoo.tools.convert.ParseError: Field 'x' does not exist\nsecond line"};
+  statusScript.push({status:200,body:{...failure,retrying:true,nextRetryAt:'2026-11-20T10:05:00.000Z'}},{status:200,body:failure});
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'provisioning');
+  await db.query("UPDATE jobs SET available_at=now() WHERE kind='provision'");
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'failed');
+  const alerts = (await db.query("SELECT payload FROM jobs WHERE kind='admin-alert' AND dedupe_key LIKE 'admin-alert:provisioning:%'")).rows;
+  assert.deepEqual(alerts.map(row=>[row.payload.email,row.payload.action,row.payload.company,row.payload.reason]),
+    [['admin@example.test','provisioning',tenantCompany,"odoo.tools.convert.ParseError: Field 'x' does not exist"]]);
+  await db.query("DELETE FROM jobs WHERE dedupe_key LIKE 'admin-alert:provisioning:%'");
+  assert.equal((await post(retryPath,{mode:'release'},admin.cookie)).status,202);
+  assert.equal(await workOnce(work),true);
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[id])).rows[0].status,'ready');
+  assert.deepEqual(retried,['same','release']);
   const customers = '/admin/customers';
   assert.equal((await get('/admin/resources',owner.cookie)).status,403);
   resourceRows=[{id,memoryBytes:1048576},{id:uid,memoryBytes:1234}];

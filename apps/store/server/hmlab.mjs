@@ -72,6 +72,7 @@ export function hmlab(env) {
     }),
     users: id => instance(id,'/users'),
     steps: id => instance(id,'/steps'),
+    retry: (id,mode) => instance(id,'/retry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})}),
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
     usage: (id,hours) => instance(id,'/usage?'+new URLSearchParams({hours})),

@@ -461,7 +461,7 @@ export function storeApp({ db, provider, env = process.env }) {
        FROM jobs WHERE kind=ANY($1) AND error IS NOT NULL`, [mailKinds]);
     return { retrying:row.retrying, failed:row.failed, lastError:row.retrying || row.failed ? row.last_error : null };
   }
-  registerProvisioningSteps(app, { db, provider, account, admin, error, uuid });
+  registerProvisioningSteps(app, { db, provider, account, admin, error, uuid, transaction });
   app.get('/api/admin/requests', account, admin, async (_req, res) => {
     const { rows } = await db.query(
       `SELECT s.*,coalesce(s.company_name,a.company) AS company,a.email,

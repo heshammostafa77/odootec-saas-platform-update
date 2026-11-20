@@ -17,6 +17,17 @@ function cleanStep(input, depth = 0) {
     ...(line(input.detail) && { detail: line(input.detail) }), ...(input.status === 'failed' && line(input.error) && { error: line(input.error) }),
     ...(depth === 0 && Array.isArray(input.steps) && { steps: input.steps.slice(0, 40).map(child => cleanStep(child, 1)).filter(Boolean) }) };
 }
+// HMLAB's retry state and history, re-validated like the steps.
+export function cleanRetry(body) {
+  const retry = body?.retry;
+  return {
+    retry: retry && typeof retry === 'object' && ['retryable', 'needs-admin'].includes(retry.kind) ? {
+      kind: retry.kind, retries: Number.isInteger(retry.retries) ? Math.max(0, Math.min(retry.retries, 99)) : 0,
+      max: Number.isInteger(retry.max) ? retry.max : 3, nextAt: iso(retry.nextAt), available: retry.available === true, release: retry.release === true } : null,
+    retries: (Array.isArray(body?.retries) ? body.retries : []).slice(-20).filter(item => iso(item?.at))
+      .map(item => ({ at: item.at, automatic: item.automatic === true, mode: item.mode === 'release' ? 'release' : 'same' }))
+  };
+}
 export function cleanSections(body) {
   if (!body || !Array.isArray(body.sections)) return null;
   return body.sections.slice(0, 6).filter(section => section && typeof section.key === 'string' && typeof section.label === 'string')
@@ -84,7 +95,31 @@ export function storeSteps(row, jobs, hmlab) {
   ];
 }
 
-export function registerProvisioningSteps(app, { db, provider, account, admin, error, uuid }) {
+export function registerProvisioningSteps(app, { db, provider, account, admin, error, uuid, transaction }) {
+  app.post('/api/admin/subscriptions/:id/retry', account, admin, async (req, res) => {
+    const mode = req.body?.mode;
+    if (!uuid.test(req.params.id) || !['same', 'release'].includes(mode)) return error(res, 422, 'Choose Retry or Retry with the current release.');
+    const { rows: [row] } = await db.query('SELECT id,status,instance_id FROM subscriptions WHERE id=$1 AND deleted_at IS NULL', [req.params.id]);
+    if (!row) return error(res, 404, 'Subscription unavailable.');
+    if (row.status !== 'failed') return error(res, 409, 'Only a failed subscription can be retried.');
+    if (row.instance_id) {
+      if (row.instance_id !== 'managed-' + row.id || !provider?.retry) return error(res, 409, 'This subscription has no managed HMLAB deployment.');
+      try { await provider.retry(row.instance_id, mode); }
+      catch (failure) {
+        if ([404, 409, 422].includes(failure?.status) && typeof failure.detail === 'string') return error(res, 409, failure.detail.split('\n')[0].slice(0, 200));
+        return error(res, 502, 'HMLAB could not start the retry. Try again shortly.');
+      }
+    } else if (mode === 'release') return error(res, 409, 'HMLAB never accepted this order; retry it as it is.');
+    // The Store's job polls HMLAB again; the customer gets the usual access email when it is ready.
+    await transaction(db, async client => {
+      await client.query("UPDATE subscriptions SET status='provisioning',ready_at=NULL WHERE id=$1 AND status='failed'", [row.id]);
+      await client.query(`UPDATE jobs SET completed_at=NULL,attempts=0,error=NULL,available_at=now(),lease_token=NULL,lease_until=NULL
+        WHERE dedupe_key='provision:'||$1`, [row.id]);
+    });
+    console.log('Store: provisioning retry requested', mode, row.id);
+    res.status(202).json({ status: 'provisioning' });
+  });
+
   app.get('/api/admin/subscriptions/:id/steps', account, admin, async (req, res) => {
     if (!uuid.test(req.params.id)) return error(res, 404, 'Subscription unavailable.');
     const { rows: [row] } = await db.query(
@@ -95,9 +130,14 @@ export function registerProvisioningSteps(app, { db, provider, account, admin, e
       `SELECT kind,dedupe_key,attempts,completed_at,available_at,error FROM jobs
         WHERE dedupe_key IN ('provision:'||$1,'received:'||$1,'ready:'||$1,'retirement:'||$1,'deletion:'||$1)
            OR dedupe_key LIKE 'odoo-access:'||$1||':%'`, [row.id]);
-    let hmlab = null, hmlabError = null;
+    let hmlab = null, hmlabError = null, recovery = { retry: null, retries: [] };
     if (row.instance_id === 'managed-' + row.id && provider?.steps) {
-      try { hmlab = { sections: cleanSections(await provider.steps(row.instance_id)) }; if (!hmlab.sections) throw Error('shape'); }
+      try {
+        const body = await provider.steps(row.instance_id);
+        hmlab = { sections: cleanSections(body) };
+        if (!hmlab.sections) throw Error('shape');
+        recovery = cleanRetry(body);
+      }
       catch (failure) {
         hmlab = null;
         hmlabError = failure?.status === 404 ? 'HMLAB has no step log for this subscription yet.' : 'The HMLAB step log is temporarily unavailable.';
@@ -105,7 +145,11 @@ export function registerProvisioningSteps(app, { db, provider, account, admin, e
     }
     const sections = storeSteps(row, jobs, hmlab);
     const all = sections.flatMap(section => section.steps);
-    res.json({ status: row.status, checkedAt: new Date().toISOString(), hmlabError, sections,
+    // An administrator can retry a failed order: through HMLAB once it accepted the order, otherwise
+    // by restarting the Store's own job.
+    const canRetry = row.status === 'failed' && (!row.instance_id ? true : Boolean(recovery.retry?.available));
+    res.json({ status: row.status, checkedAt: new Date().toISOString(), hmlabError, sections, ...recovery,
+      actions: { retry: canRetry, release: canRetry && Boolean(recovery.retry?.release) },
       running: all.some(item => item.status === 'running' || item.steps?.some(child => child.status === 'running')) });
   });
 }

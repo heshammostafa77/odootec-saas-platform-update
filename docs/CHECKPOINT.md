@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Provisioning recovery: automatic and administrator retries (2026-11-20, PR pending, not deployed)
+
+- A customer's order must finish without them. Each portal failure now records `saasFailure`:
+  - `retryable`: the 15-minute window, a new 20-minute readiness deadline after a successful
+    first build, superseded builds, and builds that failed on infrastructure (timeouts, evictions,
+    5xx). The portal retries these itself after 5, 15 and 30 minutes (`saas-retry.mjs`, managed tick).
+  - `needs-admin`: the Kit's code (Odoo, Python or test errors), repository or source verification,
+    a release that is no longer offered, restores, and `recovery_required`.
+- `POST /api/internal/managed-saas/managed-<uuid>/retry` (`mode: same|release`) restarts from the
+  failed step and keeps the finished ones. A failed or rolled-back first build runs again for the
+  same commit (`builds.retry(id,{firstBuild:true})`). `release` first promotes the current Kit pin
+  onto PRD with `prepareKitPromotion`, as Kit updates do. Each attempt gets a fresh 15-minute window
+  (`saasAttemptAt`), and the retry history is kept in `saasTimeline.retries`.
+- Store: while HMLAB reports `failed` with `retrying: true`, the order stays Provisioning and the job
+  keeps polling (up to 720 polls; HMLAB owns the deadlines). When a person is needed, every
+  administrator gets an `admin-alert` email (action `provisioning`). **Retry provisioning** and
+  **Retry with the current Kit release** in the step log reopen the job. The customer never sees
+  "failed": their page says it is taking longer than usual and that they will be emailed.
+- Screenshots: `docs/guides/images/store-admin/provisioning-retry-*.png`.
+- Deploy needs `platform-setup` and the Store image, like the step log.
+
 ## Store admin: step-by-step provisioning log (deployed 2026-11-20)
 
 - Requests → a subscription now shows a step log in place of the three milestones. It covers Store

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSections, storeSteps } from '../server/provisioning-steps.mjs';
+import { cleanRetry, cleanSections, storeSteps } from '../server/provisioning-steps.mjs';
 
 const id = '498022f8-0b20-4793-b944-b1882bc7ef77';
 const row = { id, status: 'provisioning', requested_at: new Date('2026-11-19T15:50:00Z'), reviewed_at: new Date('2026-11-19T15:55:00Z'),
@@ -40,4 +40,12 @@ test('HMLAB steps keep only known fields and statuses', () => {
       { key: 'hmlab:d', label: 'D', status: 'failed', startedAt: null, finishedAt: null, error: 'one' }] }] }].map(section => ({
     ...section, steps: section.steps.map(({ steps, ...step }) => steps ? { ...step, steps } : step) })));
   assert.equal(cleanSections({ nope: true }), null);
+});
+
+test('HMLAB retry state keeps known values only', () => {
+  assert.deepEqual(cleanRetry({ retry: { kind: 'retryable', retries: 1, max: 3, nextAt: '2026-11-20T10:05:00.000Z', available: true, release: 'yes', token: 'x' },
+    retries: [{ at: '2026-11-20T10:00:00.000Z', automatic: true, mode: 'same', who: 'x' }, { at: 'bad' }] }), {
+    retry: { kind: 'retryable', retries: 1, max: 3, nextAt: '2026-11-20T10:05:00.000Z', available: true, release: false },
+    retries: [{ at: '2026-11-20T10:00:00.000Z', automatic: true, mode: 'same' }] });
+  assert.deepEqual(cleanRetry({ retry: { kind: 'other' } }), { retry: null, retries: [] });
 });
