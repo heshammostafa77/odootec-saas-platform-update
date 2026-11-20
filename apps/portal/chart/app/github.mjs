@@ -1,4 +1,4 @@
-import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
+import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
@@ -54,6 +54,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const demoMode = config.demos?.enabled === true;
   const demoCap = Number(config.demos?.maxRunning ?? 20);
   if (demoMode && (!Number.isInteger(demoCap) || demoCap < 1 || demoCap > 500)) throw Error('github.demos.maxRunning must be between 1 and 500.');
+  // Every new demo gets this sizing instead of the managed SaaS defaults (github.demos.sizing).
+  const demoSizing = demoMode ? demoSaasSizing(config.demos?.sizing) : null;
+  if (demoMode && config.demos?.sizing !== undefined && config.demos?.sizing !== null && !demoSizing)
+    throw Error('github.demos.sizing has an unknown key or a value out of range.');
   if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
     throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
@@ -787,7 +791,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasPackage:release.package, ...(release.bootstrapModule && {saasKitRepositoryId:release.repositoryId}),
         saasOrderId:order.id, saasFingerprint:fingerprint, saasEmail:order.customerEmail, saasTerm:String(order.term),
         ...(order.restore && {saasRestore:JSON.stringify(order.restore)}),
-        saasSeed:JSON.stringify(release), saasSizing:JSON.stringify((await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
+        saasSeed:JSON.stringify(release), saasSizing:JSON.stringify(demoSizing || (await managedSizingDefaults()).body.values), saasPhase:'queued', saasCreatedAt:new Date().toISOString() }
     });
     if (![201,409].includes(result.status)) throw Error('Could not reserve a managed project.');
     const saved = result.status === 201 ? result.data : await managedRecord(order.id);

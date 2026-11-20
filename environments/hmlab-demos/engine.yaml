@@ -76,6 +76,9 @@ github:
     enabled: true
     # Proof of concept: the HMLAB pool holds 4 demos (2 pairs per worker). Raise with the pool.
     maxRunning: 4
+    # Each demo: 1 GiB database and 1 GiB build-backup volume, PostgreSQL at most 1 core (demos have
+    # one or two users; past HR demos used under 300 MiB). Odoo keeps the SaaS default (1 core, 1 GiB).
+    sizing: {databaseGiB: 1, backupGiB: 1, postgresCpuMillis: 1000}
   provisioning:
     proxy:
       mode: envoy-only

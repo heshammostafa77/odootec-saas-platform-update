@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds } from './staging-capacity.mjs';
+import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
@@ -148,7 +148,9 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     ...((!sourceProject && budgets || instances > 1) && {postgresql:{
       ...(!sourceProject && budgets && {parameters:{
         ...productionPostgresParameters,
-        ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'})
+        ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'}),
+        // A 1 GiB volume (demo sizing) holds data and WAL: keep WAL well below the volume.
+        ...(settings.storageSize && quantity(settings.storageSize) <= 1024 ** 3 && {max_wal_size:'256MB', min_wal_size:'64MB'})
       }}),
       // HA (docs/PORTAL-PROVIDERS.md, phase 4): a commit waits for one standby, so a failover loses
       // no committed transaction; 'preferred' keeps writes going while no standby is available.

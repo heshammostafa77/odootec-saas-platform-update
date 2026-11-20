@@ -20,6 +20,23 @@ export function validSaasSizing(input) {
   return Object.fromEntries(entries.map(([key]) => [key,input[key]]));
 }
 
+// Demo engine only (github.demos.sizing): demos are short-lived with one or two users, so their
+// volumes may be 1 GiB. Missing keys keep the SaaS defaults; returns null when a value is invalid.
+export function demoSaasSizing(input) {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'object' || Array.isArray(input)) return null;
+  const values = {...saasSizingDefaults, ...input};
+  const bounds = {
+    databaseGiB:[1,1024], backupGiB:[1,1024],
+    odooCpuMillis:[250,16000], odooMemoryMiB:[512,65536],
+    postgresCpuMillis:[500,16000], postgresMemoryMiB:[1024,65536]
+  };
+  if (Object.keys(input).some(key => !(key in bounds))) return null;
+  const entries = Object.entries(bounds);
+  if (!entries.every(([key,[min,max]]) => Number.isInteger(values[key]) && values[key]>=min && values[key]<=max)) return null;
+  return Object.fromEntries(entries.map(([key]) => [key,values[key]]));
+}
+
 export function saasWorkloadResources(sizing) {
   return {
     ...productionResources,
