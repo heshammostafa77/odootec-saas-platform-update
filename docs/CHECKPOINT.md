@@ -6787,3 +6787,18 @@ FortiGate could clamp for the whole LAN.
 - `platform-ui-preview` revision 81 → **82** (`--reset-then-reuse-values`); the pre-merge build matched the live bundle names, and the render diff showed only the new JS bundle, the icon and `index.html`.
 - `odootec-store` revision 71 → **72**, image `sha256:a18a6b2d8324c3734cb7f9a8468c29e771cf9f5a5512ef03cdd329edb53cfc85`; `odootec-demos` revision 7 → **8**, image `sha256:cb757cf1b51f8662b0576b393bc3d7b56f97cd8159ca4e604ef4fb9df4abf250` (publish run 44735560369). Only the image changed in each; Demos revision 7 (another session, from `302b9a5`) is included.
 - Verified through the gateway: all three pages 200 with the expected titles and the icon 200 `image/png`. Right after the UI upgrade the icon returned 404 for a few seconds while the old pod terminated. Rollback: UI 81, Store 71, Demos 7.
+
+## Portal: subscription code for an existing repository too (2026-11-20)
+
+- PR #231 merged as `9a7cd36`: the Deploy dialog showed **Subscription code** only for **New
+  repository**; with **Use existing repository** it stayed hidden until a repository was picked.
+  `requiresSubscription` (`apps/ui/src/create-project.ts`) and the built-in `projects.html` now ask for
+  the code in both modes from the start; only an already configured pilot connects without one. The
+  backend already required a valid `SUB-…` code for both, so there is no API change.
+- `platform-ui-preview` revision 82 → **83** (`--reuse-values`). The pre-merge build of `671b456`
+  matched the live release exactly; the render diff showed only the new JS bundle and `index.html`
+  (plus the Deployment rollout). Verified in the deployed ConfigMap: the bundle has the new rule.
+- **Not deployed:** `platform-setup` stays at revision **223**. `main` also carries three undeployed
+  demo-engine commits for that chart (`cb876d3`, `37adb50`, `c4895d2`), so the `projects.html` part of
+  #231 ships with the next intentional backend release, after those are reviewed for the dev portal.
+- Rollback: `helm rollback platform-ui-preview 82 -n hmlab-platform`.
