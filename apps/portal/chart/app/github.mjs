@@ -587,7 +587,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return pilot;
   }
 
-  const managedResult = (id, status, host) => ({id:'managed-' + id, status,
+  // host in every answer (docs/demos-portal/ENGINE-API.md): a demo that failed before Ready can still be removed.
+  const managedResult = (id, status, host) => ({id:'managed-' + id, status, ...(host && {host}),
     ...(status === 'ready' && {url:'https://' + host + '/web/login'})});
 
   async function managedRecord(id) {
@@ -872,7 +873,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         record = await saveManaged(record,{repository:source.html_url,repositoryId:String(source.id),fullName:source.full_name,
           saasDemo:'true',saasRevision:release.revision,saasPhase:'provisioning',saasKitRevision:release.revision});
       }
-      await provisionProject(kubernetes,config,dynamicPilot(record),credentials.projectKey,undefined,capacityPlan);
+      // Without the repository step the build would start seconds after the database is created and
+      // its snapshot would time out, so provision once and start the build only when PostgreSQL is ready.
+      const pilot = dynamicPilot(record);
+      if (!data.saasDemoWorkload) {
+        await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
+        record = await saveManaged(record,{saasDemoWorkload:'true'});
+      }
+      const database = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
+      if (database.status !== 200 || !(database.data.status?.readyInstances >= 1)) return;
       await saveManaged(record,{provisioned:'true'});
       return;
     }

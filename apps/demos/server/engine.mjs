@@ -32,13 +32,13 @@ export function engine(env) {
     throw new Error('The demo engine URL must be HTTPS or an in-cluster Service URL.');
   }
   const managed = '/api/internal/managed-saas';
-  async function call(path, { method = 'GET', body, headers } = {}) {
+  async function call(path, { method = 'GET', body, headers, timeoutMs = 10000 } = {}) {
     const text = body === undefined ? undefined : JSON.stringify(body);
     if (text && Buffer.byteLength(text) > 16384) throw new EngineError(413, 'Request too large.');
     let response;
     try {
       response = await fetch(new URL(managed + path, origin), {
-        method, body:text, redirect:'error', signal:AbortSignal.timeout(10000),
+        method, body:text, redirect:'error', signal:AbortSignal.timeout(timeoutMs),
         headers:{ Authorization:'Bearer ' + token, ...(text && {'Content-Type':'application/json'}), ...headers }
       });
     } catch (failure) {
@@ -77,7 +77,8 @@ export function engine(env) {
     access: id => call(instance(id) + '/access', { method:'POST' }),
     password: id => call(instance(id) + '/password', { method:'POST' }),
     lifecycle: (id, action) => call(instance(id) + '/lifecycle', { method:'POST', body:{action} }),
-    remove: (id, host) => call(instance(id) + '/remove', { method:'POST', body:{confirmation:host} })
+    // The engine scrubs and recycles both demo volumes before it answers: allow two minutes.
+    remove: (id, host) => call(instance(id) + '/remove', { method:'POST', body:{confirmation:host}, timeoutMs:120000 })
   };
 }
 
