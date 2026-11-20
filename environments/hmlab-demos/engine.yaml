@@ -82,7 +82,7 @@ github:
     # GitHub accounts (users or organizations) whose installations of the "OdooTec Demos" App may
     # supply templates. The App is installable on any account; only these are accepted. Add an
     # organization here after installing the App on it.
-    accounts: [heshammostafa77, heshammostafa07]
+    accounts: [heshammostafa77, heshammostafa07, OdooTec]
   provisioning:
     proxy:
       mode: envoy-only

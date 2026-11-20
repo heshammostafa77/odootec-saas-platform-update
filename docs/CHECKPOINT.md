@@ -25,7 +25,7 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 12 (from `main` 6c61ce9; GitHub accounts, `maxRunning: 16`) and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 13 (GitHub accounts heshammostafa77, heshammostafa07 and the OdooTec organization; `maxRunning: 16`) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
 - `odootec-demos` revision 9 in `odootec-demos` (image `75d7dea…` from `main` 6c61ce9), values
   `environments/hmlab-demos/portal.yaml`.
