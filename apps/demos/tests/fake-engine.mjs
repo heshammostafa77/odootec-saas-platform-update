@@ -64,7 +64,7 @@ export async function startFakeEngine({ token = 'fake-engine-token', domain = 'd
       const path = url.pathname;
       if (path === base + '/packages' && req.method === 'GET') {
         return send(200, { packages:[...state.packages.values()].map(({ commitCheck: _c, ...item }) => item),
-          releases:[{ id:'19-enterprise', version:'19.0', edition:'enterprise' }] });
+          releases:[{ id:'19-enterprise', version:'19.0', edition:'Enterprise' }] });
       }
       if (path === base + '/packages' && req.method === 'PATCH') {
         const id = url.searchParams.get('package');

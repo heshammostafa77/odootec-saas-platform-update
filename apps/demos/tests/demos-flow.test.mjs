@@ -92,6 +92,8 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     const templates = await sara.person.get('/templates');
     assert.equal(templates.status, 200);
     assert.deepEqual(templates.body.templates.map(item => [item.id, item.available]).sort(), [['fund', false], ['hr', true]]);
+    // The engine reports the edition capitalised ("Enterprise"); the card must still say Enterprise.
+    assert.equal(templates.body.templates.find(item => item.id === 'hr').release, '19.0 Enterprise');
     // Consultants cannot reach administration.
     assert.equal((await sara.person.get('/admin/consultants')).status, 403);
   });
