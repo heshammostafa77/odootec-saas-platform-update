@@ -2,8 +2,8 @@
 #
 #   helm upgrade --install odootec-demos apps/demos/chart -n odootec-demos -f environments/hmlab-demos/portal.yaml
 #
-# Image published by .github/workflows/publish-images.yml from main 302b9a5 (2026-11-20).
-image: registry.dev.odootec.com/odootec-demos@sha256:9cb555eafce4115b72a9da402fcf0b36385fc38ca5fbecd376e50f1b93b09c96
+# Image published by .github/workflows/publish-images.yml from main 6c61ce9 (2026-11-20).
+image: registry.dev.odootec.com/odootec-demos@sha256:75d7deabaf9bd1c55c390bf479d54ce6dcd74fae13db26e757210300f7f71085
 imagePullSecret: hmlab-registry-pull
 secrets:
   # Key SMTP_URL: Gmail app password for demos@odootec.com, created from ~/demos-smtp/smtp-url on k8s-cp01.
