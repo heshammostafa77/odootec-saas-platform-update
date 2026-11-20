@@ -69,28 +69,33 @@ const labels = { memorySoftMiB: 'Memory soft limit', memoryHardMiB: 'Memory hard
 const units = { memorySoftMiB: ' MiB', memoryHardMiB: ' MiB', timeCpu: ' seconds', timeReal: ' seconds', request: '' };
 const rangeMessage = field => labels[field] + ' must be ' + workerLimitRanges[field][0] + ' to ' + workerLimitRanges[field][1] + units[field] + '.';
 
-// Every HTTP worker and scheduled-action worker may grow to the soft limit at the same time, and
-// one worker may briefly reach the hard limit; both must fit in the pod's memory limit.
+// Odoo's main process and its live-chat (gevent) worker are not HTTP or cron workers but share the
+// pod's memory; together they use about 120-180 MiB, so that much is kept free for them.
+export const reservedMemoryMiB = 160;
+
+// Every HTTP and cron worker may grow to the soft limit at the same time, and one worker may briefly
+// reach the hard limit; both must fit in the pod's memory limit after the reserve.
 export function workerLimitProblem(limits, { workers, cronThreads, podMemoryMiB }) {
   if (!limits) return null;
   if (limits.memoryHardMiB <= limits.memorySoftMiB) return 'The memory hard limit must be higher than the soft limit.';
   if (limits.timeReal < limits.timeCpu) return 'The real time limit must be at least the CPU time limit.';
   if (!podMemoryMiB) return null;
-  const processes = workers + cronThreads;
-  if (limits.memoryHardMiB > podMemoryMiB) return 'The memory hard limit must fit in the pod memory limit of ' + podMemoryMiB + ' MiB.';
-  if (processes * limits.memorySoftMiB > podMemoryMiB) {
+  const processes = workers + cronThreads, usable = Math.max(0, podMemoryMiB - reservedMemoryMiB);
+  const reserve = ' (the pod memory limit of ' + podMemoryMiB + ' MiB minus ' + reservedMemoryMiB + ' MiB for the main and live-chat processes)';
+  if (limits.memoryHardMiB > usable) return 'The memory hard limit must be at most ' + usable + ' MiB' + reserve + '.';
+  if (processes * limits.memorySoftMiB > usable) {
     return processes + ' workers (' + workers + ' HTTP + ' + cronThreads + ' cron) × ' + limits.memorySoftMiB +
-      ' MiB is more than the pod memory limit of ' + podMemoryMiB + ' MiB. Lower the memory soft limit to ' +
-      Math.floor(podMemoryMiB / processes) + ' MiB or less.';
+      ' MiB is more than ' + usable + ' MiB' + reserve + '. Lower the memory soft limit to ' +
+      Math.floor(usable / processes) + ' MiB or less.';
   }
   return null;
 }
 
 // A starting point the settings form offers when a project still runs Odoo's defaults.
 export function suggestedWorkerLimits({ workers, cronThreads, podMemoryMiB }) {
-  const processes = Math.max(2, workers + cronThreads);
-  const soft = podMemoryMiB ? Math.max(128, Math.floor(podMemoryMiB * 0.9 / processes / 32) * 32) : 2048;
-  const hard = podMemoryMiB ? Math.min(podMemoryMiB, Math.max(soft + 32, Math.floor(soft * 1.25 / 32) * 32)) : 2560;
+  const processes = Math.max(2, workers + cronThreads), usable = podMemoryMiB && podMemoryMiB - reservedMemoryMiB;
+  const soft = podMemoryMiB ? Math.max(128, Math.floor(usable / processes / 32) * 32) : 2048;
+  const hard = podMemoryMiB ? Math.max(soft + 32, Math.min(usable, Math.floor(soft * 1.25 / 32) * 32)) : 2560;
   return { memorySoftMiB: soft, memoryHardMiB: hard, timeCpu: 60, timeReal: 120, request: 65536 };
 }
 

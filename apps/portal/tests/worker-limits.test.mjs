@@ -36,8 +36,9 @@ test('limits are validated as one complete set within range',()=>{
 test('limits must fit the pod memory limit for every HTTP and scheduled-action worker',()=>{
  const pod={workers:2,cronThreads:0,podMemoryMiB:1024};
  assert.equal(workerLimitProblem(limits,pod),null);
- assert.match(workerLimitProblem(limits,{...pod,cronThreads:1}),/3 workers \(2 HTTP \+ 1 cron\) × 400 MiB .* Lower the memory soft limit to 341 MiB/);
- assert.match(workerLimitProblem({...limits,memoryHardMiB:2048},pod),/fit in the pod memory limit of 1024 MiB/);
+ assert.match(workerLimitProblem({...limits,memorySoftMiB:440,memoryHardMiB:600},pod),/2 workers .* 880 MiB|× 440 MiB is more than 864 MiB/,'2 × 440 = 880 MiB leaves less than 160 MiB for the main and live-chat processes');
+ assert.match(workerLimitProblem(limits,{...pod,cronThreads:1}),/3 workers \(2 HTTP \+ 1 cron\) × 400 MiB .* Lower the memory soft limit to 288 MiB/);
+ assert.match(workerLimitProblem({...limits,memoryHardMiB:2048},pod),/at most 864 MiB \(the pod memory limit of 1024 MiB minus 160 MiB/);
  assert.match(workerLimitProblem({...limits,memoryHardMiB:400},pod),/higher than the soft limit/);
  assert.match(workerLimitProblem({...limits,timeReal:30},pod),/at least the CPU time limit/);
  assert.equal(workerLimitProblem(null,pod),null,'Odoo defaults are not blocked');
@@ -53,10 +54,10 @@ test('pod memory and suggested limits',()=>{
 });
 test('turning on scheduled actions is refused when the worker memory limits would no longer fit',()=>{
  const deployment=cron=>({metadata:{labels:{'hmlab.io/project':'shop'},annotations:{}},spec:{template:{spec:{containers:[{name:'odoo',resources:{limits:{memory:'1Gi'}},
-  env:[{name:'HMLAB_ENVIRONMENT',value:'production'}],args:workerArgs(['odoo','--max-cron-threads='+cron],2,{...limits,memorySoftMiB:480,memoryHardMiB:600})}]}}}});
+  env:[{name:'HMLAB_ENVIRONMENT',value:'production'}],args:workerArgs(['odoo','--max-cron-threads='+cron],2,{...limits,memorySoftMiB:400,memoryHardMiB:600})}]}}}});
  const facts={policyExists:false,activeOperations:[],database:{queuedMail:0,overdueCrons:0,mailServers:1}};
  const refused=runtimePlan({project:'shop',cronThreads:1},{...facts,deployment:deployment(0)});
- assert.match(refused.refusals.join(),/Lower the memory soft limit to 341 MiB or less in Odoo Workers/);
+ assert.match(refused.refusals.join(),/Lower the memory soft limit to 288 MiB or less in Odoo Workers/);
  assert.deepEqual(runtimePlan({project:'shop',cronThreads:0},{...facts,deployment:deployment(1)}).refusals,[],'turning cron off always fits');
  assert.deepEqual(runtimePlan({project:'shop',cronThreads:1,workerFit:false},{...facts,deployment:deployment(0)}).refusals,[],'the Odoo Workers form checks the fit with its own new values');
 });
@@ -97,7 +98,7 @@ test('worker settings apply limits that fit and refuse the rest before any write
  assert.ok(odoo.args.includes('--limit-memory-soft='+400*MiB));assert.ok(odoo.args.includes('--workers=2'));
  assert.equal(patch.body.metadata.resourceVersion,'7');
  f.writes.length=0;
- for(const [extra,message] of [[{workers:4,...params},/Lower the memory soft limit to 256 MiB/],[{workers:0,...params},/only with 2 to 4 HTTP workers/],
+ for(const [extra,message] of [[{workers:4,...params},/Lower the memory soft limit to 216 MiB/],[{workers:0,...params},/only with 2 to 4 HTTP workers/],
    [{workers:2,limitMemorySoft:400},/all five/],[{workers:2,cronThreads:3,...params},/0 to 2 cron workers/],[{workers:2,...params,limitMemoryHard:300},/higher than the soft limit/]]){
   const r=await f.call(url(extra));assert.equal(r.status,422,JSON.stringify(extra));assert.match(r.body.error,message);
  }
@@ -107,5 +108,5 @@ test('the catalogue shows current limits and a suggestion that fits the pod',asy
  const f=fixture();const r=await f.call('/api/projects','GET');assert.equal(r.status,200);
  const p=r.body.projects.find(p=>p.name==='shop');
  assert.equal(p.httpWorkers,0);assert.equal(p.workerLimits,null);assert.equal(p.podMemoryMiB,1024);assert.equal(p.cronThreads,0);
- assert.deepEqual(p.workerLimitDefaults,{memorySoftMiB:448,memoryHardMiB:544,timeCpu:60,timeReal:120,request:65536});
+ assert.deepEqual(p.workerLimitDefaults,{memorySoftMiB:416,memoryHardMiB:512,timeCpu:60,timeReal:120,request:65536});
 });

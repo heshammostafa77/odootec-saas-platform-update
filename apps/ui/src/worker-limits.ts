@@ -16,15 +16,18 @@ export function parseWorkerLimits(value:unknown):WorkerLimits|null{
   return out;
 }
 export const workerLimitsEqual=(a:WorkerLimits|null,b:WorkerLimits|null)=>Boolean(a&&b&&workerLimitFields.every(({field})=>a[field]===b[field]));
+// Kept free for Odoo's main process and live-chat worker (same as the server).
+export const reservedMemoryMiB=160;
 // The first problem with these limits for this pod, or '' when they can be applied.
 export function workerLimitProblem(limits:WorkerLimits,{workers,cronThreads,podMemoryMiB}:{workers:number;cronThreads:number;podMemoryMiB:number|null}):string{
   for(const {field,label,unit,min,max} of workerLimitFields){const n=limits[field];if(!Number.isInteger(n)||n<min||n>max)return `${label} must be ${min} to ${max} ${unit}.`;}
   if(limits.memoryHardMiB<=limits.memorySoftMiB)return 'The memory hard limit must be higher than the soft limit.';
   if(limits.timeReal<limits.timeCpu)return 'The real time limit must be at least the CPU time limit.';
   if(!podMemoryMiB)return '';
-  if(limits.memoryHardMiB>podMemoryMiB)return `The memory hard limit must fit in the pod memory limit of ${podMemoryMiB} MiB.`;
-  const processes=workers+cronThreads;
-  if(processes*limits.memorySoftMiB>podMemoryMiB)return `${processes} workers (${workers} HTTP + ${cronThreads} cron) × ${limits.memorySoftMiB} MiB is more than the pod memory limit of ${podMemoryMiB} MiB. Lower the memory soft limit to ${Math.floor(podMemoryMiB/processes)} MiB or less.`;
+  const processes=workers+cronThreads,usable=Math.max(0,podMemoryMiB-reservedMemoryMiB);
+  const reserve=` (the pod memory limit of ${podMemoryMiB} MiB minus ${reservedMemoryMiB} MiB for the main and live-chat processes)`;
+  if(limits.memoryHardMiB>usable)return `The memory hard limit must be at most ${usable} MiB${reserve}.`;
+  if(processes*limits.memorySoftMiB>usable)return `${processes} workers (${workers} HTTP + ${cronThreads} cron) × ${limits.memorySoftMiB} MiB is more than ${usable} MiB${reserve}. Lower the memory soft limit to ${Math.floor(usable/processes)} MiB or less.`;
   return '';
 }
 export const workerLimitParams=(limits:WorkerLimits)=>Object.fromEntries(workerLimitFields.map(({field,param})=>[param,String(limits[field])]));

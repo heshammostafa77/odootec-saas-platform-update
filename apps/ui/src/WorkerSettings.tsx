@@ -2,7 +2,7 @@ import {useState} from 'react';
 import type {Project} from './projects';
 import {parseRuntime,runtimeUrl,setWorkers} from './settings-data';
 import {useRemote} from './useRemote';
-import {workerLimitFields,workerLimitProblem,workerLimitsEqual,type WorkerLimits} from './worker-limits';
+import {reservedMemoryMiB,workerLimitFields,workerLimitProblem,workerLimitsEqual,type WorkerLimits} from './worker-limits';
 
 const fallback:WorkerLimits={memorySoftMiB:2048,memoryHardMiB:2560,timeCpu:60,timeReal:120,request:65536};
 
@@ -38,7 +38,7 @@ export function WorkerSettings({project,demo,disabled,run}:{project:Project;demo
     <fieldset className="worker-limits" disabled={disabled||!multiprocess}>
       <legend>Worker limits</legend>
       <p className="settings-note">{multiprocess
-        ?<>Each of the {workers} HTTP workers{cronThreads?<> and {cronThreads===1?'the cron worker':'the '+cronThreads+' cron workers'}</>:null} may grow to the soft limit.{podMemoryMiB?<> Together they must fit in this pod&apos;s {podMemoryMiB} MiB memory limit.</>:null}{!current&&<> Production now runs Odoo&apos;s defaults; the values below are suggested to fit this pod.</>}</>
+        ?<>Each of the {workers} HTTP workers{cronThreads?<> and {cronThreads===1?'the cron worker':'the '+cronThreads+' cron workers'}</>:null} may grow to the soft limit.{podMemoryMiB?<> Together they must fit in this pod&apos;s {podMemoryMiB} MiB memory limit, less {reservedMemoryMiB} MiB kept for Odoo&apos;s main and live-chat processes.</>:null}{!current&&<> Production now runs Odoo&apos;s defaults; the values below are suggested to fit this pod.</>}</>
         :'Limits apply only with 2 to 4 HTTP workers. Threaded mode removes them and uses Odoo defaults.'}</p>
       <div className="worker-limit-grid">{workerLimitFields.map(({field,label,unit,min,max,help})=><label key={field}><span>{label}</span>
         <span className="worker-limit-input"><input type="number" inputMode="numeric" min={min} max={max} step={1} required={multiprocess} value={Number.isFinite(limits[field])?limits[field]:''}
