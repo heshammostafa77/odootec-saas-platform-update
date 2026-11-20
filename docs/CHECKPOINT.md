@@ -532,6 +532,14 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 
 ## Operation guides with screenshots (docs only)
 
+2026-11-20: guides refreshed for PRs #176–#242 and a new **Demos Guide** (`docs/guides/demos-guide.html`,
+consultants and administrators of `portal.demos.dev.odootec.com`). Portal guide: subscription code
+with an existing repository (1.3), new 1.5 for project creators (new repositories only, allowance,
+Waiting for GitHub access, Clone locked), GitHub-outage retry in 3.2. Admin guide: Customers Status
+column (3.1), new 8.4 Settings → Project creators and the owner notification bell. Customer guide:
+Developer pilot band on the Store home. All new screenshots come from locally built UIs with
+fictional data; nothing was created or granted on the live portals. PDFs re-rendered.
+
 2026-11-18 (night): SaaS guides cover the two password resets (PRs #152, #154). Admin guide: new
 4.8 (Reset password emails the Store reset link; Reset Odoo password sets a new random Odoo password,
 24-hour link, refusal and retry rules) and the subscription header. Customer guide: 3.3 now says

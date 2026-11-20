@@ -37,7 +37,7 @@
     <li><a href="#danger">Danger zone: retire and delete</a>
       <ol><li>Prepare the final backup and delete</li><li>Delete retired subscription</li></ol></li>
     <li><a href="#portal">Portal views for SaaS</a>
-      <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li><li>Subscription codes and environment limits</li></ol></li>
+      <ol><li>SaaS Subscriptions</li><li>Tenant project in the portal</li><li>Subscription codes and environment limits</li><li>Project creators and notifications</li></ol></li>
     <li><a href="#defaults">New subscription defaults</a></li>
     <li><a href="#admins">Administrators and your profile</a>
       <ol><li>Your profile and sign-in codes</li><li>Invite an administrator</li><li>Accept an invitation</li><li>Resend, revoke or remove</li></ol></li>
@@ -87,8 +87,8 @@
 
   <div class="step">
     <h3><span class="n">3.1</span>Ready</h3>
-    <p>The default view shows accounts with a running instance. Select the arrow on a row to open the customer.</p>
-    <figure><img src="images/admin/03-customers-ready.jpg" alt=""><figcaption>Customers filtered to Ready.</figcaption></figure>
+    <p>The default view shows accounts with a running instance. Each instance's badge sits in its own <strong>Status</strong> column, so the badges line up (on a phone it shows as a labelled Status row). Select the arrow on a row to open the customer.</p>
+    <figure><img src="images/admin/03-customers-ready.jpg" alt=""><figcaption>Customers filtered to Ready, with the Status column (fictional customers).</figcaption></figure>
   </div>
 
   <div class="step">
@@ -414,6 +414,19 @@ def migrate(cr, version):
     <figure><img src="images/admin/53-portal-subscriptions.jpg" alt=""><figcaption>Settings → Subscriptions with a new-code form and three projects (fictional data).</figcaption></figure>
     <figure><img src="images/admin/54-new-code.jpg" alt=""><figcaption>A 12-month code with 2 Staging and 3 Development, shown once (fictional code).</figcaption></figure>
     <div class="note"><strong>How the limits are enforced.</strong> A Staging fork beyond the project's limit is refused; there is no platform-wide count cap any more, but the live CPU, memory and disk checks can still refuse a fork. A push to a new Development branch beyond the limit is refused and shows as a failed build with the reason. Development branches count while they exist on GitHub and have been built, <span class="mono">main</span> included; deleting a branch on GitHub frees its place. Lowering a limit never deletes existing environments; it only stops new ones.</div>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">8.4</span>Project creators and notifications</h3>
+    <p><strong>Settings → Project creators</strong> (platform owner only) lets a GitHub user create their own Odoo projects without you creating each one.</p>
+    <ul>
+      <li><strong>Grant.</strong> Enter the <strong>GitHub username</strong>, choose the <strong>Running projects limit</strong> (1 to 20, default 3) and select <strong>Grant access</strong>. The list shows each creator with <em>“1 of 3 projects”</em>; change <strong>Limit</strong> in place, or <strong>Revoke</strong>. Revoking stops new projects only: projects already created keep running.</li>
+      <li><strong>What a creator can do.</strong> Create projects from <strong>new repositories only</strong>, each with its own single-use subscription code (section 8.3). They become Admin of the projects they create and of nothing else; you keep full access to all of them.</li>
+      <li><strong>Notifications.</strong> The bell beside your account lists projects made by project creators, newest first, with an unread count. Each one names the creator, project and repository, and says whether the creator can already reach the repository on GitHub. If not, select <strong>Add @… on GitHub</strong> to open the repository's collaborator settings and invite them. <strong>Mark all as read</strong> clears the count in this browser.</li>
+    </ul>
+    <figure><img src="images/admin/55-project-creators.jpg" alt=""><figcaption>Settings → Project creators (fictional users).</figcaption></figure>
+    <figure class="narrow"><img src="images/admin/56-notifications.jpg" alt=""><figcaption>The notification bell: one creator still needs GitHub access (fictional data).</figcaption></figure>
+    <div class="note"><strong>Until you add the creator on GitHub</strong>, their project shows <em>Waiting for GitHub access</em> and Clone is locked for them; builds, logs, Shell and Monitor work. Once they accept GitHub's invitation the banner disappears (Portal Project Guide, step 1.5).</div>
   </div>
 </section>
 
