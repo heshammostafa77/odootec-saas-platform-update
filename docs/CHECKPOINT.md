@@ -6870,3 +6870,18 @@ FortiGate could clamp for the whole LAN.
 - Not verified in a browser against live data (no creator projects exist yet).
 - Rollback: `helm rollback platform-ui-preview 84` and `helm rollback platform-setup 226`
   (`-n hmlab-platform`).
+
+## Portal: creators wait for GitHub access before Clone (deployed 2026-11-20)
+
+- PR #242 merged as `45f6d8c`: on a project creator's own project the workspace shows
+  "Waiting for GitHub access" (repository name, what works meanwhile, **Check again**) and locks
+  Clone with the reason, until GitHub confirms they are a collaborator. Owner and other Admins never
+  see it. API: `GET /api/project-github-access?project=<name>[&refresh=1]` (project-scoped;
+  `{required:false}` unless the signed-in user created the project; refresh at most every 10 s).
+- `platform-setup` 227 → **228** and `platform-ui-preview` 85 → **86**, both
+  `--reset-then-reuse-values`. Render diffs: `github.mjs.gz` and the UI bundles only; both deployed
+  manifests match the renders, values unchanged. Checked: `/api/projects` 200, `/github/login` 303,
+  `/api/project-github-access` 403 without sign-in.
+- Not verified with a real creator in a browser (none exist yet).
+- Rollback: `helm rollback platform-ui-preview 85` and `helm rollback platform-setup 227`
+  (`-n hmlab-platform`).
