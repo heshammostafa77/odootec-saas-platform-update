@@ -94,6 +94,10 @@ test('Store provisions a managed subscription and restores active and retired ba
         {status:200,body:{login:'managed@example.test'}};
     },
     access:async () => ({status:200,body:{login:'managed@example.test',password:'p'.repeat(43)}}),
+    steps:async () => ({status:200,body:{phase:'ready',sections:[{key:'provision',label:'Provisioning on HMLAB',steps:[
+      {key:'reservation',label:'Reservation',status:'done',startedAt:'2026-11-19T15:55:00.000Z',finishedAt:'2026-11-19T15:55:00.000Z',password:'leak'},
+      {key:'build',label:'First build',status:'failed',startedAt:'2026-11-19T15:56:00.000Z',finishedAt:'2026-11-19T15:58:00.000Z',
+        error:'Module failed\nsecond line',steps:[{key:'checks',label:'Isolated checks',status:'bogus'}]}]}]}}),
     lifecycle:async (id,action) => {
       const project = projects.get(id);
       if (action) project.suspended = action === 'suspend';
@@ -174,6 +178,17 @@ test('Store provisions a managed subscription and restores active and retired ba
     const response = await fetch(origin+'/api'+path,{headers:{Cookie:cookie}});
     return {status:response.status,body:await response.json()};
   };
+  // The administrator step log combines Store jobs with HMLAB's steps, keeping only known fields.
+  assert.equal((await get('/admin/subscriptions/'+id+'/steps',owner.cookie)).status,403);
+  const log = await get('/admin/subscriptions/'+id+'/steps',admin.cookie);
+  assert.equal(log.status,200);
+  assert.deepEqual(log.body.sections.map(section=>section.key),['store','hmlab:provision','delivery']);
+  assert.deepEqual(log.body.sections[0].steps.map(step=>[step.key,step.status]),
+    [['request','done'],['receipt-email','running'],['approval','done'],['provision-job','done'],['hmlab-call','done']]);
+  assert.equal(log.body.sections[1].steps[1].error,'Module failed');
+  assert.deepEqual(log.body.sections[1].steps[1].steps,[]);
+  assert.doesNotMatch(JSON.stringify(log.body),/leak|second line/);
+  assert.deepEqual(log.body.sections[2].steps.map(step=>[step.key,step.status]),[['store-ready','done'],['access-email','running']]);
   const customers = '/admin/customers';
   assert.equal((await get('/admin/resources',owner.cookie)).status,403);
   resourceRows=[{id,memoryBytes:1048576},{id:uid,memoryBytes:1234}];

@@ -10,7 +10,7 @@ import { bootstrapModule, demoTemplateId, githubRepository } from './saas-packag
 const exec = promisify(execFile);
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const orderId = new RegExp('^' + uuid + '$');
-const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove)?$');
+const instancePath = new RegExp('^/api/internal/managed-saas/(managed-(' + uuid + '))(/details|/access|/password|/lifecycle|/retirement|/restore|/backups|/logs|/usage|/updates|/sizing|/users|/remove|/steps)?$');
 const digest = value => createHash('sha256').update(value).digest();
 export const managedProjectSlug = id => 'saas-' + id.replaceAll('-', '').slice(0, 25);
 
@@ -44,7 +44,7 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
-export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, demo = null }) {
+export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
     // Demo engine: templates are an editable list (demoTemplateCatalog); otherwise the three SaaS packages.
@@ -192,6 +192,15 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
               const result=await retirement(match[2],input?.action,input?.confirmation);
               send(result.status,result.body);
             }
+          }
+          return true;
+        }
+        if (match?.[3] === '/steps') {
+          if (!steps) send(404,{error:'The provisioning step log is unavailable.'});
+          else if (req.method !== 'GET') send(405,{error:'Method not allowed.'});
+          else {
+            const result = await steps(match[2]);
+            send(result.status,result.body);
           }
           return true;
         }

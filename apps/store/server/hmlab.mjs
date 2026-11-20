@@ -71,6 +71,7 @@ export function hmlab(env) {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)
     }),
     users: id => instance(id,'/users'),
+    steps: id => instance(id,'/steps'),
     backups: id => instance(id,'/backups'),
     logs: id => instance(id,'/logs'),
     usage: (id,hours) => instance(id,'/usage?'+new URLSearchParams({hours})),

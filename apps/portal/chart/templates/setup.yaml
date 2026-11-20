@@ -95,6 +95,8 @@ data:
 {{ .Files.Get "app/project-backups.mjs" | indent 4 }}
   saas-retirement.mjs: |
 {{ .Files.Get "app/saas-retirement.mjs" | indent 4 }}
+  saas-steps.mjs: |
+{{ .Files.Get "app/saas-steps.mjs" | indent 4 }}
   backup-s3.mjs: |
 {{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
   project-merge.mjs: |

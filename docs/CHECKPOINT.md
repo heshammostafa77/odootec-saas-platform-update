@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store admin: step-by-step provisioning log (2026-11-20, PR pending, not deployed)
+
+- Requests → a subscription now shows a step log in place of the three milestones. It covers Store
+  steps (request, receipt email, approval, provisioning job, HMLAB call, ready, access email, access
+  resets, retirement jobs) and HMLAB steps (reservation, capacity, repository, workload, PostgreSQL
+  ready, the first build's phases, restore import and activation, DNS/HTTPS readiness, access link),
+  plus the latest Kit update and retirement. Each step has a status, start and end times, a duration
+  and, when it failed, one redacted reason line. The page refreshes every 5 s while anything runs.
+- Portal: `GET /api/internal/managed-saas/managed-<uuid>/steps` (`saas-steps.mjs`). It uses existing
+  data plus two small additions. The reservation record gets `saasTimeline`, the first time each step
+  finished (stamped by `saveManaged`), and build records get `history`, each phase with its start time
+  (at most 24). Older records show steps without times. Repository failures now set `saasError`.
+- Store: `server/provisioning-steps.mjs` re-validates the HMLAB response (known fields only, ISO
+  times, single lines). Screenshots with sample data: `docs/guides/images/store-admin/provisioning-steps-*.png`.
+- Deploy needs both `platform-setup` (portal backend) and the Store image. With an older portal the
+  Store shows "HMLAB has no step log for this subscription yet." and still lists its own steps.
+
 ## Monitoring: KubeContainerWaiting skips finished build pods (2026-11-20)
 
 - Hand tests on `build-e2e-test` that pushed a Python syntax error failed at the check, as they

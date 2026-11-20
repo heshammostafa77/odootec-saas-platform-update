@@ -1,6 +1,7 @@
 import {saasSizingDefaults,validSaasSizing,saasProvisioningOverrides,saasWorkloadResources,demoSaasSizing} from './saas-sizing.mjs';
 import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
+import {saasSteps} from './saas-steps.mjs';
 import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
@@ -881,7 +882,18 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return !saved && order.odooSubdomain ? {status:409,body:{error:'This Odoo address is already in use.'}} : reply(saved);
   }
 
-  async function saveManaged(record, data) {
+  // saasTimeline keeps the first time each provisioning step finished, for the Store's step log.
+  // A failure is always stamped with its latest time.
+  async function saveManaged(record, data, steps = []) {
+    const marks = [...steps, ...(data.saasPhase==='ready' ? ['ready'] : []), ...(data.saasRestorePhase ? ['restore:'+data.saasRestorePhase] : [])];
+    if (marks.length || data.saasPhase==='failed') {
+      let timeline = {};
+      try { timeline = JSON.parse(record.data.saasTimeline || '{}') || {}; } catch {}
+      const at = new Date().toISOString();
+      for (const mark of marks) timeline[mark] ??= at;
+      if (data.saasPhase==='failed') timeline.failed = at;
+      data = {...data, saasTimeline:JSON.stringify(timeline)};
+    }
     const updated = await catalogRequest(projectMaps + '/' + record.metadata.name,
       {metadata:{resourceVersion:record.metadata.resourceVersion},data},'PATCH');
     if (updated.status !== 200) throw Error('The managed project reservation changed.');
@@ -918,7 +930,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 moduleCount:report.moduleCount,partnerCount:report.partnerCount,attachmentCount:report.attachmentCount
               })});
             else if (['failed','rolled_back','recovery_required'].includes(phase))
-              await saveManaged(record,{saasRestorePhase:phase,saasPhase:'failed'});
+              await saveManaged(record,{saasRestorePhase:phase,saasPhase:'failed',saasError:'The backup restore ended as '+phase.replaceAll('_',' ')+'.'});
             return;
           }
           if (data.saasRestorePhase!=='activating') return;
@@ -943,7 +955,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const overrides = data.saasSizing ? saasProvisioningOverrides(JSON.parse(data.saasSizing),config.provisioning) : undefined;
     const capacityPlan = data.capacityPlan ? JSON.parse(data.capacityPlan) : await admitStaging({project:data.name,production:true,projects:await dynamicProjects(),overrides});
     if (!await storageAvailable(data.name,overrides)) return;
-    if (!data.capacityPlan && capacityPlan) record = await saveManaged(record,{capacityPlan:JSON.stringify(capacityPlan)});
+    if (!data.saasTimeline?.includes('"capacity"') || (!data.capacityPlan && capacityPlan))
+      record = await saveManaged(record,{...(!data.capacityPlan && capacityPlan && {capacityPlan:JSON.stringify(capacityPlan)})},['capacity']);
     let access = await installationToken();
     const release = JSON.parse(data.saasSeed);
     if (selectedRelease(config.provisioning,release.odooRelease).image !== release.image) {
@@ -961,18 +974,18 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           return;
         }
         record = await saveManaged(record,{repository:source.html_url,repositoryId:String(source.id),fullName:source.full_name,
-          saasDemo:'true',saasRevision:release.revision,saasPhase:'provisioning',saasKitRevision:release.revision});
+          saasDemo:'true',saasRevision:release.revision,saasPhase:'provisioning',saasKitRevision:release.revision},['repository']);
       }
       // Without the repository step the build would start seconds after the database is created and
       // its snapshot would time out, so provision once and start the build only when PostgreSQL is ready.
       const pilot = dynamicPilot(record);
       if (!data.saasDemoWorkload) {
         await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
-        record = await saveManaged(record,{saasDemoWorkload:'true'});
+        record = await saveManaged(record,{saasDemoWorkload:'true'},['workload']);
       }
       const database = await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace + '/clusters/' + pilot.project + '-db');
       if (database.status !== 200 || !(database.data.status?.readyInstances >= 1)) return;
-      await saveManaged(record,{provisioned:'true'});
+      await saveManaged(record,{provisioned:'true'},['database']);
       return;
     }
     const path = '/repos/' + config.owner + '/' + data.name;
@@ -985,7 +998,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         {name:data.name,private:true,auto_init:true,description:marker});
     }
     if (!eligible(repo) || repo.description !== marker || (data.repositoryId && data.repositoryId !== String(repo.id))) {
-      await saveManaged(record,{saasPhase:'failed'});
+      await saveManaged(record,{saasPhase:'failed',saasError:'The private repository could not be verified.'});
       return;
     }
     if (!data.saasRevision) {
@@ -993,7 +1006,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (release.bootstrapModule || data.saasRestore) {
         const source = await apiRequest('/repos/' + release.repository, access);
         if (String(source.id) !== release.repositoryId || source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !source.private) {
-          await saveManaged(record,{saasPhase:'failed'});
+          await saveManaged(record,{saasPhase:'failed',saasError:'The source repository could not be verified.'});
           return;
         }
       }
@@ -1001,11 +1014,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const revision = await seedManagedRepository({source:release.repository,revision:release.revision,
         target:repo.full_name,initialHead:head.object.sha,access});
       record = await saveManaged(record,{repository:repo.html_url,repositoryId:String(repo.id),fullName:repo.full_name,
-        saasRevision:revision,saasPhase:'provisioning',...(release.bootstrapModule && {saasKitRevision:release.revision})});
+        saasRevision:revision,saasPhase:'provisioning',...(release.bootstrapModule && {saasKitRevision:release.revision})},['repository']);
     }
     const pilot = dynamicPilot(record);
     await provisionProject(kubernetes,config,pilot,credentials.projectKey,undefined,capacityPlan);
-    await saveManaged(record,{provisioned:'true'});
+    await saveManaged(record,{provisioned:'true'},['workload']);
   }
 
   async function managedRestore(id,input) {
@@ -1057,6 +1070,27 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     };
     const [status,body]=input ? await provisionOne(operation) : await operation();
     return {status,body};
+  }
+
+  // Read-only step log for the Store admin. Retired and retiring subscriptions stay readable.
+  async function managedSteps(id) {
+    const record = await managedRecord(id);
+    if (!record || record.data.saasOrderId !== id) return {status:404,body:{error:'Managed project unavailable.'}};
+    const data = record.data;
+    const pilot = dynamicPilot(record);
+    const update = (() => { try { return JSON.parse(data.saasUpdate || 'null'); } catch { return null; } })();
+    const [list, cluster] = await Promise.all([
+      builds && data.saasRevision ? builds.list(pilot.project,data.branch).catch(() => []) : [],
+      data.provisioned || data.saasDemoWorkload ? kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + pilot.workloadNamespace +
+        '/clusters/' + pilot.project + '-db').catch(() => null) : null
+    ]);
+    const build = list.filter(item => item.sha === data.saasRevision && item.environment === pilot.project)
+      .sort((a,b) => a.createdAt.localeCompare(b.createdAt))[0] || null;
+    const condition = cluster?.status === 200 ? cluster.data.status?.conditions?.find(item => item.type === 'Ready') : null;
+    const database = cluster?.status === 200 ? {ready:cluster.data.status?.readyInstances >= 1,
+      readyAt:condition?.status === 'True' ? condition.lastTransitionTime : null} : null;
+    const updateBuild = update?.build ? list.find(item => item.id === update.build) || null : null;
+    return {status:200,body:{id:'managed-' + id,...saasSteps({data,build,database,update,updateBuild})}};
   }
 
   async function statusManaged(id, details = false) {
@@ -2571,6 +2605,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
+  handler.managedSteps = managedSteps;
   handler.managedLifecycle = managedLifecycle;
   handler.managedUsers = managedUsers;
   handler.managedRetirement = retirement.action;

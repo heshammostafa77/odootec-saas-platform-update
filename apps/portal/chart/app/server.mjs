@@ -187,7 +187,7 @@ const managedSaas = managedSaasRoutes({
   reserve: projects.reserveManaged, status: projects.statusManaged, access: projects.accessManaged, password: projects.resetManagedPassword,
   lifecycle: projects.managedLifecycle, users: projects.managedUsers, retirement: projects.managedRetirement, restore: projects.managedRestore, operations: projects.managedOperations,
   updates: projects.managedUpdates, rollout: projects.managedRollout, resources: projects.managedResources,
-  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults
+  sizing: projects.managedSizing, sizingDefaults: projects.managedSizingDefaults, steps: projects.managedSteps
 });
 // Machine-to-machine APIs called with a bearer token (the Store). With INTERNAL_PORT set they
 // are served only on that port, whose Service is never attached to a Gateway route.
