@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deploymentRequest,installationLink,mergeRepositories,parseRepositories,pilotRepositories,submitProject,validProjectName} from '../src/create-project.ts';
+import {deploymentRequest,installationLink,mergeRepositories,parseRepositories,pilotRepositories,requiresSubscription,submitProject,validProjectName} from '../src/create-project.ts';
 import {parseCatalog} from '../src/projects.ts';
 import {demoCatalog,demoRepositories} from '../src/demo.ts';
 const catalog=parseCatalog(demoCatalog),remote=parseRepositories(demoRepositories);
@@ -16,6 +16,12 @@ test('Create Project preserves the existing same-origin POST contract and keeps 
  assert.equal(new URL(fresh.url,'https://portal.example.invalid').searchParams.get('newRepository'),'customer-erp');assert.equal(fresh.expectedProject,'customer-erp');assert.equal(JSON.parse(fresh.init.body).code,code);
  const pilot=deploymentRequest({...existing,repository:{name:'example/pilot',project:'pilot',host:'pilot.example.invalid',branch:'main',reason:''},code:'',releaseId:''},catalog);
  assert.equal(pilot.url,'/api/projects?project=pilot');assert.equal(pilot.init.body,undefined);
+});
+test('a subscription code is asked for with a new or an existing repository, but not for a configured pilot',()=>{
+ assert.equal(requiresSubscription({...existing,mode:'new'}),true);
+ assert.equal(requiresSubscription({...existing,repository:null}),true);
+ assert.equal(requiresSubscription(existing),true);
+ assert.equal(requiresSubscription({...existing,repository:{name:'example/pilot',project:'pilot',host:'pilot.example.invalid',branch:'main',reason:''}}),false);
 });
 test('invalid codes, releases, assigned repositories, names and unavailable access cannot submit',()=>{
  for(const draft of [{...existing,code:'bad'},{...existing,releaseId:'unpublished'},{...existing,repository:remote.repositories[1]},{...existing,repository:null},{...existing,mode:'new',newName:'../bad'},{...existing,mode:'new',newName:'UPPER'}])assert.throws(()=>deploymentRequest(draft,catalog));

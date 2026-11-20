@@ -1498,7 +1498,7 @@ function updateTarget() {
   el('target').textContent = newRepository
     ? (validName && baseDomain ? 'https://' + name + '.' + baseDomain : 'Use up to 30 lowercase letters, numbers, or hyphens.')
     : (repo ? 'https://' + repo.host + ' · ' + repo.branch : '');
-  const requiresCode = newRepository || Boolean(repo && !repo.project);
+  const requiresCode = newRepository || !repo?.project;
   el('subscription-field').hidden = !requiresCode;
   el('subscription-code').required = requiresCode;
   el('submit').disabled = submitting || (newRepository ? !validName : !repo || Boolean(repo.reason));

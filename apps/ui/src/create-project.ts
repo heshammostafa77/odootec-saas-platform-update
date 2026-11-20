@@ -22,7 +22,9 @@ export function parseRepositories(value:unknown):RepositoryCatalog{
 }
 export function pilotRepositories(catalog:Catalog):RepositoryOption[]{return catalog.projects.filter(p=>!p.repository).map(p=>({name:catalog.user+'/'+p.name,host:p.host,branch:p.branch,project:p.name,reason:''}));}
 export function mergeRepositories(pilots:RepositoryOption[],remote:RepositoryOption[]):RepositoryOption[]{const names=new Set(pilots.map(p=>p.name.toLowerCase()));return [...pilots,...remote.filter(r=>!names.has(r.name.toLowerCase()))];}
-export const requiresSubscription=(draft:ProjectDraft)=>draft.mode==='new'||Boolean(draft.repository&&!draft.repository.project);
+// Every new project needs a subscription code, from a new or an existing repository. Only a
+// pilot that is already configured on the platform connects without one.
+export const requiresSubscription=(draft:ProjectDraft)=>draft.mode==='new'||!draft.repository?.project;
 export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:string;init:RequestInit;expectedProject:string}{
  if(!catalog.user)throw Error('Sign in with GitHub before creating a project.');
  const isNew=draft.mode==='new',repo=draft.repository;
