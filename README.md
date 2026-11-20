@@ -68,6 +68,9 @@ deliberate operation (see [HANDOVER.md](HANDOVER.md)).
 | `store-62` | `4e368cb` | Store revision 62 (image `sha256:e05d5fbd…`): Requests list opens on active requests; retired, deleted and declined under All statuses (PR #129); includes revision 61 |
 | `store-70` | `d1cde00` | Store revision 70 (image `sha256:61154f4a…`): admin Customers list gives instance status its own column so badges line up (PR #176); includes revisions 63–69 |
 | `store-71` | `ff05914` | Store revision 71 (image `sha256:dba719b9…`): stronger developer pilot banner and DEV PILOT corner ribbon on wide screens (PR #181) |
+| `store-72` | `cb1e900` | Store revision 72 (image `sha256:a18a6b2d…`): OdooTec tab and home-screen icon (PR #226) |
+| `demos-8` | `cb1e900` | Demos revision 8 (image `sha256:cb757cf1…`): OdooTec tab and home-screen icon (PR #226) |
+| `ui-82` | `cb1e900` | React UI revision 82: OdooTec tab icon; tab title "OdooTec Projects" (PR #226); includes revisions 76–81 |
 
 ## Checks
 
