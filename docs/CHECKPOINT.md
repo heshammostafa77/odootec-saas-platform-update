@@ -6776,3 +6776,10 @@ FortiGate could clamp for the whole LAN.
   takes the public sites down (a Cloudflare Tunnel or the DigitalOcean move would address that).
   "Default_DNS" out-of-SLA log entries come from a check the rule does not use.
 - Rollback: set the rule back to Best Quality, Google DNS, Latency.
+
+## OdooTec tab icon on all three portals; "OdooTec Projects" title (2026-11-20)
+
+- PR #226 merged as `cb1e900`: the Store, Projects portal and Demos portal had no favicon (browsers showed a globe). Each now links `src/console/odootec-icon.png`, a 180px OdooTec mark (the logo's purple T and grey swoosh; PNG chunks IHDR, sRGB, IDAT, IEND only), as `icon` and `apple-touch-icon`. `scripts/check-repository.py` pins it by SHA-256 like the logo. The Projects portal tab reads **OdooTec Projects** (inner pages "<page> · OdooTec Projects"). The UI build keeps the icon as a file (`assetsInlineLimit`), so its preview CSP still allows no `data:` images.
+- `platform-ui-preview` revision 81 → **82** (`--reset-then-reuse-values`); the pre-merge build matched the live bundle names, and the render diff showed only the new JS bundle, the icon and `index.html`.
+- `odootec-store` revision 71 → **72**, image `sha256:a18a6b2d8324c3734cb7f9a8468c29e771cf9f5a5512ef03cdd329edb53cfc85`; `odootec-demos` revision 7 → **8**, image `sha256:cb757cf1b51f8662b0576b393bc3d7b56f97cd8159ca4e604ef4fb9df4abf250` (publish run 44735560369). Only the image changed in each; Demos revision 7 (another session, from `302b9a5`) is included.
+- Verified through the gateway: all three pages 200 with the expected titles and the icon 200 `image/png`. Right after the UI upgrade the icon returned 404 for a few seconds while the old pod terminated. Rollback: UI 81, Store 71, Demos 7.
