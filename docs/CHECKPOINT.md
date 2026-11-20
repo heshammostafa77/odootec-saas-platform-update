@@ -7,17 +7,18 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 7 (from `main` fc5e9ad) and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 8 (from `main` 234ac79) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 4 in `odootec-demos` (image `b491525…` from `main` c1d37a8), values
+- `odootec-demos` revision 5 in `odootec-demos` (image `b491525…` from `main` c1d37a8, values from `main` 234ac79), values
   `environments/hmlab-demos/portal.yaml`.
 
 **Address change (2026-11-20):** the stack moved from `*.demos.odootec.com` to
 `*.demos.dev.odootec.com` (portal `portal.demos.dev.odootec.com`). The existing
 `*.dev.odootec.com` DNS wildcard already resolves the new names, so no DNS record was added.
 Certificate `hmlab-demos-wildcard` was reissued for `*.demos.dev.odootec.com`, the `https-demos`
-listener hostname was changed in place, and both releases were upgraded. The old addresses
-no longer answer. Demos created before the change keep their old host and should be removed.
+listener hostname was changed in place, and both releases were upgraded (engine revision 8,
+portal revision 5). The old addresses no longer answer. The only demo from before the change,
+`test-hr-4424`, was removed.
 Envoy picks the more specific `https-demos` filter chain over `https-dev` for these names.
 The app's built-in fallbacks (`apps/demos/server/app.mjs`, `src/admin.jsx`) still say
 `demos.odootec.com`, but the chart always sets `DEMOS_DOMAIN`, so they are never used.
