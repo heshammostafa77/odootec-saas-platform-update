@@ -305,7 +305,7 @@ export function demosApp({ db, engine, env = process.env }) {
   }
   const releaseLabel = (releases, id) => {
     const release = releases.find(item => item.id === id);
-    return release ? release.version + ' ' + (release.edition === 'enterprise' ? 'Enterprise' : 'Community') : id;
+    return release ? release.version + ' ' + (String(release.edition).toLowerCase() === 'enterprise' ? 'Enterprise' : 'Community') : id;
   };
   app.get('/api/templates', account, signedIn, needsEngine, async (_req, res) => {
     const data = await viaEngine(res, engineTemplates);
