@@ -79,6 +79,10 @@ github:
     # Each demo: 1 GiB database and 1 GiB build-backup volume, PostgreSQL at most 1 core (demos have
     # one or two users; past HR demos used under 300 MiB). Odoo keeps the SaaS default (1 core, 1 GiB).
     sizing: {databaseGiB: 1, backupGiB: 1, postgresCpuMillis: 1000}
+    # GitHub accounts (users or organizations) whose installations of the "OdooTec Demos" App may
+    # supply templates. The App is installable on any account; only these are accepted. Add an
+    # organization here after installing the App on it.
+    accounts: [heshammostafa77, heshammostafa07]
   provisioning:
     proxy:
       mode: envoy-only

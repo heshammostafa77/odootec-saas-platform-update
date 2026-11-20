@@ -58,6 +58,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const demoSizing = demoMode ? demoSaasSizing(config.demos?.sizing) : null;
   if (demoMode && config.demos?.sizing !== undefined && config.demos?.sizing !== null && !demoSizing)
     throw Error('github.demos.sizing has an unknown key or a value out of range.');
+  // GitHub accounts (users or organizations) whose installations of the App may supply demo templates.
+  const demoAccounts = demoMode ? (Array.isArray(config.demos?.accounts) && config.demos.accounts.length ? config.demos.accounts : [config.owner])
+    .map(login => String(login).toLowerCase()) : [];
+  if (demoAccounts.some(login => !/^[a-z0-9](?:[a-z0-9-]{0,38})$/.test(login))) throw Error('github.demos.accounts must be GitHub logins.');
   if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
     throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
@@ -108,12 +112,25 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     });
   }
 
-  async function installationToken() {
+  function appJwt() {
     const now = Math.floor(Date.now() / 1000);
     const encode = object => Buffer.from(JSON.stringify(object)).toString('base64url');
     const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' +
       encode({ iat: now - 30, exp: now + 540, iss: credentials.appId });
-    const jwt = unsigned + '.' + sign('RSA-SHA256', Buffer.from(unsigned), credentials.privateKey).toString('base64url');
+    return unsigned + '.' + sign('RSA-SHA256', Buffer.from(unsigned), credentials.privateKey).toString('base64url');
+  }
+
+  // `repository` (owner/name) matters only on the demo engine: a template repository owned by another
+  // allowed account (github.demos.accounts) uses that account's installation of the same GitHub App.
+  async function installationToken(repository) {
+    const jwt = appJwt();
+    const owner = typeof repository === 'string' ? repository.split('/')[0].toLowerCase() : '';
+    if (demoMode && owner && owner !== config.owner.toLowerCase()) {
+      if (!demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
+      const installation = await apiRequest('/repos/' + repository + '/installation', jwt);
+      if (installation.account?.login?.toLowerCase() !== owner) throw new Error('GitHub App installation belongs to a different account.');
+      return (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
+    }
     const installation = await apiRequest('/app/installations/' + config.installationId, jwt);
     if (installation.account.login.toLowerCase() !== config.owner.toLowerCase()) {
       throw new Error('GitHub App installation belongs to a different account.');
@@ -607,6 +624,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function readSaasRepository(repository, access) {
     const repo = await apiRequest('/repos/' + repository, access);
+    // Demo templates are only read, so any active repository of an allowed account will do.
+    if (demoMode) {
+      if (repo.archived || repo.disabled || !demoAccounts.includes(repo.owner?.login?.toLowerCase()) ||
+          repo.full_name?.toLowerCase() !== repository.toLowerCase())
+        throw Object.assign(Error('Choose an active repository of an allowed GitHub account.'), { status: 422 });
+      return repo;
+    }
     if (!repo.private || repo.archived || repo.disabled || repo.owner?.login.toLowerCase() !== config.owner.toLowerCase() ||
         repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.name.startsWith('saas-'))
       throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
@@ -615,7 +639,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function listSaasRepositoryCommits({ repository, ref, page }) {
     try {
-      const access = await installationToken();
+      const access = await installationToken(repository);
       const repo = await readSaasRepository(repository, access);
       const query = new URLSearchParams({sha:ref, page:String(page), per_page:'25'});
       const commits = await apiRequest('/repos/' + repo.full_name + '/commits?' + query, access);
@@ -638,7 +662,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!runtime || !/@sha256:[a-f0-9]{64}$/.test(runtime.image))
       throw Object.assign(Error('Choose an Odoo runtime with a pinned image.'), { status: 422 });
     try {
-      const access = await installationToken();
+      const access = await installationToken(repository);
       const repo = await readSaasRepository(repository, access);
       const path = '/repos/' + repo.full_name;
       const commit = await apiRequest(path + '/commits/' + encodeURIComponent(commitSha || ref), access);
@@ -660,6 +684,51 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (error.status === 404) throw Object.assign(Error('Check the GitHub App access and the selected repository revision.'), { status: 422 });
       if (error.status === 422) throw error;
       throw Object.assign(Error('Could not verify the package source with GitHub.'), { status: 503 });
+    }
+  }
+
+  // Demo engine: repositories the App can read on every allowed account, for the template picker.
+  async function demoRepositories() {
+    if (!demoMode) return { repositories: [] };
+    const jwt = appJwt();
+    const installations = [];
+    for (let page = 1; page <= 5; page++) {
+      const batch = await apiRequest('/app/installations?per_page=100&page=' + page, jwt);
+      installations.push(...batch);
+      if (batch.length < 100) break;
+    }
+    const repositories = [];
+    for (const installation of installations.filter(item => demoAccounts.includes(item.account?.login?.toLowerCase()) && !item.suspended_at)) {
+      const access = (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
+      for (let page = 1; page <= 10; page++) {
+        const batch = await apiRequest('/installation/repositories?per_page=100&page=' + page, access);
+        for (const repo of batch.repositories || []) {
+          if (repo.archived || repo.disabled) continue;
+          repositories.push({ account: installation.account.login, accountType: installation.account.type, repository: repo.full_name,
+            private: Boolean(repo.private), defaultBranch: repo.default_branch });
+        }
+        if ((batch.repositories || []).length < 100) break;
+      }
+    }
+    repositories.sort((a, b) => a.repository.localeCompare(b.repository));
+    return { accounts: demoAccounts, repositories };
+  }
+
+  async function demoBranches(repository) {
+    try {
+      const access = await installationToken(repository);
+      const repo = await readSaasRepository(repository, access);
+      const branches = [];
+      for (let page = 1; page <= 5; page++) {
+        const batch = await apiRequest('/repos/' + repo.full_name + '/branches?per_page=100&page=' + page, access);
+        branches.push(...batch.map(item => item.name).filter(name => typeof name === 'string'));
+        if (batch.length < 100) break;
+      }
+      return { repository: repo.full_name, defaultBranch: repo.default_branch,
+        branches: [repo.default_branch, ...branches.filter(name => name !== repo.default_branch).sort()] };
+    } catch (error) {
+      if ([404,422].includes(error.status)) throw Object.assign(Error('Check the repository and the GitHub App access.'), { status: 422 });
+      throw Object.assign(Error('Could not load branches from GitHub.'), { status: 503 });
     }
   }
 
@@ -870,7 +939,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (demoMode) {
       // The template repository is only read: the exact pinned commit is built (builds.mjs `pinned`).
       if (!data.saasRevision) {
-        access = await installationToken();
+        access = await installationToken(release.repository);
         const source = await apiRequest('/repos/' + release.repository, access);
         if (!release.bootstrapModule || String(source.id) !== release.repositoryId ||
             source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !/^[a-f0-9]{40}$/.test(release.revision || '')) {
@@ -2414,6 +2483,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.saasAddressAvailable = saasAddressAvailable;
   handler.resolveSaasRepository = resolveSaasRepository;
   handler.listSaasRepositoryCommits = listSaasRepositoryCommits;
+  handler.demoRepositories = demoMode ? demoRepositories : null;
+  handler.demoBranches = demoMode ? demoBranches : null;
   handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
     .map(({ id, version, edition }) => ({ id, version, edition }));

@@ -118,3 +118,19 @@ test('a failed demo answer says why in one redacted line; other answers carry no
   assert.deepEqual(managedResult('abc', 'provisioning', 'x.demos.example.test', 'stale'), { id: 'managed-abc', status: 'provisioning', host: 'x.demos.example.test' });
   assert.equal(managedResult('abc', 'ready', 'x.demos.example.test', 'stale').error, undefined);
 });
+
+test('the template pickers list repositories and branches only on the demo engine', async () => {
+  const { routes } = engine({
+    repositories: async () => ({ accounts: ['heshammostafa77', 'odootec-org'], repositories: [{ account: 'odootec-org', accountType: 'Organization', repository: 'odootec-org/hr-demo', private: true, defaultBranch: 'main' }] }),
+    branches: async repository => ({ repository, defaultBranch: 'main', branches: ['main', 'develop'] })
+  });
+  const repos = await call(routes, 'GET', '/api/internal/managed-saas/packages/repositories');
+  assert.equal(repos.status, 200);
+  assert.equal(repos.json.repositories[0].repository, 'odootec-org/hr-demo');
+  const branches = await call(routes, 'GET', '/api/internal/managed-saas/packages/branches?repository=odootec-org/hr-demo');
+  assert.deepEqual(branches.json.branches, ['main', 'develop']);
+  assert.equal((await call(routes, 'GET', '/api/internal/managed-saas/packages/branches?repository=../etc')).status, 422);
+  assert.equal((await call(routes, 'POST', '/api/internal/managed-saas/packages/repositories')).status, 405);
+  const plain = managedSaasRoutes({ token, releases: {}, mappedTemplate: async () => null, reserve: async () => ({}) });
+  assert.equal((await call(plain, 'GET', '/api/internal/managed-saas/packages/repositories')).status, 404);
+});

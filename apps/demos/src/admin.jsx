@@ -214,16 +214,52 @@ function TemplateEditor({ item, releases, onDone, onTested }) {
   const [commit, setCommit] = useState(item.source?.revision || '');
   const [disabled, setDisabled] = useState(Boolean(item.disabled));
   const [commits, setCommits] = useState({ list:[], error:'', loading:false });
+  const [repos, setRepos] = useState({ list:[], accounts:[], error:'', loading:true });
+  const [account, setAccount] = useState(item.source?.repository?.split('/')[0] || '');
+  const [branches, setBranches] = useState({ list:[], error:'', loading:false });
   const [state, setState] = useState({ busy:false, error:'' });
-  async function loadCommits() {
+  async function loadCommits(repo = repository, branch = ref) {
+    if (!repo || !branch) return;
     setCommits({ list:[], error:'', loading:true });
     try {
-      const result = await api('/admin/templates/commits?' + new URLSearchParams({ repository, ref, page:'1' }));
+      const result = await api('/admin/templates/commits?' + new URLSearchParams({ repository:repo, ref:branch, page:'1' }));
       setCommits({ list:result.commits, error:'', loading:false });
-      if (!commit && result.commits[0]) setCommit(result.commits[0].sha);
     } catch (failure) { setCommits({ list:[], error:failure.message, loading:false }); }
   }
-  useEffect(() => { if (item.source) void loadCommits(); }, []);
+  async function loadBranches(repo, preferred) {
+    setBranches({ list:[], error:'', loading:true });
+    try {
+      const result = await api('/admin/templates/branches?' + new URLSearchParams({ repository:repo }));
+      setBranches({ list:result.branches, error:'', loading:false });
+      const branch = preferred && result.branches.includes(preferred) ? preferred : result.defaultBranch || result.branches[0] || '';
+      setRef(branch);
+      void loadCommits(repo, branch);
+    } catch (failure) { setBranches({ list:[], error:failure.message, loading:false }); }
+  }
+  useEffect(() => {
+    (async () => {
+      try {
+        const result = await api('/admin/templates/repositories');
+        const accounts = [...new Set([...result.accounts.map(name => name.toLowerCase()), ...result.repositories.map(entry => entry.account.toLowerCase())])];
+        setRepos({ list:result.repositories, accounts, error:'', loading:false });
+        if (!account) setAccount(result.repositories[0]?.account.toLowerCase() || accounts[0] || '');
+      } catch (failure) { setRepos({ list:[], accounts:[], error:failure.message, loading:false }); }
+    })();
+    if (item.source?.repository) void loadBranches(item.source.repository, item.source.ref);
+  }, []);
+  function pickRepository(repo) {
+    setRepository(repo);
+    setCommit('');
+    setCommits({ list:[], error:'', loading:false });
+    if (repo) void loadBranches(repo, repos.list.find(entry => entry.repository === repo)?.defaultBranch);
+    else setBranches({ list:[], error:'', loading:false });
+  }
+  function pickBranch(branch) {
+    setRef(branch);
+    setCommit('');
+    void loadCommits(repository, branch);
+  }
+  const accountRepos = repos.list.filter(entry => entry.account.toLowerCase() === account.toLowerCase());
   const source = { repository, ref, ...(commit && { commitSha:commit }), odooRelease:release };
   async function save(event) {
     event.preventDefault();
@@ -249,10 +285,26 @@ function TemplateEditor({ item, releases, onDone, onTested }) {
       <Field label="Template id" id="tid" hint="For example hr, construction, property, fund."><input className="input mono" id="tid" value={id} readOnly={!item.isNew}
         onChange={event => setId(event.target.value.toLowerCase())} required pattern="[a-z][a-z0-9-]{1,30}"/></Field>
     </div>
-    <Field label="GitHub repository" id="repo"><input className="input mono" id="repo" value={repository} placeholder="owner/name" onChange={event => setRepository(event.target.value.trim())}/></Field>
     <div className="row2">
-      <Field label="Branch or commit" id="ref"><div className="secret"><input className="input mono" id="ref" value={ref} onChange={event => setRef(event.target.value.trim())}/>
-        <button type="button" className="btn sm" disabled={!repository || commits.loading} onClick={loadCommits}>Commits</button></div></Field>
+      <Field label="GitHub account" id="acct" hint={repos.error || (repos.loading ? 'Loading accounts…' : 'Accounts and organizations where the OdooTec Demos app is installed.')} hintTone={repos.error ? 'bad' : ''}>
+        <select className="input" id="acct" value={account} onChange={event => { setAccount(event.target.value); pickRepository(''); }}>
+          {!repos.accounts.includes(account.toLowerCase()) && account && <option value={account}>{account}</option>}
+          {repos.accounts.map(name => { const sample = repos.list.find(entry => entry.account.toLowerCase() === name);
+            return <option key={name} value={name}>{sample?.account || name}{sample?.accountType === 'Organization' ? ' (organization)' : ''}{sample ? '' : ' (app not installed)'}</option>; })}
+        </select></Field>
+      <Field label="GitHub repository" id="repo">
+        <select className="input mono" id="repo" value={repository} onChange={event => pickRepository(event.target.value)}>
+          <option value="">{repos.loading ? 'Loading…' : accountRepos.length ? 'Choose a repository' : 'No repositories the app can read'}</option>
+          {repository && !accountRepos.some(entry => entry.repository === repository) && <option value={repository}>{repository} (current)</option>}
+          {accountRepos.map(entry => <option key={entry.repository} value={entry.repository}>{entry.repository}{entry.private ? '' : ' (public)'}</option>)}
+        </select></Field>
+    </div>
+    <div className="row2">
+      <Field label="Branch" id="ref" hint={branches.error || (branches.loading ? 'Loading branches…' : '')} hintTone={branches.error ? 'bad' : ''}>
+        <select className="input mono" id="ref" value={ref} disabled={!repository} onChange={event => pickBranch(event.target.value)}>
+          {ref && !branches.list.includes(ref) && <option value={ref}>{ref}</option>}
+          {branches.list.map(name => <option key={name} value={name}>{name}</option>)}
+        </select></Field>
       <Field label="Odoo version" id="rel"><select className="input" id="rel" value={release} onChange={event => setRelease(event.target.value)}>
         {releases.map(entry => <option key={entry.id} value={entry.id}>{entry.version} {String(entry.edition).toLowerCase() === 'enterprise' ? 'Enterprise' : 'Community'}</option>)}</select></Field>
     </div>

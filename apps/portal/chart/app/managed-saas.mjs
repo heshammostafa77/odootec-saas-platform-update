@@ -322,6 +322,16 @@ export async function demoTemplateRoute(demo, req, url, send, reserve) {
       return send(409, { error: 'The template changed. Reload the templates and try again.' });
     return send(200, { saved: true, source: pinned });
   }
+  if (url.pathname === base + '/repositories') {
+    if (req.method !== 'GET') return send(405, { error: 'Method not allowed.' });
+    return send(200, await demo.repositories());
+  }
+  if (url.pathname === base + '/branches') {
+    if (req.method !== 'GET') return send(405, { error: 'Method not allowed.' });
+    const repository = url.searchParams.get('repository');
+    if (!demoSource({ repository, ref: 'main', odooRelease: 'x' })) return send(422, { error: 'Choose a GitHub repository.' });
+    return send(200, await demo.branches(repository));
+  }
   if (url.pathname === base + '/commits') {
     if (req.method !== 'GET') return send(405, { error: 'Method not allowed.' });
     const repository = url.searchParams.get('repository'), ref = url.searchParams.get('ref');

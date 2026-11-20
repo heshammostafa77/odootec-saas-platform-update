@@ -233,7 +233,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
   }
   async function packageSource(state) {
-    const access = await installationToken();
+    const access = await installationToken(state.fullName);
     const response = await fetch('https://api.github.com/repos/' + state.fullName + '/tarball/' + state.sha, {
       headers: { Authorization: 'Bearer ' + access, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(45000)
     });
@@ -617,7 +617,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         if (state.message !== message) await save(record, state, 'queued', message);
         return {deferred: true};
       }
-      const access = await installationToken();
+      const access = await installationToken(state.fullName);
       if (!state.pinned) {
         const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), access);
         if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'A newer branch head exists');
