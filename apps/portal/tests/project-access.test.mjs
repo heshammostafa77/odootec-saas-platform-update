@@ -214,3 +214,15 @@ test('OAuth accepts a project creator without any project grant',async t=>{
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
  user={id:51,login:'creator'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403,'the grant binds the GitHub ID, not the login');
 });
+test('owner notifications name the creator, project and repository, and whether GitHub access is granted',async t=>{
+ const f=fixture();Object.assign(f.other.data,{createdBy:'creator',createdById:'50',createdAt:'2026-11-20T10:00:00Z',fullName:'owner/other',repository:'https://github.com/owner/other'});
+ let collaborator=404;const asked=[];
+ t.mock.method(globalThis,'fetch',async url=>{const u=String(url);asked.push(u);
+  if(u.includes('/collaborators/'))return new Response(collaborator===204?null:'{}',{status:collaborator});
+  return new Response(JSON.stringify(u.includes('/access_tokens')?{token:'synthetic'}:{account:{login:'owner'}}),{status:200});});
+ let [notice,...rest]=await f.handler.creatorNotifications();assert.equal(rest.length,0,'projects without a creator are not listed');
+ assert.deepEqual(notice,{id:'project-created:other:2026-11-20T10:00:00Z',type:'project-created',creator:'creator',project:'other',repository:'owner/other',
+  repositoryUrl:'https://github.com/owner/other',accessUrl:'https://github.com/owner/other/settings/access',createdAt:'2026-11-20T10:00:00Z',deleting:false,githubAccess:'missing'});
+ assert.ok(asked.some(u=>u.endsWith('/repos/owner/other/collaborators/creator')));
+ collaborator=204;assert.equal((await f.handler.creatorNotifications())[0].githubAccess,'missing','a negative answer is cached for a minute');
+});

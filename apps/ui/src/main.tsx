@@ -8,6 +8,7 @@ import {isLiveUi,projectsPath} from './ui-location';
 import {ProductionSftp} from './ProductionSftp';
 import {SaasPackages} from './SaasPackages';
 import {ProjectCreators} from './ProjectCreators';
+import {Notifications} from './Notifications';
 import {ProjectSubscriptions} from './ProjectSubscriptions';
 import {SaasSubscriptions,SaasSubscriptionWorkspace} from './SaasSubscriptions';
 import {Infrastructure} from './Infrastructure';
@@ -78,7 +79,7 @@ function App(){
   <a href={projectsPath()+'?screen=project-creators'+(demo?'&demo=1':'')}><Icon name="users"/>Project creators</a>
  </div></details></>}
  </nav>
- <span className="site-account"><ThemeToggle/>{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
+ <span className="site-account"><ThemeToggle/>{catalog?.administrator&&!demo&&<Notifications/>}{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
  </header>}
  
  <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}

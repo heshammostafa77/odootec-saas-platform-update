@@ -1269,6 +1269,39 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       !p.record.data.deleting && p.project !== except).length;
   }
 
+  // Owner notifications: projects made by project creators, newest first, each with whether the
+  // creator can reach the repository on GitHub yet (an accepted collaborator; a pending invitation
+  // does not count). A confirmed "granted" is cached for good, other answers for a minute.
+  const creatorAccess = new Map();
+  async function creatorNotifications() {
+    const created = (await dynamicProjects()).map(p => p.record.data)
+      .filter(d => /^[1-9][0-9]*$/.test(d.createdById || '') && typeof d.createdBy === 'string' && !d.retiredHost)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 50);
+    let access = null;
+    const notifications = [];
+    for (const d of created) {
+      const key = d.fullName + '#' + d.createdById;
+      let known = creatorAccess.get(key);
+      if (!known || known.value !== 'granted' && Date.now() - known.at > 60000) {
+        let value = 'unknown';
+        if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(d.fullName || '') && /^[a-z\d-]{1,39}$/i.test(d.createdBy)) {
+          try {
+            access ??= await installationToken();
+            await apiRequest('/repos/' + d.fullName + '/collaborators/' + encodeURIComponent(d.createdBy), access);
+            value = 'granted';
+          } catch (error) { if (error.status === 404) value = 'missing'; }
+        }
+        known = { value, at: Date.now() };
+        creatorAccess.set(key, known);
+      }
+      notifications.push({ id: 'project-created:' + d.name + ':' + (d.createdAt || ''), type: 'project-created',
+        creator: d.createdBy, project: d.name, repository: d.fullName || null,
+        repositoryUrl: d.repository || null, accessUrl: d.repository ? d.repository + '/settings/access' : null,
+        createdAt: d.createdAt || null, deleting: Boolean(d.deleting), githubAccess: known.value });
+    }
+    return notifications;
+  }
+
   async function deleteProject(name, confirmation) {
     if (!slug.test(name) || confirmation !== name) {
       return [400, { error: 'Type the exact project name to confirm deletion.' }];
@@ -2545,6 +2578,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
   handler.isOwner = req => ownerSession(sessionFor(req));
   handler.creatorUsage = id => creatorUsage(id);
+  handler.creatorNotifications = creatorNotifications;
   handler.identity = sessionFor;
   handler.isOwnerIdentity = ownerSession;
   handler.lookupGithubUser = async login => {
