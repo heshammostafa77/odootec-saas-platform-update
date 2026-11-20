@@ -7,9 +7,22 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 3 and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 7 (from `main` fc5e9ad) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 1 in `odootec-demos`, values `environments/hmlab-demos/portal.yaml`.
+- `odootec-demos` revision 2 in `odootec-demos` (image `5e80dad…` from `main` 3d4deae), values
+  `environments/hmlab-demos/portal.yaml`.
+
+**Rollout 2026-11-20:** PRs #207, #208, #209 and #212 are merged and deployed:
+- the engine offers Odoo Enterprise 18, 19 and 20 only;
+- the first build waits for the demo database;
+- status answers always include `host`;
+- the portal allows two minutes for a removal;
+- Prometheus allows the engine (worker disk check);
+- a demo's first build names the Odoo company after the prospect (#212).
+
+Test demo `test-hr-4424` (built before #212) reached Ready with Enterprise, the HR apps, the 10 sample
+employees and no mail servers. Its company is still "My Company". Afterwards the four protected
+releases were unchanged, and kfc and aqary answered 200.
 
 **Admin:** `hmr@odootec.com` was created with `server/create-admin.mjs` and has Google
 Authenticator enrolled.
@@ -43,9 +56,8 @@ releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets`
   3. Upgrade `odootec-demos`.
 
   Consultant sign-up needs mail.
-- **First demo:** run **Test this commit** for HR in Admin → Templates. It must reach Ready
-  at `<label>.demos.odootec.com` with mail blocked. Then check that removing it frees its
-  two pool volumes.
+- **Company name check:** run **Test this commit** for HR in Admin → Templates. Check that the
+  Odoo company is "Template test", then remove the demo and check that its two pool volumes are freed.
 - **Engine contract follow-ups** from PR #201: Connect ticket, a separate prospect login,
   `language` on create, and status `url` versus `host`.
 
