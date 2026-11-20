@@ -12,7 +12,7 @@ import {smallJson} from './import-sftp.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
-import { buildPipeline, buildLock } from './builds.mjs';
+import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
@@ -32,6 +32,13 @@ const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; Htt
 const token = () => randomBytes(32).toString('base64url');
 
 import { managedOrderFingerprint, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
+
+// Managed status answers include the host (docs/demos-portal/ENGINE-API.md): a demo that failed before Ready can still be removed.
+// A failed answer may carry `error`: one redacted line saying why (for example the Odoo module error).
+export const managedResult = (id, status, host, error) => ({id:'managed-' + id, status, ...(host && {host}),
+  ...(status === 'ready' && {url:'https://' + host + '/web/login'}),
+  ...(status === 'failed' && error && {error})});
+export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
 export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false }) {
@@ -587,10 +594,6 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return pilot;
   }
 
-  // host in every answer (docs/demos-portal/ENGINE-API.md): a demo that failed before Ready can still be removed.
-  const managedResult = (id, status, host) => ({id:'managed-' + id, status, ...(host && {host}),
-    ...(status === 'ready' && {url:'https://' + host + '/web/login'})});
-
   async function managedRecord(id) {
     const result = await catalogRequest(projectMaps + '/project-' + managedProjectSlug(id));
     if (result.status === 404) return null;
@@ -802,7 +805,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const data = record.data;
     const id = data.saasOrderId;
     if (!data.provisioned && Date.now() - Date.parse(data.saasCreatedAt) > 15 * 60000) {
-      await saveManaged(record,{saasPhase:'failed'});
+      await saveManaged(record,{saasPhase:'failed',saasError:'The instance and its database were not ready within 15 minutes.'});
       return;
     }
     if (data.provisioned) {
@@ -812,7 +815,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (!build) {
         await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:data.saasRevision,head_commit:{message:'Seed the approved SaaS release'}});
       } else if (['failed','rolled_back','recovery_required','superseded'].includes(build.phase)) {
-        await saveManaged(record,{saasPhase:'failed'});
+        await saveManaged(record,{saasPhase:'failed',saasError:failureLine(build.message) || 'The first build ended as ' + build.phase + '.'});
       } else if (build.phase === 'succeeded' &&
           (data.saasRestorePhase==='importing' || (await describePilot(pilot)).ready)) {
         if (data.saasRestore) {
@@ -857,7 +860,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let access = await installationToken();
     const release = JSON.parse(data.saasSeed);
     if (selectedRelease(config.provisioning,release.odooRelease).image !== release.image) {
-      await saveManaged(record,{saasPhase:'failed'});
+      await saveManaged(record,{saasPhase:'failed',saasError:'The selected Odoo release is no longer offered.'});
       return;
     }
     if (demoMode) {
@@ -867,7 +870,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const source = await apiRequest('/repos/' + release.repository, access);
         if (!release.bootstrapModule || String(source.id) !== release.repositoryId ||
             source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !/^[a-f0-9]{40}$/.test(release.revision || '')) {
-          await saveManaged(record,{saasPhase:'failed'});
+          await saveManaged(record,{saasPhase:'failed',saasError:'The template repository or its commit could not be verified.'});
           return;
         }
         record = await saveManaged(record,{repository:source.html_url,repositoryId:String(source.id),fullName:source.full_name,
@@ -973,7 +976,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const record = await managedRecord(id);
     if (!record || record.data.saasOrderId !== id || record.data.deleting)
       return {status:404,body:{error:'Managed project unavailable.'}};
-    const body = managedResult(id,record.data.saasPhase,record.data.host);
+    const body = managedResult(id,record.data.saasPhase,record.data.host,record.data.saasError);
     if (record.data.saasRestore) body.restorePhase=record.data.saasRestorePhase || record.data.saasPhase;
     if (details && body.status === 'ready') {
       const pilot = dynamicPilot(record);

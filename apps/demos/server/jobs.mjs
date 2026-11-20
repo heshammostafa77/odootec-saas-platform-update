@@ -66,7 +66,10 @@ async function provision({ db, engine }, job, lease, demo) {
     if (!locked) return;
     const pending = ['queued','provisioning'].includes(answer.status);
     const status = pending && job.attempts < PROVISION_ATTEMPTS ? 'provisioning' : answer.status === 'ready' ? 'ready' : 'failed';
-    const error = status === 'failed' ? (pending ? 'Provisioning did not finish in time.' : 'The demo engine could not create this demo.') : null;
+    // The engine may say why (for example the Odoo error from the first build): keep it for the consultant and admin.
+    const reason = typeof answer.error === 'string' ? answer.error.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
+    const error = status === 'failed' ? (pending ? 'Provisioning did not finish in time.' :
+      'The demo engine could not create this demo' + (reason ? ': ' + reason : '.')) : null;
     const { rows:[changed] } = await client.query(
       `UPDATE demos SET status=$2,host=coalesce($3,host),ready_at=CASE WHEN $2='ready' THEN now() ELSE ready_at END,last_error=$4
        WHERE id=$1 AND status IN ('requested','provisioning') RETURNING status`, [demo.id, status, host, error]);

@@ -134,7 +134,8 @@ export function AllDemos() {
         <td><b>{demo.company}</b><div className="muted mono">{demo.host || demo.label}</div></td>
         <td>{demo.kind === 'test' ? <Pill tone="info">Template test</Pill> : demo.owner_name || demo.owner_email}<div className="muted">{demo.kind === 'demo' && demo.owner_email}</div></td>
         <td>{demo.template_name}<div className="muted mono">{short(demo.template_commit)}</div></td>
-        <td><Pill tone={state.tone} dot>{state.label}</Pill></td>
+        <td><Pill tone={state.tone} dot>{state.label}</Pill>
+          {demo.status === 'failed' && demo.last_error && <div className="muted" style={{ color:'var(--bad)', maxWidth:360, whiteSpace:'normal' }}>{demo.last_error}</div>}</td>
         <td className="nowrap">{shortDate(demo.created_at)}</td>
         <td className="nowrap">{shortDate(demo.status === 'stopped' ? demo.delete_after : demo.expires_at)}{demo.status === 'stopped' && <div className="muted">deleted then</div>}</td>
         <td className="right">{demo.status !== 'deleted' && <>

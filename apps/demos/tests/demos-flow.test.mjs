@@ -204,6 +204,20 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     fake.state.maxRunning = 20;
     assert.equal((await sara.person.del('/demos/' + refused.body.demo.id)).status, 202);
     await work();
+    // A failed first build: the engine's reason (the Odoo module error) reaches the demo.
+    const broken = await sara.person.post('/demos', { template:'hr', company:'Broken Build', label:'broken-build', language:'en_US' });
+    assert.equal(broken.status, 201);
+    fake.state.failStatus.add(broken.body.demo.id);
+    fake.state.failReason = 'Initial deployment failed: ParseError: Invalid field hr.employee.x_grade (odootec_hr_demo)';
+    await work();
+    await work();
+    const { rows:[build] } = await db.query('SELECT status,last_error FROM demos WHERE id=$1', [broken.body.demo.id]);
+    assert.equal(build.status, 'failed');
+    assert.equal(build.last_error, 'The demo engine could not create this demo: Initial deployment failed: ParseError: Invalid field hr.employee.x_grade (odootec_hr_demo)');
+    fake.state.failStatus.delete(broken.body.demo.id);
+    fake.state.failReason = '';
+    assert.equal((await sara.person.del('/demos/' + broken.body.demo.id)).status, 202);
+    await work();
   });
 
   await t.test('a consultant extends once by up to five days; the administrator can extend any demo', async () => {
