@@ -34,7 +34,7 @@
     <li><a href="#backups">Backups</a></li>
     <li><a href="#tools">Shell, Logs and Monitor</a></li>
     <li><a href="#settings">Project Settings</a>
-      <ol><li>Name and collaborators</li><li>SSH access</li><li>Production Runtime, workers and Development branches</li><li>Activation and deleting a project</li></ol></li>
+      <ol><li>Name and collaborators</li><li>SSH access</li><li>Odoo Workers, Outgoing Mail and Development branches</li><li>Activation and deleting a project</li></ol></li>
     <li><a href="#branch-settings">Branch Settings and Inactivity Stop</a></li>
   </ol>
 </nav>
@@ -90,7 +90,7 @@
   <p class="intro">Open a project to see its branches on the left, grouped by stage. Each branch has tabs: History, Shell, Monitor, Logs, Backups and Settings. The toolbar offers Clone (copy the <span class="mono">git clone</span> command), Fork, Merge and Delete.</p>
   <table class="ref">
     <tr><th style="width:18%">Stage</th><th>Database</th><th>What a push does</th></tr>
-    <tr><td><strong>Production</strong> (<span class="mono">PRD</span>)</td><td>The live database. Runs scheduled actions and mail only if enabled in Production Runtime.</td><td>Checks a copy, then deploys: a no-downtime rollout for code-only changes, or a full upgrade with backups and a short maintenance window.</td></tr>
+    <tr><td><strong>Production</strong> (<span class="mono">PRD</span>)</td><td>The live database. Runs scheduled actions only with cron workers (Odoo Workers) and sends mail only if Outgoing Mail allows it.</td><td>Checks a copy, then deploys: a no-downtime rollout for code-only changes, or a full upgrade with backups and a short maintenance window.</td></tr>
     <tr><td><strong>Staging</strong> (for example <span class="mono">STG-1</span>)</td><td>A neutralized copy of Production data. Never sends mail or runs scheduled actions.</td><td>Checks and deploys to the Staging address. Stops after 90 days without builds.</td></tr>
     <tr><td><strong>Development</strong> (for example <span class="mono">main</span>, <span class="mono">dev-feature</span>)</td><td>A new test database for each build, with demo data if enabled. Never sends mail.</td><td>Runs isolated checks only (install and tests); nothing is deployed.</td></tr>
   </table>
@@ -235,10 +235,10 @@
   </div>
 
   <div class="step">
-    <h3><span class="n">7.3</span>Production Runtime, workers and Development branches</h3>
+    <h3><span class="n">7.3</span>Odoo Workers, Outgoing Mail and Development branches</h3>
     <ul>
-      <li><strong>Production Runtime</strong>: shows whether scheduled actions run and whether outgoing mail is allowed, with the count of active mail servers and queued e-mails. Choose <em>Scheduled actions off / on (1 or 2 threads)</em> and <em>Outgoing mail blocked / allowed</em>, then <strong>Apply</strong>. Changing scheduled actions restarts Production Odoo. Mail goes only to public SMTP servers (ports 25, 465, 587, 2525); configure your own server in Odoo under Settings → Technical → Outgoing Mail Servers. Staging and Development never run scheduled actions or send mail.</li>
-      <li><strong>Odoo Workers</strong>: HTTP workers per Production Odoo pod (<em>Threaded mode</em> or a number). With 2 to 4 workers you can also set the <em>worker limits</em>: memory soft and hard limits, CPU and real time limits per request, and requests per worker. Every HTTP and scheduled-action worker must fit the pod's memory limit at the soft limit; the portal refuses values that do not. Threaded mode removes the limits. Applying restarts Production Odoo.</li>
+      <li><strong>Odoo Workers</strong>: <em>HTTP workers</em> serve web pages and API requests (<em>Threaded mode</em> or 2 to 4). <em>Cron workers</em> run scheduled actions such as e-mail queues, recurring invoices and automations (<em>Off</em>, 1 or 2). With 2 to 4 HTTP workers you can also set the <em>worker limits</em>: memory soft and hard limits, CPU and real time limits per request, and requests per worker. Every HTTP and cron worker must fit the pod's memory limit at the soft limit; the portal refuses values that do not. Threaded mode removes the limits. One <strong>Apply</strong> saves everything and restarts Production Odoo once. Staging and Development never run scheduled actions.</li>
+      <li><strong>Outgoing Mail</strong>: <em>Outgoing mail blocked / allowed</em>, with the count of active mail servers and queued e-mails. Mail goes only to public SMTP servers (ports 25, 465, 587, 2525); configure your own server in Odoo under Settings → Technical → Outgoing Mail Servers. Staging and Development never send mail.</li>
       <li><strong>Development Branches</strong>: the module policy for new Development builds (<em>All repository modules</em>, <em>Selected repository modules</em> or <em>No automatic installation</em>) and <strong>Load demo data</strong>. Demo data is loaded only into each Development build's new test database, never into Production or Staging. Select <strong>Save Development settings</strong>.</li>
     </ul>
     <figure><img src="images/portal/18-settings-runtime-dev.jpg" alt=""><figcaption>Production Runtime, Odoo Workers, Staging and Development branches.</figcaption></figure>

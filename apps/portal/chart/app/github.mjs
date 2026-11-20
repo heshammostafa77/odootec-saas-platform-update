@@ -24,6 +24,7 @@ import { provisionProject, reportUrlStart } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
+import { withCronThreads } from './production-runtime.mjs';
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
@@ -2257,8 +2258,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
         let limits, limitError;
         try { limits = parseWorkerLimits(url.searchParams); } catch (error) { if (!(error instanceof WorkerLimitError)) throw error; limitError = error.message; }
+        // Cron workers (scheduled actions) are set here too, in the same single restart.
+        const cronParam = url.searchParams.get('cronThreads');
         if (!['0', '2', '3', '4'].includes(workers)) {
           send(422, { error: 'Choose threaded mode or 2 to 4 HTTP workers.' });
+        } else if (cronParam !== null && !['0', '1', '2'].includes(cronParam)) {
+          send(422, { error: 'Choose 0 to 2 cron workers.' });
         } else if (limitError || (limits && workers === '0')) {
           send(422, { error: limitError || 'Worker limits apply only with 2 to 4 HTTP workers.' });
         } else if (!pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
@@ -2279,8 +2284,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             send(409, { error: 'This deployment does not support worker settings.' });
             return true;
           }
+          // Cron workers: the Production Runtime safety review (queued mail, active builds), one restart.
+          let baseArgs = odoo.args;
+          if (cronParam !== null && Number(cronParam) !== cronThreadsOf(odoo.args)) {
+            if (!runtime) { send(404, { error: 'Cron workers are unavailable for this project.' }); return true; }
+            const { result } = await runtime.review(pilot.project, { cronThreads: Number(cronParam),
+              allowQueuedMail: url.searchParams.get('allowQueuedMail') === 'true', workerFit: false });
+            if (result.refusals.length) { send(409, { error: result.refusals.join('; ') }); return true; }
+            baseArgs = withCronThreads(odoo.args, Number(cronParam));
+          }
           // Odoo worker limits: all five together or none; checked against the pod memory limit.
-          const nextArgs = workerArgs(odoo.args, Number(workers), limits);
+          const nextArgs = workerArgs(baseArgs, Number(workers), limits);
           const problem = Number(workers) && workerLimitProblem(readWorkerLimits(nextArgs),
             { workers: Number(workers), cronThreads: cronThreadsOf(nextArgs), podMemoryMiB: memoryLimitMiB(odoo) });
           if (problem) { send(422, { error: problem }); return true; }
@@ -2298,7 +2312,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           }, 'PATCH'); } catch(error) { if(rollbackRoute)await rollbackRoute(); throw error; }
           if(result.status!==200 && rollbackRoute)await rollbackRoute();
           send(result.status === 200 ? 200 : 409, result.status === 200
-            ? { workers: Number(workers), workerLimits: readWorkerLimits(odoo.args) } : { error: 'The deployment changed. Refresh and retry.' });
+            ? { workers: Number(workers), cronThreads: cronThreadsOf(odoo.args), workerLimits: readWorkerLimits(odoo.args) } : { error: 'The deployment changed. Refresh and retry.' });
         }
       } else if (path === '/api/projects' && req.method === 'DELETE') {
         if (!projectMaps || !session || !projectAdministrator ||

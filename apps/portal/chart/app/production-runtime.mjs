@@ -58,7 +58,8 @@ export function runtimePlan(options, facts) {
   const policyChange = smtp !== policyExists;
   // Scheduled-action workers count against the Odoo worker memory limits (Settings → Odoo Workers).
   const workers = Number(args?.find(arg => arg.startsWith('--workers='))?.split('=')[1]) || 0;
-  const memory = workers && argsChange && workerLimitProblem(readWorkerLimits(args), { workers, cronThreads: threads || 0, podMemoryMiB: memoryLimitMiB(container) });
+  // workerFit false: the Odoo Workers form checks the fit itself with its new workers and limits.
+  const memory = options.workerFit !== false && workers && argsChange && workerLimitProblem(readWorkerLimits(args), { workers, cronThreads: threads || 0, podMemoryMiB: memoryLimitMiB(container) });
   if (memory) refusals.push(memory.replace(/\.$/, '') + ' in Odoo Workers');
   if (deployment.metadata.annotations?.['hmlab.io/build-lock']) refusals.push('A build holds the rollout lock');
   if (activeOperations.length) refusals.push('Finish active builds or imports first: ' + activeOperations.join(', '));

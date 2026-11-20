@@ -79,7 +79,7 @@ export function workerLimitProblem(limits, { workers, cronThreads, podMemoryMiB 
   const processes = workers + cronThreads;
   if (limits.memoryHardMiB > podMemoryMiB) return 'The memory hard limit must fit in the pod memory limit of ' + podMemoryMiB + ' MiB.';
   if (processes * limits.memorySoftMiB > podMemoryMiB) {
-    return processes + ' workers (' + workers + ' HTTP + ' + cronThreads + ' scheduled actions) × ' + limits.memorySoftMiB +
+    return processes + ' workers (' + workers + ' HTTP + ' + cronThreads + ' cron) × ' + limits.memorySoftMiB +
       ' MiB is more than the pod memory limit of ' + podMemoryMiB + ' MiB. Lower the memory soft limit to ' +
       Math.floor(podMemoryMiB / processes) + ' MiB or less.';
   }

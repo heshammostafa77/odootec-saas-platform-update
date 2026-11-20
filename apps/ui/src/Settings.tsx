@@ -6,7 +6,7 @@ import {idleStoppedLabel,idleStopsLabel} from './projects';
 import type {Kind} from './branch-history';
 import {useRemote} from './useRemote';
 import {metricValue} from './monitor-data';
-import {SettingsUncertain,parseStorage,renameProject,removeProject,removeStaging,resumeStaging,setDevelopment,parseRuntime,runtimeUrl,applyRuntime,parseSftpAccess,saveSftpAccess,sftpAccessUrl,type SftpAccess} from './settings-data';
+import {SettingsUncertain,parseStorage,renameProject,removeProject,removeStaging,resumeStaging,setDevelopment,parseRuntime,runtimeUrl,applyMail,parseSftpAccess,saveSftpAccess,sftpAccessUrl,type SftpAccess} from './settings-data';
 function Section({title,description,children}:{title:string;description:string;children:ReactNode}){return <section className="settings-section"><h2>{title}</h2><p>{description}</p><div className="settings-content">{children}</div></section>;}
 const date=(value:string)=>Number.isFinite(Date.parse(value))?new Date(value).toLocaleString():'Not available';
 function useChange(demo:boolean,onChanged:()=>void){const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState(''),lock=useRef(false),alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);async function run(change:()=>Promise<unknown>,success:string,done?:()=>void){if(lock.current||uncertain)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only. No settings, DNS, workers or data were changed.');return;}lock.current=true;setBusy(true);setMessage('Applying change…');try{const result=await change();if(alive.current){setMessage(success+(result&&typeof result==='object'&&'warning' in result&&typeof result.warning==='string'?' '+result.warning:''));onChanged();done?.();}}catch(error){if(alive.current){setMessage(error instanceof Error?error.message:'Could not apply this change.');if(error instanceof SettingsUncertain)setUncertain(true);}}finally{lock.current=false;if(alive.current)setBusy(false);}}return {busy,uncertain,message,run,clear:()=>setMessage('')};}
@@ -56,27 +56,26 @@ function ProjectSftpAccess({project,demo}:{project:string;demo:boolean}) {
       onSaved={()=>void access.refresh()}/>}
   </Section>;
 }
-function ProductionRuntime({project,demo}:{project:string;demo:boolean}){
+function OutgoingMail({project,demo}:{project:string;demo:boolean}){
  const current=useRemote(runtimeUrl(project),parseRuntime,0,demo,'',true,20000);
- const [threads,setThreads]=useState<number|null>(null),[smtp,setSmtp]=useState<boolean|null>(null),[sendQueued,setSendQueued]=useState(false),change=useChange(demo,()=>void current.refresh());
- const now=current.data?.current,target=now&&{cronThreads:threads??now.cronThreads,smtpEgress:smtp??now.smtpEgress};
- const changed=Boolean(now&&target&&(target.cronThreads!==now.cronThreads||target.smtpEgress!==now.smtpEgress));
- const preview=useRemote(runtimeUrl(project,changed?target:undefined),parseRuntime,0,demo,'',changed,20000);
+ const [smtp,setSmtp]=useState<boolean|null>(null),[sendQueued,setSendQueued]=useState(false),change=useChange(demo,()=>{setSmtp(null);void current.refresh();});
+ const now=current.data?.current,target=now?smtp??now.smtpEgress:null,changed=Boolean(now&&target!==now.smtpEgress);
+ const preview=useRemote(runtimeUrl(project,changed&&target!==null?{smtpEgress:target}:undefined),parseRuntime,0,demo,'',changed,20000);
  const view=changed?preview.data:current.data,disabled=change.busy||change.uncertain;
- return <Section title="Production Runtime" description="Scheduled actions and outgoing mail for Production only. Staging and Development never run scheduled actions or send mail.">
+ const refusals=view?.refusals.filter(r=>!(sendQueued&&/queued outgoing/.test(r)))??[];
+ return <Section title="Outgoing Mail" description="Whether Production Odoo can send e-mail. Staging and Development never send mail. Cron workers are set under Odoo Workers.">
   {current.error&&<p role="alert">{current.error} <button className="link" onClick={()=>void current.refresh()}>Retry</button></p>}
-  {!current.data&&current.loading&&<p role="status">Reading Production scheduled actions and mail…</p>}
-  {now&&target&&<form onSubmit={e=>{e.preventDefault();void change.run(()=>applyRuntime(project,target.cronThreads,target.smtpEgress,sendQueued),'Saved. Production Odoo restarts to apply scheduled-action changes.');}}>
-   <p>Now: scheduled actions <strong>{now.cronThreads?'run ('+now.cronThreads+' thread'+(now.cronThreads>1?'s':'')+')':'off'}</strong> · outgoing mail <strong>{now.smtpEgress?'allowed':'blocked'}</strong> · {current.data!.database.mailServers} active outgoing mail server{current.data!.database.mailServers===1?'':'s'} in Odoo · {current.data!.database.queuedMail} queued e-mail{current.data!.database.queuedMail===1?'':'s'}</p>
+  {!current.data&&current.loading&&<p role="status">Reading Production outgoing mail…</p>}
+  {now&&target!==null&&<form onSubmit={e=>{e.preventDefault();void change.run(()=>applyMail(project,target,sendQueued),'Outgoing mail setting saved.');}}>
+   <p>Now: outgoing mail <strong>{now.smtpEgress?'allowed':'blocked'}</strong> · cron workers <strong>{now.cronThreads||'off'}</strong> · {current.data!.database.mailServers} active outgoing mail server{current.data!.database.mailServers===1?'':'s'} in Odoo · {current.data!.database.queuedMail} queued e-mail{current.data!.database.queuedMail===1?'':'s'}</p>
    <div className="settings-form-controls">
-    <select aria-label="Scheduled actions" value={target.cronThreads} disabled={disabled} onChange={e=>setThreads(Number(e.target.value))}><option value={0}>Scheduled actions off</option><option value={1}>Scheduled actions on (1 thread)</option><option value={2}>Scheduled actions on (2 threads)</option></select>
-    <select aria-label="Outgoing mail" value={target.smtpEgress?'on':'off'} disabled={disabled} onChange={e=>setSmtp(e.target.value==='on')}><option value="off">Outgoing mail blocked</option><option value="on">Outgoing mail allowed</option></select>
-    {changed&&view&&view.database.queuedMail>0&&target.cronThreads>0&&target.smtpEgress&&<label className="settings-checkbox"><input type="checkbox" checked={sendQueued} disabled={disabled} onChange={e=>setSendQueued(e.target.checked)}/> Send the {view.database.queuedMail} queued e-mails</label>}
-    <button disabled={disabled||!changed||(changed&&!preview.data)||Boolean(view?.refusals.some(r=>!(sendQueued&&/queued outgoing/.test(r))))}>{view?.restartsOdoo?'Apply (restarts Production Odoo)':'Apply'}</button>
+    <select aria-label="Outgoing mail" value={target?'on':'off'} disabled={disabled} onChange={e=>setSmtp(e.target.value==='on')}><option value="off">Outgoing mail blocked</option><option value="on">Outgoing mail allowed</option></select>
+    {changed&&view&&view.database.queuedMail>0&&now.cronThreads>0&&target&&<label className="settings-checkbox"><input type="checkbox" checked={sendQueued} disabled={disabled} onChange={e=>setSendQueued(e.target.checked)}/> Send the {view.database.queuedMail} queued e-mails</label>}
+    <button disabled={disabled||!changed||!preview.data||refusals.length>0}>Apply</button>
    </div>
    {changed&&preview.error&&<p role="alert">{preview.error}</p>}
    {view?.warnings.map(w=><p key={w} className="build-warning-line"><strong>Warning</strong> {w}</p>)}
-   {view?.refusals.filter(r=>!(sendQueued&&/queued outgoing/.test(r))).map(r=><p key={r} role="alert">{r}</p>)}
+   {refusals.map(r=><p key={r} role="alert">{r}</p>)}
    {change.message&&<p role="status" className="settings-feedback">{change.message}</p>}
    <p>Outgoing mail goes only to public SMTP servers (ports 25, 465, 587, 2525). Configure the project's own server in Odoo: Settings → Technical → Outgoing Mail Servers.</p>
   </form>}
@@ -92,7 +91,7 @@ export function ProjectSettings({project,canManage,demo,onChanged,onDeleted}:{pr
  {editable&&project.sftpAccessSettings&&<ProjectSftpAccess key={project.name} project={project.name} demo={demo}/>}
  <Section title="GitHub Repository & Webhook" description="Project source and push-triggered builds use the existing GitHub App installation."><p>Repository access is managed on GitHub. Pushes use the existing validation and deployment pipeline. Promotion merges code; Staging data is never copied into Production.</p>{project.repository&&<a href={project.repository} target="_blank" rel="noopener noreferrer">Open repository ↗</a>}</Section>
  {project.canMonitor&&canManage&&<Storage project={project} demo={demo}/>}
- {editable&&project.httpWorkers!==null&&<ProductionRuntime project={project.name} demo={demo}/>}{editable&&project.httpWorkers!==null&&<Section title="Odoo Workers" description="HTTP workers and per-worker limits for Production Odoo. These are Odoo application workers, not PostgreSQL workers. Applying changes restarts Production Odoo."><WorkerSettings key={project.name} project={project} disabled={disabled} run={change.run}/></Section>}
+ {editable&&project.httpWorkers!==null&&<Section title="Odoo Workers" description="HTTP workers serve web requests; cron workers run scheduled actions. Both share the per-worker limits. These are Odoo application workers, not PostgreSQL workers. Applying changes restarts Production Odoo."><WorkerSettings key={project.name} project={project} demo={demo} disabled={disabled} run={change.run}/></Section>}{editable&&project.httpWorkers!==null&&<OutgoingMail project={project.name} demo={demo}/>}
  <Section title="Staging Branches" description="Staging environments test code against a copy of Production data."><p>{project.staging.length} configured Staging environment{project.staging.length===1?'':'s'}. Existing platform capacity and branch limits still apply. Create or remove individual environments from the branch workspace.</p></Section>
  {editable&&<Section title="Development Branches" description="Choose which modules to install in new Development test builds. This project-wide policy does not activate new modules in Production or Staging."><form onSubmit={e=>{e.preventDefault();void change.run(()=>setDevelopment(project.name,policy,modules,demoData),'Development policy saved. Applies to the next Development build.');}}><div className="settings-form-controls"><select aria-label="Development module installation" value={policy} disabled={disabled} onChange={e=>choosePolicy(e.target.value)}><option value="all">All repository modules</option><option value="selected">Selected repository modules</option><option value="none">No automatic installation</option></select>{policy==='selected'&&<input aria-label="Development module technical names" placeholder="module_one, module_two" value={modules} disabled={disabled} onChange={e=>setModules(e.target.value)}/>}<label className="settings-checkbox"><input type="checkbox" checked={demoData} disabled={disabled} onChange={e=>setDemoData(e.target.checked)}/> Load demo data</label><button disabled={disabled}>Save Development settings</button></div><p>Production and Staging require manual activation of new modules in Odoo Apps. Installed modules upgrade when their manifest version increases. Dependencies and auto-install modules follow Odoo rules.</p><p>Demo data, as on Odoo.sh, is loaded only into each Development build's new test database so module tests can rely on it. It is never added to Production or Staging.</p></form></Section>}
  <Section title="Activation" description="Platform subscription status for this project. Enterprise licensing is separate."><p><strong>{project.expired?'Subscription expired':'Subscription active'}</strong></p><dl><dt>Subscription expires</dt><dd>{date(project.expiresAt)}</dd></dl></Section>
