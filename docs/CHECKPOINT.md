@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Monitoring: KubeContainerWaiting skips finished build pods (2026-11-20)
+
+- Hand tests on `build-e2e-test` that pushed a Python syntax error failed at the check, as they
+  should. The failed pod stays `Init:Error` with its Odoo containers "waiting: PodInitializing" for
+  the 7 days its Job is kept, so the chart's `KubeContainerWaiting` e-mailed a warning (4 pods).
+  The four failed check Jobs (test project only) were deleted to clear it.
+- Fix (PR 237, merge `8f6f03c`): an HMLAB `KubeContainerWaiting` in `alerts.yaml` (group
+  `hmlab-jobs`) leaves out `build-<id>-(copy|check|backup|refresh|upgrade)-*` pods, like
+  `KubeJobFailed`; the chart rule is disabled in `values.yaml`. Restore pods and all other pods
+  still alert. Over 3 days of live data, 56 build pods matched before and one restore pod after.
+- **Deployed 2026-11-20:** `kubectl apply -f alerts.yaml` (PrometheusRule `hmlab-capacity`, generation
+  5), then `hmlab-monitor` revision 6 (from 5) with the repo `values.yaml`. Before the upgrade the live
+  values equalled the repo's; the rendered diff removed only the chart rule. The Grafana admin
+  Secret is unchanged; Prometheus loads only the HMLAB rule. Rollback: `helm rollback hmlab-monitor 5`.
+
 ## CI runners: idle runners retired before the 6-hour limit (2026-11-20)
 
 - CI run 44720883616 on `main` (10:38 UTC) failed: image jobs `portal-catalog`, `odootec-demos`
