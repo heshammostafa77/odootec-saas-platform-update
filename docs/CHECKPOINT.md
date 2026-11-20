@@ -6954,3 +6954,25 @@ FortiGate could clamp for the whole LAN.
 - Not verified with a real creator in a browser (none exist yet).
 - Rollback: `helm rollback platform-ui-preview 85` and `helm rollback platform-setup 227`
   (`-n hmlab-platform`).
+
+## Portal: Odoo Workers (HTTP, cron, limits) and Outgoing Mail (deployed 2026-11-20)
+
+- PR #249 merged as `1180858`. Project Settings → **Odoo Workers** sets HTTP workers (threaded or
+  2–4), **cron workers** (0–2, moved from Production Runtime) and, with 2–4 HTTP workers, the
+  per-worker limits `--limit-memory-soft/-hard`, `--limit-time-cpu/-real`, `--limit-request`, in one
+  `PATCH /api/projects?project=&workers=[&cronThreads=&allowQueuedMail=][&limitMemorySoft=…]` and one
+  restart. Rules in `apps/portal/chart/app/worker-limits.mjs`: (HTTP + cron) × soft limit and the hard
+  limit must fit the pod memory limit minus **160 MiB** reserved for Odoo's main and live-chat
+  processes (1 GiB pod → 864 MiB, e.g. 2 HTTP + 1 cron at 288/352 MiB). Threaded mode removes the
+  limits. A cron change still gets the Production Runtime review (queued mail, active builds).
+- Production Runtime is now **Outgoing Mail** (mail only; it never sends a cron value). Production
+  Runtime and `scripts/production-runtime.mjs` refuse a cron change that breaks the memory fit.
+- `platform-setup` 230 → **231** and `platform-ui-preview` 86 → **87**, both
+  `--reset-then-reuse-values`. Live 230/86 matched `main` (`e5f033c`) before the upgrade. Render
+  diffs: `production-runtime.mjs`, new `worker-limits.mjs`, `github.mjs.gz` and the UI bundles only;
+  deployed manifests match the renders, values unchanged. Checked: `/api/projects` 200,
+  `/github/login` 303, new UI bundle served, no errors in the pod log.
+- Not yet applied to any project: existing Production pods keep running Odoo's default limits until
+  an owner applies Odoo Workers. Portal Project Guide HTML updated; its PDF is not rebuilt.
+- Rollback: `helm rollback platform-ui-preview 86` and `helm rollback platform-setup 230`
+  (`-n hmlab-platform`).
