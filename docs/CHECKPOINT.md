@@ -9,7 +9,7 @@ note and that action preserve deployment and verification history.
 to HTTPS). Releases are:
 - `demos-engine` revision 7 (from `main` fc5e9ad) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 3 in `odootec-demos` (image `5e80dad…` from `main` 3d4deae), values
+- `odootec-demos` revision 4 in `odootec-demos` (image `b491525…` from `main` c1d37a8), values
   `environments/hmlab-demos/portal.yaml`.
 
 **Rollout 2026-11-20:** PRs #207, #208, #209 and #212 are merged and deployed:
@@ -30,6 +30,12 @@ releases were unchanged, and kfc and aqary answered 200.
 - `secrets.smtp` is set, so the worker sends mail.
 - A test email from the worker pod to `hmr@odootec.com` was accepted (`250 2.0.0 OK`).
 - Demo Odoo instances still cannot send mail.
+
+**Consultant invitations (#215, 2026-11-20):**
+- Admin → Consultants → **Invite consultant** sends a 72-hour link to any email address.
+- Accepting creates an approved consultant account.
+- Sign-up without an invitation still needs `@odootec.com`.
+- Stored in `admin_invitations` with `role='consultant'` (column added by the schema hook).
 
 **Admin:** `hmr@odootec.com` was created with `server/create-admin.mjs` and has Google
 Authenticator enrolled.
