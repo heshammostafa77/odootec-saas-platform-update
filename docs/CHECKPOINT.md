@@ -7,10 +7,16 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 8 (from `main` 234ac79) and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 9 (from `main` cd0ef9a) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 5 in `odootec-demos` (image `b491525…` from `main` c1d37a8, values from `main` 234ac79), values
+- `odootec-demos` revision 6 in `odootec-demos` (image `3a767a2…` from `main` cd0ef9a), values
   `environments/hmlab-demos/portal.yaml`.
+
+**Failure reasons (#219, 2026-11-20):** when a demo fails, the engine returns a one-line,
+redacted `error` (for a failed first build, the Odoo module error). The portal stores it in
+`last_error`; consultants see it under Problem, and admins see it under Failed in Admin → Demos.
+Failed demos are not resumed: fix the template, test and pin the new commit, delete the failed
+demo, and create a new one.
 
 **Address change (2026-11-20):** the stack moved from `*.demos.odootec.com` to
 `*.demos.dev.odootec.com` (portal `portal.demos.dev.odootec.com`). The existing
