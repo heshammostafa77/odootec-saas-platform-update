@@ -24,6 +24,7 @@ import { provisionProject, reportUrlStart } from './project-workload.mjs';
 import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
+import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
@@ -1708,6 +1709,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     readTenantSecret(kubernetes, pilot.workloadNamespace, pilot.project, 'signing-key') :
     pilot.addon ? credentials.connectKey : credentials.pilotConnectKey;
 
+  // Settings → Odoo Workers: the limits the Production deployment runs with (null = Odoo defaults)
+  // and a starting point that fits its pod memory limit.
+  function workerLimitView(deployment) {
+    const odoo = deployment.spec.template.spec.containers.find(container => container.name === 'odoo');
+    const args = odoo?.args || [];
+    const sizing = { workers: Math.max(2, Number(args.find(arg => arg.startsWith('--workers='))?.split('=')[1]) || 0),
+      cronThreads: cronThreadsOf(args), podMemoryMiB: memoryLimitMiB(odoo) };
+    return { workerLimits: readWorkerLimits(args), workerLimitDefaults: suggestedWorkerLimits(sizing),
+      podMemoryMiB: sizing.podMemoryMiB, cronThreads: sizing.cronThreads };
+  }
+
   async function describePilot(pilot, canMonitor) {
     const state = await project(pilot);
     const deployment = state?.data.repository ? (await kubernetes(workload(pilot))).data : null;
@@ -1722,6 +1734,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       httpWorkers: canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec
         ? Number(deployment.spec.template.spec.containers.find(container => container.name === 'odoo')
           ?.args?.find(arg => arg.startsWith('--workers='))?.split('=')[1] ?? 0) : null,
+      ...(canMonitor && pilot.dynamic && !pilot.parentStateName && deployment?.spec && workerLimitView(deployment)),
       developmentModulePolicy: state?.data.developmentModulePolicy || 'all',
       developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
       developmentDemoData: state?.data.developmentDemoData !== 'false',
@@ -2242,8 +2255,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         const workers = url.searchParams.get('workers');
         const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        let limits, limitError;
+        try { limits = parseWorkerLimits(url.searchParams); } catch (error) { if (!(error instanceof WorkerLimitError)) throw error; limitError = error.message; }
         if (!['0', '2', '3', '4'].includes(workers)) {
           send(422, { error: 'Choose threaded mode or 2 to 4 HTTP workers.' });
+        } else if (limitError || (limits && workers === '0')) {
+          send(422, { error: limitError || 'Worker limits apply only with 2 to 4 HTTP workers.' });
         } else if (!pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
           send(409, { error: 'Worker settings require an active production deployment.' });
         } else {
@@ -2262,9 +2279,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             send(409, { error: 'This deployment does not support worker settings.' });
             return true;
           }
-          odoo.args = odoo.args.filter(arg => !arg.startsWith('--workers=') && !arg.startsWith('--gevent-port='));
+          // Odoo worker limits: all five together or none; checked against the pod memory limit.
+          const nextArgs = workerArgs(odoo.args, Number(workers), limits);
+          const problem = Number(workers) && workerLimitProblem(readWorkerLimits(nextArgs),
+            { workers: Number(workers), cronThreads: cronThreadsOf(nextArgs), podMemoryMiB: memoryLimitMiB(odoo) });
+          if (problem) { send(422, { error: problem }); return true; }
+          odoo.args = nextArgs;
           const multiprocess = workers !== '0';
-          if (multiprocess) odoo.args.push('--workers=' + workers, '--gevent-port=8072');
           // Deployments created before the report.url start step get it here, before workers can deadlock on PDFs.
           odoo.command = reportUrlStart;
           let rollbackRoute;
@@ -2277,7 +2298,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           }, 'PATCH'); } catch(error) { if(rollbackRoute)await rollbackRoute(); throw error; }
           if(result.status!==200 && rollbackRoute)await rollbackRoute();
           send(result.status === 200 ? 200 : 409, result.status === 200
-            ? { workers: Number(workers) } : { error: 'The deployment changed. Refresh and retry.' });
+            ? { workers: Number(workers), workerLimits: readWorkerLimits(odoo.args) } : { error: 'The deployment changed. Refresh and retry.' });
         }
       } else if (path === '/api/projects' && req.method === 'DELETE') {
         if (!projectMaps || !session || !projectAdministrator ||
