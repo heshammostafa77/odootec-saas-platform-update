@@ -2,16 +2,16 @@
 # A second, separate install of apps/portal/chart: release demos-engine, namespace demos-engine.
 # It publishes no portal address (gateway.portalRoute: false); only the Demos portal
 # (namespace odootec-demos) calls its internal API. Demo instances run in demos-projects at
-# <name>.demos.odootec.com on the hmlab-gateway listener https-demos.
+# <name>.demos.dev.odootec.com on the hmlab-gateway listener https-demos.
 #
 #   helm upgrade --install demos-terminal-assets ./apps/portal/terminal-chart -n demos-engine
 #   helm upgrade --install demos-engine ./apps/portal/chart -n demos-engine \
 #     -f environments/hmlab-demos/engine.yaml --set-string github.installationId=<OdooTec Demos installation id>
 #
 # Secrets are references only; create them from protected files (never commit their values).
-baseDomain: demos.odootec.com
+baseDomain: demos.dev.odootec.com
 # Never published; it only names the engine (and reserves the label "engine").
-portalHost: engine.demos.odootec.com
+portalHost: engine.demos.dev.odootec.com
 auth:
   existingSecret: demos-engine-auth
   sessionKeySecret: demos-engine-session

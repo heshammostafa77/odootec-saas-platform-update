@@ -5,12 +5,22 @@ note and that action preserve deployment and verification history.
 
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
-**Live** at `https://portal.demos.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
+**Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
 - `demos-engine` revision 7 (from `main` fc5e9ad) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
 - `odootec-demos` revision 4 in `odootec-demos` (image `b491525…` from `main` c1d37a8), values
   `environments/hmlab-demos/portal.yaml`.
+
+**Address change (2026-11-20):** the stack moved from `*.demos.odootec.com` to
+`*.demos.dev.odootec.com` (portal `portal.demos.dev.odootec.com`). The existing
+`*.dev.odootec.com` DNS wildcard already resolves the new names, so no DNS record was added.
+Certificate `hmlab-demos-wildcard` was reissued for `*.demos.dev.odootec.com`, the `https-demos`
+listener hostname was changed in place, and both releases were upgraded. The old addresses
+no longer answer. Demos created before the change keep their old host and should be removed.
+Envoy picks the more specific `https-demos` filter chain over `https-dev` for these names.
+The app's built-in fallbacks (`apps/demos/server/app.mjs`, `src/admin.jsx`) still say
+`demos.odootec.com`, but the chart always sets `DEMOS_DOMAIN`, so they are never used.
 
 **Rollout 2026-11-20:** PRs #207, #208, #209 and #212 are merged and deployed:
 - the engine offers Odoo Enterprise 18, 19 and 20 only;
@@ -47,7 +57,7 @@ Authenticator enrolled.
   went through the **OdooTec Demos** GitHub App.
 - Running demos are capped at 4, the size of the pool.
 
-**Shared Gateway:** listener `https-demos` (`*.demos.odootec.com`, Secret
+**Shared Gateway:** listener `https-demos` (`*.demos.dev.odootec.com`, Secret
 `hmlab-demos-wildcard-tls`) was added, and all listeners are Programmed. Afterwards
 `portal.dev`, the Store, kfc, aqary, construction-saas-kit and mango still return 200. The
 releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets` 1 and
@@ -74,7 +84,7 @@ releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets`
 
 - **GitHub:** the App **OdooTec Demos** is installed as `183804655` with Contents read on
   `odootec_hr_demo` only. Its credential files are on `k8s-cp01` in `~/demos-github-app`
-  (mode 600, not in Git). DNS `*.demos.odootec.com` → `41.32.30.29` resolves.
+  (mode 600, not in Git). DNS `*.demos.dev.odootec.com` → `41.32.30.29` resolves.
 - **Worker pool:** the owner ran the runbook script from the MacBook. Each worker has
   `demos-capped/pool-01..04`, 2 GiB each, mounted at boot.
 - **Created on the cluster** (new objects only):
@@ -97,11 +107,11 @@ The owner approved a **fully separate** demos stack. Plan, mockups and decisions
 PR #198 (`docs/demos-portal/PLAN.md`). The engine contract is `docs/demos-portal/ENGINE-API.md`.
 **Nothing is deployed yet.**
 
-- **Shape:** a single address, `portal.demos.odootec.com`, for consultants and the
+- **Shape:** a single address, `portal.demos.dev.odootec.com`, for consultants and the
   admin `hmr@odootec.com`.
   - It is backed by an internal-only second install of the portal chart, the
     **demo engine** (`demos-engine`).
-  - Demos run in `demos-projects` at `<name>.demos.odootec.com`.
+  - Demos run in `demos-projects` at `<name>.demos.dev.odootec.com`.
   - A new read-only GitHub App, **OdooTec Demos**, reads the templates.
   - The stack runs on HMLAB now and moves to DigitalOcean later.
   - The Store is not connected.

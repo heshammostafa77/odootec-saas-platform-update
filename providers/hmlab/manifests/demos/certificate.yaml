@@ -1,4 +1,4 @@
-# Wildcard certificate for portal.demos.odootec.com and every <name>.demos.odootec.com.
+# Wildcard certificate for portal.demos.dev.odootec.com and every <name>.demos.dev.odootec.com.
 # DNS-01 through the existing ClusterIssuer (Cloudflare zone odootec.com); no new credentials.
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -7,7 +7,7 @@ metadata:
   namespace: metallb-test
 spec:
   secretName: hmlab-demos-wildcard-tls
-  dnsNames: ['*.demos.odootec.com']
+  dnsNames: ['*.demos.dev.odootec.com']
   issuerRef:
     kind: ClusterIssuer
     name: letsencrypt-prod

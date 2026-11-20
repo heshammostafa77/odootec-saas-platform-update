@@ -2,9 +2,9 @@
 # Every credential is a reference to an existing Secret; nothing secret belongs in values.
 image: ""
 imagePullSecret: ""
-host: portal.demos.odootec.com
+host: portal.demos.dev.odootec.com
 # Demo instances live at <label>.<demoDomain>.
-demoDomain: demos.odootec.com
+demoDomain: demos.dev.odootec.com
 # CloudNativePG cluster of the portal database (its -app and -ca Secrets are used).
 cnpgCluster: odootec-demos-db
 # Alternatives to cnpgCluster: a Secret with DATABASE_URL and a Secret with ca.crt.
@@ -33,7 +33,7 @@ sweepSeconds: 60
 gateway:
   name: hmlab-gateway
   namespace: metallb-test
-  # Listener for *.demos.odootec.com (certificate hmlab-demos-wildcard-tls), added to the shared Gateway.
+  # Listener for *.demos.dev.odootec.com (certificate hmlab-demos-wildcard-tls), added to the shared Gateway.
   listener: https-demos
   hsts: max-age=300
 resources:

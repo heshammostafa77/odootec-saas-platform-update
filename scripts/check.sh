@@ -29,7 +29,7 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml \
     --set-string github.installationId=1
   engine=$(helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1)
-  if printf '%s\n' "$engine" | grep -q 'hostnames: \["engine.demos.odootec.com"\]'; then echo 'The demo engine must not publish a portal HTTPRoute'; exit 1; fi
+  if printf '%s\n' "$engine" | grep -q 'hostnames: \["engine.demos.dev.odootec.com"\]'; then echo 'The demo engine must not publish a portal HTTPRoute'; exit 1; fi
   if printf '%s\n' "$engine" | grep -q 'name: project-https-redirect'; then echo 'The demo engine must not reuse the dev portal redirect route name'; exit 1; fi
   printf '%s\n' "$engine" | grep -q '"demos":{"enabled":true' || { echo 'The demo engine values must enable demo mode'; exit 1; }
   overlap=$(mktemp -d)
@@ -62,7 +62,7 @@ if command -v helm >/dev/null 2>&1; then
     printf '%s\n' "$demos" | grep -qx "  $expected" || { echo "Demos chart is missing $expected"; exit 1; }
   done
   [ "$(printf '%s\n' "$demos" | grep -c '^kind: HTTPRoute')" = 1 ] && printf '%s\n' "$demos" | grep -q 'sectionName: "https-demos"' &&
-    printf '%s\n' "$demos" | grep -q 'hostnames: \["portal.demos.odootec.com"\]' || { echo 'Demos chart must publish only portal.demos.odootec.com on https-demos'; exit 1; }
+    printf '%s\n' "$demos" | grep -q 'hostnames: \["portal.demos.dev.odootec.com"\]' || { echo 'Demos chart must publish only portal.demos.dev.odootec.com on https-demos'; exit 1; }
   printf '%s\n' "$demos" | grep -q 'labels: {app.kubernetes.io/name: odootec-demos, app.kubernetes.io/component: schema}' ||
     { echo 'Demos schema hook must carry the database client label'; exit 1; }
   if printf '%s\n' "$demos" | grep -qE '^kind: Secret'; then echo 'Demos chart must not create Secrets'; exit 1; fi

@@ -14,11 +14,11 @@ and this plan is approved.
 ## 1. Goal
 
 OdooTec functional consultants need a self-service place to prepare pre-sales demos.
-The demos stack has **one web address**, `portal.demos.odootec.com`. It never shares
+The demos stack has **one web address**, `portal.demos.dev.odootec.com`. It never shares
 data, releases, namespaces, GitHub identity or Secrets with the SaaS/Project portal
 (`portal.dev.odootec.com`, release `platform-setup`) or its customers.
 
-- **Demos portal (`portal.demos.odootec.com`).** It uses the same OdooTec theme as the
+- **Demos portal (`portal.demos.dev.odootec.com`).** It uses the same OdooTec theme as the
   Store and the Project portal.
   - **Administrator:** `hmr@odootec.com`, who always signs in with Google
     Authenticator.
@@ -30,7 +30,7 @@ data, releases, namespaces, GitHub identity or Secrets with the SaaS/Project por
   - **Accounts:** consultants request an account, and the administrator approves it
     before they can sign in. Google Authenticator is optional for consultants.
   - **Demos:** a consultant creates demo instances from the mapped templates. Each
-    instance gets its own address: `<name>.demos.odootec.com`.
+    instance gets its own address: `<name>.demos.dev.odootec.com`.
   - **Limits:** a consultant may have **3** demos at a time, and each demo expires
     after **10 days**. The administrator can change both values.
 - **Demo engine (internal only, no address).** It is a second, independent
@@ -74,7 +74,7 @@ The following was checked on 2026-11-19, context `kubernetes-admin@kubernetes`.
   `hmlab-dev-wildcard-tls` certificate. The Gateway has no Helm labels, so it was
   applied by hand.
 - **Certificates:** cert-manager's ClusterIssuer `letsencrypt-prod` solves DNS-01
-  through Cloudflare for the zone `odootec.com`. A `*.demos.odootec.com` certificate
+  through Cloudflare for the zone `odootec.com`. A `*.demos.dev.odootec.com` certificate
   can be issued without new credentials, and it also covers `portal.demos`.
 - **DNS:** the dev portal writes one unproxied A record per project to the public
   address `41.32.30.29` (`project-dns.mjs`). With `cloudflareDns` unset the portal
@@ -115,7 +115,7 @@ The following was checked on 2026-11-19, context `kubernetes-admin@kubernetes`.
 ## 4. Architecture: a fully separate, single-address stack
 
 ```
-consultant / administrator ──HTTPS──> portal.demos.odootec.com
+consultant / administrator ──HTTPS──> portal.demos.dev.odootec.com
         release odootec-demos, namespace odootec-demos, own PostgreSQL
         consultants, approvals, MFA, templates, quotas, expiry, activity
                      │  bearer token (Secret demos-provider), cluster-internal only
@@ -126,17 +126,17 @@ consultant / administrator ──HTTPS──> portal.demos.odootec.com
                      ▼
         namespace demos-projects: <name>-odoo + <name>-db (CNPG), HTTPRoute on listener https-demos
                      ▲
-prospect / consultant ──HTTPS──> <name>.demos.odootec.com
+prospect / consultant ──HTTPS──> <name>.demos.dev.odootec.com
 ```
 
 ### What is shared with the SaaS/Project portal, and what is not
 
 | | SaaS/Project portal (unchanged) | Demos stack (new) |
 | --- | --- | --- |
-| Web address | `portal.dev.odootec.com` | `portal.demos.odootec.com` only |
+| Web address | `portal.dev.odootec.com` | `portal.demos.dev.odootec.com` only |
 | Instance engine | `platform-setup` in `hmlab-platform` | `demos-engine` in `demos-engine`, internal only |
 | React UI release | `platform-ui-preview` | none |
-| Instances | `hmlab-projects`, `*.dev.odootec.com` | `demos-projects`, `*.demos.odootec.com` |
+| Instances | `hmlab-projects`, `*.dev.odootec.com` | `demos-projects`, `*.demos.dev.odootec.com` |
 | Catalog database | existing catalog cluster | `demos-engine-catalog` (new CNPG) |
 | GitHub App | existing App, installation `178586792` | new App **OdooTec Demos**, read-only, template repositories only |
 | Consultant or customer app | Store, `odootec-store` | Demos portal, `odootec-demos` |
@@ -199,7 +199,7 @@ That is a values change, not a rebuild.
 
 - **New demo:**
   - Choose a template, a demo or prospect name, an address label
-    (`<label>.demos.odootec.com`, checked live) and a language.
+    (`<label>.demos.dev.odootec.com`, checked live) and a language.
   - The prospect name becomes the Odoo company name.
   - The lifetime is shown and fixed.
   - Blocked when the consultant is at their limit or the running cap is reached.
@@ -278,19 +278,19 @@ All of these are new. The only change to an existing object is marked **shared**
 | Item | Value |
 | --- | --- |
 | Namespaces | `odootec-demos`, `demos-engine`, `demos-projects` |
-| Demos portal release | `odootec-demos` (`apps/demos/chart`, new) in `odootec-demos`, host `portal.demos.odootec.com`, engine URL `http://demos-engine-internal.demos-engine.svc:8081` |
+| Demos portal release | `odootec-demos` (`apps/demos/chart`, new) in `odootec-demos`, host `portal.demos.dev.odootec.com`, engine URL `http://demos-engine-internal.demos-engine.svc:8081` |
 | Demos portal database | CNPG `odootec-demos-db`: 1 instance, 2 GiB, daily base backup to RustFS prefix `odootec-demos` |
 | Demos portal Secrets (names only) | `odootec-demos-session`, `odootec-demos-mfa` (TOTP sealing key), `odootec-demos-smtp`, `demos-provider` (bearer token) |
 | Demo engine release | `demos-engine` (`apps/portal/chart`) in `demos-engine`, values file `environments/hmlab-demos/engine.yaml` |
-| Demo engine settings | `baseDomain: demos.odootec.com`, gateway `hmlab-gateway`/`metallb-test`/`https-demos` (for instance routes), `github.provisioning.namespace: demos-projects`, `storageClass: demos-capped-local`, `storageSize: 2Gi`, `databaseInstances: 1`, `demos.enabled: true`, `demos.maxRunning: 20`, `internalApi.port: 8081` |
+| Demo engine settings | `baseDomain: demos.dev.odootec.com`, gateway `hmlab-gateway`/`metallb-test`/`https-demos` (for instance routes), `github.provisioning.namespace: demos-projects`, `storageClass: demos-capped-local`, `storageSize: 2Gi`, `databaseInstances: 1`, `demos.enabled: true`, `demos.maxRunning: 20`, `internalApi.port: 8081` |
 | Demo engine, switched off | `gateway.portalRoute` (no public route), `buildsEnabled`, `backups`, `cloudflareDns`, `shellEnabled`, managed SaaS and SaaS Packages |
 | Demo engine terminal assets | Either a small `demos-terminal-assets` release, or `terminal.configMap` made optional when the Shell is off (decided in the chart PR) |
 | Demo engine catalog | CNPG `demos-engine-catalog` in `demos-engine`: 1 instance, 2 GiB, daily base backup to RustFS prefix `demos-engine` |
 | Demo engine Secrets (names only) | `demos-engine-auth`, `demos-engine-session` (required by the chart, never used for sign-in), `demos-github-app` (`app-id`, `client-id`, `client-secret`, `private-key`, `webhook-secret`), `demos-connect`, `demos-provider` (same token as the Demos portal, created once in both namespaces), registry pull Secret in `demos-projects` |
 | GitHub App | New private App **OdooTec Demos**, registered by the user. **Permissions:** Contents read-only. **Webhook:** inactive. **Sign-in:** none, so the callback URL is an unused placeholder. **Installation:** only on the four template repositories. It creates no repository per demo. |
-| Demo instances | Namespace `demos-projects`, hostnames `<label>.demos.odootec.com`. Reserved labels: `portal`, `www`, `api`, `admin`, `mail`, `app`. |
-| Gateway listener | **shared** `hmlab-gateway` (`metallb-test`): **add** listener `https-demos`, hostname `*.demos.odootec.com`, port 443, certificate `hmlab-demos-wildcard-tls`. `http` and `https-dev` are not changed. |
-| Certificate | `hmlab-demos-wildcard` in `metallb-test`, `*.demos.odootec.com`, issuer `letsencrypt-prod` |
+| Demo instances | Namespace `demos-projects`, hostnames `<label>.demos.dev.odootec.com`. Reserved labels: `portal`, `www`, `api`, `admin`, `mail`, `app`. |
+| Gateway listener | **shared** `hmlab-gateway` (`metallb-test`): **add** listener `https-demos`, hostname `*.demos.dev.odootec.com`, port 443, certificate `hmlab-demos-wildcard-tls`. `http` and `https-dev` are not changed. |
+| Certificate | `hmlab-demos-wildcard` in `metallb-test`, `*.demos.dev.odootec.com`, issuer `letsencrypt-prod` |
 | DNS (Cloudflare, zone `odootec.com`) | One record: A `*.demos` → `41.32.30.29`, DNS only. It covers `portal.demos` and every demo. |
 | FortiGate | No change. The same public IP and port 443 already forward to the Gateway. |
 | StorageClass | New `demos-capped-local` (local, `Retain`, volumes recycled by the engine like the staging and SaaS classes) |
@@ -383,9 +383,9 @@ to `apps/ui`.**
    signs in and enrolls Google Authenticator.
 9. In Admin → Templates, map the four templates and run **Test this commit** for one.
 10. **Verify:**
-    - `https://portal.demos.odootec.com` loads.
+    - `https://portal.demos.dev.odootec.com` loads.
     - A test consultant (example data) signs up and is approved.
-    - One demo becomes Ready at `<label>.demos.odootec.com` and opens Odoo, with
+    - One demo becomes Ready at `<label>.demos.dev.odootec.com` and opens Odoo, with
       outgoing mail disabled.
     - Deleting the demo removes its objects.
     - `helm list -A` shows the four existing releases at their recorded revisions, and
@@ -419,7 +419,7 @@ None of these steps touch `platform-setup`, `platform-ui-preview`,
 | D1b | Owner address | **None.** `platform.demos` is dropped, and the engine is internal-only. Templates are mapped in the Demos portal admin (Admin → Templates). |
 | D1c | GitHub | A **new GitHub App** for demos, read-only, registered by the user. |
 | D2 | Where it runs | HMLAB now, DigitalOcean later. |
-| D3 | Demo address | `<name>.demos.odootec.com`, with one wildcard DNS record. |
+| D3 | Demo address | `<name>.demos.dev.odootec.com`, with one wildcard DNS record. |
 | D4 | Templates | HR Demo, Construction Demo, Property Management Demo, Fund Management Demo. |
 | D6 | Google Authenticator | Mandatory for the administrator; optional for consultants. |
 | D7 | Features | Outgoing mail off. Extend once, by up to 5 days. Warning email 2 days before expiry. Prospect name as the Odoo company name. Later phase: idle stop, reset demo, template gallery, monthly usage report. |
