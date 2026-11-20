@@ -9,7 +9,7 @@ note and that action preserve deployment and verification history.
 to HTTPS). Releases are:
 - `demos-engine` revision 7 (from `main` fc5e9ad) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 2 in `odootec-demos` (image `5e80dad…` from `main` 3d4deae), values
+- `odootec-demos` revision 3 in `odootec-demos` (image `5e80dad…` from `main` 3d4deae), values
   `environments/hmlab-demos/portal.yaml`.
 
 **Rollout 2026-11-20:** PRs #207, #208, #209 and #212 are merged and deployed:
@@ -23,6 +23,13 @@ to HTTPS). Releases are:
 Test demo `test-hr-4424` (built before #212) reached Ready with Enterprise, the HR apps, the 10 sample
 employees and no mail servers. Its company is still "My Company". Afterwards the four protected
 releases were unchanged, and kfc and aqary answered 200.
+
+**Mail (2026-11-20):**
+- Secret `odootec-demos-smtp` (key `SMTP_URL`) holds the Gmail app password for `demos@odootec.com`; its source is
+  `~/demos-smtp/smtp-url` on `k8s-cp01`.
+- `secrets.smtp` is set, so the worker sends mail.
+- A test email from the worker pod to `hmr@odootec.com` was accepted (`250 2.0.0 OK`).
+- Demo Odoo instances still cannot send mail.
 
 **Admin:** `hmr@odootec.com` was created with `server/create-admin.mjs` and has Google
 Authenticator enrolled.
@@ -48,14 +55,6 @@ releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets`
 - the catalog role Secret is `demos-engine-catalog-portal`.
 
 **Open:**
-- **SMTP (mail is off).** Gmail answered `535 5.7.8 BadCredentials` for `demos@odootec.com`:
-  the stored password is not a 16-letter app password. Once a working value is in
-  `~/demos-smtp/smtp-url` on `k8s-cp01`, do the following:
-  1. Create Secret `odootec-demos-smtp` (key `SMTP_URL`).
-  2. Set `secrets.smtp: odootec-demos-smtp` in `portal.yaml`.
-  3. Upgrade `odootec-demos`.
-
-  Consultant sign-up needs mail.
 - **Company name check:** run **Test this commit** for HR in Admin → Templates. Check that the
   Odoo company is "Template test", then remove the demo and check that its two pool volumes are freed.
 - **Engine contract follow-ups** from PR #201: Connect ticket, a separate prospect login,
