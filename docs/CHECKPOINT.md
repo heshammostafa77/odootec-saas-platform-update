@@ -6832,3 +6832,26 @@ FortiGate could clamp for the whole LAN.
   disappear, not only those that change.
 - Rollback: `helm rollback platform-ui-preview 82 -n hmlab-platform`; backend
   `helm rollback platform-setup 223 -n hmlab-platform` (not 224).
+
+## Portal: project creators (deployed 2026-11-20)
+
+- PR #236 merged as `a0976ce`. The owner grants a GitHub user "can create projects" with a limit
+  (Settings → **Project creators**, `/api/admin/project-creators`, owner only). A creator signs in
+  without any project grant, creates **new repositories only** (never an existing repository from the
+  App installation), needs a subscription code for each project, is limited to `max_projects`
+  (checked inside `provisionOne`), and becomes the first Admin of what they create (record fields
+  `createdBy`, `createdById`, `createdAt`, `collaborators`). The owner keeps full access.
+- Catalog: `scripts/project-creators.psql` applied on `platform-db-2` (primary, database `platform`)
+  from `a0976ce`. `portal_catalog.project_creators` exists, is empty, and `portal_catalog_app` may write it.
+  Without the table nobody is a creator.
+- `platform-setup` 225 → **226** (`--reset-then-reuse-values`). The render diff against 225 showed only
+  `project-catalog.mjs`, `project-creators.mjs`, `builds/github/managed-saas/server.mjs.gz` (also
+  carrying the demo-only template picker `f660978`, gated on `github.demos.enabled`) plus the
+  Deployment rollout. Revision 226 matches the render exactly; values unchanged. Checked:
+  `/api/projects` 200, `/github/login` 303, `/api/admin/project-creators` 403 without sign-in.
+- `platform-ui-preview` 83 → **84** (`--reset-then-reuse-values`); only the JS/CSS bundles and
+  `index.html` changed. The served bundle contains the Project creators screen.
+- Not verified: the owner screen and a creator's full flow in a browser, and the GitHub repository
+  invitation, which needs the App's **Administration** permission (best effort; logged on failure).
+- Rollback: `helm rollback platform-ui-preview 83 -n hmlab-platform` and
+  `helm rollback platform-setup 225 -n hmlab-platform`. The table can stay (unused by 225).
