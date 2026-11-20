@@ -1,0 +1,15 @@
+\set ON_ERROR_STOP on
+-- Project creators (apps/portal/chart/app/project-creators.mjs): GitHub users the platform owner
+-- allows to create their own projects. Until this table exists nobody is a creator.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.project_creators (
+    github_id bigint PRIMARY KEY CHECK (github_id > 0),
+    login text NOT NULL,
+    max_projects integer NOT NULL DEFAULT 3 CHECK (max_projects BETWEEN 1 AND 20),
+    granted_by text NOT NULL,
+    granted_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON portal_catalog.project_creators FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_catalog.project_creators TO portal_catalog_app;
+COMMIT;

@@ -6,7 +6,9 @@ export interface Project {
   odooVersion:string; odooEdition:string; branch:string; host:string; provisioning:boolean; revision:string; message:string; expiresAt:string; connect:boolean; building:boolean; deleting:boolean; staging:Project[]; canShell:boolean; canMonitor:boolean; canDelete:boolean; canForkStaging:boolean; sftpAccessSettings?:boolean;
 }
 export interface OdooRelease {id:string;version:string;edition:string}
-export interface Catalog {odooReleases:OdooRelease[];configured:boolean;user:string|null;administrator:boolean;saasSubscriptions?:boolean;saasRuntime?:boolean;saasShell?:boolean;createEnabled:boolean;projects:Project[]}
+// creator: set for a project creator (not the owner): new repositories only, up to maxProjects.
+export interface CreatorAllowance {maxProjects:number;used:number}
+export interface Catalog {creator?:CreatorAllowance|null;odooReleases:OdooRelease[];configured:boolean;user:string|null;administrator:boolean;saasSubscriptions?:boolean;saasRuntime?:boolean;saasShell?:boolean;createEnabled:boolean;projects:Project[]}
 const object=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('The Projects API returned an unexpected response.');return x as Record<string,unknown>;};
 const text=(x:unknown,fallback='')=>typeof x==='string'?x:fallback;
 export function githubRepository(value:unknown):string|null{
@@ -21,7 +23,9 @@ export function parseCatalog(value:unknown):Catalog {
   };
   const projects=data.projects.map(v=>parseProject(v));
   const odooReleases=Array.isArray(data.odooReleases)?data.odooReleases.map(value=>{const r=object(value);return {id:text(r.id),version:text(r.version),edition:text(r.edition)};}).filter(r=>r.id&&r.version&&r.edition):[];
-  return {odooReleases,configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,saasSubscriptions:data.saasSubscriptions===true,saasRuntime:data.saasRuntime===true,saasShell:data.saasShell===true,createEnabled:data.createEnabled===true,projects};
+  const c=data.creator&&typeof data.creator==='object'?data.creator as Record<string,unknown>:null;
+  const creator=c&&Number.isInteger(c.maxProjects)&&Number.isInteger(c.used)&&Number(c.maxProjects)>0&&Number(c.used)>=0?{maxProjects:Number(c.maxProjects),used:Number(c.used)}:null;
+  return {creator,odooReleases,configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,saasSubscriptions:data.saasSubscriptions===true,saasRuntime:data.saasRuntime===true,saasShell:data.saasShell===true,createEnabled:data.createEnabled===true,projects};
 }
 export const visibleProjects=(catalog:Catalog,query:string)=>catalog.projects.filter(p=>!p.saasManaged&&p.repository&&p.displayName.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 export const projectHref=(name:string)=>'/projects?'+new URLSearchParams({project:name});

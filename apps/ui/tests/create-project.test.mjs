@@ -49,3 +49,13 @@ test('a lost or HTML response reconciles once with Projects and never repeats PO
   let calls=0;await assert.rejects(submitProject(existing,catalog,async()=>++calls===1?new Response('upstream reset',{status:504}):json({projects})),/Check Projects for progress before retrying/);assert.equal(calls,2);
  }
 });
+test('a project creator may only request a new repository; the server enforces the limit',()=>{
+ const creatorCatalog=parseCatalog({...demoCatalog,createEnabled:false,administrator:false,creator:{maxProjects:2,used:2}});
+ assert.deepEqual(creatorCatalog.creator,{maxProjects:2,used:2});
+ const fresh=deploymentRequest({...existing,mode:'new',newName:'creator-erp'},creatorCatalog);
+ assert.equal(new URL(fresh.url,'https://portal.example.invalid').searchParams.get('newRepository'),'creator-erp');
+ assert.throws(()=>deploymentRequest(existing,creatorCatalog),/new repositories only/);
+ const plain=parseCatalog({...demoCatalog,createEnabled:false,administrator:false});assert.equal(plain.creator,null);
+ assert.throws(()=>deploymentRequest({...existing,mode:'new',newName:'creator-erp'},plain));
+ assert.equal(parseCatalog({...demoCatalog,creator:{maxProjects:0,used:0}}).creator,null,'an invalid allowance is ignored');
+});

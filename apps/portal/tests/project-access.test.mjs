@@ -8,7 +8,7 @@ import {stagingEnvironments} from '../chart/app/subscriptions.mjs';
 const key='synthetic-collaborator-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 const stage={name:'sample-stg-one',branch:'STG-one',configured:true,host:'stage.example.com'};
 const clone=structuredClone;
-function fixture(extra={}){
+function fixture(extra={},creators=null){
  const parent={metadata:{name:'project-sample',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'sample',host:'production.example.com',repository:'https://github.com/owner/sample',fullName:'owner/sample',repositoryId:'1',branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([stage]),collaborators:JSON.stringify([{id:20,login:'developer',role:'developer'},{id:30,login:'admin',role:'admin'}])}};
  const other={...clone(parent),metadata:{...parent.metadata,name:'project-other'},data:{...parent.data,name:'other',collaborators:'[]'}};
  const records=[parent,other],writes=[],reads=[];
@@ -27,7 +27,7 @@ function fixture(extra={}){
   return {status:404};
  };
  const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:'',...extra};
- const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:''});
+ const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',projectCreators:creators});
  async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
   const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
@@ -185,4 +185,32 @@ test('Sign out clears the session cookie for same-origin POST only',async()=>{
  const foreign=await f.call('/github/logout',undefined,'POST',undefined,{origin:'https://attacker.example'});
  assert.equal(foreign.status,403);
  assert.notEqual((await f.call('/github/logout',undefined,'GET'))?.status,303);
+});
+
+const creatorStore=(rows=[{id:'50',login:'creator',maxProjects:1}])=>({get:async id=>rows.find(r=>r.id===String(id))||null});
+test('a project creator signs in, sees an allowance and may create new repositories only, within the limit',async t=>{
+ const f=fixture({provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com'}},creatorStore()),creator={login:'creator',id:50};
+ const catalog=(await f.call('/api/projects',creator)).body;
+ assert.deepEqual(catalog.creator,{maxProjects:1,used:0});assert.equal(catalog.createEnabled,false);assert.equal(catalog.administrator,false);assert.equal(catalog.projects.length,0);
+ assert.equal((await f.call('/api/projects')).body.creator,null,'collaborators without a grant are not creators');
+ const repositories=await f.call('/api/project-repositories',creator);assert.equal(repositories.status,200);
+ assert.deepEqual(repositories.body.repositories,[]);assert.equal(repositories.body.installationUrl,null);
+ assert.equal((await f.call('/api/project-repositories')).status,403);
+ const code={code:'SUB-'+'A'.repeat(24)};
+ const existing=await f.call('/api/projects?repository=1&name=owner/sample',creator,'POST',code);
+ assert.equal(existing.status,403);assert.match(existing.body.error,/new repositories only/);
+ assert.match((await f.call('/api/projects?newRepository=mine',undefined,'POST',code)).body.error,/Only the platform owner/);
+ f.other.data.createdById='50';
+ const full=await f.call('/api/projects?newRepository=mine',creator,'POST',code);
+ assert.equal(full.status,409);assert.match(full.body.error,/limit of 1 projects/);
+ assert.deepEqual(f.writes,[],'refused requests change nothing');
+ f.other.data.deleting='true';assert.equal((await f.call('/api/projects',creator)).body.creator.used,0,'a deleted project frees its place');
+});
+test('OAuth accepts a project creator without any project grant',async t=>{
+ const f=fixture({},creatorStore());let user={id:50,login:'creator'};
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
+ const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
+ const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
+ const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
+ user={id:51,login:'creator'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403,'the grant binds the GitHub ID, not the login');
 });

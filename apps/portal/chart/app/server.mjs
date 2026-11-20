@@ -1,5 +1,6 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
+import { projectCreatorRoutes } from './project-creators.mjs';
 import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
@@ -131,6 +132,7 @@ const projects = githubRoutes({
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
   canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
+  projectCreators: postgresCatalog?.projectCreators,
   projectSubscriptions,
   credentials: {
     clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,
@@ -158,6 +160,7 @@ const packages = saasPackageRoutes({
   odooReleases: projects.saasOdooReleases,
   origin: githubConfig.origin
 });
+const creators = projectCreatorRoutes({ store: postgresCatalog?.projectCreators, projects, origin: githubConfig.origin });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,
   managedProjects: postgresCatalog?.saasProjects,
@@ -238,6 +241,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   }
   if (await packages(req, url, send)) return;
   if (await saasSubscriptions.route(req, url, send)) return;
+  if (await creators.route(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
     if (projects.isSignedIn(req)) {
       res.writeHead(303, { Location: '/projects' });

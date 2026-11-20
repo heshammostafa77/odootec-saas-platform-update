@@ -7,6 +7,7 @@ import {AccountMenu,Icon,ThemeToggle,logoUrl} from './console/ui';
 import {isLiveUi,projectsPath} from './ui-location';
 import {ProductionSftp} from './ProductionSftp';
 import {SaasPackages} from './SaasPackages';
+import {ProjectCreators} from './ProjectCreators';
 import {ProjectSubscriptions} from './ProjectSubscriptions';
 import {SaasSubscriptions,SaasSubscriptionWorkspace} from './SaasSubscriptions';
 import {Infrastructure} from './Infrastructure';
@@ -58,14 +59,15 @@ function App(){
  const productionSftp=!route.project&&new URLSearchParams(location.search).get('screen')==='production-sftp';
  const saasPackages=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-packages';
  const projectSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='subscriptions';
+ const projectCreators=!route.project&&new URLSearchParams(location.search).get('screen')==='project-creators';
  const saasSubscriptions=!route.project&&new URLSearchParams(location.search).get('screen')==='saas-subscriptions';
  const saasId=saasSubscriptions?new URLSearchParams(location.search).get('subscription'):null;
- useEffect(()=>{document.title=((saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':projectSubscriptions?'Subscriptions':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'')+' · OdooTec Projects').replace(/^ · /,'');},[saasSubscriptions,saasPackages,projectSubscriptions,productionSftp,infrastructure,route.project]);
+ useEffect(()=>{document.title=((saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':projectCreators?'Project creators':projectSubscriptions?'Subscriptions':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'')+' · OdooTec Projects').replace(/^ · /,'');},[saasSubscriptions,saasPackages,projectSubscriptions,productionSftp,infrastructure,route.project]);
  const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
  if(!loading&&!catalog?.user&&!error)return <Landing configured={Boolean(catalog?.configured)} live={live} onRefresh={()=>void refresh()}/>;
  return <>{(!activeProject||trackingDeployment)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
  <nav className="site-nav" aria-label="Portal">
- <a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||projectSubscriptions||saasSubscriptions?undefined:'page'}><Icon name="grid"/>Projects</a>
+ <a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||projectSubscriptions||projectCreators||saasSubscriptions?undefined:'page'}><Icon name="grid"/>Projects</a>
  {catalog?.saasSubscriptions&&<a href={projectsPath()+'?screen=saas-subscriptions'} aria-current={saasSubscriptions?'page':undefined}><Icon name="layers"/>SaaS Subscriptions</a>}
  {catalog?.administrator&&<><a className="infrastructure-link" aria-current={infrastructure?'page':undefined} href={infrastructureHref(demo)} onClick={event=>localClick(event,()=>{history.pushState(null,'',infrastructureHref(demo));setRoute(selection(location.search));})}><Icon name="activity"/>Infrastructure</a>
  <a href="/setup"><Icon name="cloud"/>Platform setup</a>
@@ -73,12 +75,13 @@ function App(){
   <a href={projectsPath()+'?screen=subscriptions'+(demo?'&demo=1':'')}><Icon name="file"/>Subscriptions</a>
   <a href={projectsPath()+'?screen=production-sftp'+(demo?'&demo=1':'')}><Icon name="database"/>Production SFTP</a>
   <a href={projectsPath()+'?screen=saas-packages'+(demo?'&demo=1':'')}><Icon name="bag"/>SaaS Packages</a>
+  <a href={projectsPath()+'?screen=project-creators'+(demo?'&demo=1':'')}><Icon name="users"/>Project creators</a>
  </div></details></>}
  </nav>
  <span className="site-account"><ThemeToggle/>{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
  </header>}
  
- <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
+ <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':'UI preview · Projects'}<span className="preview-detail"> · Projects, Create Project and branch History preview.</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
  {catalog?.user&&route.project&&(trackingDeployment?<ProjectDeployment
   key={route.project} name={route.project} project={activeProject} demo={demo} onReady={finishDeployment}
@@ -88,8 +91,10 @@ function App(){
  {catalog?.user&&saasSubscriptions&&(catalog.saasSubscriptions?(saasId?<SaasSubscriptionWorkspace key={saasId+':'+catalog.user} id={saasId} account={catalog.user} runtime={catalog.saasRuntime===true} shell={catalog.saasShell===true}/>:<SaasSubscriptions key={catalog.user} administrator={catalog.administrator}/>):<p role="alert">You do not have access to SaaS Subscriptions.</p>)}
  {catalog?.user&&saasPackages&&(catalog.administrator?<SaasPackages demo={demo}/>:<p role="alert">SaaS Packages is available to the platform administrator only.</p>)}
  {catalog?.user&&projectSubscriptions&&(catalog.administrator?<ProjectSubscriptions demo={demo}/>:<p role="alert">Subscriptions are available to the platform administrator only.</p>)}
- {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!saasSubscriptions&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
- <div className="grid">{(catalog.createEnabled||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+ {catalog?.user&&projectCreators&&(catalog.administrator?<ProjectCreators demo={demo}/>:<p role="alert">Project creators are managed by the platform administrator only.</p>)}
+ {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
+ <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+ {catalog.creator&&<p className="status creator-allowance">Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. Each new project needs a subscription code from OdooTec.</p>}
  {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
  <p className="refresh-note">Updates every 15 seconds · Open shows branch History.</p></section>}
  </main>{createCatalog&&<CreateProject catalog={createCatalog} demo={demo} onClose={()=>setCreateCatalog(null)} onCreated={name=>{setCreateCatalog(null);
