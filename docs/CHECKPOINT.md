@@ -27,7 +27,7 @@ note and that action preserve deployment and verification history.
 to HTTPS). Releases are:
 - `demos-engine` revision 11 (`maxRunning: 16`) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
-- `odootec-demos` revision 6 in `odootec-demos` (image `3a767a2…` from `main` cd0ef9a), values
+- `odootec-demos` revision 7 in `odootec-demos` (image `9cb555e…` from `main` 302b9a5), values
   `environments/hmlab-demos/portal.yaml`.
 
 **Demo sizing (2026-11-20):** `github.demos.sizing` in `environments/hmlab-demos/engine.yaml` gives
