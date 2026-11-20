@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Provisioning recovery: automatic and administrator retries (2026-11-20, PR pending, not deployed)
+## Provisioning recovery: automatic and administrator retries (deployed 2026-11-20)
 
 - A customer's order must finish without them. Each portal failure now records `saasFailure`:
   - `retryable`: the 15-minute window, a new 20-minute readiness deadline after a successful
@@ -22,7 +22,19 @@ note and that action preserve deployment and verification history.
   **Retry with the current Kit release** in the step log reopen the job. The customer never sees
   "failed": their page says it is taking longer than usual and that they will be emailed.
 - Screenshots: `docs/guides/images/store-admin/provisioning-retry-*.png`.
-- Deploy needs `platform-setup` and the Store image, like the step log.
+- PR #247 merged as `3223cd8`. Before the deploy no order was provisioning or failed (5 ready,
+  9 retired). Older failed records have no `saasFailure`, so they count as `needs-admin` and never
+  retry on their own.
+- `platform-setup` 229 → **230** (`--reset-then-reuse-values`). The render diff showed `saas-retry.mjs`
+  added, `saas-steps.mjs`, four `.mjs.gz` files and the app checksum. The manifest matches the render
+  and the values are unchanged. `/api/projects` 200, `/github/login` 303.
+- `odootec-store` 73 → **74**, image `sha256:c08a35c625a210eef501cac275a4b1d59f97997d073a7bfbedf4e1a945d4eea1`
+  (publish run 44766997729). Only the two images changed. The Store answered 503 for a few seconds
+  while its single web pod was replaced, then 200.
+- Verified from the Store web pod on the test subscription Mango: `/steps` reads with no retry state,
+  `/status` has no failure fields, and `/retry` on a ready subscription returns 409. Not yet run
+  against a real failure: next, force a timeout and a broken-module build on a test subscription.
+- Rollback: `helm rollback platform-setup 229 -n hmlab-platform` and `helm rollback odootec-store 73 -n odootec-store`.
 
 ## Store admin: step-by-step provisioning log (deployed 2026-11-20)
 
