@@ -43,7 +43,7 @@ function App() {
   const page = (() => {
     if (path === '/verify-email') return <VerifyEmail onPending={email => { setPendingEmail(email); navigate('/waiting'); }}/>;
     if (path === '/reset-password') return <ResetPassword/>;
-    if (path === '/accept-invitation') return <AcceptInvitation onSignedIn={async () => { await load(); navigate('/admin'); }}/>;
+    if (path === '/accept-invitation') return <AcceptInvitation onSignedIn={async role => { await load(); navigate(role === 'admin' ? '/admin' : '/'); }}/>;
     if (!account) {
       if (path === '/request-account') return <RequestAccount domain={session.allowedDomain}/>;
       if (path === '/forgot-password') return <ForgotPassword/>;

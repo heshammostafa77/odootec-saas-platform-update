@@ -46,19 +46,21 @@ export function Consultants() {
   const [tab, setTab] = useState('pending');
   const [message, setMessage] = useState('');
   const [limitFor, setLimitFor] = useState(null);
+  const [invite, setInvite] = useState(false);
   const people = data?.consultants || [];
   const groups = { pending:people.filter(p => p.status === 'pending'), active:people.filter(p => p.status === 'active'),
-    disabled:people.filter(p => ['disabled','declined'].includes(p.status)) };
+    disabled:people.filter(p => ['disabled','declined'].includes(p.status)), invited:data?.invitations || [] };
   async function act(path, body, confirmText) {
     if (confirmText && !confirm(confirmText)) return;
     try { await api(path, { method:'POST', body }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); }
   }
   const limitPill = person => person.demo_limit === null ? <Pill>Default ({data.defaultLimit})</Pill> : <Pill tone="info">Custom ({person.demo_limit})</Pill>;
   return <div className="page">
-    <Head title="Consultants"/>
+    <Head title="Consultants" text="Consultants with a work email sign up themselves and wait for approval. Invite anyone else, such as a freelancer or partner, by email: they are approved when they accept.">
+      <button type="button" className="btn primary" onClick={() => setInvite(true)}>Invite consultant</button></Head>
     <ErrorNotice message={error || message}/>
     <div className="tabs" role="tablist">
-      {[['pending','Pending approval'],['active','Active'],['disabled','Disabled']].map(([key, label]) =>
+      {[['pending','Pending approval'],['active','Active'],['invited','Invited'],['disabled','Disabled']].map(([key, label]) =>
         <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} ({groups[key].length})</button>)}
     </div>
     {tab === 'pending' && <div className="card table-wrap"><table>
@@ -84,6 +86,15 @@ export function Consultants() {
         <td>{dateTime(person.reviewed_at)}</td><td className="right">
           <button className="btn sm" onClick={() => act('/admin/consultants/' + person.id + '/status', { status:'active' })}>Enable</button></td></tr>)}
         {!groups.disabled.length && <tr><td colSpan={4} className="muted">Nobody is disabled.</td></tr>}</tbody></table></div>}
+    {tab === 'invited' && <div className="card table-wrap"><table>
+      <thead><tr><th>Email</th><th>Invited by</th><th>Sent</th><th>State</th><th/></tr></thead>
+      <tbody>{groups.invited.map(item => <tr key={item.id}><td>{item.full_name && <b>{item.full_name}</b>}<div className={item.full_name ? 'muted' : ''}>{item.email}</div></td>
+        <td>{item.invited_by}</td><td className="nowrap">{dateTime(item.created_at)}</td>
+        <td><Pill tone={item.expired ? 'grey' : 'warn'}>{item.expired ? 'Expired' : 'Waiting'}</Pill></td>
+        <td className="right"><button className="btn sm" onClick={async () => {
+          try { await api('/admin/invitations/' + item.id, { method:'DELETE' }); setMessage(''); reload(); } catch (failure) { setMessage(failure.message); } }}>Revoke</button></td></tr>)}
+        {!groups.invited.length && <tr><td colSpan={5} className="muted">No open invitations.</td></tr>}</tbody></table></div>}
+    {invite && <InviteDialog role="consultant" onClose={changed => { setInvite(false); if (changed) { setTab('invited'); reload(); } }}/>}
     {limitFor && <LimitDialog person={limitFor} defaultLimit={data.defaultLimit} onClose={changed => { setLimitFor(null); if (changed) reload(); }}/>}
   </div>;
 }
@@ -320,20 +331,22 @@ function Administrators() {
   </div>;
 }
 
-function InviteDialog({ onClose }) {
+function InviteDialog({ onClose, role = 'admin' }) {
   const [error, setError] = useState('');
+  const admin = role === 'admin';
   async function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    try { await api('/admin/invitations', { method:'POST', body:{ email:form.get('email'), fullName:form.get('fullName'), code:form.get('code') } }); onClose(true); }
+    try { await api('/admin/invitations', { method:'POST', body:{ role, email:form.get('email'), fullName:form.get('fullName'), ...(admin && { code:form.get('code') }) } }); onClose(true); }
     catch (failure) { setError(failure.message); }
   }
-  return <Modal narrow title="Invite an administrator" onClose={() => onClose(false)}>
+  return <Modal narrow title={admin ? 'Invite an administrator' : 'Invite a consultant'} onClose={() => onClose(false)}>
     <form onSubmit={submit}>
-      <p className="muted">Administrators have full access and always sign in with Google Authenticator.</p>
+      <p className="muted">{admin ? 'Administrators have full access and always sign in with Google Authenticator.' :
+        'Any email address works. The link is valid for 72 hours; the consultant is approved as soon as they accept and gets the default demo limit.'}</p>
       <Field label="Email" id="iemail"><input className="input" id="iemail" name="email" type="email" required/></Field>
       <Field label="Name" id="iname"><input className="input" id="iname" name="fullName"/></Field>
-      <Field label="Your current 6-digit code" id="icode"><input className="input otp" id="icode" name="code" inputMode="numeric" required/></Field>
+      {admin && <Field label="Your current 6-digit code" id="icode"><input className="input otp" id="icode" name="code" inputMode="numeric" required/></Field>}
       <ErrorNotice message={error}/>
       <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button><button className="btn primary">Send invitation</button></div>
     </form>
@@ -347,7 +360,8 @@ const actionNames = {
   'demo.stopped':'Demo stopped', 'demo.resumed':'Demo restarted', 'demo.deleted':'Demo deleted', 'demo.removed':'Demo removed', 'demo.expired':'Demo expired',
   'demo.grace-ended':'Grace period ended', 'demo.access':'Odoo login viewed', 'demo.password-reset':'Odoo password reset',
   'template.saved':'Template saved', 'template.test':'Template test started', 'settings.changed':'Settings changed',
-  'admin.created':'Administrator created', 'admin.invited':'Administrator invited', 'admin.joined':'Administrator joined', 'admin.invitation-revoked':'Invitation revoked'
+  'admin.created':'Administrator created', 'admin.invited':'Administrator invited', 'admin.joined':'Administrator joined', 'admin.invitation-revoked':'Invitation revoked',
+  'consultant.invited':'Consultant invited', 'consultant.joined':'Consultant joined'
 };
 const actionLabel = action => actionNames[action] || action;
 

@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS admin_invitations (
   revoked_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS admin_invitations_email ON admin_invitations (email);
+-- Administrators also invite consultants with any email address (freelancers, partners). Accepting
+-- creates an approved consultant account; everyone else still signs up with the allowed domain.
+ALTER TABLE admin_invitations ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'admin'
+  CHECK (role IN ('admin','consultant'));
 
 -- One row of limits and lifetimes. Changes apply to new demos only: each demo copies the
 -- values it needs (expiry, warning and grace days) when it is created.

@@ -23,7 +23,11 @@ export function email(kind, data, origin) {
       body:'Use this link within 30 minutes to choose a new password.',
       link:link('/reset-password#'+encodeURIComponent(data.token || '')), action:'Reset password'
     },
-    invite: {
+    invite: data.role === 'consultant' ? {
+      title:'You are invited to OdooTec Demos',
+      body:(data.invitedBy || 'An administrator')+' invited you to create Odoo demos with OdooTec Demos. Use this link within 72 hours to choose your password; your account is approved as soon as you accept. If you did not expect this, ignore this email.',
+      link:link('/accept-invitation#'+encodeURIComponent(data.token || '')), action:'Accept invitation'
+    } : {
       title:'You are invited to administer OdooTec Demos',
       body:(data.invitedBy || 'An administrator')+' invited you to become an OdooTec Demos administrator. Use this link within 72 hours to choose your password, then set up Google Authenticator for sign-in codes. If you did not expect this, ignore this email.',
       link:link('/accept-invitation#'+encodeURIComponent(data.token || '')), action:'Accept invitation'
