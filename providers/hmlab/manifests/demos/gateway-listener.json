@@ -2,7 +2,7 @@
   {"op": "test", "path": "/spec/listeners/1/name", "value": "https-dev"},
   {"op": "add", "path": "/spec/listeners/-", "value": {
     "name": "https-demos",
-    "hostname": "*.demos.odootec.com",
+    "hostname": "*.demos.dev.odootec.com",
     "port": 443,
     "protocol": "HTTPS",
     "tls": {"mode": "Terminate", "certificateRefs": [{"name": "hmlab-demos-wildcard-tls"}]},

@@ -30,7 +30,7 @@ is a separate, approved operation.
 | Demo volume pool PVs, `hmlab-demos-<worker>-pool-NN` | cluster | `pool-pvs.py` (generated) |
 | CNPG `demos-engine-catalog` and `odootec-demos-db` | `demos-engine`, `odootec-demos` | `databases.yaml` |
 | RustFS ObjectStores and daily ScheduledBackups for the two app databases | same | `backups.yaml` |
-| Certificate `hmlab-demos-wildcard` for `*.demos.odootec.com` | `metallb-test` | `certificate.yaml` |
+| Certificate `hmlab-demos-wildcard` for `*.demos.dev.odootec.com` | `metallb-test` | `certificate.yaml` |
 | **Shared:** a new `https-demos` listener on `hmlab-gateway`; the existing listeners are unchanged | `metallb-test` | `gateway-listener.json` |
 | DNS: A `*.demos` → `41.32.30.29`, DNS only | Cloudflare zone `odootec.com` | by hand |
 
@@ -47,7 +47,7 @@ is a separate, approved operation.
    - Note the installation ID.
 
 2. **DNS (approved).** In Cloudflare zone `odootec.com`, create A `*.demos` →
-   `41.32.30.29`, proxy off (DNS only). Then check that `dig +short x.demos.odootec.com`
+   `41.32.30.29`, proxy off (DNS only). Then check that `dig +short x.demos.dev.odootec.com`
    returns `41.32.30.29`.
 
 3. **Volume pool on the workers (approved; run on each of `k8s-w01` and `k8s-w02`).**
@@ -163,10 +163,10 @@ is a separate, approved operation.
    Google Authenticator.
 
 10. **Verify:**
-    - `https://portal.demos.odootec.com` loads.
+    - `https://portal.demos.dev.odootec.com` loads.
     - In Admin → Templates, map one template and run **Test this commit**.
     - With an example consultant account, a demo becomes Ready at
-      `<label>.demos.odootec.com`, Odoo cannot send mail, and removing the demo deletes
+      `<label>.demos.dev.odootec.com`, Odoo cannot send mail, and removing the demo deletes
       its objects and frees its volumes.
     - `helm list -A` shows the four protected releases unchanged, and customer login
       pages answer 200.

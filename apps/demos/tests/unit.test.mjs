@@ -65,6 +65,6 @@ test('the chart publishes only the portal host and keeps Secrets as references',
   const values = readFileSync(file('../chart/values.yaml'), 'utf8');
   for (const secret of ['odootec-demos-session', 'odootec-demos-mfa', 'odootec-demos-smtp', 'demos-provider']) assert.match(values, new RegExp(secret));
   assert.match(values, /listener: https-demos/);
-  assert.match(values, /host: portal\.demos\.odootec\.com/);
+  assert.match(values, /host: portal\.demos\.dev\.odootec\.com/);
   assert.doesNotMatch(values, /password:|token:\s*\S{8,}/i);
 });

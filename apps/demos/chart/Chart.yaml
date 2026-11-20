@@ -1,5 +1,5 @@
 apiVersion: v2
 name: odootec-demos
-description: OdooTec Demos consultant portal (portal.demos.odootec.com)
+description: OdooTec Demos consultant portal (portal.demos.dev.odootec.com)
 type: application
 version: 0.1.0

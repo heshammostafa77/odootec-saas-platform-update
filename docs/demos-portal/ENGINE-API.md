@@ -98,7 +98,7 @@ or `xn--`, and must not be a reserved name.
   "customerEmail": "consultant@odootec.com", "term": 1, "seats": 1, "odooSubdomain": "label" }
 ```
 
-- **Response:** `202 { "id": "managed-<id>", "status": "queued", "host": "label.demos.odootec.com" }`.
+- **Response:** `202 { "id": "managed-<id>", "status": "queued", "host": "label.demos.dev.odootec.com" }`.
 - **Same request again:** returns the same answer.
 - **Errors:**
   - `409` when the address is taken, or the same id was sent with different input;

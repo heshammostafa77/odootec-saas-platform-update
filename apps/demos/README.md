@@ -1,6 +1,6 @@
 # OdooTec Demos portal (`apps/demos`)
 
-Consultant self-service for pre-sales Odoo demos at `portal.demos.odootec.com`. Plan and
+Consultant self-service for pre-sales Odoo demos at `portal.demos.dev.odootec.com`. Plan and
 decisions: `docs/demos-portal/PLAN.md`; the engine API it calls: `docs/demos-portal/ENGINE-API.md`;
 screens: `docs/demos-portal/mockups.html`.
 
