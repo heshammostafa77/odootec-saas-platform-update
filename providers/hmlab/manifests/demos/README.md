@@ -59,22 +59,22 @@ is a separate, approved operation.
      boot (`Options=loop,nosuid,nodev`), and the volume data in `data` (`root:tape` 2770) inside a
      `root:tape` 710 parent.
    - History: created 2026-11-19 with 4 volumes of 2 GiB per worker; rebuilt 2026-11-20 as
-     8 volumes of 1 GiB per worker (same disk use, room for 4 demos per worker). Raise the
-     volume count and `maxRunning` together to grow the pool.
+     8 volumes of 1 GiB per worker, then grown the same day to 16 per worker (8 demos per worker,
+     16 in all, `maxRunning: 16`). Raise the volume count and `maxRunning` together to grow the pool.
    - `pool-worker.sh <volumes> <GiB> [--rebuild]` does the worker side. `--rebuild` removes the
      existing pool first and refuses if any volume is in use or has data, so delete that
      worker's pool PVs first, with no demo on it.
 
    ```sh
    # From a machine with SSH to the workers, in this folder.
-   ssh k8s-w01 'sudo bash -s -- 8 1' < pool-worker.sh      # add --rebuild to replace a pool
-   ssh k8s-w02 'sudo bash -s -- 8 1' < pool-worker.sh
+   ssh k8s-w01 'sudo bash -s -- 16 1' < pool-worker.sh     # add --rebuild to replace a pool
+   ssh k8s-w02 'sudo bash -s -- 16 1' < pool-worker.sh
    ```
 
    Then generate and apply the PVs (from a machine with cluster access):
 
    ```sh
-   python3 pool-pvs.py --per-worker 8 --size-gib 1 > /tmp/demos-pool.yaml
+   python3 pool-pvs.py --per-worker 16 --size-gib 1 > /tmp/demos-pool.yaml
    kubectl apply -f /tmp/demos-pool.yaml
    ```
 

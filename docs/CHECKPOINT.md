@@ -7,7 +7,7 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 10 (from `main` b0a750f) and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 11 (`maxRunning: 16`) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
 - `odootec-demos` revision 6 in `odootec-demos` (image `3a767a2…` from `main` cd0ef9a), values
   `environments/hmlab-demos/portal.yaml`.
@@ -21,8 +21,12 @@ the dev portal is unchanged: its minimum stays 2 GiB. Engine revision 10 (from `
 **Pool rebuilt (2026-11-20):** with `pool-worker.sh 8 1 --rebuild` over SSH from `k8s-cp01`, each
 worker now has `demos-capped/pool-01..08`, 1 GiB each (958 MiB usable), and the 16 PVs
 `hmlab-demos-<worker>-pool-01..08` are 1 GiB and Available. Disk use is unchanged (8 GiB per worker);
-the pool now holds 8 demos (4 per worker), while the engine still caps running demos at
-`maxRunning: 4`. The template test `test-hr-17e7` was deleted first so `k8s-w02` was empty.
+the pool then held 8 demos (4 per worker).
+
+**Capacity 16 (2026-11-20):** `pool-worker.sh 16 1` added `pool-09..16` on each worker (16 GiB of
+files per worker; over 100 GiB still free), the 32 PVs are 1 GiB, and `maxRunning` is 16 (8 demos
+per worker). At 8 demos a worker reserves about 6 cores and 12 GiB more; k8s-w01 had about
+9.6 cores and 27 GiB unreserved, k8s-w02 about 16.7 cores and 40 GiB. The template test `test-hr-17e7` was deleted first so `k8s-w02` was empty.
 
 **Failure reasons (#219, 2026-11-20):** when a demo fails, the engine returns a one-line,
 redacted `error` (for a failed first build, the Odoo module error). The portal stores it in
