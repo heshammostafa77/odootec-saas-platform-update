@@ -7,7 +7,7 @@ note and that action preserve deployment and verification history.
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
 to HTTPS). Releases are:
-- `demos-engine` revision 9 (from `main` cd0ef9a) and `demos-terminal-assets` 1 in `demos-engine`, values
+- `demos-engine` revision 10 (from `main` b0a750f) and `demos-terminal-assets` 1 in `demos-engine`, values
   `environments/hmlab-demos/engine.yaml` with `--set-string github.installationId=183804655`;
 - `odootec-demos` revision 6 in `odootec-demos` (image `3a767a2…` from `main` cd0ef9a), values
   `environments/hmlab-demos/portal.yaml`.
@@ -15,9 +15,14 @@ to HTTPS). Releases are:
 **Demo sizing (2026-11-20):** `github.demos.sizing` in `environments/hmlab-demos/engine.yaml` gives
 each new demo a 1 GiB database volume, a 1 GiB build-backup volume and PostgreSQL limited to 1 core.
 Odoo keeps 1 core and 1 GiB. PostgreSQL on a volume of 1 GiB or less gets `max_wal_size` 256MB. Past
-HR demos used at most 268 MiB of their database volume and none of the backup volume. The pool PVs
-are still 2 GiB loop files, so each demo still takes two pool slots; the pool must be rebuilt with
-1 GiB files to fit more demos. Managed SaaS on the dev portal is unchanged: its minimum stays 2 GiB.
+HR demos used at most 268 MiB of their database volume and none of the backup volume. Managed SaaS on
+the dev portal is unchanged: its minimum stays 2 GiB. Engine revision 10 (from `main` b0a750f).
+
+**Pool rebuilt (2026-11-20):** with `pool-worker.sh 8 1 --rebuild` over SSH from `k8s-cp01`, each
+worker now has `demos-capped/pool-01..08`, 1 GiB each (958 MiB usable), and the 16 PVs
+`hmlab-demos-<worker>-pool-01..08` are 1 GiB and Available. Disk use is unchanged (8 GiB per worker);
+the pool now holds 8 demos (4 per worker), while the engine still caps running demos at
+`maxRunning: 4`. The template test `test-hr-17e7` was deleted first so `k8s-w02` was empty.
 
 **Failure reasons (#219, 2026-11-20):** when a demo fails, the engine returns a one-line,
 redacted `error` (for a failed first build, the Odoo module error). The portal stores it in
