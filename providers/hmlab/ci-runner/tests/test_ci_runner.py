@@ -182,6 +182,83 @@ class OnDemandTest(unittest.TestCase):
         self.assertIsNone(controller.run_of('hmlab-pub-x-1', self.P))
 
 
+class RecycleTest(unittest.TestCase):
+    NOW = controller.datetime.datetime(2026, 11, 20, 10, 38, 0)
+    OLD = 'hmlab-ci-1120043800-aaaaaa'      # 6 h old
+    OLDER = 'hmlab-ci-1120043000-bbbbbb'    # 6 h 8 min old
+    YOUNG = 'hmlab-ci-1120090000-cccccc'    # 1 h 38 min old
+
+    def names(self):
+        counter = iter(range(100))
+        return lambda: f'hmlab-ci-test-{next(counter)}'
+
+    def run_once(self, gh, vm, max_runners=3):
+        return controller.reconcile(gh, vm, max_runners, [], self.names(), recycle_seconds=5 * 3600,
+                                    prefix='hmlab-ci-', now=self.NOW)
+
+    def test_retires_the_oldest_idle_runner_and_replaces_it(self):
+        gh = FakeGitHub([
+            {'id': 1, 'name': self.OLD, 'status': 'online', 'busy': False},
+            {'id': 2, 'name': self.OLDER, 'status': 'online', 'busy': False},
+            {'id': 3, 'name': self.YOUNG, 'status': 'online', 'busy': False},
+        ])
+        vm = StoppableVM({self.OLD, self.OLDER, self.YOUNG})
+        self.assertEqual(self.run_once(gh, vm), (2, 1, 0))
+        self.assertEqual(gh.deleted, [2])            # one per pass, oldest first
+        self.assertEqual(vm.stopped, [self.OLDER])
+        self.assertEqual([n for n, _ in vm.started], ['hmlab-ci-test-0'])
+
+    def test_busy_offline_and_young_runners_are_kept(self):
+        gh = FakeGitHub([
+            {'id': 1, 'name': self.OLD, 'status': 'online', 'busy': True},
+            {'id': 2, 'name': self.OLDER, 'status': 'offline', 'busy': False},
+            {'id': 3, 'name': self.YOUNG, 'status': 'online', 'busy': False},
+        ])
+        vm = StoppableVM({self.OLD, self.OLDER, self.YOUNG})
+        self.assertEqual(self.run_once(gh, vm), (3, 0, 0))
+        self.assertEqual((gh.deleted, vm.stopped), ([], []))
+
+    def test_a_runner_that_just_got_a_job_is_left_alone(self):
+        class Refusing(FakeGitHub):
+            def delete_runner(self, runner_id):
+                if runner_id == 2:
+                    raise controller.urllib.error.HTTPError('u', 422, 'busy', None, None)
+                super().delete_runner(runner_id)
+        gh = Refusing([
+            {'id': 1, 'name': self.OLD, 'status': 'online', 'busy': False},
+            {'id': 2, 'name': self.OLDER, 'status': 'online', 'busy': False},
+        ])
+        vm = StoppableVM({self.OLD, self.OLDER})
+        self.run_once(gh, vm)
+        self.assertEqual((gh.deleted, vm.stopped), ([1], [self.OLD]))
+
+    def test_other_github_errors_stop_the_pass(self):
+        class Failing(FakeGitHub):
+            def delete_runner(self, runner_id):
+                raise controller.urllib.error.HTTPError('u', 500, 'error', None, None)
+        gh = Failing([{'id': 1, 'name': self.OLD, 'status': 'online', 'busy': False}])
+        vm = StoppableVM({self.OLD})
+        with self.assertRaises(controller.urllib.error.HTTPError):
+            self.run_once(gh, vm)
+        self.assertEqual(vm.stopped, [])
+
+    def test_recycling_is_off_by_default(self):
+        gh = FakeGitHub([{'id': 1, 'name': self.OLDER, 'status': 'online', 'busy': False}])
+        vm = StoppableVM({self.OLDER})
+        self.assertEqual(controller.reconcile(gh, vm, 1, [], self.names()), (1, 0, 0))
+        self.assertEqual(vm.stopped, [])
+
+    def test_started_at(self):
+        dt = controller.datetime.datetime
+        f = controller.started_at
+        self.assertEqual(f(self.OLD, 'hmlab-ci-', self.NOW), dt(2026, 11, 20, 4, 38, 0))
+        self.assertEqual(f('hmlab-ci-1231235900-ab', 'hmlab-ci-', dt(2027, 1, 1, 1, 0)), dt(2026, 12, 31, 23, 59))
+        self.assertIsNone(f('hmlab-ci-test-1', 'hmlab-ci-', self.NOW))
+        self.assertIsNone(f('hmlab-ci-1399000000-ab', 'hmlab-ci-', self.NOW))
+        now = dt.now()
+        self.assertLess(abs((f(controller.new_name(), 'hmlab-ci-', now) - now).total_seconds()), 60)
+
+
 class RenderTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

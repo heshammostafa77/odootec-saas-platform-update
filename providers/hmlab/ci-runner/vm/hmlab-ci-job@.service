@@ -9,5 +9,6 @@ ExecStart=/usr/local/sbin/hmlab-ci-job %i
 ExecStopPost=/usr/local/sbin/hmlab-ci-job --cleanup %i
 KillMode=mixed
 TimeoutStopSec=60
-# An idle runner is replaced after six hours; CI jobs themselves time out after 30 minutes.
+# A runner unit stops after six hours; CI jobs themselves time out after 30 minutes. The pool
+# controller retires idle runners at five hours (RECYCLE_SECONDS) so jobs never meet this limit.
 RuntimeMaxSec=6h

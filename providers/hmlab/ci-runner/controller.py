@@ -8,12 +8,16 @@ over SSH to the VM's forced command. Nothing long-lived reaches the VM.
 Every POLL_SECONDS:
   1. ask the VM which runner units are active (hmlab-ci-launch status);
   2. delete our offline runners on GitHub that no longer run on the VM (crashed or reset VM);
-  3. MODE=pool (CI): start new runners until MAX_RUNNERS are active.
+  3. MODE=pool (CI): retire the oldest idle runner once it is RECYCLE_SECONDS old (default 5 h),
+     then start new runners until MAX_RUNNERS are active. The VM stops every runner unit after
+     6 h (RuntimeMaxSec); without this, a pool that sat idle since one burst expires all at
+     once, and jobs assigned in that minute fail with "lost communication with the server".
      MODE=on-demand (publishing): start a runner only for a queued job of WORKFLOW on BRANCH
      (push or manual runs) that asks for the label LABEL_PREFIX<run id>, and stop runners whose
      run has finished. No runner waits idle, so pull-request code cannot reach this VM.
 """
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -115,6 +119,24 @@ def new_name(prefix=None):
     return f'{prefix or PREFIX}{time.strftime("%m%d%H%M%S")}-{secrets.token_hex(3)}'
 
 
+def started_at(name, prefix, now):
+    """hmlab-ci-<MMDDHHMMSS>-<random> (local time) -> datetime, or None. The year is not in the
+    name: a time more than a day ahead of now belongs to last year."""
+    head = name[len(prefix):].split('-', 1)[0]
+    if len(head) != 10 or not head.isdigit():
+        return None
+    try:
+        when = datetime.datetime.strptime(f'{now.year}{head}', '%Y%m%d%H%M%S')
+    except ValueError:  # 29 February outside a leap year
+        when = None
+    if when is None or when > now + datetime.timedelta(days=1):
+        try:
+            when = datetime.datetime.strptime(f'{now.year - 1}{head}', '%Y%m%d%H%M%S')
+        except ValueError:
+            return None
+    return when
+
+
 def run_of(name, prefix):
     """hmlab-pub-<run id>-<random> -> run id (int), or None."""
     head = name[len(prefix):].split('-', 1)[0]
@@ -152,14 +174,46 @@ def reconcile_on_demand(github, vm, max_runners, workflow, branch, label_prefix,
     return len(active), started, deleted, stopped
 
 
-def reconcile(github, vm, max_runners, labels, name_factory=new_name):
-    """One pass. Returns (active, started, deleted)."""
+def recycle_one(github, vm, active, registered, recycle_seconds, prefix, now):
+    """Retire the oldest runner that is online, idle and at least recycle_seconds old. It is
+    removed on GitHub first, so no job can be assigned to it while its unit stops; GitHub refuses
+    (422) when a job reached it in the meantime, and then it is left alone. Returns its name."""
+    candidates = []
+    for runner in registered:
+        name = runner['name']
+        if name not in active or runner.get('status') != 'online' or runner.get('busy'):
+            continue
+        when = started_at(name, prefix, now)
+        if when is not None and (now - when).total_seconds() >= recycle_seconds:
+            candidates.append((when, name, runner['id']))
+    for _, name, runner_id in sorted(candidates):
+        try:
+            github.delete_runner(runner_id)
+        except urllib.error.HTTPError as error:
+            if error.code == 422:  # a job reached it after the list was read
+                continue
+            raise
+        vm.stop(name)
+        return name
+    return None
+
+
+def reconcile(github, vm, max_runners, labels, name_factory=new_name, recycle_seconds=0,
+              prefix=PREFIX, now=None):
+    """One pass. Returns (active, started, deleted). recycle_seconds=0 recycles nothing."""
     active = vm.status()
+    registered = github.runners()
     deleted = 0
-    for runner in github.runners():
+    for runner in registered:
         if runner.get('status') == 'offline' and runner['name'] not in active:
             github.delete_runner(runner['id'])
             deleted += 1
+    if recycle_seconds > 0:
+        retired = recycle_one(github, vm, active, registered, recycle_seconds, prefix,
+                              now or datetime.datetime.now())
+        if retired:
+            log(f'recycled idle runner {retired}')
+            active = active - {retired}
     started = 0
     for _ in range(max(0, max_runners - len(active))):
         name = name_factory()
@@ -196,12 +250,14 @@ def main(argv=None):
     max_runners = int(env.get('MAX_RUNNERS', '14'))
     labels = ['self-hosted', 'linux', 'x64'] + [l for l in env.get('RUNNER_LABELS', 'hmlab-ci').split(',') if l]
     poll = int(env.get('POLL_SECONDS', '20'))
+    recycle = int(env.get('RECYCLE_SECONDS', '18000'))  # well under the VM's 6 h RuntimeMaxSec
     delay = poll
     last = None
     while True:
         try:
             if mode == 'pool':
-                state = reconcile(github, vm, max_runners, labels, lambda: new_name(prefix))
+                state = reconcile(github, vm, max_runners, labels, lambda: new_name(prefix),
+                                  recycle_seconds=recycle, prefix=prefix)
                 message = 'active=%d started=%d deleted=%d' % state
             else:
                 state = reconcile_on_demand(github, vm, max_runners, env.get('WORKFLOW', 'publish-images.yml'),

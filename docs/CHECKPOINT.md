@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## CI runners: idle runners retired before the 6-hour limit (2026-11-20)
+
+- CI run 44720883616 on `main` (10:38 UTC) failed: image jobs `portal-catalog`, `odootec-demos`
+  and `odootec-store` were assigned to VM 210 runners started at 04:38 UTC, which hit the unit's
+  `RuntimeMaxSec=6h` seconds later ("The self-hosted runner lost communication with the
+  server"). The VM and the line were fine; the failed jobs were re-run.
+- Fix (`providers/hmlab/ci-runner/controller.py`, pool mode): once a runner is
+  `RECYCLE_SECONDS` old (default 18000, 5 h), online and not busy, the controller removes it
+  on GitHub, stops its unit and starts a replacement; one per 20 s pass, oldest first. Age comes
+  from the runner name's local MMDDHHMMSS. The publish controller (on-demand) is unchanged.
+- **Not done until deployed:** copy `controller.py` to hmlab2 as `/usr/local/lib/hmlab-ci/controller.py`
+  (used by both `hmlab-ci-controller` and the publish controller) and restart both. Needs
+  the owner's approval. Check its journal for `recycled idle runner` about 5 h after a burst.
+
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
 **Live** at `https://portal.demos.dev.odootec.com` (HTTP 200, title "OdooTec Demos"; HTTP redirects
