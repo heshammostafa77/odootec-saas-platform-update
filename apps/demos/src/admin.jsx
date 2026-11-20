@@ -9,7 +9,7 @@ const Head = ({ title, children, text }) => <div className="head"><div><p classN
 const short = sha => sha ? sha.slice(0, 7) : '—';
 const releaseName = (releases, id) => {
   const release = releases?.find(item => item.id === id);
-  return release ? release.version + (release.edition === 'enterprise' ? ' EE' : ' CE') : id || '—';
+  return release ? release.version + (String(release.edition).toLowerCase() === 'enterprise' ? ' EE' : ' CE') : id || '—';
 };
 
 export function Overview() {
@@ -242,7 +242,7 @@ function TemplateEditor({ item, releases, onDone, onTested }) {
       <Field label="Branch or commit" id="ref"><div className="secret"><input className="input mono" id="ref" value={ref} onChange={event => setRef(event.target.value.trim())}/>
         <button type="button" className="btn sm" disabled={!repository || commits.loading} onClick={loadCommits}>Commits</button></div></Field>
       <Field label="Odoo version" id="rel"><select className="input" id="rel" value={release} onChange={event => setRelease(event.target.value)}>
-        {releases.map(entry => <option key={entry.id} value={entry.id}>{entry.version} {entry.edition === 'enterprise' ? 'Enterprise' : 'Community'}</option>)}</select></Field>
+        {releases.map(entry => <option key={entry.id} value={entry.id}>{entry.version} {String(entry.edition).toLowerCase() === 'enterprise' ? 'Enterprise' : 'Community'}</option>)}</select></Field>
     </div>
     <Field label="Pinned commit" id="commit" hint={commits.error || 'New demos use this commit. Running demos keep the commit they were created from.'} hintTone={commits.error ? 'bad' : ''}>
       <select className="input mono" id="commit" value={commit} onChange={event => setCommit(event.target.value)}>
