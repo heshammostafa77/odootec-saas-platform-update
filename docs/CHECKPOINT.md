@@ -6855,3 +6855,18 @@ FortiGate could clamp for the whole LAN.
   invitation, which needs the App's **Administration** permission (best effort; logged on failure).
 - Rollback: `helm rollback platform-ui-preview 83 -n hmlab-platform` and
   `helm rollback platform-setup 225 -n hmlab-platform`. The table can stay (unused by 225).
+
+## Portal: owner notification bell (deployed 2026-11-20)
+
+- PR #240 merged as `4e9e1db`: a bell beside the account (owner only) lists projects made by project
+  creators, newest first, each with the creator, project, repository, creation time and whether the
+  creator can reach the repository on GitHub (accepted collaborator, checked with the App's Metadata
+  permission). When not, it links to the repository's Collaborators settings. Unread = newer than
+  "Mark all as read" (kept in the browser). API: `GET /api/admin/notifications`, owner only.
+- `platform-setup` 226 → **227** and `platform-ui-preview` 84 → **85**, both
+  `--reset-then-reuse-values`. Render diffs showed only `project-creators.mjs` + `github.mjs.gz`
+  and the UI bundles; both deployed manifests match the renders and the values are unchanged.
+  Checked: `/api/projects` 200, `/github/login` 303, `/api/admin/notifications` 403 without sign-in.
+- Not verified in a browser against live data (no creator projects exist yet).
+- Rollback: `helm rollback platform-ui-preview 84` and `helm rollback platform-setup 226`
+  (`-n hmlab-platform`).
