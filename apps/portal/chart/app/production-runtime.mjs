@@ -2,6 +2,8 @@
 // Staging and Development keep crons off and no SMTP egress (their data is neutralized anyway).
 // Defaults keep the previous behaviour; enable per platform (new projects) with
 // provisioning.productionRuntime, and per existing project with scripts/production-runtime.mjs.
+import { memoryLimitMiB, readWorkerLimits, workerLimitProblem } from './worker-limits.mjs';
+
 export const smtpPorts = [25, 465, 587, 2525];
 // Mail may only go to public SMTP servers, never to cluster, LAN or link-local addresses.
 export const privateRanges = ['10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16'];
@@ -54,6 +56,11 @@ export function runtimePlan(options, facts) {
   const argsChange = JSON.stringify(args) !== JSON.stringify(container?.args);
   const smtp = options.smtpEgress ?? policyExists;
   const policyChange = smtp !== policyExists;
+  // Scheduled-action workers count against the Odoo worker memory limits (Settings → Odoo Workers).
+  const workers = Number(args?.find(arg => arg.startsWith('--workers='))?.split('=')[1]) || 0;
+  // workerFit false: the Odoo Workers form checks the fit itself with its new workers and limits.
+  const memory = options.workerFit !== false && workers && argsChange && workerLimitProblem(readWorkerLimits(args), { workers, cronThreads: threads || 0, podMemoryMiB: memoryLimitMiB(container) });
+  if (memory) refusals.push(memory.replace(/\.$/, '') + ' in Odoo Workers');
   if (deployment.metadata.annotations?.['hmlab.io/build-lock']) refusals.push('A build holds the rollout lock');
   if (activeOperations.length) refusals.push('Finish active builds or imports first: ' + activeOperations.join(', '));
   if (threads > 0 && smtp && database.queuedMail > 0 && !options.allowQueuedMail)
