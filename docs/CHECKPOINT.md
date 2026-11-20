@@ -6787,3 +6787,33 @@ FortiGate could clamp for the whole LAN.
 - `platform-ui-preview` revision 81 → **82** (`--reset-then-reuse-values`); the pre-merge build matched the live bundle names, and the render diff showed only the new JS bundle, the icon and `index.html`.
 - `odootec-store` revision 71 → **72**, image `sha256:a18a6b2d8324c3734cb7f9a8468c29e771cf9f5a5512ef03cdd329edb53cfc85`; `odootec-demos` revision 7 → **8**, image `sha256:cb757cf1b51f8662b0576b393bc3d7b56f97cd8159ca4e604ef4fb9df4abf250` (publish run 44735560369). Only the image changed in each; Demos revision 7 (another session, from `302b9a5`) is included.
 - Verified through the gateway: all three pages 200 with the expected titles and the icon 200 `image/png`. Right after the UI upgrade the icon returned 404 for a few seconds while the old pod terminated. Rollback: UI 81, Store 71, Demos 7.
+
+## Portal: subscription code for an existing repository too; backend 225 (2026-11-20)
+
+- PR #231 merged as `9a7cd36`: the Deploy dialog showed **Subscription code** only for **New
+  repository**; with **Use existing repository** it stayed hidden until a repository was picked.
+  `requiresSubscription` (`apps/ui/src/create-project.ts`) and the built-in `projects.html` now ask for
+  the code in both modes from the start; only an already configured pilot connects without one. The
+  backend already required a valid `SUB-…` code for both, so there is no API change.
+- `platform-ui-preview` revision 82 → **83** (`--reuse-values`). The pre-merge build of `671b456`
+  matched the live release exactly; the render diff showed only the new JS bundle and `index.html`
+  (plus the Deployment rollout). Verified in the deployed ConfigMap: the bundle has the new rule.
+- `platform-setup` revision 223 → **225** from `9a7cd36` (owner-approved after review). Besides the
+  `projects.html` part of #231 this shipped the demo-engine commits `cb876d3`, `37adb50` and `c4895d2`.
+  Review for the dev portal: everything new is gated on `github.demos.enabled` (unset here) or on a
+  record's `saasDemo`; the WAL change applies only to volumes of 1 GiB or less (dev uses 2 GiB, SaaS
+  sizing minimum is 2 GiB); status answers gain `host`/`error` fields, which the Store ignores (it reads
+  `id`, `status`, `url`). Revision 225 matches the `helm template` render exactly; values unchanged
+  (installation ID kept).
+- **Incident, revision 224 (12:47:03–~12:49:30 UTC):** upgraded with `--reuse-values`, which ignores
+  new chart defaults. The chart now has `gateway.portalRoute` (default `true`, `false` for the demo
+  engine), so the `platform-setup` and `platform-setup-redirect` HTTPRoutes were not rendered and
+  `portal.dev.odootec.com` answered 404 for `/api/*` and `/github/*` (static pages from
+  `platform-ui-preview` kept working; tenant routes and the Store's internal Service were unaffected).
+  Fixed by revision 225 with `--reset-then-reuse-values`; checked: `/api/projects` 200, `/github/login`
+  303, HTTP redirect 301.
+- **Procedure change:** upgrade `platform-setup` with `--reset-then-reuse-values` (as the Store does),
+  and compare `helm get manifest` after the upgrade with the render, including resources that
+  disappear, not only those that change.
+- Rollback: `helm rollback platform-ui-preview 82 -n hmlab-platform`; backend
+  `helm rollback platform-setup 223 -n hmlab-platform` (not 224).
