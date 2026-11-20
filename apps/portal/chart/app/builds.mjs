@@ -166,7 +166,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     apiVersion, kind, metadata: { name, labels: labels(state) }, ...fields
   }, 'POST', [201, 409]);
   async function save(record, state, phase = state.phase, message = '') {
-    state = { ...state, phase, ...(message && { message }), updatedAt: new Date().toISOString(), enteredAt: phase === state.phase ? (state.enteredAt || state.updatedAt) : new Date().toISOString() };
+    const now = new Date().toISOString();
+    // A short phase history (phase and entry time only) backs the Store's provisioning step log.
+    const history = phase === state.phase ? state.history :
+      [...(Array.isArray(state.history) ? state.history : [{ phase: state.phase, at: state.enteredAt || state.createdAt }]), { phase, at: now }].slice(-24);
+    state = { ...state, phase, ...(message && { message }), updatedAt: now, enteredAt: phase === state.phase ? (state.enteredAt || state.updatedAt) : now, ...(history && { history }) };
     await checked(maps + '/' + record.metadata.name, {
       metadata: { resourceVersion: record.metadata.resourceVersion }, data: { state: JSON.stringify(state) }
     }, 'PATCH');
@@ -175,8 +179,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings }) =>
-        ({ id, sha, branch, phase, message, createdAt, updatedAt, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings : [],
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings }) =>
+        ({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
@@ -1084,7 +1088,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase']) delete state[key];
+    for (const key of ['history', 'before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
   }
@@ -1105,7 +1109,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
       ...(type === 'staging' && { freshData: true }) };
-    for (const key of ['before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['history', 'before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }

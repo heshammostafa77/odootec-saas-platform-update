@@ -6,6 +6,7 @@ import logoUrl from './console/odootec-logo.png';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
 import { api, Icon, useTheme } from './ui.jsx';
 import { KitPreview } from './kit-preview.jsx';
+import { ProvisioningLog } from './provisioning-log.jsx';
 import { AuthShell, Home, OdooAddress, RequestWizard, SiteHeader, SolutionPage, kits, planPrice, money, suggestAddress } from './site.jsx';
 
 const products = {
@@ -405,31 +406,6 @@ function TenantAccess({order}) {
       <p>You can change this password in Odoo after you sign in.</p>
       <a className="button primary" href={state.credentials.url} target="_blank" rel="noreferrer">Open Odoo ↗</a>
     </> : <button className="button primary" disabled={state.busy} onClick={reveal}>{state.busy?'Loading…':'Show Odoo sign-in'}</button>}
-  </section>;
-}
-function ProvisioningActivity({request}) {
-  const {status,reviewed_at,ready_at,provisioning_finished_at,provisioning_error,access_email_sent_at,access_email_error}=request;
-  const [now,setNow]=useState(Date.now);
-  useEffect(() => {
-    if (status!=='provisioning') return;
-    setNow(Date.now());
-    const timer=setInterval(()=>setNow(Date.now()),1000);
-    return ()=>clearInterval(timer);
-  },[status,reviewed_at]);
-  if (!reviewed_at || !['provisioning','ready','failed'].includes(status)) return null;
-  const finishedAt=ready_at || provisioning_finished_at;
-  const seconds=Math.max(0,Math.floor(((finishedAt?Date.parse(finishedAt):now)-Date.parse(reviewed_at))/1000));
-  const duration=seconds>=60 ? Math.floor(seconds/60)+'m '+seconds%60+'s' : seconds+'s';
-  return <section className="provisioning-activity" aria-label="Provisioning activity">
-    <h3>Provisioning activity</h3>
-    {(finishedAt || status==='provisioning') && <p><strong>{duration}</strong> {status==='provisioning'?'elapsed':'total'}</p>}
-    <ActivitySteps steps={[
-      ['Approved and queued',date(reviewed_at),'done'],
-      [status==='failed'?'Provisioning failed':status==='ready'?'Instance ready':provisioning_error?'Retrying provisioning':'Preparing instance',
-        finishedAt && date(finishedAt),status==='failed'?'failed':status==='ready'?'done':'active'],
-      ['Access email',access_email_sent_at?'Sent · '+date(access_email_sent_at):access_email_error==='failed'?'Delivery failed':access_email_error==='retrying'?'Retrying delivery':status==='ready'?'Queued':null,
-        access_email_sent_at?'done':access_email_error==='failed'?'failed':'pending']
-    ]}/>
   </section>;
 }
 const adminPages = {
@@ -1510,7 +1486,7 @@ function Admin({account,domain}) {
         ]}/>
         {state.id===current.id && <ErrorNotice message={state.error}/>}
         {current.status==='review' && <p className={current.approvalAvailable?'note':'notice'} data-tone={current.approvalAvailable?undefined:'warn'}>{current.approvalAvailable ? 'Approval queues provisioning for this subscription. The customer receives an access email when Odoo is ready.' : 'Provisioning is unavailable for this request. You can still review or decline it.'}</p>}
-        <ProvisioningActivity key={current.id} request={current}/>
+        <ProvisioningLog key={current.id} request={current}/>
       </section>}
     </>}
   </AdminWorkspace>;
