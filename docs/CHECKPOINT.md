@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo database password off the command line: portal 236 and Staging canary (2026-11-21)
+## Odoo database password off the command line: portal 236, canary and test tenants (2026-11-21)
 
 Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270); see
 [TENANT-POD-HARDENING.md](TENANT-POD-HARDENING.md#database-password-not-on-the-command-line-security-review-n3).
@@ -25,9 +25,23 @@ Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270
   - Processes with `--db_password`: 1 before, 0 after.
   - `/web/login` and `/web/health` returned 200, and the report.url sync logged no warning.
   - Connect was not exercised in a browser.
+- **Step 3, 09:47–09:50 UTC**, one at a time. Each Deployment was saved first, the patch added
+  only `PGPASSWORD`, and every check passed: password arguments → 0, `/web/login` and
+  `/web/health` 200, no Odoo errors, no report.url warning. Restarts took 8–19 s.
+
+  | Environment | Password arguments before | Restart |
+  | --- | --- | --- |
+  | `build-e2e-test-stg-ec12e1cc1a2e` | 1 | 19 s |
+  | `build-e2e-test` | 5 | 17 s |
+  | `construction-saas-kit-stg-62c6021d77cd` | 1 | 18 s |
+  | `construction-saas-kit` | 1 | 18 s |
+  | `hmlab-ee20-verify-stg-ae045e64479e` (Enterprise) | 1 | 9 s |
+  | `hmlab-ee20-verify-stg-ec12e1cc1a2e` (Enterprise) | 1 | 9 s |
+  | `hmlab-ee20-verify` (Enterprise) | 1 | 8 s |
+  | `saas-4344…` `loadtest1` (disposable SaaS) | 1 | 17 s |
+
 - **Not yet done** (one at a time, each about 1 minute of downtime, outside 00:45–01:30 UTC):
-  - the other `build-e2e-test`, `construction-saas-kit` and `hmlab-ee20-verify` environments
-  - `loadtest1`, then `mango`, `comcrete`, KFC, talabat and aqary
+  - `mango`, `comcrete`, KFC, talabat and aqary
   - `demos-engine` (same chart) and `saas-3ad9…`
   - new environments and every build rollout already get the fix from portal 236
 - Open: the Odoo 18 release image `odoo-platform@95657447…` has an entrypoint without
