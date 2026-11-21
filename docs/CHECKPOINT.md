@@ -121,6 +121,22 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## GitHub login OAuth app moved to the OdooTec organization (2026-11-21)
+
+- The portal's sign-in OAuth app **"OdooTec Portal Sign-in"** (client ID `Ov23li8M4oFrVfpyOx58`,
+  callback `https://portal.dev.odootec.com/github/callback`) was transferred by the owner from
+  `heshammostafa77` to the **OdooTec** organization. Its description was updated to say that, on Connect
+  GitHub, it can create or link a repository in the customer's account and add a deploy webhook.
+- The client ID and secret are unchanged; the `github.login.existingSecret` Secret was not touched.
+  Checked: `/github/login` still redirects with the same client ID, GitHub accepts it, and the owner
+  signed in again and returned to Projects.
+- As an app owned by OdooTec, the organization's third-party application restriction no longer
+  applies to it. Customer organizations with restrictions must still approve it.
+- **Not changed:** the private HMLAB GitHub App and its installation on `heshammostafa77`
+  (`github.owner`). Moving the owner's projects and managed SaaS repositories to `odootec` is a planned
+  migration, not a values switch: many checks expect `heshammostafa77/...` (managed SaaS tenants,
+  the static pilot, webhook routing, release pins). It is not needed for customer repositories.
+
 ## Portal 245 / UI 93: self-service sign-up, one-week trials and customer-owned GitHub repositories (2026-11-21)
 
 Owner approved merging and deploying. PRs #304 (self-service and trials) and #311 (Odoo.sh model,
