@@ -136,3 +136,47 @@ Production build that bumped `e2e_probe` to 20.0.1.0.8 (build `build-11491196…
 ran quiescing → backing_up → upgrading → deploying → succeeded. It wrote a 7.0 MB rollback snapshot to
 the new volume and pruned the oldest dump, keeping two. The database and site were healthy afterwards.
 
+## Internal batch (2026-11-21, 08:31–08:44 UTC)
+
+`migrate-environment.py <environment>` runs both moves above with a check at every step. It stops
+on anything unexpected, and a rerun skips what is already done. It skips step 6 of the database
+method (anti-affinity stays `preferred`), so each environment has one ~30 s restart plus a few
+seconds at the switchover. It pins the database to the worker it was on.
+
+| Environment | Database counts (before = after) | Rollback files |
+|---|---|---|
+| construction-saas-kit | 4/5/73/101 | 2 |
+| hmlab-ee20-verify | 4/5/14/23 | 6 |
+| build-e2e-test-stg-62c6021d77cd | 4/5/67/54 | 3 |
+| build-e2e-test-stg-ec12e1cc1a2e | 4/5/67/54 | 1 |
+| construction-saas-kit-stg-62c6021d77cd | 4/5/65/101 | 2 |
+| hmlab-ee20-verify-stg-ae045e64479e | 4/7/39/59 | 4 |
+| hmlab-ee20-verify-stg-ec12e1cc1a2e | 4/7/39/59 | 2 |
+
+Each took under 2 minutes. Page checks every 2 s showed 4–7 failures per environment. 47 finished
+build pods were removed, with their logs saved outside Git. Afterwards all eight internal
+environments (with e2e-test) were healthy on `hmlab-lvm`, and each site answered 200. The old pool
+volumes are *Released* and kept as rollbacks. Some *Released* `hmlab-project-local` volumes predate
+this work and were not touched.
+
+## SaaS subscriptions (2026-11-21, 08:46–08:57 UTC, approved by the owner as one run)
+
+Each subscription's own backup job ran first (`<env>-premigrate-HHMMSS`, `BACKUP_COMPLETED` checked).
+Then `migrate-environment.py` ran, stopping at the first problem. None occurred.
+
+| Subscription | Host | Counts (before = after) | Rollback files |
+|---|---|---|---|
+| saas-4344… | loadtest1 | 4/2005/80/138 | 1 |
+| saas-4980… | mango | 4/5/76/101 | 1 |
+| saas-c396… | comcrete | 4/5/65/101 | 1 |
+| saas-1281… | kfc | 4/5/76/101 | 1 |
+| saas-786e… | talabt | 4/6/77/102 | 8 |
+| saas-ff65… | aqary | 4/5/76/102 | 8 |
+
+About 1.5–2 minutes each, with 4–6 failed page checks (every 2 s) per subscription. All six are healthy
+on `hmlab-lvm`, and each site answers 200. Nothing in `hmlab-projects` uses the pool classes any more.
+Free space in `hmlab-lvm`: k8s-w01 ~259 GiB, k8s-w02 ~284 GiB.
+
+Remaining on the pools: the demos-engine copy in `demos-projects`. New environments still get pool volumes until
+provisioning places them on `hmlab-lvm`.
+

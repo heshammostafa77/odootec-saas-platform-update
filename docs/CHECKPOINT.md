@@ -7133,4 +7133,12 @@ FortiGate could clamp for the whole LAN.
   its backup claim, or the claim sticks in *Terminating* (pvc-protection) and blocks Production
   builds. Steps: `providers/hmlab/manifests/openebs-lvm/README.md`. A Production build that
   changed a module then wrote its rollback snapshot to the new volume and succeeded (08:22 UTC).
+- **Internal environments moved to `hmlab-lvm` (2026-11-21, 08:31–08:44 UTC):** construction-saas-kit,
+  hmlab-ee20-verify and five Staging environments, using
+  `providers/hmlab/manifests/openebs-lvm/migrate-environment.py`. Counts identical, rollback files
+  verified, all healthy, sites 200. The six SaaS
+  subscriptions (kfc, talabt, aqary, loadtest1, mango, comcrete) followed at 08:46–08:57 UTC, each
+  after a fresh backup. Counts were identical and all sites are healthy, so every volume in `hmlab-projects` is now
+  on `hmlab-lvm`. Still on pools: the demos-engine copy. New environments still get pool volumes. Old pool
+  volumes are *Released* rollbacks; recycle them after a few quiet days.
 
