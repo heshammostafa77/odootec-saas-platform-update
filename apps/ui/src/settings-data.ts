@@ -50,7 +50,7 @@ export function applyMail(project:string,smtpEgress:boolean,allowQueuedMail:bool
 
 // Project Settings → Production size (/api/project-size).
 export interface SizePreset {id:string;label:string;cpu:string;memoryMiB:number}
-export interface SizeDisk {id:'database'|'rollback';label:string;sizeGiB:number;usedBytes:number|null;growable:boolean;node:string|null;freeGiB:number|null}
+export interface SizeDisk {id:'database'|'rollback';label:string;sizeGiB:number;usedBytes:number|null;growable:boolean;node:string|null;freeGiB:number|null;networkStorage:boolean}
 export interface SizeView {size:{preset:string;cpuMillis:number;memoryMiB:number};presets:SizePreset[];node:string|null;freeMemoryMiB:number|null;readOnly:boolean;staging:boolean;disks:SizeDisk[]}
 const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
 export function parseSize(value:unknown):SizeView{
@@ -62,7 +62,7 @@ export function parseSize(value:unknown):SizeView{
   node:typeof d.node==='string'?d.node:null,freeMemoryMiB:finite(d.freeMemoryMiB),readOnly:d.readOnly===true,staging:d.staging===true,
   disks:d.disks.map(object).filter(x=>(x.id==='database'||x.id==='rollback')&&typeof x.label==='string'&&typeof x.sizeGiB==='number')
    .map(x=>({id:x.id as 'database'|'rollback',label:x.label as string,sizeGiB:x.sizeGiB as number,usedBytes:finite(x.usedBytes),growable:x.growable===true,
-    node:typeof x.node==='string'?x.node:null,freeGiB:finite(x.freeGiB)}))};
+    node:typeof x.node==='string'?x.node:null,freeGiB:finite(x.freeGiB),networkStorage:x.networkStorage===true}))};
 }
 // environment: a Staging environment name (its disks only); omitted for Production.
 export const sizeUrl=(project:string,environment?:string)=>'/api/project-size?'+new URLSearchParams({project,...(environment&&{environment})});
