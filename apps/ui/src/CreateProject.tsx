@@ -7,14 +7,15 @@ import {pipeline,commandConsole,sidebarStudio,wizard} from './design';
 type StepKey='source'|'code'|'odoo'|'options'|'review';
 const wizardSteps:[StepKey,string][]=commandConsole?[['source','Repository'],['code','Subscription'],['odoo','Odoo & hosting'],['review','Review & deploy']]:[['source','Where does your code live?'],['options','Subscription and Odoo version'],['review','Review and deploy']];
 const stepOf=(group:'source'|'code'|'odoo'|'review')=>1+wizardSteps.findIndex(([key])=>key===group||(key==='options'&&(group==='code'||group==='odoo')));
-import {deploymentRequest,isTrial,trialAvailable,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
+import {customerGithub,deploymentRequest,isTrial,trialAvailable,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
 
 export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;demo:boolean;onClose:()=>void;onCreated?:(name:string)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null),submitting=useRef(false);
  const [repositories,setRepositories]=useState<RepositoryCatalog>({repositories:pilotRepositories(catalog),baseDomain:'',installationUrl:null});
  // A project creator (not the owner) may only create new repositories.
- const creator=!catalog.createEnabled&&catalog.creator?catalog.creator:null;
- const [mode,setMode]=useState<'existing'|'new'>(creator?'new':'existing'),[newName,setNewName]=useState(''),[selected,setSelected]=useState(''),[code,setCode]=useState(''),[releaseId,setReleaseId]=useState(catalog.odooReleases[0]?.id||'');
+ const creator=!catalog.createEnabled&&catalog.creator?catalog.creator:null,customer=customerGithub(catalog);
+ const [account,setAccount]=useState('');
+ const [mode,setMode]=useState<'existing'|'new'>(creator&&!customer?'new':'existing'),[newName,setNewName]=useState(''),[selected,setSelected]=useState(''),[code,setCode]=useState(''),[releaseId,setReleaseId]=useState(catalog.odooReleases[0]?.id||'');
  const [step,setStep]=useState(1);
  const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[listError,setListError]=useState(''),[error,setError]=useState('');
  const loadRepositories=useCallback(async()=>{
@@ -32,7 +33,8 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  },[catalog,demo,creator]);
  useEffect(()=>{dialog.current?.showModal();void loadRepositories();return()=>{request.current?.abort();};},[loadRepositories]);
  const repository=repositories.repositories.find(r=>r.name===selected)||null;
- const draft:ProjectDraft={mode,newName,repository,code,releaseId},canTrial=trialAvailable(draft,catalog),trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial;
+ const accounts=repositories.accounts||[],chosenAccount=account||accounts[0]||'';
+ const draft:ProjectDraft={mode,newName,repository,code,releaseId,account:chosenAccount},canTrial=trialAvailable(draft,catalog),trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial;
  const trialInfo=creator?.trial||null,releases=trial&&trialInfo?catalog.odooReleases.filter(r=>trialInfo.releases.includes(r.id)):catalog.odooReleases;
  useEffect(()=>{if(releases.length&&!releases.some(r=>r.id===releaseId))setReleaseId(releases[0].id);},[releases,releaseId]);
  const target=mode==='new'?(validProjectName(newName)&&repositories.baseDomain?'https://'+newName+'.'+repositories.baseDomain:'Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.'):(repository&&validHost(repository.host)?'https://'+repository.host+' · Production: PRD':'');
@@ -43,6 +45,11 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  const stepReady=current==='source'?sourceReady:current==='code'?codeReady:current==='odoo'?odooReady:current==='options'?codeReady&&odooReady:valid;
  const show=(group:'source'|'code'|'odoo'|'review')=>!wizard||step===stepOf(group);
  const release=catalog.odooReleases.find(item=>item.id===releaseId);
+ async function disconnect(){
+  setError('');
+  try{await readJson(await fetch('/github/disconnect-repositories',{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json'}}));window.location.reload();}
+  catch(e){setError(e instanceof Error?e.message:'Could not disconnect GitHub.');}
+ }
  async function submit(event:FormEvent){
   event.preventDefault();if(submitting.current)return;
   // Enter on an earlier step advances instead of submitting; hidden later fields are not validated yet.
@@ -62,14 +69,17 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
    :commandConsole?<header className="cc-wizard-head"><span>Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2></header>:<h2 id="create-title">Deploy Your Platform</h2>}
    <p className="info" hidden={!show('source')}>Production deploys from PRD, created from main when needed. Main stays under Development. HMLAB installs its platform modules automatically. Your repository holds any custom addons.</p>
    <fieldset disabled={busy}><legend className="sr-only">Project configuration</legend>
-    <div className="pb-step" hidden={!show('source')}><div className="repository-tabs" role="group" aria-label="Repository source">{creator?<><button type="button" aria-pressed="true">New repository</button><button type="button" disabled title="Only the platform owner can deploy an existing repository">Use existing repository · owner only</button></>:<><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Use existing repository</button>{catalog.createEnabled&&<button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button>}</>}</div>
+    <div className="pb-step" hidden={!show('source')}><div className="repository-tabs" role="group" aria-label="Repository source">{customer?<><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Existing repository</button><button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button></>:creator?<><button type="button" aria-pressed="true">New repository</button><button type="button" disabled title="Only the platform owner can deploy an existing repository">Use existing repository · owner only</button></>:<><button type="button" aria-pressed={mode==='existing'} onClick={()=>changeMode('existing')}>Use existing repository</button>{catalog.createEnabled&&<button type="button" aria-pressed={mode==='new'} onClick={()=>changeMode('new')}>New repository</button>}</>}</div>
     {mode==='existing'?<label>GitHub repository<select aria-label="GitHub repository" value={selected} onChange={event=>{setSelected(event.target.value);setError('');}} required disabled={loading}>
      <option value="">{loading?'Loading repositories…':'Choose a repository'}</option>{repositories.repositories.map(repo=><option key={repo.name} value={repo.name} disabled={Boolean(repo.reason)}>{repo.name}{repo.reason?' · '+repo.reason:''}</option>)}
     </select></label>:<label>New private repository name<input aria-label="New private repository name" className="project-input" value={newName} onChange={event=>{setNewName(event.target.value);setError('');}} maxLength={30} required pattern="[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="my-odoo-project"/></label>}
+    {customer&&(customer.connected&&!repositories.connect?<p className="status github-connection">Projects use repositories in your own GitHub account. <button type="button" className="link" onClick={()=>void loadRepositories()} disabled={loading}>{loading?'Loading repositories…':'Refresh list'}</button> · <button type="button" className="link" disabled={busy} onClick={()=>void disconnect()}>Disconnect GitHub</button></p>
+     :<div className="status github-connect"><p>Connect your GitHub account. OdooTec creates or links the repository in your account and adds a webhook so pushes deploy. Your code stays yours.</p><a className="primary button" href="/github/connect-repositories">Connect GitHub</a></div>)}
+    {customer&&mode==='new'&&accounts.length>0&&<label>GitHub account<select aria-label="GitHub account" value={chosenAccount} onChange={event=>setAccount(event.target.value)}>{accounts.map(item=><option key={item} value={item}>{item}</option>)}</select></label>}
     {creator&&<p className="status creator-allowance">{creator.used<creator.maxProjects?'You have used '+creator.used+' of '+creator.maxProjects+' projects. This one makes '+(creator.used+1)+'.':'You have used all '+creator.maxProjects+' of your projects. Ask the platform owner for more.'}</p>}
     {catalog.createEnabled&&<p className="repository-access status">{repositories.installationUrl&&<><a href={repositories.installationUrl} target="_blank" rel="noopener noreferrer">Manage repository access on GitHub ↗</a><span> · </span></>}<button type="button" className="link" onClick={()=>void loadRepositories()} disabled={loading}>{loading?'Loading repositories…':'Refresh list'}</button></p>}
     {listError&&<p className="status error" role="alert">{listError}</p>}
-    {!loading&&!listError&&mode==='existing'&&!repositories.repositories.some(r=>!r.reason)&&<p className="status">Select an eligible private repository in GitHub, then refresh this list.</p>}
+    {!loading&&!listError&&mode==='existing'&&!repositories.repositories.some(r=>!r.reason)&&<p className="status">{customer?'No repository you administer is available yet. Choose New repository, or create one on GitHub and refresh.':'Select an eligible private repository in GitHub, then refresh this list.'}</p>}
     </div><div className="pb-step" hidden={!show('code')}>
     {trialInfo&&mode==='new'&&<p className="status trial-allowance">{canTrial?'Free trial: leave the code empty for a '+trialInfo.days+'-day trial. Enter a subscription code for a full subscription.':'You have used your free trial. Enter a subscription code.'}</p>}
     {(needsCode||canTrial)&&<label>{canTrial?'Subscription code (optional)':'Subscription code'}<input aria-label="Subscription code" className="project-input" value={code} onChange={event=>setCode(event.target.value)} required={needsCode} maxLength={28} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="SUB-…" aria-describedby="subscription-help"/><small id="subscription-help" className="field-help">Single use. The one-month period starts when the project is activated.</small></label>}

@@ -102,6 +102,12 @@ github:
     trialDevelopment: 1
     maxTrials: 10
     trialEditions: [Community]
+  # Odoo.sh model: project creators (self-service users included) connect their own GitHub account
+  # (OAuth scopes repo, admin:repo_hook, read:org on the login OAuth app); the portal creates or links the
+  # repository there and adds a push webhook with a per-repository secret. Tokens are sealed in
+  # portal_catalog.github_accounts (apply scripts/github-accounts.psql first). The owner is unchanged.
+  customerRepositories:
+    enabled: false
   project: odoov20
   workloadNamespace: ""
   workloadDeployment: ""

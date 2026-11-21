@@ -71,3 +71,15 @@ test('a self-service creator with a free trial left may create a new repository 
  assert.throws(()=>deploymentRequest(draft,{...trialCatalog,creator:{maxProjects:3,used:0}}),/subscription code/,'no trial without the allowance');
  assert.deepEqual(parseCatalog({projects:[],creator:{maxProjects:3,used:0,trial:{days:7,maxProjects:1,used:0,releases:['20-community',5]}}}).creator.trial,{days:7,maxProjects:1,used:0,releases:['20-community']});
 });
+test('customer repositories: a creator links an existing repository of theirs or creates one on a chosen account, after connecting GitHub',()=>{
+ const base={...catalog,createEnabled:false,odooReleases:[{id:'20-community',version:'20.0',edition:'Community'}],creator:{maxProjects:3,used:0,github:{connected:true}}};
+ const repo={id:'42',name:'cust/erp',host:'erp.example.com',branch:'PRD',reason:''};
+ const linked=deploymentRequest({mode:'existing',newName:'',repository:repo,code,releaseId:'20-community'},base);
+ const u=new URL(linked.url,'https://portal.example.invalid');assert.equal(u.searchParams.get('repository'),'42');assert.equal(u.searchParams.get('name'),'cust/erp');assert.equal(linked.expectedProject,'erp');
+ const created=new URL(deploymentRequest({mode:'new',newName:'erp',repository:null,code,releaseId:'20-community',account:'cust-org'},base).url,'https://portal.example.invalid');
+ assert.equal(created.searchParams.get('newRepository'),'erp');assert.equal(created.searchParams.get('account'),'cust-org');
+ assert.throws(()=>deploymentRequest({mode:'new',newName:'erp',repository:null,code,releaseId:'20-community',account:''},base),/GitHub account/);
+ assert.throws(()=>deploymentRequest({mode:'existing',newName:'',repository:repo,code,releaseId:'20-community'},{...base,creator:{...base.creator,github:{connected:false}}}),/Connect your GitHub account/);
+ const parsed=parseRepositories({repositories:[],baseDomain:'example.com',installationUrl:null,accounts:['cust','bad name'],connect:true});
+ assert.deepEqual(parsed.accounts,['cust']);assert.equal(parsed.connect,true);
+});

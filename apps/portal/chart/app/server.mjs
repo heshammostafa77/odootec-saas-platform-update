@@ -133,6 +133,7 @@ const projects = githubRoutes({
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
   canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
   projectCreators: postgresCatalog?.projectCreators,
+  githubAccounts: postgresCatalog?.githubAccounts,
   projectSubscriptions,
   credentials: {
     clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,

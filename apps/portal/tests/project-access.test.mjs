@@ -277,3 +277,52 @@ test('OAuth accepts any GitHub account when self-service is on',async t=>{
  const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
 });
+
+const accountStore=(rows={})=>({rows,get:async id=>rows[id]||null,save:async(p,sealed,scopes)=>{rows[p.id]={id:String(p.id),login:p.login,sealedToken:sealed,scopes:scopes.join(',')};},remove:async id=>{delete rows[id];}});
+const customerConfig={selfService:{enabled:true},customerRepositories:{enabled:true},provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20'}};
+const oauthCookie=extra=>{const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000,...extra})).toString('base64url');return 'hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');};
+const signedCookie=(name,value)=>{const raw=Buffer.from(JSON.stringify(value)).toString('base64url');return name+'='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');};
+test('customer repositories: a creator connects their own GitHub with repo and webhook scopes, bound to their session',async t=>{
+ const accounts=accountStore(),f=fixture(customerConfig,null,{githubAccounts:accounts}),stranger={login:'cust',id:77};
+ assert.deepEqual((await f.call('/api/projects',stranger)).body.creator.github,{connected:false});
+ const start=await f.call('/github/connect-repositories',stranger);assert.equal(start.status,303);
+ const target=new URL(start.headers.Location);assert.equal(target.searchParams.get('scope'),'repo admin:repo_hook read:org');assert.equal(target.searchParams.get('code_challenge_method'),'S256');
+ assert.equal((await f.call('/github/connect-repositories',{login:'owner',id:1})).status,403,'the owner keeps the App installation');
+ let scope='repo,admin:repo_hook,read:org',user=stranger;
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'gho_customer',scope}:user),{status:200}));
+ const session=signedCookie('hmlab_session',{...stranger,exp:Date.now()+60000});
+ const callback=extra=>f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie({purpose:'repositories',uid:77,...extra})+'; '+session});
+ user={login:'someone-else',id:78};assert.equal((await callback()).status,403,'a different GitHub account cannot attach its token');assert.equal(accounts.rows[78],undefined);
+ user=stranger;scope='repo';assert.equal((await callback()).status,403,'missing webhook scope');
+ scope='repo,admin:repo_hook';assert.equal((await callback({uid:99})).status,403,'the flow is bound to the user who started it');
+ const done=await callback();assert.equal(done.status,303);assert.equal(done.headers.Location,'/projects?github=connected');
+ assert.match(accounts.rows[77].sealedToken,/^v1\./);assert.doesNotMatch(JSON.stringify(accounts.rows),/gho_customer/);
+ assert.deepEqual((await f.call('/api/projects',stranger)).body.creator.github,{connected:true});
+});
+test('customer repositories: project calls use only the linking creator\'s token, and creating needs a connection',async t=>{
+ const {sealToken}=await import('../chart/app/customer-github.mjs');
+ const accounts=accountStore({77:{id:'77',login:'cust',sealedToken:sealToken('synthetic','77','gho_customer')}});
+ const f=fixture(customerConfig,null,{githubAccounts:accounts});
+ Object.assign(f.other.data,{githubAccount:'user',githubUserId:'77',fullName:'cust/other',repositoryId:'9'});
+ const seen=[];t.mock.method(globalThis,'fetch',async(url,options)=>{seen.push([String(url),options.headers.Authorization]);return new Response('[]',{status:200});});
+ assert.equal((await f.call('/api/project-branches?project=other',{login:'owner',id:1})).status,200);
+ assert.deepEqual(seen,[['https://api.github.com/repos/cust/other/branches?per_page=100&page=1','Bearer gho_customer']]);
+ delete accounts.rows[77];
+ const revoked=await f.call('/api/project-branches?project=other',{login:'owner',id:1});assert.equal(revoked.status,409);assert.match(revoked.body.error,/reconnect GitHub/);
+ const create=await f.call('/api/projects?newRepository=mine&account=cust',{login:'cust',id:77},'POST',{});
+ assert.equal(create.status,409);assert.match(create.body.error,/Connect your GitHub account first/);
+});
+test('customer repositories: the repository webhook verifies a per-repository secret and finds the project by repository ID',async()=>{
+ const {repositoryHookSecret}=await import('../chart/app/customer-github.mjs');
+ const f=fixture(customerConfig,null,{githubAccounts:accountStore()});
+ Object.assign(f.other.data,{githubAccount:'user',githubUserId:'77',fullName:'cust/other',repositoryId:'9'});
+ const deliver=(event,secretFor=event.repository.id,headers={})=>{const raw=JSON.stringify(event);const sig='sha256='+createHmac('sha256',repositoryHookSecret('synthetic',String(secretFor))).update(raw).digest('hex');
+  const req=Readable.from([Buffer.from(raw)]);Object.assign(req,{url:'/github/repo-webhook',method:'POST',headers:{'x-hub-signature-256':sig,'x-github-event':'push',...headers}});
+  let out;const res={setHeader(){},writeHead(status){out={status};},end(){}};return f.handler(req,res,(status,body)=>{out={status,body};}).then(()=>out);};
+ const push={repository:{id:9,full_name:'owner/sample'},ref:'refs/heads/PRD',after:'a'.repeat(40),deleted:true};
+ assert.equal((await deliver(push,10)).status,401,'another repository\'s secret is rejected');
+ const removed=await deliver(push);assert.equal(removed.status,200);assert.match(removed.body.message,/Protected/,'matched the customer project by ID, not the forged name');
+ assert.match((await deliver({...push,repository:{id:12345}})).body.message,/Push ignored/);
+ assert.match((await deliver(push,9,{'x-github-event':'ping'})).body.message,/Event ignored/);
+ assert.equal((await fixture({})).config.customerRepositories,undefined);
+});
