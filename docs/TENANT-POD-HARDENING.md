@@ -54,10 +54,29 @@ from the environment, which only the same user and root can read.
   `odoo shell` connected and its process had no password argument. Without it, the argument was
   present.
 - Image coverage: the entrypoints of `odoo@a97a7665…`, `odoo-platform@1004c6dc…`, `@c33c0afe…`,
-  `@36d40fb7…` and `odoo-enterprise@0874db01…` support `PGPASSWORD`. The Odoo 18 release image
-  `odoo-platform@95657447…` (`odooReleases[1]`) has an older entrypoint that still passes the
-  argument. The extra variable changes nothing there, so that image needs a rebuild on a
-  current base before 18 projects are covered. No running tenant used it on 2026-11-21.
+  `@36d40fb7…` and `odoo-enterprise@0874db01…` support `PGPASSWORD`.
+- Odoo 18. Upstream's 18.0 entrypoint always passes `--db_password`, because Odoo 17/18 do not
+  read `PG*` variables for host, port and user. The password itself is different: Odoo 18 omits
+  an empty `db_password` from its connection settings, and libpq then reads `PGPASSWORD`.
+  `images/odoo-entrypoint/entrypoint-18.sh` is upstream 18.0 with one check that skips only the
+  password argument when `PGPASSWORD` is set.
+  - `append_layer.py` published it on 2026-11-21 as one layer on top of the unchanged 18 release
+    image `@95657447…`: `registry.dev.odootec.com/odoo-platform@sha256:915d204fe35fea6b0bdbe312da54ee3e6b77a7fcb92beb8e1950e79bb080d954`
+    (tag `18-enterprise-n3-b13dcd5`).
+  - Read back from the registry: the 13 base layers and the image config are unchanged, plus one
+    layer holding only `entrypoint.sh` (0755).
+  - `values-hmlab-platform-modules.yaml` lists it for `18-enterprise`. The live portal values
+    switch to it in a separate portal upgrade. No running tenant uses Odoo 18.
+  - Runtime test on 2026-11-21 in the throwaway namespace `hmlab-n3-odoo18-test` (PSA
+    `restricted`, deleted afterwards, no PVs). Each pod had a PostgreSQL 18.6 sidecar with
+    SCRAM password authentication and Odoo with `PASSWORD` and `PGPASSWORD` from a random test
+    Secret, as the portal sets them.
+    - New image: the Odoo server started and installed `base`. `/web/login` and `/web/health`
+      returned 200, and `odoo shell` read the database. **0** processes had the password
+      argument, and the log had no errors.
+    - Old image `@95657447…`: the same, but with 1 process carrying the argument.
+  - Rebuild: run `append_layer.py` with `--dry-run` first. The layer is deterministic, so the same
+    base and entrypoint give the same digest.
 
 Verify after rollout (count only, never print the value):
 
