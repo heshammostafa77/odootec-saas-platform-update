@@ -7465,4 +7465,12 @@ FortiGate could clamp for the whole LAN.
   a subscription it notes that limits must fit the plan's memory (enforced by the existing worker-limit
   checks), and that the plan size changes in the Store. Outgoing Mail and Delete Project stay hidden for
   subscriptions. Guide HTML and PDF updated. Rollback: `helm rollback platform-ui-preview 90`.
+- **Disk growth on any expandable CSI storage (deployed 2026-11-21):** PR #300 (`149a932`);
+  `platform-setup` 242 → **243** and `platform-ui-preview` 91 → **92** (no values change; renders matched).
+  A disk can grow when it is a CSI volume whose StorageClass has `allowVolumeExpansion: true`
+  (`expandableVolume`), so DigitalOcean Block Storage works the same as `hmlab-lvm`. Free space is checked
+  per worker only for node-local volumes (CSIStorageCapacity of the disk's own class); network block
+  storage has no per-worker limit, and the page says "Network block storage". HMLAB check: all 30 bound
+  project volumes are `hmlab-lvm` CSI volumes and the class allows expansion, so behaviour is unchanged.
+  Rollback: `helm rollback platform-setup 242` / `platform-ui-preview 91`.
 
