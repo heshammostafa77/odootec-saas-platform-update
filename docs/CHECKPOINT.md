@@ -3,6 +3,42 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Projects namespaces enforce Pod Security restricted (N8) (2026-11-21)
+
+PR #301 (`71a978f`) makes the projects namespace level the chart value
+`github.provisioning.podSecurity`, default `restricted`. `baseline` is the rollback value. Warn and
+audit are always `restricted`.
+
+- **Before the change:**
+  - Server dry-runs under `restricted` of all 143 Job, CronJob and Deployment templates in
+    `hmlab-projects` and `demos-projects` (26 shapes). The only rejects were build Jobs created
+    before portal 242: their `database`, `postgres`, `restore` and `snapshot` containers lacked
+    `runAsNonRoot`, which #291 fixed.
+  - `builds.test.mjs` now checks every Job the pipeline writes against `restricted`. Against the
+    pre-#291 code it fails on exactly those containers.
+  - A throwaway CNPG cluster (2 instances, `hmlab-lvm`) ran in the restricted namespace
+    `hmlab-psa-cnpg-test`. The initdb and join Jobs and both instances were admitted. The
+    namespace, its 2 PVs and their LVMVolumes were deleted afterwards, and the LVs are gone on both
+    workers.
+- **Portal `platform-setup` 243 → 244** (13:12 UTC, `git archive 71a978f`,
+  `--reset-then-reuse-values`). The render differed from 243 only by the `hmlab-projects` labels.
+  The portal pod was not restarted.
+  - Checks: a manual `loadtest1` daily backup Job ran under enforcement and succeeded, with no
+    `FailedCreate`. All 15 tenant Deployments are Ready and every CNPG cluster is healthy.
+- **`demos-engine` 15 → 17** (owner approved shipping `main`: the N8 build fix, plus the
+  production-size and disk-growth changes the portal already ran, including PVC `patch` in its
+  Role).
+  - Revision 16 **failed** on a server-side apply conflict: `kubectl-client-side-apply` owned the
+    `demos-projects` `enforce` label from an earlier manual apply. The Deployment and Role had
+    already been applied.
+  - Revision 17 used `--force-conflicts`, so Helm took ownership of the conflicting label only. The
+    manifest equals the reviewed render, and the engine has no errors.
+  - Checks: `mango.demos` and `portal.demos` return 200, and the restricted dry-run is clean. A
+    deleted `subscription-expired` placeholder pod was recreated under enforcement.
+- Existing pods are not evicted by Pod Security. 4 completed pre-fix build pods in `hmlab-projects`
+  disappear with their Jobs.
+- **Rollback:** upgrade the release with `--set github.provisioning.podSecurity=baseline`.
+
 ## Store 76 and demos 10: one-year HSTS (N10 closed) (2026-11-21)
 
 - From `git archive 3edf862` (main) with `--reset-then-reuse-values --set gateway.hsts=max-age=31536000`:
