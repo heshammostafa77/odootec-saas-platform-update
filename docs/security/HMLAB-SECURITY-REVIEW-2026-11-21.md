@@ -36,7 +36,7 @@ listed.
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
 | [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
-| [N14](#n14-stale-h1-verification-step) | Info | The H1 runbook expects 404 for a removed path that now returns 401. | Doc fix |
+| [N14](#n14-stale-h1-verification-step) | ~~Info~~ **Fixed 2026-11-21** | The H1 runbook expects 404 for a removed path that now returns 401. | Done |
 
 ## Re-check of the 2026-11-15 audit
 
@@ -522,6 +522,10 @@ What changes when the migration finishes:
   every migrated database until someone removes them deliberately.
 
 ### N14 Stale H1 verification step
+
+> **Fixed on 2026-11-21.** Step 6 of `INTERNAL-API-ISOLATION.md` now expects 401 for
+> `/api/saas-packages/source`. Re-checked live: both `/api/internal/*` paths return 404, that path
+> returns 401, and `provisioner.dev.odootec.com` returns 404.
 
 **Info.** [INTERNAL-API-ISOLATION.md](../INTERNAL-API-ISOLATION.md) step 6 expects 404 for
 `https://portal.dev.odootec.com/api/saas-packages/source`. Today it returns **401**, because the
