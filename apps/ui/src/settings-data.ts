@@ -73,3 +73,9 @@ export function growDisk(project:string,disk:string,sizeGiB:number,fetcher:Fetch
  if(!Number.isInteger(sizeGiB)||sizeGiB<1)throw Error('Choose a whole number of GiB.');
  return request(sizeUrl(project,environment),'POST',{'Content-Type':'application/json'},d=>d.sizeGiB===sizeGiB,fetcher,JSON.stringify({disk,sizeGiB}));
 }
+// Trial → subscription: a project Admin applies a SUB- code to a free trial project.
+export const validSubscriptionCode=(code:string)=>/^SUB-[A-F0-9]{24}$/.test(code.trim().toUpperCase());
+export async function applySubscriptionCode(project:string,code:string,fetcher:Fetcher=fetch){
+ const value=code.trim().toUpperCase();if(!validSubscriptionCode(value))throw Error('Enter a valid subscription code.');
+ return request('/api/project-subscription?'+new URLSearchParams({project}),'POST',{'Content-Type':'application/json'},d=>typeof d.expiresAt==='string',fetcher,JSON.stringify({code:value}));
+}

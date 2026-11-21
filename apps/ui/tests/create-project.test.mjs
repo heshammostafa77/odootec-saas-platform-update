@@ -91,3 +91,13 @@ test('the creator note explains the free trial, the subscription code and the Gi
  assert.match(creatorNote({maxProjects:3,used:0,github:{connected:false}}),/Connect your GitHub account/);
  assert.doesNotMatch(creatorNote({maxProjects:3,used:0,github:{connected:true}}),/Connect/);
 });
+test('a trial project sends its subscription code in the body, normalised, and the catalogue marks trials',async()=>{
+ const {applySubscriptionCode,validSubscriptionCode}=await import('../src/settings-data.ts');
+ let seen;const fetcher=async(url,init)=>{seen={url,init};return json({expiresAt:'2027-11-21T00:00:00.000Z',staging:2,development:3});};
+ await applySubscriptionCode('shop',' sub-'+'a'.repeat(24),fetcher);
+ assert.equal(seen.url,'/api/project-subscription?project=shop');assert.equal(seen.init.method,'POST');assert.deepEqual(JSON.parse(seen.init.body),{code:'SUB-'+'A'.repeat(24)});
+ assert.equal(seen.init.headers['X-HMLAB-Project'],'1');
+ await assert.rejects(applySubscriptionCode('shop','SUB-1',fetcher),/valid subscription code/);assert.equal(validSubscriptionCode('SUB-'+'A'.repeat(24)),true);
+ assert.equal(parseCatalog({projects:[{name:'shop',trial:true}]}).projects[0].trial,true);
+ assert.equal(parseCatalog({projects:[{name:'shop'}]}).projects[0].trial,false);
+});
