@@ -60,6 +60,23 @@ Delete the policies; nothing else changed.
 - Platform and Store: `helm rollback` to the previous revision, or upgrade with both
   settings `false`.
 
+## Projects namespace default-deny (security review N9)
+
+`github.provisioning.defaultDenyIngress: true` adds two policies to the projects namespace:
+
+- `project-default-deny-ingress`, which selects every pod;
+- `project-placeholder-pages`, which lets the gateway data plane
+  (`gatewayDataPlaneNamespace`) reach `build-maintenance`, `staging-stopped` and
+  `subscription-expired`/`-suspended` on 8080.
+
+Odoo, database, build, backup and import pods keep their own policies. On 2026-11-21 the live
+pods in `hmlab-projects` and `demos-projects` were checked offline: the only pods without an
+ingress policy were those four pages, so nothing loses traffic.
+
+The flag is on in the DigitalOcean profile and opt-in on HMLAB. To enable it there, upgrade with
+`--set github.provisioning.defaultDenyIngress=true` and check one paused subscription page and one
+stopped Staging page through the gateway. To roll back, upgrade with the flag `false`.
+
 ## Not covered
 
 - Egress from database pods stays open.

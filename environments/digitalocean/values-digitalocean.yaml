@@ -50,6 +50,8 @@ github:
     namespace: odoo-projects
     httpsListener: https
     gatewayDataPlaneNamespace: envoy-gateway-system
+    # Deny ingress in the projects namespace except what a policy allows (security review N9).
+    defaultDenyIngress: true
     proxy:
       mode: envoy-only
       # DOKS pod network (Cilium); confirm against the cluster before install.

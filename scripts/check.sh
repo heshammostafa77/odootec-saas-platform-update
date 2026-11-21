@@ -22,6 +22,13 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
+  # Projects default-deny ingress (security review N9): on in the DigitalOcean profile, opt-in on HMLAB.
+  denies=$(helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
+    grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
+  [ "$denies" = 2 ] || { echo 'DigitalOcean profile must render the projects default-deny and placeholder policies'; exit 1; }
+  if helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml | grep -q 'name: project-default-deny-ingress'; then
+    echo 'HMLAB must keep projects default-deny opt-in'; exit 1; fi
   # storage.mode csi must refuse node-local settings (phase 2).
   for local in provisioning.checkLocalCapacity=true provisioning.localVolumeRecycling.enabled=true \
     provisioning.legacyProjectStorageClass=hmlab-project-local workloadNamespace=legacy addonPilot.workloadNamespace=legacy; do
