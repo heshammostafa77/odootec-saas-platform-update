@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## openebs and hmlab-monitoring labelled privileged (N8 step 4) (2026-11-21)
+
+Since 13:38 UTC: `enforce=privileged`, `warn=baseline`, `audit=baseline`. Neither namespace is
+Helm-owned, and the cluster has no Pod Security defaults, so admission is unchanged. The label
+makes the exception explicit.
+
+- The baseline warnings name the pods that need host access:
+  - `openebs`: the LVM node plugin, which is privileged and uses hostPath.
+  - `hmlab-monitoring`: node-exporter, which uses host namespaces, hostPath and hostPort, and
+    `construction-disk`, which uses hostPath.
+- New pods that need those rights are warned about and recorded in the API audit log.
+- Afterwards: all 3 `openebs` and 10 `hmlab-monitoring` pods are Running, with no `FailedCreate`
+  events.
+- Pod Security levels now:
+  - **restricted:** `hmlab-projects`, `demos-projects`, `hmlab-platform`, `odootec-store`,
+    `odootec-demos`, `demos-engine`, `cnpg-system`, `cert-manager`, `envoy-gateway-system`,
+    `hmlab-transfer`
+  - **privileged:** `openebs`, `hmlab-monitoring`, `calico-system`, `tigera-operator`,
+    `metallb-system`
+  - **unlabelled:** Kubernetes system namespaces, `metallb-test`, and the rehearsal namespaces
+- Rollback: `kubectl label ns <ns> pod-security.kubernetes.io/enforce- pod-security.kubernetes.io/warn- pod-security.kubernetes.io/audit-`.
+
 ## Registry declares runAsNonRoot, images digest-pinned (N8, N11) (2026-11-21)
 
 - PR #306 (`bf73dd8`). **`hmlab-registry` 5 → 6** at 13:32 UTC, from `git archive` of `main` with

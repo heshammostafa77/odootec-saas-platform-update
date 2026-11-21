@@ -298,8 +298,11 @@ short-lived identity.
 >
 > **Step 1 done the same day (13:21 UTC):** `cnpg-system`, `cert-manager`, `envoy-gateway-system` and
 > `hmlab-transfer` enforce, warn and audit at `restricted`. **Step 3 done:** the registry declares
-> `runAsNonRoot` (#306), and `hmlab-platform` has been `restricted` since 13:35 UTC. Remaining:
-> step 4 below, an explicit `privileged` label for `openebs` and `hmlab-monitoring`.
+> `runAsNonRoot` (#306), and `hmlab-platform` has been `restricted` since 13:35 UTC. **Step 4 done (13:38 UTC):**
+> `openebs` and `hmlab-monitoring` enforce `privileged` explicitly, with warn and audit at
+> `baseline`. Every namespace that runs platform or tenant workloads now has an explicit level.
+> Still unlabelled: the Kubernetes system namespaces, `metallb-test` (N6) and the rehearsal
+> namespaces (N5).
 >
 > Earlier: step 2 (code) is live in portal 242 (#291). The build backup Job's `database`
 > container sets `runAsNonRoot`: a server dry-run in a `restricted` namespace rejected the old
