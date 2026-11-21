@@ -88,6 +88,12 @@ new primary. The project's daily backup job ran successfully against it. Of 144 
 (every 2 s), 5 failed: during the switchover and the step-6 restart, plus one isolated timeout.
 The step-2 restart was not probed.
 
+Portal checks after the move (07:45–07:52 UTC): a STG-1 **Rebuild** copied fresh, neutralized
+Production data from the new primary (copy took ~9 s; Staging counts match Production) and
+succeeded. A **Production build** and a later STG-1 build also succeeded. The Production build had no
+module changes, so it deployed without the rollback snapshot: a snapshot taken from the new primary
+is still untested. Production kept its Odoo Workers settings, and the new primary logged no errors.
+
 Not moved and known gaps (portal changes needed before moving more projects):
 - `build-e2e-test-build-backups` stays on the pool: builds' `checkWorkerDisk` requires a classic
   local PV.
