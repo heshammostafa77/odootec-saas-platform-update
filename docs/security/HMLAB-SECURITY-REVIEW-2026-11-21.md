@@ -436,8 +436,26 @@ short-lived identity.
 > Probes from a database pod reached the API server and the sibling database, and were blocked to
 > RustFS, `1.1.1.1:443`, `platform-db` in another namespace, and the public gateway.
 >
-> **Still open:** `platform-db` and the Store and demos databases. They archive to RustFS through
-> Barman, so they need a separate policy that also allows `10.0.0.54/32:9000`.
+> **2026-11-21, platform database egress written, not yet deployed.** `<release>-database-egress`
+> (`networkPolicy.database.egress`) covers `platform-db`, `demos-engine-catalog`,
+> `odootec-store-db` and `odootec-demos-db`. These databases may reach DNS, the API server, their
+> own replicas and RustFS `10.0.0.54/32:9000`.
+>
+> **Proven on a throwaway 2-instance Barman cluster:**
+>
+> - initdb and a replica join;
+> - continuous WAL archiving and an on-demand Barman base backup;
+> - after a failover, archiving on the new timeline.
+>
+> Probes reached RustFS and the API server. They were blocked to `1.1.1.1:443`, `10.0.0.54:22`,
+> `platform-db` from another namespace, and the Barman plugin service (the database pods do not
+> need it).
+>
+> **Separate finding:** after a failover, the old primary of a Barman-plugin cluster hangs in
+> Terminating for up to `stopDelay` (1800 s), with "failed waiting for all runnables to end within
+> grace period". A control cluster without any NetworkPolicy hung the same way, so the policy does
+> not cause it. Project clusters, which have no plugin, rejoined within a minute. To be
+> investigated with the CNPG 1.30.1 / plugin-barman-cloud 0.15.1 versions.
 
 **Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
 `cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the

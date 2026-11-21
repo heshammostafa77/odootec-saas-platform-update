@@ -56,6 +56,17 @@ if command -v helm >/dev/null 2>&1; then
     printf '%s\n' "$egress" | grep -q 'policyTypes: \[Egress\]' || { echo "$release must render project-database-egress"; exit 1; }
     ! printf '%s\n' "$egress" | grep -q '0\.0\.0\.0/0' || { echo "project-database-egress must not allow 0.0.0.0/0"; exit 1; }
   done
+  # Platform databases have restricted egress (security review N9): DNS, API server, replicas, RustFS.
+  for target in "platform-setup platform-db ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-catalog.yaml" \
+                "demos-engine demos-engine-catalog ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1" \
+                "odootec-store odootec-store-db ./apps/store/chart -n odootec-store -f apps/store/values-hmlab.yaml" \
+                "odootec-demos odootec-demos-db ./apps/demos/chart -n odootec-demos -f environments/hmlab-demos/portal.yaml"; do
+    set -- $target; release=$1 cluster=$2; shift 2
+    egress=$(helm template "$release" "$@" | awk '/^---/{p=0} /name: '"$release"'-database-egress/{p=1} p')
+    printf '%s\n' "$egress" | grep -q "cnpg.io/cluster: \"\?$cluster\"\?" && printf '%s\n' "$egress" | grep -q '10\.0\.0\.54/32' ||
+      { echo "$release must render $release-database-egress for $cluster with the RustFS address"; exit 1; }
+    ! printf '%s\n' "$egress" | grep -q '0\.0\.0\.0/0' || { echo "$release-database-egress must not allow 0.0.0.0/0"; exit 1; }
+  done
   # Every placeholder Deployment in the projects namespace declares a memory limit (security review N12).
   placeholders=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)

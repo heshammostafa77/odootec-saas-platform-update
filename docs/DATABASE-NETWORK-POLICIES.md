@@ -6,8 +6,15 @@ every database port. Passwords still applied; the network layer did not.
 
 ## What is allowed
 
-Every CloudNativePG cluster gets an ingress-only policy. Egress is unchanged, so
-WAL archiving and backups to RustFS keep working.
+Every CloudNativePG cluster gets an ingress policy. Since security review N9, each also gets an
+egress policy:
+
+- **Project databases** (`project-database-egress`) may reach DNS, the API server and other
+  database pods.
+- **Platform databases** (`<release>-database-egress`, set with `networkPolicy.database.egress`)
+  may reach the same, plus the RustFS object store (`10.0.0.54/32:9000`) for Barman WAL archiving
+  and base backups. This covers `platform-db`, `demos-engine-catalog`, `odootec-store-db` and
+  `odootec-demos-db`.
 
 | Database | 5432 from | 8000 (instance manager) | 9187 (metrics) |
 | --- | --- | --- | --- |
@@ -80,7 +87,7 @@ both namespaces. To roll back, upgrade the release with the flag `false`.
 
 ## Not covered
 
-- Egress from database pods stays open.
+- Lab-only namespaces keep open database egress.
 - `hmlab-monitoring` workloads (Grafana, Prometheus, operator webhook) have no ingress
   policies yet. They can no longer reach PostgreSQL, but they remain reachable from
   inside the cluster.
