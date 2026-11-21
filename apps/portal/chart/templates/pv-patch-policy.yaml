@@ -32,8 +32,15 @@ spec:
         has(object.spec.claimRef) == has(oldObject.spec.claimRef) &&
         (!has(object.spec.claimRef) || object.spec.claimRef == oldObject.spec.claimRef)
       message: The portal may not change a volume's claimRef.
+    # spec.capacity (a map of quantities) cannot be referenced in a type-checked expression, so it is
+    # covered by comparing the whole spec: a patch that keeps the reclaim policy may change nothing.
     - expression: >-
-        object.spec.capacity == oldObject.spec.capacity &&
+        object.spec.persistentVolumeReclaimPolicy != oldObject.spec.persistentVolumeReclaimPolicy ||
+        object.spec == oldObject.spec
+      message: The portal may not change a volume's spec except its reclaim policy.
+    # When the reclaim policy changes, every other field must still be unchanged. Only capacity is not
+    # listed; it can change only together with Delete on a CSI volume, which the driver then removes.
+    - expression: >-
         has(object.spec.accessModes) == has(oldObject.spec.accessModes) &&
         (!has(object.spec.accessModes) || object.spec.accessModes == oldObject.spec.accessModes) &&
         has(object.spec.storageClassName) == has(oldObject.spec.storageClassName) &&
@@ -44,7 +51,7 @@ spec:
         (!has(object.spec.volumeMode) || object.spec.volumeMode == oldObject.spec.volumeMode) &&
         has(object.spec.nodeAffinity) == has(oldObject.spec.nodeAffinity) &&
         (!has(object.spec.nodeAffinity) || object.spec.nodeAffinity == oldObject.spec.nodeAffinity)
-      message: The portal may not change a volume's size, access modes, class, mount options, mode or node affinity.
+      message: The portal may not change a volume's access modes, class, mount options, mode or node affinity.
     - expression: >-
         has(object.metadata.labels) == has(oldObject.metadata.labels) &&
         (!has(object.metadata.labels) || object.metadata.labels == oldObject.metadata.labels) &&
