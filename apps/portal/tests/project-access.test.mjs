@@ -326,3 +326,23 @@ test('customer repositories: the repository webhook verifies a per-repository se
  assert.match((await deliver(push,9,{'x-github-event':'ping'})).body.message,/Event ignored/);
  assert.equal((await fixture({})).config.customerRepositories,undefined);
 });
+test('a trial project Admin applies a subscription code; others, non-trials and bad codes are refused',async()=>{
+ let accept=true;const calls=[];
+ const projectSubscriptions={upgradeTrial:async(...a)=>{calls.push(a);return accept;},terms:async()=>({months:12,staging:2,development:3})};
+ const f=fixture({provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com'}},null,{projectSubscriptions});
+ Object.assign(f.other.data,{trial:'true',subscriptionCode:'SUB-'+'E'.repeat(24),expiresAt:new Date(Date.now()+3*86400000).toISOString(),stagingLimit:'1',developmentLimit:'1',
+  collaborators:JSON.stringify([{id:77,login:'cust',role:'admin'},{id:78,login:'dev',role:'developer'}])});
+ const code={code:' sub-'+'a'.repeat(24)+' '};
+ assert.equal((await f.call('/api/project-subscription?project=other',{login:'dev',id:78},'POST',code,{'content-type':'application/json'})).status,403,'a Developer cannot');
+ assert.equal((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',code,{origin:'https://evil.invalid','content-type':'application/json'})).status,403);
+ assert.equal((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'GET')).status,405);
+ assert.equal((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',{code:'nope'},{'content-type':'application/json'})).status,400);
+ accept=false;assert.match((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',code,{'content-type':'application/json'})).body.error,/invalid, already used/);
+ accept=true;const done=await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',code,{'content-type':'application/json'});
+ assert.equal(done.status,200);assert.deepEqual(calls.at(-1),['other','SUB-'+'E'.repeat(24),'SUB-'+'A'.repeat(24),'1']);
+ assert.equal(f.other.data.trial,null);assert.equal(f.other.data.subscriptionCode,'SUB-'+'A'.repeat(24));
+ assert.deepEqual([f.other.data.stagingLimit,f.other.data.developmentLimit],['2','3']);
+ assert.ok(Date.parse(f.other.data.expiresAt)>Date.now()+300*86400000,'twelve months from the current expiry');
+ assert.equal((await f.call('/api/projects',{login:'cust',id:77})).body.projects[0].trial,false);
+ assert.equal((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',code,{'content-type':'application/json'})).status,409,'no longer a trial');
+});

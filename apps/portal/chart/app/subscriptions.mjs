@@ -162,6 +162,17 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     });
   }
 
+  // A trial project takes a sold code: the code is claimed for the project and the trial code retired.
+  async function upgradeTrial(project, trialCode, code, repositoryId) {
+    if (!/^SUB-[A-F0-9]{24}$/.test(code) || !/^SUB-[A-F0-9]{24}$/.test(trialCode || '') || code === trialCode) return false;
+    const trialKey = digest(trialCode), key = digest(code), projectKey = 'project-' + project, target = project + ':' + repositoryId;
+    return updateCodes(data => {
+      if (data[projectKey] === key && data[key] === target && !data[trialKey]) return true;
+      if (data[projectKey] !== trialKey || data[key] !== 'unused') return false;
+      return { [key]: target, [projectKey]: key, [trialKey]: null, ['terms-' + trialKey]: null };
+    });
+  }
+
   async function list() {
     const result = await catalogRequest(maps + '?labelSelector=hmlab.io%2Fproject-record%3Dtrue');
     if (result.status !== 200) throw new Error('Could not read subscription records.');
@@ -240,5 +251,5 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     await updateCodes(data => data[key] ? { [key]: null, [data[key]]: null, ['terms-' + data[key]]: null } : true);
   }
 
-  return { list, refresh, renew, issue, terms, reserveTrial, setLimits, claim, retire };
+  return { list, refresh, renew, issue, terms, reserveTrial, upgradeTrial, setLimits, claim, retire };
 }

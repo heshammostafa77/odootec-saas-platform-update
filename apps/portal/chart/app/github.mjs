@@ -447,6 +447,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   const repositoryMarker = (name, code) => 'HMLAB project ' +
     createHmac('sha256', credentials.projectKey).update(name + ':' + code).digest('hex');
+  // What customers see on a repository the portal creates; the short ref still proves it is ours on a
+  // retry. Repositories created before this description carry the full marker, which is still accepted.
+  const repositoryDescription = (name, code) => 'Odoo project hosted by OdooTec · ref ' + repositoryMarker(name, code).slice(-12);
+  const portalCreated = (repo, name, code) => repo?.description === repositoryDescription(name, code) || repo?.description === repositoryMarker(name, code);
 
   async function seedStarterAddon(repo, access, release) {
     const path = '/repos/' + repo.full_name;
@@ -499,11 +503,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const fullName = config.owner + '/' + name;
     const path = '/repos/' + fullName;
     const access = await installationToken();
-    const marker = repositoryMarker(name, code);
+    const marker = repositoryDescription(name, code);
     let repo;
     try { repo = await apiRequest(path, access); }
     catch (error) { if (error.status !== 404) throw error; }
-    if (repo && (!eligible(repo) || repo.description !== marker)) {
+    if (repo && (!eligible(repo) || !portalCreated(repo, name, code))) {
       return { error: 'That repository already exists. Choose another name or use the existing repository tab.' };
     }
     if (!repo && state.data) return { error: 'This project name is already reserved.' };
@@ -519,7 +523,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         catch { throw error; }
       }
     }
-    if (!eligible(repo) || repo.description !== marker) return { error: 'A different repository already uses that name.' };
+    if (!eligible(repo) || !portalCreated(repo, name, code)) return { error: 'A different repository already uses that name.' };
     const repositoryAccess = await installationToken();
     try { await apiRequest(path, repositoryAccess); }
     catch (error) {
@@ -591,11 +595,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (membership?.state !== 'active') return { error: 'You are not an active member of that GitHub organization.' };
     }
     const fullName = (own ? user.login : membership.organization?.login || account) + '/' + name;
-    const marker = repositoryMarker(name, code);
+    const marker = repositoryDescription(name, code);
     let repo;
     try { repo = await apiRequest('/repos/' + fullName, token); }
     catch (error) { if (error.status !== 404) throw error; }
-    if (repo && repo.description !== marker) return { error: 'That repository already exists on GitHub. Choose it under Existing repository.' };
+    if (repo && !portalCreated(repo, name, code)) return { error: 'That repository already exists on GitHub. Choose it under Existing repository.' };
     if (!repo) {
       if (!state.data && !await projectSubscriptions.claim(code, name, 'new'))
         return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
@@ -681,7 +685,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const capacityPlan=existing.data?.data.capacityPlan ? JSON.parse(existing.data.data.capacityPlan) : await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
-    const created = repo.description === repositoryMarker(name, code);
+    const created = portalCreated(repo, name, code);
     let source;
     if (!existing.data) {
       try { source = await apiRequest(repoPath + '/git/ref/heads/main', access); }
@@ -1517,6 +1521,27 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return (await dynamicProjects()).filter(p => p.record.data.createdById === String(id) &&
       !p.record.data.deleting && p.project !== except && (!trialOnly || p.record.data.trial === 'true')).length;
   }
+  // Trial → subscription: swap the trial's derived code for a SUB- code (atomic in the code registry, so
+  // the trial can never be reopened), then give the project the code's terms. Safe to retry.
+  async function upgradeTrial(pilot, input) {
+    const record = pilot?.dynamic ? pilot.record : null, d = record?.data;
+    if (!d || d.trial !== 'true' || !d.provisioned || d.deleting) return [409, { error: 'Only a free trial project can take a subscription code here.' }];
+    const code = typeof input?.code === 'string' ? input.code.trim().toUpperCase() : '';
+    if (!/^SUB-[A-F0-9]{24}$/.test(code)) return [400, { error: 'Enter a valid subscription code.' }];
+    if (!await projectSubscriptions.upgradeTrial(d.name, d.subscriptionCode, code, d.repositoryId))
+      return [400, { error: 'This subscription code is invalid, already used, or reserved for another project.' }];
+    const terms = await projectSubscriptions.terms(code), path = projectMaps + '/' + record.metadata.name;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const current = await catalogRequest(path);
+      if (current.status !== 200) throw new Error('Could not read the project.');
+      const expiresAt = extendMonth(current.data.data.expiresAt, Date.now(), terms.months);
+      const update = await catalogRequest(path, { metadata: { resourceVersion: current.data.metadata.resourceVersion },
+        data: { subscriptionCode: code, trial: null, expiresAt, stagingLimit: String(terms.staging), developmentLimit: String(terms.development) } }, 'PATCH');
+      if (update.status === 200) return [200, { expiresAt, staging: terms.staging, development: terms.development }];
+      if (update.status !== 409) break;
+    }
+    return [503, { error: 'The code is reserved for this project but the project could not be updated. Retry with the same code.' }];
+  }
   // Free trials (self-service projects without a subscription code) running on the platform now.
   async function trialsRunning(except) {
     return (await dynamicProjects()).filter(p => p.record.data.trial === 'true' && !p.record.data.deleting && p.project !== except).length;
@@ -1997,6 +2022,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       message: template?.['hmlab.io/git-message'] || null,
       expiresAt: state?.data.expiresAt || null,
       expired: expired(state?.data),
+      trial: state?.data.trial === 'true',
       provisioning: Boolean(pilot.dynamic && !state.data.provisioned),
       connect: Boolean(pilot.host && connectAvailable(pilot)),
       ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !subscriptionPaused(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
@@ -2288,7 +2314,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2335,6 +2361,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const projectAdministrator=ownerSession(session)||role==='admin';
       if(path==='/api/project-collaborators'||path==='/api/github-users'){
         const [code,body]=await collaborators(req,url,accessPilot,session);send(code,body);
+      } else if(path==='/api/project-subscription'){
+        // A trial project's Admin turns it into a subscription with a SUB- code (Odoo.sh-style upgrade).
+        if(req.method!=='POST'){send(405,{error:'Method not allowed.'});return true;}
+        if(!projectAdministrator||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1'){send(403,{error:'Only a project Admin can apply a subscription code.'});return true;}
+        const [code,body]=await upgradeTrial(accessPilot,await smallJson(req));send(code,body);
       } else if(path==='/api/project-github-access'){
         // The signed-in creator's own access to their project's repository (waiting banner).
         res.setHeader('Cache-Control','no-store');

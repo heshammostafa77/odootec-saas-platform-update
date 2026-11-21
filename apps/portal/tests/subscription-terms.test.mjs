@@ -79,3 +79,21 @@ test('a self-service trial reserves a one-week code per name, never reopens a re
   const issued = await s.issue({months:2});
   assert.equal((await s.terms(issued.code)).trialDays, undefined, 'sold codes carry no trial period');
 });
+
+test('a trial project takes a sold code: the code is claimed, the trial code retired and never reopened, retries are safe', async () => {
+  const {request, maps} = catalog();
+  const s = subscriptions({provisioning:{namespace:'test'}}, request, request);
+  const trial = 'SUB-' + 'D'.repeat(24), terms = {days:7, staging:1, development:1};
+  assert.equal(await s.reserveTrial(trial, 'shop', 77, 1, terms), true);
+  assert.equal(await s.claim(trial, 'shop', '42'), true);
+  const sold = (await s.issue({months:12, staging:2, development:3})).code, other = (await s.issue({})).code;
+  assert.equal(await s.upgradeTrial('shop', sold, trial, '42'), false, 'arguments in the wrong order are refused');
+  assert.equal(await s.upgradeTrial('shop', trial, sold, '42'), true);
+  assert.equal(await s.upgradeTrial('shop', trial, sold, '42'), true, 'a retry with the same code succeeds');
+  assert.equal(await s.upgradeTrial('shop', trial, other, '42'), false, 'a second code cannot replace the first');
+  assert.deepEqual(await s.terms(sold), {months:12, staging:2, development:3});
+  const codes = maps['subscription-activation-codes'].data;
+  assert.equal(Object.values(codes).filter(v => v === 'shop:42').length, 1);
+  assert.equal(await s.reserveTrial(trial, 'shop', 77, 1, terms), false, 'the trial is never reopened');
+  assert.equal(await s.claim(other, 'shop', '42'), false, 'the project already holds a code');
+});

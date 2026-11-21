@@ -8,7 +8,7 @@ import {idleStoppedLabel,idleStopsLabel} from './projects';
 import type {Kind} from './branch-history';
 import {useRemote} from './useRemote';
 import {metricValue} from './monitor-data';
-import {SettingsUncertain,parseStorage,renameProject,removeProject,removeStaging,resumeStaging,setDevelopment,parseRuntime,runtimeUrl,applyMail,parseSftpAccess,saveSftpAccess,sftpAccessUrl,type SftpAccess} from './settings-data';
+import {SettingsUncertain,parseStorage,renameProject,removeProject,removeStaging,resumeStaging,setDevelopment,parseRuntime,runtimeUrl,applyMail,parseSftpAccess,saveSftpAccess,sftpAccessUrl,applySubscriptionCode,validSubscriptionCode,type SftpAccess} from './settings-data';
 const sectionId=(title:string)=>'settings-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 function Section({title,description,children}:{title:string;description:string;children:ReactNode}){return <section className="settings-section" id={sectionId(title)} aria-labelledby={sectionId(title)+'-title'}><h2 id={sectionId(title)+'-title'} tabIndex={-1}>{title}</h2><p>{description}</p><div className="settings-content">{children}</div></section>;}
 // Command Console: a section list beside the Settings cards. It follows the sections that are actually
@@ -91,10 +91,21 @@ function OutgoingMail({project,demo}:{project:string;demo:boolean}){
   </form>}
  </Section>;
 }
+function TrialUpgrade({project,disabled,run}:{project:Project;disabled:boolean;run:(change:()=>Promise<unknown>,success:string,done?:()=>void)=>Promise<void>}){
+ const [code,setCode]=useState('');
+ return <Section title="Subscription" description="This project is a free trial. Enter a subscription code from OdooTec to keep it running with the code's period and limits.">
+  <p>{project.expired?'The free trial has ended and the project is paused.':'Free trial'+(project.expiresAt?' · ends '+date(project.expiresAt):'')+'.'} Your code, repository and data are kept.</p>
+  <form className="project-address-form" onSubmit={e=>{e.preventDefault();if(validSubscriptionCode(code))void run(()=>applySubscriptionCode(project.name,code),'Subscription code applied. The project is no longer a trial.',()=>setCode(''));}}>
+   <label>Subscription code<input aria-label="Subscription code" className="project-input" value={code} onChange={e=>setCode(e.target.value)} maxLength={28} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="SUB-…" disabled={disabled}/></label>
+   <button type="submit" className="primary" disabled={disabled||!validSubscriptionCode(code)}>Apply code</button>
+  </form>
+ </Section>;
+}
 export function ProjectSettings({project,canManage,demo,onChanged,onDeleted}:{project:Project;canManage:boolean;demo:boolean;onChanged:()=>void;onDeleted:()=>void}){
  const [name,setName]=useState(project.displayName),[policy,choosePolicy]=useState<string>(project.developmentModulePolicy),[modules,setModules]=useState(project.developmentModules.join(', ')),[demoData,setDemoData]=useState(project.developmentDemoData),[deleting,setDeleting]=useState(false),change=useChange(demo,onChanged);
  const disabled=change.busy||change.uncertain||project.deleting||project.building,editable=canManage&&project.canDelete;
  return <div className="settings-surface"><section className="settings-page" aria-label="Project Settings">{commandConsole&&<SettingsNav/>}<h2>Project Settings</h2><p className="settings-scope">Project-wide configuration for {project.displayName}. Production address and worker changes apply to Production only. Use the branch Settings tab for the selected environment.</p>{change.message&&<p role="status" className="settings-feedback">{change.message}</p>}
+ {canManage&&project.trial&&<TrialUpgrade project={project} disabled={change.busy||change.uncertain||project.deleting} run={change.run}/>}
  <Section title="Project Overview" description="Identity and configuration shared by this project."><dl><dt>Project identifier</dt><dd>{project.name}</dd><dt>Repository</dt><dd>{project.repository?<a href={project.repository} target="_blank" rel="noopener noreferrer">{project.repository} ↗</a>:'Unavailable'}</dd><dt>Production branch</dt><dd>{project.branch}</dd><dt>Odoo edition</dt><dd>{project.odooVersion} {project.odooEdition}</dd></dl></Section>
  {editable&&<Section title="Project Name" description="Changes the Production HTTPS address. Odoo restarts to apply the new address; Staging URLs and the GitHub repository stay unchanged."><form className="project-address-form" onSubmit={e=>{e.preventDefault();void change.run(()=>renameProject(project.name,name),'Name saved. Check Status for Production rollout progress.');}}><div className="project-address-control"><span className="project-address-prefix">https://</span><input aria-label="Project name" aria-describedby="project-address-note" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={name} maxLength={30} required disabled={disabled} onChange={e=>setName(e.target.value)}/><span className="project-address-suffix" title={project.host.includes('.')?project.host.slice(project.host.indexOf('.')):''}>{project.host.includes('.')?project.host.slice(project.host.indexOf('.')):''}</span></div><p id="project-address-note" className="project-address-note">This changes the Production HTTPS address. DNS, routing and certificate coverage are checked before saving.</p><div className="project-address-actions"><button disabled={disabled||!project.ready||project.expired||name===project.displayName}>Save name</button></div></form></Section>}
  {editable&&<Collaborators project={project.name} demo={demo}/>}
