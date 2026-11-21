@@ -7157,4 +7157,12 @@ FortiGate could clamp for the whole LAN.
   volumes on both workers, with nothing left in `hmlab-projects`. This is the growable deletion path
   (scrub, then reclaim Delete) end to end. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
   nearly shipped stale.
+- **Rollback volume next to its database (deployed 2026-11-21):** PR #271 (`51b886a`), `platform-setup`
+  234 → **235** with no values change. A new environment's growable rollback claim carries
+  `volume.kubernetes.io/selected-node` set to the placement worker.
+- **Demos platform on `hmlab-lvm` (2026-11-21):** PR #273 (`23b4dff`); `demos-engine` 13 → **14** with
+  `growableStorageClass` and `growableNewEnvironments`. The running demo and both platform databases
+  (catalogue and website) moved with identical data. WAL archiving continues, and the demos site
+  stayed up apart from 3 failed checks. Rollback: `helm rollback demos-engine 13 -n demos-engine`;
+  the old pool volumes are Released. Details: `providers/hmlab/manifests/openebs-lvm/README.md`.
 
