@@ -3,6 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal redesign preview: Sidebar Studio at /ui-ss/ (deployed 2026-11-21)
+
+- PR #265 merged as `6c47951`. It added build variant `VITE_UI_DESIGN=ss` (Sidebar Studio):
+  - a persistent berry sidebar with the portal and administration pages, the user's projects
+    with status, and the account; it becomes a drawer below 900 px
+  - a slim top bar with the jump box, bell and theme
+  - a greeting hero and cards with Production / Staging / Development lanes
+  - branch cards with status in words
+  - Create project as a single-page side sheet
+  - Settings cards with the description beside the controls
+- The classic build and the chart are unchanged. I checked in a browser that the classic build has
+  no redesign markup.
+- New release **`ui-ss` revision 1** in `hmlab-platform`, built from `git archive 6c47951` with
+  `UI_BASE=/ui-ss/ VITE_UI_DESIGN=ss npm run package` (109 tests passed, package 248872 bytes).
+  - Values: those of `ui-pb`, with `basePath: /ui-ss`.
+  - It created only the `ui-ss` NetworkPolicy, Service, Deployment and HTTPRoute (PathPrefix
+    `/ui-ss`), plus ConfigMap `ui-ss-assets`.
+- Unchanged: `platform-setup` 233, `platform-ui-preview` 88, `ui-pb` 1 and `ui-cc` 1.
+- Checks:
+  - `/ui-ss/` 200 (assets `index-Dz9WbKn1.js`) and `/ui-ss` 308.
+  - `/ui-cc/`, `/ui-pb/`, `/projects` and `/ui-preview/` 200.
+  - `/api/projects` 200, `/github/login` 303.
+  - Anonymous headless render: `data-design=ss`, sign-in landing, no console errors.
+- All three design previews (`/ui-pb/`, `/ui-cc/`, `/ui-ss/`) are now live, with real data and
+  real actions. The user's signed-in comparison is pending. Making one of them the live
+  `/projects` design is a separate, approved step.
+- Remove: `helm uninstall ui-ss -n hmlab-platform` (no data).
+
 ## Portal redesign preview: Command Console at /ui-cc/ (deployed 2026-11-21)
 
 - PR #262 merged as `433a49b`. It added build variant `VITE_UI_DESIGN=cc` (Command Console):
