@@ -213,7 +213,7 @@ replaces the live `/projects` UI. Each is a build-time variant with its own path
 | Release / path | Design | Build |
 |---|---|---|
 | `ui-pb` · `/ui-pb/` | Pipeline Board | `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` |
-| `ui-cc` · `/ui-cc/` | Command Console | not built yet |
+| `ui-cc` · `/ui-cc/` | Command Console | `UI_BASE=/ui-cc/ VITE_UI_DESIGN=cc npm run package` |
 | `ui-ss` · `/ui-ss/` | Sidebar Studio | not built yet |
 
 The default build (no variables) is the classic design at `/ui-preview/`, so
@@ -238,3 +238,12 @@ project wizard (repository, subscription code and Odoo version, review); Setting
 as a card grid. Tabs that this portal never offers (Audit Logs, Documentation,
 FAQ, Editor, Upgrade, Tools, SSH, SQL, Submodule) are hidden in this design.
 All rules in `src/pb/pb.css` are scoped to `:root[data-design="pb"]`.
+
+Command Console (`VITE_UI_DESIGN=cc`, `src/cc/`): light top bar with a ⌘K / Ctrl+K
+jump box (projects and their Staging branches from the loaded catalogue); Projects
+home with health KPIs, filter chips and a table (cards on phones); inside a project
+the branch rail stays on the left and the selected branch is a hero card with its
+status, Connect, Clone (command popover) and an Actions menu (Fork, Merge, Delete);
+pill tabs; a 4-step Create project wizard with a step list and summary
+(repository, subscription code, Odoo and hosting, review); Settings with a section
+list beside the cards. Rules shared by both redesigns live in `src/redesign.css`.
