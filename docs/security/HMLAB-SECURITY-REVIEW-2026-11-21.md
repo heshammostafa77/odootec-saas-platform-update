@@ -24,7 +24,7 @@ listed.
 | --- | --- | --- | --- |
 | [N1](#n1-portal-identity-can-mount-any-node-path-as-root) | **High** | Portal and demos-engine identities can create `local` PVs at any node path. Pod Security does not check PVs, so a compromised portal can mount a node's `/` as root. | ValidatingAdmissionPolicy on PVs |
 | [N2](#n2-one-object-store-key-for-every-backup) | **High** | One RustFS key in 8 namespaces, including tenant backup Jobs, reaches every tenant dump, the platform and Store WAL and the etcd and PKI snapshots. ObjectStores have no client-side encryption. | Scoped RustFS users, versioning and object lock |
-| [N3](#n3-odoo-database-password-on-the-command-line) | Medium | The Odoo DB password is on the process command line (confirmed). | Start Odoo without `/entrypoint.sh` |
+| [N3](#n3-odoo-database-password-on-the-command-line) | ~~Medium~~ **Fixed 2026-11-21** | The Odoo DB password was on the process command line. It is now off on all HMLAB tenants. The Odoo 18 image still needs a rebuild. | `PGPASSWORD` in the pod env (#272) |
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
@@ -133,6 +133,22 @@ credential.
 
 ### N3 Odoo database password on the command line
 
+> **Fixed on 2026-11-21.** PR #272 (`3f12f30`) uses a smaller fix than the one proposed below.
+> The image's `/entrypoint.sh` skips `--db_password` when `PGPASSWORD` is set, so
+> `hardenOdooPod()` now adds `PGPASSWORD` (same `secretKeyRef` as `PASSWORD`) to every
+> Odoo-image container. The start command is unchanged.
+>
+> - Live in portal `platform-setup` 236 and `demos-engine` 14.
+> - All 15 tenants were patched one at a time and show 0 processes with the argument.
+> - The Odoo 18 release image `odoo-platform@95657447…` has an older entrypoint without that
+>   check, so it needs a rebuild before Odoo 18 projects are covered.
+>
+> Rollout record:
+> [CHECKPOINT.md](../CHECKPOINT.md#odoo-database-password-off-the-command-line-portal-236-demos-14-and-all-tenants-2026-11-21).
+> Details: [TENANT-POD-HARDENING.md](../TENANT-POD-HARDENING.md#database-password-not-on-the-command-line-security-review-n3).
+>
+> The original finding follows.
+
 **Medium. Confirmed.** In the disposable `build-e2e-test-odoo` pod, PIDs 1, 15 and 17 have
 `--db_password` in `/proc/<pid>/cmdline`. The portal does not add it.
 `apps/portal/chart/app/project-workload.mjs` puts the password in env `PASSWORD` from
@@ -146,7 +162,7 @@ Who can see it: any process in the pod, including portal Shell sessions. `ps` on
 shows it to any node user, and so does the `hostPID` node-exporter. It can also end up in crash
 reports or process listings collected by monitoring.
 
-**Fix:** stop calling `/entrypoint.sh` in `reportUrlStart`. The wrapper already has
+**Fix (proposed; superseded by the `PGPASSWORD` fix above):** stop calling `/entrypoint.sh` in `reportUrlStart`. The wrapper already has
 `HOST`, `USER` and `PASSWORD`:
 
 ```sh
@@ -405,7 +421,7 @@ replaces.
 
 | Finding | Why it carries over | Fix in |
 | --- | --- | --- |
-| N3 Odoo password on the command line | The same `reportUrlStart` and image entrypoint run on DOKS | `project-workload.mjs`, `builds.mjs`, demos-engine |
+| N3 Odoo password on the command line (**fixed**, #272) | The fix is in `pod-hardening.mjs`, so it carries over unchanged. Use release images whose entrypoint supports `PGPASSWORD` | Done; rebuild the Odoo 18 image |
 | N7 portal RBAC breadth | The same `platform-setup-projects` Role is rendered with the DigitalOcean profile (PR #104) | Admission policy in the portal chart |
 | N8 build backup Jobs without `runAsNonRoot`, projects namespace not `restricted` | The installer bootstrap labels only the Store namespace `restricted`. The platform and projects namespaces have no PSA label | `builds.mjs`, `project-backups.mjs`, then `bootstrap.py` labels |
 | N2 one backup credential for everything | The bootstrap passes one `backup.existingSecret` to the platform, the Store and every tenant backup Job. Versioning is already in the Terraform, but a single key can still delete the current versions and read every dump | Separate Spaces keys per purpose (tenant Jobs write-only), and client-side or CNPG backup encryption |
@@ -450,7 +466,7 @@ Each step needs separate approval, because it changes the cluster.
 4. **N6 and N8 step 1:** delete the `metallb-test` test app, and label `cnpg-system`,
    `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` `restricted`. Both are quick and
    reversible.
-5. **N3:** change the Odoo start command (code PR, then a rolling restart one tenant at a time).
+5. ~~**N3:**~~ Done on 2026-11-21 (#272, portal 236, all tenants). Remaining: rebuild the Odoo 18 release image.
 6. **N2 steps 2–4 and N5:** after the OpenEBS migration, scope the RustFS keys and retire the
    rehearsal namespaces.
 7. **N4**, then **N8** (remaining steps), N7, and the Low items.
