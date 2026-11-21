@@ -23,3 +23,15 @@ test('limits are sent with HTTP workers and never with threaded mode',async()=>{
  assert.equal(seen[0].get('limitMemorySoft'),'400');assert.equal(seen[0].get('limitRequest'),'65536');
  assert.equal(seen[1].get('limitMemorySoft'),null);assert.deepEqual(Object.keys(workerLimitParams(limits)).length,5);
 });
+test('the suggestion follows the worker counts and matches the server', async()=>{
+ const {suggestedWorkerLimits,memoryProblem}=await import('../src/worker-limits.ts');
+ const server=await import('../../portal/chart/app/worker-limits.mjs');
+ for(const workers of [0,2,3,4])for(const cronThreads of [0,1,2])for(const podMemoryMiB of [512,1024,2048,null]){
+  assert.deepEqual(suggestedWorkerLimits({workers,cronThreads,podMemoryMiB}),server.suggestedWorkerLimits({workers,cronThreads,podMemoryMiB}));
+ }
+ const pod={workers:2,cronThreads:1,podMemoryMiB:1024};
+ const fit=suggestedWorkerLimits(pod,{...limits,timeCpu:300,timeReal:600});
+ assert.deepEqual(fit,{memorySoftMiB:288,memoryHardMiB:352,timeCpu:300,timeReal:600,request:65536});
+ assert.equal(workerLimitProblem(fit,pod),'');
+ assert.ok(memoryProblem(workerLimitProblem(limits,pod)));assert.ok(!memoryProblem(workerLimitProblem({...limits,timeCpu:5},pod)));
+});

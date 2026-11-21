@@ -30,4 +30,14 @@ export function workerLimitProblem(limits:WorkerLimits,{workers,cronThreads,podM
   if(processes*limits.memorySoftMiB>usable)return `${processes} workers (${workers} HTTP + ${cronThreads} cron) × ${limits.memorySoftMiB} MiB is more than ${usable} MiB${reserve}. Lower the memory soft limit to ${Math.floor(usable/processes)} MiB or less.`;
   return '';
 }
+// Same as suggestedWorkerLimits on the server: memory limits that fit this pod for these workers,
+// with the time and request limits kept from `base`. Without a pod memory limit, Odoo's defaults.
+export function suggestedWorkerLimits({workers,cronThreads,podMemoryMiB}:{workers:number;cronThreads:number;podMemoryMiB:number|null},base?:WorkerLimits):WorkerLimits{
+  const processes=Math.max(2,workers+cronThreads),usable=podMemoryMiB?podMemoryMiB-reservedMemoryMiB:0;
+  const soft=podMemoryMiB?Math.max(128,Math.floor(usable/processes/32)*32):2048;
+  const hard=podMemoryMiB?Math.max(soft+32,Math.min(usable,Math.floor(soft*1.25/32)*32)):2560;
+  const keep=(field:'timeCpu'|'timeReal'|'request',fallback:number)=>base&&Number.isFinite(base[field])?base[field]:fallback;
+  return {memorySoftMiB:soft,memoryHardMiB:hard,timeCpu:keep('timeCpu',60),timeReal:keep('timeReal',120),request:keep('request',65536)};
+}
+export const memoryProblem=(problem:string)=>/memory|workers \(/.test(problem);
 export const workerLimitParams=(limits:WorkerLimits)=>Object.fromEntries(workerLimitFields.map(({field,param})=>[param,String(limits[field])]));
