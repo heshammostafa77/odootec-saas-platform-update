@@ -100,6 +100,10 @@ github:
     buildSourceArchiveMaxMiB: 32
     existingSecret: demos-connect
     storageClass: demos-capped-local
+    # New demos get growable OpenEBS LVM volumes (providers/hmlab/manifests/openebs-lvm); the
+    # demos-capped-local pool stays only for volumes not yet moved.
+    growableStorageClass: hmlab-lvm
+    growableNewEnvironments: true
     storageSize: 2Gi
     checkLocalCapacity: true
     localVolumeRecycling:

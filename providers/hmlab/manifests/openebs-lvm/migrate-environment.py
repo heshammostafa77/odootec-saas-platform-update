@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Move one portal environment (Production or Staging) from the fixed pool volumes to hmlab-lvm.
 
-Usage: migrate-environment.py <environment> [--logs DIR]   (run from k8s-cp01; uses sudo kubectl)
+Usage: migrate-environment.py <environment> [--namespace NS] [--logs DIR]   (run from k8s-cp01; uses sudo kubectl)
+       migrate-environment.py --database-only --cluster NAME --database DB --namespace NS
+         (a platform database that is not a portal environment, e.g. the demos catalogue)
 
 The steps are the ones proven on e2e-test (README.md in this folder):
   database        add an instance on hmlab-lvm on the same worker, wait for lag 0, switch over,
@@ -20,6 +22,9 @@ CLASS = 'hmlab-lvm'
 KUBECTL = ['sudo', '-n', 'kubectl', '--kubeconfig', '/etc/kubernetes/admin.conf']
 # The portal's finished phases (builds.mjs), except recovery_required, which needs a person first.
 TERMINAL = {'succeeded', 'failed', 'superseded', 'skipped', 'rolled_back'}
+# Exact total rows over all user tables: the check for databases that are not Odoo.
+ROWS = ("select count(*)||'|'||coalesce(sum((xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', "
+        "schemaname, relname), false, true, '')))[1]::text::bigint),0) from pg_stat_user_tables")
 COUNTS = ("select (select count(*) from res_users),(select count(*) from res_partner),"
           "(select count(*) from ir_attachment),(select count(*) from ir_module_module where state='installed')")
 
@@ -60,8 +65,11 @@ def wait(what, fn, timeout=300, every=3):
     stop('timed out waiting for ' + what)
 
 
-def psql(pod, sql):
-    return k('exec', pod, '-c', 'postgres', '--', 'psql', '-U', 'postgres', '-d', 'odoo', '-Atc', sql).strip()
+DATABASE = 'odoo'
+
+
+def psql(pod, sql, database=None):
+    return k('exec', pod, '-c', 'postgres', '--', 'psql', '-U', 'postgres', '-d', database or DATABASE, '-Atc', sql).strip()
 
 
 def preflight(env):
@@ -79,8 +87,11 @@ def preflight(env):
         stop('jobs still running: ' + ', '.join(running))
 
 
+CLUSTER = None
+
+
 def cluster(env):
-    return kj('get', 'cluster.postgresql.cnpg.io', env + '-db')
+    return kj('get', 'cluster.postgresql.cnpg.io', CLUSTER or env + '-db')
 
 
 def healthy(env, instances, primary=None):
@@ -104,15 +115,16 @@ def migrate_database(env):
         stop('database must be one healthy instance (found %s, %s)' % (c['spec']['instances'], c['status'].get('phase')))
     old = c['status']['currentPrimary']
     node = kj('get', 'pod', old)['spec']['nodeName']
-    before = psql(old, COUNTS)
+    check = ROWS if CLUSTER else COUNTS
+    before = psql(old, check)
     log('database', old, 'on', node, 'counts', before)
     patch = {'spec': {'storage': {'storageClass': CLASS},
                       'affinity': {'podAntiAffinityType': 'preferred', 'nodeSelector': {'kubernetes.io/hostname': node}}}}
-    k('patch', 'cluster.postgresql.cnpg.io', env + '-db', '--type', 'merge', '-p', json.dumps(patch))
+    k('patch', 'cluster.postgresql.cnpg.io', CLUSTER or env + '-db', '--type', 'merge', '-p', json.dumps(patch))
     log('prepared (one restart); waiting for health')
     time.sleep(10)
     wait('database healthy after restart', healthy(env, 1, old), 300)
-    k('patch', 'cluster.postgresql.cnpg.io', env + '-db', '--type', 'merge', '-p', '{"spec":{"instances":2}}')
+    k('patch', 'cluster.postgresql.cnpg.io', CLUSTER or env + '-db', '--type', 'merge', '-p', '{"spec":{"instances":2}}')
     c = wait('second instance', healthy(env, 2), 600)
     new = [n for n in c['status']['instanceNames'] if n != old][0]
     pvc = kj('get', 'pvc', new)
@@ -128,14 +140,14 @@ def migrate_database(env):
     log('new instance', new, 'in sync on', CLASS, '; switching over')
     status = {'status': {'targetPrimary': new, 'phase': 'Switchover in progress',
                          'phaseReason': 'Switching over to ' + new}}
-    k('patch', 'cluster.postgresql.cnpg.io', env + '-db', '--type', 'merge', '--subresource', 'status', '-p', json.dumps(status))
+    k('patch', 'cluster.postgresql.cnpg.io', CLUSTER or env + '-db', '--type', 'merge', '--subresource', 'status', '-p', json.dumps(status))
     wait('switchover', healthy(env, 2, new), 300)
     if psql(new, 'select pg_is_in_recovery()') != 'f':
         stop(new + ' is still in recovery')
-    after = psql(new, COUNTS)
+    after = psql(new, check)
     if after != before:
         stop('counts differ after switchover: %s vs %s' % (before, after))
-    k('patch', 'cluster.postgresql.cnpg.io', env + '-db', '--type', 'merge', '-p', '{"spec":{"instances":1}}')
+    k('patch', 'cluster.postgresql.cnpg.io', CLUSTER or env + '-db', '--type', 'merge', '-p', '{"spec":{"instances":1}}')
     wait('old instance removed', healthy(env, 1, new), 300)
     log('database moved: primary', new, 'counts', after)
 
@@ -206,10 +218,25 @@ def migrate_backups(env, logs):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('environment')
+    ap.add_argument('environment', nargs='?')
+    ap.add_argument('--namespace', default=NS)
     ap.add_argument('--logs', default=os.path.expanduser('~/hmlab-lvm-migration-logs'))
+    ap.add_argument('--database-only', action='store_true')
+    ap.add_argument('--cluster')
+    ap.add_argument('--database', default='odoo')
     a = ap.parse_args()
-    log('== migrating', a.environment)
+    NS, DATABASE = a.namespace, a.database
+    if a.database_only:
+        if not a.cluster:
+            stop('--database-only needs --cluster')
+        CLUSTER = a.cluster
+        log('== migrating database', a.cluster, 'in', NS)
+        migrate_database(a.cluster)
+        log('== done', a.cluster)
+        sys.exit(0)
+    if not a.environment:
+        stop('name an environment')
+    log('== migrating', a.environment, 'in', NS)
     preflight(a.environment)
     migrate_database(a.environment)
     preflight(a.environment)
