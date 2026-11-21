@@ -27,6 +27,11 @@ if command -v helm >/dev/null 2>&1; then
   reg=$(helm template hmlab-registry ./providers/hmlab/registry/chart -n hmlab-platform -f providers/hmlab/registry/values-hmlab.yaml)
   [ "$(printf '%s\n' "$reg" | grep -c 'runAsNonRoot: true')" = 2 ] || { echo 'Registry containers must set runAsNonRoot'; exit 1; }
   [ "$(printf '%s\n' "$reg" | grep -cE 'image: .+@sha256:[0-9a-f]{64}')" = 2 ] || { echo 'Registry images must be digest-pinned'; exit 1; }
+  # HMLAB portal must not create or delete PersistentVolumes (security review N1).
+  pvrules=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml |
+    python3 -c 'import sys,yaml; print(" ".join(v for d in yaml.safe_load_all(sys.stdin) if d and d["kind"]=="ClusterRole" and d["metadata"]["name"].endswith("storage-reader") for r in d["rules"] if "persistentvolumes" in r["resources"] for v in r["verbs"]))')
+  case " $pvrules " in *" create "*|*" delete "*) echo "HMLAB portal must not create or delete PersistentVolumes ($pvrules)"; exit 1;; esac
   # Projects namespace Pod Security (security review N8): restricted by default, baseline only as rollback.
   hm='-f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml'
   helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm | grep -q 'pod-security.kubernetes.io/enforce: restricted' ||

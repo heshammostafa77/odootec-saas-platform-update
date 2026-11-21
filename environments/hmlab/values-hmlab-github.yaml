@@ -55,7 +55,9 @@ github:
     # growableStorageClass, placed by free space per worker (no pre-made pool volumes).
     growableNewEnvironments: true
     storageSize: 2Gi
-    checkLocalCapacity: true
+    # Off since 2026-11-21 (security review N1): growable hmlab-lvm volumes need no local-PV capacity
+    # checks, and true would grant the portal PV delete rights again.
+    checkLocalCapacity: false
     databaseInstances: 1
     postgresImage: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
     odooImage: docker.io/library/odoo@sha256:a97a7665e2b9fd890e12785491a2c91d779f800bcbc30873dada1c8748b28f1c

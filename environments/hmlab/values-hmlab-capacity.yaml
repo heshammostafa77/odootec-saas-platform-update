@@ -1,7 +1,9 @@
 github:
   provisioning:
+    # Off since 2026-11-21 (security review N1): every environment is on hmlab-lvm, so the portal no
+    # longer creates or deletes PersistentVolumes. Turning this on again restores PV create rights.
     localVolumeRecycling:
-      enabled: true
+      enabled: false
       rootPath: /var/lib/hmlab-volumes
       nodes: [k8s-w01, k8s-w02]
     branchDeletion:
