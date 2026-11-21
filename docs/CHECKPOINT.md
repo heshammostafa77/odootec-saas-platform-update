@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## RustFS admin key moved off the cluster (N2) (2026-11-21)
+
+- **Where the key is now:** in the password manager, entry **"HMLAB RustFS admin"** (access key and
+  secret key).
+- **Deleted:** `kube-system/hmlab-rustfs-admin`, at about 17:35 UTC. Before that, no workload, job or
+  RBAC rule referenced it.
+- **Tool change:** `providers/hmlab/rustfs/scoped_keys.py` (#337) reads the key from
+  `RUSTFS_ADMIN_ACCESS_KEY_ID` / `RUSTFS_ADMIN_SECRET_ACCESS_KEY` for each run. It takes only the
+  public CA from `kube-system/hmlab-rustfs` and never writes the key into a Secret. Run it with
+  `read -rs` from the password manager (see the script header).
+- **Checks:**
+  - A hash sweep of every Secret finds no copy of the key.
+  - `scoped_keys.py check` passes for all six scoped namespaces.
+  - ContinuousArchiving is True on `platform-db`, `odootec-store-db`, `odootec-demos-db` and
+    `demos-engine-catalog`.
+- **Copies left:**
+  - `~/.hmlab/rustfs-secret-backups/` on cp01, due for deletion after tonight's backups succeed;
+  - encrypted external backups on Proxmox taken before today.
+- **If the password-manager entry is lost,** recover the key from the RustFS server's own
+  configuration on 10.0.0.54.
+
 ## Limits for platform-db and the subscription placeholders live (N12) (2026-11-21)
 
 PR #333 (`4898b7f`) sets the following:
@@ -683,8 +704,7 @@ Security review N2 steps 2–4. PR #288 adds `providers/hmlab/rustfs/scoped_keys
   tonight's scheduled backups (00:30 Store, 01:00 tenants, 02:30 etcd) have succeeded.
 - Follow-ups:
   - per-project keys for tenant backups (portal code)
-  - move the admin key off-cluster and delete `kube-system/hmlab-rustfs-admin`; cluster-wide
-    Secret readers can still reach it
+  - ~~move the admin key off-cluster~~: done the same day (see the entry at the top)
   - etcd has grown to 328 MB, up from 181 MB after the 2026-11-16 cleanup
 
 ## RustFS object lock: COMPLIANCE, 14 days (2026-11-21)

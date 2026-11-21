@@ -166,9 +166,10 @@ affect OpenEBS provisioning.
 >   unconditioned `s3:ListBucket`, so every key sees object names and sizes but not contents.
 > - Still open:
 >   - Tenants share the `hmlab-project-backups` key. Per-project keys need portal code.
->   - The admin key is still in-cluster, where cluster-wide Secret readers such as the CNPG,
->     cert-manager and OpenEBS operators can read it. Move it to the password manager and delete
->     the Secret.
+>   - ~~The admin key is still in-cluster.~~ **Done 2026-11-21:** the key is in the password manager
+>     ("HMLAB RustFS admin"), and `kube-system/hmlab-rustfs-admin` is deleted. `scoped_keys.py` reads
+>     it from the environment for each run (#337). A hash sweep of every Secret finds no copy. Older
+>     encrypted external backups on Proxmox still hold it; new ones do not.
 >   - Backups have no client-side encryption.
 
 **High.** The Secret `hmlab-rustfs` holds the **same** access key (identical hash) in
