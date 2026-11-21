@@ -7343,7 +7343,10 @@ FortiGate could clamp for the whole LAN.
   Resources: the PostgreSQL and rollback volumes can grow (never shrink) on `hmlab-lvm` within the worker's
   free space. A lower Odoo memory limit is refused while the Odoo Workers limits would not fit. The
   record's `saasSizing` follows changes. Verified: both releases match their renders, values unchanged
-  apart from the image, Store `/` and `/admin` 200, new form text served. Not yet tried live from the
-  Store (suggested first test: loadtest1's rollback volume 2 → 3 GiB). Rollback:
+  apart from the image, Store `/` and `/admin` 200, new form text served. Live test 11:23 UTC: the owner grew loadtest1's
+  (`saas-4344…`) rollback volume from 2 to 3 GiB in the Store. The claim request, the PV and the OpenEBS
+  logical volume became 3 GiB. The filesystem step shows `NodeResizePending` because no pod mounts the
+  volume, so it completes at the next build's mount (normal). The record in `portal_catalog.records`
+  shows `backupGiB: 3`. No PostgreSQL or Odoo restart; site 200. Rollback:
   `helm rollback odootec-store 74 -n odootec-store` and `helm rollback platform-setup 239 -n hmlab-platform`.
 
