@@ -73,9 +73,10 @@ Odoo, database, build, backup and import pods keep their own policies. On 2026-1
 pods in `hmlab-projects` and `demos-projects` were checked offline: the only pods without an
 ingress policy were those four pages, so nothing loses traffic.
 
-The flag is on in the DigitalOcean profile and opt-in on HMLAB. To enable it there, upgrade with
-`--set github.provisioning.defaultDenyIngress=true` and check one paused subscription page and one
-stopped Staging page through the gateway. To roll back, upgrade with the flag `false`.
+The flag is on in the DigitalOcean profile and, since 2026-11-21, on HMLAB as well: portal 249
+(`hmlab-projects`) and demos-engine 19 (`demos-projects`). Test pods confirmed that the gateway
+data-plane namespace reaches a placeholder page's `/healthz` while `hmlab-platform` is blocked, in
+both namespaces. To roll back, upgrade the release with the flag `false`.
 
 ## Not covered
 

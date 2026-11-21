@@ -3,6 +3,33 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Projects default-deny ingress enabled on HMLAB (N9) (2026-11-21)
+
+- **`platform-setup` 248 → 249** and **`demos-engine` 18 → 19** (14:58 UTC). Each was upgraded from
+  the chart stored in its Helm release record, which re-rendered live exactly, with
+  `--reset-then-reuse-values --set github.provisioning.defaultDenyIngress=true`.
+  - The diff for each was only the two NetworkPolicies `project-default-deny-ingress` and
+    `project-placeholder-pages`, the flag in `github.json`, and the app checksum. The manifests
+    equal the reviewed renders.
+- **Before:** in `hmlab-projects` (32 running pods) and `demos-projects` (6), the only pods without
+  an ingress policy were the four placeholder pages, all covered by the new allow rule. No route
+  sent traffic to a placeholder page, and the portal does not connect to them; its health checks go
+  to the Odoo services, which have their own policies.
+- **Proof:** short-lived restricted test pods fetched a placeholder page's `/healthz`.
+
+  | From | `build-maintenance.hmlab-projects` | `subscription-expired.demos-projects` |
+  | --- | --- | --- |
+  | `envoy-gateway-system` | ALLOWED | ALLOWED |
+  | `hmlab-platform` | BLOCKED | BLOCKED |
+
+  The test pods were removed.
+- **After:** all 19 public hostnames return 2xx/3xx/4xx as before. All 15 tenant deployments are
+  Ready and every CNPG cluster is healthy.
+- **Repo:** `defaultDenyIngress: true` added to `values-hmlab-github.yaml` and
+  `hmlab-demos/engine.yaml`. `scripts/check.sh` now requires both policies for HMLAB and the demo
+  engine.
+- **Rollback:** upgrade with `--set github.provisioning.defaultDenyIngress=false`.
+
 ## Public gateway moved from metallb-test to hmlab-gateway (N6) (2026-11-21)
 
 The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certificates moved out of
