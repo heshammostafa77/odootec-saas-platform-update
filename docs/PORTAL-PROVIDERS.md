@@ -72,6 +72,11 @@ in any order; phase 7 needs all of them.
    Deletion needs no change: volumes with the `Delete` reclaim policy go with their claims, and
    `Retain` volumes still stop for administrator cleanup. The installer's UID/resourceVersion
    cleanup receipts (`cloud-storage.mjs`) are left for the phase 7 decision on the pilot journal.
+   In `local` mode, `growableStorageClass` (HMLAB: `hmlab-lvm`, OpenEBS LVM LocalPV) marks
+   databases moved onto growable volumes. For those volumes, builds skip the root-disk reserve, since
+   the volume is its own logical volume. Infrastructure reads kubelet volume usage for any
+   `<env>-db-<n>` claim. Deletion scrubs a retained volume, then sets it to `Delete` so the CSI driver
+   removes it instead of recycling it.
 3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission
    (`chooseCsiPlacement` in `staging-capacity.mjs`) reserves the new environment's Odoo pod, each
    database instance on a distinct worker, and its build-backup volume against node allocatable

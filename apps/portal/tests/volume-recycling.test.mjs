@@ -79,3 +79,14 @@ test('disabled recycling adds no API calls',async()=>{
  const r=localVolumeRecycler(()=>{throw Error('unexpected');},{},{project:'sample',workloadNamespace:'test'});
  await r.prepare();await r.restore();
 });
+
+test('growable volumes are the configured class on the OpenEBS LVM driver only', async () => {
+  const { growableVolume } = await import('../chart/app/volume-recycling.mjs');
+  const volume = { spec: { storageClassName: 'hmlab-lvm', csi: { driver: 'local.csi.openebs.io' } } };
+  const settings = { growableStorageClass: 'hmlab-lvm' };
+  assert.equal(growableVolume(volume, settings), true);
+  assert.equal(growableVolume(volume, {}), false, 'off without the setting');
+  assert.equal(growableVolume({ spec: { ...volume.spec, storageClassName: 'other' } }, settings), false);
+  assert.equal(growableVolume({ spec: { storageClassName: 'hmlab-lvm', local: { path: '/x' } } }, settings), false, 'a pool volume is never growable');
+  assert.equal(growableVolume(null, settings), false);
+});
