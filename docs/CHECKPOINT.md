@@ -7401,4 +7401,17 @@ FortiGate could clamp for the whole LAN.
   `X` is tracked too. Each must decompress to exactly the indexed source, or the guard fails with the
   `gzip -n -9 -c X > X.gz` command to fix it. This closes the gap noted for PR #268, where
   `project-workload.mjs.gz` nearly shipped stale.
+- **Staging disks, guard and guide (2026-11-21, while the owner was away; they had asked for the
+  remaining tasks to be completed):**
+  - PR #290 (`51d3679`): the repository guard blocks stale compressed twins (`X.gz` ≠ `X`).
+  - PR #293 (`bbb3708`): a Staging branch's **Settings → Disks** grows that environment's database and
+    rollback disks online (`/api/project-size?environment=<staging>`; size changes are refused for
+    Staging). The Portal Project Guide PDF is rebuilt (`docs/guides/render.mjs`, Playwright 1.50.1
+    installed outside the repo with the cached Chromium).
+  - Deployed `platform-setup` 240 → **241** and `platform-ui-preview` 89 → **90** (no values change;
+    renders matched, the new bundle is served, the API refuses unauthenticated requests, no errors).
+    Rollback: `helm rollback platform-setup 240` / `platform-ui-preview 89`.
+  - Not done without the owner: a live Staging disk grow and a live size change (both need the owner's
+    portal login), and the decision whether SaaS subscription owners may change Odoo Workers in the
+    portal (hidden for subscriptions today).
 
