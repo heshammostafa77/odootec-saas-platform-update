@@ -3,6 +3,39 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## PV patch admission policy live (N1 fully closed) (2026-11-21)
+
+PR #320 (`4b21955`) adds `apps/portal/chart/templates/pv-patch-policy.yaml`. It renders one
+ValidatingAdmissionPolicy and binding per release that holds PV `patch`, matched to that release's
+own ServiceAccount.
+
+- **Deployed** at 15:47 UTC:
+  - **`platform-setup` 249 → 250** and **`demos-engine` 20 → 21**.
+  - Each was upgraded from the chart stored in its release record, with only the new template
+    added. Before the upgrade, each stored chart re-rendered live exactly. The only diff was the
+    policy and its binding; no restart.
+  - The manifests equal the reviewed renders.
+- **Policies:** `hmlab-platform-platform-setup-pv-patch` and `demos-engine-demos-engine-pv-patch`
+  (Deny, `failurePolicy: Fail`). For PV updates by that identity:
+  - the reclaim policy may only become `Delete`, and only on an OpenEBS CSI volume;
+  - `claimRef`, capacity, access modes, class, mount options, volume mode, node affinity, labels,
+    annotations and finalizers must not change.
+- **Sandbox test before merging:** a throwaway ServiceAccount and PVs, all removed.
+  - Allowed: the CSI reclaim switch to Delete.
+  - Denied: Delete on a local PV, a `claimRef` rebind, a resize, a class change, a new label,
+    dropped finalizers.
+  - An admin label change was unaffected.
+- **Live check:** server-side dry-run patches as the real ServiceAccounts on a `loadtest1` PV. For
+  both identities, add-label and rebind were **denied** and reclaim→Delete was allowed. The PV was
+  unchanged. The portal, demos and tenant sites return 200.
+- **Known warning:** the API server's type check reports `spec.capacity` as an undefined field in
+  validation 3. This is a CEL schema-conversion gap for the quantity map. At runtime the rule works:
+  the sandbox denied a resize, and an erroring rule would deny every match under `Fail`.
+  Follow-up: move the capacity comparison into its own validation, so a future type-check change
+  cannot affect the other fields.
+- **Rollback:** `helm rollback platform-setup 249` and `helm rollback demos-engine 20`, or delete
+  the two bindings.
+
 ## demos-engine 20: no PV create or delete (N1 closed) (2026-11-21)
 
 - `demos-projects` no longer has any local-class PVs. The demo tenant's database, its rollback

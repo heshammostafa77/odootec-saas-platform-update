@@ -85,7 +85,8 @@ listed.
 > - **demos-engine:** fixed the same day (demos-engine 20). Its demos are growable on `hmlab-lvm`. A
 >   sweep of every bound ServiceAccount finds only `kube-system/persistent-volume-binder` and the
 >   OpenEBS LVM controller able to create PVs.
-> - PV `patch` is limited by the ValidatingAdmissionPolicy `<namespace>-<release>-pv-patch`
+> - PV `patch` is limited by the ValidatingAdmissionPolicy `<namespace>-<release>-pv-patch`, live
+>   since portal 250 and demos-engine 21,
 >   (`apps/portal/chart/templates/pv-patch-policy.yaml`). Each release's ServiceAccount may only switch
 >   an OpenEBS CSI volume's reclaim policy to `Delete`. A live sandbox test showed that `claimRef`,
 >   capacity, class, labels and finalizers are all refused, along with `Delete` on a local PV.
