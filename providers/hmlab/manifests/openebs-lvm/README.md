@@ -136,3 +136,30 @@ Production build that bumped `e2e_probe` to 20.0.1.0.8 (build `build-11491196…
 ran quiescing → backing_up → upgrading → deploying → succeeded. It wrote a 7.0 MB rollback snapshot to
 the new volume and pruned the oldest dump, keeping two. The database and site were healthy afterwards.
 
+## Internal batch (2026-11-21, 08:31–08:44 UTC)
+
+`migrate-environment.py <environment>` runs both moves above with a check at every step. It stops
+on anything unexpected, and a rerun skips what is already done. It skips step 6 of the database
+method (anti-affinity stays `preferred`), so each environment has one ~30 s restart plus a few
+seconds at the switchover. It pins the database to the worker it was on.
+
+| Environment | Database counts (before = after) | Rollback files |
+|---|---|---|
+| construction-saas-kit | 4/5/73/101 | 2 |
+| hmlab-ee20-verify | 4/5/14/23 | 6 |
+| build-e2e-test-stg-62c6021d77cd | 4/5/67/54 | 3 |
+| build-e2e-test-stg-ec12e1cc1a2e | 4/5/67/54 | 1 |
+| construction-saas-kit-stg-62c6021d77cd | 4/5/65/101 | 2 |
+| hmlab-ee20-verify-stg-ae045e64479e | 4/7/39/59 | 4 |
+| hmlab-ee20-verify-stg-ec12e1cc1a2e | 4/7/39/59 | 2 |
+
+Each took under 2 minutes. Page checks every 2 s showed 4–7 failures per environment. 47 finished
+build pods were removed, with their logs saved outside Git. Afterwards all eight internal
+environments (with e2e-test) were healthy on `hmlab-lvm`, and each site answered 200. The old pool
+volumes are *Released* and kept as rollbacks. Some *Released* `hmlab-project-local` volumes predate
+this work and were not touched.
+
+Remaining on the pools: the SaaS subscriptions (`saas-…`; each customer needs approval and a window)
+and the demos-engine copy in `demos-projects`. New environments still get pool volumes until
+provisioning places them on `hmlab-lvm`.
+
