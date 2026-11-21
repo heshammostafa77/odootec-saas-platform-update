@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Registry declares runAsNonRoot, images digest-pinned (N8, N11) (2026-11-21)
+
+- PR #306 (`bf73dd8`). **`hmlab-registry` 5 → 6** at 13:32 UTC, from `git archive` of `main` with
+  `--reset-then-reuse-values`. The Recreate rollout took 13 s.
+- The containers already ran as uid 1000 (registry) and 101 (nginx proxy). They now also declare
+  `runAsNonRoot`. Images are pinned to the digests running since 2026-11-12, so the bytes are
+  unchanged:
+  - `registry:3.0.0@sha256:6c5666b8…`
+  - `nginx:1.30.6-alpine@sha256:0e52bd05…`
+- The render differed from live only by those fields, the manifest equals the reviewed render, and
+  both containers report the same image IDs and uids.
+- Checks:
+  - Unauthenticated `/v2/` returns 401.
+  - Pull credential: manifest and layer GET return 200, PUT returns 401.
+  - Push credential: re-PUT of `odoo-platform:18-enterprise-n3-b13dcd5` with the same manifest
+    returned 201 with the same digest, so storage is still writable.
+- Log noise, not caused by this change: registry 3.0's OpenTelemetry exporter fails to reach
+  `localhost:4318` every 10 s. Follow-up: set `OTEL_TRACES_EXPORTER=none`.
+- `hmlab-platform` (not Helm-owned) now dry-runs clean under `restricted`. Labelling it is the next
+  N8 step.
+- Rollback: `helm rollback hmlab-registry 5`.
+
 ## Infrastructure namespaces enforce Pod Security restricted (N8 step 1) (2026-11-21)
 
 `cnpg-system`, `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` have been labelled
