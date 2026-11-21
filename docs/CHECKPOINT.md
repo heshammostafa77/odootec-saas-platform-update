@@ -3,6 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal 242: non-root build Jobs (N8) and one-year HSTS (N10) (2026-11-21)
+
+- **Portal `platform-setup` 241 → 242** (12:41 UTC), from `git archive 82aff84` (main with #291, #292
+  and #294) with `--reset-then-reuse-values --set gateway.hsts=max-age=31536000`.
+- Revision 241 had been deployed by another session at 11:47. Its render from `82aff84` with the
+  installed values differed from live in only three places:
+  - `builds.mjs.gz`: only the `runAsNonRoot` line, checked by decompressing both versions
+  - the portal checksum
+  - with the `--set`, the `platform-setup` HTTPRoute, which differs only by the HSTS value on its
+    3 rules
+- N9's default-deny is **not** enabled: `defaultDenyIngress` is unset in the installed values.
+- Checks:
+  - The 242 manifest equals the reviewed render, and the pod serves the new `builds.mjs`.
+  - The pod still uses the `hmlab-platform` RustFS key. The installation ID and the Odoo 18 image
+    (`…e79bb080d954`) are kept.
+  - The portal returns 200, with `strict-transport-security: max-age=31536000` on `/`,
+    `/api/projects` and the Shell socket route.
+- N8 proof without a real build: server dry-runs in `odootec-store` (`restricted`) of a live
+  build backup pod's spec. The old spec was **forbidden**; with `runAsNonRoot` it was accepted.
+  Nothing was created.
+- `kubectl label --dry-run=server … enforce=restricted`: `demos-projects` is clean.
+  `hmlab-projects` still warns only about 4 completed pre-fix build backup pods, which disappear
+  with their Jobs. Moving both namespaces to `restricted` is a separate, approved step.
+- Not yet live:
+  - Store and demos HSTS (`max-age=300` until their next upgrade)
+  - N9 default-deny on HMLAB
+- Rollback: `helm rollback platform-setup 241`.
+
 ## RustFS scoped keys per namespace (2026-11-21)
 
 Security review N2 steps 2–4. PR #288 adds `providers/hmlab/rustfs/scoped_keys.py`
