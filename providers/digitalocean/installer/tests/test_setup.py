@@ -59,7 +59,7 @@ class BootstrapTests(unittest.TestCase):
  def test_namespaces_enforce_pod_security_and_only_namespaces_carry_the_label(self):
   items=boot.objects(self.c);label='pod-security.kubernetes.io/enforce'
   namespaces={x['metadata']['name']:x['metadata']['labels'][label] for x in items if x['kind']=='Namespace'}
-  expected={self.c['platformNamespace']:'restricted',self.c['projectsNamespace']:'baseline',self.c['storeNamespace']:'restricted',self.c['transferNamespace']:'restricted'}
+  expected={self.c['platformNamespace']:'restricted',self.c['projectsNamespace']:'restricted',self.c['storeNamespace']:'restricted',self.c['transferNamespace']:'restricted'}
   self.assertEqual(namespaces,expected)
   for x in items:
    if x['kind']!='Namespace':self.assertNotIn(label,x['metadata']['labels'],x['kind'])

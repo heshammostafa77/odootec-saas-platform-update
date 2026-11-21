@@ -49,7 +49,7 @@ def prepare(infra,c,installer,portal,policy,cache,output):
  for step in plan['steps']:
   for o in step['objects']:
    if o['kind']=='Certificate':o['spec']['secretTemplate']={'labels':{'odoo-platform.io/installation':c['installation']}}
-   if o['kind']=='Namespace' and o['metadata']['name']==c['projectsNamespace']:o['metadata']['labels']['pod-security.kubernetes.io/enforce']='baseline'
+   if o['kind']=='Namespace' and o['metadata']['name']==c['projectsNamespace']:o['metadata']['labels']['pod-security.kubernetes.io/enforce']='restricted'
  metadata={'schemaVersion':1,'infrastructure':infra,'config':c,'installerPolicy':installer,'portalPolicy':portal,'deploymentPolicy':policy,'descriptor':descriptor,'bootstrapPlan':plan,'executionSources':execution_sources(),'sourceRevision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'artifactsSHA256':file_digest(ROOT/'dependencies/artifacts.lock.json'),'resourcesCreated':False,'deployed':False}
  metadata['bundleSHA256']=digest(metadata);out.mkdir(parents=True)
  private_write(out/'deployment.json',metadata)

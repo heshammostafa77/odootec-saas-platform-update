@@ -22,6 +22,14 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
+  # Projects namespace Pod Security (security review N8): restricted by default, baseline only as rollback.
+  hm='-f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml'
+  helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm | grep -q 'pod-security.kubernetes.io/enforce: restricted' ||
+    { echo 'The projects namespace must enforce restricted by default'; exit 1; }
+  helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm --set github.provisioning.podSecurity=baseline |
+    grep -q 'pod-security.kubernetes.io/enforce: baseline' || { echo 'podSecurity=baseline must render baseline'; exit 1; }
+  if helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm --set github.provisioning.podSecurity=privileged >/dev/null 2>&1; then
+    echo 'podSecurity must refuse privileged'; exit 1; fi
   # Projects default-deny ingress (security review N9): on in the DigitalOcean profile, opt-in on HMLAB.
   denies=$(helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
