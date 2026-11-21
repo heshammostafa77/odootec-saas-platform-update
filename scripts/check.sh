@@ -30,7 +30,9 @@ if command -v helm >/dev/null 2>&1; then
   # HMLAB portal must not create or delete PersistentVolumes (security review N1).
   pvrules=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml |
-    python3 -c 'import sys,yaml; print(" ".join(v for d in yaml.safe_load_all(sys.stdin) if d and d["kind"]=="ClusterRole" and d["metadata"]["name"].endswith("storage-reader") for r in d["rules"] if "persistentvolumes" in r["resources"] for v in r["verbs"]))')
+    awk '/^---/{doc=0} /^kind: ClusterRole$/{cr=1} /^kind: /&&!/ClusterRole$/{cr=0} cr&&/name: .*storage-reader$/{doc=1}
+      doc&&/resources: \["persistentvolumes"\]/{pv=1;next} doc&&pv&&/verbs:/{print;pv=0}' | tr -d '[]",' | sed 's/verbs://' | tr -s ' \n' ' ')
+  case " $pvrules " in *" get "*) ;; *) echo "Could not read the portal PersistentVolume rules ($pvrules)"; exit 1;; esac
   case " $pvrules " in *" create "*|*" delete "*) echo "HMLAB portal must not create or delete PersistentVolumes ($pvrules)"; exit 1;; esac
   # Projects namespace Pod Security (security review N8): restricted by default, baseline only as rollback.
   hm='-f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml'
