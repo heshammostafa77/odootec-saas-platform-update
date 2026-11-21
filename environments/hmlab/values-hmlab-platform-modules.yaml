@@ -12,7 +12,9 @@ github:
       - id: 18-enterprise
         version: "18.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:956574471aedf64897d7b51b6c950f00761359f6f4dde14fde00010de479a1fe
+        # 956574471aed plus /entrypoint.sh without --db_password when PGPASSWORD is set
+        # (images/odoo-entrypoint, security review N3).
+        image: registry.dev.odootec.com/odoo-platform@sha256:915d204fe35fea6b0bdbe312da54ee3e6b77a7fcb92beb8e1950e79bb080d954
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true

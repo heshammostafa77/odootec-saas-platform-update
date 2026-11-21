@@ -84,9 +84,9 @@ class Registry:
                                          headers={'Authorization': self.header, **(headers or {})})
         try:
             with urllib.request.urlopen(request, context=self.context, timeout=120) as response:
-                return response.status, dict(response.headers), response.read()
+                return response.status, {k.lower(): v for k, v in response.headers.items()}, response.read()
         except urllib.error.HTTPError as error:
-            return error.code, dict(error.headers), error.read()
+            return error.code, {k.lower(): v for k, v in error.headers.items()}, error.read()
 
     def get(self, path, accept=None):
         status, headers, body = self.call('GET', path, headers={'Accept': accept} if accept else None)
@@ -104,7 +104,7 @@ class Registry:
         status, headers, _ = self.call('POST', f'/v2/{repository}/blobs/uploads/', data=b'')
         if status != 202:
             raise SystemExit(f'Blob upload start returned {status}')
-        location = urllib.parse.urljoin(self.base, headers['Location'])
+        location = urllib.parse.urljoin(self.base, headers['location'])
         location += ('&' if '?' in location else '?') + 'digest=' + urllib.parse.quote(digest)
         status, _, _ = self.call('PUT', location, data=data, absolute=True,
                                  headers={'Content-Type': 'application/octet-stream', 'Content-Length': str(len(data))})
@@ -144,7 +144,7 @@ def main():
                                        headers={'Content-Type': manifest['mediaType']})
     if status != 201:
         raise SystemExit(f'Manifest upload returned {status}')
-    published = headers.get('Docker-Content-Digest')
+    published = headers.get('docker-content-digest')
     if published != sha(manifest_bytes):
         raise SystemExit(f'Registry reported {published}, expected {sha(manifest_bytes)}')
     print(f'published {host}/{repository}@{published} (tag {args.tag})')
