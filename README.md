@@ -216,6 +216,8 @@ Enterprise 18.0, 19.0, and 20.0 alongside the existing Community 20.0 default.
 Each catalog entry specifies `id`, `version`, `edition`, a pinned `image`,
 `imagePullSecret`, `addonsPath`, and `sharedStateConfigMap`. For another provider,
 configure its registry address and create the pull Secret in the project namespace.
+The image's repository must also be listed in `github.provisioning.workloadPolicy`. Otherwise
+the portal's admission policy (security review N7) refuses its workloads, and `scripts/check.sh` fails.
 
 A project records its release when reserved. Retries must use that release, and
 staging environments inherit it. This workflow creates fresh databases; selecting

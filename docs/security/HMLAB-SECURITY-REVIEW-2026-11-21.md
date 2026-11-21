@@ -308,6 +308,43 @@ the `allowedRoutes` selector and every HTTPRoute `parentRef`. That move needs a 
 
 ### N7 Portal RBAC is broad inside hmlab-projects
 
+> **2026-11-21, workload policy written, not yet deployed.** `templates/workload-policy.yaml`
+> renders four ValidatingAdmissionPolicies per portal: one each for Deployments, Jobs, CronJobs
+> and CNPG Clusters. They match only the release ServiceAccount in its projects namespace, on
+> CREATE and UPDATE. Every pod template must:
+>
+> - use an image from `github.provisioning.workloadPolicy`, in init containers too;
+> - run as the `default` ServiceAccount with `automountServiceAccountToken: false` and no projected
+>   token;
+> - reference only the `hmlab-registry-pull` pull Secret.
+>
+> A Cluster must name an allowed PostgreSQL image and no image catalog.
+>
+> On HMLAB the allow list has the CNPG `18.6-system-trixie` image by exact tag, and digest-pinned
+> `odoo-enterprise`, `odoo-platform`, `docker.io/library/odoo` and `nginx-unprivileged:1.30.6-alpine`.
+> `scripts/check.sh` fails if an image in the HMLAB values is missing from that list.
+>
+> Checks:
+>
+> - In a throwaway namespace with a test ServiceAccount, 26 admission cases pass. Look-alike
+>   repositories, tag suffixes, short digests, other ServiceAccounts, projected tokens, other pull
+>   Secrets and image catalogs are all denied. An admin user is not matched.
+> - UPDATE is denied for a bad image or another ServiceAccount.
+> - All 175 live objects in `hmlab-projects` and `demos-projects` pass a server dry-run:
+>   41 Deployments, 123 Jobs, 10 CronJobs and 17 Clusters.
+> - No type-check warnings.
+>
+> `action: Warn` is the rollback.
+>
+> **Still open:**
+>
+> - The policy does not separate tenants. The portal can still `get` any Secret by name and exec into
+>   any pod, so a compromised portal reaches every tenant. A `secretKeyRef` prefix rule would not
+>   change that, so it was left out.
+> - Real isolation needs a design change: a namespace per tenant, or separate short-lived identities
+>   for the Shell and for provisioning.
+> - The DigitalOcean values do not set `workloadPolicy` yet.
+
 **Medium. Known** ([13-known-issues](../handover/13-known-issues-and-shortcuts.md#security-debt-and-unverified-controls)).
 Role `platform-setup-projects` grants `pods/exec`, Secrets get/create/patch/delete, and
 Deployments, Jobs, CronJobs, Services, HTTPRoutes and CNPG Clusters create/patch/delete. A
