@@ -138,6 +138,8 @@ github:
         sharedStateConfigMap: project-shared-state
     nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     gatewayDataPlaneNamespace: envoy-gateway-system
+    # Deny ingress in the projects namespace except what a policy allows (security review N9, on since 2026-11-21).
+    defaultDenyIngress: true
     reservedNames: [portal, engine]
     # No cloudflareDns: the *.demos wildcard record covers every demo.
     # No backups: demos are short-lived and never restored.

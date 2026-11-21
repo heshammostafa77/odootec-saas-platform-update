@@ -30,7 +30,7 @@ listed.
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | ~~Medium~~ **Fixed 2026-11-21** | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Moved to `hmlab-gateway` |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
 | [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: unlabelled infrastructure namespaces and the registry. | Label the clean namespaces |
-| [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
+| [N9](#n9-namespaces-without-default-deny) | ~~Low~~ **Projects fixed 2026-11-21** | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
@@ -368,6 +368,11 @@ short-lived identity.
    `warn=baseline`, so that the exception is documented.
 
 ### N9 Namespaces without default-deny
+
+> **Projects namespaces fixed on 2026-11-21.** `hmlab-projects` (portal 249) and `demos-projects`
+> (demos-engine 19) deny ingress by default. The placeholder pages accept only the gateway data
+> plane, as confirmed with allowed and blocked test pods. Still open: `cnpg-system`,
+> `cert-manager`, `envoy-gateway-system` and `openebs`, plus database egress.
 
 **Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
 `cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the

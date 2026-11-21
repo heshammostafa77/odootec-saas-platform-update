@@ -42,13 +42,16 @@ if command -v helm >/dev/null 2>&1; then
     grep -q 'pod-security.kubernetes.io/enforce: baseline' || { echo 'podSecurity=baseline must render baseline'; exit 1; }
   if helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm --set github.provisioning.podSecurity=privileged >/dev/null 2>&1; then
     echo 'podSecurity must refuse privileged'; exit 1; fi
-  # Projects default-deny ingress (security review N9): on in the DigitalOcean profile, opt-in on HMLAB.
+  # Projects default-deny ingress (security review N9): on in the DigitalOcean profile, on HMLAB and the demo engine.
   denies=$(helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
   [ "$denies" = 2 ] || { echo 'DigitalOcean profile must render the projects default-deny and placeholder policies'; exit 1; }
-  if helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
-    -f environments/hmlab/values-hmlab-github.yaml | grep -q 'name: project-default-deny-ingress'; then
-    echo 'HMLAB must keep projects default-deny opt-in'; exit 1; fi
+  denies=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml | grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
+  [ "$denies" = 2 ] || { echo 'HMLAB must render the projects default-deny and placeholder policies'; exit 1; }
+  denies=$(helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml \
+    --set-string github.installationId=1 | grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
+  [ "$denies" = 2 ] || { echo 'The demo engine must render the projects default-deny and placeholder policies'; exit 1; }
   # storage.mode csi must refuse node-local settings (phase 2).
   for local in provisioning.checkLocalCapacity=true provisioning.localVolumeRecycling.enabled=true \
     provisioning.legacyProjectStorageClass=hmlab-project-local workloadNamespace=legacy addonPilot.workloadNamespace=legacy; do

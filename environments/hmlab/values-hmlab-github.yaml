@@ -86,6 +86,8 @@ github:
     # L2: unprivileged nginx (uid 101) for maintenance/subscription pages and nginx-mode gateways.
     nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     gatewayDataPlaneNamespace: envoy-gateway-system
+    # Deny ingress in the projects namespace except what a policy allows (security review N9, on since 2026-11-21).
+    defaultDenyIngress: true
     reservedNames: [app, hmlab-new-repo-test-stg, registry, sftp]
     cloudflareDns:
       zoneId: 73429d0d4f494285225cc460dab01fe9
