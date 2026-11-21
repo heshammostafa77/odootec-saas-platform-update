@@ -14,7 +14,7 @@ managedHmlabSecret: hmlab-managed-saas-provider
 csp: enforce
 initializeSchema: true
 gateway:
-  hsts: max-age=300
+  hsts: max-age=31536000
 # Keep HMLAB API traffic inside the cluster (security finding H1).
 hmlabApi:
   managedUrl: http://platform-setup-internal.hmlab-platform.svc:8081

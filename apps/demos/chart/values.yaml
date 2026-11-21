@@ -35,7 +35,7 @@ gateway:
   namespace: metallb-test
   # Listener for *.demos.dev.odootec.com (certificate hmlab-demos-wildcard-tls), added to the shared Gateway.
   listener: https-demos
-  hsts: max-age=300
+  hsts: max-age=31536000
 resources:
   requests: {cpu: 50m, memory: 96Mi}
   limits: {cpu: 500m, memory: 256Mi}
