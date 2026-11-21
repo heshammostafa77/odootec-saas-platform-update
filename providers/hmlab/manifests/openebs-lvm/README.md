@@ -180,3 +180,21 @@ Free space in `hmlab-lvm`: k8s-w01 ~259 GiB, k8s-w02 ~284 GiB.
 Remaining on the pools: the demos-engine copy in `demos-projects`. New environments still get pool volumes until
 provisioning places them on `hmlab-lvm`.
 
+## Demos platform (2026-11-21, 09:46–09:57 UTC)
+
+- `demos-engine` 13 → **14** from `main` with `--reset-then-reuse-values --set
+  github.provisioning.growableStorageClass=hmlab-lvm --set github.provisioning.growableNewEnvironments=true`
+  (`environments/hmlab-demos/engine.yaml` matches). This also brought it the app changes since 2026-11-20.
+  The deployed manifest matches the render. New demos get `hmlab-lvm` volumes. The engine has no capacity
+  policy (its limit is `demos.maxRunning: 16`), so the scheduler uses CSIStorageCapacity to place volumes.
+- Running demo `saas-3ad9…` (mango.demos): `migrate-environment.py saas-3ad9… --namespace demos-projects`.
+  Counts 4/15/129/75 identical; the 1 rollback file was verified.
+- Platform databases, `--database-only` with an exact total-row check, after a private `pg_dump` of each
+  (deleted afterwards): `demos-engine-catalog` (2 tables / 3 rows) and `odootec-demos-db` (11 / 70). About
+  4 minutes each (the new instance took longer to join). The public demos site failed 3 of 239 checks.
+  barman-cloud WAL archiving continued on timeline 2: one failed attempt at the switch, then success. The
+  nightly base backup will start the new timeline's backup chain. `../demos/databases.yaml` now says
+  `hmlab-lvm` with each database's worker.
+- No demos claim uses a pool class any more. The `demos-capped-local` and `hmlab-demos-db-local` volumes
+  are Released or Available; retire them with the other pools after a few quiet days.
+

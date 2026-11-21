@@ -22,8 +22,13 @@ spec:
         ensure: present
         login: true
         passwordSecret: {name: demos-engine-catalog-portal}
+  # Moved to growable OpenEBS LVM storage on 2026-11-21 (providers/hmlab/manifests/openebs-lvm); the
+  # instance stays on the worker it was on.
+  affinity:
+    podAntiAffinityType: preferred
+    nodeSelector: {kubernetes.io/hostname: k8s-w01}
   storage:
-    storageClass: hmlab-demos-db-local
+    storageClass: hmlab-lvm
     size: 2Gi
   resources:
     requests: {cpu: 100m, memory: 256Mi}
@@ -47,8 +52,13 @@ spec:
     initdb:
       database: odootec_demos
       owner: odootec_demos
+  # Moved to growable OpenEBS LVM storage on 2026-11-21 (providers/hmlab/manifests/openebs-lvm); the
+  # instance stays on the worker it was on.
+  affinity:
+    podAntiAffinityType: preferred
+    nodeSelector: {kubernetes.io/hostname: k8s-w02}
   storage:
-    storageClass: hmlab-demos-db-local
+    storageClass: hmlab-lvm
     size: 2Gi
   resources:
     requests: {cpu: 100m, memory: 256Mi}
