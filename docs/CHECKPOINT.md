@@ -121,6 +121,23 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## UI 95: creator note explains the free trial and Connect GitHub (2026-11-21)
+
+- PR #318 merged as `20ee8c0`. The note under **Create New** said every project needs a subscription
+  code; one shared `creatorNote()` now offers the free 7-day trial while one is left, says when it is
+  used, and asks to connect GitHub when customer repositories are on (all UI designs).
+- **`platform-ui-preview` 94 → 95** (`--reset-then-reuse-values`), packaged from `git archive 20ee8c0`
+  (`apps/portal apps/ui apps/store/src scripts`; 116 tests, 251942 bytes). Packaging from `apps/ui`
+  alone fails 5 tests, because they read files outside it.
+- Revision 94 was another session's change at 14:44 (the UI route moved from the `metallb-test`
+  gateway to `hmlab-gateway`). The render with the installed values differed from live only by the
+  bundle, so that change is kept. After: the manifest equals the render, the values are unchanged,
+  `/projects` serves `index-DEW3Znri.js`, and `/api/projects` returns 200.
+- **End-to-end test in progress (owner, spare account `heshamadministrator`):** self-service sign-in
+  works (creator, 0 of 3). Connect GitHub showed "OdooTec Portal Sign-in by OdooTec" and was saved at
+  15:34 with scopes `repo`, `admin:repo_hook`, `read:org` (one sealed row). Still to confirm: a trial
+  repository created on that account, the deploy, and a push build.
+
 ## GitHub login OAuth app moved to the OdooTec organization (2026-11-21)
 
 - The portal's sign-in OAuth app **"OdooTec Portal Sign-in"** (client ID `Ov23li8M4oFrVfpyOx58`,
