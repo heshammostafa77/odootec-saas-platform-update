@@ -416,6 +416,28 @@ short-lived identity.
 > (demos-engine 19) deny ingress by default. The placeholder pages accept only the gateway data
 > plane, as confirmed with allowed and blocked test pods. Still open: `cnpg-system`,
 > `cert-manager`, `envoy-gateway-system` and `openebs`, plus database egress.
+>
+> **2026-11-21, database egress written, not yet deployed.** `project-database-egress`
+> (`github.provisioning.databaseEgress`) selects every pod with `cnpg.io/cluster` in the projects
+> namespace. These are the instances plus the initdb, join and import Jobs. They may reach only:
+>
+> - DNS;
+> - the API server (`10.96.0.1/32`, `10.0.0.51/32` on 443/6443);
+> - other database pods in the namespace, on 5432 and 8000.
+>
+> Project clusters have no Barman plugin, so they need no RustFS.
+>
+> **Proven on a throwaway namespace:**
+>
+> - initdb and a replica join across nodes;
+> - a staging-style `initdb.import` clone from `src-rw`;
+> - a primary failover with the old primary rejoining.
+>
+> Probes from a database pod reached the API server and the sibling database, and were blocked to
+> RustFS, `1.1.1.1:443`, `platform-db` in another namespace, and the public gateway.
+>
+> **Still open:** `platform-db` and the Store and demos databases. They archive to RustFS through
+> Barman, so they need a separate policy that also allows `10.0.0.54/32:9000`.
 
 **Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
 `cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the
