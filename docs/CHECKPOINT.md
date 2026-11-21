@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal 246: no PV create or delete (N1) (2026-11-21)
+
+- **Why not `storage.mode: csi`:**
+  - CSI admission (`chooseCsiPlacement` in `staging-capacity.mjs`) skips every worker whose
+    `csinodes` entry has no `allocatable.count` for the driver.
+  - OpenEBS LVM (`local.csi.openebs.io`) reports none on w01 and w02, so HMLAB would have refused
+    every new Production and Staging environment.
+  - A code fix that treats a missing count as unbounded (the Kubernetes API meaning) and adds an LVM
+    free-space check is possible later. The owner chose the values-only route.
+- **Change:** `checkLocalCapacity: false` and `localVolumeRecycling.enabled: false`, with
+  `storage.mode` still `local`.
+  - With every environment growable on `hmlab-lvm`, both settings already did nothing: the capacity
+    and rollback-disk checks return early for growable volumes, the pre-build pool check is skipped,
+    and recycling only handles local PVs, of which no tenant has any.
+  - Repo values updated: `values-hmlab-github.yaml` and `values-hmlab-capacity.yaml`.
+- **Portal `platform-setup` 245 → 246** (14:01 UTC, `--reset-then-reuse-values` plus the two
+  `--set`s).
+  - Revision 245 was another session's. Its render from main equaled live.
+  - The diff was only the two flags in `github.json`, the portal checksum, and the `storage-reader`
+    ClusterRole losing PV `delete` and `create`. It keeps `get`, `list` and `patch`.
+  - Checks: the manifest equals the reviewed render. `kubectl auth can-i` for
+    `system:serviceaccount:hmlab-platform:platform-setup` returns create **no**, delete **no**,
+    and patch, get and list yes. The running config shows both flags off. The portal returns 200
+    with no log errors.
+- `scripts/check.sh` renders the HMLAB values and fails if the portal could create or delete PVs;
+  checked by temporarily setting the old value.
+- Not changed:
+  - `demos-engine` still has PV create and delete, because `demos-projects` uses
+    `demos-capped-local` PVs.
+  - PV `patch` could rebind a Released PV's `claimRef`. A follow-up admission policy can restrict it
+    to `persistentVolumeReclaimPolicy`.
+- Not exercised live: creating a new environment under the new flags. The code paths are the
+  growable ones in use since #268.
+- Rollback: upgrade with both `--set`s back to `true`.
+
 ## Portal 245 / UI 93: self-service sign-up, one-week trials and customer-owned GitHub repositories (2026-11-21)
 
 Owner approved merging and deploying. PRs #304 (self-service and trials) and #311 (Odoo.sh model,
