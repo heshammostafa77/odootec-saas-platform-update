@@ -401,3 +401,19 @@ test('expired trials no longer fill the platform; list mode never deletes; delet
  assert.ok(g.writes.some(w=>w.path.endsWith('/project-other')&&w.body?.data?.deleting==='true'),'a due trial goes through Delete Project');
  assert.ok(!g.writes.some(w=>w.path.endsWith('/project-sample')&&w.body?.data?.deleting),'paid projects are never touched');
 });
+test('Delete Project returns at once and runs in the background; a second click says it is already deleting; only Delete Project marks are resumed',async()=>{
+ const f=fixture({provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com'}},null,{projectSubscriptions:{retire:async()=>{}}});
+ const owner={login:'owner',id:1},del=(name,confirm=name)=>f.call('/api/projects?project='+name,owner,'DELETE',undefined,{'x-hmlab-confirm-project':confirm});
+ assert.equal((await del('other','wrong')).status,400);
+ const first=await del('other');
+ assert.equal(first.status,202);assert.equal(first.body.deleting,'other');assert.match(first.body.message,/Deletion started/);
+ const marks=f.writes.filter(w=>w.path.endsWith('/project-other')&&w.method==='PATCH');
+ assert.deepEqual(marks.map(w=>w.body.data),[{deleting:'true',projectDeletion:'requested'}]);
+ const again=await del('other');
+ assert.equal(again.status,202);assert.match(again.body.message,/already being deleted/);
+ assert.equal(f.writes.filter(w=>w.path.endsWith('/project-other')&&w.method==='PATCH').length,1,'no second mark');
+ Object.assign(f.parent.data,{deleting:'true'});
+ assert.deepEqual(await f.handler.resumeDeletions(),['other'],'a deletion marked elsewhere (SaaS retirement, demos) is never resumed here');
+ Object.assign(f.parent.data,{projectDeletion:'requested',saasOrderId:'7'});
+ assert.deepEqual(await f.handler.resumeDeletions(),['other'],'SaaS projects are never resumed here');
+});

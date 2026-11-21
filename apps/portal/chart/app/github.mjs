@@ -1557,8 +1557,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const due = trialRemovalDate(p.record.data, selfService, now);
       if (!due || Date.parse(due) > now || p.record.data.deleting) continue;
       try {
-        const [status] = await provisionOne(() => deleteProject(p.project, p.project));
-        if (status === 200) { removed.push(p.project); console.info('Expired trial removed:', p.project); }
+        const [status] = await deleteProject(p.project, p.project);
+        if (status === 202) { removed.push(p.project); console.info('Expired trial removal started:', p.project); }
       } catch (error) { console.error('Expired trial removal:', p.project, error.message); }
     }
     return removed;
@@ -1609,6 +1609,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return notifications;
   }
 
+  // Delete Project, in two parts. The request checks, marks the record (deleting + projectDeletion) and
+  // returns at once; the clean-up runs in the background, waits its turn for the provisioning lock instead
+  // of failing, and is resumed after a portal restart by the sweep below (every step is safe to repeat).
+  const deletionsRunning = new Map();
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
+  async function whenFree(operation) {
+    for (;;) { if (!provisioning) return provisionOne(operation); await pause(1000); }
+  }
   async function deleteProject(name, confirmation) {
     if (!slug.test(name) || confirmation !== name) {
       return [400, { error: 'Type the exact project name to confirm deletion.' }];
@@ -1618,26 +1626,51 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (record.data.saasOrderId || record.data.saasWorkspaceOrderId) {
       return [409, {error:'SaaS subscriptions are protected from project deletion. Manage the subscription in Store Admin.'}];
     }
+    if (record.data.deleting === 'true' && record.data.projectDeletion === 'requested') {
+      startDeletion(name);
+      return [202, { deleting: name, message: 'This project is already being deleted. It disappears from Projects when it is removed.' }];
+    }
     if (builds && await builds.hasActive(name)) return [409, { error: 'Wait for active builds and rollouts to finish before deleting the project.' }];
-    const path = projectMaps + '/' + record.metadata.name;
     const environments = [dynamicPilot(record), ...stagingEnvironments(record.data).map(stage => stagingPilot(dynamicPilot(record), stage))];
     for (const environment of environments) {
       const current = await kubernetes(workload(environment));
       if (current.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active rollout or database recovery to finish before deleting the project.' }];
     }
-    if (!record.data.deleting) {
-      const marked = await catalogRequest(path, {
-        metadata: { resourceVersion: record.metadata.resourceVersion },
-        data: { deleting: 'true' }
-      }, 'PATCH');
-      if (marked.status !== 200) throw new Error('Could not start deletion. Retry Delete Project.');
-    }
+    const marked = await catalogRequest(projectMaps + '/' + record.metadata.name, {
+      metadata: { resourceVersion: record.metadata.resourceVersion },
+      data: { deleting: 'true', projectDeletion: 'requested' }
+    }, 'PATCH');
+    if (marked.status !== 200) throw new Error('Could not start deletion. Retry Delete Project.');
+    startDeletion(name);
+    return [202, { deleting: name, message: 'Deletion started. The project disappears from Projects when it is removed.' }];
+  }
+  function startDeletion(name) {
+    if (deletionsRunning.has(name)) return deletionsRunning.get(name);
+    const run = (async () => {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        try {
+          const [status, body] = await whenFree(() => finishDeletion(name));
+          if (status === 200 || status === 404) return status;
+          console.error('Project deletion:', name, body?.error || status);
+        } catch (error) { console.error('Project deletion:', name, error.message); }
+        await pause(30000);
+      }
+      return 0;
+    })().finally(() => deletionsRunning.delete(name));
+    deletionsRunning.set(name, run);
+    return run;
+  }
+  async function finishDeletion(name) {
+    const record = (await dynamicProjects()).find(pilot => pilot.project === name)?.record;
+    if (!record) return [404, { error: 'Already removed.' }];
+    if (record.data.deleting !== 'true' || record.data.saasOrderId || record.data.saasWorkspaceOrderId) return [409, { error: 'This project is not marked for deletion.' }];
+    if (builds && await builds.hasActive(name)) return [409, { error: 'Waiting for active builds and rollouts to finish.' }];
+    const path = projectMaps + '/' + record.metadata.name;
     const pilot = dynamicPilot(record);
     const stages = stagingEnvironments(record.data).map(stage => stagingPilot(pilot, stage));
-    const activeBuilds = [pilot, ...stages];
-    for (const target of activeBuilds) {
+    for (const target of [pilot, ...stages]) {
       const live = await kubernetes(workload(target));
-      if (live.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Wait for the active database rollout or recovery to finish before deleting this project.' }];
+      if (live.data?.metadata.annotations?.[buildLock]) return [409, { error: 'Waiting for the active database rollout or recovery to finish.' }];
     }
     const cleanup = target => deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, target);
     // Serialize environment cleanup to bound API responses and scrub workloads.
@@ -1651,8 +1684,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     await projectSubscriptions.retire(name);
     const removed = await catalogRequest(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
-    if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record. Retry Delete Project.');
+    if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record.');
+    console.info('Project deleted:', name);
     return [200, { deleted: name }];
+  }
+  // Resume deletions a restart interrupted: only records Delete Project marked (never SaaS retirement or demos).
+  async function resumeDeletions() {
+    const due = (await dynamicProjects()).filter(p => p.record.data.deleting === 'true' && p.record.data.projectDeletion === 'requested' &&
+      !p.record.data.saasOrderId && !p.record.data.saasWorkspaceOrderId);
+    return due.map(p => (startDeletion(p.project), p.project));
+  }
+  if (projectMaps) {
+    const sweep = () => resumeDeletions().catch(error => console.error('Project deletion resume:', error.message))
+      .finally(() => setTimeout(sweep, 120000).unref());
+    setTimeout(sweep, 30000).unref();
   }
 
   async function receivePush(req, send) {
@@ -2657,8 +2702,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Only the project owner can delete projects.' });
         } else {
-          const [status, body] = await provisionOne(() =>
-            deleteProject(url.searchParams.get('project'), req.headers['x-hmlab-confirm-project']));
+          const [status, body] = await deleteProject(url.searchParams.get('project'), req.headers['x-hmlab-confirm-project']);
           send(status, body);
         }
       } else if (path === '/api/project-merge' && ['GET','POST'].includes(req.method)) {
@@ -3201,6 +3245,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
   handler.removeDueTrials = removeDueTrials;
+  handler.startDeletion = startDeletion;
+  handler.resumeDeletions = resumeDeletions;
   handler.isOwner = req => ownerSession(sessionFor(req));
   handler.creatorUsage = id => creatorUsage(id);
   handler.creatorNotifications = creatorNotifications;
