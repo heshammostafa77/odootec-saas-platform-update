@@ -35,7 +35,7 @@ listed.
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
-| [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. Adding it later means copying every volume again. | Decide before the OpenEBS migration ends |
+| [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
 | [N14](#n14-stale-h1-verification-step) | Info | The H1 runbook expects 404 for a removed path that now returns 401. | Doc fix |
 
 ## Re-check of the 2026-11-15 audit
@@ -319,28 +319,46 @@ volumes (`fsType: ext4`, `volgroup: hmlab-lvm`). The older `local` PVs under
 storage, a copied or backed-up VM disk image, or a discarded physical disk can read it, without
 any Kubernetes credentials.
 
-Timing matters. The migration is copying every database onto `hmlab-lvm` now. Adding encryption
-afterwards means building an encrypted volume group and copying every volume a second time, with
-the same per-tenant downtime.
+State at the end of the review: all 14 tenant database clusters in `hmlab-projects` were on
+`hmlab-lvm` (28 PVCs). `platform-db`, `odootec-store-db`, `odootec-demos-db`,
+`demos-engine-catalog`, the demos tenant and the rehearsal clusters were still on `local`
+StorageClasses.
+
+Because `hmlab-lvm` is LVM, encryption can be added **underneath the existing logical volumes,
+online**. The data does not need to be copied through Kubernetes again, and no tenant restarts.
 
 **Fix options, cheapest first:**
 
-1. **Encrypt the volume group's disk (LUKS on `/dev/sdb`).** Per worker: drain the
-   `hmlab-lvm` volumes off it (or do this before they land), `cryptsetup luksFormat /dev/sdb`, then
-   `pvcreate`/`vgcreate hmlab-lvm` on `/dev/mapper/hmlab-lvm-crypt`. The VG name is unchanged, so
-   the StorageClass and OpenEBS need no change. Unlock it at boot with a key file on the root disk
-   (this protects disk images and discarded disks, not a running host) or with Clevis and a Tang
-   server on the LAN (the disk unlocks only inside the lab network). Add the key to the
-   password manager next to the etcd snapshot key.
+1. **LUKS under the volume group, moved online with `pvmove`.** Per worker, one at a time:
+   1. Add a second virtual disk of at least the same size (300 GB) to the worker VM in Proxmox.
+      Hot-plug SCSI avoids a reboot if disk hotplug is enabled on the VM; check that first. Check free space on `hmlab2` first.
+   2. `cryptsetup luksFormat /dev/sdc`, then `cryptsetup open /dev/sdc hmlab-lvm-crypt`, and add
+      it to `/etc/crypttab`.
+   3. `pvcreate /dev/mapper/hmlab-lvm-crypt` and `vgextend hmlab-lvm /dev/mapper/hmlab-lvm-crypt`.
+   4. `pvmove /dev/sdb /dev/mapper/hmlab-lvm-crypt` copies every LV's blocks while they stay
+      mounted and in use. Expect extra I/O load for the duration (about 40 GB used on w01 and 16 GB
+      on w02 today). Run it in a quiet period.
+   5. `vgreduce hmlab-lvm /dev/sdb` and `pvremove /dev/sdb`. Wipe the old disk with
+      `blkdiscard` or by zeroing it, then detach it in Proxmox.
+
+   The VG name, LV names and PVs are unchanged, so OpenEBS, the StorageClass and CNPG notice
+   nothing. Unlock at boot with a key file on the root disk, which protects copied disk images
+   and discarded disks but not a running host, or with Clevis and a Tang server on the LAN, so
+   the disk unlocks only inside the lab network. Store the key in the password manager next to
+   the etcd snapshot key. Test a worker reboot (unlock, then the VG appears before kubelet starts)
+   after step 2, before any data moves. Take a fresh RustFS backup of every database on that
+   worker before step 4.
 2. **Proxmox-level encryption** of the storage holding the worker disks (an encrypted ZFS dataset
    or a LUKS-backed LVM-thin pool on `hmlab2`). This covers all VMs, including cp01's etcd (see N4),
    but it means moving the VM disks and planning Proxmox downtime.
 3. **Accept the risk** for HMLAB as a lab, and require encrypted block storage on DigitalOcean,
    where volumes are encrypted at rest by the provider. Record the decision in the checkpoint.
 
-Recommendation: option 1 on one worker before the remaining databases move. It is a disk-level
-change only, invisible to Kubernetes, and it costs nothing extra if it is done before the copy.
-This needs the owner's decision and approval. Nothing was changed.
+Recommendation: option 1, `k8s-w02` first, because it holds less data. It is a disk-level change
+only, invisible to Kubernetes, and it can run after the migration. Move the platform, Store and
+demos databases to `hmlab-lvm` first, so that one change covers them too. Then wipe the old
+`/var/lib/hmlab-volumes/` copies. This needs the owner's decision and approval. Nothing was
+changed.
 
 ## OpenEBS storage
 
@@ -383,8 +401,8 @@ Each step needs separate approval, because it changes the cluster.
 
 1. **N2 step 1:** turn on RustFS versioning and object lock. This is the only thing that protects
    the backups against deletion today, and it does not change any workload.
-2. **N15 decision, now, while the OpenEBS migration is still running:** encrypt the `hmlab-lvm`
-   disk on one worker before the remaining databases move, or record that HMLAB accepts the risk.
+2. **N15 decision:** LUKS under `hmlab-lvm` with an online `pvmove`, worker by worker (no
+   tenant downtime), or record that HMLAB accepts the risk.
 3. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with
    `--reset-then-reuse-values`). After the migration, remove the portal's PV create and patch
    rights instead.
