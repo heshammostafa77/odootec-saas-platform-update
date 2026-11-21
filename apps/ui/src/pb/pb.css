@@ -1,23 +1,6 @@
 /* Pipeline Board design (ui-pb). Applies only when the build sets VITE_UI_DESIGN=pb; every rule is
    scoped to :root[data-design="pb"], so the classic /projects build is unaffected. Colours are the
    shared OdooTec Console tokens. */
-:root[data-design="pb"] body.console [hidden] { display: none !important; }
-:root[data-design="pb"] body.console .pb-eyebrow { margin: 0; font-size: var(--text-xs); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--fg-3); }
-:root[data-design="pb"] body.console .pb-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--mute); }
-:root[data-design="pb"] body.console .pb-dot.pb-ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
-:root[data-design="pb"] body.console .pb-dot.pb-info { background: var(--info); box-shadow: 0 0 0 3px var(--info-bg); }
-:root[data-design="pb"] body.console .pb-dot.pb-warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-bg); }
-:root[data-design="pb"] body.console .pb-dot.pb-bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-bg); }
-:root[data-design="pb"] body.console .pb-dot.pb-busy { background: transparent; box-shadow: none; border: 2px solid var(--info-line); border-top-color: var(--info); width: 11px; height: 11px; animation: branch-spin .85s linear infinite; }
-@media (prefers-reduced-motion: reduce) { :root[data-design="pb"] body.console .pb-dot.pb-busy { animation: none; } }
-:root[data-design="pb"] body.console .pb-avatar { display: inline-grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-:root[data-design="pb"] body.console :is(.pb-button, .refresh) { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--fg); font: 600 var(--text-md)/1 var(--font); text-decoration: none; white-space: nowrap; cursor: pointer; }
-:root[data-design="pb"] body.console a.pb-button { color: var(--fg); }
-:root[data-design="pb"] body.console :is(.pb-button, .refresh):hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
-:root[data-design="pb"] body.console .pb-button:disabled { opacity: .5; cursor: default; }
-:root[data-design="pb"] body.console .pb-button.pb-danger:not(:disabled) { color: var(--bad); }
-:root[data-design="pb"] body.console .pb-button svg, :root[data-design="pb"] body.console .refresh svg { width: 15px; height: 15px; }
-:root[data-design="pb"] body.console :is(.primary, a.primary, .connect) { border-radius: 10px; box-shadow: 0 6px 16px -8px var(--accent); }
 
 /* Global bar: charcoal so the berry accents stand out. */
 :root[data-design="pb"] body.console .site-header { background: #1d171b; border-bottom-color: #1d171b; color: #f4eef2; backdrop-filter: none; min-height: 58px; }
@@ -39,15 +22,6 @@
 :root[data-design="pb"] body.console .pb-home-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 :root[data-design="pb"] body.console .pb-home-actions .search { width: min(300px, 70vw); border-radius: 10px; }
 :root[data-design="pb"] body.console .pb-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
-:root[data-design="pb"] body.console .pb-chips { display: flex; gap: var(--s2); flex-wrap: wrap; }
-:root[data-design="pb"] body.console .pb-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg-2); font: 600 var(--text-sm)/1 var(--font); cursor: pointer; }
-:root[data-design="pb"] body.console .pb-chip[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
-:root[data-design="pb"] body.console .pb-chip .pb-count { padding: 2px 7px; border-radius: 999px; background: var(--surface-3); color: var(--fg-2); font-size: 11px; }
-:root[data-design="pb"] body.console .pb-chip[aria-pressed="true"] .pb-count { background: rgb(127 127 127 / .3); color: inherit; }
-:root[data-design="pb"] body.console .pb-chip-healthy .pb-dot { background: var(--ok); }
-:root[data-design="pb"] body.console .pb-chip-deploying .pb-dot { background: var(--info); }
-:root[data-design="pb"] body.console .pb-chip-attention .pb-dot { background: var(--warn); }
-:root[data-design="pb"] body.console .pb-allowance { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--fg-2); font-size: var(--text-sm); }
 :root[data-design="pb"] body.console .pb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--s4); }
 :root[data-design="pb"] body.console .pb-card { display: grid; grid-template-rows: auto 1fr auto; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; transition: box-shadow .15s var(--ease), border-color .15s var(--ease); }
 :root[data-design="pb"] body.console .pb-card:hover { border-color: var(--line-strong); box-shadow: var(--sh-2); }
@@ -74,19 +48,6 @@
 :root[data-design="pb"] body.console .pb-new small { color: var(--fg-3); font-weight: 500; font-size: var(--text-sm); }
 :root[data-design="pb"] body.console .pb-new:hover { border-color: var(--accent); }
 
-/* Project header */
-:root[data-design="pb"] body.console main.workspace-container .workspace { border: 0; background: transparent; }
-:root[data-design="pb"] body.console .pb-project-head { background: var(--surface); border-bottom: 1px solid var(--line); padding: var(--s4) clamp(16px, 3vw, 32px) 0; }
-:root[data-design="pb"] body.console .pb-project-id { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
-:root[data-design="pb"] body.console .pb-back { flex-basis: 100%; font-size: var(--text-sm); font-weight: 600; color: var(--fg-3); text-decoration: none; }
-:root[data-design="pb"] body.console .pb-project-text { flex: 1; min-width: 0; }
-:root[data-design="pb"] body.console .pb-project-text h1 { margin: 0; font-size: var(--text-xl); font-weight: 700; overflow-wrap: anywhere; }
-:root[data-design="pb"] body.console .pb-project-text p { margin: 2px 0 0; color: var(--fg-3); font-size: var(--text-sm); overflow-wrap: anywhere; }
-:root[data-design="pb"] body.console .pb-project-nav { display: flex; gap: 4px; margin-top: var(--s3); overflow-x: auto; scrollbar-width: none; }
-:root[data-design="pb"] body.console .pb-project-nav .menu-item { position: relative; padding: 10px 14px; border-radius: 0; background: none; color: var(--fg-2); font-weight: 600; font-size: var(--text-md); white-space: nowrap; }
-:root[data-design="pb"] body.console .pb-project-nav .menu-item:hover { color: var(--fg); }
-:root[data-design="pb"] body.console .pb-project-nav .menu-item[aria-current="page"] { color: var(--fg); background: none; }
-:root[data-design="pb"] body.console .pb-project-nav .menu-item[aria-current="page"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); }
 
 /* Environments board */
 :root[data-design="pb"] body.console .workspace-body:not(.project-build-view) { display: block; min-height: 0; }
@@ -114,38 +75,15 @@
 
 /* Selected environment panel */
 :root[data-design="pb"] body.console .workspace-body:not(.project-build-view) .branch-main { margin: 0 clamp(16px, 3vw, 32px) var(--s8); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--sh-1); overflow: visible; }
-:root[data-design="pb"] body.console .branch-main > .github-wait { margin: var(--s4); border-radius: 12px; }
-:root[data-design="pb"] body.console .branch-main .branch-heading { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--line); background: transparent; border-radius: 16px 16px 0 0; }
-:root[data-design="pb"] body.console .pb-branch-title { display: flex; align-items: baseline; gap: var(--s3); flex: 1; min-width: 0; }
-:root[data-design="pb"] body.console .branch-main .branch-heading h2 { margin: 0; font: 700 var(--text-xl)/1.2 var(--font); overflow-wrap: anywhere; }
-:root[data-design="pb"] body.console .branch-heading .pb-connect { order: 3; min-height: 36px; text-decoration: none; }
-:root[data-design="pb"] body.console .pb-branch-actions { display: grid; gap: 4px; justify-items: end; }
-:root[data-design="pb"] body.console .pb-branch-actions .branch-tools { display: flex; gap: var(--s2); flex-wrap: wrap; font-size: var(--text-md); }
-:root[data-design="pb"] body.console .pb-clone { position: relative; }
-:root[data-design="pb"] body.console .pb-clone-panel { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; display: grid; gap: var(--s2); width: min(520px, calc(100vw - 32px)); padding: var(--s3); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--sh-2); font-size: var(--text-md); }
-:root[data-design="pb"] body.console .pb-clone-panel .clone-command-row { border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
-:root[data-design="pb"] body.console .pb-clone-panel .clone-command-row input { font-size: 12px; padding: 8px 10px; }
-:root[data-design="pb"] body.console .pb-clone-panel .clone-copy { border: 0; border-left: 1px solid var(--line); background: var(--surface-2); color: var(--fg-2); padding: 0 10px; cursor: pointer; }
-:root[data-design="pb"] body.console .pb-copy-status { font-size: var(--text-sm); color: var(--ok); }
-:root[data-design="pb"] body.console .pb-copy-status:empty { display: none; }
-:root[data-design="pb"] body.console .clone-locked-note { margin: 0; max-width: 360px; font-size: var(--text-sm); color: var(--warn); text-align: right; }
-:root[data-design="pb"] body.console .branch-main .branch-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 0 var(--s3); background: var(--surface-2); border-bottom: 1px solid var(--line); }
-:root[data-design="pb"] body.console .branch-main .branch-tabs .menu-item { padding: 11px 12px; font-size: var(--text-md); }
 
 /* Settings as a card grid */
 :root[data-design="pb"] body.console .settings-page { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(460px, 100%), 1fr)); gap: var(--s4); align-items: start; }
 :root[data-design="pb"] body.console .settings-page > :not(.settings-section) { grid-column: 1 / -1; }
 :root[data-design="pb"] body.console .settings-page > h2 { margin: 0; font: 600 var(--text-3xl)/1.05 var(--display); }
 :root[data-design="pb"] body.console .settings-page .settings-scope { margin: 0; color: var(--fg-2); }
-:root[data-design="pb"] body.console .settings-section { grid-template-columns: 1fr; gap: var(--s2); padding: var(--s5); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--sh-1); }
-:root[data-design="pb"] body.console .settings-section > * { grid-column: 1 !important; grid-row: auto !important; }
-:root[data-design="pb"] body.console .settings-section > h2 { font-size: var(--text-lg); font-weight: 700; }
-:root[data-design="pb"] body.console .settings-section:has(.danger) { border-color: var(--bad-line); }
-:root[data-design="pb"] body.console .settings-section:has(.danger) > h2 { color: var(--bad); }
 
 /* Create project wizard */
 :root[data-design="pb"] body.console dialog.create-project { width: min(720px, calc(100vw - 24px)); border-radius: 20px; }
-:root[data-design="pb"] body.console .create-project form { padding: 0; }
 :root[data-design="pb"] body.console .create-project form > :not(.pb-wizard-head) { margin-inline: 28px; }
 :root[data-design="pb"] body.console .pb-wizard-head { padding: 22px 28px 18px; margin-bottom: 18px; background: linear-gradient(120deg, var(--accent), #c2338f); color: #fff; }
 :root[data-design="pb"] body.console .pb-wizard-head > span { font-size: var(--text-xs); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .85; }
@@ -153,43 +91,19 @@
 :root[data-design="pb"] body.console .pb-progress { display: flex; gap: 6px; margin-top: 14px; }
 :root[data-design="pb"] body.console .pb-progress i { flex: 1; height: 4px; border-radius: 4px; background: rgb(255 255 255 / .3); }
 :root[data-design="pb"] body.console .pb-progress i.on { background: #fff; }
-:root[data-design="pb"] body.console .create-project .info { margin-bottom: 4px; border-radius: 12px; }
-:root[data-design="pb"] body.console .create-project .repository-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
-:root[data-design="pb"] body.console .create-project .repository-tabs button { min-height: 64px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--fg); font: 700 var(--text-base)/1.3 var(--font); text-align: left; }
-:root[data-design="pb"] body.console .create-project .repository-tabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-:root[data-design="pb"] body.console .create-project :is(select, .project-input) { min-height: 40px; border-radius: 10px; }
-:root[data-design="pb"] body.console .pb-review { display: grid; gap: 0; margin-top: 4px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-:root[data-design="pb"] body.console .pb-review div { display: grid; grid-template-columns: 160px 1fr; gap: var(--s3); padding: 12px 14px; border-bottom: 1px solid var(--line); }
-:root[data-design="pb"] body.console .pb-review div:last-child { border-bottom: 0; }
-:root[data-design="pb"] body.console .pb-review dt { color: var(--fg-3); font-size: var(--text-md); }
-:root[data-design="pb"] body.console .pb-review dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
-:root[data-design="pb"] body.console .create-project footer { margin: 22px 0 0 !important; padding: 14px 28px; border-top: 1px solid var(--line); background: var(--surface-2); align-items: center; }
-:root[data-design="pb"] body.console .create-project .cancel { border-radius: 10px; min-height: 38px; }
-:root[data-design="pb"] body.console .pb-spacer { flex: 1; }
 
 /* Phones and narrow windows */
 @media (max-width: 760px) {
   :root[data-design="pb"] body.console .pb-home-head h1 { font-size: 34px; }
   :root[data-design="pb"] body.console .pb-home-actions { width: 100%; }
   :root[data-design="pb"] body.console .pb-home-actions .search { flex: 1; width: auto; }
-  :root[data-design="pb"] body.console .pb-hide-sm { display: none; }
   :root[data-design="pb"] body.console .pb-grid { grid-template-columns: 1fr; }
   :root[data-design="pb"] body.console .pb-pipe { gap: 14px; }
   :root[data-design="pb"] body.console .pb-pipe li { padding: 8px 4px; }
   :root[data-design="pb"] body.console .pb-board { grid-template-columns: 1fr; }
   :root[data-design="pb"] body.console .pb-board .branch-group { min-height: 0; }
-  :root[data-design="pb"] body.console .pb-branch-actions { justify-items: start; flex-basis: 100%; }
-  :root[data-design="pb"] body.console .clone-locked-note { text-align: left; }
-  :root[data-design="pb"] body.console .pb-clone-panel { left: 0; right: auto; }
-  :root[data-design="pb"] body.console .pb-review div { grid-template-columns: 1fr; gap: 2px; }
-  :root[data-design="pb"] body.console .create-project .repository-tabs { grid-template-columns: 1fr; }
 }
-:root[data-design="pb"] body.console .pb-clone-panel .clone-command-row input { flex: 1 1 auto; width: auto; min-width: 0; }
-:root[data-design="pb"] body.console .branch-main .branch-tabs .menu-item { color: var(--fg-2); }
-:root[data-design="pb"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"] { color: var(--accent); }
-:root[data-design="pb"] body.console .branch-main .branch-tabs .menu-item:hover { color: var(--fg); }
 :root[data-design="pb"] body.console .pb-board .branch-button[aria-current="page"] { border-left: 0; }
-:root[data-design="pb"] body.console .settings-surface { background: var(--bg); }
 :root[data-design="pb"] body.console .pb-board .branch-entry { margin: 0; }
 :root[data-design="pb"] body.console .pb-board .branch-entry::before { display: none; }
 :root[data-design="pb"] body.console .pb-board .branch-entry:hover { background: var(--surface); border-color: var(--line-strong); }

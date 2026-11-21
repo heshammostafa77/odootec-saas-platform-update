@@ -18,7 +18,11 @@ import {Landing} from './Landing';
 import {ProjectDeployment} from './ProjectDeployment';
 import {Workspace,localClick,type Navigate} from './Workspace';
 import {previewHref,selection} from './branch-history';
-import {pipeline} from './design';
+import {pipeline,commandConsole,redesign} from './design';
+import {ConsoleHome} from './cc/ConsoleHome';
+import {JumpTo} from './cc/JumpTo';
+import './redesign.css';
+import './cc/cc.css';
 import {PipelineHome} from './pb/PipelineHome';
 import './pb/pb.css';
 
@@ -69,7 +73,7 @@ function App(){
  useEffect(()=>{document.title=((saasSubscriptions?'SaaS Subscriptions':saasPackages?'SaaS Packages':projectCreators?'Project creators':projectSubscriptions?'Subscriptions':productionSftp?'Production SFTP':infrastructure?'Infrastructure Monitoring':route.project?'Project '+route.project:'')+' · OdooTec Projects').replace(/^ · /,'');},[saasSubscriptions,saasPackages,projectSubscriptions,productionSftp,infrastructure,route.project]);
  const activeProject=catalog?.projects.find(project=>project.name===route.project&&project.repository);
  if(!loading&&!catalog?.user&&!error)return <Landing configured={Boolean(catalog?.configured)} live={live} onRefresh={()=>void refresh()}/>;
- return <>{(!activeProject||trackingDeployment||pipeline)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
+ return <>{(!activeProject||trackingDeployment||redesign)&&!(saasId&&catalog?.saasSubscriptions)&&<header className="site-header"><a className="site-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
  <nav className="site-nav" aria-label="Portal">
  <a href={previewHref('','',1,demo)} onClick={event=>localClick(event,()=>navigate())} aria-current={infrastructure||productionSftp||saasPackages||projectSubscriptions||projectCreators||saasSubscriptions?undefined:'page'}><Icon name="grid"/>Projects</a>
  {catalog?.saasSubscriptions&&<a href={projectsPath()+'?screen=saas-subscriptions'} aria-current={saasSubscriptions?'page':undefined}><Icon name="layers"/>SaaS Subscriptions</a>}
@@ -82,10 +86,10 @@ function App(){
   <a href={projectsPath()+'?screen=project-creators'+(demo?'&demo=1':'')}><Icon name="users"/>Project creators</a>
  </div></details></>}
  </nav>
- <span className="site-account"><ThemeToggle/>{catalog?.administrator&&!demo&&<Notifications/>}{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
+ {commandConsole&&catalog?.user&&<JumpTo projects={catalog.projects.filter(p=>p.repository&&!p.saasManaged)} demo={demo} navigate={navigate}/>}<span className="site-account"><ThemeToggle/>{catalog?.administrator&&!demo&&<Notifications/>}{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
  </header>}
  
- <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':pipeline?'Pipeline Board design preview (ui-pb)':'UI preview · Projects'}<span className="preview-detail">{pipeline&&!demo?' · Your live projects and actions; changes made here are real.':' · Projects, Create Project and branch History preview.'}</span></span><a href="/projects">Current portal ↗</a></aside>}
+ <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':pipeline?'Pipeline Board design preview (ui-pb)':commandConsole?'Command Console design preview (ui-cc)':'UI preview · Projects'}<span className="preview-detail">{redesign&&!demo?' · Your live projects and actions; changes made here are real.':' · Projects, Create Project and branch History preview.'}</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
  {catalog?.user&&route.project&&(trackingDeployment?<ProjectDeployment
   key={route.project} name={route.project} project={activeProject} demo={demo} onReady={finishDeployment}
@@ -97,7 +101,8 @@ function App(){
  {catalog?.user&&projectSubscriptions&&(catalog.administrator?<ProjectSubscriptions demo={demo}/>:<p role="alert">Subscriptions are available to the platform administrator only.</p>)}
  {catalog?.user&&projectCreators&&(catalog.administrator?<ProjectCreators demo={demo}/>:<p role="alert">Project creators are managed by the platform administrator only.</p>)}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&pipeline&&<PipelineHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
- {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!pipeline&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
+ {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&commandConsole&&<ConsoleHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
+ {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!redesign&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
  <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
  {catalog.creator&&<p className="status creator-allowance">Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. Each new project needs a subscription code from OdooTec.</p>}
  {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
