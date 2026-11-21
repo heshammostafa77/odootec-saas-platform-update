@@ -29,6 +29,20 @@ server, their replicas and RustFS `10.0.0.54/32:9000`.
 - **After deploy:** force a WAL switch on each database and confirm it is archived.
 - **Rollback:** set `networkPolicy.database.egress.enabled: false`.
 
+## External-disk backup: second run on both disks (2026-11-21)
+
+After three days of environment changes (including N2 and N9 above), `providers/hmlab/ext-backup/run.sh`
+was run again, unchanged, onto both external disks. Each now holds `HMLAB-backup/2026-11-19/` and
+`HMLAB-backup/2026-11-21/`. Details: [doc 16, Second run](handover/16-external-disk-backup-plan.md#second-run-2026-11-21).
+
+- **WD My Passport 4 TB:** 18:16–18:27 UTC, 24 GB, etcd rev 16970529 (357 MB), registry 215/215 tags.
+- **Seagate 2 TB (`Transcend`):** 18:29–18:41 UTC, 23 GB, etcd rev 16980561, registry 215/215 tags.
+- **Checks passed on both:** platform and Store dumps read back (10 and 12 table-data entries), VM 201
+  and template images decrypted and `zstd -t` tested, `SHA256SUMS` written.
+- Both disks unmounted; no temporary files left on `k8s-cp01` or `hmlab2`. Odoo instances still
+  excluded. Credential files encrypted with the etcd snapshot key, which is not on the disks.
+- **Open:** keep one disk away from the lab; delete old dated folders by hand when space matters.
+
 ## Project database egress policy live (N9) (2026-11-21)
 
 PR #341 (`f35a643`) adds `project-database-egress` to `project-provisioning.yaml`. It is on for
@@ -1711,6 +1725,16 @@ version bumps, migrations, rehearsal), the `initial_database` bootstrap module, 
 Its training video (`saas-kit-updates-simulation.mp4`, 9.4 MiB) is attached to the private GitHub
 release `guide-video-2026-11-18`, because MP4 files are blocked in the repository; the guide and
 `docs/guides/README.md` link to it with download steps.
+
+2026-11-21 (docs only): the portal, admin and customer guides and PDFs cover the features merged
+since PR #244. Portal: Production Size and growable disks, Odoo Workers with worker limits,
+Outgoing Mail, Staging Disks, self-service free trials with your own GitHub account, the trial
+Subscription section and background Delete Project (images `portal/26`–`30`; `18-settings-runtime-dev.jpg`
+removed). Admin: 2.3 step-by-step provisioning log, 2.4 automatic and administrator retries (images
+`admin/57`–`59`, cropped from `images/store-admin/`), growable volumes in 4.5 (new `admin/10`), and 8.5
+self-service, trial clean-up and customer repositories. Customer: the "taking longer than usual"
+message. All new shots use sample data from a local UI and Store build; the Demos Guide is unchanged
+because the Demos UI did not change.
 
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 

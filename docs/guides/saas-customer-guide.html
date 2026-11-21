@@ -105,6 +105,7 @@
     <p>You receive the email <em>“We received your request”</em>. Your request appears in <strong>My subscription</strong> with status <strong>Awaiting review</strong> and the message <em>“Your subscription request is awaiting manual approval.”</em> OdooTec reviews it, then:</p>
     <ul>
       <li><strong>Approved → Provisioning</strong>: <em>“Your Odoo instance is being prepared.”</em> This usually takes a few minutes.</li>
+      <li><strong>Taking longer than usual</strong>: if preparing your instance hits a problem, the status stays Provisioning and the page says <em>“Preparing your Odoo instance is taking longer than usual. Our team is on it, and we will email you as soon as it is ready. You do not need to do anything.”</em> OdooTec retries automatically or fixes the cause; you receive the access email when Odoo is ready.</li>
       <li><strong>Ready</strong>: your Odoo is running and <strong>Open Odoo</strong> appears.</li>
       <li><strong>Declined</strong>: <em>“Your subscription request was declined.”</em> Contact OdooTec if you need details.</li>
     </ul>
@@ -227,7 +228,7 @@
   <table class="ref">
     <tr><th style="width:24%">Status</th><th>Meaning and what to do</th></tr>
     <tr><td><strong>Awaiting review</strong></td><td>Your request was submitted and is waiting for OdooTec to approve it.</td></tr>
-    <tr><td><strong>Provisioning</strong></td><td>Approved; your Odoo instance is being prepared.</td></tr>
+    <tr><td><strong>Provisioning</strong></td><td>Approved; your Odoo instance is being prepared. If it takes longer than usual, OdooTec is working on it and emails you when it is ready.</td></tr>
     <tr><td><strong>Ready</strong></td><td>Your Odoo is running. Use <strong>Open Odoo</strong>.</td></tr>
     <tr><td><strong>Needs attention</strong></td><td>The instance could not be provisioned. OdooTec is notified; contact support if it stays this way.</td></tr>
     <tr><td><strong>Declined</strong></td><td>OdooTec did not approve the request. You can submit a new one.</td></tr>
