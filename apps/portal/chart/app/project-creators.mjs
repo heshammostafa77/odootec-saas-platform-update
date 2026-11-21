@@ -9,6 +9,24 @@ const table = 'portal_catalog.project_creators';
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
 export const creatorLimit = { min: 1, max: 20, standard: 3 };
 export const validCreatorLimit = value => Number.isInteger(value) && value >= creatorLimit.min && value <= creatorLimit.max;
+// Self-service sign-up (github.selfService): any GitHub account may sign in and become a creator
+// with the default allowance. Without a subscription code a project is a free trial (one week at
+// most, Community editions by default); with a code it gets that code's full terms. Off unless enabled.
+export const trialDayLimit = 7;
+export function selfServiceSettings(input) {
+  if (input?.enabled !== true) return null;
+  const whole = (value, fallback, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+  return {
+    maxProjects: whole(input.maxProjects, creatorLimit.standard, creatorLimit.min, creatorLimit.max),
+    trialProjects: whole(input.trialProjects, 1, 0, 5),
+    trialDays: whole(input.trialDays, trialDayLimit, 1, trialDayLimit),
+    trialStaging: whole(input.trialStaging, 1, 0, 5),
+    trialDevelopment: whole(input.trialDevelopment, 1, 0, 10),
+    maxTrials: whole(input.maxTrials, 10, 0, 500),
+    trialEditions: Array.isArray(input.trialEditions) && input.trialEditions.every(e => typeof e === 'string')
+      ? input.trialEditions : ['Community']
+  };
+}
 const missingTable = error => error?.code === '42P01';
 const columns = 'github_id::text AS id, login, max_projects AS "maxProjects", granted_by AS "grantedBy", granted_at AS "grantedAt"';
 

@@ -105,8 +105,29 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     if (!/^SUB-[A-F0-9]{24}$/.test(code)) return { ...subscriptionDefaults };
     const current = await catalogRequest(registry);
     const stored = current.status === 200 ? current.data.data?.['terms-' + digest(code)] : null;
-    try { return validTerms(stored ? JSON.parse(stored) : {}) || { ...subscriptionDefaults }; }
-    catch { return { ...subscriptionDefaults }; }
+    try {
+      const parsed = stored ? JSON.parse(stored) : {};
+      const base = validTerms(parsed) || { ...subscriptionDefaults };
+      // Trial codes (reserveTrial) carry a period in days, at most one week.
+      return Number.isInteger(parsed.trialDays) && parsed.trialDays >= 1 && parsed.trialDays <= 7 ? { ...base, trialDays: parsed.trialDays } : base;
+    } catch { return { ...subscriptionDefaults }; }
+  }
+
+  // A self-service trial: the portal derives the code from its key, the user and the project name,
+  // so a retry reuses it. Each GitHub account gets `limit` trial names ever; a name whose trial was
+  // retired (project deleted) is never reopened. Returns false when the trials are used up.
+  async function reserveTrial(code, project, userId, limit, { days, staging, development }) {
+    if (!/^SUB-[A-F0-9]{24}$/.test(code) || !Number.isSafeInteger(userId)) return false;
+    const key = digest(code), userKey = 'trials-' + userId;
+    return updateCodes(data => {
+      let names;
+      try { names = JSON.parse(data[userKey] || '[]'); } catch { return false; }
+      if (!Array.isArray(names)) return false;
+      if (names.includes(project)) return data[key] ? true : false;
+      if (names.length >= limit || data[key]) return false;
+      return { [userKey]: JSON.stringify([...names, project]), [key]: 'unused',
+        ['terms-' + key]: JSON.stringify({ months: 1, staging, development, trialDays: days }) };
+    }, true);
   }
 
   async function setLimits(project, expectedVersion, input) {
@@ -219,5 +240,5 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     await updateCodes(data => data[key] ? { [key]: null, [data[key]]: null, ['terms-' + data[key]]: null } : true);
   }
 
-  return { list, refresh, renew, issue, terms, setLimits, claim, retire };
+  return { list, refresh, renew, issue, terms, reserveTrial, setLimits, claim, retire };
 }

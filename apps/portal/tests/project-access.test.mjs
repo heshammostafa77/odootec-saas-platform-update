@@ -8,7 +8,7 @@ import {stagingEnvironments} from '../chart/app/subscriptions.mjs';
 const key='synthetic-collaborator-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 const stage={name:'sample-stg-one',branch:'STG-one',configured:true,host:'stage.example.com'};
 const clone=structuredClone;
-function fixture(extra={},creators=null){
+function fixture(extra={},creators=null,services={}){
  const parent={metadata:{name:'project-sample',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'sample',host:'production.example.com',repository:'https://github.com/owner/sample',fullName:'owner/sample',repositoryId:'1',branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([stage]),collaborators:JSON.stringify([{id:20,login:'developer',role:'developer'},{id:30,login:'admin',role:'admin'}])}};
  const other={...clone(parent),metadata:{...parent.metadata,name:'project-other'},data:{...parent.data,name:'other',collaborators:'[]'}};
  const records=[parent,other],writes=[],reads=[];
@@ -27,7 +27,7 @@ function fixture(extra={},creators=null){
   return {status:404};
  };
  const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false},prometheusUrl:'',...extra};
- const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',projectCreators:creators});
+ const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',projectCreators:creators,...services});
  async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
   const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
@@ -240,4 +240,40 @@ test('a creator sees whether they can reach their own repository; others never g
  assert.deepEqual((await f.call('/api/project-github-access?project=sample',{login:'owner'})).body,{required:false},'the owner and other Admins never wait');
  assert.equal((await f.call('/api/project-github-access?project=other')).status,403,'no access to another project');
  assert.equal((await f.call('/api/project-github-access?project=other',creator,'POST')).status,405);
+});
+
+test('self-service: any GitHub account signs in and gets a creator allowance with a one-week Community trial',async t=>{
+ const releases={odooReleases:[{id:'20-enterprise',version:'20.0',edition:'Enterprise',image:'x',addonsPath:'/a',sharedStateConfigMap:'s'}]};
+ const f=fixture({selfService:{enabled:true,trialDays:30},provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20',...releases}}),stranger={login:'stranger',id:77};
+ const catalog=(await f.call('/api/projects',stranger)).body;
+ assert.deepEqual(catalog.creator,{maxProjects:3,used:0,trial:{days:7,maxProjects:1,used:0,releases:['20-community']}},'trials are capped at seven days');
+ assert.equal(catalog.createEnabled,false);assert.equal(catalog.projects.length,0,'a new user sees no other project');
+ const enterprise=await f.call('/api/projects?newRepository=mine',stranger,'POST',{releaseId:'20-enterprise'});
+ assert.equal(enterprise.status,400);assert.match(enterprise.body.error,/Community editions only/);
+ assert.equal((await f.call('/api/projects?repository=1&name=owner/sample',stranger,'POST',{})).status,403,'existing repositories stay owner-only');
+ Object.assign(f.other.data,{createdById:'77',trial:'true'});
+ const second=await f.call('/api/projects?newRepository=mine',stranger,'POST',{});
+ assert.equal(second.status,409);assert.match(second.body.error,/free trial is already in use/);
+ assert.equal((await f.call('/api/projects',stranger)).body.creator.trial.used,1);
+ assert.deepEqual(f.writes,[],'refused requests change nothing');
+ const off=fixture();assert.equal((await off.call('/api/projects',stranger)).body.creator,null,'off unless enabled');
+});
+test('self-service: a used trial and a full platform are refused before anything is created',async()=>{
+ const reserved=[];const projectSubscriptions={reserveTrial:async(...args)=>{reserved.push(args);return false;}};
+ const f=fixture({selfService:{enabled:true,maxTrials:1},provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20'}},null,{projectSubscriptions}),stranger={login:'stranger',id:77};
+ const used=await f.call('/api/projects?newRepository=mine',stranger,'POST',{});
+ assert.equal(used.status,409);assert.match(used.body.error,/used your free trial/);
+ const [code,name,id,limit,terms]=reserved[0];assert.match(code,/^SUB-[A-F0-9]{24}$/);assert.deepEqual([name,id,limit,terms],['mine',77,1,{days:7,staging:1,development:1}]);
+ await f.call('/api/projects?newRepository=mine',stranger,'POST',{});assert.equal(reserved[1][0],code,'a retry derives the same trial code');
+ f.other.data.trial='true';
+ const full=await f.call('/api/projects?newRepository=mine',stranger,'POST',{});
+ assert.equal(full.status,409);assert.match(full.body.error,/Free trials are full/);assert.equal(reserved.length,2);
+ assert.deepEqual(f.writes,[]);
+});
+test('OAuth accepts any GitHub account when self-service is on',async t=>{
+ const f=fixture({selfService:{enabled:true}});const user={id:77,login:'stranger'};
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
+ const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
+ const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
+ const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
 });

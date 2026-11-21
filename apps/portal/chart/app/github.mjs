@@ -11,6 +11,7 @@ import { assertStorageSettings, growableProvisioning, podRequest, quantity, stag
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
+import { selfServiceSettings } from './project-creators.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -228,6 +229,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   const admitStaging = config.provisioning && stagingAdmission(kubernetes, config);
+  const selfService = selfServiceSettings(config.selfService);
   let provisioning = false;
   async function provisionOne(operation) {
     if (provisioning) return [409, { error: 'Another environment is being provisioned. Try again shortly.' }];
@@ -607,6 +609,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         repository: repo.html_url, repositoryId: id, fullName: repo.full_name, branch: 'PRD',
         odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition,
         // The creator is the project's first Admin; the owner keeps full access as always.
+        ...(creator?.trial && { trial: 'true' }),
         ...(creator && { createdBy: creator.login, createdById: String(creator.id), createdAt: new Date().toISOString(),
           collaborators: JSON.stringify([{ id: creator.id, login: creator.login, name: '', avatar: null, url: 'https://github.com/' + creator.login,
             role: 'admin', updatedAt: new Date().toISOString(), updatedBy: 'project creator' }]) }) }
@@ -623,7 +626,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const terms = await projectSubscriptions.terms(code);
     const update = await catalogRequest(path, {
       metadata: { resourceVersion: record.metadata.resourceVersion },
-      data: { provisioned: 'true', subscriptionCode: code, expiresAt: extendMonth(undefined, Date.now(), terms.months),
+      data: { provisioned: 'true', subscriptionCode: code, expiresAt: terms.trialDays
+        ? new Date(Date.now() + terms.trialDays * 86400000).toISOString() : extendMonth(undefined, Date.now(), terms.months),
         stagingLimit: String(terms.staging), developmentLimit: String(terms.development) }
     }, 'PATCH');
     if (update.status === 409 && (await catalogRequest(path)).data?.data.provisioned) return pilot;
@@ -1402,16 +1406,24 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   // A project creator's grant (never for the owner), or null. Errors fail closed.
+  // With self-service sign-up on, every other GitHub account gets the default allowance.
   async function creatorGrant(session) {
-    if (!session || ownerSession(session) || !projectCreators || !Number.isSafeInteger(session.id)) return null;
-    try { return await projectCreators.get(session.id); }
+    if (!session || ownerSession(session) || !Number.isSafeInteger(session.id)) return null;
+    try { return (projectCreators && await projectCreators.get(session.id)) || (selfService && { maxProjects: selfService.maxProjects, selfService: true }); }
     catch (error) { console.error('Project creators:', error.message); return null; }
   }
   // Projects a creator has now (deleted ones free their place); `except` skips a retried name.
-  async function creatorUsage(id, except) {
+  async function creatorUsage(id, except, trialOnly = false) {
     return (await dynamicProjects()).filter(p => p.record.data.createdById === String(id) &&
-      !p.record.data.deleting && p.project !== except).length;
+      !p.record.data.deleting && p.project !== except && (!trialOnly || p.record.data.trial === 'true')).length;
   }
+  // Free trials (self-service projects without a subscription code) running on the platform now.
+  async function trialsRunning(except) {
+    return (await dynamicProjects()).filter(p => p.record.data.trial === 'true' && !p.record.data.deleting && p.project !== except).length;
+  }
+  const trialReleases = () => selfService ? releaseCatalog(config.provisioning).filter(r => selfService.trialEditions.includes(r.edition)) : [];
+  // The trial's code is derived, never shown: the same user and name always give the same code.
+  const trialCode = (id, name) => 'SUB-' + createHmac('sha256', credentials.projectKey).update('trial:' + id + ':' + name).digest('hex').slice(0, 24).toUpperCase();
 
   // Owner notifications: projects made by project creators, newest first, each with whether the
   // creator can reach the repository on GitHub yet (an accepted collaborator; a pending invitation
@@ -2307,7 +2319,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
         // Project creators may create new repositories only, up to their limit.
         creator: await (async () => { const grant = await creatorGrant(session);
-          return grant ? { maxProjects: grant.maxProjects, used: await creatorUsage(session.id) } : null; })(),
+          if (!grant) return null;
+          const allowance = { maxProjects: grant.maxProjects, used: await creatorUsage(session.id) };
+          // A free trial needs no code: one week at most, from the trial releases only.
+          if (selfService && selfService.trialProjects > 0) allowance.trial = { days: selfService.trialDays,
+            maxProjects: selfService.trialProjects, used: await creatorUsage(session.id, undefined, true),
+            releases: trialReleases().map(r => r.id) };
+          return allowance; })(),
         user: session?.login ?? null, projects: visible });
       } else if (path === '/api/projects' && req.method === 'PATCH') {
         if (!projectMaps || !session || !projectAdministrator ||
@@ -2808,7 +2826,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             let code, releaseId;
             try { ({ code, releaseId } = JSON.parse(raw)); } catch { /* The form requires a valid code. */ }
             code = typeof code === 'string' ? code.trim().toUpperCase() : '';
-            if (!/^SUB-[A-F0-9]{24}$/.test(code)) {
+            // Self-service: no code means a free trial of a new repository.
+            const trial = !code && creator && selfService && selfService.trialProjects > 0 && url.searchParams.has('newRepository');
+            if (trial && releaseId === undefined) releaseId = trialReleases()[0]?.id;
+            if (trial && !trialReleases().some(item => item.id === releaseId)) {
+              send(400, { error: 'Free trials offer ' + selfService.trialEditions.join(' and ') + ' editions only. Enter a subscription code for other editions.' });
+              return true;
+            }
+            if (!trial && !/^SUB-[A-F0-9]{24}$/.test(code)) {
               send(400, { error: 'Enter a valid subscription code.' });
               return true;
             }
@@ -2818,10 +2843,22 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             }
             const [status, body] = await provisionOne(async () => {
               // Counted inside provisionOne, so two requests cannot both take the last place.
-              if (creator && await creatorUsage(session.id, url.searchParams.get('newRepository')) >= creator.maxProjects)
+              const name = url.searchParams.get('newRepository');
+              if (creator && await creatorUsage(session.id, name) >= creator.maxProjects)
                 return [409, { error: 'You have reached your limit of ' + creator.maxProjects + ' projects. Ask the platform owner for more.' }];
+              if (trial) {
+                if (typeof name !== 'string' || !slug.test(name)) return [400, { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' }];
+                if (await creatorUsage(session.id, name, true) >= selfService.trialProjects)
+                  return [409, { error: 'Your free trial is already in use. Enter a subscription code to create another project.' }];
+                if (await trialsRunning(name) >= selfService.maxTrials)
+                  return [409, { error: 'Free trials are full right now. Try again later or enter a subscription code.' }];
+                code = trialCode(session.id, name);
+                if (!await projectSubscriptions.reserveTrial(code, name, session.id, selfService.trialProjects,
+                  { days: selfService.trialDays, staging: selfService.trialStaging, development: selfService.trialDevelopment }))
+                  return [409, { error: 'You have used your free trial. Enter a subscription code to create a project.' }];
+              }
               const pilot = url.searchParams.has('newRepository')
-                ? await createRepository(url.searchParams.get('newRepository'), code, releaseId, creator && { id: session.id, login: session.login })
+                ? await createRepository(name, code, releaseId, creator && { id: session.id, login: session.login, trial: Boolean(trial) })
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
               if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
               if (pilot) return [201, { project: pilot.project }];

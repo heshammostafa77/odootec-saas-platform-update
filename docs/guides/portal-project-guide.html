@@ -75,10 +75,11 @@
     <p>The platform owner can let your GitHub account create your own projects, up to a limit (for example 3 running projects). You can then sign in even before you have any project, and <strong>Your Projects</strong> shows <em>“Project creator: 1 of 3 projects used”</em>.</p>
     <ul>
       <li><strong>Create New</strong> offers <strong>New repository</strong> only; <em>Use existing repository</em> is for the owner. The dialog says how many of your projects you have used.</li>
-      <li>Each project still needs its own single-use <strong>subscription code</strong> from OdooTec.</li>
+      <li>Each project needs its own single-use <strong>subscription code</strong> from OdooTec, unless self-service sign-up is on (below).</li>
       <li>You become <strong>Admin</strong> of each project you create, and of nothing else. The owner keeps full access.</li>
       <li>When you reach your limit, ask the owner for more. If the owner revokes your access, your projects keep running but you cannot create new ones.</li>
     </ul>
+    <p><strong>Self-service sign-up.</strong> When the platform owner turns on self-service (<span class="mono">github.selfService.enabled</span>), any GitHub account can sign in and is a project creator with the default limit. The <strong>Subscription code</strong> field becomes optional: leave it empty for a <strong>free trial</strong> of one week at most, on a Community edition, with 1 Staging and 1 Development branch; enter a code for a full subscription with the code's terms and every Odoo edition. Each GitHub account gets one free trial; deleting a trial project does not give a new one. When a trial expires the project pauses until the owner extends it or you subscribe.</p>
     <figure><img src="images/portal/24-creator-create.jpg" alt=""><figcaption>A project creator's Create dialog: new repository only, 1 of 3 projects used (sample data).</figcaption></figure>
     <p><strong>Waiting for GitHub access.</strong> Until the owner adds you to the new repository on GitHub, your project shows a <em>Waiting for GitHub access</em> banner and <strong>Clone</strong> is locked: you cannot clone or push code yet. The project is running, and Builds, Logs, Shell and Monitor work as usual. GitHub emails you an invitation: accept it, then select <strong>Check again</strong>. The banner and lock disappear once GitHub confirms your access.</p>
     <figure><img src="images/portal/25-github-wait.jpg" alt=""><figcaption>Waiting for GitHub access, with Clone locked (sample data).</figcaption></figure>

@@ -7,7 +7,7 @@ import {pipeline,commandConsole,sidebarStudio,wizard} from './design';
 type StepKey='source'|'code'|'odoo'|'options'|'review';
 const wizardSteps:[StepKey,string][]=commandConsole?[['source','Repository'],['code','Subscription'],['odoo','Odoo & hosting'],['review','Review & deploy']]:[['source','Where does your code live?'],['options','Subscription and Odoo version'],['review','Review and deploy']];
 const stepOf=(group:'source'|'code'|'odoo'|'review')=>1+wizardSteps.findIndex(([key])=>key===group||(key==='options'&&(group==='code'||group==='odoo')));
-import {deploymentRequest,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
+import {deploymentRequest,isTrial,trialAvailable,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
 
 export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;demo:boolean;onClose:()=>void;onCreated?:(name:string)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null),submitting=useRef(false);
@@ -32,12 +32,14 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  },[catalog,demo,creator]);
  useEffect(()=>{dialog.current?.showModal();void loadRepositories();return()=>{request.current?.abort();};},[loadRepositories]);
  const repository=repositories.repositories.find(r=>r.name===selected)||null;
- const draft:ProjectDraft={mode,newName,repository,code,releaseId},needsCode=requiresSubscription(draft);
+ const draft:ProjectDraft={mode,newName,repository,code,releaseId},canTrial=trialAvailable(draft,catalog),trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial;
+ const trialInfo=creator?.trial||null,releases=trial&&trialInfo?catalog.odooReleases.filter(r=>trialInfo.releases.includes(r.id)):catalog.odooReleases;
+ useEffect(()=>{if(releases.length&&!releases.some(r=>r.id===releaseId))setReleaseId(releases[0].id);},[releases,releaseId]);
  const target=mode==='new'?(validProjectName(newName)&&repositories.baseDomain?'https://'+newName+'.'+repositories.baseDomain:'Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.'):(repository&&validHost(repository.host)?'https://'+repository.host+' · Production: PRD':'');
  let valid=false;try{deploymentRequest(draft,catalog);valid=mode!=='new'||Boolean(repositories.baseDomain);}catch{/* Field validation is shown on submit or by native form controls. */}
  const changeMode=(next:'existing'|'new')=>{setMode(next);setError('');};
  const sourceReady=mode==='existing'?Boolean(repository&&!repository.reason):validProjectName(newName)&&Boolean(repositories.baseDomain);
- const codeReady=!needsCode||Boolean(code.trim()),odooReady=Boolean(releaseId)||!needsCode,last=wizardSteps.length,current=wizardSteps[step-1]?.[0]||'review';
+ const codeReady=!needsCode||Boolean(code.trim()),odooReady=Boolean(releaseId)||!needsCode&&!trial,last=wizardSteps.length,current=wizardSteps[step-1]?.[0]||'review';
  const stepReady=current==='source'?sourceReady:current==='code'?codeReady:current==='odoo'?odooReady:current==='options'?codeReady&&odooReady:valid;
  const show=(group:'source'|'code'|'odoo'|'review')=>!wizard||step===stepOf(group);
  const release=catalog.odooReleases.find(item=>item.id===releaseId);
@@ -69,14 +71,15 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
     {listError&&<p className="status error" role="alert">{listError}</p>}
     {!loading&&!listError&&mode==='existing'&&!repositories.repositories.some(r=>!r.reason)&&<p className="status">Select an eligible private repository in GitHub, then refresh this list.</p>}
     </div><div className="pb-step" hidden={!show('code')}>
-    {needsCode&&<label>Subscription code<input aria-label="Subscription code" className="project-input" value={code} onChange={event=>setCode(event.target.value)} required maxLength={28} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="SUB-…" aria-describedby="subscription-help"/><small id="subscription-help" className="field-help">Single use. The one-month period starts when the project is activated.</small></label>}
+    {trialInfo&&mode==='new'&&<p className="status trial-allowance">{canTrial?'Free trial: leave the code empty for a '+trialInfo.days+'-day trial. Enter a subscription code for a full subscription.':'You have used your free trial. Enter a subscription code.'}</p>}
+    {(needsCode||canTrial)&&<label>{canTrial?'Subscription code (optional)':'Subscription code'}<input aria-label="Subscription code" className="project-input" value={code} onChange={event=>setCode(event.target.value)} required={needsCode} maxLength={28} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="SUB-…" aria-describedby="subscription-help"/><small id="subscription-help" className="field-help">Single use. The one-month period starts when the project is activated.</small></label>}
     </div><div className="pb-step" hidden={!show('odoo')}>
-    <label>Odoo version<select aria-label="Odoo version" value={releaseId} onChange={event=>setReleaseId(event.target.value)} required={needsCode}>{!catalog.odooReleases.length&&<option value="">No Odoo releases available</option>}{catalog.odooReleases.map(item=><option key={item.id} value={item.id}>{item.version} {item.edition}</option>)}</select></label>
+    <label>Odoo version<select aria-label="Odoo version" value={releaseId} onChange={event=>setReleaseId(event.target.value)} required={needsCode||trial}>{!releases.length&&<option value="">No Odoo releases available</option>}{releases.map(item=><option key={item.id} value={item.id}>{item.version} {item.edition}</option>)}</select></label>
     <p className="status license-note">Enterprise editions require your Odoo Enterprise license. The platform subscription code is separate.</p>
     <label>Hosting location<select aria-label="Hosting location" value="hmlab" onChange={()=>{}}><option value="hmlab">HMLAB · Kubernetes</option></select></label></div>
     <p className="status project-target" aria-live="polite" hidden={!show('source')}>{target}</p>
     {sidebarStudio&&<div className="ss-next"><strong>What happens next</strong><ol><li>Production (PRD) is created from main when needed.</li><li>The database and storage are provisioned on HMLAB.</li><li>The first build runs; the project opens when it is ready.</li></ol></div>}
-    {wizard&&step===last&&<dl className="pb-review"><div><dt>Repository</dt><dd>{mode==='new'?'New private repository '+newName:repository?.name}</dd></div><div><dt>Address</dt><dd>{target}</dd></div><div><dt>Subscription code</dt><dd>{needsCode?'Entered (single use)':'Not required'}</dd></div><div><dt>Odoo</dt><dd>{release?release.version+' '+release.edition:'—'}</dd></div><div><dt>Hosting</dt><dd>HMLAB · Kubernetes</dd></div></dl>}
+    {wizard&&step===last&&<dl className="pb-review"><div><dt>Repository</dt><dd>{mode==='new'?'New private repository '+newName:repository?.name}</dd></div><div><dt>Address</dt><dd>{target}</dd></div><div><dt>Subscription code</dt><dd>{trial&&trialInfo?'Free trial · '+trialInfo.days+' days':needsCode?'Entered (single use)':'Not required'}</dd></div><div><dt>Odoo</dt><dd>{release?release.version+' '+release.edition:'—'}</dd></div><div><dt>Hosting</dt><dd>HMLAB · Kubernetes</dd></div></dl>}
    </fieldset>
    <div className="deploy-feedback" aria-live="polite">{busy&&<p className="status">Provisioning the project… Its workspace will open automatically when the deployment is ready.</p>}{error&&<p className="status error" role="alert">{error} <a href="/projects" target="_blank" rel="noopener noreferrer">Check Projects ↗</a></p>}</div>
    {wizard?<footer><button type="button" className="cancel" disabled={busy} onClick={onClose}>Cancel</button><span className="pb-spacer"/>{step>1&&<button type="button" className="cancel" disabled={busy} onClick={()=>setStep(step-1)}>Back</button>}{step<last?<button type="button" className="primary" disabled={loading||!stepReady} onClick={()=>{if(stepReady)setStep(step+1);}}>Next</button>:<button type="submit" className="primary" disabled={busy||loading||!valid}>{busy?'Provisioning…':'Deploy'}</button>}</footer>
