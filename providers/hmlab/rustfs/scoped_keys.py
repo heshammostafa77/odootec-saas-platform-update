@@ -4,15 +4,22 @@
 Each namespace's `hmlab-rustfs` Secret held the RustFS admin key, which reaches every backup.
 This tool gives each consumer its own RustFS user and policy limited to the prefixes it uses,
 and writes that user's key into the namespace's existing `hmlab-rustfs` Secret (same name and
-keys, so no chart or ObjectStore change). The admin key stays only in `kube-system/hmlab-rustfs-admin`.
+keys, so no chart or ObjectStore change). The admin key is not kept in the cluster.
 
   python3 providers/hmlab/rustfs/scoped_keys.py plan                 # show users, prefixes, Secrets
   python3 providers/hmlab/rustfs/scoped_keys.py apply <namespace>    # one namespace at a time
   python3 providers/hmlab/rustfs/scoped_keys.py check <namespace>    # what the namespace key can reach
 
 `apply` saves the namespace's current Secret to --backup-dir first (0600) and never prints keys.
-Rollback: `kubectl apply -f <backup-dir>/<namespace>-hmlab-rustfs-<time>.json`. Admin credentials are
-read from `kube-system/hmlab-rustfs-admin`, created from the original key on first use.
+Rollback: `kubectl apply -f <backup-dir>/<namespace>-hmlab-rustfs-<time>.json`.
+
+The admin key lives only in the password manager (entry "HMLAB RustFS admin"). `apply` and `check`
+read it from the environment for that run, and never from or into a cluster Secret:
+
+  read -rs RUSTFS_ADMIN_ACCESS_KEY_ID; read -rs RUSTFS_ADMIN_SECRET_ACCESS_KEY
+  export RUSTFS_ADMIN_ACCESS_KEY_ID RUSTFS_ADMIN_SECRET_ACCESS_KEY
+
+The CA certificate comes from `kube-system/hmlab-rustfs` (public, same CA for every key).
 Uses the RustFS admin API (/rustfs/admin/v3, plain JSON) and S3 SigV4; stdlib only.
 """
 import argparse
@@ -36,7 +43,8 @@ ENDPOINT = '10.0.0.54:9000'
 REGION = 'us-east-1'
 BUCKET = 'hmlab-postgres'
 SECRET = 'hmlab-rustfs'
-ADMIN_SECRET = ('kube-system', 'hmlab-rustfs-admin')
+ADMIN_ENV = ('RUSTFS_ADMIN_ACCESS_KEY_ID', 'RUSTFS_ADMIN_SECRET_ACCESS_KEY')
+CA_SECRET = ('kube-system', SECRET)
 
 # namespace -> (RustFS user, prefixes it may read, write and delete under)
 SCOPES = {
@@ -109,25 +117,17 @@ class S3:
             return error.code, error.read()
 
 
-def admin_client():
-    namespace, name = ADMIN_SECRET
-    try:
-        data = secret_data(namespace, name)
-    except subprocess.CalledProcessError:
-        # First use: the kube-system key is still the admin key. Keep a copy before any swap.
-        data = secret_data('kube-system', SECRET)
-        client = S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt'])
-        if client.call('GET', '/rustfs/admin/v3/list-users')[0] != 200:
-            raise SystemExit('kube-system/hmlab-rustfs is not the admin key and hmlab-rustfs-admin does not exist')
-        manifest = {'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': name, 'namespace': namespace,
-                    'labels': {'hmlab.io/purpose': 'rustfs-admin'}}, 'type': 'Opaque',
-                    'data': {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}}
-        kubectl('apply', '-f', '-', data=json.dumps(manifest))
-        print(f'Saved the admin key to {namespace}/{name}')
-    client = S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt'])
+def admin_client(environ=None, ca_pem=None):
+    """Admin client from the environment (security review N2: the admin key is kept off the cluster)."""
+    environ = os.environ if environ is None else environ
+    access, secret_key = (environ.get(name, '').strip() for name in ADMIN_ENV)
+    if not access or not secret_key:
+        raise SystemExit('Set ' + ' and '.join(ADMIN_ENV) + ' from the password manager entry "HMLAB RustFS admin"')
+    ca_pem = ca_pem or secret_data(*CA_SECRET)['ca.crt']
+    client = S3(access, secret_key, ca_pem)
     if client.call('GET', '/rustfs/admin/v3/list-users')[0] != 200:
-        raise SystemExit(f'{namespace}/{name} does not hold a working admin key')
-    return client, data['ca.crt']
+        raise SystemExit('The key in ' + ADMIN_ENV[0] + ' is not a working RustFS admin key')
+    return client, ca_pem
 
 
 def checks(prefixes):
