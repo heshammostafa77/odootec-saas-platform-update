@@ -3,31 +3,53 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Platform database egress policies written (N9), not deployed (2026-11-21)
+## Platform database egress policies live (N9) (2026-11-21)
 
-Branch `security/n9-platform-db-egress` adds `<release>-database-egress` to the portal, Store and
-demos charts, set with `networkPolicy.database.egress`. HMLAB turns it on for `platform-db`,
-`demos-engine-catalog`, `odootec-store-db` and `odootec-demos-db`, which may reach DNS, the API
-server, their replicas and RustFS `10.0.0.54/32:9000`.
+PR #349 (`9a8d9f1`) adds `<release>-database-egress` to the portal, Store and demos charts
+(`networkPolicy.database.egress`). `platform-db`, `demos-engine-catalog`, `odootec-store-db` and
+`odootec-demos-db` may reach only:
 
-- **Proof** in `n9p-sandbox`: bootstrap, replica join, WAL archive, a Barman base backup, archiving
-  after a failover, and the allow/block probes.
-- **Test leftovers:** a few MB of test WAL under `hmlab-postgres/demos-engine/n9p-test/` and
-  `.../n9c-test/`, kept by the 14-day object lock.
-- **Barman shutdown hang (not caused by the policy):** after a failover, the old primary of a
-  Barman cluster hangs in Terminating for up to 30 minutes. The control cluster `n9c-sandbox`, with
-  no policy, hung the same way. It affects the live platform databases today; investigate
-  separately.
-- **Deploy (needs approval):** four releases from their stored charts:
-  - `platform-setup`
-  - `demos-engine`
-  - `odootec-store`
-  - `odootec-demos`
+- DNS;
+- the API server (`10.96.0.1/32`, `10.0.0.51/32`);
+- their replicas (5432/8000);
+- RustFS `10.0.0.54/32:9000`.
 
-  A NetworkPolicy restarts no database. The portal and demo engine restart through the config
-  checksum.
-- **After deploy:** force a WAL switch on each database and confirm it is archived.
-- **Rollback:** set `networkPolicy.database.egress.enabled: false`.
+**Deployed** at about 19:15 UTC:
+
+| Release | Revision |
+| --- | --- |
+| `odootec-demos` | 11 → 12 |
+| `demos-engine` | 25 → 26 |
+| `odootec-store` | 77 → 78 |
+| `platform-setup` | 262 → 263 |
+
+- Each was upgraded from the chart stored in its release record, with `--reset-then-reuse-values`,
+  adding only this PR's template diff (applied as a patch) and the egress values.
+- The demo engine's stored `setup.yaml` is older than `main`, so `main`'s file was not copied.
+- Before the upgrade, each stored chart re-rendered live exactly. The render diff was the one new
+  NetworkPolicy. The portal and demo engine also changed `checksum/app`, which restarts them; the
+  Store and demos had no other change.
+- The manifests equal the reviewed renders. The installed values are unchanged apart from the
+  egress block.
+
+**Live check:**
+
+- After writing WAL and switching, every database archived the segment to RustFS, with no new
+  archive failures. Their earlier failures are from before today's deploy (11:18 today, during
+  the N2 key swap, and 2026-11-15).
+- All four clusters are healthy.
+- The portal, demos portal and Store return 200.
+
+**Proof before merging:** `n9p-sandbox`, with bootstrap, replica join, WAL archive, a Barman base
+backup, archiving after a failover, and the allow/block probes. Both sandboxes and their volumes
+are deleted. Test WAL under `hmlab-postgres/demos-engine/n9p-test/` and `n9c-test/` is kept 14 days
+by the object lock.
+
+**Barman shutdown hang (separate, not caused by the policy):** after a failover, the old primary of
+a Barman-plugin cluster hangs in Terminating for up to `stopDelay` (1800 s). The control cluster
+without a policy did the same. It affects these four databases today; investigate separately.
+
+**Rollback:** set `networkPolicy.database.egress.enabled: false`.
 
 ## External-disk backup: second run on both disks (2026-11-21)
 
