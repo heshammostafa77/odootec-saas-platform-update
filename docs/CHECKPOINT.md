@@ -179,6 +179,30 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 253 / UI 96: trial projects take a subscription code; friendly repository description (2026-11-21)
+
+- PR #325 merged as `7d75f72`.
+  - **Settings → Subscription** (Admins of a free trial project) applies a `SUB-` code.
+    `POST /api/project-subscription` swaps the trial's derived code for the sold code in one atomic
+    registry update: the trial code is retired, so the trial is never reopened, and a second code
+    cannot replace the first.
+  - The project then drops `trial`, sets `subscriptionCode`, extends `expiresAt` by the code's months
+    from the current expiry, and takes the code's Staging and Development limits. Retrying with the same
+    code is safe.
+  - New repositories created by the portal are described as `Odoo project hosted by OdooTec · ref <12
+    hex>`. The old `HMLAB project <64 hex>` marker is still recognised.
+- **`platform-setup` 252 → 253.** Revision 252 was another session's deploy at 16:00; its live
+  `github.mjs` and `subscriptions.mjs` equalled `main` before #325. The render differed only by
+  those two modules (45 lines in `github.mjs`) and the Deployment checksum.
+- **`platform-ui-preview` 95 → 96** (117 tests, 252342 bytes). Only the bundle and its file name in
+  the Deployment changed.
+- Both upgrades used `--reset-then-reuse-values`. After: both manifests equal their renders and the
+  values are unchanged. `/api/projects` returns 200, `/github/login` 303, `/projects` serves
+  `index-DWjFIMKL.js`, `/api/project-subscription` without sign-in 403, and
+  `gh-spare-project1.dev.odootec.com` 200. No errors in the new pod's logs.
+- **Still to verify by the owner:** applying a code to `gh-spare-project1`, and a push building
+  through the customer webhook.
+
 ## Portal 251: customer project rollout fixed; first customer project live (2026-11-21)
 
 - **Symptom:** the first customer project `gh-spare-project1` (repository
