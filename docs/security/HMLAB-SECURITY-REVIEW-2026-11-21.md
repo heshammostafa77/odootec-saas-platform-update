@@ -35,6 +35,7 @@ listed.
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
+| [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. Adding it later means copying every volume again. | Decide before the OpenEBS migration ends |
 | [N14](#n14-stale-h1-verification-step) | Info | The H1 runbook expects 404 for a removed path that now returns 401. | Doc fix |
 
 ## Re-check of the 2026-11-15 audit
@@ -91,6 +92,14 @@ to the two ServiceAccounts, that requires `spec.local.path` to start with `/var/
 rejects `hostPath` and every other volume source, and requires `persistentVolumeReclaimPolicy:
 Retain`. Ship it in the portal chart next to the ClusterRole. Test in a disposable namespace
 first: an allowed PV, a `/` PV and a `hostPath` PV. N8 (`restricted`) then also removes uid 0.
+
+**After the OpenEBS migration** the fix is simpler. With every tenant database on `hmlab-lvm`,
+the OpenEBS CSI provisioner (`openebs-lvm-controller-sa`) creates the PVs, and the portal no longer
+needs to create or patch PVs. Remove `create` and `patch` on `persistentvolumes` from both
+`*-storage-reader` ClusterRoles, along with the `local`-PV path in `volume-recycling.mjs`. Keep
+`get`/`list`, plus `delete` only if retirement still releases PVs. The admission policy is the
+stop-gap until then. It matches only the portal and demos-engine ServiceAccounts, so it does not
+affect OpenEBS provisioning.
 
 ### N2 One object-store key for every backup
 
@@ -300,6 +309,66 @@ cp01 also runs a host PostgreSQL 16 for local tests (`127.0.0.1` only).
    defence in depth behind the FortiGate.
 3. Install `auditd` with a minimal ruleset (sudo, sshd, `/etc/kubernetes`).
 
+### N15 Tenant volumes are not encrypted at rest
+
+**Medium.** The `hmlab-lvm` volume group is one plain physical volume (`/dev/sdb`, 300 GB) on each
+worker. No `crypt` device exists on either worker. The StorageClass creates plain ext4 logical
+volumes (`fsType: ext4`, `volgroup: hmlab-lvm`). The older `local` PVs under
+`/var/lib/hmlab-volumes/` are plain directories on the root disk. So every customer database
+(PGDATA and WAL) sits unencrypted on the Proxmox virtual disks. Anyone with access to `hmlab2`
+storage, a copied or backed-up VM disk image, or a discarded physical disk can read it, without
+any Kubernetes credentials.
+
+Timing matters. The migration is copying every database onto `hmlab-lvm` now. Adding encryption
+afterwards means building an encrypted volume group and copying every volume a second time, with
+the same per-tenant downtime.
+
+**Fix options, cheapest first:**
+
+1. **Encrypt the volume group's disk (LUKS on `/dev/sdb`).** Per worker: drain the
+   `hmlab-lvm` volumes off it (or do this before they land), `cryptsetup luksFormat /dev/sdb`, then
+   `pvcreate`/`vgcreate hmlab-lvm` on `/dev/mapper/hmlab-lvm-crypt`. The VG name is unchanged, so
+   the StorageClass and OpenEBS need no change. Unlock it at boot with a key file on the root disk
+   (this protects disk images and discarded disks, not a running host) or with Clevis and a Tang
+   server on the LAN (the disk unlocks only inside the lab network). Add the key to the
+   password manager next to the etcd snapshot key.
+2. **Proxmox-level encryption** of the storage holding the worker disks (an encrypted ZFS dataset
+   or a LUKS-backed LVM-thin pool on `hmlab2`). This covers all VMs, including cp01's etcd (see N4),
+   but it means moving the VM disks and planning Proxmox downtime.
+3. **Accept the risk** for HMLAB as a lab, and require encrypted block storage on DigitalOcean,
+   where volumes are encrypted at rest by the provider. Record the decision in the checkpoint.
+
+Recommendation: option 1 on one worker before the remaining databases move. It is a disk-level
+change only, invisible to Kubernetes, and it costs nothing extra if it is done before the copy.
+This needs the owner's decision and approval. Nothing was changed.
+
+## OpenEBS storage
+
+State during the review (migration in progress, read-only listing only):
+
+| Item | Observed | Assessment |
+| --- | --- | --- |
+| Release | `openebs-lvm` revision 1, chart `lvm-localpv-1.10.1`, namespace created about 2 h before the review | Current |
+| StorageClass `hmlab-lvm` | `local.csi.openebs.io`, `reclaimPolicy: Retain`, `allowVolumeExpansion: true`, `WaitForFirstConsumer`, ext4 on VG `hmlab-lvm` | Good: retirement cannot silently delete data |
+| Volume groups | `k8s-w01` 300 GB (259 GB free) and `k8s-w02` 300 GB (284 GB free), one PV each on `/dev/sdb`, no node plugin on cp01 | Unencrypted (N15) |
+| Usage | 28 `hmlab-lvm` PVCs, all in `hmlab-projects`, under quota `tenant-capacity` (60 claims, 300 GiB) | The quota is the only cap. Other namespaces have no storage quota |
+| Snapshots | No `VolumeSnapshotClass` | Backups still rely on RustFS (N2). A snapshot class would add a fast local restore point, not an off-host copy |
+| Node plugin | `openebs-lvm-plugin` privileged with host `/dev` and kubelet paths | Expected for a CSI driver. Label the namespace `enforce=privileged` explicitly (N8) |
+| Controller RBAC | `openebs-lvm-controller-sa`: full rights on `local.openebs.io` volumes, snapshots and nodes and on `csistoragecapacities`; cluster-wide Secret `get`/`list` (snapshotter role) | Chart default. The Secret list is broader than needed. Accept it, and review again at the next chart upgrade |
+| Network | No NetworkPolicy in `openebs` | Add default-deny ingress. The CSI plugins use local Unix sockets, and the controller needs only egress to the API server (N9) |
+| Images | `docker.io/openebs/lvm-driver:1.10.1` and the `sig-storage` sidecars by tag | Record digests (N11) |
+| Limits | 9 containers without limits | Set modest limits at the next upgrade (N12) |
+
+What changes when the migration finishes:
+
+- **N1:** remove the portal's PV `create`/`patch` rights (see N1) and retire the `local`-PV
+  StorageClasses that no longer have claims.
+- **N5:** retire the rehearsal namespaces and their old `local` PVs.
+- **N2 steps 2–4:** scope the RustFS keys once the databases are stable on their new volumes.
+- **Old volumes:** wipe the released `/var/lib/hmlab-volumes/` directories after the final check,
+  rather than leaving them on disk. They are Retain PVs, so they hold full unencrypted copies of
+  every migrated database until someone removes them deliberately.
+
 ### N14 Stale H1 verification step
 
 **Info.** [INTERNAL-API-ISOLATION.md](../INTERNAL-API-ISOLATION.md) step 6 expects 404 for
@@ -314,15 +383,18 @@ Each step needs separate approval, because it changes the cluster.
 
 1. **N2 step 1:** turn on RustFS versioning and object lock. This is the only thing that protects
    the backups against deletion today, and it does not change any workload.
-2. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with
-   `--reset-then-reuse-values`).
-3. **N6 and N8 step 1:** delete the `metallb-test` test app, and label `cnpg-system`,
+2. **N15 decision, now, while the OpenEBS migration is still running:** encrypt the `hmlab-lvm`
+   disk on one worker before the remaining databases move, or record that HMLAB accepts the risk.
+3. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with
+   `--reset-then-reuse-values`). After the migration, remove the portal's PV create and patch
+   rights instead.
+4. **N6 and N8 step 1:** delete the `metallb-test` test app, and label `cnpg-system`,
    `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` `restricted`. Both are quick and
    reversible.
-4. **N3:** change the Odoo start command (code PR, then a rolling restart one tenant at a time).
-5. **N2 steps 2–4 and N5:** after the OpenEBS migration, scope the RustFS keys and retire the
+5. **N3:** change the Odoo start command (code PR, then a rolling restart one tenant at a time).
+6. **N2 steps 2–4 and N5:** after the OpenEBS migration, scope the RustFS keys and retire the
    rehearsal namespaces.
-6. **N4**, then **N8** (remaining steps), N7, and the Low items.
+7. **N4**, then **N8** (remaining steps), N7, and the Low items.
 
 ## Not covered
 
