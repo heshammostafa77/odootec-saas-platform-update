@@ -3,6 +3,32 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal redesign preview: Command Console at /ui-cc/ (deployed 2026-11-21)
+
+- PR #262 merged as `433a49b`. It added build variant `VITE_UI_DESIGN=cc` (Command Console):
+  - top bar with a Cmd/Ctrl+K jump box (projects and Staging branches from the loaded catalogue)
+  - health KPIs, filter chips and a project table, shown as cards on phones
+  - a branch rail plus a branch card with Clone and an Actions menu (Fork, Merge, Delete)
+  - a 4-step Create project wizard
+  - Settings with a section list
+- Rules shared with Pipeline Board moved to `apps/ui/src/redesign.css`. The classic build and
+  the chart are unchanged.
+- New release **`ui-cc` revision 1** in `hmlab-platform`, built from `git archive 433a49b` with
+  `UI_BASE=/ui-cc/ VITE_UI_DESIGN=cc npm run package` (109 tests passed, package 245348 bytes).
+  - Values: those of `ui-pb`, with `basePath: /ui-cc`.
+  - It created only the `ui-cc` NetworkPolicy, Service, Deployment and HTTPRoute (PathPrefix
+    `/ui-cc`), plus ConfigMap `ui-cc-assets`.
+- Unchanged: `platform-setup` 233 (deployed by another session before this install),
+  `platform-ui-preview` 88 and `ui-pb` 1.
+- Checks:
+  - `/ui-cc/` 200 (assets `index-DTddL42i.js`) and `/ui-cc` 308.
+  - `/ui-pb/` 200, `/projects` 200, `/ui-preview/` 200.
+  - `/api/projects` 200, `/github/login` 303.
+  - Anonymous headless render: `data-design=cc`, sign-in landing, no console errors.
+- Real data and real actions, as with `ui-pb`. The user's signed-in acceptance is pending.
+- Remove: `helm uninstall ui-cc -n hmlab-platform` (no data). `ui-ss` (Sidebar Studio) is not
+  built yet.
+
 ## Portal redesign preview: Pipeline Board at /ui-pb/ (deployed 2026-11-21)
 
 - Three redesign directions were proposed (Command Console, Sidebar Studio, Pipeline Board). The user
