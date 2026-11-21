@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity } from './staging-capacity.mjs';
+import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
@@ -45,8 +45,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
-  const settings = sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
-    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning;
+  const settings = withGrowableStorage(sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
+    : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning);
   // Validated before any resource exists. Staging forks never run crons or send mail.
   const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);
   const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
@@ -181,7 +181,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   } });
   // With buildBackups.target objectStore the rollback snapshots live in the backup bucket (phase 5).
   if (settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
-    ...(capacityPlan && {volumeName:capacityPlan.backupVolume}),
+    ...(capacityPlan?.backupVolume && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
     resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }
   } });

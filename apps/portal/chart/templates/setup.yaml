@@ -210,6 +210,12 @@ rules:
     verbs: ["create"]
 {{- end }}
 {{- end }}
+{{- if .Values.github.provisioning.growableNewEnvironments }}
+  # Placement reads free growable storage per worker.
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["csistoragecapacities"]
+    verbs: ["list"]
+{{- end }}
 {{- if .Values.github.provisioning.growableStorageClass }}
   # Project deletion sets a released growable volume to Delete so its CSI driver removes it.
   - apiGroups: [""]

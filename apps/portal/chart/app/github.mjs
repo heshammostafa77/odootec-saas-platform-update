@@ -7,7 +7,7 @@ import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './proje
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
-import { assertStorageSettings, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
+import { assertStorageSettings, growableProvisioning, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
@@ -237,7 +237,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function storageAvailable(project, overrides) {
     const settings = {...config.provisioning,...overrides};
-    if (!settings.checkLocalCapacity) return true;
+    // Growable environments: placement checks free space in the class instead of counting pool volumes.
+    if (!settings.checkLocalCapacity || growableProvisioning(settings)) return true;
     const clusterPath = '/apis/postgresql.cnpg.io/v1/namespaces/' + settings.namespace + '/clusters';
     const [clusters, volumes, claims] = await Promise.all([
       kubernetes(clusterPath), kubernetes('/api/v1/persistentvolumes'),

@@ -55,17 +55,30 @@ export async function operatorReady(k,settings={}) {
   if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
     throw Error('Database service is unavailable. The administrator must restore the PostgreSQL operator before creating or building Staging.');
 }
+// HMLAB growable storage (providers/hmlab/manifests/openebs-lvm): with growableNewEnvironments, new
+// environments get their database and rollback volume from growableStorageClass (OpenEBS LVM) instead of
+// pre-made pool volumes. Placement then needs free space in that class on the worker (CSIStorageCapacity),
+// and the worker root disk no longer holds those volumes.
+export const growableProvisioning = settings => Boolean(settings?.growableStorageClass && settings.growableNewEnvironments);
+export const withGrowableStorage = settings => growableProvisioning(settings)
+  ? {...settings, storageClass: settings.growableStorageClass} : settings;
+export function growableFree(capacities, storageClass, node) {
+  const match = capacities.filter(c => c.storageClassName === storageClass &&
+    c.nodeTopology?.matchLabels?.['kubernetes.io/hostname'] === node && c.capacity);
+  return match.length ? Math.max(...match.map(c => quantity(c.capacity))) : null;
+}
 export function placementBudget(settings, production) {
   const policy={...settings.stagingCapacity,...(production ? settings.projectCapacity : {})};
   const profile=production ? productionResources : stagingResources;
   const db=quantity(settings.storageSize),backup=quantity(settings.buildBackupSize||'10Gi');
   const scratch=quantity(settings.buildTestDatabaseSize||'4Gi');
-  return {db,backup,scratch,disk:quantity(policy.diskReserve||'20Gi')+db*settings.databaseInstances+backup+scratch,
+  const onRoot = growableProvisioning(settings) ? 0 : db*settings.databaseInstances+backup;
+  return {db,backup,scratch,disk:quantity(policy.diskReserve||'20Gi')+onRoot+scratch,
     memory:quantity(policy.environmentMemory||'6Gi')+quantity(policy.memoryReserve||'2Gi'),
     cpu:Math.max(quantity(policy.environmentCpu||(production?'1':'600m')),
       Object.values(profile).reduce((sum,r)=>sum+quantity(r.requests.cpu),0))+.5};
 }
-export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false}) {
+export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes,settings,production=false,capacities=[]}) {
   const budget=placementBudget(settings,production);
   const {db,backup,scratch}=budget;
   // Include WAL/index/import overhead and multiple rollback snapshots.
@@ -83,8 +96,10 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
       v.spec.accessModes.includes('ReadWriteOnce')&&
       v.spec.nodeAffinity?.required?.nodeSelectorTerms?.some(t=>t.matchExpressions?.length===1&&
         t.matchExpressions[0].key==='kubernetes.io/hostname'&&t.matchExpressions[0].operator==='In'&&t.matchExpressions[0].values.includes(name)));
-    const backupVolume=pool.find(v=>quantity(v.spec.capacity.storage)>=backup&&pool.filter(x=>x!==v&&quantity(x.spec.capacity.storage)>=db).length>=settings.databaseInstances);
-    if(!backupVolume) continue;
+    const growable=growableProvisioning(settings);
+    const free=growable&&growableFree(capacities,settings.growableStorageClass,name);
+    const backupVolume=!growable&&pool.find(v=>quantity(v.spec.capacity.storage)>=backup&&pool.filter(x=>x!==v&&quantity(x.spec.capacity.storage)>=db).length>=settings.databaseInstances);
+    if(growable ? !(free>=db*settings.databaseInstances+backup) : !backupVolume) continue;
     slots=true;
     const d=disk.find(x=>x.metric.nodename===name),m=memory.find(x=>x.metric.nodename===name);
     if(!d||!m) continue;
@@ -96,8 +111,9 @@ export function choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceByt
     const cpu=running.reduce((s,p)=>s+podRequest(p,'cpu'),0);
     if(quantity(node.status.allocatable.memory)-reserved<budget.memory||Number(m.value[1])<budget.memory||
        quantity(node.status.allocatable.cpu)-cpu<budget.cpu) continue;
-    return {node:name,backupVolume:backupVolume.metadata.name};
+    return growable?{node:name}:{node:name,backupVolume:backupVolume.metadata.name};
   }
+  if(!slots&&growableProvisioning(settings)) throw Error('No worker has enough free '+settings.growableStorageClass+' storage for another '+(production?'Production':'Staging')+' database and rollback volume.');
   if(!slots) throw Error('No eligible local volumes are available for another '+(production?'Production':'Staging')+' database and rollback snapshot on the same worker.');
   if(!telemetry) throw Error('Capacity monitoring is unavailable or stale. Staging creation is paused until current disk and memory measurements are available.');
   if(!diskEnough) throw Error('Worker disk capacity is insufficient for another Staging environment while preserving Production headroom.');
@@ -212,6 +228,7 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
       metric(host('node_memory_MemAvailable_bytes')),
       production ? Promise.resolve([]) : metric(fresh('cnpg_pg_database_size_bytes{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+',datname="odoo"}'))]);
     if(!production && !sourceSize.length)throw Error('Production database size monitoring is unavailable or stale; Staging creation is paused.');
-    return choosePlacement({nodes,pods,volumes,claims,disk,memory,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings:{...settings,...(!production && stagingStorage(settings)),...overrides},production});
+    const capacities=growableProvisioning(settings)?await list('/apis/storage.k8s.io/v1/csistoragecapacities'):[];
+    return choosePlacement({nodes,pods,volumes,claims,disk,memory,capacities,sourceBytes:production?0:Math.max(...sourceSize.map(x=>Number(x.value[1]))),settings:{...settings,...(!production && stagingStorage(settings)),...overrides},production});
   };
 }
