@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## RustFS backup bucket versioning enabled (2026-11-21)
+
+Security review N2 step 1 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`). Bucket
+`hmlab-postgres` on RustFS `https://10.0.0.54:9000`, which is the only bucket.
+
+- Before: versioning never enabled, no lifecycle rule, no object lock. 2.55 GiB in 1,364 objects:
+  - etcd snapshots 1.14 GiB
+  - `platform-db` 0.72
+  - `portal-project-backups` 0.48
+  - the rest under 0.1 each
+
+  About 0.28 GiB was written in the last 24 h, on VM 204's 100 GiB data disk.
+- Change, shortly after 10:50 UTC (WAL `…0073`, archived at 10:50:10, still has version `null`).
+  Applied with a stdlib SigV4 client and the existing `hmlab-rustfs`
+  key, which was never printed.
+  1. **Lifecycle first**, rule `hmlab-noncurrent-30d`: `NoncurrentVersionExpiration` 30 days,
+     `ExpiredObjectDeleteMarker`, `AbortIncompleteMultipartUpload` 7 days. Read back intact.
+  2. Then **versioning `Enabled`**. Read back `Enabled`.
+- Checks:
+  - Probe `hmlab-versioning-check/probe`: written twice, then deleted, which left a delete
+    marker. The current object returned 404, and version 1 was still readable. All three versions
+    were removed afterwards, leaving 0.
+  - All four Barman clusters report `ContinuousArchivingSuccess`: `platform-db`,
+    `odootec-store-db`, `odootec-demos-db` and `demos-engine-catalog`.
+  - A WAL switch on `platform-db` after one logical message archived
+    `000000040000000100000074` with 0 failures and version ID `1953c4cf…`. Older objects keep
+    version `null`.
+- Not done:
+  - **Object lock**, which would protect versions from deletion by the key itself.
+  - Scoped keys (N2 steps 2–4).
+- Undo: versioning can only be **suspended**, not removed. Suspending it keeps existing versions
+  until the lifecycle rule expires them.
+- Expected growth: at most about 30 days of deleted backups and WAL kept as old versions, a few
+  GiB at today's rate. Check the RustFS disk when backups grow.
+
 ## Odoo database password off the command line: portal 236, demos 14 and all tenants (2026-11-21)
 
 Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270); see

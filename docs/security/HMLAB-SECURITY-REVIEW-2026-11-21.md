@@ -103,6 +103,26 @@ affect OpenEBS provisioning.
 
 ### N2 One object-store key for every backup
 
+> **Step 1 partly done on 2026-11-21.** Versioning is **Enabled** on `hmlab-postgres`, with the
+> lifecycle rule `hmlab-noncurrent-30d`, which was set first:
+>
+> - non-current versions expire after 30 days
+> - orphaned delete markers are removed
+> - incomplete multipart uploads are aborted after 7 days
+>
+> Checks:
+>
+> - A probe object that was overwritten and then deleted kept its earlier version readable.
+> - A fresh `platform-db` WAL archived with a real version ID, and all four Barman clusters still
+>   report `ContinuousArchivingSuccess`.
+>
+> At enablement the bucket held 2.55 GiB in 1,364 objects (about 0.28 GiB a day) on a 100 GiB
+> disk.
+>
+> This protects against accidental deletes and overwrites, and against retention removing the
+> last good copy. It does **not** stop a holder of the shared key from deleting versions too.
+> Object lock is still off, and steps 2–4 (scoped keys) remain open.
+
 **High.** The Secret `hmlab-rustfs` holds the **same** access key (identical hash) in
 `hmlab-platform`, `hmlab-projects`, `odootec-store`, `odootec-demos`, `demos-engine`,
 `kube-system`, `hmlab-restore-test` and `hmlab-odoov20-restore`. It reaches the bucket
@@ -123,6 +143,7 @@ credential.
 
 1. Turn on bucket versioning and object lock (governance, about 14 days) on RustFS, and check
    whether any older off-host copy exists (see the separate external-backup work).
+   **Versioning and noncurrent expiry done 2026-11-21. Object lock still off.**
 2. Create RustFS users per purpose with prefix-scoped policies: tenant dumps (`PutObject` only on
    `hmlab-postgres/projects/*`), one per CNPG namespace (its prefix only), and etcd (a separate
    bucket). The portal's restore path gets a read-only user.
@@ -449,7 +470,7 @@ HMLAB steps match the DigitalOcean target rather than diverging from it:
 
 - Switch HMLAB to `storage.mode: csi`. All tenant databases are now on `hmlab-lvm`. This removes
   N1 the same way DigitalOcean does.
-- Enable RustFS bucket versioning.
+- Enable RustFS bucket versioning. **Done 2026-11-21.**
 
 Skip both if the cutover is close.
 
@@ -457,8 +478,7 @@ Skip both if the cutover is close.
 
 Each step needs separate approval, because it changes the cluster.
 
-1. **N2 step 1:** turn on RustFS versioning and object lock. This is the only thing that protects
-   the backups against deletion today, and it does not change any workload.
+1. **N2 step 1:** RustFS versioning is done (2026-11-21). Object lock is still off.
 2. **N15 decision:** LUKS under `hmlab-lvm` with an online `pvmove`, worker by worker (no
    tenant downtime), or record that HMLAB accepts the risk.
 3. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with
