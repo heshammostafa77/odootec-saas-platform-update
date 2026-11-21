@@ -23,7 +23,7 @@ csp: ""
 cspReportOnly: false
 gateway:
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   listener: https-dev
   hsts: ""
 # Licence enforcement for managed SaaS subscriptions (docs/LICENCE-ENFORCEMENT.md).

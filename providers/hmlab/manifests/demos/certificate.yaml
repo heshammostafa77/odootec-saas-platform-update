@@ -4,7 +4,7 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: hmlab-demos-wildcard
-  namespace: metallb-test
+  namespace: hmlab-gateway
 spec:
   secretName: hmlab-demos-wildcard-tls
   dnsNames: ['*.demos.dev.odootec.com']

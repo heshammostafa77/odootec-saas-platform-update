@@ -10,7 +10,7 @@ export function pilotPolicies({name=pilotName,namespace='hmlab-projects',host=na
   // Exclude these experiment routes from the existing project-wide Nginx policy.
   // Cleanup restores the normal ownership label before standard volume cleanup.
   const metadata=n=>({name:n,namespace,labels:{'hmlab.io/envoy-only-pilot':name}});
-  const parentRefs=[{name:'hmlab-gateway',namespace:'metallb-test',sectionName:'https'}];
+  const parentRefs=[{name:'hmlab-gateway',namespace:'hmlab-gateway',sectionName:'https'}];
   const target=name=>({group:'gateway.networking.k8s.io',kind:'HTTPRoute',name});
   const route=(name,rules)=>({apiVersion:'gateway.networking.k8s.io/v1',kind:'HTTPRoute',metadata:metadata(name),spec:{hostnames:[host],parentRefs,rules}});
   const lua=`

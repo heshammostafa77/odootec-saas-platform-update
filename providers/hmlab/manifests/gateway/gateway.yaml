@@ -1,0 +1,125 @@
+# Public HMLAB gateway (security review N6, moved from metallb-test on 2026-11-21).
+# Apply with kubectl apply -f. The wildcard TLS Secrets are created by cert-manager and are not
+# in Git. The HTTP->HTTPS redirect routes belong to the platform-setup and demos-engine releases.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hmlab-gateway
+  labels:
+    hmlab.io/purpose: public-gateway
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: hmlab-proxy
+  namespace: hmlab-gateway
+spec:
+  logging:
+    level:
+      default: warn
+  provider:
+    kubernetes:
+      envoyService:
+        annotations:
+          metallb.io/loadBalancerIPs: 10.0.0.60
+        externalTrafficPolicy: Local
+        type: LoadBalancer
+    type: Kubernetes
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hmlab-demos-wildcard
+  namespace: hmlab-gateway
+spec:
+  dnsNames:
+  - '*.demos.dev.odootec.com'
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  secretName: hmlab-demos-wildcard-tls
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hmlab-dev-wildcard
+  namespace: hmlab-gateway
+spec:
+  dnsNames:
+  - '*.dev.odootec.com'
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  secretName: hmlab-dev-wildcard-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: hmlab-gateway
+  namespace: hmlab-gateway
+spec:
+  gatewayClassName: hmlab-eg
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: hmlab-proxy
+  listeners:
+  - allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchExpressions:
+          - key: kubernetes.io/metadata.name
+            operator: In
+            values:
+            - hmlab-gateway
+            - hmlab-platform
+    name: http
+    port: 80
+    protocol: HTTP
+  - allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchExpressions:
+          - key: kubernetes.io/metadata.name
+            operator: In
+            values:
+            - hmlab-gateway
+            - hmlab-platform
+            - hmlab-projects
+            - odootec-store
+    hostname: '*.dev.odootec.com'
+    name: https-dev
+    port: 443
+    protocol: HTTPS
+    tls:
+      certificateRefs:
+      - group: ''
+        kind: Secret
+        name: hmlab-dev-wildcard-tls
+      mode: Terminate
+  - allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchExpressions:
+          - key: kubernetes.io/metadata.name
+            operator: In
+            values:
+            - demos-projects
+            - odootec-demos
+    hostname: '*.demos.dev.odootec.com'
+    name: https-demos
+    port: 443
+    protocol: HTTPS
+    tls:
+      certificateRefs:
+      - group: ''
+        kind: Secret
+        name: hmlab-demos-wildcard-tls
+      mode: Terminate

@@ -110,7 +110,7 @@ metadata:
 spec:
   hostnames: [odoov20-addon-test.cloud.odootec.com]
   parentRefs:
-    - {name: hmlab-gateway, namespace: metallb-test, sectionName: https}
+    - {name: hmlab-gateway, namespace: hmlab-gateway, sectionName: https}
   rules:
     - matches:
         - path: {type: Exact, value: /healthz}

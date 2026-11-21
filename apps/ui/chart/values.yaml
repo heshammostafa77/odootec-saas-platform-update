@@ -4,7 +4,7 @@ host: portal.dev.odootec.com
 basePath: /ui-preview
 gateway:
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   listener: https-dev
   hsts: ""
 envoyNamespace: envoy-gateway-system

@@ -3,6 +3,62 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Public gateway moved from metallb-test to hmlab-gateway (N6) (2026-11-21)
+
+The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certificates moved out of
+`metallb-test`, which also held a root `nginx:stable` test app on its own LoadBalancer. Manifests:
+`providers/hmlab/manifests/gateway/gateway.yaml`. Secrets are not in Git.
+
+0. **Test app removed:** the `nginx` Deployment, the `nginx-lb` Service (`10.0.0.69`) and the
+   `nginx-test` route. A backup of every `metallb-test` object was saved first (0600, operator
+   scratch).
+1. **Parallel gateway:**
+   - New namespace `hmlab-gateway`, labelled `restricted`.
+   - Copies of the EnvoyProxy (on `10.0.0.62`), both TLS Secrets and Certificates (cert-manager
+     adopted them, with no new CertificateRequest), the Gateway (the same listeners, with
+     `allowedRoutes` naming `hmlab-gateway` in place of `metallb-test`) and the two redirect routes.
+2. **Dual attach:** a second `parentRef` was added to all 39 routes, and the attached counts matched
+   on both gateways (3 / 35 / 3). All 19 hostnames returned identical HTTPS and HTTP responses
+   through `10.0.0.60` and `10.0.0.62`. No build locks were held.
+3. **Address swap** at 14:38:42–45 UTC: the old EnvoyProxy moved to `10.0.0.63`, then the new one
+   took `10.0.0.60`.
+   - A 0.5 s probe on `10.0.0.60` got 284 × 200 and no failures.
+   - Envoy admin stats confirmed that public requests (via `41.32.30.29` and the FortiGate) reached
+     the new gateway: +15 on the new one, +0 on the old.
+4. **Releases moved**, each upgraded from the chart stored in its own Helm release record (so no
+   other change shipped) with `--set gateway.namespace=hmlab-gateway`:
+
+   | Release | Revision |
+   | --- | --- |
+   | `ui-cc`, `ui-pb`, `ui-ss` | 2 |
+   | `platform-ui-preview` | 94 |
+   | `hmlab-registry` | 7 |
+   | `odootec-demos` | 11 |
+   | `odootec-store` | 77 |
+   | `demos-engine` | 18 |
+   | `platform-setup` | 248 |
+
+   - Each stored chart first re-rendered its live manifest exactly. The Store and demos schema
+     hooks were identical to the installed ones.
+   - `--force-conflicts` was used for server-side-apply releases. `platform-setup` refused it,
+     because it uses client-side apply, so revision 247 is recorded as **failed** with nothing
+     applied; 248 succeeded without it.
+   - The redirect copies were annotated as owned by `platform-setup` and `demos-engine` so Helm
+     adopted them.
+   - The 30 portal and engine tenant routes had the old parent removed with a JSON patch that tests
+     the namespace first. 0 `parentRefs` name `metallb-test`.
+   - The portal and engine config now writes `gatewayNamespace: hmlab-gateway` for new routes.
+5. **`metallb-test` deleted** (Gateway, EnvoyProxy, Certificates, Secrets). Envoy Gateway removed
+   the old proxy and its `10.0.0.63` service.
+- **After:** all 19 public hostnames answer over HTTPS and redirect on HTTP through the public
+  address. One Envoy proxy remains, on `10.0.0.60`. Both Certificates are Ready in
+  `hmlab-gateway` (renewal through Cloudflare DNS-01, unchanged).
+- **Repo:** every `metallb-test` reference outside the docs now names `hmlab-gateway`: chart defaults
+  (Store, demos, UI), the HMLAB and demos-engine values, the registry values and the legacy
+  manifests.
+- **Rollback:** recreate `metallb-test` from the backup, move `10.0.0.60` back, and upgrade the
+  releases with `gateway.namespace=metallb-test`.
+
 ## Portal 246: no PV create or delete (N1) (2026-11-21)
 
 - **Why not `storage.mode: csi`:**
