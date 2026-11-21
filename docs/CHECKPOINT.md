@@ -7141,4 +7141,14 @@ FortiGate could clamp for the whole LAN.
   after a fresh backup. Counts were identical and all sites are healthy, so every volume in `hmlab-projects` is now
   on `hmlab-lvm`. Still on pools: the demos-engine copy. New environments still get pool volumes. Old pool
   volumes are *Released* rollbacks; recycle them after a few quiet days.
+- **New environments on `hmlab-lvm` (deployed 2026-11-21):** PR #268 merged as `e5caffd`; `platform-setup`
+  233 → **234** with `--reset-then-reuse-values --set github.provisioning.growableNewEnvironments=true`
+  (the only values change). New Production, Staging and SaaS environments get their database and
+  rollback claim from `hmlab-lvm`. The worker is chosen by `CSIStorageCapacity` free space; no pool
+  volumes are used. Render diff: `staging-capacity`, `builds`, `github`, `project-workload` modules,
+  `github.json`, the `csistoragecapacities` list permission and the checksum. The deployed manifest
+  matches the render. Rollback: `helm rollback platform-setup 233 -n hmlab-platform`, or set
+  `growableNewEnvironments=false`. Still to verify: create (and then delete) a throwaway Staging
+  environment. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
+  nearly shipped stale.
 
