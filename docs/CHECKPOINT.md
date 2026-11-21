@@ -21,8 +21,9 @@ note and that action preserve deployment and verification history.
 - **Copies left:**
   - `~/.hmlab/rustfs-secret-backups/` on cp01, due for deletion after tonight's backups succeed;
   - encrypted external backups on Proxmox taken before today.
-- **If the password-manager entry is lost,** recover the key from the RustFS server's own
-  configuration on 10.0.0.54.
+- **If the password-manager entry is lost,** the RustFS root credentials in the server's own
+  configuration on 10.0.0.54 can create a new admin key (not checked whether this key is that root
+  user).
 
 ## Limits for platform-db and the subscription placeholders live (N12) (2026-11-21)
 
