@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Project database egress policy written (N9), not deployed (2026-11-21)
+
+Branch `security/n9-db-egress` adds `project-database-egress` to `project-provisioning.yaml`. It is
+on for HMLAB and the demo engine through `github.provisioning.databaseEgress.enabled` and
+`apiServerCIDRs`.
+
+- **What it allows:** CNPG pods in the projects namespace may reach DNS, the API server and other
+  database pods (5432/8000), and nothing else.
+- **Proof:** in the throwaway namespace `n9-sandbox`, since deleted along with its four test volumes:
+  - initdb and a replica join;
+  - an import clone;
+  - a failover;
+  - allow and block probes.
+- **Deploy (needs approval):** upgrade `platform-setup` and `demos-engine` from their stored charts,
+  adding only the new policy and values. A NetworkPolicy restarts nothing.
+- **After deploy:** check every project cluster stays healthy, and run a Staging clone and a build
+  on a non-customer project.
+- **Rollback:** set `databaseEgress.enabled: false`.
+
 ## RustFS admin key moved off the cluster (N2) (2026-11-21)
 
 - **Where the key is now:** in the password manager, entry **"HMLAB RustFS admin"** (access key and

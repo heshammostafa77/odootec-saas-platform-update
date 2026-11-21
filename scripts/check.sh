@@ -47,6 +47,15 @@ if command -v helm >/dev/null 2>&1; then
   helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1 \
     --show-only templates/pv-patch-policy.yaml | grep -q 'request.userInfo.username == "system:serviceaccount:demos-engine:demos-engine"' ||
     { echo 'The demo engine must render the PV patch admission policy'; exit 1; }
+  # Project database pods have restricted egress (security review N9): DNS, API server, other DB pods.
+  for target in "platform-setup hmlab-platform -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml" \
+                "demos-engine demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1"; do
+    set -- $target; release=$1 namespace=$2; shift 2
+    egress=$(helm template "$release" ./apps/portal/chart -n "$namespace" "$@" --show-only templates/project-provisioning.yaml |
+      awk '/^---/{p=0} /name: project-database-egress/{p=1} p')
+    printf '%s\n' "$egress" | grep -q 'policyTypes: \[Egress\]' || { echo "$release must render project-database-egress"; exit 1; }
+    ! printf '%s\n' "$egress" | grep -q '0\.0\.0\.0/0' || { echo "project-database-egress must not allow 0.0.0.0/0"; exit 1; }
+  done
   # Every placeholder Deployment in the projects namespace declares a memory limit (security review N12).
   placeholders=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
