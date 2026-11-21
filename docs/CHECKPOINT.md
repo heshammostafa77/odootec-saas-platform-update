@@ -7148,7 +7148,11 @@ FortiGate could clamp for the whole LAN.
   volumes are used. Render diff: `staging-capacity`, `builds`, `github`, `project-workload` modules,
   `github.json`, the `csistoragecapacities` list permission and the checksum. The deployed manifest
   matches the render. Rollback: `helm rollback platform-setup 233 -n hmlab-platform`, or set
-  `growableNewEnvironments=false`. Still to verify: create (and then delete) a throwaway Staging
-  environment. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
+  `growableNewEnvironments=false`. Verified 09:27–09:29 UTC: a new Staging environment,
+  `construction-saas-kit-stg-ec12e1cc1a2e`, got its database on `hmlab-lvm` on k8s-w01 (healthy, Production
+  counts copied). Its rollback claim bound on `hmlab-lvm` at the first build, which succeeded and kept
+  a rollback snapshot; the site answers 200. That claim landed on k8s-w02, because it binds where the
+  first build pod runs; this works, but is not co-located with the database. Deleting that Staging
+  will test the deletion path. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
   nearly shipped stale.
 
