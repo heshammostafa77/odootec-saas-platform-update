@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo database password off the command line: portal 236, canary and test tenants (2026-11-21)
+## Odoo database password off the command line: portal 236 and all HMLAB tenants (2026-11-21)
 
 Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270); see
 [TENANT-POD-HARDENING.md](TENANT-POD-HARDENING.md#database-password-not-on-the-command-line-security-review-n3).
@@ -40,9 +40,21 @@ Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270
   | `hmlab-ee20-verify` (Enterprise) | 1 | 8 s |
   | `saas-4344…` `loadtest1` (disposable SaaS) | 1 | 17 s |
 
-- **Not yet done** (one at a time, each about 1 minute of downtime, outside 00:45–01:30 UTC):
-  - `mango`, `comcrete`, KFC, talabat and aqary
-  - `demos-engine` (same chart) and `saas-3ad9…`
+- **Step 4, customer tenants, 10:09–10:10 UTC**, one at a time, with the same checks, all passed.
+  Login returned 200 for all five before starting.
+
+  | Tenant | Password arguments | Restart |
+  | --- | --- | --- |
+  | `saas-4980…` `mango` | 1 → 0 | 17 s |
+  | `saas-c396…` `comcrete` | 1 → 0 | 18 s |
+  | `saas-1281…` KFC | 1 → 0 | 18 s |
+  | `saas-786e…` talabat | 1 → 0 | 14 s |
+  | `saas-ff65…` aqary | 1 → 0 | 13 s |
+
+- Final sweep: all 14 tenant Deployments in `hmlab-projects` report 0 processes with the
+  password argument. The saved pre-patch Deployments are in the operator's scratch area only.
+- **Not yet done:**
+  - `demos-engine` (same chart) and `saas-3ad9…` in `demos-projects`
   - new environments and every build rollout already get the fix from portal 236
 - Open: the Odoo 18 release image `odoo-platform@95657447…` has an entrypoint without
   `PGPASSWORD` support and needs a rebuild.
