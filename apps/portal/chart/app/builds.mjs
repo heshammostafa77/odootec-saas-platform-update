@@ -368,7 +368,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const guard=guarded?snapshotGuard+"\n"+prune+"cur=c.cursor()\ncur.execute('SELECT pg_database_size(current_database())')\ncheck_space('/backups',cur.fetchone()[0],"+quantity(state.backupVolumeSize || settings.buildBackupSize || '10Gi')+")\n":'';
     const script = "import psycopg2,subprocess\nc=psycopg2.connect(connect_timeout=15)\nc.autocommit=True\n"+(locked?"c.cursor().execute('SELECT pg_advisory_lock(704821914241)')\n":'')+guard+"try: subprocess.run(['sh','-ec'," + JSON.stringify(command) + "],check=True)\nfinally: c.close()";
     return { name: 'database', image: state.postgresImage || settings.postgresImage, command: locked || guarded ? ['python3', '-c', script] : ['sh', '-ec', command],
-      securityContext: { runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
+      // runAsNonRoot is required by Pod Security `restricted` (security review N8).
+      securityContext: { runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } },
       env: [{ name: 'PGHOST', value: production ? state.environment + '-db-rw' : '127.0.0.1' },
         { name: 'PGUSER', value: 'odoo' }, { name: 'PGDATABASE', value: 'odoo' },
         ...(production ? [secretEnv('PGPASSWORD', state.environment + '-db-app', 'password')] : [])],
