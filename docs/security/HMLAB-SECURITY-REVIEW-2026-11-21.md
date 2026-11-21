@@ -308,7 +308,7 @@ the `allowedRoutes` selector and every HTTPRoute `parentRef`. That move needs a 
 
 ### N7 Portal RBAC is broad inside hmlab-projects
 
-> **2026-11-21, workload policy written, not yet deployed.** `templates/workload-policy.yaml`
+> **2026-11-21, workload policy live** (#327; portal 254, demos-engine 23). `templates/workload-policy.yaml`
 > renders four ValidatingAdmissionPolicies per portal: one each for Deployments, Jobs, CronJobs
 > and CNPG Clusters. They match only the release ServiceAccount in its projects namespace, on
 > CREATE and UPDATE. Every pod template must:
