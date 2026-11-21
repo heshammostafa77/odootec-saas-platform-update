@@ -23,3 +23,8 @@ test('Staging disks use the environment parameter and the same POST',async()=>{
  const seen=[];await growDisk('shop','database',4,async(url,init)=>{seen.push([url,init.body]);return json({sizeGiB:4,message:'Growing.'});},'shop-stg-abc');
  assert.deepEqual(seen,[['/api/project-size?project=shop&environment=shop-stg-abc','{"disk":"database","sizeGiB":4}']]);
 });
+
+test('network-storage disks are recognised',()=>{
+ const v=parseSize({...view,disks:[{id:'database',label:'database disk',sizeGiB:3,usedBytes:null,growable:true,node:null,freeGiB:null,networkStorage:true}]});
+ assert.equal(v.disks[0].networkStorage,true);assert.equal(parseSize(view).disks[0].networkStorage,false);
+});

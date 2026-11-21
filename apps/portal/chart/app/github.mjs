@@ -25,8 +25,7 @@ import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
 import { withCronThreads } from './production-runtime.mjs';
-import { currentSize, diskProblem, gib, sizePresets, sizeProblem, withSize } from './production-size.mjs';
-import { growableVolume } from './volume-recycling.mjs';
+import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePresets, sizeProblem, volumeNode, withSize } from './production-size.mjs';
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
@@ -830,17 +829,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       // Volumes only grow, on growable storage (hmlab-lvm), within the free space of the worker that holds them.
       if (desired.databaseGiB < values.databaseGiB || desired.backupGiB < values.backupGiB)
         return [422,{error:'Volumes can only grow. Keep or raise the PostgreSQL and rollback volume sizes.'}];
-      const capacities = (desired.databaseGiB > values.databaseGiB || desired.backupGiB > values.backupGiB) && config.provisioning.growableStorageClass
-        ? (await kubernetes('/apis/storage.k8s.io/v1/csistoragecapacities')).data?.items || [] : [];
+      const growing = desired.databaseGiB > values.databaseGiB || desired.backupGiB > values.backupGiB;
+      const [classes, capacities] = growing ? await Promise.all(['/apis/storage.k8s.io/v1/storageclasses', '/apis/storage.k8s.io/v1/csistoragecapacities']
+        .map(async path => { const r = await kubernetes(path); return r.status === 200 ? r.data.items : []; })) : [[], []];
       const volumeProblem = async (claim, targetGiB, label) => {
         const pv = claim?.spec?.volumeName && (await kubernetes('/api/v1/persistentvolumes/'+claim.spec.volumeName)).data;
-        if (!growableVolume(pv, config.provisioning)) return 'The '+label+' is on fixed storage and cannot grow. Move it to growable storage first.';
-        const host = pv.spec.nodeAffinity?.required?.nodeSelectorTerms?.[0]?.matchExpressions
-          ?.find(e=>['kubernetes.io/hostname','openebs.io/nodename'].includes(e.key))?.values?.[0];
-        const free = capacities.filter(c=>c.storageClassName===config.provisioning.growableStorageClass &&
-          c.nodeTopology?.matchLabels?.['kubernetes.io/hostname']===host && c.capacity).map(c=>quantity(c.capacity));
+        if (!expandableVolume(pv, classes)) return 'The '+label+' is on fixed storage and cannot grow. Move it to growable storage first.';
         return diskProblem({ growable:true, currentBytes:quantity(claim.status?.capacity?.storage || claim.spec.resources.requests.storage),
-          targetGiB, freeBytes: free.length ? Math.max(...free) : NaN, label });
+          targetGiB, freeBytes: growthRoom(pv, capacities), label });
       };
       const grow = [];
       if (desired.databaseGiB > values.databaseGiB) {
@@ -1774,10 +1770,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const deployment = live.data, odoo = deployment?.spec?.template?.spec?.containers?.find(c => c.name === 'odoo');
     if (live.status !== 200 || !odoo) return null;
     const node = deployment.spec.template.spec.nodeSelector?.['kubernetes.io/hostname'] || null;
-    const [nodeInfo, pods, capacities, cluster] = await Promise.all([
+    const [nodeInfo, pods, capacities, storageClasses, cluster] = await Promise.all([
       node ? kubernetes('/api/v1/nodes/' + node) : null,
       node ? kubernetes('/api/v1/pods?' + new URLSearchParams({ fieldSelector: 'spec.nodeName=' + node })) : null,
-      settings.growableStorageClass ? kubernetes('/apis/storage.k8s.io/v1/csistoragecapacities') : null,
+      kubernetes('/apis/storage.k8s.io/v1/csistoragecapacities'),
+      kubernetes('/apis/storage.k8s.io/v1/storageclasses'),
       kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + pilot.project + '-db')]);
     // Recreate strategy: this deployment's own pod stops first, so its request is free for the new one.
     let freeMemoryBytes = null;
@@ -1786,21 +1783,16 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         !(p.metadata.labels?.['hmlab.io/project'] === pilot.project && p.spec.containers.some(c => c.name === 'odoo')));
       freeMemoryBytes = quantity(nodeInfo.data.status.allocatable.memory) - others.reduce((sum, p) => sum + podRequest(p, 'memory'), 0);
     }
-    const freeOn = host => {
-      const match = (capacities?.data?.items || []).filter(c => c.storageClassName === settings.growableStorageClass &&
-        c.nodeTopology?.matchLabels?.['kubernetes.io/hostname'] === host && c.capacity);
-      return match.length ? Math.max(...match.map(c => quantity(c.capacity))) : null;
-    };
+    const capacityItems = capacities.status === 200 ? capacities.data.items : [];
+    const classItems = storageClasses.status === 200 ? storageClasses.data.items : [];
     const disks = [];
     for (const [id, label, claim] of [['database', 'database disk', cluster.data?.status?.currentPrimary], ['rollback', 'rollback disk', pilot.project + '-build-backups']]) {
       if (!claim) continue;
       const pvc = await kubernetes(core + '/persistentvolumeclaims/' + claim);
       if (pvc.status !== 200) continue;
       const pv = pvc.data.spec.volumeName ? (await kubernetes('/api/v1/persistentvolumes/' + pvc.data.spec.volumeName)).data : null;
-      const host = pv?.spec?.nodeAffinity?.required?.nodeSelectorTerms?.[0]?.matchExpressions
-        ?.find(e => ['kubernetes.io/hostname', 'openebs.io/nodename'].includes(e.key))?.values?.[0] || null;
-      disks.push({ id, label, claim, node: host, growable: growableVolume(pv, settings),
-        sizeBytes: quantity(pvc.data.status?.capacity?.storage || pvc.data.spec.resources.requests.storage), freeBytes: host ? freeOn(host) : null });
+      disks.push({ id, label, claim, node: volumeNode(pv), growable: expandableVolume(pv, classItems),
+        sizeBytes: quantity(pvc.data.status?.capacity?.storage || pvc.data.spec.resources.requests.storage), freeBytes: pv ? growthRoom(pv, capacityItems) : null });
     }
     let used = new Map();
     if (config.prometheusUrl && disks.length) {
@@ -1817,7 +1809,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         node, freeMemoryMiB: freeMemoryBytes === null ? null : Math.floor(freeMemoryBytes / 2 ** 20),
         readOnly: Boolean(pilot.record.data.saasOrderId || pilot.record.data.saasWorkspaceOrderId),
         disks: disks.map(d => ({ id: d.id, label: d.label, sizeGiB: gib(d.sizeBytes), usedBytes: used.get(d.claim) ?? null,
-          growable: d.growable, node: d.node, freeGiB: d.freeBytes === null ? null : Math.floor(d.freeBytes / 2 ** 30) })) } };
+          growable: d.growable, node: d.node, freeGiB: d.freeBytes === null || d.freeBytes === Infinity ? null : Math.floor(d.freeBytes / 2 ** 30),
+          networkStorage: d.freeBytes === Infinity })) } };
   }
 
   async function describePilot(pilot, canMonitor) {

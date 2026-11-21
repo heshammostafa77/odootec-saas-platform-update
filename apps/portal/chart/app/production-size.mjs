@@ -56,10 +56,31 @@ export function diskProblem({ growable, currentBytes, targetGiB, freeBytes, labe
   if (!Number.isInteger(targetGiB) || targetGiB < 1 || targetGiB > maxDiskGiB) return 'Choose a whole number of GiB, up to ' + maxDiskGiB + '.';
   if (targetGiB * GiB <= currentBytes) return 'Disks can only grow. Choose more than ' + Math.round(currentBytes / GiB) + ' GiB.';
   const extra = targetGiB * GiB - currentBytes;
-  if (!Number.isFinite(freeBytes)) return 'Free space on the worker is unknown; try again shortly.';
+  if (freeBytes === null || freeBytes === undefined || Number.isNaN(freeBytes)) return 'Free space on the worker is unknown; try again shortly.';
   if (extra > freeBytes) return 'The worker has ' + Math.floor(freeBytes / GiB) + ' GiB free; growing the ' + label + ' to ' +
     targetGiB + ' GiB needs ' + Math.ceil(extra / GiB) + ' GiB.';
   return null;
 }
 
 export const gib = bytes => Math.round(bytes / GiB * 10) / 10;
+
+// A disk can grow when it is a CSI volume whose StorageClass allows expansion: OpenEBS LVM (hmlab-lvm)
+// on HMLAB, DigitalOcean Block Storage, and so on. The provider is not hard-coded.
+export function expandableVolume(pv, storageClasses) {
+  if (!pv?.spec?.csi) return false;
+  return storageClasses.some(c => c.metadata?.name === pv.spec.storageClassName && c.allowVolumeExpansion === true);
+}
+// The worker a node-local volume lives on; null for network block storage, which can attach anywhere.
+export function volumeNode(pv) {
+  return pv?.spec?.nodeAffinity?.required?.nodeSelectorTerms?.[0]?.matchExpressions
+    ?.find(e => ['kubernetes.io/hostname', 'openebs.io/nodename'].includes(e.key))?.values?.[0] || null;
+}
+// Bytes a disk may grow by: the class's CSIStorageCapacity on that worker for node-local volumes (null when
+// unknown), and Infinity for network block storage, whose capacity the cloud provisions.
+export function growthRoom(pv, capacities) {
+  const node = volumeNode(pv);
+  if (!node) return Infinity;
+  const free = capacities.filter(c => c.storageClassName === pv.spec.storageClassName &&
+    c.nodeTopology?.matchLabels?.['kubernetes.io/hostname'] === node && c.capacity).map(c => quantity(c.capacity));
+  return free.length ? Math.max(...free) : null;
+}

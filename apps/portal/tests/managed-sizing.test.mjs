@@ -9,15 +9,15 @@ import {managedProjectSlug} from '../chart/app/managed-saas.mjs';
 const MiB=1024*1024,id='0f4e1b2c-aaaa-bbbb-cccc-1234567890ab',name=managedProjectSlug(id),privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
 const workerArgs=['odoo','--workers=2','--max-cron-threads=1','--limit-memory-soft='+288*MiB,'--limit-memory-hard='+352*MiB,
  '--limit-time-cpu=60','--limit-time-real=120','--limit-request=65536'];
-function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs}={}){
+function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs,digitalOcean=false}={}){
  const record={metadata:{name:'project-'+name,resourceVersion:'3'},data:{name,host:name+'.example.com',saasOrderId:id,saasPhase:'ready',
   provisioned:'true',saasSizing:JSON.stringify({databaseGiB:2,backupGiB:2,odooCpuMillis:1000,odooMemoryMiB:1024,postgresCpuMillis:2000,postgresMemoryMiB:1024})}};
  const deployment={metadata:{name:name+'-odoo',generation:4,resourceVersion:'11',annotations:{}},spec:{template:{spec:{containers:[
   {name:'odoo',args,resources:{limits:{cpu:'1',memory:'1024Mi'},requests:{cpu:'250m',memory:'512Mi'}}}]}}}};
  const database={metadata:{generation:2,resourceVersion:'21'},spec:{storage:{size:'2Gi'},resources:{limits:{cpu:'2',memory:'1024Mi'}}}};
  const claim=(n,v,size)=>({metadata:{name:n},spec:{volumeName:v,resources:{requests:{storage:size}}},status:{phase:'Bound',capacity:{storage:size}}});
- const pv=(n,cls)=>({metadata:{name:n},spec:{storageClassName:cls,...(cls==='hmlab-lvm'?{csi:{driver:'local.csi.openebs.io'}}:{local:{path:'/x'}}),
-  nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'openebs.io/nodename',operator:'In',values:['w1']}]}]}}}});
+ const pv=(n,cls)=>({metadata:{name:n},spec:{storageClassName:cls,...(cls==='hmlab-lvm'?{csi:{driver:'local.csi.openebs.io'}}:cls==='do-block-storage'?{csi:{driver:'dobs.csi.digitalocean.com'}}:{local:{path:'/x'}}),
+  nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[cls==='do-block-storage'?{key:'region',operator:'In',values:['fra1']}:{key:'openebs.io/nodename',operator:'In',values:['w1']}]}]}}}});
  const writes=[];
  const k=async(path,body,method=body?'POST':'GET')=>{
   if(body){writes.push({path,body,method});return {status:200,data:{...body,metadata:{resourceVersion:'99'}}};}
@@ -28,6 +28,8 @@ function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=w
   if(path.endsWith('/persistentvolumeclaims/'+name+'-build-backups'))return {status:200,data:claim(name+'-build-backups','pv-b','2Gi')};
   if(path.endsWith('/persistentvolumes/pv-db'))return {status:200,data:pv('pv-db',dbClass)};
   if(path.endsWith('/persistentvolumes/pv-b'))return {status:200,data:pv('pv-b',backupClass)};
+  if(path.endsWith('/storageclasses'))return {status:200,data:{items:[{metadata:{name:'hmlab-lvm'},allowVolumeExpansion:true},{metadata:{name:'do-block-storage'},allowVolumeExpansion:true},{metadata:{name:'pool'}}]}};
+  if(path.endsWith('/csistoragecapacities')&&digitalOcean)return {status:403};
   if(path.endsWith('/csistoragecapacities'))return {status:200,data:{items:[{storageClassName:'hmlab-lvm',capacity:free,nodeTopology:{matchLabels:{'kubernetes.io/hostname':'w1'}}}]}};
   if(path.includes('build-record')||path.includes('/jobs')||path.includes('/pods'))return {status:200,data:{items:[]}};
   return {status:404};
@@ -80,4 +82,13 @@ test('a lower Odoo memory limit is refused while the worker limits would not fit
  assert.equal((await save(threaded,{odooMemoryMiB:768})).status,200,'threaded mode has no limits to fit');
  const raise=fixture();
  assert.equal((await save(raise,{odooMemoryMiB:2048})).status,200);
+});
+
+test('DigitalOcean Block Storage volumes grow from the Store without per-worker capacity data',async()=>{
+ const f=fixture({dbClass:'do-block-storage',backupClass:'do-block-storage',digitalOcean:true});
+ const r=await save(f,{databaseGiB:20,backupGiB:10});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ const real=f.writes.filter(w=>!w.path.includes('dryRun'));
+ assert.deepEqual(real.find(w=>w.path.includes('/clusters/')).body.spec.storage,{size:'20Gi'});
+ assert.deepEqual(real.find(w=>w.path.endsWith('-build-backups')).body.spec.resources.requests,{storage:'10Gi'});
 });

@@ -29,7 +29,8 @@ export function ProductionSize({project,environment,demo,disabled,run}:{project:
  const refresh=async(change:()=>Promise<unknown>,success:string)=>{await run(change,success);setChoice(null);setTargets({});void remote.refresh();};
  const diskRow=(disk:SizeDisk)=>{
   const raw=targets[disk.id]??'',target=Number(raw),min=Math.floor(disk.sizeGiB)+1;
-  const max=disk.freeGiB===null?min:Math.floor(disk.sizeGiB+disk.freeGiB);
+  // Network block storage (e.g. DigitalOcean) has no per-worker limit; node-local disks stop at the worker's free space.
+  const max=disk.networkStorage?200:disk.freeGiB===null?min:Math.floor(disk.sizeGiB+disk.freeGiB);
   const valid=Number.isInteger(target)&&target>=min&&target<=Math.min(200,max);
   return <tr key={disk.id}><th scope="row">{disk.label[0].toUpperCase()+disk.label.slice(1)}</th>
    <td>{disk.sizeGiB} GiB{disk.usedBytes!==null&&<small> · {metricValue(disk.usedBytes,'bytes')} used</small>}</td>
@@ -38,7 +39,7 @@ export function ProductionSize({project,environment,demo,disabled,run}:{project:
      <label>Grow to <input type="number" inputMode="numeric" min={min} max={Math.min(200,max)} step={1} value={raw} placeholder={String(min)} disabled={disabled}
       aria-label={`New ${disk.label} size in GiB`} onChange={e=>setTargets(t=>({...t,[disk.id]:e.target.value}))}/> GiB</label>
      <button disabled={disabled||!valid}>Grow</button>
-     {disk.freeGiB!==null&&<small>{disk.freeGiB} GiB free on {disk.node}</small>}
+     {disk.networkStorage?<small>Network block storage</small>:disk.freeGiB!==null&&<small>{disk.freeGiB} GiB free on {disk.node}</small>}
     </form>}</td></tr>;
  };
  return <div className="production-size">
