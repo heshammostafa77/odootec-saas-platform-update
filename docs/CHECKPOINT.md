@@ -3,30 +3,49 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Limits for platform-db and the subscription placeholders written (N12), not deployed (2026-11-21)
+## Limits for platform-db and the subscription placeholders live (N12) (2026-11-21)
 
-Branch `security/n12-limits` sets the following:
+PR #333 (`4898b7f`) sets the following:
 
-- **Subscription placeholders:** `subscription-expired` and `subscription-suspended` get request 10m
-  CPU and 16Mi memory, limit 64Mi memory.
-- **`platform-db`:** request 100m CPU and 256Mi memory, limit 1Gi memory.
-- **Barman sidecar:** request 128Mi, limit 512Mi.
-- **New platform databases:** the `postgres.resources` value makes `server.mjs` use the same sizing
-  for a newly initialized database.
+| What | Resources | 7-day peak |
+| --- | --- | --- |
+| `subscription-expired` and `subscription-suspended` | request 10m CPU and 16Mi memory, limit 64Mi | 18 MiB |
+| `platform-db` PostgreSQL | request 100m CPU and 256Mi memory, limit 1Gi | 90 MiB |
+| `platform-db` Barman sidecar | request 128Mi, limit 512Mi | 215 MiB |
 
-Sizes come from the 7-day Prometheus peaks: 18 MiB for the placeholders, 90 MiB for PostgreSQL,
-215 MiB for the sidecar.
+A newly initialized platform database also gets the PostgreSQL sizing, through the
+`postgres.resources` value.
 
-**Deploy (needs approval):**
+**Deployed** at 17:05–17:20 UTC:
 
-1. Apply `providers/hmlab/manifests/postgres-backup-store.yaml` in `hmlab-platform`. The sidecar
-   change only takes effect when pods are recreated.
-2. Patch `platform-db` `spec.resources`. CNPG restarts the replica, then the primary in place
-   (`primaryUpdateMethod: restart`), so the portal's database is briefly unavailable.
-3. Upgrade `platform-setup` from its stored chart plus this change. That rolls the two placeholders
-   in `hmlab-projects` and the portal. Then do `demos-engine` for its two placeholders.
+1. **ObjectStore:** applied `providers/hmlab/manifests/postgres-backup-store.yaml` to
+   `hmlab-platform` (only the sidecar block changed; no restart by itself).
+2. **`platform-db`:** patched `spec.resources`. CNPG restarted the replica, then the primary in
+   place.
+   - **The primary was down for about 3 minutes (17:08:22–17:11:32).** CNPG's smart shutdown waits
+     up to `smartShutdownTimeout` (180 s by default) for clients to disconnect.
+   - The portal stayed up, but its background controllers logged "PostgreSQL catalog query failed"
+     in that window, then recovered without a restart.
+   - **Next time, schedule a `platform-db` spec change for a quiet time,** or switch over first.
+3. **`platform-setup` 256 → 257** and **`demos-engine` 23 → 24**:
+   - Each was upgraded from the chart stored in its release record, with `--reset-then-reuse-values`.
+   - Only the new `project-provisioning.yaml` and a one-line `server.mjs` edit were added to each
+     release's own `server.mjs`. The demo engine's `server.mjs` is older than `main`, so `main`'s
+     file was not copied.
+   - The render diffs were the placeholder resources, `defaults.json` (portal only), `server.mjs.gz`
+     and the portal checksum.
+   - The manifests equal the reviewed renders. The installed values are unchanged apart from
+     `postgres.resources`.
 
-**Rollback:** remove `spec.resources` from the Cluster and the sidecar block from the ObjectStore.
+**Live check:**
+
+- Every running pod in `hmlab-platform`, `hmlab-projects` and `demos-projects` has a memory limit.
+- `platform-db` is healthy at 2/2. A forced WAL switch was archived within a second, with
+  `failed_count` 0.
+- The portal, demos portal and Store return 200.
+
+**Still open:** the Barman sidecars of the Store, demos and catalog databases (each change restarts
+that database).
 
 ## Portal workload admission policy live (N7) (2026-11-21)
 

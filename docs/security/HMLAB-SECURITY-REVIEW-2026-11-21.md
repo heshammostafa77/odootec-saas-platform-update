@@ -454,7 +454,7 @@ the same image.
 
 ### N12 Containers without limits
 
-> **2026-11-21, change written, not yet deployed.** It covers:
+> **2026-11-21, live** (#333; portal 257, demos-engine 24, `platform-db` patched at 17:08 UTC). It covers:
 >
 > - **Subscription placeholders:** `subscription-expired` and `subscription-suspended` get the same
 >   sizing as the other placeholder pages: request 10m CPU and 16Mi memory, limit 64Mi memory. Their
