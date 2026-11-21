@@ -827,8 +827,42 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         return [409,{error:'Wait for active operations to finish before changing subscription settings.'}];
       const desired = validSaasSizing({...values,...input.values});
       if (!desired) return [422,{error:'Enter valid compute limits.'}];
-      if (desired.databaseGiB!==values.databaseGiB || desired.backupGiB!==values.backupGiB)
-        return [422,{error:'Changing a bound volume requires a storage migration.'}];
+      // Volumes only grow, on growable storage (hmlab-lvm), within the free space of the worker that holds them.
+      if (desired.databaseGiB < values.databaseGiB || desired.backupGiB < values.backupGiB)
+        return [422,{error:'Volumes can only grow. Keep or raise the PostgreSQL and rollback volume sizes.'}];
+      const capacities = (desired.databaseGiB > values.databaseGiB || desired.backupGiB > values.backupGiB) && config.provisioning.growableStorageClass
+        ? (await kubernetes('/apis/storage.k8s.io/v1/csistoragecapacities')).data?.items || [] : [];
+      const volumeProblem = async (claim, targetGiB, label) => {
+        const pv = claim?.spec?.volumeName && (await kubernetes('/api/v1/persistentvolumes/'+claim.spec.volumeName)).data;
+        if (!growableVolume(pv, config.provisioning)) return 'The '+label+' is on fixed storage and cannot grow. Move it to growable storage first.';
+        const host = pv.spec.nodeAffinity?.required?.nodeSelectorTerms?.[0]?.matchExpressions
+          ?.find(e=>['kubernetes.io/hostname','openebs.io/nodename'].includes(e.key))?.values?.[0];
+        const free = capacities.filter(c=>c.storageClassName===config.provisioning.growableStorageClass &&
+          c.nodeTopology?.matchLabels?.['kubernetes.io/hostname']===host && c.capacity).map(c=>quantity(c.capacity));
+        return diskProblem({ growable:true, currentBytes:quantity(claim.status?.capacity?.storage || claim.spec.resources.requests.storage),
+          targetGiB, freeBytes: free.length ? Math.max(...free) : NaN, label });
+      };
+      const grow = [];
+      if (desired.databaseGiB > values.databaseGiB) {
+        const claims = await kubernetes('/api/v1/namespaces/'+ns+'/persistentvolumeclaims?'+
+          new URLSearchParams({labelSelector:'cnpg.io/cluster='+pilot.project+'-db'}));
+        const bound = claims.status===200 ? claims.data.items.filter(claim=>claim.status?.phase==='Bound') : [];
+        if (!bound.length) return [409,{error:'Could not read the PostgreSQL volume. Reload and try again.'}];
+        for (const claim of bound) { const problem = await volumeProblem(claim, desired.databaseGiB, 'PostgreSQL volume'); if (problem) return [409,{error:problem}]; }
+        grow.push({path:dbPath, value:database.data, body:{spec:{storage:{size:desired.databaseGiB+'Gi'}}}});
+      }
+      if (desired.backupGiB > values.backupGiB && !objectSnapshots) {
+        const problem = await volumeProblem(backup.data, desired.backupGiB, 'rollback backup volume');
+        if (problem) return [409,{error:problem}];
+        grow.push({path:backupPath, value:backup.data, body:{spec:{resources:{requests:{storage:desired.backupGiB+'Gi'}}}}});
+      }
+      // A lower Odoo memory limit must still fit the subscription's Odoo Workers limits (Project Settings → Odoo Workers).
+      if (desired.odooMemoryMiB !== values.odooMemoryMiB) {
+        const workers = Number(app.args?.find(arg=>arg.startsWith('--workers='))?.split('=')[1]) || 0;
+        const problem = workers && workerLimitProblem(readWorkerLimits(app.args),
+          {workers, cronThreads:cronThreadsOf(app.args), podMemoryMiB:desired.odooMemoryMiB});
+        if (problem) return [409,{error:'The subscription\'s Odoo Workers limits do not fit '+desired.odooMemoryMiB+' MiB: '+problem+' Lower the worker limits in the portal first.'}];
+      }
       const resources = saasWorkloadResources(desired);
       const compute = [
         {path:workload(pilot), value:deployment.data, body:{spec:{template:{spec:{containers:
@@ -837,6 +871,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         {path:dbPath, value:database.data, body:{spec:{resources:{...database.data.spec.resources,
           limits:{...database.data.spec.resources?.limits,...resources.database.limits}}}}, keys:['postgresCpuMillis','postgresMemoryMiB']}
       ].filter(target=>target.keys.some(key=>values[key]!==desired[key]));
+      // One patch per object: a database resize joins the PostgreSQL compute patch when both change.
+      for (const target of grow) {
+        const same = compute.find(item=>item.path===target.path);
+        if (same) same.body = {spec:{...same.body.spec,...target.body.spec}};
+        else compute.push(target);
+      }
       const patch = async (target, dryRun=false) => kubernetes(target.path+(dryRun?'?dryRun=All':''),
         {metadata:{resourceVersion:target.value.metadata.resourceVersion},...target.body},'PATCH');
       for (const target of compute) {
@@ -845,6 +885,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       for (const target of compute) {
         if ((await patch(target)).status!==200) return [409,{error:'A workload changed while saving. Reload to see which settings took effect.'}];
       }
+      // Builds size their rollback snapshots from the record (saasSizing), so keep it in step.
+      if (compute.length) await saveManaged(record, {saasSizing:JSON.stringify(desired)});
       return [200,{values:desired}];
     }
   }

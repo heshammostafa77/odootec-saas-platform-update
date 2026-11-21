@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {githubRoutes} from '../chart/app/github.mjs';
+import {managedProjectSlug} from '../chart/app/managed-saas.mjs';
+
+// Store → subscription → Resources (managedSizing): volumes grow on growable storage only, never
+// shrink, and a lower Odoo memory limit must still fit the subscription's Odoo Workers limits.
+const MiB=1024*1024,id='0f4e1b2c-aaaa-bbbb-cccc-1234567890ab',name=managedProjectSlug(id),privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
+const workerArgs=['odoo','--workers=2','--max-cron-threads=1','--limit-memory-soft='+288*MiB,'--limit-memory-hard='+352*MiB,
+ '--limit-time-cpu=60','--limit-time-real=120','--limit-request=65536'];
+function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs}={}){
+ const record={metadata:{name:'project-'+name,resourceVersion:'3'},data:{name,host:name+'.example.com',saasOrderId:id,saasPhase:'ready',
+  provisioned:'true',saasSizing:JSON.stringify({databaseGiB:2,backupGiB:2,odooCpuMillis:1000,odooMemoryMiB:1024,postgresCpuMillis:2000,postgresMemoryMiB:1024})}};
+ const deployment={metadata:{name:name+'-odoo',generation:4,resourceVersion:'11',annotations:{}},spec:{template:{spec:{containers:[
+  {name:'odoo',args,resources:{limits:{cpu:'1',memory:'1024Mi'},requests:{cpu:'250m',memory:'512Mi'}}}]}}}};
+ const database={metadata:{generation:2,resourceVersion:'21'},spec:{storage:{size:'2Gi'},resources:{limits:{cpu:'2',memory:'1024Mi'}}}};
+ const claim=(n,v,size)=>({metadata:{name:n},spec:{volumeName:v,resources:{requests:{storage:size}}},status:{phase:'Bound',capacity:{storage:size}}});
+ const pv=(n,cls)=>({metadata:{name:n},spec:{storageClassName:cls,...(cls==='hmlab-lvm'?{csi:{driver:'local.csi.openebs.io'}}:{local:{path:'/x'}}),
+  nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'openebs.io/nodename',operator:'In',values:['w1']}]}]}}}});
+ const writes=[];
+ const k=async(path,body,method=body?'POST':'GET')=>{
+  if(body){writes.push({path,body,method});return {status:200,data:{...body,metadata:{resourceVersion:'99'}}};}
+  if(path.endsWith('/project-'+name))return {status:200,data:structuredClone(record)};
+  if(path.includes('/deployments/'))return {status:200,data:structuredClone(deployment)};
+  if(path.includes('/clusters/'))return {status:200,data:structuredClone(database)};
+  if(path.includes('/persistentvolumeclaims?'))return {status:200,data:{items:[claim(name+'-db-1','pv-db','2Gi')]}};
+  if(path.endsWith('/persistentvolumeclaims/'+name+'-build-backups'))return {status:200,data:claim(name+'-build-backups','pv-b','2Gi')};
+  if(path.endsWith('/persistentvolumes/pv-db'))return {status:200,data:pv('pv-db',dbClass)};
+  if(path.endsWith('/persistentvolumes/pv-b'))return {status:200,data:pv('pv-b',backupClass)};
+  if(path.endsWith('/csistoragecapacities'))return {status:200,data:{items:[{storageClassName:'hmlab-lvm',capacity:free,nodeTopology:{matchLabels:{'kubernetes.io/hostname':'w1'}}}]}};
+  if(path.includes('build-record')||path.includes('/jobs')||path.includes('/pods'))return {status:200,data:{items:[]}};
+  return {status:404};
+ };
+ const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',
+  provisioning:{namespace:'test',buildsEnabled:false,growableStorageClass:'hmlab-lvm'}};
+ const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'s',appId:'1',privateKey,webhookSecret:'s',sessionKey:'k',projectKey:'s'},kubernetes:k,html:''});
+ return {handler,writes};
+}
+const save=async(f,values)=>{const read=await f.handler.managedSizing(id);assert.equal(read.status,200,JSON.stringify(read.body));
+ return f.handler.managedSizing(id,{version:read.body.version,values:{...read.body.values,...values}});};
+
+test('growing both volumes patches the database and the claim, dry run first, and records the sizes',async()=>{
+ const f=fixture();
+ const r=await save(f,{databaseGiB:5,backupGiB:4});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ const real=f.writes.filter(w=>!w.path.includes('dryRun'));
+ assert.ok(f.writes.some(w=>w.path.includes('/clusters/')&&w.path.includes('dryRun=All')),'the database change is dry-run first');
+ assert.deepEqual(real.find(w=>w.path.includes('/clusters/')).body.spec.storage,{size:'5Gi'});
+ assert.equal(real.find(w=>w.path.includes('/clusters/')).body.metadata.resourceVersion,'21');
+ assert.deepEqual(real.find(w=>w.path.endsWith('-build-backups')).body.spec.resources.requests,{storage:'4Gi'});
+ const saved=real.find(w=>w.path.endsWith('/project-'+name));
+ assert.equal(JSON.parse(saved.body.data.saasSizing).backupGiB,4,'builds see the new rollback size');
+});
+test('a database resize and a PostgreSQL compute change go out as one patch',async()=>{
+ const f=fixture();
+ const r=await save(f,{databaseGiB:6,postgresMemoryMiB:2048});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ const patches=f.writes.filter(w=>w.path.includes('/clusters/')&&!w.path.includes('dryRun'));
+ assert.equal(patches.length,1);assert.deepEqual(patches[0].body.spec.storage,{size:'6Gi'});assert.equal(patches[0].body.spec.resources.limits.memory,'2048Mi');
+});
+test('volumes never shrink, fixed storage cannot grow, and growth needs free space; nothing is written',async()=>{
+ for(const [options,values,status,message] of [
+  [{},{databaseGiB:1},422,/(only grow|valid)/],
+  [{dbClass:'pool'},{databaseGiB:5},409,/PostgreSQL volume is on fixed storage/],
+  [{backupClass:'pool'},{backupGiB:5},409,/rollback backup volume is on fixed storage/],
+  [{free:'1Gi'},{databaseGiB:10},409,/1 GiB free/]]){
+  const f=fixture(options);const r=await save(f,values);
+  assert.equal(r.status,status,JSON.stringify([options,r.body]));assert.match(r.body.error,message);
+  assert.equal(f.writes.length,0,JSON.stringify(options));
+ }
+});
+test('a lower Odoo memory limit is refused while the worker limits would not fit it',async()=>{
+ const tight=fixture();
+ // 2 HTTP + 1 cron at 288 MiB need 864 MiB plus the 160 MiB reserve: 768 MiB is too small.
+ const r=await save(tight,{odooMemoryMiB:768});
+ assert.equal(r.status,409);assert.match(r.body.error,/Odoo Workers limits do not fit 768 MiB.*Lower the worker limits in the portal first/);
+ assert.equal(tight.writes.length,0);
+ const threaded=fixture({args:['odoo']});
+ assert.equal((await save(threaded,{odooMemoryMiB:768})).status,200,'threaded mode has no limits to fit');
+ const raise=fixture();
+ assert.equal((await save(raise,{odooMemoryMiB:2048})).status,200);
+});

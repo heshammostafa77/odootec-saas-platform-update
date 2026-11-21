@@ -909,7 +909,7 @@ function ResourceSizing({id}) {
   }
   const fields=Object.fromEntries(sizingFields.map(field=>[field[0],field]));
   return <div className="dashboard-stack">
-    <p className="muted">{id ? 'Volume sizes are the requested sizes; changing a bound volume needs a storage migration. Saving compute limits can restart Odoo or PostgreSQL.' :
+    <p className="muted">{id ? 'Volumes can grow while the subscription keeps running, but never shrink. Saving compute limits can restart Odoo or PostgreSQL; a lower Odoo memory limit is refused if the subscription\'s Odoo Workers limits would not fit.' :
       'These settings apply when a new HMLAB subscription is reserved. CPU and memory requests stay at 0.75 vCPU and 1.5 GiB for the standard instance.'}
       {' '}Backups follow the platform policy: daily backups kept 7 daily, 4 weekly and 3 monthly; manual, update and rollback backups kept 7 days; final retirement backups kept separately.</p>
     <ErrorNotice message={failure || error}/>
@@ -922,12 +922,14 @@ function ResourceSizing({id}) {
         <div className="sizing-fields">{keys.map(key=>{
           const [,label,min,max]=fields[key];
           const [,name,unit]=label.match(/^(.*) \((.*)\)$/) || [null,label,''];
-          const fixed = id && ['databaseGiB','backupGiB'].includes(key);
-          return <label key={key}>{name}<span className="input-unit"><input type="number" min={min} max={max} step="1"
-            required={!fixed} readOnly={Boolean(fixed)}
+          // Bound volumes can only grow: their current size is the minimum.
+          const volume = id && ['databaseGiB','backupGiB'].includes(key);
+          const floor = volume ? Math.max(min, data.values[key] ?? min) : min;
+          return <label key={key}>{name}<span className="input-unit"><input type="number" min={floor} max={max} step="1"
+            required
             value={edited[key] ?? data.values[key] ?? ''}
             onChange={event=>setEdited({...edited,[key]:event.target.value})}/><em>{unit}</em></span>
-            <span className="hint">{fixed ? 'Fixed after provisioning' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
+            <span className="hint">{volume ? 'Can grow to '+max.toLocaleString()+' '+unit+'; never shrinks' : min.toLocaleString()+'–'+max.toLocaleString()+' '+unit}</span></label>;
         })}</div>
       </fieldset>)}
       <div className="actions"><button className="button primary" disabled={busy || !Object.keys(edited).length}>{busy?'Saving…':'Save '+(id?'settings':'defaults')}</button>
