@@ -15,7 +15,8 @@ Security review N2 step 1 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`).
   - the rest under 0.1 each
 
   About 0.28 GiB was written in the last 24 h, on VM 204's 100 GiB data disk.
-- Change, 10:46–10:50 UTC. Applied with a stdlib SigV4 client and the existing `hmlab-rustfs`
+- Change, shortly after 10:50 UTC (WAL `…0073`, archived at 10:50:10, still has version `null`).
+  Applied with a stdlib SigV4 client and the existing `hmlab-rustfs`
   key, which was never printed.
   1. **Lifecycle first**, rule `hmlab-noncurrent-30d`: `NoncurrentVersionExpiration` 30 days,
      `ExpiredObjectDeleteMarker`, `AbortIncompleteMultipartUpload` 7 days. Read back intact.
