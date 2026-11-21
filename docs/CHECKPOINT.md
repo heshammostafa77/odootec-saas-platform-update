@@ -7152,7 +7152,9 @@ FortiGate could clamp for the whole LAN.
   `construction-saas-kit-stg-ec12e1cc1a2e`, got its database on `hmlab-lvm` on k8s-w01 (healthy, Production
   counts copied). Its rollback claim bound on `hmlab-lvm` at the first build, which succeeded and kept
   a rollback snapshot; the site answers 200. That claim landed on k8s-w02, because it binds where the
-  first build pod runs; this works, but is not co-located with the database. Deleting that Staging
-  will test the deletion path. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
+  first build pod runs; this works, but is not co-located with the database. Deleting that Staging from the portal
+  (09:30 UTC) removed its cluster, both claims, both PVs, their OpenEBS `LVMVolume` records and the logical
+  volumes on both workers, with nothing left in `hmlab-projects`. This is the growable deletion path
+  (scrub, then reclaim Delete) end to end. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
   nearly shipped stale.
 
