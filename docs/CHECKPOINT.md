@@ -215,6 +215,24 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 256: first sign-in opens Connect GitHub for new creators (2026-11-21)
+
+- PR #332 merged as `d3e5d27`.
+  - **Who is prompted:** with customer repositories on, a new creator goes straight from sign-in to
+    the repository authorization, as Odoo.sh's "authorize twice" does. A new creator has no project
+    role, no SaaS access and no connected GitHub, and is not the owner. Collaborators, SaaS viewers,
+    the owner and connected users sign in as before.
+  - **Cancel** on GitHub's second screen lands on Projects instead of an error. It sets
+    `hmlab_connect_later` for 30 days, so the prompt does not repeat on every sign-in; Connect GitHub
+    stays in Create New. A mismatched OAuth state is still refused.
+- **`platform-setup` 255 → 256** (`--reset-then-reuse-values`). The render differed from live only by
+  `github.mjs.gz` (live equalled `main` before #332) and the Deployment checksum.
+- After: the manifest equals the render, the values are unchanged, `/api/projects` returns 200,
+  `/github/login` 303 and `/projects` 200; a cancel without a valid state returns 400. No errors in
+  the logs.
+- **Not yet tried with a real account:** it needs a GitHub account that has never signed in
+  (`heshamadministrator` is already connected).
+
 ## Portal 255: customer webhook removed on delete; renamed repositories followed (2026-11-21)
 
 - PR #330 merged as `c54b6a1`.
