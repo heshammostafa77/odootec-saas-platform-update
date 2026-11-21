@@ -75,6 +75,8 @@ data:
 {{ .Files.Get "app/production-runtime.mjs" | indent 4 }}
   worker-limits.mjs: |
 {{ .Files.Get "app/worker-limits.mjs" | indent 4 }}
+  production-size.mjs: |
+{{ .Files.Get "app/production-size.mjs" | indent 4 }}
   snapshot-guard.py: |
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |

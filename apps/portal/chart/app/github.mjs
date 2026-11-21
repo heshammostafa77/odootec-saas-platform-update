@@ -7,7 +7,7 @@ import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './proje
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
-import { assertStorageSettings, growableProvisioning, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
+import { assertStorageSettings, growableProvisioning, podRequest, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
@@ -25,6 +25,8 @@ import { readTenantSecret } from './tenant-secrets.mjs';
 import { idleStatus, stagingIdle } from './staging-idle.mjs';
 import { projectRuntime } from './project-runtime.mjs';
 import { withCronThreads } from './production-runtime.mjs';
+import { currentSize, diskProblem, gib, sizePresets, sizeProblem, withSize } from './production-size.mjs';
+import { growableVolume } from './volume-recycling.mjs';
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
@@ -1722,6 +1724,60 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       podMemoryMiB: sizing.podMemoryMiB, cronThreads: sizing.cronThreads };
   }
 
+  // Project Settings → Production size (production-size.mjs): what the Production Odoo container and its
+  // two disks run with, the worker's free memory and growable space, and whether the plan owns the size.
+  async function productionSize(pilot) {
+    const ns = pilot.workloadNamespace, core = '/api/v1/namespaces/' + ns, settings = config.provisioning;
+    const live = await kubernetes(workload(pilot));
+    const deployment = live.data, odoo = deployment?.spec?.template?.spec?.containers?.find(c => c.name === 'odoo');
+    if (live.status !== 200 || !odoo) return null;
+    const node = deployment.spec.template.spec.nodeSelector?.['kubernetes.io/hostname'] || null;
+    const [nodeInfo, pods, capacities, cluster] = await Promise.all([
+      node ? kubernetes('/api/v1/nodes/' + node) : null,
+      node ? kubernetes('/api/v1/pods?' + new URLSearchParams({ fieldSelector: 'spec.nodeName=' + node })) : null,
+      settings.growableStorageClass ? kubernetes('/apis/storage.k8s.io/v1/csistoragecapacities') : null,
+      kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + pilot.project + '-db')]);
+    // Recreate strategy: this deployment's own pod stops first, so its request is free for the new one.
+    let freeMemoryBytes = null;
+    if (nodeInfo?.status === 200 && pods?.status === 200) {
+      const others = pods.data.items.filter(p => !['Succeeded', 'Failed'].includes(p.status?.phase) &&
+        !(p.metadata.labels?.['hmlab.io/project'] === pilot.project && p.spec.containers.some(c => c.name === 'odoo')));
+      freeMemoryBytes = quantity(nodeInfo.data.status.allocatable.memory) - others.reduce((sum, p) => sum + podRequest(p, 'memory'), 0);
+    }
+    const freeOn = host => {
+      const match = (capacities?.data?.items || []).filter(c => c.storageClassName === settings.growableStorageClass &&
+        c.nodeTopology?.matchLabels?.['kubernetes.io/hostname'] === host && c.capacity);
+      return match.length ? Math.max(...match.map(c => quantity(c.capacity))) : null;
+    };
+    const disks = [];
+    for (const [id, label, claim] of [['database', 'database disk', cluster.data?.status?.currentPrimary], ['rollback', 'rollback disk', pilot.project + '-build-backups']]) {
+      if (!claim) continue;
+      const pvc = await kubernetes(core + '/persistentvolumeclaims/' + claim);
+      if (pvc.status !== 200) continue;
+      const pv = pvc.data.spec.volumeName ? (await kubernetes('/api/v1/persistentvolumes/' + pvc.data.spec.volumeName)).data : null;
+      const host = pv?.spec?.nodeAffinity?.required?.nodeSelectorTerms?.[0]?.matchExpressions
+        ?.find(e => ['kubernetes.io/hostname', 'openebs.io/nodename'].includes(e.key))?.values?.[0] || null;
+      disks.push({ id, label, claim, node: host, growable: growableVolume(pv, settings),
+        sizeBytes: quantity(pvc.data.status?.capacity?.storage || pvc.data.spec.resources.requests.storage), freeBytes: host ? freeOn(host) : null });
+    }
+    let used = new Map();
+    if (config.prometheusUrl && disks.length) {
+      try {
+        const url = new URL('/api/v1/query', config.prometheusUrl);
+        url.searchParams.set('query', 'max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace=' + JSON.stringify(ns) +
+          ',persistentvolumeclaim=~' + JSON.stringify(disks.map(d => d.claim).join('|')) + '})');
+        const body = await (await fetch(url, { signal: AbortSignal.timeout(4000) })).json();
+        used = new Map(body.data.result.map(r => [r.metric.persistentvolumeclaim, Number(r.value[1])]));
+      } catch { /* usage is optional */ }
+    }
+    return { deployment, odoo, cluster: cluster.data, node, freeMemoryBytes, disks,
+      view: { size: currentSize(odoo), presets: sizePresets.map(({ id, label, cpu, memoryMiB }) => ({ id, label, cpu, memoryMiB })),
+        node, freeMemoryMiB: freeMemoryBytes === null ? null : Math.floor(freeMemoryBytes / 2 ** 20),
+        readOnly: Boolean(pilot.record.data.saasOrderId || pilot.record.data.saasWorkspaceOrderId),
+        disks: disks.map(d => ({ id: d.id, label: d.label, sizeGiB: gib(d.sizeBytes), usedBytes: used.get(d.claim) ?? null,
+          growable: d.growable, node: d.node, freeGiB: d.freeBytes === null ? null : Math.floor(d.freeBytes / 2 ** 30) })) } };
+  }
+
   async function describePilot(pilot, canMonitor) {
     const state = await project(pilot);
     const deployment = state?.data.repository ? (await kubernetes(workload(pilot))).data : null;
@@ -2044,7 +2100,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2414,6 +2470,54 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           const [status, body] = await provisionOne(() => forkStaging(pilot, url.searchParams.get('source'), url.searchParams.get('branch')));
           send(status, body);
         }
+      } else if (path === '/api/project-size' && ['GET', 'POST'].includes(req.method)) {
+        // Project Settings → Production size: CPU/memory presets and growing the database and rollback disks.
+        if (!session || !projectAdministrator || (req.method === 'POST' &&
+            (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
+          send(403, { error: 'Only the project owner can change the Production size.' }); return true;
+        }
+        const pilot = (await dynamicProjects()).find(item => item.project === url.searchParams.get('project'));
+        if (!pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
+          send(404, { error: 'The Production size is unavailable for this project.' }); return true;
+        }
+        const current = await productionSize(pilot);
+        if (!current) { send(409, { error: 'Wait until the production deployment exists.' }); return true; }
+        if (req.method === 'GET') { send(200, current.view); return true; }
+        if (current.view.readOnly) { send(409, { error: 'This subscription\'s size is part of its plan. Change it in the Store.' }); return true; }
+        const input = await smallJson(req);
+        const { deployment } = current;
+        if (deployment.metadata.annotations?.[buildLock] || await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project) ||
+            await backups?.running(pilot.project)) {
+          send(409, { error: 'Wait for active builds, imports and backups to finish.' }); return true;
+        }
+        if (input?.size !== undefined) {
+          const preset = sizePresets.find(p => p.id === input.size);
+          if (deployment.status?.observedGeneration !== deployment.metadata.generation || deployment.status.availableReplicas !== deployment.spec.replicas) {
+            send(409, { error: 'Wait until the production deployment is ready.' }); return true;
+          }
+          const problem = sizeProblem(preset, { args: current.odoo.args, freeMemoryBytes: current.freeMemoryBytes ?? NaN, node: current.node });
+          if (problem) { send(preset ? 409 : 422, { error: problem }); return true; }
+          const containers = deployment.spec.template.spec.containers.map(c => c.name === 'odoo' ? withSize(c, preset) : c);
+          const result = await kubernetes(workload(pilot), { metadata: { resourceVersion: deployment.metadata.resourceVersion },
+            spec: { template: { spec: { containers } } } }, 'PATCH');
+          send(result.status === 200 ? 200 : 409, result.status === 200
+            ? { size: currentSize(containers.find(c => c.name === 'odoo')), message: 'Saved. Production Odoo restarts with the new size.' }
+            : { error: 'The deployment changed. Refresh and retry.' });
+          return true;
+        }
+        const disk = current.disks.find(d => d.id === input?.disk);
+        if (!disk) { send(422, { error: 'Choose the database disk or the rollback disk.' }); return true; }
+        const problem = diskProblem({ ...disk, currentBytes: disk.sizeBytes, targetGiB: input.sizeGiB });
+        if (problem) { send(409, { error: problem }); return true; }
+        const ns = pilot.workloadNamespace;
+        const result = disk.id === 'database'
+          ? await kubernetes('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + pilot.project + '-db', {
+            metadata: { resourceVersion: current.cluster.metadata.resourceVersion }, spec: { storage: { size: input.sizeGiB + 'Gi' } } }, 'PATCH')
+          : await kubernetes('/api/v1/namespaces/' + ns + '/persistentvolumeclaims/' + disk.claim, {
+            spec: { resources: { requests: { storage: input.sizeGiB + 'Gi' } } } }, 'PATCH');
+        send(result.status === 200 ? 200 : 409, result.status === 200
+          ? { disk: disk.id, sizeGiB: input.sizeGiB, message: 'Growing the ' + disk.label + ' to ' + input.sizeGiB + ' GiB. It takes about a minute; Odoo keeps running.' }
+          : { error: 'The ' + disk.label + ' changed. Refresh and retry.' });
       } else if (path === '/api/project-runtime' && ['GET', 'POST'].includes(req.method)) {
         // Production scheduled actions and outgoing mail (Project Settings → Production Runtime).
         if (!session || !projectAdministrator || (req.method === 'POST' &&
