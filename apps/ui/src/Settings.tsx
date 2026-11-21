@@ -94,7 +94,7 @@ function OutgoingMail({project,demo}:{project:string;demo:boolean}){
 function TrialUpgrade({project,disabled,run}:{project:Project;disabled:boolean;run:(change:()=>Promise<unknown>,success:string,done?:()=>void)=>Promise<void>}){
  const [code,setCode]=useState('');
  return <Section title="Subscription" description="This project is a free trial. Enter a subscription code from OdooTec to keep it running with the code's period and limits.">
-  <p>{project.expired?'The free trial has ended and the project is paused.':'Free trial'+(project.expiresAt?' · ends '+date(project.expiresAt):'')+'.'} Your code, repository and data are kept.</p>
+  <p>{project.expired?'The free trial has ended and the project is paused.'+(project.trialRemovesAt?' It will be removed on '+new Date(project.trialRemovesAt).toLocaleDateString()+' unless you apply a subscription code; your GitHub repository is always kept.':''):'Free trial'+(project.expiresAt?' · ends '+date(project.expiresAt):'')+'. Your code, repository and data are kept.'}</p>
   <form className="project-address-form" onSubmit={e=>{e.preventDefault();if(validSubscriptionCode(code))void run(()=>applySubscriptionCode(project.name,code),'Subscription code applied. The project is no longer a trial.',()=>setCode(''));}}>
    <label>Subscription code<input aria-label="Subscription code" className="project-input" value={code} onChange={e=>setCode(e.target.value)} maxLength={28} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="SUB-…" disabled={disabled}/></label>
    <button type="submit" className="primary" disabled={disabled||!validSubscriptionCode(code)}>Apply code</button>

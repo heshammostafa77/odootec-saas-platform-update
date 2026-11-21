@@ -383,3 +383,21 @@ test('first sign-in: a new creator goes straight on to Connect GitHub; collabora
  assert.equal(cancel.status,303);assert.equal(cancel.headers.Location,'/projects');assert.match(String(cancel.headers['Set-Cookie']),/hmlab_connect_later=1/);
  assert.equal((await f.call('/github/callback?error=access_denied&state=other',undefined,'GET',undefined,{cookie:oauthCookie({purpose:'repositories',uid:77})})).status,400,'a mismatched state is still refused');
 });
+test('expired trials no longer fill the platform; list mode never deletes; delete mode removes only due trials',async()=>{
+ const reserved=[];const projectSubscriptions={reserveTrial:async(...a)=>{reserved.push(a);return false;},retire:async()=>{}};
+ const base={namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20'};
+ const f=fixture({selfService:{enabled:true,maxTrials:1},provisioning:base},null,{projectSubscriptions}),stranger={login:'stranger',id:77};
+ Object.assign(f.other.data,{trial:'true',createdById:'50',expiresAt:new Date(Date.now()-86400000).toISOString()});
+ const attempt=await f.call('/api/projects?newRepository=mine',stranger,'POST',{});
+ assert.doesNotMatch(attempt.body.error,/Free trials are full/,'an expired trial no longer holds a place');assert.equal(reserved.length,1);
+ const item=(await f.call('/api/projects',{login:'owner',id:1})).body.projects.find(p=>p.name==='other');
+ assert.equal(item.trial,true);assert.equal(Date.parse(item.trialRemovesAt),Date.parse(f.other.data.expiresAt)+14*86400000);
+ assert.deepEqual(await f.handler.removeDueTrials(Date.now()+30*86400000),[],'list mode (the default) removes nothing');
+ assert.ok(!f.writes.some(w=>w.body?.data?.deleting),'and starts no deletion');
+ const g=fixture({selfService:{enabled:true,trialCleanup:'delete'},provisioning:base},null,{projectSubscriptions});
+ Object.assign(g.other.data,{trial:'true',createdById:'50',expiresAt:new Date(Date.now()-86400000).toISOString()});
+ await g.handler.removeDueTrials();assert.ok(!g.writes.some(w=>w.body?.data?.deleting),'still within the grace period');
+ await g.handler.removeDueTrials(Date.now()+30*86400000);
+ assert.ok(g.writes.some(w=>w.path.endsWith('/project-other')&&w.body?.data?.deleting==='true'),'a due trial goes through Delete Project');
+ assert.ok(!g.writes.some(w=>w.path.endsWith('/project-sample')&&w.body?.data?.deleting),'paid projects are never touched');
+});

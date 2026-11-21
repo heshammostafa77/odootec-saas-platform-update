@@ -1,6 +1,6 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
-import { projectCreatorRoutes } from './project-creators.mjs';
+import { projectCreatorRoutes, selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
 import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
@@ -317,7 +317,8 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
           projects: records.filter(({ data }) => !data.deleting).map(({ data, metadata }) => ({
             name: data.name, code: data.subscriptionCode || null, expiresAt: data.expiresAt || null,
             saas: Boolean(data.saasOrderId), order: data.saasOrderId || null, version: metadata.resourceVersion,
-            limits: projectLimits(data), staging: stagingEnvironments(data).filter(stage => !stage.deleting).length
+            limits: projectLimits(data), staging: stagingEnvironments(data).filter(stage => !stage.deleting).length,
+            trial: data.trial === 'true', removesAt: trialRemovalDate(data, selfServiceSettings(githubConfig.selfService))
           })) });
       }
       if (req.method !== 'POST') return send(405, { error: 'Method not allowed.' });

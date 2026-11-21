@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
-import {projectCreatorStore,projectCreatorRoutes,validCreatorLimit,selfServiceSettings} from '../chart/app/project-creators.mjs';
+import {projectCreatorStore,projectCreatorRoutes,validCreatorLimit,selfServiceSettings,trialRemovalDate} from '../chart/app/project-creators.mjs';
 
 const origin='https://portal.example.com';
 function memoryStore(rows=[]){
@@ -52,7 +52,16 @@ test('notifications are owner only and read-only',async()=>{
 });
 test('self-service is off unless enabled, and a trial never runs longer than a week',()=>{
  assert.equal(selfServiceSettings(undefined),null);assert.equal(selfServiceSettings({enabled:'true'}),null);
- assert.deepEqual(selfServiceSettings({enabled:true}),{maxProjects:3,trialProjects:1,trialDays:7,trialStaging:1,trialDevelopment:1,maxTrials:10,trialEditions:['Community']});
+ assert.deepEqual(selfServiceSettings({enabled:true}),{maxProjects:3,trialProjects:1,trialDays:7,trialStaging:1,trialDevelopment:1,maxTrials:10,trialRetentionDays:14,trialCleanup:'list',trialEditions:['Community']});
  assert.equal(selfServiceSettings({enabled:true,trialDays:30}).trialDays,7);assert.equal(selfServiceSettings({enabled:true,trialDays:3}).trialDays,3);
  assert.equal(selfServiceSettings({enabled:true,maxProjects:99}).maxProjects,3);assert.equal(selfServiceSettings({enabled:true,trialProjects:0}).trialProjects,0);
+});
+test('an expired trial is due for removal after the grace period; cleanup defaults to list only',()=>{
+ const settings=selfServiceSettings({enabled:true}),now=Date.parse('2026-12-01T00:00:00Z');
+ assert.equal(settings.trialCleanup,'list');assert.equal(selfServiceSettings({enabled:true,trialCleanup:'delete'}).trialCleanup,'delete');
+ assert.equal(selfServiceSettings({enabled:true,trialRetentionDays:500}).trialRetentionDays,14);
+ assert.equal(trialRemovalDate({trial:'true',expiresAt:'2026-11-28T00:00:00Z'},settings,now),'2026-12-12T00:00:00.000Z');
+ assert.equal(trialRemovalDate({trial:'true',expiresAt:'2026-12-05T00:00:00Z'},settings,now),null,'not expired yet');
+ assert.equal(trialRemovalDate({expiresAt:'2026-11-28T00:00:00Z'},settings,now),null,'paid projects are never due');
+ assert.equal(trialRemovalDate({trial:'true',expiresAt:'2026-11-28T00:00:00Z'},null,now),null,'self-service off');
 });

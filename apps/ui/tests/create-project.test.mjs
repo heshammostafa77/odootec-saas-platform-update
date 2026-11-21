@@ -101,3 +101,7 @@ test('a trial project sends its subscription code in the body, normalised, and t
  assert.equal(parseCatalog({projects:[{name:'shop',trial:true}]}).projects[0].trial,true);
  assert.equal(parseCatalog({projects:[{name:'shop'}]}).projects[0].trial,false);
 });
+test('the catalogue carries a valid trial removal date only',()=>{
+ assert.equal(parseCatalog({projects:[{name:'shop',trial:true,expired:true,trialRemovesAt:'2026-12-12T00:00:00.000Z'}]}).projects[0].trialRemovesAt,'2026-12-12T00:00:00.000Z');
+ assert.equal(parseCatalog({projects:[{name:'shop',trialRemovesAt:'soon'}]}).projects[0].trialRemovesAt,null);
+});

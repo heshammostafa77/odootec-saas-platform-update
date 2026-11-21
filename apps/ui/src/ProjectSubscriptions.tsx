@@ -79,6 +79,7 @@ function ProjectRow({item, bounds, onChanged}: {item: SubscriptionProject; bound
       <div className="subscription-badges">
         <span className="sftp-admin-badge">{item.saas ? 'SaaS instance' : 'Portal project'}</span>
         <span className={'subscription-expiry is-' + state.tone}>{state.label}</span>
+        {item.trial && <span className="subscription-expiry is-muted">{item.removesAt ? 'Free trial · removal due ' + new Date(item.removesAt).toLocaleDateString() : 'Free trial'}</span>}
       </div>
       {item.code && <small className="mono">{item.code}</small>}
       {!item.code && item.order && <small>Store subscription <a className="mono" href={projectsPath() + '?' + new URLSearchParams({screen: 'saas-subscriptions', subscription: item.order})}>{item.order}</a></small>}
