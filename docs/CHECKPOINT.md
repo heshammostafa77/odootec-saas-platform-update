@@ -3,24 +3,49 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Project database egress policy written (N9), not deployed (2026-11-21)
+## Project database egress policy live (N9) (2026-11-21)
 
-Branch `security/n9-db-egress` adds `project-database-egress` to `project-provisioning.yaml`. It is
-on for HMLAB and the demo engine through `github.provisioning.databaseEgress.enabled` and
-`apiServerCIDRs`.
+PR #341 (`f35a643`) adds `project-database-egress` to `project-provisioning.yaml`. It is on for
+HMLAB and the demo engine through `github.provisioning.databaseEgress`. CNPG pods in the projects
+namespace may reach only:
 
-- **What it allows:** CNPG pods in the projects namespace may reach DNS, the API server and other
-  database pods (5432/8000), and nothing else.
-- **Proof:** in the throwaway namespace `n9-sandbox`, since deleted along with its four test volumes:
-  - initdb and a replica join;
-  - an import clone;
-  - a failover;
-  - allow and block probes.
-- **Deploy (needs approval):** upgrade `platform-setup` and `demos-engine` from their stored charts,
-  adding only the new policy and values. A NetworkPolicy restarts nothing.
-- **After deploy:** check every project cluster stays healthy, and run a Staging clone and a build
-  on a non-customer project.
-- **Rollback:** set `databaseEgress.enabled: false`.
+- DNS;
+- the API server (`10.96.0.1/32`, `10.0.0.51/32` on 443/6443);
+- other database pods in the namespace, on 5432/8000.
+
+**Deployed** at about 18:00 UTC:
+
+- **`platform-setup` 261 → 262** and **`demos-engine` 24 → 25**.
+- Each was upgraded from the chart stored in its release record, with `--reset-then-reuse-values`,
+  adding only the new `project-provisioning.yaml` and the `databaseEgress` values. Before the
+  upgrade, each stored chart re-rendered live exactly, and each stored template equalled `main`
+  before #341.
+- The render diff was the new NetworkPolicy, plus `github.json` gaining `databaseEgress`, which
+  restarts the portal through the config checksum. The manifests equal the reviewed renders.
+
+**Proof before merging,** in `n9-sandbox` (deleted, with its test volumes):
+
+- initdb and a replica join;
+- an `initdb.import` staging clone;
+- a failover;
+- allow and block probes.
+
+**Live check:**
+
+- Probes from `hmlab-ee20-verify-db` (a test project):
+  - open: the API server and its own `-rw`;
+  - blocked: RustFS, `1.1.1.1:443`, `platform-db`.
+- That pod was restarted and came back healthy, with its data, under the policy.
+- All 15 `hmlab-projects` clusters and the 1 `demos-projects` cluster are healthy. That includes the
+  new `gh-heshamoscp-project2-db`, created at 18:00:16, around the time the policy went live.
+- A real build (`build-309666…`) ran its check, backup and upgrade Jobs between 18:00 and 18:01;
+  all succeeded.
+- The portal, demos portal and Store return 200.
+
+**Rollback:** set `databaseEgress.enabled: false`.
+
+**Still open:** `platform-db` and the Store and demos databases. They archive through Barman to
+RustFS, so they need their own policy, which also allows `10.0.0.54/32:9000`.
 
 ## RustFS admin key moved off the cluster (N2) (2026-11-21)
 
