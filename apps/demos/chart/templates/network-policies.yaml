@@ -102,6 +102,45 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: {{ required "Set networkPolicy.database.operatorNamespace" .database.operatorNamespace | quote }}}
       ports: [{port: 8000, protocol: TCP}]
 {{- end }}
+{{- if and .database.enabled $cluster }}
+{{- with .database.egress }}
+{{- if .enabled }}
+---
+# Security review N9: the database pods (instances, Barman sidecar, initdb/join Jobs) may reach only
+# DNS, the API server, their own replicas and the backup object store.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-database-egress
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: {{ $cluster | quote }}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: {{ $cluster | quote }}}
+      ports: [{port: 5432, protocol: TCP}, {port: 8000, protocol: TCP}]
+    # The API server's Service address and the addresses behind it (Calico sees the DNAT target).
+    - to:
+        {{- range (required "Set networkPolicy.database.egress.apiServerCIDRs" .apiServerCIDRs) }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    {{- with .objectStore }}
+    - to:
+        - ipBlock: {cidr: {{ required "Set networkPolicy.database.egress.objectStore.cidr" .cidr | quote }}}
+      ports: [{port: {{ .port | default 9000 }}, protocol: TCP}]
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if .defaultDenyIngress }}
 ---
 apiVersion: networking.k8s.io/v1

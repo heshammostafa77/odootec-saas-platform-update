@@ -3,6 +3,32 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Platform database egress policies written (N9), not deployed (2026-11-21)
+
+Branch `security/n9-platform-db-egress` adds `<release>-database-egress` to the portal, Store and
+demos charts, set with `networkPolicy.database.egress`. HMLAB turns it on for `platform-db`,
+`demos-engine-catalog`, `odootec-store-db` and `odootec-demos-db`, which may reach DNS, the API
+server, their replicas and RustFS `10.0.0.54/32:9000`.
+
+- **Proof** in `n9p-sandbox`: bootstrap, replica join, WAL archive, a Barman base backup, archiving
+  after a failover, and the allow/block probes.
+- **Test leftovers:** a few MB of test WAL under `hmlab-postgres/demos-engine/n9p-test/` and
+  `.../n9c-test/`, kept by the 14-day object lock.
+- **Barman shutdown hang (not caused by the policy):** after a failover, the old primary of a
+  Barman cluster hangs in Terminating for up to 30 minutes. The control cluster `n9c-sandbox`, with
+  no policy, hung the same way. It affects the live platform databases today; investigate
+  separately.
+- **Deploy (needs approval):** four releases from their stored charts:
+  - `platform-setup`
+  - `demos-engine`
+  - `odootec-store`
+  - `odootec-demos`
+
+  A NetworkPolicy restarts no database. The portal and demo engine restart through the config
+  checksum.
+- **After deploy:** force a WAL switch on each database and confirm it is archived.
+- **Rollback:** set `networkPolicy.database.egress.enabled: false`.
+
 ## External-disk backup: second run on both disks (2026-11-21)
 
 After three days of environment changes (including N2 and N9 above), `providers/hmlab/ext-backup/run.sh`
