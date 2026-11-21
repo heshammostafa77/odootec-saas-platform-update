@@ -11,8 +11,10 @@ export async function enrollAdmin(post) {
   assert.equal(setup.status, 200, JSON.stringify(setup.body));
   assert.match(setup.body.uri, /^otpauth:\/\/totp\/OdooTec%20Store%3A/);
   assert.match(setup.body.qr, /^data:image\/svg\+xml;base64,/);
-  const enabled = await post('/mfa/enable', { code: codeFor(setup.body.secret) });
+  // Return the exact string: recomputing it later gives a new, unused code once the 30-second window rolls over.
+  const enrollmentCode = codeFor(setup.body.secret);
+  const enabled = await post('/mfa/enable', { code: enrollmentCode });
   assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
   assert.equal(enabled.body.recoveryCodes.length, 10);
-  return { secret: setup.body.secret, recoveryCodes: enabled.body.recoveryCodes };
+  return { secret: setup.body.secret, recoveryCodes: enabled.body.recoveryCodes, enrollmentCode };
 }
