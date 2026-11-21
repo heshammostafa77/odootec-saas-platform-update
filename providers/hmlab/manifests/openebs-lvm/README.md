@@ -110,3 +110,29 @@ Not moved and known gaps (portal changes needed before moving more projects):
 
 Rollback now: restore the database from the backup taken before the trial, or rebind `pool-10`.
 Recycle `pool-10` only after the rollback window (a few days).
+
+## Migration: e2e-test rollout-backup volume (2026-11-21)
+
+`build-e2e-test-build-backups` (2 GiB, two rollback dumps, 2.6 MB) moved from pool volume
+`hmlab-production-k8s-w01-pool-01` to `hmlab-lvm` volume `pvc-6e0e3fcb-06c4-424c-a6af-0e56f72b742c`
+on k8s-w01. The claim keeps its name and labels, which builds and deletion rely on. Steps:
+
+1. Check that no build is running.
+2. Create a temporary `hmlab-lvm` claim and copy with a pod pinned to the same worker (`cp -a`,
+   then `chown 26:26` and `chmod 2770` on the new root). Compare the dumps' sha256 checksums.
+3. Delete the temporary claim. The new PV is *Released* (Retain). Point its `claimRef` at the real claim
+   name (namespace and name only; drop the uid).
+4. **Before deleting the old claim, delete the project's finished build pods that mount it**
+   (save their logs first). On this cluster, finished pods still hold a claim through
+   `kubernetes.io/pvc-protection`. While the claim is stuck *Terminating*, new Production build pods
+   cannot use it. That happened here: 28 finished pods had to go. Their logs are saved outside Git;
+   the portal no longer shows full logs for those older builds, but their results and failure
+   excerpts remain.
+5. Delete the old claim and create the new one (same name and labels, `storageClassName: hmlab-lvm`,
+   `volumeName: <new PV>`). The old PV stays *Released* with its data as a rollback.
+
+Verified: bound on k8s-w01, both dumps read back with the same checksums, and user 26 can write. A
+Production build that bumped `e2e_probe` to 20.0.1.0.8 (build `build-11491196…`, 08:21–08:22 UTC) then
+ran quiescing → backing_up → upgrading → deploying → succeeded. It wrote a 7.0 MB rollback snapshot to
+the new volume and pruned the oldest dump, keeping two. The database and site were healthy afterwards.
+
