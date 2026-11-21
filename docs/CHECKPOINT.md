@@ -200,8 +200,29 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   values are unchanged. `/api/projects` returns 200, `/github/login` 303, `/projects` serves
   `index-DWjFIMKL.js`, `/api/project-subscription` without sign-in 403, and
   `gh-spare-project1.dev.odootec.com` 200. No errors in the new pod's logs.
-- **Still to verify by the owner:** applying a code to `gh-spare-project1`, and a push building
-  through the customer webhook.
+- **Verified end to end by the owner (spare account `heshamadministrator`), 2026-11-21:**
+  - **Trial upgrade:** a `SUB-` code applied in Settings → Subscription on `gh-spare-project1` ("Subscription code applied.
+    The project is no longer a trial"). The record lost `trial`, and `expiresAt` moved from the trial's
+    2026-11-28 to 2026-12-28 15:36 UTC (one month added to the current expiry). The limits became
+    Staging 2 and Development 2.
+  - **Push builds through `/github/repo-webhook`:**
+    - `STG-1` (Staging) 0468a02a at 16:04 and 9d856813 at 16:16
+    - `PRD` 593fb9f0 at 16:06 and 8d1df25f at 16:15
+
+    All succeeded and deployed without downtime, with no errors in the portal logs.
+  - So the whole Odoo.sh path works for a customer:
+    1. sign-in with any GitHub account
+    2. Connect GitHub
+    3. a repository created on the customer's account
+    4. the free trial
+    5. build and Production rollout
+    6. the code upgrade
+    7. Production and Staging push builds
+- **Open follow-ups:**
+  - remove the customer-repository webhook when a project is deleted
+  - follow a renamed or transferred customer repository (by repository ID)
+  - optionally, migrate the owner's projects and managed SaaS from `heshammostafa77` to the `odootec`
+    organization (a planned migration, not a values switch)
 
 ## Portal 251: customer project rollout fixed; first customer project live (2026-11-21)
 
