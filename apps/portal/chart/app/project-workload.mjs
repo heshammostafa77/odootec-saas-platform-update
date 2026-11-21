@@ -149,7 +149,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     ...((!sourceProject && budgets || instances > 1) && {postgresql:{
       ...(!sourceProject && budgets && {parameters:{
         ...productionPostgresParameters,
-        ...(settings.storageSize==='2Gi' && settings.legacyProjectStorageClass && {max_wal_size:'512MB'}),
+        // HMLAB 2 GiB volumes (legacy or growable): keep WAL well below the volume.
+        ...(settings.storageSize==='2Gi' && (settings.legacyProjectStorageClass || settings.growableStorageClass) && {max_wal_size:'512MB'}),
         // A 1 GiB volume (demo sizing) holds data and WAL: keep WAL well below the volume.
         ...(settings.storageSize && quantity(settings.storageSize) <= 1024 ** 3 && {max_wal_size:'256MB', min_wal_size:'64MB'})
       }}),
