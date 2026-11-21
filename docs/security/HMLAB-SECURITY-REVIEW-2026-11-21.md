@@ -29,7 +29,7 @@ listed.
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
-| [N8](#n8-pod-security-admission-gaps) | Medium | `hmlab-projects` and `demos-projects` enforce only `baseline`, and 14 namespaces have no PSA label. **Build Jobs are compliant since portal 242** (#291). | Label the clean namespaces `restricted` now |
+| [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: unlabelled infrastructure namespaces and the registry. | Label the clean namespaces |
 | [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
@@ -288,7 +288,23 @@ short-lived identity.
 
 ### N8 Pod Security Admission gaps
 
-> **2026-11-21:** step 2 (code) is live in portal 242 (#291). The build backup Job's `database`
+> **2026-11-21, projects namespaces done.** `hmlab-projects` (portal 244) and `demos-projects`
+> (demos-engine 17) enforce, warn and audit at `restricted` (#301). Checks:
+>
+> - All 143 templates were dry-run.
+> - A throwaway CNPG cluster ran its initdb and join Jobs under `restricted`.
+> - A real tenant backup Job ran under enforcement.
+> - A demo placeholder pod was recreated under enforcement.
+>
+> **Step 1 done the same day (13:21 UTC):** `cnpg-system`, `cert-manager`, `envoy-gateway-system` and
+> `hmlab-transfer` enforce, warn and audit at `restricted`. **Step 3 done:** the registry declares
+> `runAsNonRoot` (#306), and `hmlab-platform` has been `restricted` since 13:35 UTC. **Step 4 done (13:38 UTC):**
+> `openebs` and `hmlab-monitoring` enforce `privileged` explicitly, with warn and audit at
+> `baseline`. Every namespace that runs platform or tenant workloads now has an explicit level.
+> Still unlabelled: the Kubernetes system namespaces, `metallb-test` (N6) and the rehearsal
+> namespaces (N5).
+>
+> Earlier: step 2 (code) is live in portal 242 (#291). The build backup Job's `database`
 > container sets `runAsNonRoot`: a server dry-run in a `restricted` namespace rejected the old
 > spec and accepted the new one. `demos-projects` dry-runs clean. `hmlab-projects` still warns
 > about 4 completed pre-fix build backup pods until their Jobs age out. Namespace labels are not
@@ -304,7 +320,7 @@ short-lived identity.
 | --- | --- |
 | `cnpg-system`, `cert-manager`, `envoy-gateway-system`, `hmlab-transfer` | none |
 | `hmlab-projects`, `demos-projects` | build `*-backup` Job pods (`runAsNonRoot`) only |
-| `hmlab-platform` | `hmlab-registry` (`registry:3.0.0` and nginx run as root) |
+| `hmlab-platform` | `hmlab-registry`: the containers already run as uid 1000 and 101 but did not declare `runAsNonRoot` (corrected 2026-11-21; the first version of this review said they ran as root) |
 | `metallb-test` | the test nginx (N6) |
 | `openebs`, `hmlab-monitoring` | node plugins, node-exporter, `construction-disk`, Alloy (expected host access) |
 
@@ -314,8 +330,8 @@ short-lived identity.
 2. Add the L2 security context to the build backup Job (`builds.mjs`, `project-backups.mjs`). Then
    move `hmlab-projects` and `demos-projects` to `restricted`, with `warn=restricted` first for a
    day.
-3. Run the registry as non-root (`registry` runs as uid 1000 with a writable data dir, and
-   `nginx-unprivileged` for the proxy). Then label `hmlab-platform` `restricted`.
+3. Declare `runAsNonRoot` on the registry's two containers, which already run as uid 1000 and 101
+   (#306), and pin their images. Then label `hmlab-platform` `restricted`.
 4. Label `openebs` and `hmlab-monitoring` `enforce=privileged` explicitly, with
    `warn=baseline`, so that the exception is documented.
 

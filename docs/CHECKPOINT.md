@@ -3,6 +3,120 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## openebs and hmlab-monitoring labelled privileged (N8 step 4) (2026-11-21)
+
+Since 13:38 UTC: `enforce=privileged`, `warn=baseline`, `audit=baseline`. Neither namespace is
+Helm-owned, and the cluster has no Pod Security defaults, so admission is unchanged. The label
+makes the exception explicit.
+
+- The baseline warnings name the pods that need host access:
+  - `openebs`: the LVM node plugin, which is privileged and uses hostPath.
+  - `hmlab-monitoring`: node-exporter, which uses host namespaces, hostPath and hostPort, and
+    `construction-disk`, which uses hostPath.
+- New pods that need those rights are warned about and recorded in the API audit log.
+- Afterwards: all 3 `openebs` and 10 `hmlab-monitoring` pods are Running, with no `FailedCreate`
+  events.
+- Pod Security levels now:
+  - **restricted:** `hmlab-projects`, `demos-projects`, `hmlab-platform`, `odootec-store`,
+    `odootec-demos`, `demos-engine`, `cnpg-system`, `cert-manager`, `envoy-gateway-system`,
+    `hmlab-transfer`
+  - **privileged:** `openebs`, `hmlab-monitoring`, `calico-system`, `tigera-operator`,
+    `metallb-system`
+  - **unlabelled:** Kubernetes system namespaces, `metallb-test`, and the rehearsal namespaces
+- Rollback: `kubectl label ns <ns> pod-security.kubernetes.io/enforce- pod-security.kubernetes.io/warn- pod-security.kubernetes.io/audit-`.
+
+## Registry declares runAsNonRoot, images digest-pinned (N8, N11) (2026-11-21)
+
+- PR #306 (`bf73dd8`). **`hmlab-registry` 5 → 6** at 13:32 UTC, from `git archive` of `main` with
+  `--reset-then-reuse-values`. The Recreate rollout took 13 s.
+- The containers already ran as uid 1000 (registry) and 101 (nginx proxy). They now also declare
+  `runAsNonRoot`. Images are pinned to the digests running since 2026-11-12, so the bytes are
+  unchanged:
+  - `registry:3.0.0@sha256:6c5666b8…`
+  - `nginx:1.30.6-alpine@sha256:0e52bd05…`
+- The render differed from live only by those fields, the manifest equals the reviewed render, and
+  both containers report the same image IDs and uids.
+- Checks:
+  - Unauthenticated `/v2/` returns 401.
+  - Pull credential: manifest and layer GET return 200, PUT returns 401.
+  - Push credential: re-PUT of `odoo-platform:18-enterprise-n3-b13dcd5` with the same manifest
+    returned 201 with the same digest, so storage is still writable.
+- Log noise, not caused by this change: registry 3.0's OpenTelemetry exporter fails to reach
+  `localhost:4318` every 10 s. Follow-up: set `OTEL_TRACES_EXPORTER=none`.
+- **`hmlab-platform` labelled `restricted`** (enforce, warn and audit) at 13:35 UTC. It is not
+  Helm-owned, so the label persists.
+  - Before: the dry-run was clean. None of its 7 Helm releases has hook Jobs, and there are no
+    Jobs or CronJobs; the portal's Role there cannot create pods.
+  - After: a deleted `ui-cc` preview pod was recreated and admitted. All 8 pods are Running with no
+    `FailedCreate` events, and `platform-db` is healthy and archiving.
+  - The portal, `/ui-cc/`, `/ui-pb/`, `/ui-ss/` and `/ui-preview/` return 200, and the registry
+    `/v2/` returns 401.
+  - Rollback: `kubectl label ns hmlab-platform pod-security.kubernetes.io/enforce-` (and `warn-`,
+    `audit-`).
+- Rollback: `helm rollback hmlab-registry 5`.
+
+## Infrastructure namespaces enforce Pod Security restricted (N8 step 1) (2026-11-21)
+
+`cnpg-system`, `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` have been labelled
+`restricted` for enforce, warn and audit since 13:21 UTC. None of the four namespaces is Helm-owned,
+so the labels persist across chart upgrades:
+
+```sh
+kubectl label ns cnpg-system cert-manager envoy-gateway-system hmlab-transfer --overwrite \
+  pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/audit=restricted
+```
+
+- Before:
+  - `kubectl label --dry-run=server … enforce=restricted` warned about no running pod.
+  - The charts' hook Jobs, which run only on upgrade, were dry-run under `restricted` and admitted:
+    cert-manager `startupapicheck` and Envoy Gateway `certgen`. `hmlab-sftp` has no hooks.
+- After:
+  - A deleted `cert-manager-cainjector` pod was recreated and admitted.
+  - All 7 pods in the four namespaces are Running, with no `FailedCreate` events.
+  - Barman archiving reports `ContinuousArchivingSuccess`, the public sites return 200, and all
+    Certificates are Ready.
+- When upgrading CNPG, cert-manager, Envoy Gateway or the SFTP chart, watch for Pod Security
+  warnings: new versions can add pods that need `restricted` settings. The Envoy proxy pods are
+  created by the Envoy Gateway controller from the same template as the one admitted today.
+- Rollback: `kubectl label ns <ns> pod-security.kubernetes.io/enforce-` (and `warn-`, `audit-`).
+
+## Projects namespaces enforce Pod Security restricted (N8) (2026-11-21)
+
+PR #301 (`71a978f`) makes the projects namespace level the chart value
+`github.provisioning.podSecurity`, default `restricted`. `baseline` is the rollback value. Warn and
+audit are always `restricted`.
+
+- **Before the change:**
+  - Server dry-runs under `restricted` of all 143 Job, CronJob and Deployment templates in
+    `hmlab-projects` and `demos-projects` (26 shapes). The only rejects were build Jobs created
+    before portal 242: their `database`, `postgres`, `restore` and `snapshot` containers lacked
+    `runAsNonRoot`, which #291 fixed.
+  - `builds.test.mjs` now checks every Job the pipeline writes against `restricted`. Against the
+    pre-#291 code it fails on exactly those containers.
+  - A throwaway CNPG cluster (2 instances, `hmlab-lvm`) ran in the restricted namespace
+    `hmlab-psa-cnpg-test`. The initdb and join Jobs and both instances were admitted. The
+    namespace, its 2 PVs and their LVMVolumes were deleted afterwards, and the LVs are gone on both
+    workers.
+- **Portal `platform-setup` 243 → 244** (13:12 UTC, `git archive 71a978f`,
+  `--reset-then-reuse-values`). The render differed from 243 only by the `hmlab-projects` labels.
+  The portal pod was not restarted.
+  - Checks: a manual `loadtest1` daily backup Job ran under enforcement and succeeded, with no
+    `FailedCreate`. All 15 tenant Deployments are Ready and every CNPG cluster is healthy.
+- **`demos-engine` 15 → 17** (owner approved shipping `main`: the N8 build fix, plus the
+  production-size and disk-growth changes the portal already ran, including PVC `patch` in its
+  Role).
+  - Revision 16 **failed** on a server-side apply conflict: `kubectl-client-side-apply` owned the
+    `demos-projects` `enforce` label from an earlier manual apply. The Deployment and Role had
+    already been applied.
+  - Revision 17 used `--force-conflicts`, so Helm took ownership of the conflicting label only. The
+    manifest equals the reviewed render, and the engine has no errors.
+  - Checks: `mango.demos` and `portal.demos` return 200, and the restricted dry-run is clean. A
+    deleted `subscription-expired` placeholder pod was recreated under enforcement.
+- Existing pods are not evicted by Pod Security. 4 completed pre-fix build pods in `hmlab-projects`
+  disappear with their Jobs.
+- **Rollback:** upgrade the release with `--set github.provisioning.podSecurity=baseline`.
+
 ## Store 76 and demos 10: one-year HSTS (N10 closed) (2026-11-21)
 
 - From `git archive 3edf862` (main) with `--reset-then-reuse-values --set gateway.hsts=max-age=31536000`:
@@ -7465,4 +7579,12 @@ FortiGate could clamp for the whole LAN.
   a subscription it notes that limits must fit the plan's memory (enforced by the existing worker-limit
   checks), and that the plan size changes in the Store. Outgoing Mail and Delete Project stay hidden for
   subscriptions. Guide HTML and PDF updated. Rollback: `helm rollback platform-ui-preview 90`.
+- **Disk growth on any expandable CSI storage (deployed 2026-11-21):** PR #300 (`149a932`);
+  `platform-setup` 242 → **243** and `platform-ui-preview` 91 → **92** (no values change; renders matched).
+  A disk can grow when it is a CSI volume whose StorageClass has `allowVolumeExpansion: true`
+  (`expandableVolume`), so DigitalOcean Block Storage works the same as `hmlab-lvm`. Free space is checked
+  per worker only for node-local volumes (CSIStorageCapacity of the disk's own class); network block
+  storage has no per-worker limit, and the page says "Network block storage". HMLAB check: all 30 bound
+  project volumes are `hmlab-lvm` CSI volumes and the class allows expansion, so behaviour is unchanged.
+  Rollback: `helm rollback platform-setup 242` / `platform-ui-preview 91`.
 
