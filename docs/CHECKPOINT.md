@@ -215,6 +215,24 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 255: customer webhook removed on delete; renamed repositories followed (2026-11-21)
+
+- PR #330 merged as `c54b6a1`.
+  - **Delete:** deleting a customer project removes only the portal's webhook (matched by URL) from
+    the customer's repository, found by repository ID with the creator's token. This is best effort:
+    it is logged and never blocks deletion. The repository is never deleted or archived.
+  - **Rename or transfer:** when a push's repository name differs from the record, the portal
+    confirms with GitHub by repository ID and never trusts the payload. It then records the new
+    `fullName` and URL and keeps `previousFullName`, so in-flight builds still resolve the creator's
+    token.
+- **`platform-setup` 254 → 255** (`--reset-then-reuse-values`). Revision 254 was another session's
+  deploy at 16:20. Its live `github.mjs` and `customer-github.mjs` equalled `main` before #330, and
+  the render differed only by those two files and the Deployment checksum.
+- After: the manifest equals the render, the values are unchanged, `/api/projects` returns 200,
+  `/github/login` 303 and `gh-spare-project1` 200. No errors in the new pod's logs.
+- The open follow-ups above for webhook removal and renamed repositories are done. Optional, still
+  open: migrating the owner's projects and managed SaaS to the `odootec` organization.
+
 ## Portal 253 / UI 96: trial projects take a subscription code; friendly repository description (2026-11-21)
 
 - PR #325 merged as `7d75f72`.
