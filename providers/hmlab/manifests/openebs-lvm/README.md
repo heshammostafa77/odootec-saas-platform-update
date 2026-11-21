@@ -61,3 +61,40 @@ written. Then everything was deleted, leaving `hmlab-lvm` with 300 GiB free and 
 With no volumes in use: `kubectl delete storageclass hmlab-lvm`, `helm uninstall openebs-lvm -n openebs`
 (the CRDs are kept), then on each worker `sudo vgremove hmlab-lvm && sudo pvremove <disk>` and detach
 `scsi1` in Proxmox.
+
+## Migration trial: e2e-test Production database (2026-11-21)
+
+`build-e2e-test-db` moved from pool volume `hmlab-production-k8s-w01-pool-10` (class
+`hmlab-production-capped-local`) to `hmlab-lvm`. It stayed on k8s-w01, and the project kept its
+record, domain, GitHub link, Staging and settings. The 54 MB database keeps its attachments inside
+PostgreSQL. Method (CloudNativePG 1.30.1, no `cnpg` kubectl plugin needed):
+
+1. Check: no build lock, no running build/import/backup. Take a backup and record row counts.
+2. `spec.storage.storageClass: hmlab-lvm` and `spec.affinity.podAntiAffinityType: preferred` (one
+   ~30 s primary restart). Existing volumes are not changed; only new instances use the new class.
+3. `spec.instances: 2`: `db-2` joined on k8s-w01 on a new `hmlab-lvm` volume in under 30 s; streaming,
+   lag 0.
+4. Switchover: `kubectl patch cluster <name> --type merge --subresource status -p
+   '{"status":{"targetPrimary":"<name>-2","phase":"Switchover in progress","phaseReason":"..."}}'`
+   (what the cnpg plugin does). Took ~20 s; Odoo showed one HTTP 500, then reconnected by itself.
+5. `spec.instances: 1`: CloudNativePG removed the replica `db-1`. Its PV stays **Released** (Retain)
+   with the data on disk as a rollback. Nothing recycles it until the project is deleted.
+6. `podAntiAffinityType: required` again (another ~30 s restart; ~15 s of failed page loads).
+7. Online grow: `spec.storage.size` 2Gi → 3Gi; the volume and filesystem grew in ~75 s with no restart.
+
+Results: row counts identical (4 users, 5 partners, 67 attachments, 54 modules). The cluster spec
+differs from before only in `storageClass` (and the later size). Odoo's own connection writes to the
+new primary. The project's daily backup job ran successfully against it. Of 144 page checks
+(every 2 s), 5 failed: during the switchover and the step-6 restart, plus one isolated timeout.
+The step-2 restart was not probed.
+
+Not moved and known gaps (portal changes needed before moving more projects):
+- `build-e2e-test-build-backups` stays on the pool: builds' `checkWorkerDisk` requires a classic
+  local PV.
+- Infrastructure → disk usage looks up `<project>-db-1` by name, so it shows no value after the switch.
+- Project deletion refuses retained volumes that are not local pool volumes, so do not delete
+  e2e-test until deletion can remove `hmlab-lvm` volumes.
+- Fewer restarts: skip step 6, or do it at the next planned restart.
+
+Rollback now: restore the database from the backup taken before the trial, or rebind `pool-10`.
+Recycle `pool-10` only after the rollback window (a few days).

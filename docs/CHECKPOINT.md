@@ -7019,4 +7019,10 @@ FortiGate could clamp for the whole LAN.
 - Nothing uses it yet: existing projects stay on the fixed 2 GiB `*-capped-local` volumes. Next
   (each needs approval): provision new projects on `hmlab-lvm`, a "Grow disk" action in the portal
   (Production size), and moving existing projects one at a time with a backup first.
+- **Migration trial done (2026-11-21):** e2e-test Production database moved to `hmlab-lvm` in place
+  (add replica on the new class → switchover → remove old instance), then grown online to 3 GiB.
+  Same counts, about 5 s of errors at the switchover plus two ~30 s restarts. The old volume
+  `hmlab-production-k8s-w01-pool-10` is Released and kept as a rollback. Steps and gaps (build-backups
+  volume, Infrastructure disk usage by `-db-1` name, deletion of `hmlab-lvm` volumes):
+  `providers/hmlab/manifests/openebs-lvm/README.md`. Do not delete e2e-test until deletion supports it.
 
