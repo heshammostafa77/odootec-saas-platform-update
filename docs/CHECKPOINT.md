@@ -31,8 +31,11 @@ own ServiceAccount.
 - **Known warning:** the API server's type check reports `spec.capacity` as an undefined field in
   validation 3. This is a CEL schema-conversion gap for the quantity map. At runtime the rule works:
   the sandbox denied a resize, and an erroring rule would deny every match under `Fail`.
-  Follow-up: move the capacity comparison into its own validation, so a future type-check change
-  cannot affect the other fields.
+  **Fixed the same day:** PR #323 (`39883aa`) stops referencing `spec.capacity`. The whole spec
+  must be unchanged unless the reclaim policy changes, and the other fields are still compared
+  individually. Deployed at 16:00 UTC as `platform-setup` 252 and `demos-engine` 22 (only the
+  policy changed). Both policies report **no type-check warnings**, and real-identity dry runs deny
+  label, `claimRef` and capacity changes while allowing reclaim→Delete.
 - **Rollback:** `helm rollback platform-setup 249` and `helm rollback demos-engine 20`, or delete
   the two bindings.
 
