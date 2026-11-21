@@ -11,8 +11,8 @@ const describe=(p:SizePreset)=>p.label+' · '+p.cpu+' CPU · '+(p.memoryMiB/1024
 
 // Project Settings → Production size: CPU and memory presets for Production Odoo, and growing its
 // database and rollback disks. A SaaS subscription shows its plan read-only; the Store changes it.
-export function ProductionSize({project,demo,disabled,run}:{project:Project;demo:boolean;disabled:boolean;run:(change:()=>Promise<unknown>,success:string)=>Promise<void>}){
- const remote=useRemote(sizeUrl(project.name),parseSize,30000,demo,'',true,15000);
+export function ProductionSize({project,environment,demo,disabled,run}:{project:Project;environment?:string;demo:boolean;disabled:boolean;run:(change:()=>Promise<unknown>,success:string)=>Promise<void>}){
+ const remote=useRemote(sizeUrl(project.name,environment),parseSize,30000,demo,'',true,15000);
  const data=remote.data;
  const [choice,setChoice]=useState<string|null>(null);
  const [targets,setTargets]=useState<Record<string,string>>({});
@@ -34,7 +34,7 @@ export function ProductionSize({project,demo,disabled,run}:{project:Project;demo
   return <tr key={disk.id}><th scope="row">{disk.label[0].toUpperCase()+disk.label.slice(1)}</th>
    <td>{disk.sizeGiB} GiB{disk.usedBytes!==null&&<small> · {metricValue(disk.usedBytes,'bytes')} used</small>}</td>
    <td>{data.readOnly?<small>Managed in the Store</small>:!disk.growable?<small>Fixed storage (cannot grow)</small>:
-    <form className="disk-grow" onSubmit={e=>{e.preventDefault();if(valid)void refresh(()=>growDisk(project.name,disk.id,target),`Growing the ${disk.label} to ${target} GiB. Odoo keeps running.`);}}>
+    <form className="disk-grow" onSubmit={e=>{e.preventDefault();if(valid)void refresh(()=>growDisk(project.name,disk.id,target,fetch,environment),`Growing the ${disk.label} to ${target} GiB. Odoo keeps running.`);}}>
      <label>Grow to <input type="number" inputMode="numeric" min={min} max={Math.min(200,max)} step={1} value={raw} placeholder={String(min)} disabled={disabled}
       aria-label={`New ${disk.label} size in GiB`} onChange={e=>setTargets(t=>({...t,[disk.id]:e.target.value}))}/> GiB</label>
      <button disabled={disabled||!valid}>Grow</button>
@@ -43,8 +43,8 @@ export function ProductionSize({project,demo,disabled,run}:{project:Project;demo
  };
  return <div className="production-size">
   {data.readOnly&&<p className="settings-note">This subscription&apos;s size is part of its plan. Change it in the Store.</p>}
-  <p className="settings-note">Now: <strong>{current?describe(current):`Custom · ${data.size.cpuMillis/1000} CPU · ${data.size.memoryMiB} MiB`}</strong>{data.node&&<> on {data.node}</>}.</p>
-  {!data.readOnly&&<form onSubmit={e=>{e.preventDefault();if(selected&&changed&&!problem)void refresh(()=>applySize(project.name,selected.id),`Saved. Production Odoo restarts as ${selected.label}. Check Odoo Workers for new suggested limits.`);}}>
+  {!data.staging&&<p className="settings-note">Now: <strong>{current?describe(current):`Custom · ${data.size.cpuMillis/1000} CPU · ${data.size.memoryMiB} MiB`}</strong>{data.node&&<> on {data.node}</>}.</p>}
+  {!data.readOnly&&!data.staging&&<form onSubmit={e=>{e.preventDefault();if(selected&&changed&&!problem)void refresh(()=>applySize(project.name,selected.id),`Saved. Production Odoo restarts as ${selected.label}. Check Odoo Workers for new suggested limits.`);}}>
    <fieldset className="size-presets" disabled={disabled}><legend>Size</legend>
     {data.presets.map(p=><label key={p.id}><input type="radio" name="production-size" value={p.id} checked={(choice??data.size.preset)===p.id} onChange={()=>setChoice(p.id)}/>
      <span>{describe(p)}{p.id===data.size.preset&&<small> (current)</small>}</span></label>)}

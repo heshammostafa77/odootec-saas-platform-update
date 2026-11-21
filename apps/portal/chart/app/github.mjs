@@ -2518,11 +2518,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
           send(403, { error: 'Only the project owner can change the Production size.' }); return true;
         }
-        const pilot = (await dynamicProjects()).find(item => item.project === url.searchParams.get('project'));
-        if (!pilot?.record.data.provisioned || pilot.record.data.deleting || subscriptionPaused(pilot.record.data)) {
+        const production = (await dynamicProjects()).find(item => item.project === url.searchParams.get('project'));
+        if (!production?.record.data.provisioned || production.record.data.deleting || subscriptionPaused(production.record.data)) {
           send(404, { error: 'The Production size is unavailable for this project.' }); return true;
         }
+        // environment=<Staging name>: that Staging environment's disks (Staging keeps its fixed size).
+        const stagingName = url.searchParams.get('environment');
+        const stage = stagingName && stagingEnvironments(production.record.data).find(item => item.name === stagingName);
+        if (stagingName && (!stage?.configured || stage.deleting)) { send(404, { error: 'This Staging environment is unavailable.' }); return true; }
+        const pilot = stage ? stagingPilot(production, stage) : production;
         const current = await productionSize(pilot);
+        if (current) current.view.staging = Boolean(stage);
         if (!current) { send(409, { error: 'Wait until the production deployment exists.' }); return true; }
         if (req.method === 'GET') { send(200, current.view); return true; }
         if (current.view.readOnly) { send(409, { error: 'This subscription\'s size is part of its plan. Change it in the Store.' }); return true; }
@@ -2532,6 +2538,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             await backups?.running(pilot.project)) {
           send(409, { error: 'Wait for active builds, imports and backups to finish.' }); return true;
         }
+        if (input?.size !== undefined && stage) { send(409, { error: 'Staging keeps its fixed size; only its disks can grow.' }); return true; }
         if (input?.size !== undefined) {
           const preset = sizePresets.find(p => p.id === input.size);
           if (deployment.status?.observedGeneration !== deployment.metadata.generation || deployment.status.availableReplicas !== deployment.spec.replicas) {

@@ -51,7 +51,7 @@ export function applyMail(project:string,smtpEgress:boolean,allowQueuedMail:bool
 // Project Settings → Production size (/api/project-size).
 export interface SizePreset {id:string;label:string;cpu:string;memoryMiB:number}
 export interface SizeDisk {id:'database'|'rollback';label:string;sizeGiB:number;usedBytes:number|null;growable:boolean;node:string|null;freeGiB:number|null}
-export interface SizeView {size:{preset:string;cpuMillis:number;memoryMiB:number};presets:SizePreset[];node:string|null;freeMemoryMiB:number|null;readOnly:boolean;disks:SizeDisk[]}
+export interface SizeView {size:{preset:string;cpuMillis:number;memoryMiB:number};presets:SizePreset[];node:string|null;freeMemoryMiB:number|null;readOnly:boolean;staging:boolean;disks:SizeDisk[]}
 const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
 export function parseSize(value:unknown):SizeView{
  const d=object(value),size=object(d.size);
@@ -59,16 +59,17 @@ export function parseSize(value:unknown):SizeView{
  return {size:{preset:size.preset,cpuMillis:finite(size.cpuMillis)??0,memoryMiB:finite(size.memoryMiB)??0},
   presets:d.presets.map(object).filter(p=>typeof p.id==='string'&&typeof p.label==='string'&&typeof p.cpu==='string'&&typeof p.memoryMiB==='number')
    .map(p=>({id:p.id as string,label:p.label as string,cpu:p.cpu as string,memoryMiB:p.memoryMiB as number})),
-  node:typeof d.node==='string'?d.node:null,freeMemoryMiB:finite(d.freeMemoryMiB),readOnly:d.readOnly===true,
+  node:typeof d.node==='string'?d.node:null,freeMemoryMiB:finite(d.freeMemoryMiB),readOnly:d.readOnly===true,staging:d.staging===true,
   disks:d.disks.map(object).filter(x=>(x.id==='database'||x.id==='rollback')&&typeof x.label==='string'&&typeof x.sizeGiB==='number')
    .map(x=>({id:x.id as 'database'|'rollback',label:x.label as string,sizeGiB:x.sizeGiB as number,usedBytes:finite(x.usedBytes),growable:x.growable===true,
     node:typeof x.node==='string'?x.node:null,freeGiB:finite(x.freeGiB)}))};
 }
-export const sizeUrl=(project:string)=>'/api/project-size?'+new URLSearchParams({project});
+// environment: a Staging environment name (its disks only); omitted for Production.
+export const sizeUrl=(project:string,environment?:string)=>'/api/project-size?'+new URLSearchParams({project,...(environment&&{environment})});
 export function applySize(project:string,size:string,fetcher:Fetcher=fetch){
  return request(sizeUrl(project),'POST',{'Content-Type':'application/json'},d=>typeof d.message==='string',fetcher,JSON.stringify({size}));
 }
-export function growDisk(project:string,disk:string,sizeGiB:number,fetcher:Fetcher=fetch){
+export function growDisk(project:string,disk:string,sizeGiB:number,fetcher:Fetcher=fetch,environment?:string){
  if(!Number.isInteger(sizeGiB)||sizeGiB<1)throw Error('Choose a whole number of GiB.');
- return request(sizeUrl(project),'POST',{'Content-Type':'application/json'},d=>d.sizeGiB===sizeGiB,fetcher,JSON.stringify({disk,sizeGiB}));
+ return request(sizeUrl(project,environment),'POST',{'Content-Type':'application/json'},d=>d.sizeGiB===sizeGiB,fetcher,JSON.stringify({disk,sizeGiB}));
 }
