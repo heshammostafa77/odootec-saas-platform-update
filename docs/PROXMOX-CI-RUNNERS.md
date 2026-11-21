@@ -69,6 +69,11 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   assigned to runners in their last seconds and failed with "lost communication with the
   server". A runner that GitHub reports busy is never retired; if a job reaches it between the
   list and the removal, GitHub refuses the removal (422) and the runner is left alone.
+- A runner unit still running 10 minutes after it started (`ORPHAN_SECONDS`, `0` turns this
+  off) whose runner GitHub no longer lists is stopped and replaced. It can never get a job but
+  would hold a pool slot until the 6-hour limit. On 2026-11-21 VM 210's launcher had no `stop`,
+  so 10 retired runners kept their slots for an hour. A JIT runner is listed as soon as its
+  config is made, so a starting runner is not mistaken for one.
 - Runner image: `ghcr.io/actions/actions-runner:latest`, plus git, Python, `psql`, unzip and
   zstd. The image also holds the latest Node 24 (checked against nodejs.org's SHASUMS256) and
   Python 3.12 (the actions/python-versions build) in `/opt/hostedtoolcache`, so `setup-node` and

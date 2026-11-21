@@ -12,6 +12,8 @@ Every POLL_SECONDS:
      then start new runners until MAX_RUNNERS are active. The VM stops every runner unit after
      6 h (RuntimeMaxSec); without this, a pool that sat idle since one burst expires all at
      once, and jobs assigned in that minute fail with "lost communication with the server".
+     A unit still running ORPHAN_SECONDS after its start (default 10 min) whose runner GitHub
+     no longer lists is stopped: it can never get a job but would hold a pool slot until 6 h.
      MODE=on-demand (publishing): start a runner only for a queued job of WORKFLOW on BRANCH
      (push or manual runs) that asks for the label LABEL_PREFIX<run id>, and stop runners whose
      run has finished. No runner waits idle, so pull-request code cannot reach this VM.
@@ -198,9 +200,25 @@ def recycle_one(github, vm, active, registered, recycle_seconds, prefix, now):
     return None
 
 
+def stop_unlisted(vm, active, registered, orphan_seconds, prefix, now):
+    """Stop units at least orphan_seconds old whose runner GitHub no longer lists (removed by a
+    retirement whose stop failed, or by hand). A JIT runner is listed from the moment its config
+    is made, so a young unit is never mistaken for one. Returns the names stopped."""
+    listed = {runner['name'] for runner in registered}
+    stopped = set()
+    for name in sorted(active - listed):
+        when = started_at(name, prefix, now)
+        if when is not None and (now - when).total_seconds() >= orphan_seconds:
+            vm.stop(name)
+            log(f'stopped runner unit {name}: not registered on GitHub')
+            stopped.add(name)
+    return stopped
+
+
 def reconcile(github, vm, max_runners, labels, name_factory=new_name, recycle_seconds=0,
-              prefix=PREFIX, now=None):
-    """One pass. Returns (active, started, deleted). recycle_seconds=0 recycles nothing."""
+              prefix=PREFIX, now=None, orphan_seconds=0):
+    """One pass. Returns (active, started, deleted). recycle_seconds=0 recycles nothing and
+    orphan_seconds=0 stops no unlisted units."""
     active = vm.status()
     registered = github.runners()
     deleted = 0
@@ -208,9 +226,11 @@ def reconcile(github, vm, max_runners, labels, name_factory=new_name, recycle_se
         if runner.get('status') == 'offline' and runner['name'] not in active:
             github.delete_runner(runner['id'])
             deleted += 1
+    now = now or datetime.datetime.now()
+    if orphan_seconds > 0:
+        active = active - stop_unlisted(vm, active, registered, orphan_seconds, prefix, now)
     if recycle_seconds > 0:
-        retired = recycle_one(github, vm, active, registered, recycle_seconds, prefix,
-                              now or datetime.datetime.now())
+        retired = recycle_one(github, vm, active, registered, recycle_seconds, prefix, now)
         if retired:
             log(f'recycled idle runner {retired}')
             active = active - {retired}
@@ -251,13 +271,14 @@ def main(argv=None):
     labels = ['self-hosted', 'linux', 'x64'] + [l for l in env.get('RUNNER_LABELS', 'hmlab-ci').split(',') if l]
     poll = int(env.get('POLL_SECONDS', '20'))
     recycle = int(env.get('RECYCLE_SECONDS', '18000'))  # well under the VM's 6 h RuntimeMaxSec
+    orphan = int(env.get('ORPHAN_SECONDS', '600'))
     delay = poll
     last = None
     while True:
         try:
             if mode == 'pool':
                 state = reconcile(github, vm, max_runners, labels, lambda: new_name(prefix),
-                                  recycle_seconds=recycle, prefix=prefix)
+                                  recycle_seconds=recycle, prefix=prefix, orphan_seconds=orphan)
                 message = 'active=%d started=%d deleted=%d' % state
             else:
                 state = reconcile_on_demand(github, vm, max_runners, env.get('WORKFLOW', 'publish-images.yml'),
