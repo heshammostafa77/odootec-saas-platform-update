@@ -395,6 +395,47 @@ route was removed in L4 and the portal answers every unknown `/api/*` path with 
 routing. It is not a regression: `/api/internal/*` still returns 404. **Fix:** update the
 expected code in the runbook.
 
+## What carries over to DigitalOcean
+
+The platform is moving to DigitalOcean (DOKS, installer in `providers/digitalocean/installer`).
+Fix in Git what the solution takes with it. Do not spend HMLAB changes on what DigitalOcean
+replaces.
+
+**Solution (code and charts): fix now, and it carries over.**
+
+| Finding | Why it carries over | Fix in |
+| --- | --- | --- |
+| N3 Odoo password on the command line | The same `reportUrlStart` and image entrypoint run on DOKS | `project-workload.mjs`, `builds.mjs`, demos-engine |
+| N7 portal RBAC breadth | The same `platform-setup-projects` Role is rendered with the DigitalOcean profile (PR #104) | Admission policy in the portal chart |
+| N8 build backup Jobs without `runAsNonRoot`, projects namespace not `restricted` | The installer bootstrap labels only the Store namespace `restricted`. The platform and projects namespaces have no PSA label | `builds.mjs`, `project-backups.mjs`, then `bootstrap.py` labels |
+| N2 one backup credential for everything | The bootstrap passes one `backup.existingSecret` to the platform, the Store and every tenant backup Job. Versioning is already in the Terraform, but a single key can still delete the current versions and read every dump | Separate Spaces keys per purpose (tenant Jobs write-only), and client-side or CNPG backup encryption |
+| N9 default-deny in the projects namespace | Tenant NetworkPolicies come from the portal chart | Portal chart |
+| N10 HSTS `max-age=300` | `portal_release.py` sets the same value | Installer and gateway values |
+| N11 and N12 digests and limits for platform images | Charts | Charts and values |
+| N14 stale runbook step | Docs | `INTERNAL-API-ISOLATION.md` |
+
+**HMLAB infrastructure: DigitalOcean replaces it, so do not change HMLAB for it.**
+
+| Finding | On DigitalOcean |
+| --- | --- |
+| N1 PV create at any node path | Not rendered: with `storage.mode: csi` the portal has only PV `get`/`list` (`setup.yaml`) |
+| N4 etcd Secret encryption, single control plane | Managed HA control plane (`haControlPlane: true`) with an API firewall allowlist. Confirm DOKS etcd encryption in DigitalOcean's documentation |
+| N13 node SSH and host firewall | Managed node pool in a private VPC |
+| N15 volume encryption | DigitalOcean volumes are encrypted at rest |
+| N6 Gateway in `metallb-test` | The installer creates its own Gateway in the platform namespace |
+| N5 rehearsal namespaces, RustFS versioning | Spaces bucket is private, versioned, with no `force_destroy` |
+| Site risks (home line, physical security, DDoS) | DigitalOcean data center |
+
+**Interim risk while customers stay on HMLAB.** Until cutover, the real tenants' backups on
+RustFS can be deleted with the shared key (N2), and N1 stays open. Two optional, low-effort
+HMLAB steps match the DigitalOcean target rather than diverging from it:
+
+- Switch HMLAB to `storage.mode: csi`. All tenant databases are now on `hmlab-lvm`. This removes
+  N1 the same way DigitalOcean does.
+- Enable RustFS bucket versioning.
+
+Skip both if the cutover is close.
+
 ## Proposed order
 
 Each step needs separate approval, because it changes the cluster.
