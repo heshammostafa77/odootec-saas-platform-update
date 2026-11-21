@@ -7,7 +7,7 @@ export async function mergeBranchCode({pilot, source, stages, expired, buildLock
   if (!stage && stages.some(s => s.branch === source)) fail('Wait until this staging environment is configured.');
   const sourceType = stage ? 'staging' : 'development';
   if (!data.provisioned || data.deleting || expired(data)) fail('This project is suspended, deleting, or not provisioned.');
-  const token = await installationToken(), repo = '/repos/' + data.fullName;
+  const token = await installationToken(data.fullName), repo = '/repos/' + data.fullName;
   const base = await apiRequest(repo + '/branches/' + encodeURIComponent(data.branch), token);
   const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), token);
   const baseSha = base.commit.sha, headSha = head.commit.sha;

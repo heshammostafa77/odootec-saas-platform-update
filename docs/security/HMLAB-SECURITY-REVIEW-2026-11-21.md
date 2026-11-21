@@ -22,7 +22,7 @@ listed.
 
 | ID | Severity | Finding | First fix |
 | --- | --- | --- | --- |
-| [N1](#n1-portal-identity-can-mount-any-node-path-as-root) | ~~High~~ **Fixed for the portal 2026-11-21** | Portal and demos-engine identities can create `local` PVs at any node path. Pod Security does not check PVs, so a compromised portal can mount a node's `/` as root. | ValidatingAdmissionPolicy on PVs |
+| [N1](#n1-portal-identity-can-mount-any-node-path-as-root) | ~~High~~ **Fixed 2026-11-21** | Portal and demos-engine identities can create `local` PVs at any node path. Pod Security does not check PVs, so a compromised portal can mount a node's `/` as root. | ValidatingAdmissionPolicy on PVs |
 | [N2](#n2-one-object-store-key-for-every-backup) | ~~High~~ **Mostly fixed 2026-11-21** | One RustFS admin key in 8 namespaces reached every backup. Now each namespace has its own prefix-scoped key, and backups are versioned with a COMPLIANCE lock. Still open: tenants share one key, keys can list names bucket-wide, and there is no client-side encryption. | Per-tenant keys (portal code), encryption |
 | [N3](#n3-odoo-database-password-on-the-command-line) | ~~Medium~~ **Fixed 2026-11-21** | The Odoo DB password was on the process command line. It is now off on all HMLAB tenants and in every release image. | `PGPASSWORD` in the pod env (#272), Odoo 18 entrypoint (#281) |
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
@@ -82,9 +82,13 @@ listed.
 >
 > Still open:
 >
-> - **demos-engine** keeps both rights while `demos-projects` still uses `demos-capped-local` PVs.
-> - PV `patch` could still change a Released PV's `claimRef`. A ValidatingAdmissionPolicy limiting
->   portal PV patches to `persistentVolumeReclaimPolicy` would close that.
+> - **demos-engine:** fixed the same day (demos-engine 20). Its demos are growable on `hmlab-lvm`. A
+>   sweep of every bound ServiceAccount finds only `kube-system/persistent-volume-binder` and the
+>   OpenEBS LVM controller able to create PVs.
+> - PV `patch` is limited by the ValidatingAdmissionPolicy `<namespace>-<release>-pv-patch`
+>   (`apps/portal/chart/templates/pv-patch-policy.yaml`). Each release's ServiceAccount may only switch
+>   an OpenEBS CSI volume's reclaim policy to `Delete`. A live sandbox test showed that `claimRef`,
+>   capacity, class, labels and finalizers are all refused, along with `Delete` on a local PV.
 
 **High.** `platform-setup` (ServiceAccount `hmlab-platform/platform-setup`) and
 `demos-engine` have cluster-wide `persistentvolumes` create/delete (and patch for the portal)

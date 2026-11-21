@@ -1,0 +1,64 @@
+{{- /*
+Security review N1: the portal may patch PersistentVolumes only to switch a released growable
+(CSI) volume to reclaimPolicy Delete during project deletion (project-delete.mjs). This policy
+refuses every other change it makes to a PV, so the patch right cannot rebind a claimRef, resize
+a volume or strip finalizers. It matches only this release's ServiceAccount.
+*/ -}}
+{{- if and .Values.github.provisioning (.Values.github.provisioning.growableStorageClass) }}
+{{- $name := printf "%s-%s-pv-patch" .Release.Namespace .Release.Name }}
+{{- $driver := .Values.github.provisioning.growableCsiDriver | default "local.csi.openebs.io" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["persistentvolumes"]
+        operations: ["UPDATE"]
+  matchConditions:
+    - name: this-portal
+      expression: request.userInfo.username == {{ printf "system:serviceaccount:%s:%s" .Release.Namespace .Release.Name | quote }}
+  validations:
+    - expression: >-
+        object.spec.persistentVolumeReclaimPolicy == oldObject.spec.persistentVolumeReclaimPolicy ||
+        (object.spec.persistentVolumeReclaimPolicy == 'Delete' && has(oldObject.spec.csi) &&
+         oldObject.spec.csi.driver == {{ $driver | quote }})
+      message: The portal may only switch a growable CSI volume's reclaim policy to Delete.
+    - expression: >-
+        has(object.spec.claimRef) == has(oldObject.spec.claimRef) &&
+        (!has(object.spec.claimRef) || object.spec.claimRef == oldObject.spec.claimRef)
+      message: The portal may not change a volume's claimRef.
+    - expression: >-
+        object.spec.capacity == oldObject.spec.capacity &&
+        has(object.spec.accessModes) == has(oldObject.spec.accessModes) &&
+        (!has(object.spec.accessModes) || object.spec.accessModes == oldObject.spec.accessModes) &&
+        has(object.spec.storageClassName) == has(oldObject.spec.storageClassName) &&
+        (!has(object.spec.storageClassName) || object.spec.storageClassName == oldObject.spec.storageClassName) &&
+        has(object.spec.mountOptions) == has(oldObject.spec.mountOptions) &&
+        (!has(object.spec.mountOptions) || object.spec.mountOptions == oldObject.spec.mountOptions) &&
+        has(object.spec.volumeMode) == has(oldObject.spec.volumeMode) &&
+        (!has(object.spec.volumeMode) || object.spec.volumeMode == oldObject.spec.volumeMode) &&
+        has(object.spec.nodeAffinity) == has(oldObject.spec.nodeAffinity) &&
+        (!has(object.spec.nodeAffinity) || object.spec.nodeAffinity == oldObject.spec.nodeAffinity)
+      message: The portal may not change a volume's size, access modes, class, mount options, mode or node affinity.
+    - expression: >-
+        has(object.metadata.labels) == has(oldObject.metadata.labels) &&
+        (!has(object.metadata.labels) || object.metadata.labels == oldObject.metadata.labels) &&
+        has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
+        (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations) &&
+        has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) &&
+        (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)
+      message: The portal may not change a volume's labels, annotations or finalizers.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+{{- end }}

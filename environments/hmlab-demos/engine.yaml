@@ -105,9 +105,11 @@ github:
     growableStorageClass: hmlab-lvm
     growableNewEnvironments: true
     storageSize: 2Gi
-    checkLocalCapacity: true
+    # Both off since 2026-11-21 (security review N1): demos are growable on hmlab-lvm, and true would
+    # give the demo engine PersistentVolume create and delete rights again.
+    checkLocalCapacity: false
     localVolumeRecycling:
-      enabled: true
+      enabled: false
       rootPath: /var/lib/hmlab-volumes
       nodes: [k8s-w01, k8s-w02]
     databaseInstances: 1

@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## demos-engine 20: no PV create or delete (N1 closed) (2026-11-21)
+
+- `demos-projects` no longer has any local-class PVs. The demo tenant's database, its rollback
+  volume and its CNPG cluster are all on `hmlab-lvm`, and growable environments are on. So
+  `checkLocalCapacity` and `localVolumeRecycling` did nothing for the engine, as on the portal.
+- **`demos-engine` 19 → 20** (15:27 UTC), from its stored chart, which re-rendered live exactly, with
+  both flags `false`.
+  - The diff was only the `storage-reader` ClusterRole losing PV `delete` and `create` (it keeps
+    `get`, `list` and `patch`), the two flags in `github.json`, and the checksum.
+  - The manifest equals the reviewed render.
+- **Checks:**
+  - `kubectl auth can-i` for `demos-engine:demos-engine`: create **no**, delete **no**; patch, get
+    and list yes. The engine config shows both flags off.
+  - `mango.demos` and `portal.demos` return 200, with no engine log errors.
+  - A sweep of every ServiceAccount with a RoleBinding or ClusterRoleBinding finds only
+    `kube-system/persistent-volume-binder` and `openebs/openebs-lvm-controller-sa` able to create
+    PVs.
+- **Repo:** `hmlab-demos/engine.yaml` sets both flags `false`. `scripts/check.sh` fails if the
+  demo-engine values grant PV create or delete.
+- **Rollback:** upgrade with both flags `true`.
+- **Still open from N1:** PV `patch` (claimRef rebinding) for the portal and the engine.
+
 ## Projects default-deny ingress enabled on HMLAB (N9) (2026-11-21)
 
 - **`platform-setup` 248 → 249** and **`demos-engine` 18 → 19** (14:58 UTC). Each was upgraded from
