@@ -7414,4 +7414,10 @@ FortiGate could clamp for the whole LAN.
   - Not done without the owner: a live Staging disk grow and a live size change (both need the owner's
     portal login), and the decision whether SaaS subscription owners may change Odoo Workers in the
     portal (hidden for subscriptions today).
+- **Odoo Workers for SaaS subscriptions (deployed 2026-11-21, owner's decision):** PR #296 (`3edf862`);
+  `platform-ui-preview` 90 → **91** (UI only, no values change; the served bundle has the new note).
+  Project Settings shows Odoo Workers to anyone who can manage the project, subscriptions included. For
+  a subscription it notes that limits must fit the plan's memory (enforced by the existing worker-limit
+  checks), and that the plan size changes in the Store. Outgoing Mail and Delete Project stay hidden for
+  subscriptions. Guide HTML and PDF updated. Rollback: `helm rollback platform-ui-preview 90`.
 
