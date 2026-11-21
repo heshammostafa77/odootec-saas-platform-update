@@ -7141,4 +7141,20 @@ FortiGate could clamp for the whole LAN.
   after a fresh backup. Counts were identical and all sites are healthy, so every volume in `hmlab-projects` is now
   on `hmlab-lvm`. Still on pools: the demos-engine copy. New environments still get pool volumes. Old pool
   volumes are *Released* rollbacks; recycle them after a few quiet days.
+- **New environments on `hmlab-lvm` (deployed 2026-11-21):** PR #268 merged as `e5caffd`; `platform-setup`
+  233 → **234** with `--reset-then-reuse-values --set github.provisioning.growableNewEnvironments=true`
+  (the only values change). New Production, Staging and SaaS environments get their database and
+  rollback claim from `hmlab-lvm`. The worker is chosen by `CSIStorageCapacity` free space; no pool
+  volumes are used. Render diff: `staging-capacity`, `builds`, `github`, `project-workload` modules,
+  `github.json`, the `csistoragecapacities` list permission and the checksum. The deployed manifest
+  matches the render. Rollback: `helm rollback platform-setup 233 -n hmlab-platform`, or set
+  `growableNewEnvironments=false`. Verified 09:27–09:29 UTC: a new Staging environment,
+  `construction-saas-kit-stg-ec12e1cc1a2e`, got its database on `hmlab-lvm` on k8s-w01 (healthy, Production
+  counts copied). Its rollback claim bound on `hmlab-lvm` at the first build, which succeeded and kept
+  a rollback snapshot; the site answers 200. That claim landed on k8s-w02, because it binds where the
+  first build pod runs; this works, but is not co-located with the database. Deleting that Staging from the portal
+  (09:30 UTC) removed its cluster, both claims, both PVs, their OpenEBS `LVMVolume` records and the logical
+  volumes on both workers, with nothing left in `hmlab-projects`. This is the growable deletion path
+  (scrub, then reclaim Delete) end to end. `scripts/check.sh` does not detect a stale `.mjs.gz` twin; `project-workload.mjs.gz`
+  nearly shipped stale.
 
