@@ -49,3 +49,18 @@ test('project-scoped modules always name the repository when asking for a GitHub
   assert.doesNotMatch(source,/installationToken\(\)/,file+' asks for a token without the repository');
  }
 });
+
+test('a repository is found by its permanent ID, and only the portal webhook is removed from it',async()=>{
+ const {repositoryById,removeRepositoryHook}=await import('../chart/app/customer-github.mjs');
+ const calls=[];const url='https://portal.example.com/github/repo-webhook';
+ const apiRequest=async(path,token,method='GET')=>{calls.push([method,path,token]);
+  if(path==='/repositories/9')return {id:9,full_name:'cust/renamed'};
+  if(path==='/repositories/10')throw Object.assign(Error('gone'),{status:404});
+  if(path.startsWith('/repos/cust/renamed/hooks?'))return [{id:1,config:{url}},{id:2,config:{url:'https://ci.example.com/hook'}}];
+  return null;};
+ assert.equal(await repositoryById({apiRequest,token:'t',repositoryId:'10'}),null);
+ assert.equal(await repositoryById({apiRequest,token:'t',repositoryId:'../x'}),null);
+ assert.equal(await removeRepositoryHook({apiRequest,token:'t',repositoryId:'9',url}),1);
+ assert.deepEqual(calls.filter(c=>c[0]==='DELETE'),[['DELETE','/repos/cust/renamed/hooks/1','t']],'other webhooks are untouched');
+ assert.equal(await removeRepositoryHook({apiRequest,token:'t',repositoryId:'10',url}),0);
+});

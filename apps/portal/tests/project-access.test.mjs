@@ -346,3 +346,23 @@ test('a trial project Admin applies a subscription code; others, non-trials and 
  assert.equal((await f.call('/api/projects',{login:'cust',id:77})).body.projects[0].trial,false);
  assert.equal((await f.call('/api/project-subscription?project=other',{login:'cust',id:77},'POST',code,{'content-type':'application/json'})).status,409,'no longer a trial');
 });
+test('customer repositories: a rename is confirmed with GitHub by ID and recorded; a forged name is ignored; old names still get the token',async t=>{
+ const {sealToken,repositoryHookSecret}=await import('../chart/app/customer-github.mjs');
+ const accounts=accountStore({77:{id:'77',login:'cust',sealedToken:sealToken('synthetic','77','gho_customer')}});
+ const f=fixture(customerConfig,null,{githubAccounts:accounts});
+ Object.assign(f.other.data,{githubAccount:'user',githubUserId:'77',fullName:'cust/other',repositoryId:'9',repository:'https://github.com/cust/other'});
+ let current={id:9,full_name:'cust/other',html_url:'https://github.com/cust/other'};const seen=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{seen.push([String(url),options.headers.Authorization]);return new Response(JSON.stringify(String(url).endsWith('/repositories/9')?current:[]),{status:200});});
+ const deliver=event=>{const raw=JSON.stringify(event);const sig='sha256='+createHmac('sha256',repositoryHookSecret('synthetic','9')).update(raw).digest('hex');
+  const req=Readable.from([Buffer.from(raw)]);Object.assign(req,{url:'/github/repo-webhook',method:'POST',headers:{'x-hub-signature-256':sig,'x-github-event':'push'}});
+  const res={setHeader(){},writeHead(){},end(){}};return f.handler(req,res,()=>{});};
+ const push=name=>({repository:{id:9,full_name:name},ref:'refs/heads/main',after:'b'.repeat(40)});
+ await deliver(push('attacker/elsewhere'));
+ assert.equal(f.other.data.fullName,'cust/other','a forged name in the payload changes nothing when GitHub disagrees');
+ current={id:9,full_name:'cust-org/shop',html_url:'https://github.com/cust-org/shop'};
+ await deliver(push('cust-org/shop'));
+ assert.deepEqual([f.other.data.fullName,f.other.data.repository,f.other.data.previousFullName],['cust-org/shop','https://github.com/cust-org/shop','cust/other']);
+ assert.ok(seen.some(([u,a])=>u==='https://api.github.com/repositories/9'&&a==='Bearer gho_customer'),'confirmed with the creator token by ID');
+ seen.length=0;assert.equal((await f.call('/api/project-branches?project=other',{login:'owner',id:1})).status,200);
+ assert.equal(seen[0][0],'https://api.github.com/repos/cust-org/shop/branches?per_page=100&page=1','calls use the new name');
+});
