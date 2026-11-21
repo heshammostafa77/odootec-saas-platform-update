@@ -1,6 +1,7 @@
 """Offline checks for the scoped RustFS key map and policies (no cluster, no RustFS)."""
 import pathlib
 import sys
+import types
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -38,6 +39,28 @@ class ScopedKeysTest(unittest.TestCase):
         self.assertIn(('read hmlab-etcd/', False), labels)
         self.assertIn(('delete hmlab-etcd/', False), labels)
         self.assertIn(('write platform-db/', False), [(l, a) for l, *_, a in scoped_keys.checks(['hmlab-etcd/'])])
+
+    def test_admin_key_comes_only_from_the_environment_and_never_touches_a_secret(self):
+        touched = []
+        original = (scoped_keys.kubectl, scoped_keys.S3.call, scoped_keys.ssl.create_default_context)
+        scoped_keys.kubectl = lambda *args, **kwargs: touched.append(args) or '{}'
+        scoped_keys.ssl.create_default_context = lambda **kwargs: types.SimpleNamespace(check_hostname=True)
+        try:
+            with self.assertRaises(SystemExit) as missing:
+                scoped_keys.admin_client(environ={}, ca_pem='ca')
+            self.assertIn('password manager', str(missing.exception))
+            with self.assertRaises(SystemExit):
+                scoped_keys.admin_client(environ={'RUSTFS_ADMIN_ACCESS_KEY_ID': 'a'}, ca_pem='ca')
+            scoped_keys.S3.call = lambda self, method, path, *a, **k: (200, b'') if path == '/rustfs/admin/v3/list-users' else (500, b'')
+            client, ca = scoped_keys.admin_client(environ={'RUSTFS_ADMIN_ACCESS_KEY_ID': 'a', 'RUSTFS_ADMIN_SECRET_ACCESS_KEY': 'b'}, ca_pem='ca')
+            self.assertEqual((client.access, ca), ('a', 'ca'))
+            scoped_keys.S3.call = lambda self, *a, **k: (403, b'')
+            with self.assertRaises(SystemExit):
+                scoped_keys.admin_client(environ={'RUSTFS_ADMIN_ACCESS_KEY_ID': 'a', 'RUSTFS_ADMIN_SECRET_ACCESS_KEY': 'b'}, ca_pem='ca')
+        finally:
+            scoped_keys.kubectl, scoped_keys.S3.call, scoped_keys.ssl.create_default_context = original
+        self.assertEqual(touched, [], 'admin_client must not read or write any Secret when the CA is given')
+        self.assertNotIn('hmlab-rustfs-admin', pathlib.Path(scoped_keys.__file__).read_text())
 
 
 if __name__ == '__main__':
