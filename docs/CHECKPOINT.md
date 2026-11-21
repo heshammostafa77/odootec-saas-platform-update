@@ -7335,4 +7335,15 @@ FortiGate could clamp for the whole LAN.
   40 s, with no PostgreSQL or Odoo restart and the site at 200. A preset change has not been tried live yet.
   Rollback: `helm rollback platform-setup 238` / `helm rollback platform-ui-preview 88`.
   Next: the Store side (SaaS compute and disk changes, with the same worker-limit check).
+- **Store: SaaS volumes grow, memory checked against workers (deployed 2026-11-21):** PR #287 merged as
+  `b64e8df`. `platform-setup` 239 → **240** (only `github.mjs`, the `managedSizing` rules) and
+  `odootec-store` 74 → **75** with image
+  `registry.dev.odootec.com/odootec-store@sha256:b1e472f525f40f620127c8bd1984594c484d6fc2fbfbcc8c56ab9f37ae79e6d4`
+  (publish run 44898428084; the only Store code change since the previous image). Store → subscription →
+  Resources: the PostgreSQL and rollback volumes can grow (never shrink) on `hmlab-lvm` within the worker's
+  free space. A lower Odoo memory limit is refused while the Odoo Workers limits would not fit. The
+  record's `saasSizing` follows changes. Verified: both releases match their renders, values unchanged
+  apart from the image, Store `/` and `/admin` 200, new form text served. Not yet tried live from the
+  Store (suggested first test: loadtest1's rollback volume 2 → 3 GiB). Rollback:
+  `helm rollback odootec-store 74 -n odootec-store` and `helm rollback platform-setup 239 -n hmlab-platform`.
 
