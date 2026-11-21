@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store 76 and demos 10: one-year HSTS (N10 closed) (2026-11-21)
+
+- From `git archive 3edf862` (main) with `--reset-then-reuse-values --set gateway.hsts=max-age=31536000`:
+  - **`odootec-store` 75 → 76** at 12:51 UTC
+  - **`odootec-demos` 9 → 10** at 12:51 UTC
+- Before each upgrade, the render with the installed values differed from live **only** by the
+  HSTS value on the release's HTTPRoute. The `*-schema` pre-upgrade hooks were identical to the
+  installed ones and use the image already running.
+- After:
+  - The manifests equal the reviewed renders.
+  - Store and demos web and worker pods were not restarted (same pods before and after).
+  - `store.dev.odootec.com` and `portal.demos.dev.odootec.com` return 200 with
+    `strict-transport-security: max-age=31536000`. The Store's `/api/health` returns 200.
+- All five checked hosts now send one-year HSTS: the portal, Store, demos portal, and the KFC and
+  `mango.demos` tenants.
+- Rollback: `helm rollback odootec-store 75` and `helm rollback odootec-demos 9`.
+
 ## Portal 242: non-root build Jobs (N8) and one-year HSTS (N10) (2026-11-21)
 
 - **Portal `platform-setup` 241 → 242** (12:41 UTC), from `git archive 82aff84` (main with #291, #292
