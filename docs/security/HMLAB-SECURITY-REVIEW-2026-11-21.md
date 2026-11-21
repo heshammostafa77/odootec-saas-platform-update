@@ -417,7 +417,7 @@ short-lived identity.
 > plane, as confirmed with allowed and blocked test pods. Still open: `cnpg-system`,
 > `cert-manager`, `envoy-gateway-system` and `openebs`, plus database egress.
 >
-> **2026-11-21, database egress written, not yet deployed.** `project-database-egress`
+> **2026-11-21, project database egress live** (#341; portal 262, demos-engine 25). `project-database-egress`
 > (`github.provisioning.databaseEgress`) selects every pod with `cnpg.io/cluster` in the projects
 > namespace. These are the instances plus the initdb, join and import Jobs. They may reach only:
 >
