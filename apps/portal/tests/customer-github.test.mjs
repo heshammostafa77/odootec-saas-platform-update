@@ -64,3 +64,28 @@ test('a repository is found by its permanent ID, and only the portal webhook is 
  assert.deepEqual(calls.filter(c=>c[0]==='DELETE'),[['DELETE','/repos/cust/renamed/hooks/1','t']],'other webhooks are untouched');
  assert.equal(await removeRepositoryHook({apiRequest,token:'t',repositoryId:'10',url}),0);
 });
+
+test('a customer repository starts from main, else its default branch, else it is empty and gets a first commit',async()=>{
+ const {customerSource,initializeRepository}=await import('../chart/app/customer-github.mjs');
+ const repo=(branches,{emptyStatus=409}={})=>{const calls=[];const apiRequest=async(path,token,method='GET',body)=>{calls.push([method,path,body]);
+  const m=/\/git\/ref\/heads\/(.+)$/.exec(path);
+  if(method==='GET'&&m){if(!branches.length)throw Object.assign(Error('empty'),{status:emptyStatus});if(branches.includes(decodeURIComponent(m[1])))return {object:{sha:decodeURIComponent(m[1]).padEnd(40,'0')}};throw Object.assign(Error('missing'),{status:404});}
+  if(method==='PUT'){branches.push('main');return {commit:{sha:'c'.repeat(40)}};}
+  throw Object.assign(Error('unexpected'),{status:500});};return {apiRequest,calls};};
+ let r=repo(['main','master']);assert.equal((await customerSource({...r,token:'t',fullName:'cust/erp',defaultBranch:'master'})).ref.object.sha.slice(0,4),'main');
+ r=repo(['master']);assert.equal((await customerSource({...r,token:'t',fullName:'cust/erp',defaultBranch:'master'})).ref.object.sha.slice(0,6),'master','main is created from the default branch');
+ r=repo([]);assert.deepEqual(await customerSource({...r,token:'t',fullName:'cust/erp',defaultBranch:'main'}),{empty:true},'409: empty repository');
+ r=repo([],{emptyStatus:404});assert.deepEqual(await customerSource({...r,token:'t',fullName:'cust/erp',defaultBranch:null}),{empty:true},'no default branch at all');
+ assert.ok(!r.calls.some(c=>c[0]!=='GET'),'deciding never writes to the repository');
+ const ref=await initializeRepository({...r,token:'t',fullName:'cust/erp',project:'erp'});
+ const put=r.calls.find(c=>c[0]==='PUT');assert.equal(put[1],'/repos/cust/erp/contents/README.md');assert.equal(put[2].branch,'main');
+ assert.match(Buffer.from(put[2].content,'base64').toString(),/^# erp\n\nOdoo project hosted by OdooTec/);assert.ok(ref.object.sha);
+ const failing=async()=>{throw Object.assign(Error('down'),{status:502});};
+ await assert.rejects(customerSource({apiRequest:failing,token:'t',fullName:'cust/erp',defaultBranch:'main'}),/down/,'other GitHub errors are not mistaken for an empty repository');
+});
+test('an empty repository (no default branch yet) is accepted; an archived one is not',async()=>{
+ const {customerRepositoryProblem}=await import('../chart/app/customer-github.mjs');
+ assert.equal(customerRepositoryProblem({name:'erp',default_branch:null,size:0,permissions:{admin:true}},slug),'');
+ assert.match(customerRepositoryProblem({name:'erp',default_branch:null,size:12,permissions:{admin:true}},slug),/default branch/);
+ assert.match(customerRepositoryProblem({name:'erp',default_branch:null,size:0,archived:true,permissions:{admin:true}},slug),/active/);
+});

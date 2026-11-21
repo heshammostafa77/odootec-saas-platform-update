@@ -60,7 +60,8 @@ export function githubAccountStore(query) {
 // A repository a creator may deploy: theirs to administer (needed for the webhook), active, with a
 // default branch and a name that works as a project address.
 export function customerRepositoryProblem(repo, slug) {
-  if (!repo || repo.archived || repo.disabled || !repo.default_branch) return 'Choose an active repository with a default branch.';
+  // An empty repository (size 0) may have no default branch yet; the portal initializes it.
+  if (!repo || repo.archived || repo.disabled || !repo.default_branch && repo.size !== 0) return 'Choose an active repository with a default branch.';
   if (repo.permissions?.admin !== true) return 'You need admin rights on this repository.';
   if (repo.fork) return 'Forks are not supported. Create a repository of your own.';
   if (!slug.test(String(repo.name).toLowerCase())) return 'Use a project name of up to 30 lowercase letters, numbers or hyphens.';
@@ -100,4 +101,27 @@ export async function removeRepositoryHook({ apiRequest, token, repositoryId, ur
     if (hooks.length < 100) break;
   }
   return removed;
+}
+
+// Where a customer project's main branch comes from: main if it exists, else the repository's default
+// branch (main is then created from it), else nothing: the repository is empty. GitHub answers 404 for a
+// missing branch and 409 for an empty repository.
+export async function customerSource({ apiRequest, token, fullName, defaultBranch }) {
+  const ref = async branch => {
+    try { return await apiRequest('/repos/' + fullName + '/git/ref/heads/' + encodeURIComponent(branch), token); }
+    catch (error) { if (error.status === 404 || error.status === 409) return null; throw error; }
+  };
+  const main = await ref('main');
+  if (main) return { ref: main };
+  const fallback = defaultBranch && defaultBranch !== 'main' ? await ref(defaultBranch) : null;
+  return fallback ? { ref: fallback } : { empty: true };
+}
+
+// An empty repository gets a first commit (a short README) on main, as Odoo.sh does, so PRD can follow.
+export async function initializeRepository({ apiRequest, token, fullName, project }) {
+  const content = Buffer.from('# ' + project + '\n\nOdoo project hosted by OdooTec. Add your custom addons under `addons/`; ' +
+    'pushes to PRD deploy Production.\n').toString('base64');
+  await apiRequest('/repos/' + fullName + '/contents/README.md', token, 'PUT',
+    { message: 'Initialize repository for OdooTec', content, branch: 'main' });
+  return apiRequest('/repos/' + fullName + '/git/ref/heads/main', token);
 }
