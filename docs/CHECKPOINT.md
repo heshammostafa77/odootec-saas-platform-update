@@ -143,6 +143,30 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 251: customer project rollout fixed; first customer project live (2026-11-21)
+
+- **Symptom:** the first customer project `gh-spare-project1` (repository
+  `heshamadministrator/gh-spare-project1`, created by the portal on the owner's spare account, private,
+  with PRD) passed its checks but stuck at *Checks passed; preparing automatic rollout*. The portal
+  logged `Build reconciliation: … GitHub request failed (404)` and `Missing-branch audit: … (404)`.
+- **Cause:** `builds.mjs` confirmed the branch head with `installationToken()` and no repository, which
+  returns the owner's App installation token; that token cannot see a customer repository.
+  `branch-delete.mjs` (3 calls) and `project-merge.mjs` had the same call. #311 had missed these modules.
+- **Fix:** PR #321 merged as `f5f13f5` passes `fullName` in all five calls, and a test rejects token
+  requests without the repository in those modules.
+- **`platform-setup` 250 → 251** (`--reset-then-reuse-values`). Revision 250 was another session's
+  deploy at 15:47. The render with the installed values differed from live only by
+  `branch-delete.mjs`, `project-merge.mjs`, the one line in `builds.mjs.gz` and the Deployment
+  `checksum/app`. After: the manifest equals the render, the values are unchanged, `/api/projects`
+  returns 200 and `/github/login` 303.
+- **Result:** with no manual retry, the stuck build continued on the next reconciliation.
+  `gh-spare-project1-odoo` is 1/1 and `https://gh-spare-project1.dev.odootec.com/web/login` returns 200.
+  This verifies end to end: self-service sign-in, Connect GitHub, a repository created on the
+  customer's account, a free trial without a code, the build and the Production rollout.
+  **Still to verify:** a later push building through `/github/repo-webhook`.
+- **Follow-up:** the repository description shows the internal retry marker
+  `HMLAB project <hmac>`; replace it with customer-friendly text and keep the marker elsewhere.
+
 ## UI 95: creator note explains the free trial and Connect GitHub (2026-11-21)
 
 - PR #318 merged as `20ee8c0`. The note under **Create New** said every project needs a subscription
