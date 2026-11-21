@@ -436,7 +436,7 @@ short-lived identity.
 > Probes from a database pod reached the API server and the sibling database, and were blocked to
 > RustFS, `1.1.1.1:443`, `platform-db` in another namespace, and the public gateway.
 >
-> **2026-11-21, platform database egress written, not yet deployed.** `<release>-database-egress`
+> **2026-11-21, platform database egress live** (#349; portal 263, demos-engine 26, Store 78, demos 12). `<release>-database-egress`
 > (`networkPolicy.database.egress`) covers `platform-db`, `demos-engine-catalog`,
 > `odootec-store-db` and `odootec-demos-db`. These databases may reach DNS, the API server, their
 > own replicas and RustFS `10.0.0.54/32:9000`.
