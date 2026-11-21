@@ -47,3 +47,28 @@ export function parseRuntime(value:unknown):RuntimeView{const d=object(value),db
 export const runtimeUrl=(project:string,target?:{cronThreads?:number;smtpEgress?:boolean})=>'/api/project-runtime?'+new URLSearchParams({project,...(target?.cronThreads!==undefined&&{cronThreads:String(target.cronThreads)}),...(target?.smtpEgress!==undefined&&{smtpEgress:target.smtpEgress?'on':'off'})});
 // Outgoing mail only: cron workers are set with the HTTP workers (setWorkers), so a stale cron value is never sent back.
 export function applyMail(project:string,smtpEgress:boolean,allowQueuedMail:boolean,fetcher:Fetcher=fetch){return request(runtimeUrl(project),'POST',{'Content-Type':'application/json'},d=>d.applied===true&&typeof d.message==='string',fetcher,JSON.stringify({smtpEgress,allowQueuedMail}));}
+
+// Project Settings → Production size (/api/project-size).
+export interface SizePreset {id:string;label:string;cpu:string;memoryMiB:number}
+export interface SizeDisk {id:'database'|'rollback';label:string;sizeGiB:number;usedBytes:number|null;growable:boolean;node:string|null;freeGiB:number|null}
+export interface SizeView {size:{preset:string;cpuMillis:number;memoryMiB:number};presets:SizePreset[];node:string|null;freeMemoryMiB:number|null;readOnly:boolean;disks:SizeDisk[]}
+const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
+export function parseSize(value:unknown):SizeView{
+ const d=object(value),size=object(d.size);
+ if(typeof size.preset!=='string'||!Array.isArray(d.presets)||!Array.isArray(d.disks))throw Error('The portal returned an unexpected Production size.');
+ return {size:{preset:size.preset,cpuMillis:finite(size.cpuMillis)??0,memoryMiB:finite(size.memoryMiB)??0},
+  presets:d.presets.map(object).filter(p=>typeof p.id==='string'&&typeof p.label==='string'&&typeof p.cpu==='string'&&typeof p.memoryMiB==='number')
+   .map(p=>({id:p.id as string,label:p.label as string,cpu:p.cpu as string,memoryMiB:p.memoryMiB as number})),
+  node:typeof d.node==='string'?d.node:null,freeMemoryMiB:finite(d.freeMemoryMiB),readOnly:d.readOnly===true,
+  disks:d.disks.map(object).filter(x=>(x.id==='database'||x.id==='rollback')&&typeof x.label==='string'&&typeof x.sizeGiB==='number')
+   .map(x=>({id:x.id as 'database'|'rollback',label:x.label as string,sizeGiB:x.sizeGiB as number,usedBytes:finite(x.usedBytes),growable:x.growable===true,
+    node:typeof x.node==='string'?x.node:null,freeGiB:finite(x.freeGiB)}))};
+}
+export const sizeUrl=(project:string)=>'/api/project-size?'+new URLSearchParams({project});
+export function applySize(project:string,size:string,fetcher:Fetcher=fetch){
+ return request(sizeUrl(project),'POST',{'Content-Type':'application/json'},d=>typeof d.message==='string',fetcher,JSON.stringify({size}));
+}
+export function growDisk(project:string,disk:string,sizeGiB:number,fetcher:Fetcher=fetch){
+ if(!Number.isInteger(sizeGiB)||sizeGiB<1)throw Error('Choose a whole number of GiB.');
+ return request(sizeUrl(project),'POST',{'Content-Type':'application/json'},d=>d.sizeGiB===sizeGiB,fetcher,JSON.stringify({disk,sizeGiB}));
+}

@@ -46,7 +46,8 @@ rules:
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["get", "list", "create", "delete"]
+    # patch: Production size grows the rollback disk.
+    verbs: ["get", "list", "create", "delete", "patch"]
 {{- if .shellEnabled }}
   - apiGroups: [""]
     resources: ["pods/exec"]
