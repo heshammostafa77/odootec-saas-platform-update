@@ -13,6 +13,12 @@ export const validCreatorLimit = value => Number.isInteger(value) && value >= cr
 // with the default allowance. Without a subscription code a project is a free trial (one week at
 // most, Community editions by default); with a code it gets that code's full terms. Off unless enabled.
 export const trialDayLimit = 7;
+// When an expired free trial is due for removal (ISO), or null for anything that is not an expired trial.
+export function trialRemovalDate(data, settings, now = Date.now()) {
+  const ended = Date.parse(data?.expiresAt);
+  if (!settings || data?.trial !== 'true' || !Number.isFinite(ended) || ended > now) return null;
+  return new Date(ended + settings.trialRetentionDays * 86400000).toISOString();
+}
 export function selfServiceSettings(input) {
   if (input?.enabled !== true) return null;
   const whole = (value, fallback, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : fallback;
@@ -23,6 +29,10 @@ export function selfServiceSettings(input) {
     trialStaging: whole(input.trialStaging, 1, 0, 5),
     trialDevelopment: whole(input.trialDevelopment, 1, 0, 10),
     maxTrials: whole(input.maxTrials, 10, 0, 500),
+    // An expired trial without a code is due for removal this many days after it ended. 'list' only
+    // shows it (the owner deletes it); 'delete' lets the portal remove it (never the GitHub repository).
+    trialRetentionDays: whole(input.trialRetentionDays, 14, 1, 90),
+    trialCleanup: input.trialCleanup === 'delete' ? 'delete' : 'list',
     trialEditions: Array.isArray(input.trialEditions) && input.trialEditions.every(e => typeof e === 'string')
       ? input.trialEditions : ['Community']
   };

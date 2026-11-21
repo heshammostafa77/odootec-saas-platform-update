@@ -11,7 +11,7 @@ import { assertStorageSettings, growableProvisioning, podRequest, quantity, stag
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
-import { selfServiceSettings } from './project-creators.mjs';
+import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
 import { customerRepositoryProblem, customerRepositorySettings, customerScopes, ensureRepositoryHook, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
@@ -1543,9 +1543,30 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     return [503, { error: 'The code is reserved for this project but the project could not be updated. Retry with the same code.' }];
   }
-  // Free trials (self-service projects without a subscription code) running on the platform now.
+  // Free trials running on the platform now: expired trials wait for removal and no longer hold a place.
   async function trialsRunning(except) {
-    return (await dynamicProjects()).filter(p => p.record.data.trial === 'true' && !p.record.data.deleting && p.project !== except).length;
+    return (await dynamicProjects()).filter(p => p.record.data.trial === 'true' && !p.record.data.deleting &&
+      !expired(p.record.data) && p.project !== except).length;
+  }
+  // trialCleanup 'delete': remove expired trials whose grace period has passed, one at a time, through the
+  // normal Delete Project path (the customer's repository is kept; only the portal webhook is removed).
+  async function removeDueTrials(now = Date.now()) {
+    if (!selfService || selfService.trialCleanup !== 'delete') return [];
+    const removed = [];
+    for (const p of await dynamicProjects()) {
+      const due = trialRemovalDate(p.record.data, selfService, now);
+      if (!due || Date.parse(due) > now || p.record.data.deleting) continue;
+      try {
+        const [status] = await provisionOne(() => deleteProject(p.project, p.project));
+        if (status === 200) { removed.push(p.project); console.info('Expired trial removed:', p.project); }
+      } catch (error) { console.error('Expired trial removal:', p.project, error.message); }
+    }
+    return removed;
+  }
+  if (selfService?.trialCleanup === 'delete' && projectMaps) {
+    const sweep = () => removeDueTrials().catch(error => console.error('Expired trial removal:', error.message))
+      .finally(() => setTimeout(sweep, 3600000).unref());
+    setTimeout(sweep, 600000).unref();
   }
   const trialReleases = () => selfService ? releaseCatalog(config.provisioning).filter(r => selfService.trialEditions.includes(r.edition)) : [];
   // The trial's code is derived, never shown: the same user and name always give the same code.
@@ -2049,6 +2070,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       expiresAt: state?.data.expiresAt || null,
       expired: expired(state?.data),
       trial: state?.data.trial === 'true',
+      trialRemovesAt: trialRemovalDate(state?.data, selfService),
       provisioning: Boolean(pilot.dynamic && !state.data.provisioned),
       connect: Boolean(pilot.host && connectAvailable(pilot)),
       ready: Boolean(!deployment?.metadata.annotations?.[buildLock] && !pilot.record?.data.deleting && !subscriptionPaused(state?.data) && deployment?.spec?.replicas && deployment.status?.availableReplicas === deployment.spec.replicas && deployment.status.updatedReplicas === deployment.spec.replicas &&
@@ -3178,6 +3200,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.configured = configured;
   handler.isSignedIn = req => Boolean(sessionFor(req));
   handler.canUseShellAssets = async req => {const session=sessionFor(req);return ownerSession(session)||Boolean(session&&(await dynamicProjects()).some(p=>projectRole(session,ownerSession,p.record.data)));};
+  handler.removeDueTrials = removeDueTrials;
   handler.isOwner = req => ownerSession(sessionFor(req));
   handler.creatorUsage = id => creatorUsage(id);
   handler.creatorNotifications = creatorNotifications;
