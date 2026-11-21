@@ -6976,3 +6976,18 @@ FortiGate could clamp for the whole LAN.
   an owner applies Odoo Workers. Portal Project Guide HTML updated; its PDF is not rebuilt.
 - Rollback: `helm rollback platform-ui-preview 86` and `helm rollback platform-setup 230`
   (`-n hmlab-platform`).
+
+## Portal: worker-limit suggestions follow the worker counts (deployed 2026-11-21)
+
+- PR #251 merged as `6047775` (UI only). While a project still runs Odoo's defaults, the suggested
+  worker limits are recalculated as HTTP/cron workers change (2 HTTP + 1 cron on 1 GiB → 288/352 MiB)
+  until the owner types a limit. When the owner's memory limits do not fit, **Fit to this pod** fills
+  in the largest that do, keeping time and request limits. `suggestedWorkerLimits` in
+  `apps/ui/src/worker-limits.ts` mirrors the server's; a test checks they agree.
+- `platform-ui-preview` 87 → **88** (`--reset-then-reuse-values`); `platform-setup` stays 231.
+  Render diff: UI bundle only (`index-BxGLJ8M-.js`); deployed manifest matches the render, values
+  unchanged. Checked: `/ui-preview/` 200, `/api/projects` 200, `/github/login` 303, new bundle
+  served, no errors in the pod log.
+- Rollback: `helm rollback platform-ui-preview 87 -n hmlab-platform`.
+- Next idea (not started): Production size presets (CPU/memory/disk) in the portal; first check
+  whether the storage class allows volume expansion and the nodes' free memory.
