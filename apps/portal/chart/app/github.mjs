@@ -45,7 +45,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, runtimeFacts }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -1870,6 +1870,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   const runtime = config.provisioning?.namespace && projectRuntime({ kubernetes, namespace: config.provisioning.namespace,
+    ...(runtimeFacts && { facts: runtimeFacts }),
     activeOperations: async project => [
       ...(builds && await builds.hasActive(project) ? ['a build'] : []),
       ...(imports && await imports.hasActive(project) ? ['an import'] : [])] });
@@ -2288,9 +2289,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           let baseArgs = odoo.args;
           if (cronParam !== null && Number(cronParam) !== cronThreadsOf(odoo.args)) {
             if (!runtime) { send(404, { error: 'Cron workers are unavailable for this project.' }); return true; }
-            const { result } = await runtime.review(pilot.project, { cronThreads: Number(cronParam),
-              allowQueuedMail: url.searchParams.get('allowQueuedMail') === 'true', workerFit: false });
-            if (result.refusals.length) { send(409, { error: result.refusals.join('; ') }); return true; }
+            // runtime.review answers { status, body } like the Production Runtime endpoint.
+            let review;
+            try {
+              review = await runtime.review(pilot.project, { cronThreads: Number(cronParam),
+                allowQueuedMail: url.searchParams.get('allowQueuedMail') === 'true', workerFit: false });
+            } catch (error) { send(error.status || 503, { error: error.message }); return true; }
+            const refusals = review.body?.refusals ?? [];
+            if (review.status !== 200 || refusals.length) { send(409, { error: refusals.join('; ') || review.body?.error || 'Could not review the cron change.' }); return true; }
             baseArgs = withCronThreads(odoo.args, Number(cronParam));
           }
           // Odoo worker limits: all five together or none; checked against the pod memory limit.
