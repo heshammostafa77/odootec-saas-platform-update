@@ -1,6 +1,6 @@
 import { buildSnapshotPrefix } from './backup-s3.mjs';
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
-import { databaseInstances, operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
+import { databaseInstances, growableProvisioning, operatorReady, quantity, stagingStorage, withGrowableStorage } from './staging-capacity.mjs';
 import { growableVolume } from './volume-recycling.mjs';
 import { saasProvisioningOverrides } from './saas-sizing.mjs';
 import { createHash } from 'node:crypto';
@@ -672,8 +672,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       delete state.saasBootstrap;
       delete state.restoreBootstrap;
       const sizing = state.environment === state.project && environment.record.data.saasSizing;
-      const storage = state.environment !== state.project ? stagingStorage(settings) : sizing
-        ? {...settings,...saasProvisioningOverrides(JSON.parse(sizing),settings)} : settings;
+      const storage = withGrowableStorage(state.environment !== state.project ? {...settings,...stagingStorage(settings)} : sizing
+        ? {...settings,...saasProvisioningOverrides(JSON.parse(sizing),settings)} : settings);
       if (!state.development && sizing) state.backupVolumeSize = storage.buildBackupSize;
       const data = environment.record.data;
       if (data.saasRestore && data.saasPhase !== 'ready' &&
@@ -694,7 +694,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         const prior = await checked(maps + '/' + deployedBuild);
         state.previousModules = JSON.parse(prior.data.state).modules || state.previousModules;
       }
-      if (!state.development && settings.checkLocalCapacity) {
+      if (!state.development && settings.checkLocalCapacity && !growableProvisioning(settings)) {
         const ownClaim = await k(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
         if (ownClaim.status === 404) {
           if (state.environment !== state.project) throw Error('The Staging rollback claim is missing. Restore its local volume binding before retrying.');

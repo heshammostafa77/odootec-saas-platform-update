@@ -52,6 +52,9 @@ github:
     # Growable OpenEBS LVM volumes (providers/hmlab/manifests/openebs-lvm). Databases moved onto
     # this class keep working with builds, Infrastructure disk usage and project deletion.
     growableStorageClass: hmlab-lvm
+    # New Production, Staging and SaaS environments get their database and rollback volume from
+    # growableStorageClass, placed by free space per worker (no pre-made pool volumes).
+    growableNewEnvironments: true
     storageSize: 2Gi
     checkLocalCapacity: true
     databaseInstances: 1

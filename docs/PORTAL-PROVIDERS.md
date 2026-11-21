@@ -77,6 +77,10 @@ in any order; phase 7 needs all of them.
    the volume is its own logical volume. Infrastructure reads kubelet volume usage for any
    `<env>-db-<n>` claim. Deletion scrubs a retained volume, then sets it to `Delete` so the CSI driver
    removes it instead of recycling it.
+   With `growableNewEnvironments: true` as well, new environments use that class from the start.
+   Placement picks a worker whose `CSIStorageCapacity` for the class fits the database instances
+   plus the rollback volume, with the usual memory, CPU and root-disk checks (the root-disk budget
+   no longer counts those volumes). No pool volume is pre-bound, and the pool-volume count is skipped.
 3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission
    (`chooseCsiPlacement` in `staging-capacity.mjs`) reserves the new environment's Odoo pod, each
    database instance on a distinct worker, and its build-backup volume against node allocatable

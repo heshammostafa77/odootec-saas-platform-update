@@ -2,7 +2,7 @@ import { productionResources, productionPostgresParameters } from '../chart/app/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
+import {assertStorageSettings,databaseInstances,chooseCsiPlacement,choosePlacement,growableFree,withGrowableStorage,csiDemands,podRequest,quantity,stagingAdmission,storageMode,operatorReady,stagingResources} from '../chart/app/staging-capacity.mjs';
 import {provisionProject} from '../chart/app/project-workload.mjs';
 import {githubRoutes} from '../chart/app/github.mjs';
 import {saasProvisioningOverrides,saasSizingDefaults,saasWorkloadResources,demoSaasSizing} from '../chart/app/saas-sizing.mjs';
@@ -292,4 +292,41 @@ test('csi installs refuse the legacy HMLAB pilot settings',()=>{
  const provisioning={storage:{mode:'csi'},storageClass:'do-block-storage'};
  for(const legacy of [{workloadNamespace:'odoo'},{workloadDeployment:'odoo'},{addonPilot:{workloadNamespace:'odoo'}}])
   assert.throws(()=>githubRoutes({config:{provisioning,...legacy},credentials:{}}),/legacy HMLAB pilot settings/);
+});
+
+// HMLAB growable storage: placement by free hmlab-lvm space per worker; no pool volumes needed.
+const capacity=(node,size,cls='hmlab-lvm')=>({storageClassName:cls,capacity:size,nodeTopology:{matchLabels:{'kubernetes.io/hostname':node,'openebs.io/nodename':node}}});
+function growable(){
+ const f=fixture();f.volumes=[];f.settings={...f.settings,storageSize:'2Gi',buildBackupSize:'2Gi',growableStorageClass:'hmlab-lvm',growableNewEnvironments:true};
+ f.capacities=[capacity('worker','100Gi')];return f;
+}
+test('growable environments are placed by free class space and need no pool volume',()=>{
+ assert.deepEqual(choosePlacement(growable()),{node:'worker'});
+ const tight=growable();tight.capacities=[capacity('worker','3Gi')];
+ assert.throws(()=>choosePlacement(tight),/No worker has enough free hmlab-lvm storage for another Staging database and rollback volume/);
+ const other=growable();other.capacities=[capacity('worker','100Gi','other-class'),capacity('elsewhere','100Gi')];
+ assert.throws(()=>choosePlacement(other),/enough free hmlab-lvm/,'only this class on this worker counts');
+ // The database and rollback volume no longer count against the worker root disk.
+ const disk=growable();disk.settings={...disk.settings,storageSize:'40Gi'};disk.capacities=[capacity('worker','100Gi')];disk.disk[0].value[1]=quantity('30Gi');disk.sourceBytes=quantity('1Mi');
+ assert.deepEqual(choosePlacement(disk),{node:'worker'});
+ // Without the switch the pool rules still apply.
+ const off=growable();off.settings={...off.settings,growableNewEnvironments:false};
+ assert.throws(()=>choosePlacement(off),/No eligible local volumes/);
+ assert.equal(growableFree([capacity('worker','5Gi'),capacity('worker','7Gi')],'hmlab-lvm','worker'),quantity('7Gi'));
+ assert.equal(growableFree([],'hmlab-lvm','worker'),null);
+ assert.equal(withGrowableStorage({storageClass:'pool',growableStorageClass:'hmlab-lvm'}).storageClass,'pool','off unless growableNewEnvironments');
+});
+test('growable provisioning creates the database and rollback claim on the class without a pool binding',async()=>{
+ for(const growableNewEnvironments of [true,false]){
+  const objects=[];
+  await provisionProject(async (_path,object)=>{objects.push(object);return {status:201};},
+   {owner:'admin',provisioning:{odooImage:'odoo:20',databaseInstances:1,buildsEnabled:true,storageClass:'pool',storageSize:'2Gi',buildBackupSize:'2Gi',
+     growableStorageClass:'hmlab-lvm',growableNewEnvironments,stagingCapacity:{storageClass:'staging-pool'}}},
+   {project:'sample',stateName:'project-sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{odooRelease:'20-community'}}},'key',undefined,{node:'k8s-w01'});
+  const cluster=objects.find(o=>o.kind==='Cluster'),claim=objects.find(o=>o.kind==='PersistentVolumeClaim');
+  const want=growableNewEnvironments?'hmlab-lvm':'pool';
+  assert.equal(cluster.spec.storage.storageClass,want);assert.equal(claim.spec.storageClassName,want);
+  assert.equal(claim.spec.volumeName,undefined,'no pool volume is pre-bound');
+  assert.deepEqual(cluster.spec.affinity.nodeSelector,{'kubernetes.io/hostname':'k8s-w01'});
+ }
 });
