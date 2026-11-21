@@ -18,3 +18,9 @@ spec:
         key: ACCESS_SECRET_KEY
     wal:
       compression: gzip
+  # Barman sidecar in each instance pod (security review N12): the 7-day peak was 215 MiB.
+  # Takes effect when the pods are next recreated.
+  instanceSidecarConfiguration:
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {memory: 512Mi}
