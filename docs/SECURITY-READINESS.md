@@ -1,7 +1,8 @@
 # HMLAB and SaaS pre-launch security checks
 
 Use [the current checkpoint](CHECKPOINT.md#public-exposure-and-saas-isolation-review)
-for live evidence and the next uncompleted step. Record the tested release,
+for live evidence and the next uncompleted step. The latest read-only cluster and node review is
+[HMLAB-SECURITY-REVIEW-2026-11-21.md](security/HMLAB-SECURITY-REVIEW-2026-11-21.md). Record the tested release,
 environment, result, date and follow-up owner for each check. Run hands-on
 checks with synthetic accounts and disposable subscriptions. Keep Talabat
 and عقارى outside the test scope.

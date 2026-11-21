@@ -1,0 +1,464 @@
+# HMLAB security review — 2026-11-21
+
+Read-only review of the HMLAB lab: the Kubernetes cluster (`k8s-cp01`, `k8s-w01`, `k8s-w02`,
+v1.37.2) and the three Ubuntu nodes. It re-checks the
+[2026-11-15 audit](../CHECKPOINT.md#store-sign-up-email-verification-deployed) (H1–L5, all
+recorded as fixed on 2026-11-16) and the
+[post-audit follow-ups](../POST-AUDIT-WORK-2026-11-16.md#3-security-follow-ups-prs-32--38), and
+adds new findings.
+
+**Nothing was changed** on the cluster, the nodes or Proxmox. Two commands only looked like
+changes: `kubectl label --dry-run=server` (Pod Security preview) and one `kubectl exec` into the
+disposable `build-e2e-test` Odoo pod, which counted processes with `--db_password` and did not
+print the value. No customer tenant was touched. No secret values were read or printed. Secret
+material was compared only by hash prefix, and backup contents were not read.
+
+Live baseline: `platform-setup` 233, `platform-ui-preview` 88, `odootec-store` 74,
+`demos-engine` 13, `openebs-lvm` 1 (lvm-localpv 1.10.1), CNPG 1.30.1. The OpenEBS `hmlab-lvm`
+database migration was in progress during the review. Its PVCs, PVs and CNPG clusters were only
+listed.
+
+## Summary
+
+| ID | Severity | Finding | First fix |
+| --- | --- | --- | --- |
+| [N1](#n1-portal-identity-can-mount-any-node-path-as-root) | **High** | Portal and demos-engine identities can create `local` PVs at any node path. Pod Security does not check PVs, so a compromised portal can mount a node's `/` as root. | ValidatingAdmissionPolicy on PVs |
+| [N2](#n2-one-object-store-key-for-every-backup) | **High** | One RustFS key in 8 namespaces, including tenant backup Jobs, reaches every tenant dump, the platform and Store WAL and the etcd and PKI snapshots. ObjectStores have no client-side encryption. | Scoped RustFS users, versioning and object lock |
+| [N3](#n3-odoo-database-password-on-the-command-line) | Medium | The Odoo DB password is on the process command line (confirmed). | Start Odoo without `/entrypoint.sh` |
+| [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
+| [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
+| [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
+| [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
+| [N8](#n8-pod-security-admission-gaps) | Medium | `hmlab-projects` and `demos-projects` enforce only `baseline`, and 14 namespaces have no PSA label. | Label the clean namespaces `restricted` now |
+| [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
+| [N10](#n10-short-hsts) | Low | HSTS `max-age=300`. | One year |
+| [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
+| [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
+| [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
+| [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
+| [N14](#n14-stale-h1-verification-step) | Info | The H1 runbook expects 404 for a removed path that now returns 401. | Doc fix |
+
+## Re-check of the 2026-11-15 audit
+
+| Finding | Status on 2026-11-21 | Evidence |
+| --- | --- | --- |
+| H1 internal APIs | **Holds** | `platform-setup-internal:8081` and `odootec-store-internal:4174` are ClusterIP. The public routes are `/`, `/api/projects` and the Shell socket only. Public `/api/internal/managed-saas` and `/api/internal/saas-subscriptions` return 404 (see N14). |
+| H2 Store admin codes | Holds (code) | The Store image is from `main`. Not re-tested with an admin account. |
+| M1 owner by GitHub id | **Holds** | `github.ownerId` is set in the installed values. |
+| M2 Store sign-in limits | **Holds** | `STORE_TRUST_PROXY=1` on `odootec-store-web`. |
+| M3 database NetworkPolicies | **Holds** in `hmlab-projects`, `demos-projects`, `hmlab-platform`, `odootec-store`, `odootec-demos` and `demos-engine` | Every tenant DB accepts 5432 only from its own project and job labels. **Not** in the rehearsal namespaces (N5). |
+| M4 tenant and session keys | **Holds** | `platform-setup-session` exists. |
+| L1 CSP | **Holds** | Enforced CSP, `X-Frame-Options: DENY` and `nosniff` on portal, Store and demos. |
+| L2 tenant pod hardening | **Holds** for running Odoo and nginx pods | Build backup Job pods still lack `runAsNonRoot` (N8). |
+| L3 Shell audit | Holds (code) | Not re-tested. |
+| L4 pilot retired | **Holds** | The `odootec-construction-pilot` namespace is gone. |
+| L5 sign-up verification | Holds (code) | Not re-tested. |
+| Post-audit 3.4 monitoring NetworkPolicies | **Holds** | 8 policies, default-deny ingress. |
+| Post-audit 6.5 encrypted off-host etcd snapshot | **Holds** | CronJob `kube-system/etcd-offhost-snapshot` is present. Same object-store key as everything else (N2). |
+
+## What is in good shape
+
+- **Nodes:** Ubuntu 24.04.5 and kernel `6.8.0-149` on all three nodes. Unattended upgrades are enabled and ran this morning, with **0 pending security updates** and no reboot needed. Only kubeadm, kubelet and kubectl are held, which is intended. SSH password and keyboard-interactive login are off, and no account has a usable password. root has no authorized keys. AppArmor is enabled and NTP is synced.
+- **Kubelet:** anonymous auth is off, authorization is `Webhook`, and certificate rotation is on.
+- **API server:** `Node,RBAC` authorization and `NodeRestriction` are on. Audit logging is on (`blocking`, 7 days, 32 × 128 MB).
+- **Only `system:masters` and `kubeadm:cluster-admins` hold `cluster-admin`.** No application ServiceAccount has wildcard verbs or resources. Wildcards appear only in Kubernetes controllers and in operator CRD groups (MetalLB, OpenEBS).
+- **Tenant Odoo pods** accept ingress only from `envoy-gateway-system` on 8069 and 8072. Egress goes only to their own database and DNS, so tenants cannot reach each other, the platform DB or the Kubernetes API. Odoo, nginx and app pods use `automountServiceAccountToken: false`. The Odoo DB manager returns 404, and Odoo runs with `--no-database-list`.
+- **TLS:** TLS 1.0 and 1.1 are refused, and TLS 1.2 and 1.3 are accepted. HTTP is redirected to HTTPS with 301. The Let's Encrypt wildcards for `*.dev` and `*.demos.dev` are valid until February 2027. The registry requires authentication (`/v2/` returns 401).
+- **Secrets in configuration:** no secret-shaped values in any ConfigMap. The only match was code in `tenant-password.mjs`. Helm values have no plaintext secrets: `seedSecrets` holds Secret names. Git history (all refs) has no private keys or cloud, GitHub or Slack tokens. The one `*_TOKEN` literal is a dictionary-word test placeholder in Store tests.
+- **Workload images in `hmlab-projects`** are digest-pinned (Odoo and `nginx-unprivileged`).
+
+## Findings
+
+### N1 Portal identity can mount any node path as root
+
+**High.** `platform-setup` (ServiceAccount `hmlab-platform/platform-setup`) and
+`demos-engine` have cluster-wide `persistentvolumes` create/delete (and patch for the portal)
+through the `*-storage-reader` ClusterRoles. In the namespaces where they also create
+PVCs and Deployments (`hmlab-projects`, `demos-projects`), they can:
+
+1. create a `local` (or `hostPath`) PV with `path: /` pinned to a node,
+2. bind it with a PVC,
+3. run a Deployment as uid 0 (allowed by `baseline`) that mounts it.
+
+Pod Security Admission evaluates only the pod spec, so a PVC-backed host path passes `baseline`
+and `restricted`. Because the portal is internet-facing, an RCE or SSRF-to-API in the portal
+becomes root on a node, and from there the cluster. The portal legitimately creates only
+`local` PVs under `/var/lib/hmlab-volumes/` (`volume-recycling.mjs`), and all 137 live `local` PVs
+are there (one `/var/lib/hmlab-operations`). OpenEBS PVs are created by the CSI provisioner, not
+the portal.
+
+**Fix:** a `ValidatingAdmissionPolicy` and binding on `persistentvolumes` CREATE/UPDATE, matched
+to the two ServiceAccounts, that requires `spec.local.path` to start with `/var/lib/hmlab-volumes/`,
+rejects `hostPath` and every other volume source, and requires `persistentVolumeReclaimPolicy:
+Retain`. Ship it in the portal chart next to the ClusterRole. Test in a disposable namespace
+first: an allowed PV, a `/` PV and a `hostPath` PV. N8 (`restricted`) then also removes uid 0.
+
+**After the OpenEBS migration** the fix is simpler. With every tenant database on `hmlab-lvm`,
+the OpenEBS CSI provisioner (`openebs-lvm-controller-sa`) creates the PVs, and the portal no longer
+needs to create or patch PVs. Remove `create` and `patch` on `persistentvolumes` from both
+`*-storage-reader` ClusterRoles, along with the `local`-PV path in `volume-recycling.mjs`. Keep
+`get`/`list`, plus `delete` only if retirement still releases PVs. The admission policy is the
+stop-gap until then. It matches only the portal and demos-engine ServiceAccounts, so it does not
+affect OpenEBS provisioning.
+
+### N2 One object-store key for every backup
+
+**High.** The Secret `hmlab-rustfs` holds the **same** access key (identical hash) in
+`hmlab-platform`, `hmlab-projects`, `odootec-store`, `odootec-demos`, `demos-engine`,
+`kube-system`, `hmlab-restore-test` and `hmlab-odoov20-restore`. It reaches the bucket
+`hmlab-postgres` on `10.0.0.54:9000`, which holds:
+
+- every tenant's daily dump (all 9 `*-daily` CronJobs in `hmlab-projects` mount it),
+- platform, Store, demos and demos-engine WAL and base backups (Barman `ObjectStore`s),
+- the encrypted etcd and PKI snapshot (`hmlab-postgres/hmlab-etcd/`).
+
+Anyone who can read one of these Secrets, or run code in one tenant backup pod, can read every
+customer's database dump and **delete all backups** (ransomware path). The Barman ObjectStores
+set no `data.encryption` or `wal.encryption`. `hmlab-platform`, `hmlab-restore-test` and
+`hmlab-odoov20-restore` set no `retentionPolicy`, and three ObjectStores point at the bucket
+root. Bucket versioning and object lock were **not checked**, because that would use the
+credential.
+
+**Fix, in order:**
+
+1. Turn on bucket versioning and object lock (governance, about 14 days) on RustFS, and check
+   whether any older off-host copy exists (see the separate external-backup work).
+2. Create RustFS users per purpose with prefix-scoped policies: tenant dumps (`PutObject` only on
+   `hmlab-postgres/projects/*`), one per CNPG namespace (its prefix only), and etcd (a separate
+   bucket). The portal's restore path gets a read-only user.
+3. Replace each namespace's `hmlab-rustfs` with its scoped Secret, one namespace at a time, and
+   verify the next scheduled backup.
+4. Delete the copies in the rehearsal namespaces (N5). Set `retentionPolicy` and per-namespace
+   `destinationPath` for `hmlab-platform`.
+
+### N3 Odoo database password on the command line
+
+**Medium. Confirmed.** In the disposable `build-e2e-test-odoo` pod, PIDs 1, 15 and 17 have
+`--db_password` in `/proc/<pid>/cmdline`. The portal does not add it.
+`apps/portal/chart/app/project-workload.mjs` puts the password in env `PASSWORD` from
+`<db>-app` (`env.unshift(fromSecret('PASSWORD', ...))`). `reportUrlStart` then runs
+`exec /entrypoint.sh "$@"`. The upstream Odoo `/entrypoint.sh` `check_config "db_password" "$PASSWORD"`
+appends `--db_password <value>` to `odoo` and `wait-for-psql.py`. It re-reads `db_password`
+from `$ODOO_RC` if one is set and **still passes it as an argument**, so moving the password into
+`odoo.conf` alone does not help.
+
+Who can see it: any process in the pod, including portal Shell sessions. `ps` on the worker
+shows it to any node user, and so does the `hostPID` node-exporter. It can also end up in crash
+reports or process listings collected by monitoring.
+
+**Fix:** stop calling `/entrypoint.sh` in `reportUrlStart`. The wrapper already has
+`HOST`, `USER` and `PASSWORD`:
+
+```sh
+export PGPASSWORD="$PASSWORD"; unset PASSWORD
+exec odoo "$@" --db_host "$HOST" --db_port 5432 --db_user "$USER"
+```
+
+With no `db_password` option, Odoo connects through psycopg2 and libpq, which read `PGPASSWORD`
+from the environment. The environment is readable only by the same uid and root, not through
+`ps`. Keep the existing readiness probe in place of `wait-for-psql.py`. `HMLAB_SESSION_DSN`
+also carries the password in env. Leave it, or read it from `PGPASSWORD` in the module. Apply
+the same change to build Job Odoo containers (`builds.mjs`) and to the demos-engine copy. Roll
+out as in [TENANT-POD-HARDENING.md](../TENANT-POD-HARDENING.md): one Staging tenant first, then
+one tenant at a time. Each restart takes about a minute of downtime.
+
+### N4 Secrets are not encrypted in etcd
+
+**Medium.** `kube-apiserver` has no `--encryption-provider-config`, so every Secret (DB passwords,
+tenant keys, the RustFS key, the GitHub App key) is stored in plaintext in `/var/lib/etcd` on
+cp01 and in any unencrypted etcd copy. The off-host snapshots are already AES-256 encrypted.
+
+**Fix:** an `EncryptionConfiguration` with `secretbox` (or `aescbc`) for `secrets`, with the key
+file at `/etc/kubernetes/enc/` (0600). Add the flag and mount to the static Pod manifest, then
+run `kubectl get secrets -A -o json | kubectl replace -f -` to rewrite the Secrets. Add the key
+to the etcd snapshot bundle and the owner's password manager **before** enabling it, or
+restores will fail. Back up the etcd snapshot first. This briefly restarts the API server.
+
+### N5 Leftover rehearsal namespaces hold database copies
+
+**Medium.** `hmlab-restore-test` (`platform-db-restore`, a restore of the **platform** DB),
+`hmlab-odoov20-restore` (`odoov20-first-restore`) and `hmlab-failover-pilot` (`odoo-pilot-db`
+×2) run PostgreSQL with **no NetworkPolicy selecting the DB pods** and no PSA label. Any pod in
+the cluster can reach 5432 there, though a password is still required. Two of them hold the shared
+RustFS key (N2). `hmlab-c-2gi-rehearsal` and `hmlab-transfer` are fine: deny-all, and SFTP with a
+policy.
+
+**Fix:** confirm with the owner that the rehearsals are finished. Then retire these namespaces
+the usual way (final note in the checkpoint, delete the Cluster and namespace, keep or release the
+PVs deliberately). Do this **after** the OpenEBS migration finishes. Until then, apply a
+default-deny ingress policy that allows only `cnpg-system` on 8000.
+
+### N6 Production gateway and wildcard keys share a test namespace
+
+**Medium.** The only public Gateway `hmlab-gateway`, its HTTPS redirects and the wildcard
+`hmlab-dev-wildcard-tls` and `hmlab-demos-wildcard-tls` Secrets live in namespace `metallb-test`.
+The same namespace runs `nginx:stable` (mutable tag, root, no limits, no NetworkPolicy, no PSA).
+It is exposed on LoadBalancer `nginx-lb` at `10.0.0.69:80` and routed on the Gateway as
+`test.hmlab.local` (returns 200 through `10.0.0.60`). Two risks follow. A compromise of the test
+app lands next to the wildcard private keys. And the namespace's name invites someone to delete
+it as a test leftover, which would take every public site and both certificates down.
+
+**Fix:** delete the `nginx` Deployment, the `nginx-lb` Service and the `nginx-test` HTTPRoute,
+which is the only test traffic. Label the namespace `restricted`. Later, as a planned change, move
+the Gateway, Certificates and redirect routes to a dedicated `hmlab-gateway` namespace, and update
+the `allowedRoutes` selector and every HTTPRoute `parentRef`. That move needs a short cutover.
+
+### N7 Portal RBAC is broad inside hmlab-projects
+
+**Medium. Known** ([13-known-issues](../handover/13-known-issues-and-shortcuts.md#security-debt-and-unverified-controls)).
+Role `platform-setup-projects` grants `pods/exec`, Secrets get/create/patch/delete, and
+Deployments, Jobs, CronJobs, Services, HTTPRoutes and CNPG Clusters create/patch/delete. A
+Deployment can mount any Secret in the namespace, so in effect the portal can read every
+tenant's Secrets and open a shell in any tenant. That is by design for the Shell and
+provisioning, but it puts all tenants behind one identity. The same applies to `demos-engine`
+in `demos-projects`. Secrets have no `list`, which is good.
+
+**Fix (incremental):** a `ValidatingAdmissionPolicy` for objects created by `platform-setup` in
+`hmlab-projects`. Images must come from `registry.dev.odootec.com/` or be the pinned
+`nginx-unprivileged` and CNPG digests. `serviceAccountName` must be `default` or `<project>-db`.
+`automountServiceAccountToken: false` is required for non-CNPG pods, and `secretKeyRef` names must
+start with the pod's `hmlab.io/project` label. In the longer term, move Shell exec to a separate,
+short-lived identity.
+
+### N8 Pod Security Admission gaps
+
+**Medium.** Enforced: `restricted` on `odootec-store`, `odootec-demos` and `demos-engine`.
+`baseline` on `hmlab-projects` and `demos-projects`. `privileged` on `calico-system`,
+`tigera-operator` and `metallb-system`. **Unlabelled:** `hmlab-platform`, `hmlab-monitoring`,
+`openebs`, `cnpg-system`, `cert-manager`, `envoy-gateway-system`, `hmlab-transfer`,
+`metallb-test`, `default`, and the rehearsal namespaces. Server dry-run against `restricted`:
+
+| Namespace | Pods that would violate `restricted` |
+| --- | --- |
+| `cnpg-system`, `cert-manager`, `envoy-gateway-system`, `hmlab-transfer` | none |
+| `hmlab-projects`, `demos-projects` | build `*-backup` Job pods (`runAsNonRoot`) only |
+| `hmlab-platform` | `hmlab-registry` (`registry:3.0.0` and nginx run as root) |
+| `metallb-test` | the test nginx (N6) |
+| `openebs`, `hmlab-monitoring` | node plugins, node-exporter, `construction-disk`, Alloy (expected host access) |
+
+**Fix:**
+
+1. Label the four clean namespaces `enforce=restricted` now.
+2. Add the L2 security context to the build backup Job (`builds.mjs`, `project-backups.mjs`). Then
+   move `hmlab-projects` and `demos-projects` to `restricted`, with `warn=restricted` first for a
+   day.
+3. Run the registry as non-root (`registry` runs as uid 1000 with a writable data dir, and
+   `nginx-unprivileged` for the proxy). Then label `hmlab-platform` `restricted`.
+4. Label `openebs` and `hmlab-monitoring` `enforce=privileged` explicitly, with
+   `warn=baseline`, so that the exception is documented.
+
+### N9 Namespaces without default-deny
+
+**Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
+`cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the
+`build-maintenance`, `staging-stopped` and `subscription-*` nginx pods are not selected by any
+policy. Tenant Odoo and DB pods are covered. DB pods have unrestricted egress. The Calico tiers
+add no global rules (`kube-admin` and `kube-baseline` pass).
+
+**Fix:** add a default-deny ingress policy per namespace, with allows for the gateway to the
+nginx pods (8080), the API server to webhooks, and Prometheus to metrics. Restrict DB egress to
+DNS, its own cluster, the API server and RustFS `10.0.0.54/32:9000`.
+
+### N10 Short HSTS
+
+**Low.** `strict-transport-security: max-age=300` on portal, Store and demos. **Fix:** raise it to
+`max-age=31536000` once all `*.dev.odootec.com` names are HTTPS-only. Add `includeSubDomains`
+after checking the subdomains.
+
+### N11 Images without digests
+
+**Low.** Platform-owned workloads pull by tag only:
+
+- `node:24-alpine`: `platform-ui-preview`, `ui-cc`, `ui-pb`, `ui-ss`, `construction-disk`
+- `registry:3.0.0` and `nginx:1.30.6-alpine`: the `hmlab-registry` pod
+- `nginx:stable`: `metallb-test`
+- `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie`: every database
+
+Infrastructure charts (Calico, cert-manager, Envoy Gateway, OpenEBS, MetalLB, monitoring) use
+version tags. That is acceptable, but record the digests at upgrade time. There is no `:latest`.
+
+**Fix:** pin `@sha256` for the preview, registry and `construction-disk` images. Use a CNPG
+`ClusterImageCatalog` with a digest for PostgreSQL 18.6, so that new tenants and the migration get
+the same image.
+
+### N12 Containers without limits
+
+**Low.** No limits on `platform-db` PostgreSQL (2 pods), the `subscription-expired` and
+`subscription-suspended` nginx pods in `hmlab-projects` and `demos-projects` (created before the
+LimitRange), `metallb-test` nginx, and most infrastructure pods. **Fix:** limits on `platform-db`
+(it is the portal's state) and on the nginx placeholders. Infrastructure can follow at its
+chart's next upgrade.
+
+### N13 Node hardening
+
+**Low.** All three nodes have `X11Forwarding yes`, `AllowTcpForwarding yes` and
+`PermitRootLogin without-password` (root has no keys). There is no host firewall (`ufw` is
+inactive, the INPUT policy is ACCEPT, and only Calico and kube-proxy chains exist). auditd and
+fail2ban are not running. `ubuntu` has `NOPASSWD:ALL`, which is expected for operations.
+Listeners on all interfaces: 22, 10250 (kubelet, authenticated), 10256, 9100 (node-exporter),
+9120, 179 (BGP), 5473 (Typha), health-check NodePorts 31040 and 32344, and 6443 on cp01.
+cp01 also runs a host PostgreSQL 16 for local tests (`127.0.0.1` only).
+
+**Fix:**
+
+1. Add the sshd drop-in `/etc/ssh/sshd_config.d/10-hmlab.conf` with `PermitRootLogin no`,
+   `X11Forwarding no`, `AllowTcpForwarding no` (or `local` if the operators rely on it) and
+   `AllowUsers ubuntu`. Run `sshd -t` and reload. Keep a second session open while testing.
+2. Add a Calico `HostEndpoint` or an nftables allowlist: 22 only from the management LAN, and
+   10250, 179, 5473, 9100 and 2379–2380 only from `10.0.0.51–53` (and Prometheus). This is
+   defence in depth behind the FortiGate.
+3. Install `auditd` with a minimal ruleset (sudo, sshd, `/etc/kubernetes`).
+
+### N15 Tenant volumes are not encrypted at rest
+
+**Medium.** The `hmlab-lvm` volume group is one plain physical volume (`/dev/sdb`, 300 GB) on each
+worker. No `crypt` device exists on either worker. The StorageClass creates plain ext4 logical
+volumes (`fsType: ext4`, `volgroup: hmlab-lvm`). The older `local` PVs under
+`/var/lib/hmlab-volumes/` are plain directories on the root disk. So every customer database
+(PGDATA and WAL) sits unencrypted on the Proxmox virtual disks. Anyone with access to `hmlab2`
+storage, a copied or backed-up VM disk image, or a discarded physical disk can read it, without
+any Kubernetes credentials.
+
+State at the end of the review: all 14 tenant database clusters in `hmlab-projects` were on
+`hmlab-lvm` (28 PVCs). `platform-db`, `odootec-store-db`, `odootec-demos-db`,
+`demos-engine-catalog`, the demos tenant and the rehearsal clusters were still on `local`
+StorageClasses.
+
+Because `hmlab-lvm` is LVM, encryption can be added **underneath the existing logical volumes,
+online**. The data does not need to be copied through Kubernetes again, and no tenant restarts.
+
+**Fix options, cheapest first:**
+
+1. **LUKS under the volume group, moved online with `pvmove`.** Per worker, one at a time:
+   1. Add a second virtual disk of at least the same size (300 GB) to the worker VM in Proxmox.
+      Hot-plug SCSI avoids a reboot if disk hotplug is enabled on the VM; check that first. Check free space on `hmlab2` first.
+   2. `cryptsetup luksFormat /dev/sdc`, then `cryptsetup open /dev/sdc hmlab-lvm-crypt`, and add
+      it to `/etc/crypttab`.
+   3. `pvcreate /dev/mapper/hmlab-lvm-crypt` and `vgextend hmlab-lvm /dev/mapper/hmlab-lvm-crypt`.
+   4. `pvmove /dev/sdb /dev/mapper/hmlab-lvm-crypt` copies every LV's blocks while they stay
+      mounted and in use. Expect extra I/O load for the duration (about 40 GB used on w01 and 16 GB
+      on w02 today). Run it in a quiet period.
+   5. `vgreduce hmlab-lvm /dev/sdb` and `pvremove /dev/sdb`. Wipe the old disk with
+      `blkdiscard` or by zeroing it, then detach it in Proxmox.
+
+   The VG name, LV names and PVs are unchanged, so OpenEBS, the StorageClass and CNPG notice
+   nothing. Unlock at boot with a key file on the root disk, which protects copied disk images
+   and discarded disks but not a running host, or with Clevis and a Tang server on the LAN, so
+   the disk unlocks only inside the lab network. Store the key in the password manager next to
+   the etcd snapshot key. Test a worker reboot (unlock, then the VG appears before kubelet starts)
+   after step 2, before any data moves. Take a fresh RustFS backup of every database on that
+   worker before step 4.
+2. **Proxmox-level encryption** of the storage holding the worker disks (an encrypted ZFS dataset
+   or a LUKS-backed LVM-thin pool on `hmlab2`). This covers all VMs, including cp01's etcd (see N4),
+   but it means moving the VM disks and planning Proxmox downtime.
+3. **Accept the risk** for HMLAB as a lab, and require encrypted block storage on DigitalOcean,
+   where volumes are encrypted at rest by the provider. Record the decision in the checkpoint.
+
+Recommendation: option 1, `k8s-w02` first, because it holds less data. It is a disk-level change
+only, invisible to Kubernetes, and it can run after the migration. Move the platform, Store and
+demos databases to `hmlab-lvm` first, so that one change covers them too. Then wipe the old
+`/var/lib/hmlab-volumes/` copies. This needs the owner's decision and approval. Nothing was
+changed.
+
+## OpenEBS storage
+
+State during the review (migration in progress, read-only listing only):
+
+| Item | Observed | Assessment |
+| --- | --- | --- |
+| Release | `openebs-lvm` revision 1, chart `lvm-localpv-1.10.1`, namespace created about 2 h before the review | Current |
+| StorageClass `hmlab-lvm` | `local.csi.openebs.io`, `reclaimPolicy: Retain`, `allowVolumeExpansion: true`, `WaitForFirstConsumer`, ext4 on VG `hmlab-lvm` | Good: retirement cannot silently delete data |
+| Volume groups | `k8s-w01` 300 GB (259 GB free) and `k8s-w02` 300 GB (284 GB free), one PV each on `/dev/sdb`, no node plugin on cp01 | Unencrypted (N15) |
+| Usage | 28 `hmlab-lvm` PVCs, all in `hmlab-projects`, under quota `tenant-capacity` (60 claims, 300 GiB) | The quota is the only cap. Other namespaces have no storage quota |
+| Snapshots | No `VolumeSnapshotClass` | Backups still rely on RustFS (N2). A snapshot class would add a fast local restore point, not an off-host copy |
+| Node plugin | `openebs-lvm-plugin` privileged with host `/dev` and kubelet paths | Expected for a CSI driver. Label the namespace `enforce=privileged` explicitly (N8) |
+| Controller RBAC | `openebs-lvm-controller-sa`: full rights on `local.openebs.io` volumes, snapshots and nodes and on `csistoragecapacities`; cluster-wide Secret `get`/`list` (snapshotter role) | Chart default. The Secret list is broader than needed. Accept it, and review again at the next chart upgrade |
+| Network | No NetworkPolicy in `openebs` | Add default-deny ingress. The CSI plugins use local Unix sockets, and the controller needs only egress to the API server (N9) |
+| Images | `docker.io/openebs/lvm-driver:1.10.1` and the `sig-storage` sidecars by tag | Record digests (N11) |
+| Limits | 9 containers without limits | Set modest limits at the next upgrade (N12) |
+
+What changes when the migration finishes:
+
+- **N1:** remove the portal's PV `create`/`patch` rights (see N1) and retire the `local`-PV
+  StorageClasses that no longer have claims.
+- **N5:** retire the rehearsal namespaces and their old `local` PVs.
+- **N2 steps 2–4:** scope the RustFS keys once the databases are stable on their new volumes.
+- **Old volumes:** wipe the released `/var/lib/hmlab-volumes/` directories after the final check,
+  rather than leaving them on disk. They are Retain PVs, so they hold full unencrypted copies of
+  every migrated database until someone removes them deliberately.
+
+### N14 Stale H1 verification step
+
+**Info.** [INTERNAL-API-ISOLATION.md](../INTERNAL-API-ISOLATION.md) step 6 expects 404 for
+`https://portal.dev.odootec.com/api/saas-packages/source`. Today it returns **401**, because the
+route was removed in L4 and the portal answers every unknown `/api/*` path with 401 before
+routing. It is not a regression: `/api/internal/*` still returns 404. **Fix:** update the
+expected code in the runbook.
+
+## What carries over to DigitalOcean
+
+The platform is moving to DigitalOcean (DOKS, installer in `providers/digitalocean/installer`).
+Fix in Git what the solution takes with it. Do not spend HMLAB changes on what DigitalOcean
+replaces.
+
+**Solution (code and charts): fix now, and it carries over.**
+
+| Finding | Why it carries over | Fix in |
+| --- | --- | --- |
+| N3 Odoo password on the command line | The same `reportUrlStart` and image entrypoint run on DOKS | `project-workload.mjs`, `builds.mjs`, demos-engine |
+| N7 portal RBAC breadth | The same `platform-setup-projects` Role is rendered with the DigitalOcean profile (PR #104) | Admission policy in the portal chart |
+| N8 build backup Jobs without `runAsNonRoot`, projects namespace not `restricted` | The installer bootstrap labels only the Store namespace `restricted`. The platform and projects namespaces have no PSA label | `builds.mjs`, `project-backups.mjs`, then `bootstrap.py` labels |
+| N2 one backup credential for everything | The bootstrap passes one `backup.existingSecret` to the platform, the Store and every tenant backup Job. Versioning is already in the Terraform, but a single key can still delete the current versions and read every dump | Separate Spaces keys per purpose (tenant Jobs write-only), and client-side or CNPG backup encryption |
+| N9 default-deny in the projects namespace | Tenant NetworkPolicies come from the portal chart | Portal chart |
+| N10 HSTS `max-age=300` | `portal_release.py` sets the same value | Installer and gateway values |
+| N11 and N12 digests and limits for platform images | Charts | Charts and values |
+| N14 stale runbook step | Docs | `INTERNAL-API-ISOLATION.md` |
+
+**HMLAB infrastructure: DigitalOcean replaces it, so do not change HMLAB for it.**
+
+| Finding | On DigitalOcean |
+| --- | --- |
+| N1 PV create at any node path | Not rendered: with `storage.mode: csi` the portal has only PV `get`/`list` (`setup.yaml`) |
+| N4 etcd Secret encryption, single control plane | Managed HA control plane (`haControlPlane: true`) with an API firewall allowlist. Confirm DOKS etcd encryption in DigitalOcean's documentation |
+| N13 node SSH and host firewall | Managed node pool in a private VPC |
+| N15 volume encryption | DigitalOcean volumes are encrypted at rest |
+| N6 Gateway in `metallb-test` | The installer creates its own Gateway in the platform namespace |
+| N5 rehearsal namespaces, RustFS versioning | Spaces bucket is private, versioned, with no `force_destroy` |
+| Site risks (home line, physical security, DDoS) | DigitalOcean data center |
+
+**Interim risk while customers stay on HMLAB.** Until cutover, the real tenants' backups on
+RustFS can be deleted with the shared key (N2), and N1 stays open. Two optional, low-effort
+HMLAB steps match the DigitalOcean target rather than diverging from it:
+
+- Switch HMLAB to `storage.mode: csi`. All tenant databases are now on `hmlab-lvm`. This removes
+  N1 the same way DigitalOcean does.
+- Enable RustFS bucket versioning.
+
+Skip both if the cutover is close.
+
+## Proposed order
+
+Each step needs separate approval, because it changes the cluster.
+
+1. **N2 step 1:** turn on RustFS versioning and object lock. This is the only thing that protects
+   the backups against deletion today, and it does not change any workload.
+2. **N15 decision:** LUKS under `hmlab-lvm` with an online `pvmove`, worker by worker (no
+   tenant downtime), or record that HMLAB accepts the risk.
+3. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with
+   `--reset-then-reuse-values`). After the migration, remove the portal's PV create and patch
+   rights instead.
+4. **N6 and N8 step 1:** delete the `metallb-test` test app, and label `cnpg-system`,
+   `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` `restricted`. Both are quick and
+   reversible.
+5. **N3:** change the Odoo start command (code PR, then a rolling restart one tenant at a time).
+6. **N2 steps 2–4 and N5:** after the OpenEBS migration, scope the RustFS keys and retire the
+   rehearsal namespaces.
+7. **N4**, then **N8** (remaining steps), N7, and the Low items.
+
+## Not covered
+
+FortiGate and NAT rules, and off-LAN reachability (see [SECURITY-READINESS.md](../SECURITY-READINESS.md)).
+Proxmox host `hmlab2` and the RustFS host `10.0.0.54` (only TCP 9000 and 22 were seen open from
+cp01). Image CVE scans (no Trivy on cp01; CI scans published images). Store and portal
+application logic beyond the re-checks above. The GitHub Actions runners (Proxmox VMs, outside the
+cluster): no runner identity has RBAC in the cluster.
