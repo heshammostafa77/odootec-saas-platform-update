@@ -332,3 +332,13 @@ test('growable provisioning creates the database and rollback claim on the class
   assert.deepEqual(claim.metadata.labels,cluster.metadata.labels,'labels are kept');assert.equal(claim.metadata.name,'sample-build-backups');
  }
 });
+
+test('2 GiB Production databases keep the 512 MB WAL cap with growable storage and no legacy class',async()=>{
+ for(const [extra,want] of [[{growableStorageClass:'hmlab-lvm',growableNewEnvironments:true},'512MB'],[{legacyProjectStorageClass:'old'},'512MB'],[{},undefined]]){
+  const objects=[];
+  await provisionProject(async (_path,object)=>{objects.push(object);return {status:201};},
+   {owner:'admin',provisioning:{odooImage:'odoo:20',databaseInstances:1,storageClass:'pool',storageSize:'2Gi',projectCapacity:{enabled:true},...extra}},
+   {project:'sample',stateName:'project-sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',record:{data:{odooRelease:'20-community'}}},'key',undefined,{node:'k8s-w01'});
+  assert.equal(objects.find(o=>o.kind==='Cluster').spec.postgresql?.parameters?.max_wal_size,want,JSON.stringify(extra));
+ }
+});

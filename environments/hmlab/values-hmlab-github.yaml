@@ -47,8 +47,7 @@ github:
     buildTimeoutSeconds: 900
     buildSourceArchiveMaxMiB: 32
     existingSecret: project-connect
-    storageClass: hmlab-production-capped-local
-    legacyProjectStorageClass: hmlab-project-local
+    storageClass: hmlab-lvm
     # Growable OpenEBS LVM volumes (providers/hmlab/manifests/openebs-lvm). Databases moved onto
     # this class keep working with builds, Infrastructure disk usage and project deletion.
     growableStorageClass: hmlab-lvm

@@ -11,7 +11,7 @@ github:
       environmentCpu: "1"
     stagingCapacity:
       enabled: true
-      storageClass: hmlab-staging-capped-local
+      storageClass: hmlab-lvm
       storageSize: 2Gi
       buildBackupSize: 2Gi
       maxPerProject: 2
