@@ -32,7 +32,7 @@ csp: enforce
 sweepSeconds: 60
 gateway:
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   # Listener for *.demos.dev.odootec.com (certificate hmlab-demos-wildcard-tls), added to the shared Gateway.
   listener: https-demos
   hsts: max-age=31536000

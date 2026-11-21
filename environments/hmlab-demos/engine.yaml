@@ -19,11 +19,11 @@ gateway:
   enabled: true
   portalRoute: false
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   httpsListener: https-demos
   httpListener: http
   redirect: false
-  # The dev portal owns project-https-redirect in metallb-test.
+  # The dev portal owns project-https-redirect in hmlab-gateway.
   projectRedirectRoute: demos-https-redirect
 # The portal always loads the WebSocket library from the terminal assets, even with the Shell off,
 # so the engine has its own copy: release demos-terminal-assets (apps/portal/terminal-chart) in demos-engine.

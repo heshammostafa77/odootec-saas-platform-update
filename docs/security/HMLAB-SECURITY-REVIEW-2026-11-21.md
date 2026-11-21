@@ -27,7 +27,7 @@ listed.
 | [N3](#n3-odoo-database-password-on-the-command-line) | ~~Medium~~ **Fixed 2026-11-21** | The Odoo DB password was on the process command line. It is now off on all HMLAB tenants and in every release image. | `PGPASSWORD` in the pod env (#272), Odoo 18 entrypoint (#281) |
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | ~~Medium~~ **Fixed 2026-11-21** | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retired, data wiped |
-| [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
+| [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | ~~Medium~~ **Fixed 2026-11-21** | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Moved to `hmlab-gateway` |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
 | [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: unlabelled infrastructure namespaces and the registry. | Label the clean namespaces |
 | [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
@@ -281,6 +281,12 @@ PVs deliberately). Do this **after** the OpenEBS migration finishes. Until then,
 default-deny ingress policy that allows only `cnpg-system` on 8000.
 
 ### N6 Production gateway and wildcard keys share a test namespace
+
+> **Fixed on 2026-11-21 (14:28–14:47 UTC).** The Gateway, its EnvoyProxy, both wildcard Certificates
+> and their Secrets now live in `hmlab-gateway`, which enforces `restricted`. The test nginx app
+> and `metallb-test` are deleted. The cut-over moved `10.0.0.60` between two parallel gateways in
+> about 3 s, and a 0.5 s probe saw no failed request. All 41 routes and all 9 releases point at
+> `hmlab-gateway/hmlab-gateway`. See the checkpoint entry.
 
 **Medium.** The only public Gateway `hmlab-gateway`, its HTTPS redirects and the wildcard
 `hmlab-dev-wildcard-tls` and `hmlab-demos-wildcard-tls` Secrets live in namespace `metallb-test`.

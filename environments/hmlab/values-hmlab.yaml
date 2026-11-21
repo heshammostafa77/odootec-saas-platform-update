@@ -10,7 +10,7 @@ auth:
 gateway:
   enabled: true
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   httpsListener: https-dev
   redirect: true
 # Retained build/source metadata can exceed the original setup-only memory budget.

@@ -1,7 +1,7 @@
 host: registry.dev.odootec.com
 gateway:
   name: hmlab-gateway
-  namespace: metallb-test
+  namespace: hmlab-gateway
   listener: https-dev
   dataPlaneNamespace: envoy-gateway-system
 storage:
