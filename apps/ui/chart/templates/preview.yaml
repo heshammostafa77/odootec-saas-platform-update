@@ -1,4 +1,7 @@
 {{- $files := .Files.Glob "runtime/*.gz" }}
+{{- $base := .Values.basePath | default "/ui-preview" }}
+{{- if not (regexMatch "^/ui-[a-z]+$" $base) }}{{ fail "basePath must look like /ui-name" }}{{- end }}
+{{- if and .Values.live.enabled (ne $base "/ui-preview") }}{{ fail "Only the /ui-preview release may serve live routes" }}{{- end }}
 {{- if not $files }}{{ fail "Run npm run package in ui-preview before rendering the preview chart" }}{{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -40,6 +43,9 @@ spec:
             - {name: PORT, value: "8080"}
             - {name: PREVIEW_ROOT, value: /preview}
             - {name: LIVE_UI, value: {{ or .Values.live.enabled .Values.live.serve | quote }}}
+{{- if ne $base "/ui-preview" }}
+            - {name: UI_BASE, value: {{ printf "%s/" $base | quote }}}
+{{- end }}
           ports: [{name: http, containerPort: 8080}]
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
@@ -86,7 +92,7 @@ spec:
       backendRefs: [{name: {{ .Release.Name }}, port: 80}]
       {{- include "hmlabPreview.hsts" . | nindent 6 }}
 {{- end }}
-    - matches: [{path: {type: PathPrefix, value: /ui-preview}}]
+    - matches: [{path: {type: PathPrefix, value: {{ $base }}}}]
       backendRefs: [{name: {{ .Release.Name }}, port: 80}]
       {{- include "hmlabPreview.hsts" . | nindent 6 }}
 ---

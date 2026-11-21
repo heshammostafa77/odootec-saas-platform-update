@@ -1,4 +1,4 @@
-import {isLiveUi} from './ui-location.ts';
+import {isLiveUi,uiBase} from './ui-location.ts';
 import {object} from './branch-history.ts';
 export type Row=Record<string,unknown>;
 export const collections=['nodes','namespaces','pods','workloads','databases','backups','schedules','stores','pvcs','pvs','services','gateways','routes','certificates','events'] as const;
@@ -15,7 +15,7 @@ export const conditions=(r:Row)=>rows(r.conditions).map(c=>text(c.type)+'='+text
 export function concerns(s:Snapshot):Row[]{return [...s.nodes.filter(n=>n.ready===false||rows(n.conditions).some(c=>['MemoryPressure','DiskPressure','PIDPressure','NetworkUnavailable'].includes(text(c.type))&&c.status==='True')).map(n=>({...n,namespace:'',reason:conditions(n)})),...s.pods.filter(p=>!p.ready&&!p.deleting&&p.phase!=='Succeeded').map(p=>({...p,reason:text(p.phase)+' '+rows(p.containers).map(c=>c.reason||'').join(' ')})),...s.workloads.filter(w=>count(w.ready)!==null&&count(w.desired)!==null&&Number(w.ready)<Number(w.desired)).map(w=>({...w,reason:text(w.kind)+' ready '+text(w.ready)+'/'+text(w.desired)})),...s.databases.filter(d=>!d.healthy||d.ha==='Degraded or starting').map(d=>({...d,reason:text(d.phase)+' · '+text(d.ha)})),...s.pvcs.filter(p=>p.phase!=='Bound').map(p=>({...p,reason:'Volume claim '+text(p.phase)})),...s.backups.filter(b=>b.phase==='failed').map(b=>({...b,reason:'Retained failed backup '+text(b.createdAt)}))];}
 export const infrastructureViews=['Overview','Resource usage','Running environments','DigitalOcean Cost','Proxmox','Nodes','Namespaces','Pods','Workloads','PostgreSQL','Backups','Storage','Networking','Events'] as const;
 export function infrastructureSelection(search:string){const q=new URLSearchParams(search);return {view:infrastructureViews.find(v=>v.toLowerCase()===q.get('view'))||'Overview',namespace:q.get('namespace')||'',query:q.get('search')||''};}
-export function infrastructureHref(demo=false){return isLiveUi()?'/infrastructure'+(demo?'?demo=1':''):'/ui-preview/?'+new URLSearchParams({...(demo?{demo:'1'}:{}),screen:'infrastructure'});}
+export function infrastructureHref(demo=false){return isLiveUi()?'/infrastructure'+(demo?'?demo=1':''):uiBase+'?'+new URLSearchParams({...(demo?{demo:'1'}:{}),screen:'infrastructure'});}
 
 export function splitResourceScope(scope:string):[string,string]{
  const [kind,...id]=scope.split(':');

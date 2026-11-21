@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {pipeline} from './design';
 
 const paths:Record<string,string>={
  Clone:'M5 4h12v14H5z M9 4V2h12v14h-4 M8 8h6 M8 11h6 M8 14h3',
@@ -19,8 +20,24 @@ export function BranchToolbar({command,onAction,canFork,canMerge,canDelete,clone
  useEffect(()=>setCopyStatus(''),[command]);
  async function copy(){try{await navigator.clipboard.writeText(command);setCopyStatus('Command copied');}catch{input.current?.focus();input.current?.select();setCopyStatus('Select and copy the command');}}
  const enabled:Record<string,boolean>={Fork:canFork,Merge:canMerge,Delete:canDelete};
+ if(pipeline)return <PipelineActions command={command} onAction={onAction} enabled={enabled} cloneLocked={cloneLocked}/>;
  return <div className="branch-clone clone-toolbar"><nav className="branch-tools" aria-label="Branch actions">
   {cloneLocked?<button type="button" className="menu-item clone-locked" disabled title={cloneLocked}><Icon name="Lock"/>Clone</button>:<button type="button" className="menu-item clone-active" aria-current="page" onClick={()=>{input.current?.focus();input.current?.select();}}><Icon name="Clone"/>Clone</button>}
   {['Fork','Merge','SSH','SQL','Submodule','Delete'].map(name=>enabled[name]?<button key={name} type="button" className="menu-item" onClick={()=>onAction(name as 'Fork'|'Merge'|'Delete')}><Icon name={name}/>{name}</button>:<button key={name} type="button" className="menu-item" disabled title={['SSH','SQL','Submodule'].includes(name)?'Unavailable in this portal':name+' is unavailable for this branch'}><Icon name={name}/>{name}</button>)}
  </nav>{cloneLocked?<p className="clone-locked-note">{cloneLocked}</p>:<><div className="clone-command-row"><button type="button" className="clone-copy" aria-label="Copy Git clone command" title={copyStatus||'Copy command'} onClick={()=>void copy()}><Icon name={copyStatus==='Command copied'?'Check':'Copy'}/></button><input ref={input} readOnly aria-label="Git clone command" value={command}/></div><span className="sr-only" role="status">{copyStatus}</span></>}</div>;
+}
+
+// Pipeline Board: Clone opens a small panel with the command; SSH/SQL/Submodule are not offered here.
+function PipelineActions({command,onAction,enabled,cloneLocked}:{command:string;onAction:(action:'Fork'|'Merge'|'Delete')=>void;enabled:Record<string,boolean>;cloneLocked:string}){
+ const input=useRef<HTMLInputElement>(null),panel=useRef<HTMLDivElement>(null),[open,setOpen]=useState(false),[copyStatus,setCopyStatus]=useState('');
+ useEffect(()=>{setCopyStatus('');setOpen(false);},[command]);
+ useEffect(()=>{if(open){input.current?.focus();input.current?.select();}},[open]);
+ useEffect(()=>{if(!open)return;const close=(e:MouseEvent|KeyboardEvent)=>{if(e instanceof KeyboardEvent?e.key==='Escape':!panel.current?.contains(e.target as Node))setOpen(false);};document.addEventListener('mousedown',close);document.addEventListener('keydown',close);return()=>{document.removeEventListener('mousedown',close);document.removeEventListener('keydown',close);};},[open]);
+ async function copy(){try{await navigator.clipboard.writeText(command);setCopyStatus('Command copied');}catch{input.current?.focus();input.current?.select();setCopyStatus('Select and copy the command');}}
+ return <div className="pb-branch-actions"><nav className="branch-tools" aria-label="Branch actions">
+  {cloneLocked?<button type="button" className="pb-button clone-locked" disabled title={cloneLocked}><Icon name="Lock"/>Clone</button>
+   :<div className="pb-clone" ref={panel}><button type="button" className="pb-button" aria-expanded={open} aria-controls="pb-clone-panel" onClick={()=>setOpen(!open)}><Icon name="Clone"/>Clone ▾</button>
+    {open&&<div className="pb-clone-panel" id="pb-clone-panel" role="group" aria-label="Clone this branch"><strong>Clone this branch</strong><div className="clone-command-row"><input ref={input} readOnly aria-label="Git clone command" value={command}/><button type="button" className="clone-copy" aria-label="Copy Git clone command" title={copyStatus||'Copy command'} onClick={()=>void copy()}><Icon name={copyStatus==='Command copied'?'Check':'Copy'}/></button></div><span role="status" className="pb-copy-status">{copyStatus}</span></div>}</div>}
+  {(['Fork','Merge','Delete'] as const).map(name=><button key={name} type="button" className={'pb-button'+(name==='Delete'?' pb-danger':'')} disabled={!enabled[name]} title={enabled[name]?undefined:name+' is unavailable for this branch'} onClick={()=>onAction(name)}><Icon name={name}/>{name}</button>)}
+ </nav>{cloneLocked&&<p className="clone-locked-note">{cloneLocked}</p>}</div>;
 }
