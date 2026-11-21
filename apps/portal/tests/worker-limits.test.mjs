@@ -64,9 +64,9 @@ test('turning on scheduled actions is refused when the worker memory limits woul
 
 // The owner-guarded endpoint: PATCH /api/projects?project=&workers=&limit…
 const key='synthetic-worker-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
-function fixture(){
+function fixture(facts={overdueCrons:0,mailServers:1,queuedMail:0},smtpEgress=false){
  const record={metadata:{name:'project-shop',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'shop',host:'shop.example.com',repository:'https://github.com/owner/shop',fullName:'owner/shop',repositoryId:'1',branch:'main',provisioned:'true'}};
- const deployment={metadata:{name:'shop-odoo',generation:1,resourceVersion:'7',annotations:{},labels:{}},spec:{replicas:1,template:{metadata:{annotations:{}},spec:{
+ const deployment={metadata:{name:'shop-odoo',generation:1,resourceVersion:'7',annotations:{},labels:{'hmlab.io/project':'shop'}},spec:{replicas:1,template:{metadata:{annotations:{}},spec:{
   containers:[{name:'odoo',resources:{limits:{memory:'1Gi'}},args:['odoo','--proxy-mode','--max-cron-threads=0']},{name:'gateway'}],volumes:[{name:'gateway',configMap:{name:'project-odoo-gateway'}}]}}},
   status:{availableReplicas:1,observedGeneration:1}};
  const writes=[];
@@ -76,10 +76,12 @@ function fixture(){
   if(path.endsWith('/project-shop'))return {status:200,data:structuredClone(record)};
   if(path.includes('/deployments/'))return {status:200,data:structuredClone(deployment)};
   if(path.includes('build-record')||path.includes('/pods?'))return {status:200,data:{items:[]}};
+  if(path.includes('/networkpolicies/'))return smtpEgress?{status:200,data:{}}:{status:404};
+  if(path.includes('/clusters/shop-db'))return {status:200,data:{status:{currentPrimary:'shop-db-1'}}};
   return {status:404};
  };
  const config={enabled:true,owner:'owner',allowedUsers:['owner'],installationId:'1',origin:'https://portal.example.com',provisioning:{namespace:'test',buildsEnabled:false},prometheusUrl:''};
- const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:''});
+ const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',runtimeFacts:async()=>facts});
  async function call(path,method='PATCH'){
   const session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
   const req=Readable.from([]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1'}});
@@ -109,4 +111,21 @@ test('the catalogue shows current limits and a suggestion that fits the pod',asy
  const p=r.body.projects.find(p=>p.name==='shop');
  assert.equal(p.httpWorkers,0);assert.equal(p.workerLimits,null);assert.equal(p.podMemoryMiB,1024);assert.equal(p.cronThreads,0);
  assert.deepEqual(p.workerLimitDefaults,{memorySoftMiB:416,memoryHardMiB:512,timeCpu:60,timeReal:120,request:65536});
+});
+
+// Regression: the cron review answers { status, body }; reading .result crashed every cron change.
+test('changing cron workers with HTTP workers is reviewed, then saved in one patch',async()=>{
+ const f=fixture();
+ const ok=await f.call(url({workers:2,cronThreads:1,limitMemorySoft:288,limitMemoryHard:352,limitTimeCpu:60,limitTimeReal:120,limitRequest:65536}));
+ assert.equal(ok.status,200,JSON.stringify(ok.body));assert.equal(ok.body.cronThreads,1);assert.equal(ok.body.workers,2);
+ const patches=f.writes.filter(w=>w.path.includes('/deployments/'));assert.equal(patches.length,1);
+ const args=patches[0].body.spec.template.spec.containers.find(c=>c.name==='odoo').args;
+ assert.ok(args.includes('--max-cron-threads=1'));assert.ok(args.includes('--workers=2'));assert.ok(args.includes('--limit-memory-soft='+288*MiB));
+ const queued=fixture({overdueCrons:0,mailServers:1,queuedMail:4},true);
+ const refused=await queued.call(url({workers:2,cronThreads:1,limitMemorySoft:288,limitMemoryHard:352,limitTimeCpu:60,limitTimeReal:120,limitRequest:65536}));
+ assert.equal(refused.status,409);assert.match(refused.body.error,/4 queued outgoing e-mails/);assert.equal(queued.writes.length,0);
+ const sent=await queued.call(url({workers:2,cronThreads:1,allowQueuedMail:'true',limitMemorySoft:288,limitMemoryHard:352,limitTimeCpu:60,limitTimeReal:120,limitRequest:65536}));
+ assert.equal(sent.status,200,JSON.stringify(sent.body));
+ const unreadable=fixture(null);const down=await unreadable.call(url({workers:2,cronThreads:1}));
+ assert.equal(down.status,503);assert.match(down.body.error,/scheduled actions and mail/);
 });
