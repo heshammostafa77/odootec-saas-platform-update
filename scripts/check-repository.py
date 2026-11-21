@@ -98,6 +98,19 @@ for raw in names.split(b'\0'):
     if path.suffix in {'.yaml', '.yml', '.json'} and not name.startswith('apps/portal/chart/templates/'):
         if re.search(rb'(?m)^kind:\s*Secret\s*$', blob) or re.search(rb'"kind"\s*:\s*"Secret"', blob):
             errors.append((name, 'literal Kubernetes Secret resource'))
+# Compressed twins (X.gz next to X, e.g. apps/portal/chart/app/github.mjs.gz): the chart ships the .gz,
+# so a twin that no longer decompresses to its source silently deploys old code. Every pair is checked
+# on every run (also with --staged), so editing only the source is caught too.
+import gzip
+tracked = set(git('ls-files', '-z').decode().split('\0')) - {''}
+for name in sorted(n for n in tracked if n.endswith('.gz') and n[:-3] in tracked):
+    try:
+        twin = gzip.decompress(git('show', ':' + name))
+    except (OSError, EOFError, subprocess.CalledProcessError):
+        errors.append((name, 'compressed twin cannot be read'))
+        continue
+    if twin != git('show', ':' + name[:-3]):
+        errors.append((name, 'stale compressed twin; regenerate with: gzip -n -9 -c ' + name[:-3] + ' > ' + name))
 if errors:
     for name, reason in errors:
         print(f'BLOCKED {name}: {reason}', file=sys.stderr)
