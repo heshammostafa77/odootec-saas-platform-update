@@ -47,6 +47,27 @@ if command -v helm >/dev/null 2>&1; then
   helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1 \
     --show-only templates/pv-patch-policy.yaml | grep -q 'request.userInfo.username == "system:serviceaccount:demos-engine:demos-engine"' ||
     { echo 'The demo engine must render the PV patch admission policy'; exit 1; }
+  # Portal workload admission policy (security review N7, workload-policy.yaml): it must render for
+  # both HMLAB portals, and every image their values name must be on its allow list.
+  for target in "platform-setup hmlab-platform environments/hmlab/values-hmlab.yaml environments/hmlab/values-hmlab-github.yaml environments/hmlab/values-hmlab-platform-modules.yaml" \
+                "demos-engine demos-engine environments/hmlab-demos/engine.yaml"; do
+    set -- $target; release=$1 namespace=$2; shift 2
+    policy=$(helm template "$release" ./apps/portal/chart -n "$namespace" $(printf -- '-f %s ' "$@") --set-string github.installationId=1 \
+      --show-only templates/workload-policy.yaml)
+    [ "$(printf '%s\n' "$policy" | grep -c '^kind: ValidatingAdmissionPolicy$')" = 4 ] ||
+      { echo "$release must render the four workload admission policies"; exit 1; }
+    printf '%s\n' "$policy" | grep -q "request.userInfo.username == \"system:serviceaccount:$namespace:$release\"" ||
+      { echo "The $release workload policy must match only its own ServiceAccount"; exit 1; }
+    pattern=$(printf '%s\n' "$policy" | grep -o "matches(r'[^']*')" | sort -u)
+    [ "$(printf '%s\n' "$pattern" | wc -l)" = 1 ] || { echo "The $release workload policy must use one image pattern"; exit 1; }
+    # Workload images sit under github.provisioning (indented 4+); the top-level image is the portal's own.
+    images=$(grep -hoE '^ {4,}(- )?(image|postgresImage|nginxImage|odooImage): \S+' "$@" | awk '{print $NF}' | tr -d '"' | sort -u)
+    [ -n "$images" ] || { echo "Could not read the $release images"; exit 1; }
+    python3 -c 'import re, sys
+pattern = sys.argv[1][len("matches(r\x27"):-2]
+bad = [i for i in sys.argv[2].split() if not re.fullmatch(pattern, i)]
+sys.exit("Images missing from github.provisioning.workloadPolicy: " + " ".join(bad) if bad else 0)' "$pattern" "$images" || exit 1
+  done
   # Projects namespace Pod Security (security review N8): restricted by default, baseline only as rollback.
   hm='-f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml'
   helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm | grep -q 'pod-security.kubernetes.io/enforce: restricted' ||

@@ -3,6 +3,30 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal workload admission policy written (N7), not deployed (2026-11-21)
+
+Branch `security/n7-workload-policy` adds `apps/portal/chart/templates/workload-policy.yaml`. It
+holds four ValidatingAdmissionPolicies per portal, for Deployments, Jobs, CronJobs and CNPG
+Clusters in its projects namespace. Each matches only that release's own ServiceAccount.
+
+- **Rules:**
+  - allowed images only;
+  - the default ServiceAccount, with no token;
+  - only the `hmlab-registry-pull` pull Secret;
+  - PostgreSQL Clusters use the allowed image.
+- **Allow list:** `github.provisioning.workloadPolicy` in `environments/hmlab/values-hmlab-github.yaml`
+  and `environments/hmlab-demos/engine.yaml`.
+- **Proven in a throwaway namespace, then removed:** 26 admission cases plus UPDATE. All 175 live
+  objects pass a server dry-run.
+- **Not deployed.** Live is still `platform-setup` 253 and `demos-engine` 22. Revision 253 carries the
+  trial-code change, which is on `main`.
+- **Deploy:** upgrade each release from its stored chart, adding only this template and the
+  `workloadPolicy` values. Verify the render diff is the eight new objects, then dry-run a
+  real build Job as each ServiceAccount.
+- **Rollback:** `workloadPolicy.action: Warn`, or remove the values block.
+- **Before adding a new Odoo or PostgreSQL image,** add it to `workloadPolicy`; `scripts/check.sh`
+  enforces this.
+
 ## PV patch admission policy live (N1 fully closed) (2026-11-21)
 
 PR #320 (`4b21955`) adds `apps/portal/chart/templates/pv-patch-policy.yaml`. It renders one

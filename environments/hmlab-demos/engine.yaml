@@ -140,6 +140,15 @@ github:
         sharedStateConfigMap: project-shared-state
     nginxImage: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     gatewayDataPlaneNamespace: envoy-gateway-system
+    # Security review N7: the images, ServiceAccount, token and pull Secrets the portal's workloads and
+    # database clusters may use (templates/workload-policy.yaml). Add a new image here before using it.
+    workloadPolicy:
+      images: [ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie]
+      repositories:
+        - registry.dev.odootec.com/odoo-enterprise
+        - registry.dev.odootec.com/odoo-platform
+        - docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+      pullSecrets: [hmlab-registry-pull]
     # Deny ingress in the projects namespace except what a policy allows (security review N9, on since 2026-11-21).
     defaultDenyIngress: true
     reservedNames: [portal, engine]
