@@ -1686,6 +1686,16 @@ Its training video (`saas-kit-updates-simulation.mp4`, 9.4 MiB) is attached to t
 release `guide-video-2026-11-18`, because MP4 files are blocked in the repository; the guide and
 `docs/guides/README.md` link to it with download steps.
 
+2026-11-21 (docs only): the portal, admin and customer guides and PDFs cover the features merged
+since PR #244. Portal: Production Size and growable disks, Odoo Workers with worker limits,
+Outgoing Mail, Staging Disks, self-service free trials with your own GitHub account, the trial
+Subscription section and background Delete Project (images `portal/26`–`30`; `18-settings-runtime-dev.jpg`
+removed). Admin: 2.3 step-by-step provisioning log, 2.4 automatic and administrator retries (images
+`admin/57`–`59`, cropped from `images/store-admin/`), growable volumes in 4.5 (new `admin/10`), and 8.5
+self-service, trial clean-up and customer repositories. Customer: the "taking longer than usual"
+message. All new shots use sample data from a local UI and Store build; the Demos Guide is unchanged
+because the Demos UI did not change.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.
