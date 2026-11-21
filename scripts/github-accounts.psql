@@ -1,0 +1,16 @@
+\set ON_ERROR_STOP on
+-- Customer GitHub authorizations (apps/portal/chart/app/customer-github.mjs): a project creator's
+-- OAuth token for their own repositories, sealed with AES-256-GCM by the portal (never plain text).
+-- Until this table exists nobody can connect a customer repository.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.github_accounts (
+    github_id bigint PRIMARY KEY CHECK (github_id > 0),
+    login text NOT NULL,
+    sealed_token text NOT NULL CHECK (sealed_token LIKE 'v1.%'),
+    scopes text NOT NULL,
+    connected_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON portal_catalog.github_accounts FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_catalog.github_accounts TO portal_catalog_app;
+COMMIT;

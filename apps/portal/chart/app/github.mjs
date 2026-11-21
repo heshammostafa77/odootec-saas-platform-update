@@ -12,6 +12,7 @@ import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
 import { selfServiceSettings } from './project-creators.mjs';
+import { customerRepositoryProblem, customerRepositorySettings, customerScopes, ensureRepositoryHook, grantedScopes, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -47,7 +48,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, runtimeFacts }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, runtimeFacts }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -131,6 +132,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   async function installationToken(repository) {
     const jwt = appJwt();
     const owner = typeof repository === 'string' ? repository.split('/')[0].toLowerCase() : '';
+    if (!demoMode && customerRepos && owner && owner !== config.owner.toLowerCase()) return customerToken(repository);
     if (demoMode && owner && owner !== config.owner.toLowerCase()) {
       if (!demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
       const installation = await apiRequest('/repos/' + repository + '/installation', jwt);
@@ -143,6 +145,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const result = await apiRequest('/app/installations/' + config.installationId + '/access_tokens', jwt, 'POST');
     return result.token;
+  }
+
+  // Customer-owned repository: the token of the creator who linked it, for that project only.
+  async function customerToken(repository) {
+    const pilot = (await dynamicProjects()).find(p => p.record.data.githubAccount === 'user' &&
+      p.record.data.fullName?.toLowerCase() === repository.toLowerCase());
+    const token = pilot && await userToken(Number(pilot.record.data.githubUserId));
+    if (!token) throw Object.assign(Error('The project owner must reconnect GitHub from Projects.'), { status: 409 });
+    return token;
+  }
+  async function userToken(id) {
+    if (!githubAccounts || !Number.isSafeInteger(id)) return null;
+    const row = await githubAccounts.get(id);
+    return row ? unsealToken(credentials.projectKey, id, row.sealedToken) : null;
   }
 
   async function project(pilot = config) {
@@ -230,6 +246,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   const admitStaging = config.provisioning && stagingAdmission(kubernetes, config);
   const selfService = selfServiceSettings(config.selfService);
+  const customerRepos = Boolean(customerRepositorySettings(config.customerRepositories) && githubAccounts && credentials.projectKey && projectMaps);
   let provisioning = false;
   async function provisionOne(operation) {
     if (provisioning) return [409, { error: 'Another environment is being provisioned. Try again shortly.' }];
@@ -288,7 +305,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const candidates = [...built].filter(name => name !== data.branch && !staging.has(name));
     if (candidates.length < limit) return null;
     const existing = new Set();
-    const access = await installationToken();
+    const access = await installationToken(data.fullName);
     for (let page = 1; page <= 10; page++) {
       const names = (await apiRequest('/repos/' + data.fullName + '/branches?per_page=100&page=' + page, access)).map(item => item.name);
       names.forEach(name => existing.add(name));
@@ -316,7 +333,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       ? 'This project has reached its limit of ' + stagingLimit + ' Staging environment' + (stagingLimit === 1 ? '' : 's') + '. Delete an unused environment before creating another.'
       : 'This project has no Staging environments in its subscription.'}];
     if (stage?.legacy) return [409, { error: 'This branch is already configured for Staging.' }];
-    const access = await installationToken();
+    const access = await installationToken(data.fullName);
     const repo = '/repos/' + data.fullName;
     const path = projectMaps + '/' + metadata.name;
     if (!stage) {
@@ -519,6 +536,79 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return deployInitialBranch(repo, pilot.record.data.branch, repositoryAccess);
   }
 
+  // The creator's own repositories they administer, and the accounts a new one can go to.
+  async function customerRepositories(session) {
+    const empty = { repositories: [], accounts: [], baseDomain: config.provisioning.baseDomain, installationUrl: null };
+    const token = await userToken(session.id);
+    if (!token) return { ...empty, connect: true };
+    try {
+      const user = await apiRequest('/user', token);
+      if (user.id !== session.id) return { ...empty, connect: true };
+      const taken = new Map((await dynamicProjects()).map(p => [p.project, p.record.data]));
+      const repositories = [];
+      for (let page = 1; page <= 3; page++) {
+        const batch = await apiRequest('/user/repos?affiliation=owner,organization_member&sort=updated&per_page=100&page=' + page, token);
+        for (const repo of batch) {
+          const name = String(repo.name).toLowerCase(), held = taken.get(name);
+          const reason = customerRepositoryProblem(repo, slug) || (stagingResourceName.test(name) || reservedNames.has(name) || name.startsWith('saas-') ? 'Reserved name' :
+            held && held.repositoryId !== String(repo.id) ? 'Project name already in use' : held ? 'Already a project' : '');
+          repositories.push({ id: String(repo.id), name: repo.full_name, host: name + '.' + config.provisioning.baseDomain, branch: 'PRD', reason });
+        }
+        if (batch.length < 100) break;
+      }
+      const orgs = await apiRequest('/user/orgs?per_page=100', token);
+      return { ...empty, repositories, accounts: [user.login, ...orgs.map(org => org.login)] };
+    } catch (error) {
+      if (error.status === 401) return { ...empty, connect: true };
+      throw error;
+    }
+  }
+
+  // A new private repository on the creator's own account or one of their organizations.
+  async function createCustomerRepository(name, account, code, releaseId, creator, token) {
+    if (!slug.test(name || '') || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
+      return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
+    }
+    if (typeof account !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(account) || account.toLowerCase() === config.owner.toLowerCase())
+      return { error: 'Choose your GitHub account or one of your organizations.' };
+    const release = selectedRelease(config.provisioning, releaseId);
+    const state = await catalogRequest(projectMaps + '/project-' + name);
+    if (![200, 404].includes(state.status)) throw new Error('Could not check the project reservation.');
+    if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) return { error: 'Retry with the Odoo version originally selected for this project.' };
+    if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) return { error: 'This project name is already reserved.' };
+    if (state.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (state.data && state.data.data.createdById !== String(creator.id)) return { error: 'This project name is already reserved.' };
+    if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
+    if (!state.data && config.provisioning.projectCapacity?.enabled) await admitStaging({project:name,production:true,projects:await dynamicProjects()});
+    if (!await storageAvailable(name)) return noStorage;
+    const user = await apiRequest('/user', token);
+    if (String(user.id) !== String(creator.id)) return { error: 'Reconnect GitHub from Projects.' };
+    const own = account.toLowerCase() === user.login.toLowerCase();
+    let membership = null;
+    if (!own) {
+      try { membership = await apiRequest('/user/memberships/orgs/' + encodeURIComponent(account), token); }
+      catch (error) { if (error.status !== 404 && error.status !== 403) throw error; }
+      if (membership?.state !== 'active') return { error: 'You are not an active member of that GitHub organization.' };
+    }
+    const fullName = (own ? user.login : membership.organization?.login || account) + '/' + name;
+    const marker = repositoryMarker(name, code);
+    let repo;
+    try { repo = await apiRequest('/repos/' + fullName, token); }
+    catch (error) { if (error.status !== 404) throw error; }
+    if (repo && repo.description !== marker) return { error: 'That repository already exists on GitHub. Choose it under Existing repository.' };
+    if (!repo) {
+      if (!state.data && !await projectSubscriptions.claim(code, name, 'new'))
+        return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
+      repo = await apiRequest(own ? '/user/repos' : '/orgs/' + encodeURIComponent(account) + '/repos', token, 'POST',
+        { name, private: true, auto_init: true, description: marker });
+    }
+    if (!config.provisioning.buildsEnabled && !state.data?.data.provisioned) await seedStarterAddon(repo, token, release);
+    const pilot = state.data?.data.provisioned ? dynamicPilot(state.data) :
+      await createDynamicProject(String(repo.id), repo.full_name, code, release.id, creator, { token });
+    if (!pilot || pilot.error) return pilot;
+    return deployInitialBranch(repo, pilot.record.data.branch, token);
+  }
+
   // Best effort: share the new private repository with its creator so they can push. It needs the
   // GitHub App's Administration permission; without it the owner adds them on GitHub.
   async function inviteCreator(fullName, creator, access) {
@@ -554,14 +644,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
   }
 
-  async function createDynamicProject(id, fullName, code, releaseId, creator = null) {
+  // `customer` ({ token }): a repository on the creator's own GitHub account (customer-github.mjs).
+  async function createDynamicProject(id, fullName, code, releaseId, creator = null, customer = null) {
     if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
-        !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName)) return null;
+        !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName) || customer && !creator) return null;
     const release = selectedRelease(config.provisioning, releaseId);
-    const access = await installationToken();
+    const access = customer ? customer.token : await installationToken();
     const repoPath = '/repos/' + fullName;
     const repo = await apiRequest(repoPath, access);
-    if (!eligible(repo) || String(repo.id) !== id) return null;
+    if (String(repo.id) !== id) return null;
+    if (customer) {
+      const problem = customerRepositoryProblem(repo, slug) || (repo.owner?.login?.toLowerCase() === config.owner.toLowerCase() ||
+        stagingResourceName.test(repo.name.toLowerCase()) || reservedNames.has(repo.name.toLowerCase()) ? 'This repository name is reserved.' : '');
+      if (problem) return { error: problem };
+    } else if (!eligible(repo)) return null;
     const name = repo.name.toLowerCase();
     if (name.startsWith('saas-')) return {error:'This repository name is reserved for managed SaaS projects.'};
     if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) {
@@ -602,6 +698,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const main = await ensureBranch(repoPath, 'main', source.object.sha, access);
       await ensureBranch(repoPath, 'PRD', main.object.sha, access);
     }
+    // Pushes reach the portal through a webhook on the customer's repository (its own secret).
+    if (customer) await ensureRepositoryHook({ apiRequest, token: access, fullName: repo.full_name,
+      url: config.origin + '/github/repo-webhook', secret: repositoryHookSecret(credentials.projectKey, repo.id) });
     const result = await catalogRequest(projectMaps, {
       apiVersion: 'v1', kind: 'ConfigMap',
       metadata: { name: stateName, labels: { 'hmlab.io/project-record': 'true' } },
@@ -610,6 +709,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         odooRelease: release.id, odooVersion: release.version, odooEdition: release.edition,
         // The creator is the project's first Admin; the owner keeps full access as always.
         ...(creator?.trial && { trial: 'true' }),
+        ...(customer && { githubAccount: 'user', githubUserId: String(creator.id) }),
         ...(creator && { createdBy: creator.login, createdById: String(creator.id), createdAt: new Date().toISOString(),
           collaborators: JSON.stringify([{ id: creator.id, login: creator.login, name: '', avatar: null, url: 'https://github.com/' + creator.login,
             role: 'admin', updatedAt: new Date().toISOString(), updatedBy: 'project creator' }]) }) }
@@ -1431,6 +1531,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const creatorAccess = new Map();
   // `refresh` (the creator's "Check again") re-asks GitHub when the last answer is over 10 s old.
   async function creatorGithubAccess(d, refresh = false) {
+    if (d.githubAccount === 'user') return { value: 'granted', at: Date.now() };
     const key = d.fullName + '#' + d.createdById;
     let known = creatorAccess.get(key);
     if (!known || known.value !== 'granted' && Date.now() - known.at > (refresh ? 10000 : 60000)) {
@@ -1534,6 +1635,44 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return deployPush(event, send);
   }
 
+  // Push webhook on a customer's repository. The secret is per repository, and a repository admin can
+  // reset it, so only fields checked here reach deployPush and the project is fixed by repository ID.
+  async function repositoryWebhook(req, send) {
+    if (!customerRepos) return send(404, { error: 'Page unavailable.' });
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) return send(413, { error: 'Webhook payload too large.' });
+      chunks.push(chunk);
+    }
+    const raw = Buffer.concat(chunks);
+    let event;
+    try { event = JSON.parse(raw); } catch { return send(400, { error: 'Invalid webhook payload.' }); }
+    const id = String(event?.repository?.id ?? '');
+    if (!/^[1-9][0-9]{0,19}$/.test(id)) return send(400, { error: 'Invalid webhook payload.' });
+    const supplied = req.headers['x-hub-signature-256'];
+    const expected = 'sha256=' + createHmac('sha256', repositoryHookSecret(credentials.projectKey, id)).update(raw).digest('hex');
+    if (typeof supplied !== 'string' || !/^sha256=[0-9a-f]{64}$/.test(supplied) ||
+        !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return send(401, { error: 'Invalid webhook signature.' });
+    if (req.headers['x-github-event'] !== 'push') return send(200, { message: 'Event ignored.' });
+    const pilot = (await dynamicProjects()).find(p => p.record.data.githubAccount === 'user' && p.record.data.repositoryId === id &&
+      p.record.data.provisioned && !p.record.data.deleting);
+    if (!pilot || typeof event.ref !== 'string' || !/^refs\/heads\/.{1,150}$/.test(event.ref) || !/^[0-9a-f]{40}$/.test(event.after))
+      return send(200, { message: 'Push ignored.' });
+    if (event.deleted === true) {
+      if (event.ref === 'refs/heads/' + pilot.record.data.branch) return send(200, { message: 'Protected or unlinked branch deletion ignored.' });
+      return send(202, await branchCleanup.request(pilot, event.ref.slice(11), { source: 'github', delivery: String(req.headers['x-github-delivery'] || event.before) }));
+    }
+    const text = (value, max) => String(value ?? '').slice(0, max);
+    const author = value => ({ username: text(value?.username, 100), name: text(value?.name, 100) });
+    return deployPush({ repository: { id: Number(id), full_name: pilot.record.data.fullName }, ref: event.ref, after: event.after,
+      before: /^[0-9a-f]{40}$/.test(event.before || '') ? event.before : undefined, forced: event.forced === true, created: event.created === true,
+      head_commit: { message: text(event.head_commit?.message, 300), author: author(event.head_commit?.author) }, pusher: { name: text(event.pusher?.name, 100) },
+      commits: (Array.isArray(event.commits) ? event.commits : []).slice(-100).map(c => ({ id: text(c?.id, 40), message: text(c?.message, 300),
+        timestamp: text(c?.timestamp, 40), author: author(c?.author) })) }, send);
+  }
+
   async function deployPush(event, send) {
     let pilot = pilots.find(candidate => event.repository?.full_name?.toLowerCase() ===
       (config.owner + '/' + candidate.project).toLowerCase()) ||
@@ -1574,7 +1713,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (live.data.spec.template.metadata.annotations?.['hmlab.io/git-revision'] === sha) {
       return send(200, { message: 'Commit already deployed.' });
     }
-    const access = await installationToken();
+    const access = await installationToken(state.data.fullName);
     const repo = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
     const head = await apiRequest(repo + '/branches/' + encodeURIComponent(state.data.branch), access);
     if (head.commit.sha !== sha) return send(200, { message: 'A newer branch head exists.' });
@@ -2027,6 +2166,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     // Deleting a retired subscription makes its repository read-only (reversible on GitHub).
     archiveRepository:async fullName=>{
       if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(fullName)) return false;
+      // A customer's own repository is theirs: never archived by the platform.
+      if (fullName.split('/')[0].toLowerCase()!==config.owner.toLowerCase()) return true;
       const access=await installationToken();
       // Also confirms a repository an administrator archived by hand.
       if ((await apiRequest('/repos/'+fullName,access))?.archived===true) return true;
@@ -2147,7 +2288,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2199,7 +2340,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         res.setHeader('Cache-Control','no-store');
         const d=accessPilot?.record?.data;
         if(req.method!=='GET')send(405,{error:'Method not allowed.'});
-        else if(!d||d.createdById!==String(session.id))send(200,{required:false});
+        else if(!d||d.createdById!==String(session.id)||d.githubAccount==='user')send(200,{required:false});
         else{const known=await creatorGithubAccess(d,url.searchParams.get('refresh')==='1');
           send(200,{required:true,repository:d.fullName||null,githubAccess:known.value,checkedAt:new Date(known.at).toISOString()});}
       } else if(path==='/api/project-ssh-access'){
@@ -2325,6 +2466,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           if (selfService && selfService.trialProjects > 0) allowance.trial = { days: selfService.trialDays,
             maxProjects: selfService.trialProjects, used: await creatorUsage(session.id, undefined, true),
             releases: trialReleases().map(r => r.id) };
+          // Odoo.sh model: projects live in the creator's own GitHub account once they connect it.
+          if (customerRepos) allowance.github = { connected: Boolean(await userToken(session.id)) };
           return allowance; })(),
         user: session?.login ?? null, projects: visible });
       } else if (path === '/api/projects' && req.method === 'PATCH') {
@@ -2723,7 +2866,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const repository = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
         const page = Math.max(1, Math.min(1000, Number.parseInt(url.searchParams.get('page'), 10) || 1));
         const query = new URLSearchParams({ sha: branch, per_page: '20', page: String(page) });
-        const commits = await apiRequest(repository + '/commits?' + query, await installationToken());
+        const commits = await apiRequest(repository + '/commits?' + query, await installationToken(state.data.fullName));
         send(200, { page, hasMore: commits.length === 20, commits: commits.map(entry => ({
           id: entry.sha, message: entry.commit.message, date: entry.commit.committer.date,
           author: entry.author?.login || entry.commit.author.name,
@@ -2743,7 +2886,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(404, { error: 'This project has no connected repository.' });
           return true;
         }
-        const access = await installationToken();
+        const access = await installationToken(state.data.fullName);
         const repository = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
         const branches = [];
         for (let page = 1; ; page++) {
@@ -2758,6 +2901,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!session || !ownerSession(session) && !creator) {
           send(403, { error: 'Sign in as the GitHub installation owner to create projects.' });
         } else if (!projectMaps || !credentials.projectKey) send(404, { error: 'Project provisioning is disabled.' });
+        else if (creator && customerRepos) send(200, await customerRepositories(session));
         // A creator never sees the installation's repositories: new repositories only.
         else if (creator) send(200, { repositories: [], baseDomain: config.provisioning.baseDomain, installationUrl: null });
         else send(200, {
@@ -2766,6 +2910,34 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           installationUrl: github + (config.personal ? '/settings/installations/' :
             '/organizations/' + encodeURIComponent(config.owner) + '/settings/installations/') + config.installationId
         });
+      } else if (path === '/github/connect-repositories' && req.method === 'GET' && configured) {
+        // Odoo.sh-style second authorization: repo and webhook scopes on the creator's own account.
+        if (!customerRepos || !session || ownerSession(session) || !await creatorGrant(session)) {
+          send(403, { error: 'Connecting your own GitHub account is unavailable.' }); return true;
+        }
+        const state = token(), verifier = token();
+        res.setHeader('Set-Cookie', cookie('hmlab_oauth', pack({ state, verifier, purpose: 'repositories', uid: session.id, exp: Date.now() + 600000 }), 600));
+        redirect(github + '/login/oauth/authorize?' + new URLSearchParams({
+          client_id: credentials.clientId, redirect_uri: callback, state, scope: customerScopes.join(' '), login: session.login,
+          code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
+        }));
+      } else if (path === '/github/disconnect-repositories' && req.method === 'POST') {
+        // Revokes OdooTec's grant on GitHub and forgets the token; linked projects stop building until reconnected.
+        if (!customerRepos || !session || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Invalid disconnect request.' }); return true;
+        }
+        const access = await userToken(session.id);
+        if (access) {
+          try {
+            await request(api + '/applications/' + encodeURIComponent(credentials.clientId) + '/grant', { method: 'DELETE',
+              headers: { Authorization: 'Basic ' + Buffer.from(credentials.clientId + ':' + credentials.clientSecret).toString('base64'),
+                Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: access }) });
+          } catch (error) { if (error.status !== 404 && error.status !== 422) throw error; }
+        }
+        await githubAccounts.remove(session.id);
+        send(200, { connected: false });
+      } else if (path === '/github/repo-webhook' && req.method === 'POST') {
+        await repositoryWebhook(req, send);
       } else if (path === '/github/login' && req.method === 'GET' && configured) {
         const state = token();
         const verifier = token();
@@ -2795,6 +2967,18 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             redirect_uri: callback, code, code_verifier: state.verifier })
         });
         const user = await apiRequest('/user', auth.access_token);
+        if (state.purpose === 'repositories') {
+          // Second authorization (Connect GitHub): bound to the signed-in creator who started it.
+          const scopes = grantedScopes(auth.scope);
+          if (!customerRepos || !session || session.id !== state.uid || user.id !== session.id || !await creatorGrant(session)) {
+            send(403, { error: 'Sign in with the same GitHub account, then connect GitHub again from Projects.' });
+          } else if (!scopes) send(403, { error: 'Allow repository and webhook access on GitHub to create projects in your own account.' });
+          else {
+            await githubAccounts.save({ id: user.id, login: user.login }, sealToken(credentials.projectKey, user.id, auth.access_token), scopes);
+            redirect('/projects?github=connected');
+          }
+          return true;
+        }
         const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data)) ||
           Boolean(await creatorGrant(user));
         if (!projectAccess && !await canViewSaas(user)) {
@@ -2807,7 +2991,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } else if (path === '/api/projects' && req.method === 'POST') {
         const creator = session && !ownerSession(session) ? await creatorGrant(session) : null;
         if (session && !ownerSession(session) && !creator) { send(403, { error: 'Only the platform owner can create projects.' }); return true; }
-        if (creator && !url.searchParams.has('newRepository')) { send(403, { error: 'Project creators can create new repositories only.' }); return true; }
+        if (creator && !customerRepos && !url.searchParams.has('newRepository')) { send(403, { error: 'Project creators can create new repositories only.' }); return true; }
         if (!session) send(401, { error: 'Sign in with an authorized GitHub account.' });
         else if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid project request.' });
@@ -2827,7 +3011,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             try { ({ code, releaseId } = JSON.parse(raw)); } catch { /* The form requires a valid code. */ }
             code = typeof code === 'string' ? code.trim().toUpperCase() : '';
             // Self-service: no code means a free trial of a new repository.
-            const trial = !code && creator && selfService && selfService.trialProjects > 0 && url.searchParams.has('newRepository');
+            const customerAccess = creator && customerRepos ? await userToken(session.id) : null;
+            if (creator && customerRepos && !customerAccess) { send(409, { error: 'Connect your GitHub account first.' }); return true; }
+            const trial = !code && creator && selfService && selfService.trialProjects > 0 && (url.searchParams.has('newRepository') || Boolean(customerAccess));
             if (trial && releaseId === undefined) releaseId = trialReleases()[0]?.id;
             if (trial && !trialReleases().some(item => item.id === releaseId)) {
               send(400, { error: 'Free trials offer ' + selfService.trialEditions.join(' and ') + ' editions only. Enter a subscription code for other editions.' });
@@ -2843,7 +3029,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             }
             const [status, body] = await provisionOne(async () => {
               // Counted inside provisionOne, so two requests cannot both take the last place.
-              const name = url.searchParams.get('newRepository');
+              const name = url.searchParams.has('newRepository') ? url.searchParams.get('newRepository')
+                : String(url.searchParams.get('name') || '').split('/')[1]?.toLowerCase();
               if (creator && await creatorUsage(session.id, name) >= creator.maxProjects)
                 return [409, { error: 'You have reached your limit of ' + creator.maxProjects + ' projects. Ask the platform owner for more.' }];
               if (trial) {
@@ -2857,8 +3044,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                   { days: selfService.trialDays, staging: selfService.trialStaging, development: selfService.trialDevelopment }))
                   return [409, { error: 'You have used your free trial. Enter a subscription code to create a project.' }];
               }
-              const pilot = url.searchParams.has('newRepository')
-                ? await createRepository(name, code, releaseId, creator && { id: session.id, login: session.login, trial: Boolean(trial) })
+              const owned = creator && { id: session.id, login: session.login, trial: Boolean(trial) };
+              const pilot = customerAccess ? (url.searchParams.has('newRepository')
+                ? await createCustomerRepository(name, url.searchParams.get('account'), code, releaseId, owned, customerAccess)
+                : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId, owned, { token: customerAccess }))
+                : url.searchParams.has('newRepository')
+                ? await createRepository(name, code, releaseId, owned)
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
               if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
               if (pilot) return [201, { project: pilot.project }];

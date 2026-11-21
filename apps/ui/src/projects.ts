@@ -10,7 +10,8 @@ export interface OdooRelease {id:string;version:string;edition:string}
 // creator: set for a project creator (not the owner): new repositories only, up to maxProjects.
 // trial: self-service free trial without a code (days, how many, which release IDs).
 export interface TrialAllowance {days:number;maxProjects:number;used:number;releases:string[]}
-export interface CreatorAllowance {maxProjects:number;used:number;trial?:TrialAllowance|null}
+// github: the Odoo.sh model, where projects live in the creator's own GitHub account once connected.
+export interface CreatorAllowance {maxProjects:number;used:number;trial?:TrialAllowance|null;github?:{connected:boolean}|null}
 export interface Catalog {creator?:CreatorAllowance|null;odooReleases:OdooRelease[];configured:boolean;user:string|null;administrator:boolean;saasSubscriptions?:boolean;saasRuntime?:boolean;saasShell?:boolean;createEnabled:boolean;projects:Project[]}
 const object=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('The Projects API returned an unexpected response.');return x as Record<string,unknown>;};
 const text=(x:unknown,fallback='')=>typeof x==='string'?x:fallback;
@@ -29,7 +30,7 @@ export function parseCatalog(value:unknown):Catalog {
   const c=data.creator&&typeof data.creator==='object'?data.creator as Record<string,unknown>:null;
   const t=c?.trial&&typeof c.trial==='object'?c.trial as Record<string,unknown>:null;
   const trial=t&&Number.isInteger(t.days)&&Number(t.days)>0&&Number.isInteger(t.maxProjects)&&Number(t.maxProjects)>0&&Number.isInteger(t.used)&&Number(t.used)>=0&&Array.isArray(t.releases)?{days:Number(t.days),maxProjects:Number(t.maxProjects),used:Number(t.used),releases:t.releases.filter((r):r is string=>typeof r==='string')}:null;
-  const creator=c&&Number.isInteger(c.maxProjects)&&Number.isInteger(c.used)&&Number(c.maxProjects)>0&&Number(c.used)>=0?{maxProjects:Number(c.maxProjects),used:Number(c.used),...(trial&&{trial})}:null;
+  const creator=c&&Number.isInteger(c.maxProjects)&&Number.isInteger(c.used)&&Number(c.maxProjects)>0&&Number(c.used)>=0?{maxProjects:Number(c.maxProjects),used:Number(c.used),...(trial&&{trial}),...(c.github&&typeof c.github==='object'?{github:{connected:(c.github as Record<string,unknown>).connected===true}}:{})}:null;
   return {creator,odooReleases,configured:data.configured===true,user:typeof data.user==='string'&&data.user?data.user:null,administrator:data.administrator===true,saasSubscriptions:data.saasSubscriptions===true,saasRuntime:data.saasRuntime===true,saasShell:data.saasShell===true,createEnabled:data.createEnabled===true,projects};
 }
 export const visibleProjects=(catalog:Catalog,query:string)=>catalog.projects.filter(p=>!p.saasManaged&&p.repository&&p.displayName.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));

@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {customerRepositoryProblem,customerRepositorySettings,ensureRepositoryHook,githubAccountStore,grantedScopes,repositoryHookSecret,sealToken,unsealToken} from '../chart/app/customer-github.mjs';
+
+const slug=/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
+test('customer tokens are sealed, bound to the GitHub ID and the project key, and never stored in plain text',()=>{
+ const sealed=sealToken('synthetic-key','77','gho_synthetic');
+ assert.match(sealed,/^v1\./);assert.doesNotMatch(sealed,/gho_synthetic/);
+ assert.equal(unsealToken('synthetic-key','77',sealed),'gho_synthetic');
+ assert.equal(unsealToken('synthetic-key','78',sealed),null,'another account cannot use the token');
+ assert.equal(unsealToken('other-key-xx','77',sealed),null);
+ assert.equal(unsealToken('synthetic-key','77',sealed.slice(0,-2)+'AA'),null,'tampering fails closed');
+ assert.equal(unsealToken('synthetic-key','77','plain'),null);
+ assert.notEqual(sealToken('synthetic-key','77','gho_synthetic'),sealed,'a fresh IV each time');
+});
+test('repo and admin:repo_hook scopes are required; settings are off unless enabled',()=>{
+ assert.deepEqual(grantedScopes('repo,admin:repo_hook,read:org'),['admin:repo_hook','read:org','repo']);
+ assert.equal(grantedScopes('repo'),null);assert.equal(grantedScopes(''),null);assert.equal(grantedScopes('public_repo,admin:repo_hook'),null);
+ assert.equal(customerRepositorySettings({enabled:'true'}),null);assert.deepEqual(customerRepositorySettings({enabled:true}),{});
+ assert.notEqual(repositoryHookSecret('k','1'),repositoryHookSecret('k','2'),'each repository has its own webhook secret');
+});
+test('only active, administered, non-fork repositories with a usable name qualify',()=>{
+ const ok={name:'erp',default_branch:'main',permissions:{admin:true}};
+ assert.equal(customerRepositoryProblem(ok,slug),'');
+ assert.match(customerRepositoryProblem({...ok,permissions:{push:true}},slug),/admin rights/);
+ assert.match(customerRepositoryProblem({...ok,archived:true},slug),/active/);
+ assert.match(customerRepositoryProblem({...ok,fork:true},slug),/Forks/);
+ assert.match(customerRepositoryProblem({...ok,name:'My_ERP'},slug),/project name/);
+});
+test('the webhook is created once and repaired in place on retry',async()=>{
+ const calls=[];let hooks=[];
+ const apiRequest=async(path,token,method='GET',body)=>{calls.push([method,path,token]);if(method==='GET')return hooks;if(method==='POST'){hooks=[{id:5,config:{url:body.config.url}}];return {id:5};}return {id:Number(path.split('/').pop())};};
+ const input={apiRequest,token:'t',fullName:'cust/erp',url:'https://portal.example.com/github/repo-webhook',secret:'s'};
+ assert.equal(await ensureRepositoryHook(input),5);assert.equal(await ensureRepositoryHook(input),5);
+ assert.deepEqual(calls.map(c=>c[0]),['GET','POST','GET','PATCH']);assert.ok(calls.every(c=>c[2]==='t'));
+});
+test('the account store keeps only the sealed token',async()=>{
+ const queries=[];const store=githubAccountStore(async(sql,args)=>{queries.push([sql,args]);return {rows:[]};});
+ assert.equal(await store.get(0),null);assert.equal(queries.length,0);
+ await store.save({id:77,login:'cust'},'v1.x.y.z',['repo','admin:repo_hook']);assert.deepEqual(queries[0][1],[77,'cust','v1.x.y.z','repo,admin:repo_hook']);
+});
