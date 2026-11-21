@@ -29,9 +29,9 @@ listed.
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
-| [N8](#n8-pod-security-admission-gaps) | Medium | `hmlab-projects` and `demos-projects` enforce only `baseline`, and 14 namespaces have no PSA label. | Label the clean namespaces `restricted` now |
+| [N8](#n8-pod-security-admission-gaps) | Medium | `hmlab-projects` and `demos-projects` enforce only `baseline`, and 14 namespaces have no PSA label. **Build Jobs are compliant since portal 242** (#291). | Label the clean namespaces `restricted` now |
 | [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
-| [N10](#n10-short-hsts) | Low | HSTS `max-age=300`. | One year |
+| [N10](#n10-short-hsts) | Low | HSTS `max-age=300`. **Portal fixed in 242** (one year). Store and demos follow at their next upgrade. | One year |
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
@@ -288,6 +288,12 @@ short-lived identity.
 
 ### N8 Pod Security Admission gaps
 
+> **2026-11-21:** step 2 (code) is live in portal 242 (#291). The build backup Job's `database`
+> container sets `runAsNonRoot`: a server dry-run in a `restricted` namespace rejected the old
+> spec and accepted the new one. `demos-projects` dry-runs clean. `hmlab-projects` still warns
+> about 4 completed pre-fix build backup pods until their Jobs age out. Namespace labels are not
+> changed yet.
+
 **Medium.** Enforced: `restricted` on `odootec-store`, `odootec-demos` and `demos-engine`.
 `baseline` on `hmlab-projects` and `demos-projects`. `privileged` on `calico-system`,
 `tigera-operator` and `metallb-system`. **Unlabelled:** `hmlab-platform`, `hmlab-monitoring`,
@@ -326,6 +332,10 @@ nginx pods (8080), the API server to webhooks, and Prometheus to metrics. Restri
 DNS, its own cluster, the API server and RustFS `10.0.0.54/32:9000`.
 
 ### N10 Short HSTS
+
+> **2026-11-21:** the portal sends `max-age=31536000` on every route since revision 242
+> (`gateway.hsts`). The Store's HMLAB values and the demos chart default are updated (#292) but
+> still serve `max-age=300` until their releases are upgraded.
 
 **Low.** `strict-transport-security: max-age=300` on portal, Store and demos. **Fix:** raise it to
 `max-age=31536000` once all `*.dev.odootec.com` names are HTTPS-only. Add `includeSubDomains`
