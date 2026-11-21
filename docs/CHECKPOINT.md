@@ -103,6 +103,9 @@ note and that action preserve deployment and verification history.
   same file VM 211 runs; adds `stop` and `hmlab-pub-` names). The old file is
   `/root/hmlab-ci-launch.bak-20261121` on VM 210. Tested with the controller key as `hmlab-ci`:
   `status` lists 14, `stop` of an unknown valid name exits 0, a bad command exits 64.
+- **Unlisted units (PR for `ORPHAN_SECONDS`):** the controller now also stops a unit at least
+  10 min old whose runner GitHub no longer lists, so a failed stop cannot keep shrinking the
+  pool; the next pass retries it.
 - **Still to confirm:** the first `recycled idle runner` lines in
   `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled, with no
   `VM command failed` after them. A VM rebuilt from the template gets the current launcher.

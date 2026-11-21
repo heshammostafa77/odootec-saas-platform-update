@@ -248,6 +248,35 @@ class RecycleTest(unittest.TestCase):
         self.assertEqual(controller.reconcile(gh, vm, 1, [], self.names()), (1, 0, 0))
         self.assertEqual(vm.stopped, [])
 
+    def test_units_github_no_longer_lists_are_stopped_and_replaced(self):
+        gh = FakeGitHub([{'id': 3, 'name': self.YOUNG, 'status': 'online', 'busy': False}])
+        fresh = 'hmlab-ci-1120103500-dddddd'  # 3 min old: may not be listed yet
+        vm = StoppableVM({self.OLD, self.YOUNG, fresh})
+        result = controller.reconcile(gh, vm, 3, [], self.names(), prefix='hmlab-ci-',
+                                      now=self.NOW, orphan_seconds=600)
+        self.assertEqual(vm.stopped, [self.OLD])
+        self.assertEqual(result, (2, 1, 0))
+        self.assertEqual(gh.deleted, [])
+
+    def test_a_failed_stop_is_retried_on_the_next_pass(self):
+        class Flaky(StoppableVM):
+            fail = True
+            def stop(self, name):
+                if Flaky.fail:
+                    Flaky.fail = False
+                    raise subprocess.CalledProcessError(64, 'ssh')
+                super().stop(name)
+        gh = FakeGitHub([{'id': 1, 'name': self.OLD, 'status': 'online', 'busy': False}])
+        vm = Flaky({self.OLD})
+        with self.assertRaises(subprocess.CalledProcessError):
+            controller.reconcile(gh, vm, 1, [], self.names(), recycle_seconds=5 * 3600,
+                                 prefix='hmlab-ci-', now=self.NOW, orphan_seconds=600)
+        self.assertEqual(gh.deleted, [1])
+        gh._runners = []  # GitHub removed it, the unit still runs
+        self.assertEqual(controller.reconcile(gh, vm, 1, [], self.names(), recycle_seconds=5 * 3600,
+                                              prefix='hmlab-ci-', now=self.NOW, orphan_seconds=600), (0, 1, 0))
+        self.assertEqual(vm.stopped, [self.OLD])
+
     def test_started_at(self):
         dt = controller.datetime.datetime
         f = controller.started_at
