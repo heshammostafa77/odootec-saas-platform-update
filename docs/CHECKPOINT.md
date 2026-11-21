@@ -3,6 +3,32 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Infrastructure namespaces enforce Pod Security restricted (N8 step 1) (2026-11-21)
+
+`cnpg-system`, `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` have been labelled
+`restricted` for enforce, warn and audit since 13:21 UTC. None of the four namespaces is Helm-owned,
+so the labels persist across chart upgrades:
+
+```sh
+kubectl label ns cnpg-system cert-manager envoy-gateway-system hmlab-transfer --overwrite \
+  pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted \
+  pod-security.kubernetes.io/audit=restricted
+```
+
+- Before:
+  - `kubectl label --dry-run=server … enforce=restricted` warned about no running pod.
+  - The charts' hook Jobs, which run only on upgrade, were dry-run under `restricted` and admitted:
+    cert-manager `startupapicheck` and Envoy Gateway `certgen`. `hmlab-sftp` has no hooks.
+- After:
+  - A deleted `cert-manager-cainjector` pod was recreated and admitted.
+  - All 7 pods in the four namespaces are Running, with no `FailedCreate` events.
+  - Barman archiving reports `ContinuousArchivingSuccess`, the public sites return 200, and all
+    Certificates are Ready.
+- When upgrading CNPG, cert-manager, Envoy Gateway or the SFTP chart, watch for Pod Security
+  warnings: new versions can add pods that need `restricted` settings. The Envoy proxy pods are
+  created by the Envoy Gateway controller from the same template as the one admitted today.
+- Rollback: `kubectl label ns <ns> pod-security.kubernetes.io/enforce-` (and `warn-`, `audit-`).
+
 ## Projects namespaces enforce Pod Security restricted (N8) (2026-11-21)
 
 PR #301 (`71a978f`) makes the projects namespace level the chart value
