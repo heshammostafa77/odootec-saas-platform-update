@@ -11,10 +11,9 @@ import {previewServer} from '../server.mjs';
 const env=(over={})=>({ready:false,expired:false,building:false,provisioning:false,deleting:false,idleStopped:false,...over});
 const project=(over={})=>({...env(),staging:[],...over});
 
-test('only an explicit pb or cc build selects a redesign',()=>{
- assert.equal(parseDesign('pb'),'pb');
- assert.equal(parseDesign('cc'),'cc');
- for(const value of [undefined,'','classic','PB','CC','ss'])assert.equal(parseDesign(value),'classic');
+test('only an explicit pb, cc or ss build selects a redesign',()=>{
+ for(const value of ['pb','cc','ss'])assert.equal(parseDesign(value),value);
+ for(const value of [undefined,'','classic','PB','CC','SS','xx'])assert.equal(parseDesign(value),'classic');
 });
 
 test('environment stages keep suspension, deletion and idle states ahead of readiness',()=>{

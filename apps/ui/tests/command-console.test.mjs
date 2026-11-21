@@ -22,10 +22,11 @@ test('jump box matching ignores case and surrounding spaces and is capped',()=>{
  assert.equal(jumpOptions(projects,'',2).length,2);
 });
 
-test('Command Console styles are scoped to the cc build and shared rules only to redesigns',()=>{
- const cc=readFileSync(new URL('../src/cc/cc.css',import.meta.url),'utf8'),shared=readFileSync(new URL('../src/redesign.css',import.meta.url),'utf8'),pb=readFileSync(new URL('../src/pb/pb.css',import.meta.url),'utf8');
+test('each redesign stylesheet is scoped to its own build and shared rules only to redesigns',()=>{
+ const ss=readFileSync(new URL('../src/ss/ss.css',import.meta.url),'utf8'),cc=readFileSync(new URL('../src/cc/cc.css',import.meta.url),'utf8'),shared=readFileSync(new URL('../src/redesign.css',import.meta.url),'utf8'),pb=readFileSync(new URL('../src/pb/pb.css',import.meta.url),'utf8');
  const selectors=css=>css.replace(/\/\*[\s\S]*?\*\//g,'').split('}').map(rule=>rule.split('{')[0].trim()).filter(sel=>sel&&!sel.startsWith('@media')&&!sel.startsWith('@keyframes'));
  for(const sel of selectors(cc))assert.match(sel,/data-design="cc"/,sel);
  for(const sel of selectors(pb))assert.match(sel,/data-design="pb"/,sel);
- for(const sel of selectors(shared))assert.match(sel,/data-design="pb"\], \[data-design="cc"\]/,sel);
+ for(const sel of selectors(ss))assert.match(sel,/data-design="ss"/,sel);
+ for(const sel of selectors(shared))assert.match(sel,/data-design="pb"\], \[data-design="cc"\], \[data-design="ss"\]/,sel);
 });

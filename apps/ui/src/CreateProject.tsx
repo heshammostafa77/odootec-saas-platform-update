@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Catalog} from './projects';
 import {projectHref} from './projects';
-import {pipeline,commandConsole,redesign} from './design';
+import {pipeline,commandConsole,sidebarStudio,wizard} from './design';
 
 // Redesign wizards send the same draft and request as the classic form; only the layout is split into steps.
 type StepKey='source'|'code'|'odoo'|'options'|'review';
@@ -39,12 +39,12 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  const sourceReady=mode==='existing'?Boolean(repository&&!repository.reason):validProjectName(newName)&&Boolean(repositories.baseDomain);
  const codeReady=!needsCode||Boolean(code.trim()),odooReady=Boolean(releaseId)||!needsCode,last=wizardSteps.length,current=wizardSteps[step-1]?.[0]||'review';
  const stepReady=current==='source'?sourceReady:current==='code'?codeReady:current==='odoo'?odooReady:current==='options'?codeReady&&odooReady:valid;
- const show=(group:'source'|'code'|'odoo'|'review')=>!redesign||step===stepOf(group);
+ const show=(group:'source'|'code'|'odoo'|'review')=>!wizard||step===stepOf(group);
  const release=catalog.odooReleases.find(item=>item.id===releaseId);
  async function submit(event:FormEvent){
   event.preventDefault();if(submitting.current)return;
   // Enter on an earlier step advances instead of submitting; hidden later fields are not validated yet.
-  if(redesign&&step<last){if(stepReady)setStep(step+1);return;}
+  if(wizard&&step<last){if(stepReady)setStep(step+1);return;}
   submitting.current=true;setBusy(true);setError('');
   try{
    if(import.meta.env.DEV&&demo)throw Error('This sample preview does not create repositories or projects. Use the signed-in HMLAB preview for deployment.');
@@ -56,6 +56,7 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
    {commandConsole&&<aside className="cc-steps" aria-label="Steps"><strong>New project</strong><ol>{wizardSteps.map(([key,label],index)=><li key={key} className={index+1<step?'done':index+1===step?'on':undefined} aria-current={index+1===step?'step':undefined}><i aria-hidden="true">{index+1<step?'✓':index+1}</i>{label}</li>)}</ol>
     {(repository||newName)&&<dl className="cc-summary"><dt>Repository</dt><dd>{mode==='new'?newName||'—':repository?.name}</dd>{target.startsWith('https://')&&<><dt>Address</dt><dd>{target}</dd></>}</dl>}</aside>}
    {pipeline?<header className="pb-wizard-head"><span>New project · Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2><div className="pb-progress" aria-hidden="true">{wizardSteps.map((_,index)=><i key={index} className={index<step?'on':undefined}/>)}</div></header>
+   :sidebarStudio?<header className="ss-sheet-head"><span className="pb-eyebrow">New project</span><h2 id="create-title">Deploy your platform</h2><button type="button" className="icon-button ss-close" aria-label="Close" disabled={busy} onClick={onClose}>×</button></header>
    :commandConsole?<header className="cc-wizard-head"><span>Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2></header>:<h2 id="create-title">Deploy Your Platform</h2>}
    <p className="info" hidden={!show('source')}>Production deploys from PRD, created from main when needed. Main stays under Development. HMLAB installs its platform modules automatically. Your repository holds any custom addons.</p>
    <fieldset disabled={busy}><legend className="sr-only">Project configuration</legend>
@@ -74,10 +75,11 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
     <p className="status license-note">Enterprise editions require your Odoo Enterprise license. The platform subscription code is separate.</p>
     <label>Hosting location<select aria-label="Hosting location" value="hmlab" onChange={()=>{}}><option value="hmlab">HMLAB · Kubernetes</option></select></label></div>
     <p className="status project-target" aria-live="polite" hidden={!show('source')}>{target}</p>
-    {redesign&&step===last&&<dl className="pb-review"><div><dt>Repository</dt><dd>{mode==='new'?'New private repository '+newName:repository?.name}</dd></div><div><dt>Address</dt><dd>{target}</dd></div><div><dt>Subscription code</dt><dd>{needsCode?'Entered (single use)':'Not required'}</dd></div><div><dt>Odoo</dt><dd>{release?release.version+' '+release.edition:'—'}</dd></div><div><dt>Hosting</dt><dd>HMLAB · Kubernetes</dd></div></dl>}
+    {sidebarStudio&&<div className="ss-next"><strong>What happens next</strong><ol><li>Production (PRD) is created from main when needed.</li><li>The database and storage are provisioned on HMLAB.</li><li>The first build runs; the project opens when it is ready.</li></ol></div>}
+    {wizard&&step===last&&<dl className="pb-review"><div><dt>Repository</dt><dd>{mode==='new'?'New private repository '+newName:repository?.name}</dd></div><div><dt>Address</dt><dd>{target}</dd></div><div><dt>Subscription code</dt><dd>{needsCode?'Entered (single use)':'Not required'}</dd></div><div><dt>Odoo</dt><dd>{release?release.version+' '+release.edition:'—'}</dd></div><div><dt>Hosting</dt><dd>HMLAB · Kubernetes</dd></div></dl>}
    </fieldset>
    <div className="deploy-feedback" aria-live="polite">{busy&&<p className="status">Provisioning the project… Its workspace will open automatically when the deployment is ready.</p>}{error&&<p className="status error" role="alert">{error} <a href="/projects" target="_blank" rel="noopener noreferrer">Check Projects ↗</a></p>}</div>
-   {redesign?<footer><button type="button" className="cancel" disabled={busy} onClick={onClose}>Cancel</button><span className="pb-spacer"/>{step>1&&<button type="button" className="cancel" disabled={busy} onClick={()=>setStep(step-1)}>Back</button>}{step<last?<button type="button" className="primary" disabled={loading||!stepReady} onClick={()=>{if(stepReady)setStep(step+1);}}>Next</button>:<button type="submit" className="primary" disabled={busy||loading||!valid}>{busy?'Provisioning…':'Deploy'}</button>}</footer>
+   {wizard?<footer><button type="button" className="cancel" disabled={busy} onClick={onClose}>Cancel</button><span className="pb-spacer"/>{step>1&&<button type="button" className="cancel" disabled={busy} onClick={()=>setStep(step-1)}>Back</button>}{step<last?<button type="button" className="primary" disabled={loading||!stepReady} onClick={()=>{if(stepReady)setStep(step+1);}}>Next</button>:<button type="submit" className="primary" disabled={busy||loading||!valid}>{busy?'Provisioning…':'Deploy'}</button>}</footer>
    :<footer><button type="button" className="cancel" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={busy||loading||!valid}>{busy?'Provisioning…':'Deploy'}</button></footer>}
   </form>
  </dialog>;
