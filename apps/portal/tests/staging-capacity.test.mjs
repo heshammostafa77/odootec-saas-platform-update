@@ -328,5 +328,7 @@ test('growable provisioning creates the database and rollback claim on the class
   assert.equal(cluster.spec.storage.storageClass,want);assert.equal(claim.spec.storageClassName,want);
   assert.equal(claim.spec.volumeName,undefined,'no pool volume is pre-bound');
   assert.deepEqual(cluster.spec.affinity.nodeSelector,{'kubernetes.io/hostname':'k8s-w01'});
+  assert.equal(claim.metadata.annotations?.['volume.kubernetes.io/selected-node'],growableNewEnvironments?'k8s-w01':undefined,'the rollback volume is created on the database worker');
+  assert.deepEqual(claim.metadata.labels,cluster.metadata.labels,'labels are kept');assert.equal(claim.metadata.name,'sample-build-backups');
  }
 });

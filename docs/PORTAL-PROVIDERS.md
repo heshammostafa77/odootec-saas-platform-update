@@ -81,6 +81,8 @@ in any order; phase 7 needs all of them.
    Placement picks a worker whose `CSIStorageCapacity` for the class fits the database instances
    plus the rollback volume, with the usual memory, CPU and root-disk checks (the root-disk budget
    no longer counts those volumes). No pool volume is pre-bound, and the pool-volume count is skipped.
+   The rollback claim carries `volume.kubernetes.io/selected-node: <placement node>`, so it is created on
+   the database's worker right away instead of wherever the first build pod runs.
 3. **CSI capacity admission.** With `storage.mode: csi`, Staging and Production admission
    (`chooseCsiPlacement` in `staging-capacity.mjs`) reserves the new environment's Odoo pod, each
    database instance on a distinct worker, and its build-backup volume against node allocatable

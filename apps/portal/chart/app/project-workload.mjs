@@ -78,7 +78,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const core = '/api/v1/namespaces/' + namespace;
   const group = (api, resource) => '/apis/' + api + '/namespaces/' + namespace + '/' + resource;
   const add = async (path, apiVersion, kind, resourceName, fields) => {
-    const object={apiVersion,kind,metadata:{name:resourceName,labels},...fields};
+    const {metadata:extra,...rest}=fields;
+    const object={apiVersion,kind,metadata:{...extra,name:resourceName,labels},...rest};
     if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push('--http-interface=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
     if(kind==='Deployment')hardenOdooPod(object.spec.template.spec);
     const result = await kubernetes(path, object);
@@ -180,7 +181,11 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     storage: { storageClass: settings.storageClass, size: settings.storageSize }
   } });
   // With buildBackups.target objectStore the rollback snapshots live in the backup bucket (phase 5).
-  if (settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', { spec: {
+  // A growable rollback volume is created on the database's worker at once (the annotation the scheduler
+  // would set), so a build's snapshot stays local instead of landing wherever its first build pod runs.
+  const backupNode = capacityPlan?.node && !capacityPlan.backupVolume && settings.storageClass === settings.growableStorageClass;
+  if (settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', {
+    ...(backupNode && { metadata: { annotations: { 'volume.kubernetes.io/selected-node': capacityPlan.node } } }), spec: {
     ...(capacityPlan?.backupVolume && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
     resources: { requests: { storage: settings.buildBackupSize || '10Gi' } }
