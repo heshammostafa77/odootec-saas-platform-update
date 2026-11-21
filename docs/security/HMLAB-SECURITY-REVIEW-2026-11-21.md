@@ -316,7 +316,7 @@ short-lived identity.
 | --- | --- |
 | `cnpg-system`, `cert-manager`, `envoy-gateway-system`, `hmlab-transfer` | none |
 | `hmlab-projects`, `demos-projects` | build `*-backup` Job pods (`runAsNonRoot`) only |
-| `hmlab-platform` | `hmlab-registry` (`registry:3.0.0` and nginx run as root) |
+| `hmlab-platform` | `hmlab-registry`: the containers already run as uid 1000 and 101 but did not declare `runAsNonRoot` (corrected 2026-11-21; the first version of this review said they ran as root) |
 | `metallb-test` | the test nginx (N6) |
 | `openebs`, `hmlab-monitoring` | node plugins, node-exporter, `construction-disk`, Alloy (expected host access) |
 
@@ -326,8 +326,8 @@ short-lived identity.
 2. Add the L2 security context to the build backup Job (`builds.mjs`, `project-backups.mjs`). Then
    move `hmlab-projects` and `demos-projects` to `restricted`, with `warn=restricted` first for a
    day.
-3. Run the registry as non-root (`registry` runs as uid 1000 with a writable data dir, and
-   `nginx-unprivileged` for the proxy). Then label `hmlab-platform` `restricted`.
+3. Declare `runAsNonRoot` on the registry's two containers, which already run as uid 1000 and 101
+   (#306), and pin their images. Then label `hmlab-platform` `restricted`.
 4. Label `openebs` and `hmlab-monitoring` `enforce=privileged` explicitly, with
    `warn=baseline`, so that the exception is documented.
 

@@ -59,6 +59,7 @@ spec:
             - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
               value: /var/lib/registry
           securityContext:
+            runAsNonRoot: true
             runAsUser: 1000
             runAsGroup: 1000
             allowPrivilegeEscalation: false
@@ -85,6 +86,7 @@ spec:
             - name: web
               containerPort: 8080
           securityContext:
+            runAsNonRoot: true
             runAsUser: 101
             runAsGroup: 101
             allowPrivilegeEscalation: false
