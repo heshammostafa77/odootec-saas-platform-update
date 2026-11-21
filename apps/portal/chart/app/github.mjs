@@ -12,7 +12,7 @@ import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
 import { selfServiceSettings } from './project-creators.mjs';
-import { customerRepositoryProblem, customerRepositorySettings, customerScopes, ensureRepositoryHook, grantedScopes, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
+import { customerRepositoryProblem, customerRepositorySettings, customerScopes, ensureRepositoryHook, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -149,8 +149,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   // Customer-owned repository: the token of the creator who linked it, for that project only.
   async function customerToken(repository) {
+    // previousFullName: builds started before a rename still name the repository the old way.
     const pilot = (await dynamicProjects()).find(p => p.record.data.githubAccount === 'user' &&
-      p.record.data.fullName?.toLowerCase() === repository.toLowerCase());
+      [p.record.data.fullName, p.record.data.previousFullName].some(name => name?.toLowerCase() === repository.toLowerCase()));
     const token = pilot && await userToken(Number(pilot.record.data.githubUserId));
     if (!token) throw Object.assign(Error('The project owner must reconnect GitHub from Projects.'), { status: 409 });
     return token;
@@ -1621,6 +1622,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     // Serialize environment cleanup to bound API responses and scrub workloads.
     for(const stage of stages) await cleanup(stage);
     await cleanup(pilot);
+    // A customer's repository stays theirs; only the portal's webhook is taken off it (best effort).
+    if (record.data.githubAccount === 'user') {
+      try { await removeRepositoryHook({ apiRequest, token: await userToken(Number(record.data.githubUserId)),
+        repositoryId: record.data.repositoryId, url: config.origin + '/github/repo-webhook' }); }
+      catch (error) { console.error('Customer webhook removal:', name, error.status || error.message); }
+    }
     await projectSubscriptions.retire(name);
     const removed = await catalogRequest(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
     if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record. Retry Delete Project.');
@@ -1660,6 +1667,19 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return deployPush(event, send);
   }
 
+  // Records a customer repository's current name and URL from GitHub (by ID). Returns the updated record.
+  async function followRepository(pilot) {
+    const d = pilot.record.data, token = await userToken(Number(d.githubUserId));
+    const repo = token && await repositoryById({ apiRequest, token, repositoryId: d.repositoryId });
+    if (!repo || String(repo.id) !== d.repositoryId || repo.full_name === d.fullName) return null;
+    const path = projectMaps + '/' + pilot.record.metadata.name;
+    const update = await catalogRequest(path, { metadata: { resourceVersion: pilot.record.metadata.resourceVersion },
+      data: { fullName: repo.full_name, repository: repo.html_url, previousFullName: d.fullName } }, 'PATCH');
+    if (update.status !== 200) return null;
+    console.info('Customer repository renamed:', d.name, d.fullName, '->', repo.full_name);
+    return update.data;
+  }
+
   // Push webhook on a customer's repository. The secret is per repository, and a repository admin can
   // reset it, so only fields checked here reach deployPush and the project is fixed by repository ID.
   async function repositoryWebhook(req, send) {
@@ -1688,6 +1708,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (event.deleted === true) {
       if (event.ref === 'refs/heads/' + pilot.record.data.branch) return send(200, { message: 'Protected or unlinked branch deletion ignored.' });
       return send(202, await branchCleanup.request(pilot, event.ref.slice(11), { source: 'github', delivery: String(req.headers['x-github-delivery'] || event.before) }));
+    }
+    // A renamed or transferred repository keeps its ID: confirm the new name with GitHub (never from the
+    // payload, whose secret the repository admin can reset) and record it before building.
+    if (String(event.repository?.full_name || '').toLowerCase() !== String(pilot.record.data.fullName).toLowerCase()) {
+      const moved = await followRepository(pilot);
+      if (moved) pilot.record = moved;
     }
     const text = (value, max) => String(value ?? '').slice(0, max);
     const author = value => ({ username: text(value?.username, 100), name: text(value?.name, 100) });

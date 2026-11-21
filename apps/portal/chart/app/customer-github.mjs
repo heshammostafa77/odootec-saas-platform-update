@@ -79,3 +79,25 @@ export async function ensureRepositoryHook({ apiRequest, token, fullName, url, s
   }
   return (await apiRequest(path, token, 'POST', { name: 'web', ...settings })).id;
 }
+
+// The repository as GitHub knows it now, by its permanent ID: renames and transfers change the name,
+// never the ID. Null when the token can no longer see it.
+export async function repositoryById({ apiRequest, token, repositoryId }) {
+  if (!/^[1-9][0-9]{0,19}$/.test(String(repositoryId))) return null;
+  try { return await apiRequest('/repositories/' + repositoryId, token); }
+  catch (error) { if ([401, 403, 404].includes(error.status)) return null; throw error; }
+}
+
+// Removes the portal's webhook (matched by URL) from a customer repository; other hooks are untouched.
+export async function removeRepositoryHook({ apiRequest, token, repositoryId, url }) {
+  const repo = await repositoryById({ apiRequest, token, repositoryId });
+  if (!repo) return 0;
+  const path = '/repos/' + repo.full_name + '/hooks';
+  let removed = 0;
+  for (let page = 1; page <= 5; page++) {
+    const hooks = await apiRequest(path + '?per_page=100&page=' + page, token);
+    for (const hook of hooks.filter(item => item.config?.url === url)) { await apiRequest(path + '/' + hook.id, token, 'DELETE'); removed++; }
+    if (hooks.length < 100) break;
+  }
+  return removed;
+}
