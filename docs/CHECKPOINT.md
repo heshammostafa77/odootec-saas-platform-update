@@ -281,6 +281,44 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 258–260 / UI 97–98: expired trials, background deletion, Enterprise trials (2026-11-21)
+
+- **PR #336 (`4ee63d2`) → `platform-setup` 257 → 258 and `platform-ui-preview` 96 → 97.**
+  - `maxTrials` now counts only active trials. Before, expired trials held places, so 10 abandoned
+    trials would have blocked every new trial.
+  - An expired trial without a code is due for removal `trialRetentionDays` (14) after it ended. The
+    customer sees the date in Settings → Subscription; the owner sees *Free trial · removal due* in
+    Subscriptions.
+  - `trialCleanup` is **`list`** (the default): nothing is deleted automatically. `delete` would remove
+    due trials hourly through Delete Project, never the GitHub repository.
+  - Revision 257 was another session's deploy. The render differed only by #336's files and
+    `github.json` gaining the two new defaults.
+- **Interrupted deletion seen in testing:** the 258 rollout restarted the portal while the owner was
+  deleting `gh-spare-project1`. The environments were removed, but the record stayed `deleting`, and
+  repeated clicks got *Another environment is being provisioned* (Delete Project held the provisioning
+  lock inside the HTTP request). A later click finished it about 2 minutes later, and the customer
+  webhook was removed.
+- **PR #338 (`99aaf2d`) → `platform-setup` 258 → 259 and `platform-ui-preview` 97 → 98.**
+  - Delete Project marks the record (`deleting`, `projectDeletion: requested`) and returns 202 at once.
+    The clean-up runs in the background, waits its turn for the lock, and retries.
+  - A second click answers *already being deleted*.
+  - A sweep (30 s after start, then every 2 min) resumes deletions a restart interrupted. It covers only
+    records carrying `projectDeletion`. Before deploying: no non-SaaS project was deleting or
+    provisioning and no build was active; the 14 retired-SaaS `deleting` records carry no marker
+    (0 of 14).
+- **Settings-only `platform-setup` 259 → 260:** `--set-json
+  'github.selfService.trialEditions=["Community","Enterprise"]'` (owner decision). Trials may now pick
+  18.0/19.0/20.0 Enterprise; the dialog notes that Enterprise needs the customer's own licence. The
+  render differed only by `selfService.trialEditions` and the checksum.
+- **After each upgrade:** the manifests equal the renders, and the values are unchanged apart from the
+  intended setting. `/api/projects` returns 200 and `/github/login` 303; no errors in the logs.
+- **Verified by the owner with a new GitHub account:**
+  - first sign-in showed both GitHub authorizations;
+  - a new blank repository was listed under Existing repository;
+  - the webhook was removed when a project was deleted.
+- **Optional, still open:** migrating the owner's projects and managed SaaS to the `odootec`
+  organization.
+
 ## Portal 256: first sign-in opens Connect GitHub for new creators (2026-11-21)
 
 - PR #332 merged as `d3e5d27`.
