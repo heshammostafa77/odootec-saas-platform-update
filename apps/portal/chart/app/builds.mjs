@@ -1,6 +1,7 @@
 import { buildSnapshotPrefix } from './backup-s3.mjs';
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { databaseInstances, operatorReady, quantity, stagingStorage } from './staging-capacity.mjs';
+import { growableVolume } from './volume-recycling.mjs';
 import { saasProvisioningOverrides } from './saas-sizing.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -297,6 +298,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const claim = await checked(core + '/persistentvolumeclaims/' + state.environment + '-build-backups');
     if (allowUnbound && claim.status?.phase !== 'Bound') return;
     const volume = claim.status?.phase === 'Bound' && await checked('/api/v1/persistentvolumes/' + claim.spec.volumeName);
+    // A growable volume has its own logical volume; the backup job checks its free space itself.
+    if (growableVolume(volume, settings)) return;
     const terms = volume?.spec?.nodeAffinity?.required?.nodeSelectorTerms;
     const [placement] = terms ?? [];
     const [hostname] = placement?.matchExpressions ?? [];

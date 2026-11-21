@@ -71,3 +71,20 @@ test('inventory collection preserves build pod attribution', async()=>{
   assert.equal(snapshot.projectResources.jobs[0].scratchLimit,2**30);
   assert.ok(!snapshot.errors.some(error=>error.source==='pods'));
 });
+
+test('database disk follows the current claim and falls back to kubelet volume usage', () => {
+  const pod = {namespace:'projects',environment:'kit',phase:'Running',node:'worker',cpuRequest:0.25,memoryRequest:512,name:'odoo'};
+  const claims = [{namespace:'projects',environment:'kit',name:'kit-db-2',requestBytes:3},{namespace:'projects',environment:'kit',name:'kit-build-backups',buildStorage:true,requestBytes:2},
+    {namespace:'projects',environment:'kit-stg',name:'kit-stg-db-1',requestBytes:1}];
+  const series = (labels, value) => ({labels,value});
+  const result = projectResourceUsage('projects', [pod,{...pod,environment:'kit-stg'}], claims, {
+    podCpu:[], podMemory:[], buildCpu:[], buildMemory:[], databaseSize:[],
+    volumeDisk:[series({claim:'kit-build-backups'},700)],
+    volumeUsage:[series({namespace:'projects',persistentvolumeclaim:'kit-db-2'},216),series({namespace:'projects',persistentvolumeclaim:'kit-build-backups'},999),
+      series({namespace:'other',persistentvolumeclaim:'kit-stg-db-1'},5)]
+  });
+  const kit = result.environments.find(e => e.name === 'kit'), stage = result.environments.find(e => e.name === 'kit-stg');
+  assert.equal(kit.volumeDisk, 216, 'after a switchover the database claim is -db-2');
+  assert.equal(kit.backupDisk, 700, 'the local probe wins when it has a value');
+  assert.equal(stage.volumeDisk, null, 'other namespaces are ignored');
+});

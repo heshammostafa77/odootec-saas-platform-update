@@ -57,3 +57,40 @@ test('deleting an environment removes its object-stored build snapshots only',as
   await deleteEnvironment(k,{...settings,buildBackups:undefined},'',{project:'shop',workloadNamespace:'test',workloadDeployment:'shop-odoo',host:'shop.example.com'},undefined,{store});
   assert.equal(listed.length,1);
 });
+test('deletion hands retained growable (hmlab-lvm) volumes to their CSI driver instead of recycling them',async()=>{
+  const labels={'hmlab.io/project':'sample'};
+  const meta=(name,uid)=>({name,uid,labels});
+  const claim={metadata:meta('sample-db-2','claim-uid')};
+  const volume={metadata:{...meta('pvc-lvm','volume-uid'),resourceVersion:'5'},spec:{persistentVolumeReclaimPolicy:'Retain',storageClassName:'hmlab-lvm',
+    csi:{driver:'local.csi.openebs.io',volumeHandle:'pvc-lvm'},claimRef:{namespace:'test',name:claim.metadata.name,uid:'claim-uid'}}};
+  const scrub={metadata:meta('scrub-claim-uid','scrub-uid'),status:{succeeded:1}};
+  function fixture(){
+    const calls=[];let claimGone=false,volumeGone=false;
+    const k=async(path,body,method=body?'POST':'GET')=>{
+      calls.push({path,method,body});
+      if(method==='DELETE'){if(path.endsWith('/sample-db-2'))claimGone=true;if(path.endsWith('/pvc-lvm'))volumeGone=true;return {status:200,data:{}};}
+      if(method==='PATCH'&&path.endsWith('/persistentvolumes/pvc-lvm')){volumeGone=body.spec.persistentVolumeReclaimPolicy==='Delete';return {status:200,data:volume};}
+      if(path==='/api/v1/persistentvolumes')return {status:200,data:{items:volumeGone?[]:[volume]}};
+      if(path.endsWith('/persistentvolumes/pvc-lvm'))return {status:volumeGone?404:200,data:volumeGone?null:volume};
+      if(path.includes('/persistentvolumeclaims?'))return {status:200,data:{items:claimGone?[]:[claim]}};
+      if(path.includes('/jobs?'))return {status:200,data:{items:[]}};
+      if(path.endsWith('/jobs/scrub-claim-uid'))return {status:200,data:scrub};
+      if(/\/(pods|configmaps)\?/.test(path))return {status:200,data:{items:[]}};
+      return {status:404,data:null};
+    };
+    return {k,calls};
+  }
+  const pilot={project:'sample',workloadNamespace:'test',workloadDeployment:'sample-odoo',host:'sample.example.com'};
+  const settings={storageClass:'local',checkLocalCapacity:true,growableStorageClass:'hmlab-lvm'};
+  const ok=fixture();
+  await deleteEnvironment(ok.k,settings,'',pilot);
+  const pv=ok.calls.filter(c=>c.path==='/api/v1/persistentvolumes/pvc-lvm'&&c.method!=='GET');
+  assert.deepEqual(pv.map(c=>c.method),['PATCH'],'the PV is switched to Delete, never deleted directly');
+  assert.equal(pv[0].body.spec.persistentVolumeReclaimPolicy,'Delete');assert.equal(pv[0].body.metadata.resourceVersion,'5');
+  assert.ok(ok.calls.findIndex(c=>c.method==='DELETE'&&c.path.endsWith('/persistentvolumeclaims/sample-db-2'))<ok.calls.indexOf(pv[0]),'the claim goes first');
+  // Without the setting the same volume still needs an administrator.
+  await assert.rejects(deleteEnvironment(fixture().k,{storageClass:'local',checkLocalCapacity:true},'',pilot),/retained storage that requires administrator cleanup/);
+  // Only the configured class and driver count as growable.
+  const other=fixture();volume.spec.csi.driver='other.csi';
+  await assert.rejects(deleteEnvironment(other.k,settings,'',pilot),/administrator cleanup/);volume.spec.csi.driver='local.csi.openebs.io';
+});

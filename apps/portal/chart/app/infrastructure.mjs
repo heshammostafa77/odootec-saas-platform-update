@@ -51,6 +51,16 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
   const cpu = index(metrics.podCpu, 'pod'), memory = index(metrics.podMemory, 'pod');
   const peakCpu = index(metrics.buildCpu, 'pod'), peakMemory = index(metrics.buildMemory, 'pod');
   const volumeDisk = index(metrics.volumeDisk || [], 'claim');
+  // Kubelet usage covers CSI volumes (e.g. growable hmlab-lvm) that the local-disk probe does not measure.
+  const kubeletDisk = new Map((metrics.volumeUsage || []).filter(sample => sample.labels.namespace === namespace)
+    .map(sample => [sample.labels.persistentvolumeclaim, sample.value]));
+  const claimDisk = claim => volumeDisk.get(claim) ?? kubeletDisk.get(claim) ?? null;
+  // The database's claims are <environment>-db-<serial>; the serial changes after a switchover.
+  const databaseDisk = (name, group) => {
+    const values = group.claims.map(claim => claim.name).filter(claim => typeof claim === 'string' &&
+      claim.startsWith(name + '-db-') && /^[0-9]+$/.test(claim.slice(name.length + 4))).map(claimDisk).filter(Number.isFinite);
+    return values.length ? Math.max(...values) : claimDisk(name + '-db-1');
+  };
   const scratchDisk = index(metrics.scratchDisk || [], 'build_job');
   const scratchPeak = index(metrics.scratchPeak || [], 'build_job');
   const databases = index(metrics.databaseSize, 'cnpg_cluster');
@@ -89,8 +99,8 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
     environments: [...environments].map(([name, group]) => ({
       name, namespace, ...compute(group.pods),
       databaseBytes: databases.get(name + '-db') ?? null,
-      volumeDisk: volumeDisk.get(name+'-db-1') ?? null,
-      backupDisk: volumeDisk.get(name+'-build-backups') ?? null,
+      volumeDisk: databaseDisk(name, group),
+      backupDisk: claimDisk(name+'-build-backups'),
       storageRequest: sum(group.claims.filter(c => !c.buildStorage).map(c => c.requestBytes)),
       buildStorageRequest: sum(group.claims.filter(c => c.buildStorage).map(c => c.requestBytes))
     })),
@@ -360,7 +370,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       database.recoveryPoint ||= window?.firstRecovery || null;
       database.lastBackup ||= window?.lastBackup || null;
     }
-    const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, scratchDisk, scratchPeak});
+    const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, volumeUsage: volumes, scratchDisk, scratchPeak});
     const builds = new Map(buildRecords);
     return {
       checkedAt: new Date().toISOString(), errors, version, apiReady, capacity,
