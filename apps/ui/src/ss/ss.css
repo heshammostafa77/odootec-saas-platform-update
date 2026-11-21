@@ -1,0 +1,166 @@
+/* Sidebar Studio design (ui-ss). Applies only when the build sets VITE_UI_DESIGN=ss; every rule is
+   scoped to :root[data-design="ss"]. A persistent berry sidebar replaces the top navigation. */
+:root[data-design="ss"] body.console:has(.ss-side) { padding-left: 252px; }
+:root[data-design="ss"] body.console .ss-side { position: fixed; z-index: 60; inset: 0 auto 0 0; width: 252px; display: flex; flex-direction: column; gap: var(--s5); padding: 18px 14px 14px; overflow-y: auto; background: linear-gradient(180deg, #7a0356, #4d0236); color: #f8e4f1; }
+:root[data-design="ss"] body.console .ss-logo { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #fff; text-decoration: none; }
+:root[data-design="ss"] body.console .ss-logo img { display: block; height: 28px; width: auto; }
+:root[data-design="ss"] body.console .ss-logo span { font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+:root[data-design="ss"] body.console .ss-side nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+:root[data-design="ss"] body.console .ss-side nav h2 { margin: 0 0 6px; padding: 0 11px; font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #e0a8cd; }
+:root[data-design="ss"] body.console .ss-side nav a { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 11px; border-radius: 10px; color: #f6dbec; font-weight: 600; font-size: var(--text-md); text-decoration: none; }
+:root[data-design="ss"] body.console .ss-side nav a:hover { background: rgb(255 255 255 / .08); color: #fff; }
+:root[data-design="ss"] body.console .ss-side nav a[aria-current="page"] { background: rgb(255 255 255 / .16); color: #fff; }
+:root[data-design="ss"] body.console .ss-side nav a .icon { width: 17px; height: 17px; }
+:root[data-design="ss"] body.console .ss-side .ss-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .ss-side .pb-dot { box-shadow: none; }
+:root[data-design="ss"] body.console .ss-side .pb-dot.pb-busy { border-color: rgb(255 255 255 / .35); border-top-color: #fff; }
+:root[data-design="ss"] body.console .ss-side :focus-visible { outline-color: #fff; }
+:root[data-design="ss"] body.console .ss-me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: rgb(0 0 0 / .2); }
+:root[data-design="ss"] body.console .ss-me .avatar { background: #fff; }
+:root[data-design="ss"] body.console .ss-who { flex: 1; min-width: 0; display: grid; }
+:root[data-design="ss"] body.console .ss-who strong { font-size: var(--text-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .ss-who small { font-size: 11px; color: #e0a8cd; }
+:root[data-design="ss"] body.console .ss-me .sign-out-button { color: #f6dbec; }
+:root[data-design="ss"] body.console .ss-me .sign-out-button:hover { background: rgb(255 255 255 / .12); color: #fff; }
+:root[data-design="ss"] body.console .ss-scrim { display: none; }
+
+/* Top bar */
+:root[data-design="ss"] body.console .ss-bar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: var(--s3); min-height: 62px; padding: 0 clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(1.4) blur(10px); }
+:root[data-design="ss"] body.console .ss-menu { display: none; }
+:root[data-design="ss"] body.console .ss-title { min-width: 0; font-weight: 700; font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .ss-crumb { color: var(--fg-3); font-weight: 500; }
+:root[data-design="ss"] body.console .ss-bar .cc-jump { margin-left: auto; }
+:root[data-design="ss"] body.console .ss-bar-actions { display: flex; align-items: center; gap: 4px; }
+:root[data-design="ss"] body.console .ss-bar .site-menu-panel { left: auto; right: 0; }
+:root[data-design="ss"] body.console .ss-bar .notifications > summary { width: 36px; padding: 0; justify-content: center; }
+
+/* Projects home */
+:root[data-design="ss"] body.console .ss-home { display: grid; gap: var(--s5); }
+:root[data-design="ss"] body.console .ss-hero { display: flex; align-items: center; gap: var(--s5); flex-wrap: wrap; padding: 26px 28px; border: 1px solid var(--accent-line); border-radius: 22px; background: linear-gradient(120deg, var(--accent-soft), var(--bg-tint) 65%); }
+:root[data-design="ss"] body.console .ss-hero > div { flex: 1; min-width: 240px; display: grid; gap: 6px; }
+:root[data-design="ss"] body.console .ss-hero .pb-eyebrow { color: var(--accent); }
+:root[data-design="ss"] body.console .ss-hero h1 { margin: 0; font: 600 var(--text-3xl)/1.05 var(--display); }
+:root[data-design="ss"] body.console .ss-hero p { margin: 0; color: var(--fg-2); }
+:root[data-design="ss"] body.console .ss-hero .primary { min-height: 44px; padding-inline: 18px; }
+:root[data-design="ss"] body.console .ss-filters { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+:root[data-design="ss"] body.console .ss-filters .search { width: min(260px, 100%); border-radius: 10px; }
+:root[data-design="ss"] body.console .ss-segment { display: inline-flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--surface-3); }
+:root[data-design="ss"] body.console .ss-segment button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--fg-2); font: 600 var(--text-md)/1 var(--font); cursor: pointer; }
+:root[data-design="ss"] body.console .ss-segment button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--sh-1); }
+:root[data-design="ss"] body.console .ss-segment .pb-count { padding: 2px 6px; border-radius: 999px; background: rgb(127 127 127 / .14); font-size: 11px; }
+:root[data-design="ss"] body.console .ss-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: var(--s4); }
+:root[data-design="ss"] body.console .ss-card { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--sh-1); transition: box-shadow .15s var(--ease), transform .15s var(--ease); }
+:root[data-design="ss"] body.console .ss-card:hover { box-shadow: var(--sh-2); transform: translateY(-1px); }
+:root[data-design="ss"] body.console .ss-card header { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+:root[data-design="ss"] body.console .ss-mark { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 13px; background: linear-gradient(135deg, var(--accent), #c2338f); color: #fff; font-weight: 800; font-size: var(--text-lg); }
+:root[data-design="ss"] body.console .ss-card-title { flex: 1; min-width: 0; }
+:root[data-design="ss"] body.console .ss-card h2 { margin: 0; font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
+:root[data-design="ss"] body.console .ss-card h2 a { color: var(--fg); text-decoration: none; }
+:root[data-design="ss"] body.console .ss-card h2 a:hover { color: var(--accent); }
+:root[data-design="ss"] body.console .ss-card-title p { margin: 2px 0 0; color: var(--fg-3); font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .ss-lanes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+:root[data-design="ss"] body.console .ss-lanes li { display: grid; gap: 4px; padding: 9px 10px; border-radius: 12px; background: var(--surface-2); min-width: 0; }
+:root[data-design="ss"] body.console .ss-lanes li > span { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3); }
+:root[data-design="ss"] body.console .ss-lanes b { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 650; min-width: 0; }
+:root[data-design="ss"] body.console .ss-card footer { display: flex; align-items: center; gap: var(--s2); padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--text-sm); color: var(--fg-3); min-width: 0; }
+:root[data-design="ss"] body.console .ss-version { flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--fg-2); font-weight: 650; }
+:root[data-design="ss"] body.console .ss-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .ss-card footer a { flex: none; font-weight: 700; text-decoration: none; }
+:root[data-design="ss"] body.console .ss-new { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: 220px; border: 2px dashed var(--accent-line); border-radius: 20px; background: var(--accent-soft); color: var(--accent); font: 700 var(--text-base)/1.2 var(--font); cursor: pointer; }
+:root[data-design="ss"] body.console .ss-new > span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--accent); color: var(--accent-fg); font-size: 24px; }
+:root[data-design="ss"] body.console .ss-new small { color: var(--fg-3); font-weight: 500; font-size: var(--text-sm); }
+:root[data-design="ss"] body.console .ss-new:hover { border-color: var(--accent); }
+
+/* Project workspace: branch cards + timeline pane */
+:root[data-design="ss"] body.console main.workspace-container .workspace { border: 0; background: transparent; }
+:root[data-design="ss"] body.console .pb-project-head { padding-top: var(--s3); }
+:root[data-design="ss"] body.console .pb-project-nav { display: inline-flex; gap: 2px; padding: 4px; margin: var(--s3) 0 var(--s3); border-radius: 12px; background: var(--surface-3); }
+:root[data-design="ss"] body.console .pb-project-nav .menu-item { padding: 7px 13px; border-radius: 9px; }
+:root[data-design="ss"] body.console .pb-project-nav .menu-item[aria-current="page"] { background: var(--surface); color: var(--accent); box-shadow: var(--sh-1); }
+:root[data-design="ss"] body.console .pb-project-nav .menu-item[aria-current="page"]::after { display: none; }
+:root[data-design="ss"] body.console .workspace-body:not(.project-build-view) { grid-template-columns: 300px minmax(0, 1fr); background: var(--bg); }
+:root[data-design="ss"] body.console .workspace-body:not(.project-build-view) > .branches { padding: var(--s4) var(--s3); background: var(--surface); border-right: 1px solid var(--line); }
+:root[data-design="ss"] body.console .branches .branch-group > h2 { padding: 10px 6px 6px; }
+:root[data-design="ss"] body.console .branches .branch-entry { margin: 0 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+:root[data-design="ss"] body.console .branches .branch-entry::before { display: none; }
+:root[data-design="ss"] body.console .branches .branch-entry:hover { background: var(--surface); border-color: var(--line-strong); }
+:root[data-design="ss"] body.console .branches .branch-entry:has([aria-current=page]) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+:root[data-design="ss"] body.console .branches .branch-entry .branch-button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name version status" "label label label"; align-items: center; column-gap: 8px; row-gap: 2px; padding: 10px 12px; }
+:root[data-design="ss"] body.console .branches .branch-entry .branch-button[aria-current=page] { color: var(--fg); }
+:root[data-design="ss"] body.console .branches .branch-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .branches .branch-version { grid-area: version; font-size: 11px; }
+:root[data-design="ss"] body.console .branches .branch-status { grid-area: status; }
+:root[data-design="ss"] body.console .branches .branch-label { grid-area: label; font-size: 11px; font-weight: 500; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="ss"] body.console .workspace-body:not(.project-build-view) .branch-main { display: grid; align-content: start; gap: var(--s4); padding: var(--s5) clamp(16px, 2.5vw, 32px) var(--s8); min-width: 0; }
+:root[data-design="ss"] body.console .branch-main .branch-heading { padding: 0; border: 0; background: transparent; }
+:root[data-design="ss"] body.console .branch-main .branch-heading { flex-wrap: wrap; justify-content: flex-start; row-gap: var(--s3); column-gap: var(--s2); }
+:root[data-design="ss"] body.console .pb-branch-title { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: 2px; min-width: 0; }
+:root[data-design="ss"] body.console .pb-branch-title .pb-eyebrow { flex-basis: 100%; }
+:root[data-design="ss"] body.console .pb-branch-actions { justify-items: start; }
+:root[data-design="ss"] body.console .branch-main .branch-heading h2 { font: 600 34px/1.1 var(--display); }
+:root[data-design="ss"] body.console .branch-main > .github-wait { margin: 0; }
+:root[data-design="ss"] body.console .branch-main .branch-tabs { gap: 2px; padding: 4px; border: 0; border-radius: 12px; background: var(--surface-3); justify-self: start; max-width: 100%; }
+:root[data-design="ss"] body.console .branch-main .branch-tabs .menu-item { padding: 7px 13px; border-radius: 9px; }
+:root[data-design="ss"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"] { background: var(--surface); color: var(--accent); box-shadow: var(--sh-1); }
+:root[data-design="ss"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"]::after { display: none; }
+:root[data-design="ss"] body.console .branch-main .branch-tabs .menu-item.unavailable { opacity: .45; }
+:root[data-design="ss"] body.console .branch-main .history { border-radius: 16px; }
+
+/* Create project: side sheet */
+:root[data-design="ss"] body.console dialog.create-project { position: fixed; inset: 0 0 0 auto; width: min(560px, 100vw); height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-shadow: var(--sh-3); }
+:root[data-design="ss"] body.console .create-project form { display: flex; flex-direction: column; min-height: 100%; padding: 0; }
+:root[data-design="ss"] body.console .create-project form > :not(.ss-sheet-head):not(footer) { margin-inline: 26px; }
+:root[data-design="ss"] body.console .ss-sheet-head { position: relative; padding: 24px 26px 18px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+:root[data-design="ss"] body.console .create-project .ss-sheet-head h2 { margin: 4px 0 0; font: 600 30px/1.1 var(--display); text-align: left; }
+:root[data-design="ss"] body.console .ss-sheet-head .pb-eyebrow { color: var(--accent); }
+:root[data-design="ss"] body.console .ss-close { position: absolute; top: 16px; right: 16px; font-size: 22px; }
+:root[data-design="ss"] body.console .create-project fieldset { flex: 1; }
+:root[data-design="ss"] body.console .create-project .repository-tabs { display: grid; grid-template-columns: 1fr; gap: 8px; }
+:root[data-design="ss"] body.console .create-project .repository-tabs button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--fg); font: 700 var(--text-base)/1.3 var(--font); text-align: left; }
+:root[data-design="ss"] body.console .create-project .repository-tabs button::before { content: ""; flex: none; width: 18px; height: 18px; border: 2px solid var(--line-strong); border-radius: 50%; box-sizing: border-box; }
+:root[data-design="ss"] body.console .create-project .repository-tabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+:root[data-design="ss"] body.console .create-project .repository-tabs button[aria-pressed="true"]::before { border: 5px solid var(--accent); }
+:root[data-design="ss"] body.console .create-project .repository-tabs button:disabled { opacity: .55; }
+:root[data-design="ss"] body.console .ss-next { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-tint); font-size: var(--text-md); }
+:root[data-design="ss"] body.console .ss-next ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; color: var(--fg-2); }
+:root[data-design="ss"] body.console .create-project form > footer { position: sticky; bottom: 0; margin: 20px 0 0 !important; padding: 14px 26px; border-top: 1px solid var(--line); background: var(--surface-2); }
+
+/* Settings: cards with the description beside the controls */
+:root[data-design="ss"] body.console .settings-page { max-width: 1120px; display: grid; gap: var(--s4); }
+:root[data-design="ss"] body.console .settings-page > h2 { margin: 0; font: 600 var(--text-3xl)/1.05 var(--display); }
+:root[data-design="ss"] body.console .settings-page .settings-scope { margin: 0; color: var(--fg-2); }
+:root[data-design="ss"] body.console .settings-page .settings-section { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); column-gap: var(--s6); }
+:root[data-design="ss"] body.console .settings-page .settings-section > h2 { grid-column: 1 !important; grid-row: 1 !important; }
+:root[data-design="ss"] body.console .settings-page .settings-section > p { grid-column: 1 !important; grid-row: 2 !important; }
+:root[data-design="ss"] body.console .settings-page .settings-section > :not(h2):not(p) { grid-column: 2 !important; grid-row: 1 / span 4 !important; }
+
+/* Dark theme: a deeper berry sidebar */
+:root[data-design="ss"][data-theme="dark"] body.console .ss-side { background: linear-gradient(180deg, #4a0236, #1f0116); }
+@media (prefers-color-scheme: dark) { :root[data-design="ss"]:not([data-theme="light"]) body.console .ss-side { background: linear-gradient(180deg, #4a0236, #1f0116); } }
+
+/* Tablets and phones: the sidebar becomes a drawer */
+@media (max-width: 900px) {
+  :root[data-design="ss"] body.console:has(.ss-side) { padding-left: 0; }
+  :root[data-design="ss"] body.console .ss-side { transform: translateX(-100%); transition: transform .2s var(--ease); visibility: hidden; }
+  :root[data-design="ss"] body.console .ss-side.is-open { transform: none; visibility: visible; box-shadow: var(--sh-3); }
+  :root[data-design="ss"] body.console .ss-scrim { display: block; position: fixed; inset: 0; z-index: 55; border: 0; background: var(--scrim); }
+  :root[data-design="ss"] body.console .ss-menu { display: inline-grid; }
+  :root[data-design="ss"] body.console .workspace-body:not(.project-build-view) { grid-template-columns: 1fr; }
+  :root[data-design="ss"] body.console .workspace-body:not(.project-build-view) > .branches { border-right: 0; border-bottom: 1px solid var(--line); max-height: 320px; overflow-y: auto; }
+  :root[data-design="ss"] body.console .settings-page .settings-section { grid-template-columns: 1fr; }
+  :root[data-design="ss"] body.console .settings-page .settings-section > * { grid-column: 1 !important; grid-row: auto !important; }
+}
+@media (max-width: 760px) {
+  :root[data-design="ss"] body.console .ss-bar .cc-jump { display: none; }
+  :root[data-design="ss"] body.console .ss-bar-actions { margin-left: auto; }
+  :root[data-design="ss"] body.console .ss-hero { padding: 18px; }
+  :root[data-design="ss"] body.console .ss-hero h1 { font-size: 30px; }
+  :root[data-design="ss"] body.console .ss-filters .search { flex: 1; width: auto; }
+  :root[data-design="ss"] body.console .ss-cards { grid-template-columns: 1fr; }
+  :root[data-design="ss"] body.console .ss-lanes li { padding: 8px; }
+  :root[data-design="ss"] body.console .workspace-body:not(.project-build-view) .branch-main { padding: var(--s4) 14px var(--s8); }
+  :root[data-design="ss"] body.console .pb-branch-title { grid-template-columns: minmax(0, 1fr); flex-basis: 100%; }
+  :root[data-design="ss"] body.console .pb-branch-title .cc-badge { justify-self: start; height: auto; min-height: 24px; padding-block: 3px; white-space: normal; }
+  :root[data-design="ss"] body.console .branch-main .branch-tabs { justify-self: stretch; overflow-x: auto; }
+  :root[data-design="ss"] body.console .pb-project-nav { display: flex; overflow-x: auto; }
+}

@@ -214,7 +214,7 @@ replaces the live `/projects` UI. Each is a build-time variant with its own path
 |---|---|---|
 | `ui-pb` · `/ui-pb/` | Pipeline Board | `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` |
 | `ui-cc` · `/ui-cc/` | Command Console | `UI_BASE=/ui-cc/ VITE_UI_DESIGN=cc npm run package` |
-| `ui-ss` · `/ui-ss/` | Sidebar Studio | not built yet |
+| `ui-ss` · `/ui-ss/` | Sidebar Studio | `UI_BASE=/ui-ss/ VITE_UI_DESIGN=ss npm run package` |
 
 The default build (no variables) is the classic design at `/ui-preview/`, so
 `platform-ui-preview` renders the same Kubernetes resources as before; only its
@@ -246,4 +246,15 @@ the branch rail stays on the left and the selected branch is a hero card with it
 status, Connect, Clone (command popover) and an Actions menu (Fork, Merge, Delete);
 pill tabs; a 4-step Create project wizard with a step list and summary
 (repository, subscription code, Odoo and hosting, review); Settings with a section
-list beside the cards. Rules shared by both redesigns live in `src/redesign.css`.
+list beside the cards. Rules shared by the redesigns live in `src/redesign.css`.
+
+Sidebar Studio (`VITE_UI_DESIGN=ss`, `src/ss/`): a persistent berry sidebar with
+Projects, SaaS Subscriptions, Infrastructure, Platform setup, the administration
+pages, the user's projects (with status) and the account; it becomes a drawer
+below 900 px. A slim top bar has the page title, the jump box, the bell and the
+theme. Home has a greeting hero, a segmented health filter and cards with
+Production / Staging / Development lanes. Inside a project, branch cards show their
+status in words; the selected branch has a display title, status badge, GitHub,
+Clone, Fork, Merge, Delete and Connect, with pill tabs. Create project opens as a
+single-page side sheet with "What happens next"; Settings cards put the
+description beside the controls.
