@@ -94,6 +94,12 @@ succeeded. A **Production build** and a later STG-1 build also succeeded. The Pr
 module changes, so it deployed without the rollback snapshot: a snapshot taken from the new primary
 is still untested. Production kept its Odoo Workers settings, and the new primary logged no errors.
 
+**Portal gaps fixed (PR #261, `platform-setup` 233, 2026-11-21):** with
+`github.provisioning.growableStorageClass: hmlab-lvm`, builds accept `hmlab-lvm` rollback volumes,
+Infrastructure shows database disk usage for any `<env>-db-<n>` claim (kubelet fallback), and
+project deletion scrubs `hmlab-lvm` volumes and then sets them to `Delete`, so OpenEBS removes them.
+That deletion path was checked on a throwaway volume. The list below is the state before that fix:
+
 Not moved and known gaps (portal changes needed before moving more projects):
 - `build-e2e-test-build-backups` stays on the pool: builds' `checkWorkerDisk` requires a classic
   local PV.

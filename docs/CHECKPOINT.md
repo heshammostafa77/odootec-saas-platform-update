@@ -7066,4 +7066,11 @@ FortiGate could clamp for the whole LAN.
   `hmlab-production-k8s-w01-pool-10` is Released and kept as a rollback. Steps and gaps (build-backups
   volume, Infrastructure disk usage by `-db-1` name, deletion of `hmlab-lvm` volumes):
   `providers/hmlab/manifests/openebs-lvm/README.md`. Do not delete e2e-test until deletion supports it.
+- **Portal support deployed (2026-11-21):** PR #261 merged as `355a71f`; `platform-setup` 232 → **233**
+  with `--reset-then-reuse-values --set github.provisioning.growableStorageClass=hmlab-lvm` (the only
+  values change). Builds, Infrastructure disk usage and project deletion now handle `hmlab-lvm`
+  volumes. Render diff: `builds`, `infrastructure`, `project-delete`, `volume-recycling` modules,
+  `github.json` (the new setting), PV `patch` in the storage-reader ClusterRole and the checksum. The
+  deployed manifest matches the render. Rollback: `helm rollback platform-setup 232 -n hmlab-platform`.
+  Next: move e2e-test's rollout-backup volume, then other internal projects one at a time.
 
