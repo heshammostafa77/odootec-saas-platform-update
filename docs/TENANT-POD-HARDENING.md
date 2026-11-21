@@ -35,3 +35,36 @@ The user is set per container because the Odoo images name their user (`odoo`), 
 
 Patch the Deployment back from its saved manifest, or set `nginxImage` back and upgrade the
 portal. No data or volumes are affected.
+
+## Database password not on the command line (security review N3)
+
+The Odoo image's `/entrypoint.sh` turned the `PASSWORD` variable into `odoo --db_password <value>`,
+so the password showed in `ps` and `/proc/<pid>/cmdline` inside the pod and on the worker. The
+entrypoint skips that argument when `PGPASSWORD` is set, and Odoo (libpq) then reads the password
+from the environment, which only the same user and root can read.
+
+- `hardenOdooPod()` (`pod-hardening.mjs`) adds `PGPASSWORD` with the same `secretKeyRef` as
+  `PASSWORD` to every Odoo-image container (`odoo`, `source`, `build-addon`). `PASSWORD` stays
+  for the report.url sync, the Shell's `psql` and `HMLAB_SESSION_DSN`. Literal local-trust
+  passwords in build Jobs are left alone, and an existing `PGPASSWORD` is never overridden.
+- New Deployments and every build rollout get it. For existing Deployments,
+  `scripts/odoo-pod-hardening.mjs` now also prints the `PGPASSWORD` env entry (env merges by
+  name). Each patch restarts that tenant's Odoo, about a minute of downtime.
+- Checked on 2026-11-21 in the disposable `build-e2e-test` pod (Odoo 20). With `PGPASSWORD` set,
+  `odoo shell` connected and its process had no password argument. Without it, the argument was
+  present.
+- Image coverage: the entrypoints of `odoo@a97a7665…`, `odoo-platform@1004c6dc…`, `@c33c0afe…`,
+  `@36d40fb7…` and `odoo-enterprise@0874db01…` support `PGPASSWORD`. The Odoo 18 release image
+  `odoo-platform@95657447…` (`odooReleases[1]`) has an older entrypoint that still passes the
+  argument. The extra variable changes nothing there, so that image needs a rebuild on a
+  current base before 18 projects are covered. No running tenant used it on 2026-11-21.
+
+Verify after rollout (count only, never print the value):
+
+```sh
+kubectl exec -n hmlab-projects deploy/<project>-odoo -c odoo -- sh -c \
+  'grep -l -- "--db_pass[w]ord" /proc/[0-9]*/cmdline 2>/dev/null | wc -l'
+```
+
+The expected count is 0. The bracket in the pattern keeps `grep` from matching its own command
+line.

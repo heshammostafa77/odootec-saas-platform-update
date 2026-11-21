@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Print strategic-merge patches that add the L2 hardening to existing tenant Odoo
-// Deployments (read-only). New Deployments and every build rollout already get it.
+// Print strategic-merge patches that add the L2 hardening and PGPASSWORD (security review N3)
+// to existing tenant Odoo Deployments (read-only). New Deployments and every build rollout already get it.
 // Applying a patch restarts that tenant's Odoo pod (Recreate strategy): do one at a time.
 //   node scripts/odoo-pod-hardening.mjs [--namespace hmlab-projects] [--only <deployment>]...
 import { execFileSync } from 'node:child_process';
@@ -25,7 +25,11 @@ for (const deployment of deployments) {
     continue;
   }
   const spec = hardenOdooPod(structuredClone(deployment.spec.template.spec));
-  const pick = list => (list || []).filter(c => c.securityContext).map(c => ({ name: c.name, securityContext: c.securityContext }));
+  // env merges by name, so the patch only adds PGPASSWORD (N3) and leaves the other variables alone.
+  const pick = list => (list || []).filter(c => c.securityContext).map(c => {
+    const password = c.env?.find(e => e.name === 'PGPASSWORD' && e.valueFrom);
+    return { name: c.name, securityContext: c.securityContext, ...(password && { env: [password] }) };
+  });
   const patch = { spec: { template: { spec: { securityContext: spec.securityContext,
     containers: pick(spec.containers), ...(spec.initContainers?.length && { initContainers: pick(spec.initContainers) }) } } } };
   const before = JSON.stringify(deployment.spec.template.spec);
