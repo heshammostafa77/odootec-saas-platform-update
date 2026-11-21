@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## External-disk backup: second run on both disks (2026-11-21)
+
+After three days of environment changes (including N2 and N9 above), `providers/hmlab/ext-backup/run.sh`
+was run again, unchanged, onto both external disks. Each now holds `HMLAB-backup/2026-11-19/` and
+`HMLAB-backup/2026-11-21/`. Details: [doc 16, Second run](handover/16-external-disk-backup-plan.md#second-run-2026-11-21).
+
+- **WD My Passport 4 TB:** 18:16–18:27 UTC, 24 GB, etcd rev 16970529 (357 MB), registry 215/215 tags.
+- **Seagate 2 TB (`Transcend`):** 18:29–18:41 UTC, 23 GB, etcd rev 16980561, registry 215/215 tags.
+- **Checks passed on both:** platform and Store dumps read back (10 and 12 table-data entries), VM 201
+  and template images decrypted and `zstd -t` tested, `SHA256SUMS` written.
+- Both disks unmounted; no temporary files left on `k8s-cp01` or `hmlab2`. Odoo instances still
+  excluded. Credential files encrypted with the etcd snapshot key, which is not on the disks.
+- **Open:** keep one disk away from the lab; delete old dated folders by hand when space matters.
+
 ## Project database egress policy live (N9) (2026-11-21)
 
 PR #341 (`f35a643`) adds `project-database-egress` to `project-provisioning.yaml`. It is on for
