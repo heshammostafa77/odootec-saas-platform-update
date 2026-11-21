@@ -7103,6 +7103,6 @@ FortiGate could clamp for the whole LAN.
   volumes are now growable. The old pool volumes `pool-10` (database) and `pool-01` (rollout backups)
   are *Released* and kept as rollbacks. Lesson: delete a project's finished build pods before deleting
   its backup claim, or the claim sticks in *Terminating* (pvc-protection) and blocks Production
-  builds. Steps: `providers/hmlab/manifests/openebs-lvm/README.md`. Still to test: a Production build
-  that changes a module, so a rollback snapshot is written to the new volume.
+  builds. Steps: `providers/hmlab/manifests/openebs-lvm/README.md`. A Production build that
+  changed a module then wrote its rollback snapshot to the new volume and succeeded (08:22 UTC).
 

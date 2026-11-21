@@ -132,5 +132,7 @@ on k8s-w01. The claim keeps its name and labels, which builds and deletion rely 
    `volumeName: <new PV>`). The old PV stays *Released* with its data as a rollback.
 
 Verified: bound on k8s-w01, both dumps read back with the same checksums, and user 26 can write. A
-Production build that changes a module (so it takes a rollback snapshot) has not been run yet.
+Production build that bumped `e2e_probe` to 20.0.1.0.8 (build `build-11491196…`, 08:21–08:22 UTC) then
+ran quiescing → backing_up → upgrading → deploying → succeeded. It wrote a 7.0 MB rollback snapshot to
+the new volume and pruned the oldest dump, keeping two. The database and site were healthy afterwards.
 
