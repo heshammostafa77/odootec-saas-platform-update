@@ -22,6 +22,11 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
+  # HMLAB registry (security review N8/N11): both containers declare runAsNonRoot; images are digest-pinned.
+  helm lint ./providers/hmlab/registry/chart -f providers/hmlab/registry/values-hmlab.yaml >/dev/null
+  reg=$(helm template hmlab-registry ./providers/hmlab/registry/chart -n hmlab-platform -f providers/hmlab/registry/values-hmlab.yaml)
+  [ "$(printf '%s\n' "$reg" | grep -c 'runAsNonRoot: true')" = 2 ] || { echo 'Registry containers must set runAsNonRoot'; exit 1; }
+  [ "$(printf '%s\n' "$reg" | grep -cE 'image: .+@sha256:[0-9a-f]{64}')" = 2 ] || { echo 'Registry images must be digest-pinned'; exit 1; }
   # Projects namespace Pod Security (security review N8): restricted by default, baseline only as rollback.
   hm='-f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml'
   helm template platform-setup ./apps/portal/chart -n hmlab-platform $hm | grep -q 'pod-security.kubernetes.io/enforce: restricted' ||

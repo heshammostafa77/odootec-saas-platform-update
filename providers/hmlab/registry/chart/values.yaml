@@ -1,7 +1,8 @@
 host: registry.example.com
 legacyRoute: {}
-registryImage: registry:3.0.0
-proxyImage: nginx:1.30.6-alpine
+# Pinned to the digests running on HMLAB since 2026-11-12 (security review N11).
+registryImage: docker.io/library/registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+proxyImage: docker.io/library/nginx:1.30.6-alpine@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949
 authSecret: hmlab-registry-auth
 gateway:
   name: ""
