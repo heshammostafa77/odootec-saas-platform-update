@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo database password off the command line: portal 236 and all HMLAB tenants (2026-11-21)
+## Odoo database password off the command line: portal 236, demos 14 and all tenants (2026-11-21)
 
 Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270); see
 [TENANT-POD-HARDENING.md](TENANT-POD-HARDENING.md#database-password-not-on-the-command-line-security-review-n3).
@@ -53,8 +53,13 @@ Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270
 
 - Final sweep: all 14 tenant Deployments in `hmlab-projects` report 0 processes with the
   password argument. The saved pre-patch Deployments are in the operator's scratch area only.
-- **Not yet done:**
-  - `demos-engine` (same chart) and `saas-3ad9…` in `demos-projects`
+- **Step 5, demos, 10:12 UTC.**
+  - `demos-engine` was already at revision 14 (09:45, deployed with the demos `hmlab-lvm` move).
+    Its render from `main` (`3358254`) equals the live manifest, and the pod serves
+    `passwordFromEnvironment`.
+  - `saas-3ad9…` (`mango.demos`) was patched once its database was healthy on `hmlab-lvm`: 1 → 0
+    password arguments, restart 25 s, login and health 200, no Odoo errors.
+- **N3 is closed on HMLAB** for all 15 tenants on Odoo 20 images.
   - new environments and every build rollout already get the fix from portal 236
 - Open: the Odoo 18 release image `odoo-platform@95657447…` has an entrypoint without
   `PGPASSWORD` support and needs a rebuild.
