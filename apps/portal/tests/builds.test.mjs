@@ -1,12 +1,41 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildJobRetention, buildPipeline, updateBackupName } from '../chart/app/builds.mjs';
 const sha = 'a'.repeat(40);
 const previous = { replicas: 2, template: { metadata: { annotations: {} }, spec: { containers: [
   { name: 'odoo', image: 'pinned-image', args: ['odoo', '--workers=4', '--addons-path=/mnt/extra-addons'], env: [] }
 ], initContainers: [] } } };
+// Every Job and pod template any test below writes must pass Pod Security `restricted`, because the
+// projects namespaces enforce it (security review N8).
+const fixtureWrites = [];
+function assertRestricted(spec, where) {
+  const pod = spec.securityContext || {};
+  assert.equal(pod.seccompProfile?.type, 'RuntimeDefault', where + ': pod seccompProfile');
+  assert.ok(!spec.hostNetwork && !spec.hostPID && !spec.hostIPC, where + ': host namespaces');
+  assert.ok(!(spec.volumes || []).some(v => v.hostPath), where + ': hostPath volume');
+  for (const c of [...(spec.initContainers || []), ...(spec.containers || [])]) {
+    const sc = c.securityContext || {};
+    const name = where + ' container ' + c.name;
+    assert.equal(sc.runAsNonRoot ?? pod.runAsNonRoot, true, name + ': runAsNonRoot');
+    assert.notEqual(sc.runAsUser ?? pod.runAsUser, 0, name + ': runAsUser 0');
+    assert.equal(sc.allowPrivilegeEscalation, false, name + ': allowPrivilegeEscalation');
+    assert.ok(!sc.privileged, name + ': privileged');
+    assert.deepEqual(sc.capabilities?.drop, ['ALL'], name + ': capabilities');
+    assert.ok(!(sc.capabilities?.add || []).some(cap => cap !== 'NET_BIND_SERVICE'), name + ': added capabilities');
+  }
+}
+// Jobs the build pipeline builds itself. Pre-update `update-*` Jobs come from the backup template
+// (project-backups.mjs, its own tests); Deployments keep the live template, which pod-hardening covers.
+afterEach(() => {
+  for (const writes of fixtureWrites.splice(0))
+    for (const w of writes) {
+      const spec = w.body?.spec?.template?.spec;
+      if (w.path?.endsWith('/jobs') && spec && !w.body.metadata?.name?.startsWith('update-')) assertRestricted(spec, 'Job ' + w.body.metadata.name);
+    }
+});
 function fixture(phase, options = {}) {
   const writes = [];
+  fixtureWrites.push(writes);
   const state = { id: 'build-' + 'b'.repeat(32), environment: 'sample', project: 'sample', branch: 'PRD', sha,
     parentStateName: 'project-sample', previous, phase, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     parts: [{name:'bundle',part:'part-000'}], image:'pinned-image', previousModules:['hmlab_build_probe'], addonsPath:'/mnt/extra-addons', ...options.state };

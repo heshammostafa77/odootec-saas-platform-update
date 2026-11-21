@@ -22,11 +22,9 @@ def objects(c):
         if specification is not None:result['spec']=specification
         return result
     items=[obj('v1','Namespace',ns),obj('v1','Namespace',c['projectsNamespace']),obj('v1','Namespace',c['storeNamespace']),obj('v1','Namespace',c['transferNamespace'])]
-    # Pod Security per namespace (security review N8). Each object has its own label dict: a shared
-    # one used to put the label on every object, and the bundle's projects override on all of them.
-    # Projects stay baseline like HMLAB (and deployment_bundle.py) until build Jobs run restricted live.
-    for namespace in items:
-        namespace['metadata']['labels']['pod-security.kubernetes.io/enforce']='baseline' if namespace['metadata']['name']==c['projectsNamespace'] else 'restricted'
+    # Every namespace enforces Pod Security restricted (security review N8). Each object has its own
+    # label dict: a shared one used to put the label on every object.
+    for namespace in items:namespace['metadata']['labels']['pod-security.kubernetes.io/enforce']='restricted'
     journal=obj('v1','ConfigMap',install+'-cloud-reservations',c['projectsNamespace'])
     journal['data']={'journal':json.dumps({'schemaVersion':1,'active':None,'entries':{}})}
     items.append(journal)  # initial state only; future updates must preserve installed data/UID
