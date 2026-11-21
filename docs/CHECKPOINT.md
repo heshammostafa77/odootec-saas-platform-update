@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal redesign preview: Pipeline Board at /ui-pb/ (deployed 2026-11-21)
+
+- Three redesign directions were proposed (Command Console, Sidebar Studio, Pipeline Board). The user
+  chose to test each in its own release before any goes live: `ui-cc`, `ui-ss`, `ui-pb`. Pipeline
+  Board first.
+- PR #258 merged as `4385c3a`. It added a build-time design variant (`VITE_UI_DESIGN=pb`) and a base
+  path (`UI_BASE`, chart `basePath`). The default build, which `platform-ui-preview` uses, is
+  unchanged: its render with the installed values had the same structure as `helm get manifest`.
+  The chart refuses `live.enabled` with any other `basePath`. See `apps/ui/README.md`
+  ("Separate design previews").
+- New release **`ui-pb` revision 1** in `hmlab-platform`, from `git archive 4385c3a` with
+  `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` (106 tests, 240626 bytes). Values: host
+  `portal.dev.odootec.com`, `basePath: /ui-pb`, listener `https-dev`, hsts `max-age=300`,
+  live off. It created only `ui-pb` NetworkPolicy, ConfigMap `ui-pb-assets`, Service, Deployment
+  and HTTPRoute (PathPrefix `/ui-pb`).
+- Unchanged: `platform-setup` 232, `platform-ui-preview` 88. Checks: `/ui-pb/` 200 (assets
+  `index-C7Gw5yiH.js`), `/ui-pb` 308, `/projects` 200 (classic), `/ui-preview/` 200,
+  `/api/projects` 200, `/github/login` 303. Anonymous headless render: `data-design=pb`, sign-in
+  landing, no console errors.
+- It uses real data and the same backend: every action there is real. Signed-in acceptance by the
+  user is pending, including the creator "Waiting for GitHub access" banner and the owner bell
+  (neither shows in sample mode).
+- Remove: `helm uninstall ui-pb -n hmlab-platform` (no data). Going live later is a separate,
+  approved step.
+
 ## Provisioning recovery: automatic and administrator retries (deployed 2026-11-20)
 
 - A customer's order must finish without them. Each portal failure now records `saasFailure`:
