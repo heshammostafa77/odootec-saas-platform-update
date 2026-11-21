@@ -26,7 +26,7 @@ listed.
 | [N2](#n2-one-object-store-key-for-every-backup) | ~~High~~ **Mostly fixed 2026-11-21** | One RustFS admin key in 8 namespaces reached every backup. Now each namespace has its own prefix-scoped key, and backups are versioned with a COMPLIANCE lock. Still open: tenants share one key, keys can list names bucket-wide, and there is no client-side encryption. | Per-tenant keys (portal code), encryption |
 | [N3](#n3-odoo-database-password-on-the-command-line) | ~~Medium~~ **Fixed 2026-11-21** | The Odoo DB password was on the process command line. It is now off on all HMLAB tenants and in every release image. | `PGPASSWORD` in the pod env (#272), Odoo 18 entrypoint (#281) |
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
-| [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
+| [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | ~~Medium~~ **Fixed 2026-11-21** | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retired, data wiped |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | Medium | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Remove the test app, then relocate |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
 | [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: unlabelled infrastructure namespaces and the registry. | Label the clean namespaces |
@@ -241,6 +241,17 @@ to the etcd snapshot bundle and the owner's password manager **before** enabling
 restores will fail. Back up the etcd snapshot first. This briefly restarts the API server.
 
 ### N5 Leftover rehearsal namespaces hold database copies
+
+> **Fixed on 2026-11-21 (13:47 UTC, owner approved).** `hmlab-restore-test`, `hmlab-odoov20-restore`,
+> `hmlab-failover-pilot` and `hmlab-c-2gi-rehearsal` are deleted, along with:
+>
+> - their CNPG clusters (`platform-db-restore`, `odoov20-first-restore`, `odoo-pilot-db`),
+> - their Odoo deployments,
+> - their 4 local PVs and the 3 storage classes used only by them.
+>
+> The data directories on w01 and w02 (about 1.7 GB) are removed. The live platform DB and the
+> `odoov20-db/` backups in RustFS are untouched. The removal frees the blocks but does not
+> overwrite them; disk encryption (N15) is what protects deleted data.
 
 **Medium.** `hmlab-restore-test` (`platform-db-restore`, a restore of the **platform** DB),
 `hmlab-odoov20-restore` (`odoov20-first-restore`) and `hmlab-failover-pilot` (`odoo-pilot-db`
