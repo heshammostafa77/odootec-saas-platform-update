@@ -159,7 +159,24 @@ environments (with e2e-test) were healthy on `hmlab-lvm`, and each site answered
 volumes are *Released* and kept as rollbacks. Some *Released* `hmlab-project-local` volumes predate
 this work and were not touched.
 
-Remaining on the pools: the SaaS subscriptions (`saas-…`; each customer needs approval and a window)
-and the demos-engine copy in `demos-projects`. New environments still get pool volumes until
+## SaaS subscriptions (2026-11-21, 08:46–08:57 UTC, approved by the owner as one run)
+
+Each subscription's own backup job ran first (`<env>-premigrate-HHMMSS`, `BACKUP_COMPLETED` checked).
+Then `migrate-environment.py` ran, stopping at the first problem. None occurred.
+
+| Subscription | Host | Counts (before = after) | Rollback files |
+|---|---|---|---|
+| saas-4344… | loadtest1 | 4/2005/80/138 | 1 |
+| saas-4980… | mango | 4/5/76/101 | 1 |
+| saas-c396… | comcrete | 4/5/65/101 | 1 |
+| saas-1281… | kfc | 4/5/76/101 | 1 |
+| saas-786e… | talabt | 4/6/77/102 | 8 |
+| saas-ff65… | aqary | 4/5/76/102 | 8 |
+
+About 1.5–2 minutes each, with 4–6 failed page checks (every 2 s) per subscription. All six are healthy
+on `hmlab-lvm`, and each site answers 200. Nothing in `hmlab-projects` uses the pool classes any more.
+Free space in `hmlab-lvm`: k8s-w01 ~259 GiB, k8s-w02 ~284 GiB.
+
+Remaining on the pools: the demos-engine copy in `demos-projects`. New environments still get pool volumes until
 provisioning places them on `hmlab-lvm`.
 
