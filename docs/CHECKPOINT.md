@@ -7349,4 +7349,9 @@ FortiGate could clamp for the whole LAN.
   volume, so it completes at the next build's mount (normal). The record in `portal_catalog.records`
   shows `backupGiB: 3`. No PostgreSQL or Odoo restart; site 200. Rollback:
   `helm rollback odootec-store 74 -n odootec-store` and `helm rollback platform-setup 239 -n hmlab-platform`.
+- **Stale compressed twins are now blocked (2026-11-21):** `scripts/check-repository.py` (run by
+  `scripts/check.sh`, the pre-commit `--staged` guard and CI) checks every tracked `X.gz` whose source
+  `X` is tracked too. Each must decompress to exactly the indexed source, or the guard fails with the
+  `gzip -n -9 -c X > X.gz` command to fix it. This closes the gap noted for PR #268, where
+  `project-workload.mjs.gz` nearly shipped stale.
 
