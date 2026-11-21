@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import type {Catalog,Project} from '../projects';
+import {creatorNote} from '../projects';
 import {Icon} from '../console/ui';
 import {previewHref} from '../branch-history';
 import {localClick,type Navigate} from '../Workspace';
@@ -35,7 +36,7 @@ export function PipelineHome({catalog,projects,query,setQuery,refreshing,onRefre
     <button className="refresh" onClick={onRefresh} disabled={refreshing} aria-label="Refresh projects"><Icon name="refresh"/><span className="pb-hide-sm">{refreshing?'Refreshing…':'Refresh'}</span></button>
     {onCreate&&<button type="button" className="primary" onClick={onCreate}><Icon name="plus"/>New project</button>}</div></div>
   <div className="pb-summary"><div role="group" aria-label="Filter projects by health" className="pb-chips">{chips.map(([key,label,count])=><button type="button" key={label} aria-pressed={filter===key} className={'pb-chip'+(key?' pb-chip-'+key:'')} onClick={()=>setFilter(key)}>{key&&<span aria-hidden="true" className="pb-dot"/>}{label}<span className="pb-count">{count}</span></button>)}</div>
-   {catalog.creator&&<p className="pb-allowance"><Icon name="users"/>Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. Each new project needs a subscription code from OdooTec.</p>}</div>
+   {catalog.creator&&<p className="pb-allowance"><Icon name="users"/>Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. {creatorNote(catalog.creator)}</p>}</div>
   <div className="pb-grid">{shown.map(p=><PipelineCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}
    {onCreate&&!filter&&<button className="pb-new" type="button" onClick={onCreate}><span aria-hidden="true">+</span>New project<small>Subscription code required</small></button>}</div>
   {!shown.length&&<p className="empty">{query?'No projects match your search.':filter?'No projects in this group.':'No projects yet.'}{(query||filter)&&<> <button className="link" onClick={()=>{setQuery('');setFilter('');}}>Show all projects</button></>}</p>}

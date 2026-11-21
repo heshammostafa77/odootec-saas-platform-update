@@ -1,5 +1,6 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import type {Catalog,Project} from '../projects';
+import {creatorNote} from '../projects';
 import {Avatar,Icon,SignOutForm,ThemeToggle,logoUrl} from '../console/ui';
 import {Notifications} from '../Notifications';
 import {previewHref} from '../branch-history';
@@ -70,7 +71,7 @@ export function StudioHome({catalog,projects,query,setQuery,refreshing,onRefresh
   <div className="ss-cards">{onCreate&&!filter&&<button type="button" className="ss-new" onClick={onCreate}><span aria-hidden="true">+</span>Deploy a new project<small>Subscription code required</small></button>}
    {shown.map(p=><StudioCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
   {!shown.length&&<p className="empty">{query?'No projects match your search.':filter?'No projects in this group.':'No projects yet.'}{(query||filter)&&<> <button className="link" onClick={()=>{setQuery('');setFilter('');}}>Show all projects</button></>}</p>}
-  {catalog.creator&&<p className="cc-allowance"><Icon name="users"/><span>Each new project needs a subscription code from OdooTec.</span></p>}
+  {catalog.creator&&<p className="cc-allowance"><Icon name="users"/><span>{creatorNote(catalog.creator)}</span></p>}
   <p className="refresh-note">Live · updates every 15 seconds.</p>
  </section>;
 }

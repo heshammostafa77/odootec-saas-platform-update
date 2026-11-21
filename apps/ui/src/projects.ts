@@ -40,3 +40,12 @@ export const projectStatus=(project:Project)=>project.expired?'Suspended':projec
 export const idleDate=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'';
 export const idleStoppedLabel=(e:Project)=>'Stopped: no builds for '+e.idleDays+' days (since '+idleDate(e.idleStoppedAt)+'). Data is kept.';
 export const idleStopsLabel=(e:Project)=>e.idleStopsAt?'Stops on '+idleDate(e.idleStopsAt)+' if there are no new builds':'';
+// The creator's note under Create New: free trial, subscription code and the GitHub connection.
+export function creatorNote(creator:CreatorAllowance):string{
+  const t=creator.trial,parts:string[]=[];
+  if(t&&t.used<t.maxProjects)parts.push('Start with a free '+t.days+'-day trial, or enter a subscription code from OdooTec for a full subscription.');
+  else if(t)parts.push('Your free trial is used. Each new project needs a subscription code from OdooTec.');
+  else parts.push('Each new project needs a subscription code from OdooTec.');
+  if(creator.github&&!creator.github.connected)parts.push('Connect your GitHub account in Create New: your project lives in your own repository.');
+  return parts.join(' ');
+}

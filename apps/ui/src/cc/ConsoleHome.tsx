@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import type {Catalog,Project} from '../projects';
+import {creatorNote} from '../projects';
 import {Icon} from '../console/ui';
 import {previewHref} from '../branch-history';
 import {localClick,type Navigate} from '../Workspace';
@@ -44,7 +45,7 @@ export function ConsoleHome({catalog,projects,query,setQuery,refreshing,onRefres
    <tbody>{shown.map(p=><Row key={p.name} project={p} demo={demo} navigate={navigate}/>)}</tbody></table></div>
    <ul className="cc-cards" aria-label="Projects">{shown.map(p=><Card key={p.name} project={p} demo={demo} navigate={navigate}/>)}</ul></>}
   {!shown.length&&<p className="empty">{query?'No projects match your search.':filter?'No projects in this group.':'No projects yet.'}{(query||filter)&&<> <button className="link" onClick={()=>{setQuery('');setFilter('');}}>Show all projects</button></>}</p>}
-  {catalog.creator&&<p className="cc-allowance"><Icon name="users"/><span><strong>Project creator:</strong> {catalog.creator.used} of {catalog.creator.maxProjects} projects used. Each new project needs a subscription code from OdooTec.</span></p>}
+  {catalog.creator&&<p className="cc-allowance"><Icon name="users"/><span><strong>Project creator:</strong> {catalog.creator.used} of {catalog.creator.maxProjects} projects used. {creatorNote(catalog.creator)}</span></p>}
   <p className="refresh-note">Updates every 15 seconds.</p>
  </section>;
 }

@@ -1,6 +1,6 @@
 import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
+import {creatorNote,parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
 import './console/console.css';
 import {AccountMenu,Icon,ThemeToggle,logoUrl} from './console/ui';
@@ -111,7 +111,7 @@ function App(){
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&sidebarStudio&&<StudioHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!redesign&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
  <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
- {catalog.creator&&<p className="status creator-allowance">Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. Each new project needs a subscription code from OdooTec.</p>}
+ {catalog.creator&&<p className="status creator-allowance">Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. {creatorNote(catalog.creator)}</p>}
  {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
  <p className="refresh-note">Updates every 15 seconds · Open shows branch History.</p></section>}
  </main>{createCatalog&&<CreateProject catalog={createCatalog} demo={demo} onClose={()=>setCreateCatalog(null)} onCreated={name=>{setCreateCatalog(null);

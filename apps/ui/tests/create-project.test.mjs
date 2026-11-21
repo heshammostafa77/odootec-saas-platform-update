@@ -83,3 +83,11 @@ test('customer repositories: a creator links an existing repository of theirs or
  const parsed=parseRepositories({repositories:[],baseDomain:'example.com',installationUrl:null,accounts:['cust','bad name'],connect:true});
  assert.deepEqual(parsed.accounts,['cust']);assert.equal(parsed.connect,true);
 });
+test('the creator note explains the free trial, the subscription code and the GitHub connection',async()=>{
+ const {creatorNote}=await import('../src/projects.ts');
+ assert.match(creatorNote({maxProjects:3,used:0,trial:{days:7,maxProjects:1,used:0,releases:[]}}),/free 7-day trial/);
+ assert.match(creatorNote({maxProjects:3,used:1,trial:{days:7,maxProjects:1,used:1,releases:[]}}),/free trial is used/);
+ assert.equal(creatorNote({maxProjects:3,used:0}),'Each new project needs a subscription code from OdooTec.');
+ assert.match(creatorNote({maxProjects:3,used:0,github:{connected:false}}),/Connect your GitHub account/);
+ assert.doesNotMatch(creatorNote({maxProjects:3,used:0,github:{connected:true}}),/Connect/);
+});
