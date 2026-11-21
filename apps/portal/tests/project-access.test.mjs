@@ -366,3 +366,20 @@ test('customer repositories: a rename is confirmed with GitHub by ID and recorde
  seen.length=0;assert.equal((await f.call('/api/project-branches?project=other',{login:'owner',id:1})).status,200);
  assert.equal(seen[0][0],'https://api.github.com/repos/cust-org/shop/branches?per_page=100&page=1','calls use the new name');
 });
+test('first sign-in: a new creator goes straight on to Connect GitHub; collaborators, connected and postponed users do not; Cancel lands on Projects',async t=>{
+ const {sealToken}=await import('../chart/app/customer-github.mjs');
+ const accounts=accountStore(),f=fixture(customerConfig,null,{githubAccounts:accounts});let user={id:77,login:'cust'};
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
+ const signIn=(extra='')=>f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie({})+extra});
+ assert.equal((await signIn()).headers.Location,'/github/connect-repositories','a brand-new user');
+ assert.equal((await signIn('; hmlab_connect_later=1')).headers.Location,'/projects','postponed after Cancel');
+ accounts.rows[77]={id:'77',login:'cust',sealedToken:sealToken('synthetic','77','gho_x')};
+ assert.equal((await signIn()).headers.Location,'/projects','already connected');
+ user={id:20,login:'developer'};assert.equal((await signIn()).headers.Location,'/projects','a collaborator is never prompted');
+ user={id:77,login:'cust'};delete accounts.rows[77];
+ const off=fixture({...customerConfig,customerRepositories:{enabled:false}},null,{githubAccounts:accounts});
+ assert.equal((await off.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie({})})).headers.Location,'/projects','off unless customer repositories are on');
+ const cancel=await f.call('/github/callback?error=access_denied&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie({purpose:'repositories',uid:77})});
+ assert.equal(cancel.status,303);assert.equal(cancel.headers.Location,'/projects');assert.match(String(cancel.headers['Set-Cookie']),/hmlab_connect_later=1/);
+ assert.equal((await f.call('/github/callback?error=access_denied&state=other',undefined,'GET',undefined,{cookie:oauthCookie({purpose:'repositories',uid:77})})).status,400,'a mismatched state is still refused');
+});

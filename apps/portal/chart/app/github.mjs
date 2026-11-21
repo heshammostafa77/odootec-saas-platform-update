@@ -3013,6 +3013,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } else if (path === '/github/callback' && req.method === 'GET' && configured) {
         const state = unpack(req, 'hmlab_oauth');
         res.setHeader('Set-Cookie', cookie('hmlab_oauth', '', 0));
+        // Cancel on GitHub's repository screen: back to Projects, and no automatic prompt for 30 days.
+        if (state?.purpose === 'repositories' && url.searchParams.get('error') && state.state === url.searchParams.get('state')) {
+          res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0), cookie('hmlab_connect_later', '1', 2592000)]);
+          redirect('/projects');
+          return true;
+        }
         const code = url.searchParams.get('code');
         if (!code || !state || state.state !== url.searchParams.get('state')) {
           send(400, { error: 'Invalid or expired GitHub sign-in. Start again from Projects.' });
@@ -3036,15 +3042,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           }
           return true;
         }
-        const projectAccess = ownerSession(user) || (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data)) ||
-          Boolean(await creatorGrant(user));
-        if (!projectAccess && !await canViewSaas(user)) {
+        const owner = ownerSession(user), member = (await dynamicProjects()).some(p=>projectRole(user,ownerSession,p.record.data));
+        const creator = !owner && await creatorGrant(user), projectAccess = owner || member || Boolean(creator);
+        const saasViewer = !owner && !member && await canViewSaas(user);
+        if (!projectAccess && !saasViewer) {
           send(403, { error: 'This GitHub account has no HMLAB access.' });
           return true;
         }
         res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
           cookie('hmlab_session', pack({ login: user.login, id:user.id, exp: Date.now() + 28800000 }), 28800)]);
-        redirect(projectAccess ? '/projects' : '/projects?screen=saas-subscriptions');
+        // Odoo.sh-style first sign-in: a new creator (no project, no SaaS access, GitHub not connected,
+        // not postponed) goes straight on to Connect GitHub. Collaborators and viewers never do.
+        const newCreator = customerRepos && creator && !member && !saasViewer && !/(?:^|;\s*)hmlab_connect_later=1(?:;|$)/.test(req.headers.cookie || '') &&
+          !await userToken(user.id);
+        redirect(newCreator ? '/github/connect-repositories' : projectAccess ? '/projects' : '/projects?screen=saas-subscriptions');
       } else if (path === '/api/projects' && req.method === 'POST') {
         const creator = session && !ownerSession(session) ? await creatorGrant(session) : null;
         if (session && !ownerSession(session) && !creator) { send(403, { error: 'Only the platform owner can create projects.' }); return true; }
