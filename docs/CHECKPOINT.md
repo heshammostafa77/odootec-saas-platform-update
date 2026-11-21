@@ -6989,5 +6989,20 @@ FortiGate could clamp for the whole LAN.
   unchanged. Checked: `/ui-preview/` 200, `/api/projects` 200, `/github/login` 303, new bundle
   served, no errors in the pod log.
 - Rollback: `helm rollback platform-ui-preview 87 -n hmlab-platform`.
+
+## Fix: Odoo Workers cron changes crashed (deployed 2026-11-21)
+
+- Bug in `platform-setup` 231: an Odoo Workers Apply that changed the cron count failed with
+  `Cannot read properties of undefined (reading 'refusals')` (the handler read `.result` from
+  `runtime.review`, which returns `{ status, body }`), before the Deployment patch, so neither cron nor
+  HTTP workers changed. Found when `build-e2e-test` Production stayed threaded with cron 0.
+- PR #253 merged as `2918fbf`: reads `body.refusals`, answers a failed review with its status, and
+  adds an end-to-end endpoint test through the real `projectRuntime` (`githubRoutes` takes optional
+  `runtimeFacts` for tests). The test fails on the old code.
+- `platform-setup` 231 → **232** (`--reset-then-reuse-values`). Render diff: `github.mjs.gz` and its
+  checksum only; deployed manifest matches the render, values unchanged. Checked: `/api/projects` 200,
+  `/github/login` 303, fixed code loaded in the pod, no errors in the log.
+- The owner must apply Odoo Workers again for `build-e2e-test`; nothing was changed for them.
+- Rollback: `helm rollback platform-setup 231 -n hmlab-platform` (brings the bug back).
 - Next idea (not started): Production size presets (CPU/memory/disk) in the portal; first check
   whether the storage class allows volume expansion and the nodes' free memory.
