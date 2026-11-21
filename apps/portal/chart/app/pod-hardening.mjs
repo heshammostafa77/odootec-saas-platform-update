@@ -18,12 +18,28 @@ const odooContainers = new Set(['odoo', 'source', 'build-addon']);
 // Capabilities become exactly drop: [ALL]; any added capability is removed.
 const merged = (current, wanted) => ({ ...current, ...wanted, capabilities: { drop: ['ALL'] } });
 
+// The Odoo image's /entrypoint.sh turns PASSWORD into `odoo --db_password <value>`, which any
+// process listing (`ps`, /proc/<pid>/cmdline, the node) shows. It skips that argument when
+// PGPASSWORD is set, and Odoo (libpq) then reads the password from the environment, which only
+// the same user and root can read (security review 2026-11-21, N3). PASSWORD stays for the
+// platform's own scripts (report.url sync, Shell psql, HMLAB_SESSION_DSN).
+export function passwordFromEnvironment(container) {
+  const env = container.env || [];
+  const password = env.findIndex(entry => entry.name === 'PASSWORD' && entry.valueFrom?.secretKeyRef);
+  if (password < 0 || env.some(entry => entry.name === 'PGPASSWORD')) return container;
+  container.env = [...env.slice(0, password + 1),
+    { name: 'PGPASSWORD', valueFrom: structuredClone(env[password].valueFrom) }, ...env.slice(password + 1)];
+  return container;
+}
+
 // Hardens a pod spec in place and returns it. Unknown containers are left unchanged.
 export function hardenOdooPod(spec) {
   spec.securityContext = { ...spec.securityContext, seccompProfile: { type: 'RuntimeDefault' } };
   for (const container of [...(spec.initContainers || []), ...(spec.containers || [])]) {
-    if (odooContainers.has(container.name)) container.securityContext = merged(container.securityContext, odooContainerSecurity);
-    else if (container.name === 'gateway') container.securityContext = merged(container.securityContext, nginxContainerSecurity);
+    if (odooContainers.has(container.name)) {
+      container.securityContext = merged(container.securityContext, odooContainerSecurity);
+      passwordFromEnvironment(container);
+    } else if (container.name === 'gateway') container.securityContext = merged(container.securityContext, nginxContainerSecurity);
   }
   return spec;
 }

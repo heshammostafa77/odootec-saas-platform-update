@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hardenOdooPod, nginxContainerSecurity, odooContainerSecurity } from '../chart/app/pod-hardening.mjs';
+import { hardenOdooPod, nginxContainerSecurity, odooContainerSecurity, passwordFromEnvironment } from '../chart/app/pod-hardening.mjs';
 import { provisionProject } from '../chart/app/project-workload.mjs';
 
 const hardened = security => security.runAsNonRoot === true && security.allowPrivilegeEscalation === false &&
@@ -39,4 +39,37 @@ test('new project Deployments are hardened in both proxy modes, including the le
     const gateway = pod.containers.find(c => c.name === 'gateway');
     assert.equal(gateway ? gateway.securityContext.runAsUser : 'none', proxyMode === 'nginx' ? 101 : 'none');
   }
+});
+
+test('Odoo containers get PGPASSWORD from the same Secret so the entrypoint passes no --db_password', () => {
+  const secret = { secretKeyRef: { name: 'sample-db-app', key: 'password' } };
+  const spec = hardenOdooPod({ initContainers: [{ name: 'build-addon', env: [{ name: 'HOST', value: 'db' }, { name: 'PASSWORD', valueFrom: secret }, { name: 'X', value: '1' }] }],
+    containers: [{ name: 'odoo', env: [{ name: 'PASSWORD', valueFrom: secret }] },
+      { name: 'gateway', env: [{ name: 'PASSWORD', valueFrom: secret }] }] });
+  assert.deepEqual(spec.initContainers[0].env.map(e => e.name), ['HOST', 'PASSWORD', 'PGPASSWORD', 'X']);
+  const odoo = spec.containers[0].env;
+  assert.deepEqual(odoo.find(e => e.name === 'PGPASSWORD').valueFrom, secret);
+  assert.notEqual(odoo.find(e => e.name === 'PGPASSWORD').valueFrom, odoo.find(e => e.name === 'PASSWORD').valueFrom);
+  assert.deepEqual(spec.containers[1].env.map(e => e.name), ['PASSWORD'], 'non-Odoo containers are left alone');
+  // Idempotent, never overrides an existing PGPASSWORD, and ignores literal (local trust) passwords.
+  const again = structuredClone(spec);
+  hardenOdooPod(again);
+  assert.deepEqual(again, spec);
+  const own = { name: 'odoo', env: [{ name: 'PASSWORD', valueFrom: secret }, { name: 'PGPASSWORD', value: 'kept' }] };
+  assert.deepEqual(passwordFromEnvironment(structuredClone(own)), own);
+  const local = { name: 'odoo', env: [{ name: 'PASSWORD', value: 'unused-local-trust' }] };
+  assert.deepEqual(passwordFromEnvironment(structuredClone(local)), local);
+  assert.deepEqual(passwordFromEnvironment({ name: 'odoo' }), { name: 'odoo' });
+});
+
+test('new project Deployments read the database password from PGPASSWORD', async () => {
+  const objects = [];
+  await provisionProject(async (_path, object) => { objects.push(object); return { status: 201 }; },
+    { owner: 'admin', provisioning: { odooImage: 'odoo:20', nginxImage: 'nginx-unprivileged', databaseInstances: 1 } },
+    { project: 'sample', stateName: 'project-sample', workloadNamespace: 'test', workloadDeployment: 'sample-odoo',
+      record: { data: { odooRelease: '20-community', proxyMode: 'envoy-only' } } }, 'key');
+  const pod = objects.find(object => object.kind === 'Deployment').spec.template.spec;
+  const odoo = pod.containers.find(c => c.name === 'odoo');
+  assert.deepEqual(odoo.env.find(e => e.name === 'PGPASSWORD')?.valueFrom, { secretKeyRef: { name: 'sample-db-app', key: 'password' } });
+  assert.ok(!odoo.args.some(arg => arg.startsWith('--db_password')));
 });
