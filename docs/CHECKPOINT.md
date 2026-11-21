@@ -3,6 +3,44 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Rehearsal namespaces retired (N5) (2026-11-21)
+
+Owner approved retiring them and wiping their data. Done at 13:47 UTC.
+
+- **Before:**
+  - Nothing outside the namespaces referred to them: no NetworkPolicy, HTTPRoute, alert rule,
+    monitor or Helm release.
+  - In the repo, only `providers/hmlab/ext-backup/run.sh` lists them, as namespaces it *excludes*,
+    which is harmless.
+  - No other PV used their directories, and their three storage classes had no other PVs.
+- **Deleted:**
+
+  | Namespace | Contents |
+  | --- | --- |
+  | `hmlab-restore-test` | `platform-db-restore`, a copy of the platform DB from 2026-11-04 |
+  | `hmlab-odoov20-restore` | `odoov20-first-restore` DB and the `odoov20-restore-odoo` deployment |
+  | `hmlab-failover-pilot` | `odoo-pilot-db` (2 instances, synthetic) and the `odoo-pilot` deployment |
+  | `hmlab-c-2gi-rehearsal` | only a deny-all NetworkPolicy |
+
+  - PVs `hmlab-postgres-restore-w01`, `hmlab-odoov20-restore-w01` and
+    `hmlab-failover-pilot-k8s-w01`/`-w02` were deleted after checking each was `Released` with the
+    expected claim.
+  - Storage classes `hmlab-postgres-restore-local`, `hmlab-odoov20-restore-local` and
+    `hmlab-failover-pilot` were deleted.
+  - Removed on disk, each checked as referenced by no PV and not mounted:
+    - w01: `/var/lib/hmlab-volumes/{platform-db-restore,odoov20-first-restore,hmlab-failover-pilot}`
+    - w02: `/var/lib/hmlab-volumes/hmlab-failover-pilot`
+
+    About 1.7 GB in total. This is not a secure erase (see N15).
+- **After:**
+  - Every remaining local PV directory exists, and every PV is Bound.
+  - All 19 CNPG clusters are healthy and all 15 tenant deployments are Ready.
+  - The portal and Store return 200.
+- **Not touched:** the live `platform-db`, and the `odoov20-db/` backups in RustFS, which are
+  object-locked.
+- **Follow-up:** drop the three names from the `EXCLUDED_NS` list in `ext-backup/run.sh`
+  (cosmetic).
+
 ## openebs and hmlab-monitoring labelled privileged (N8 step 4) (2026-11-21)
 
 Since 13:38 UTC: `enforce=privileged`, `warn=baseline`, `audit=baseline`. Neither namespace is
