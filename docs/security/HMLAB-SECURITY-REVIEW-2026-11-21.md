@@ -327,7 +327,7 @@ short-lived identity.
    move `hmlab-projects` and `demos-projects` to `restricted`, with `warn=restricted` first for a
    day.
 3. Declare `runAsNonRoot` on the registry's two containers, which already run as uid 1000 and 101
-   (#309), and pin their images. Then label `hmlab-platform` `restricted`.
+   (#306), and pin their images. Then label `hmlab-platform` `restricted`.
 4. Label `openebs` and `hmlab-monitoring` `enforce=privileged` explicitly, with
    `warn=baseline`, so that the exception is documented.
 
