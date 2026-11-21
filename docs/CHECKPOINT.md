@@ -7289,4 +7289,15 @@ FortiGate could clamp for the whole LAN.
   after a zero-reference check. Every project and demo is on `hmlab-lvm`; worker root disks are 30 and
   40 GiB used. Rollback: `helm rollback platform-setup 236` / `helm rollback demos-engine 14` (the
   classes themselves would need recreating). Pool manifests in the repo are historical.
+- **Production Size in Project Settings (deployed 2026-11-21):** PR #282 merged as `3230a6e`;
+  `platform-setup` 238 → **239** and `platform-ui-preview` 88 → **89** (no values change; the UI build is
+  `classic`, so the redesign previews' shared code stays off). `/api/project-size`: Small, Medium or
+  Large CPU/memory presets for Production Odoo (one restart), refused if the Odoo Workers limits would
+  not fit or the worker cannot reserve the memory. Database and rollback disks grow online on
+  `hmlab-lvm` (upward only, at most 200 GiB, within the worker's free space). Read-only for SaaS
+  subscriptions, whose size the Store owns. The provisioning Role gained `patch` on claims. Live test
+  11:04 UTC: the owner grew e2e-test's database disk from 3 to 4 GiB in the portal. It finished in about
+  40 s, with no PostgreSQL or Odoo restart and the site at 200. A preset change has not been tried live yet.
+  Rollback: `helm rollback platform-setup 238` / `helm rollback platform-ui-preview 88`.
+  Next: the Store side (SaaS compute and disk changes, with the same worker-limit check).
 
