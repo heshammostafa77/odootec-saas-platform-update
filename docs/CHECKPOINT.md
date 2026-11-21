@@ -3,6 +3,52 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal 245 / UI 93: self-service sign-up, one-week trials and customer-owned GitHub repositories (2026-11-21)
+
+Owner approved merging and deploying. PRs #304 (self-service and trials) and #311 (Odoo.sh model,
+replacing #309, which GitHub closed when its stacked base branch was deleted) merged as `662c884`.
+
+- **What is live (both flags on):**
+  - `github.selfService.enabled`: any GitHub account may sign in and is a project creator with the
+    default allowance (3 projects, Admin of its own projects only).
+    - Without a subscription code a project is a **free trial**: 7 days at most, Community, 1
+      Staging and 1 Development branch.
+    - Each GitHub account gets one trial ever, and at most 10 trials run at once.
+    - A `SUB-` code gives the code's full terms and every edition.
+  - `github.customerRepositories.enabled`: creators click **Connect GitHub**, a second OAuth
+    authorization (`repo`, `admin:repo_hook`, `read:org`).
+    - The portal then creates or links a repository **on the creator's own account or
+      organization**, adds PRD and a push webhook on `/github/repo-webhook`, and uses only that
+      creator's sealed token for the project.
+    - The owner and managed SaaS are unchanged and keep the App installation.
+- **Catalog:** `scripts/github-accounts.psql` applied on `platform-db-2` (primary, database
+  `platform`) from `662c884`. `portal_catalog.github_accounts` exists and is empty.
+  `portal_catalog_app` may write it; PUBLIC may not read it.
+- **`platform-setup` 244 → 245** (`--reset-then-reuse-values --set github.selfService.enabled=true
+  --set github.customerRepositories.enabled=true`).
+  - Before: live `github.mjs` equalled `main` just before #304.
+  - The render diff showed only:
+    - `customer-github.mjs` (new), `project-catalog.mjs`, `project-creators.mjs`, `subscriptions.mjs`
+    - `github.mjs.gz` and `server.mjs.gz` (decompressed: only this work)
+    - `github.json` (only `selfService` and `customerRepositories`)
+    - the app checksum
+  - After: the manifest equals the render (apart from Helm's trailing blank lines). The values
+    changed only by the two flags, and the installation ID was kept.
+- **`platform-ui-preview` 92 → 93** (`--reset-then-reuse-values`). The UI package from `662c884`
+  (115 tests, 251817 bytes) changed only the bundle. The manifest equals the render and the values
+  are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303, `/github/connect-repositories` 403 without
+  sign-in, unsigned `/github/repo-webhook` 401, no errors in the new pod's logs.
+- **Not yet verified end to end:** a real Connect GitHub, a customer repository, a trial
+  deployment and a push. They need a spare GitHub account of the owner's; never test on real
+  tenants.
+- **Known limits:**
+  - A renamed or transferred customer repository needs re-linking.
+  - The webhook stays on the customer's repository after project deletion; its pushes are ignored.
+  - Organizations that restrict third-party apps must approve the login OAuth app.
+- **Rollback:** `helm rollback platform-setup 244` and `helm rollback platform-ui-preview 92`, or
+  upgrade with either flag set to `false`. The new table can stay; it is unused when the flag is off.
+
 ## Rehearsal namespaces retired (N5) (2026-11-21)
 
 Owner approved retiring them and wiping their data. Done at 13:47 UTC.
