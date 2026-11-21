@@ -297,8 +297,9 @@ short-lived identity.
 > - A demo placeholder pod was recreated under enforcement.
 >
 > **Step 1 done the same day (13:21 UTC):** `cnpg-system`, `cert-manager`, `envoy-gateway-system` and
-> `hmlab-transfer` enforce, warn and audit at `restricted`. Remaining: steps 3 and 4 below (the
-> registry, then `hmlab-platform`; explicit `privileged` for `openebs` and `hmlab-monitoring`).
+> `hmlab-transfer` enforce, warn and audit at `restricted`. **Step 3 done:** the registry declares
+> `runAsNonRoot` (#306), and `hmlab-platform` has been `restricted` since 13:35 UTC. Remaining:
+> step 4 below, an explicit `privileged` label for `openebs` and `hmlab-monitoring`.
 >
 > Earlier: step 2 (code) is live in portal 242 (#291). The build backup Job's `database`
 > container sets `runAsNonRoot`: a server dry-run in a `restricted` namespace rejected the old

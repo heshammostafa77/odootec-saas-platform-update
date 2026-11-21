@@ -21,8 +21,16 @@ note and that action preserve deployment and verification history.
     returned 201 with the same digest, so storage is still writable.
 - Log noise, not caused by this change: registry 3.0's OpenTelemetry exporter fails to reach
   `localhost:4318` every 10 s. Follow-up: set `OTEL_TRACES_EXPORTER=none`.
-- `hmlab-platform` (not Helm-owned) now dry-runs clean under `restricted`. Labelling it is the next
-  N8 step.
+- **`hmlab-platform` labelled `restricted`** (enforce, warn and audit) at 13:35 UTC. It is not
+  Helm-owned, so the label persists.
+  - Before: the dry-run was clean. None of its 7 Helm releases has hook Jobs, and there are no
+    Jobs or CronJobs; the portal's Role there cannot create pods.
+  - After: a deleted `ui-cc` preview pod was recreated and admitted. All 8 pods are Running with no
+    `FailedCreate` events, and `platform-db` is healthy and archiving.
+  - The portal, `/ui-cc/`, `/ui-pb/`, `/ui-ss/` and `/ui-preview/` return 200, and the registry
+    `/v2/` returns 401.
+  - Rollback: `kubectl label ns hmlab-platform pod-security.kubernetes.io/enforce-` (and `warn-`,
+    `audit-`).
 - Rollback: `helm rollback hmlab-registry 5`.
 
 ## Infrastructure namespaces enforce Pod Security restricted (N8 step 1) (2026-11-21)
