@@ -66,7 +66,7 @@ def overrides(bundle):
         'cnpgCluster':STORE_RELEASE+'-db','preview':False,'acceptRequests':True,'initializeSchema':True,'trustProxy':1,'csp':'enforce',
         'smtpSecret':secret('store-smtp'),'hmlabSecret':secret('store-tenant'),'reportingSecret':secret('saas-report'),
         'mfaSecret':secret('store-mfa'),'managedHmlabSecret':secret('managed-saas'),
-        'gateway':{'name':install+'-gateway','namespace':ns,'listener':'https','hsts':'max-age=300'},
+        'gateway':{'name':install+'-gateway','namespace':ns,'listener':'https','hsts':'max-age=31536000'},
         'hmlabApi':{'managedUrl':'http://'+release['portal']+'-internal.'+ns+'.svc:8081'},
         'internalApi':{'port':4174,'publicFallback':False},
         'networkPolicy':{'enabled':True,'gatewayNamespace':ns,'defaultDenyIngress':True,
