@@ -103,7 +103,7 @@ affect OpenEBS provisioning.
 
 ### N2 One object-store key for every backup
 
-> **Step 1 partly done on 2026-11-21.** Versioning is **Enabled** on `hmlab-postgres`, with the
+> **Step 1 done on 2026-11-21.** Versioning is **Enabled** on `hmlab-postgres`, with the
 > lifecycle rule `hmlab-noncurrent-30d`, which was set first:
 >
 > - non-current versions expire after 30 days
@@ -119,9 +119,15 @@ affect OpenEBS provisioning.
 > At enablement the bucket held 2.55 GiB in 1,364 objects (about 0.28 GiB a day) on a 100 GiB
 > disk.
 >
-> This protects against accidental deletes and overwrites, and against retention removing the
-> last good copy. It does **not** stop a holder of the shared key from deleting versions too.
-> Object lock is still off, and steps 2–4 (scoped keys) remain open.
+> **Object lock: COMPLIANCE, 14 days** (11:03 UTC). The shared key was shown to bypass
+> GOVERNANCE, so COMPLIANCE was chosen.
+>
+> - Every object written since then cannot be deleted or overwritten for 14 days, even with the
+>   shared key.
+> - Barman WAL and the tenant backup Job were both checked writing locked objects.
+> - Objects from before 11:03 are protected by versioning only.
+>
+> Steps 2–4 (scoped keys) remain open: the shared key can still **read** every dump.
 
 **High.** The Secret `hmlab-rustfs` holds the **same** access key (identical hash) in
 `hmlab-platform`, `hmlab-projects`, `odootec-store`, `odootec-demos`, `demos-engine`,
@@ -143,7 +149,7 @@ credential.
 
 1. Turn on bucket versioning and object lock (governance, about 14 days) on RustFS, and check
    whether any older off-host copy exists (see the separate external-backup work).
-   **Versioning and noncurrent expiry done 2026-11-21. Object lock still off.**
+   **Done 2026-11-21: versioning, noncurrent expiry and COMPLIANCE object lock for 14 days.**
 2. Create RustFS users per purpose with prefix-scoped policies: tenant dumps (`PutObject` only on
    `hmlab-postgres/projects/*`), one per CNPG namespace (its prefix only), and etcd (a separate
    bucket). The portal's restore path gets a read-only user.
@@ -478,7 +484,7 @@ Skip both if the cutover is close.
 
 Each step needs separate approval, because it changes the cluster.
 
-1. **N2 step 1:** RustFS versioning is done (2026-11-21). Object lock is still off.
+1. **N2 step 1:** done on 2026-11-21: RustFS versioning plus COMPLIANCE object lock for 14 days.
 2. **N15 decision:** LUKS under `hmlab-lvm` with an online `pvmove`, worker by worker (no
    tenant downtime), or record that HMLAB accepts the risk.
 3. **N1:** add the PV admission policy to the portal chart (a PR, then a portal upgrade with

@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## RustFS object lock: COMPLIANCE, 14 days (2026-11-21)
+
+Security review N2 step 1, completed. Bucket `hmlab-postgres`, set at **11:03 UTC** on top of
+versioning and the 30-day noncurrent lifecycle rule.
+
+- **Throwaway-bucket tests first.**
+  - Lock can be enabled at bucket creation and also added to an existing versioned bucket.
+  - Uploads without `Content-MD5`, single and multipart, are accepted, so existing clients are
+    unaffected.
+  - New objects get the default retention.
+  - Delete by key returns 204 and leaves a delete marker. This is how Barman, the backup worker,
+    the portal and the etcd job delete. Deleting a locked version returns 403.
+  - **The shared `hmlab-rustfs` key can bypass GOVERNANCE.** That is why the owner chose
+    COMPLIANCE.
+  - A 1-day COMPLIANCE bucket refused deleting a version with the bypass header, and refused
+    shortening the retention. Delete by key still worked, and the locked version stayed readable.
+- **Change:** default retention `COMPLIANCE`, 14 days. Read back intact, lifecycle still present.
+- **Checks after:**
+  - `platform-db` WAL `000000040000000100000076` archived with 0 failures, locked until
+    2026-12-05. All four Barman clusters report `ContinuousArchivingSuccess`.
+  - A manual run of the disposable `loadtest1` daily backup CronJob (Job
+    `…-daily-objectlock-check`, removed afterwards) uploaded a 4.2 MB backup, locked until
+    2026-12-05.
+- **Effect:**
+  - Every object written from now on cannot be deleted or overwritten for 14 days by anyone,
+    including the RustFS root key. Retention deletes still work, and the data stays as
+    non-current versions until the lock and the 30-day lifecycle rule both allow expiry.
+  - Objects written before 11:03 have no lock. They are protected only by versioning.
+  - A mistaken large upload also stays for 14 days, so watch the RustFS disk (100 GiB).
+- **Cannot be undone:** object lock cannot be disabled on a bucket. The default retention can be
+  removed for future objects, but versions already locked stay locked until their date.
+- **Leftover:** bucket `hmlab-objectlock-test-compliance` holds one 1-byte probe locked until
+  **2026-11-22 11:03 UTC**. After that, delete the probe version and the bucket. The other two
+  test buckets are already deleted.
+
 ## RustFS backup bucket versioning enabled (2026-11-21)
 
 Security review N2 step 1 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`). Bucket
