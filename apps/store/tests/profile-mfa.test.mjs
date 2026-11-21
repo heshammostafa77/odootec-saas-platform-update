@@ -64,7 +64,9 @@ test('profile edits and optional customer sign-in codes; administrators keep the
   assert.match(setup.body.secret, /^[A-Z2-7]{32}$/);
   assert.equal((await post(first)('/mfa/enable', { code: codeFor(setup.body.secret, 5) })).status, 422);
   assert.equal((await call('/profile', { cookie: first })).body.mfa.enrolled, false);
-  const enabled = await post(first)('/mfa/enable', { code: codeFor(setup.body.secret) });
+  // Keep the exact string: recomputing it later gives a new, unused code once the 30-second window rolls over.
+  const enrollmentCode = codeFor(setup.body.secret);
+  const enabled = await post(first)('/mfa/enable', { code: enrollmentCode });
   assert.equal(enabled.status, 200);
   assert.equal(enabled.body.recoveryCodes.length, 10);
   const { secret } = setup.body;
@@ -85,7 +87,7 @@ test('profile edits and optional customer sign-in codes; administrators keep the
     assert.equal(blocked.body.mfa, 'required');
   }
   assert.equal((await post(second.cookie)('/mfa/disable', { code: codeFor(secret, 1) })).status, 403);
-  assert.equal((await post(second.cookie)('/mfa/verify', { code: codeFor(secret) })).status, 422); // used at enrollment
+  assert.equal((await post(second.cookie)('/mfa/verify', { code: enrollmentCode })).status, 422); // used at enrollment
   assert.equal((await post(second.cookie)('/mfa/verify', { code: codeFor(secret, 1) })).status, 200);
   assert.equal((await call('/subscriptions', { cookie: second.cookie })).status, 200);
   assert.ok(Date.parse((await call('/profile', { cookie: second.cookie })).body.profile.previousSignInAt));
