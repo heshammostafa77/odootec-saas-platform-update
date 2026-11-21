@@ -7099,4 +7099,10 @@ FortiGate could clamp for the whole LAN.
   `github.json` (the new setting), PV `patch` in the storage-reader ClusterRole and the checksum. The
   deployed manifest matches the render. Rollback: `helm rollback platform-setup 232 -n hmlab-platform`.
   Next: move e2e-test's rollout-backup volume, then other internal projects one at a time.
+- **e2e-test rollout-backup volume moved to `hmlab-lvm` (2026-11-21):** both e2e-test Production
+  volumes are now growable. The old pool volumes `pool-10` (database) and `pool-01` (rollout backups)
+  are *Released* and kept as rollbacks. Lesson: delete a project's finished build pods before deleting
+  its backup claim, or the claim sticks in *Terminating* (pvc-protection) and blocks Production
+  builds. Steps: `providers/hmlab/manifests/openebs-lvm/README.md`. Still to test: a Production build
+  that changes a module, so a rollback snapshot is written to the new volume.
 
