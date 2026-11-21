@@ -63,10 +63,13 @@ only the keys below.
 5. **Pilot provisioner.** `kubectl apply -f apps/store/provisioner/pilot.yaml`, then
    `kubectl -n odootec-construction-pilot delete httproute construction-provisioner`.
 6. **Verify from outside the cluster.** These must return 404:
-   `https://portal.dev.odootec.com/api/internal/managed-saas`,
-   `https://portal.dev.odootec.com/api/saas-packages/source`,
+   `https://portal.dev.odootec.com/api/internal/managed-saas` and
    `https://store.dev.odootec.com/api/internal/saas-subscriptions`.
-   `provisioner.dev.odootec.com` must no longer route.
+   `https://portal.dev.odootec.com/api/saas-packages/source` must return **401**. The route was
+   removed with the construction pilot (L4), and the portal answers any unknown `/api/*` path with
+   401 before routing, so 401 there means no handler. `provisioner.dev.odootec.com` must no longer
+   route: the gateway answers 404. Corrected 2026-11-21 (security review N14); this step
+   previously expected 404 for `/api/saas-packages/source`.
 7. **Rotate the tokens** that were reachable publicly: the managed SaaS provider
    token (Secret `hmlab-managed-saas-provider` in both namespaces), `saas-store-report`,
    `construction-provisioner-auth` and the package reader token. Update each pair
