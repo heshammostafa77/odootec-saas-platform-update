@@ -3,6 +3,53 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## RustFS scoped keys per namespace (2026-11-21)
+
+Security review N2 steps 2–4. PR #288 adds `providers/hmlab/rustfs/scoped_keys.py`
+(`plan`, `apply <ns>`, `check <ns>`).
+
+- Before: every namespace's `hmlab-rustfs` held the RustFS **admin** key.
+- How:
+  - RustFS users and policies are created through the admin API (`/rustfs/admin/v3`, plain JSON).
+  - Each key goes into the namespace's existing `hmlab-rustfs` Secret, with the same name and
+    keys, so no chart or ObjectStore change.
+  - The old Secret is saved first to `~/.hmlab/rustfs-secret-backups/` on cp01 (0600).
+  - The admin key is kept in `kube-system/hmlab-rustfs-admin`.
+  - The Secret is swapped only after the new key passes: own prefix and HeadBucket allowed;
+    reading, writing or deleting another prefix, bucket configuration and the admin API denied.
+- A throwaway probe user and policy confirmed the scoping, then were deleted. Two tiny locked
+  versions under `hmlab-n2-probe/` expire on their own.
+- The first `apply` stopped before changing anything: RustFS only allows HeadBucket with an
+  unconditioned `s3:ListBucket`, and Barman fails on 403. **Owner decision:** one bucket, with
+  bucket-wide listing. Names and sizes are visible, contents are not.
+- **Pilot `demos-engine`.** With the policy briefly read-only, WAL `…0026` failed to archive, which
+  proves the Barman sidecar uses the scoped key (it reads the Secret through the API, without a
+  restart). Restoring write access archived it.
+- Rollout, 11:26–11:31 UTC, one namespace at a time:
+
+  | Namespace | User | Verified |
+  | --- | --- | --- |
+  | `odootec-demos` | `hmlab-odootec-demos` | WAL archived, 0 new failures |
+  | `kube-system` | `hmlab-etcd-snapshot` | manual etcd snapshot Job: 223 MB uploaded, 8 kept |
+  | `odootec-store` | `hmlab-odootec-store` | WAL archived; on-demand base backup completed |
+  | `hmlab-projects` | `hmlab-project-backups` | manual `loadtest1` daily backup; existing backup readable; multi-object delete allowed in its prefix and denied under `hmlab-etcd/`; platform WAL 403 |
+  | `hmlab-platform` | `hmlab-platform` | WAL archived; on-demand base backup completed; portal pod restarted (env from the Secret) and now uses `hmlab-platform`; listing backups through the portal's `backupStore` works |
+
+- Deleted the unused copies in `hmlab-restore-test` and `hmlab-odoov20-restore` (saved first).
+  Neither cluster archives.
+- Afterwards: a sweep of every Secret finds the admin key only in `kube-system/hmlab-rustfs-admin`.
+  All four Barman clusters report `ContinuousArchivingSuccess`.
+- Left behind: on-demand Backup objects `odootec-store-db-scoped-key-check` and
+  `platform-db-scoped-key-check` (records only). The test Jobs were deleted.
+- Rollback for one namespace: `kubectl apply -f ~/.hmlab/rustfs-secret-backups/<ns>-hmlab-rustfs-<time>.json`.
+  Restart the portal pod for `hmlab-platform`. The backups hold the admin key: delete them once
+  tonight's scheduled backups (00:30 Store, 01:00 tenants, 02:30 etcd) have succeeded.
+- Follow-ups:
+  - per-project keys for tenant backups (portal code)
+  - move the admin key off-cluster and delete `kube-system/hmlab-rustfs-admin`; cluster-wide
+    Secret readers can still reach it
+  - etcd has grown to 328 MB, up from 181 MB after the 2026-11-16 cleanup
+
 ## RustFS object lock: COMPLIANCE, 14 days (2026-11-21)
 
 Security review N2 step 1, completed. Bucket `hmlab-postgres`, set at **11:03 UTC** on top of

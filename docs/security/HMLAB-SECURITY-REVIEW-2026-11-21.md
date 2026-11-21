@@ -23,7 +23,7 @@ listed.
 | ID | Severity | Finding | First fix |
 | --- | --- | --- | --- |
 | [N1](#n1-portal-identity-can-mount-any-node-path-as-root) | **High** | Portal and demos-engine identities can create `local` PVs at any node path. Pod Security does not check PVs, so a compromised portal can mount a node's `/` as root. | ValidatingAdmissionPolicy on PVs |
-| [N2](#n2-one-object-store-key-for-every-backup) | **High** | One RustFS key in 8 namespaces, including tenant backup Jobs, reaches every tenant dump, the platform and Store WAL and the etcd and PKI snapshots. ObjectStores have no client-side encryption. | Scoped RustFS users, versioning and object lock |
+| [N2](#n2-one-object-store-key-for-every-backup) | ~~High~~ **Mostly fixed 2026-11-21** | One RustFS admin key in 8 namespaces reached every backup. Now each namespace has its own prefix-scoped key, and backups are versioned with a COMPLIANCE lock. Still open: tenants share one key, keys can list names bucket-wide, and there is no client-side encryption. | Per-tenant keys (portal code), encryption |
 | [N3](#n3-odoo-database-password-on-the-command-line) | ~~Medium~~ **Fixed 2026-11-21** | The Odoo DB password was on the process command line. It is now off on all HMLAB tenants and in every release image. | `PGPASSWORD` in the pod env (#272), Odoo 18 entrypoint (#281) |
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | Medium | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retire them, or default-deny |
@@ -127,7 +127,29 @@ affect OpenEBS provisioning.
 > - Barman WAL and the tenant backup Job were both checked writing locked objects.
 > - Objects from before 11:03 are protected by versioning only.
 >
-> Steps 2–4 (scoped keys) remain open: the shared key can still **read** every dump.
+> **Steps 2–4 done on 2026-11-21** (PR #288, `providers/hmlab/rustfs/scoped_keys.py`). Each
+> namespace's `hmlab-rustfs` now holds its own RustFS user, which can read, write and delete only
+> its prefixes:
+>
+> | Namespace | User | Prefixes |
+> | --- | --- | --- |
+> | `demos-engine` | `hmlab-demos-engine` | `demos-engine/` |
+> | `odootec-demos` | `hmlab-odootec-demos` | `odootec-demos/` |
+> | `odootec-store` | `hmlab-odootec-store` | `odootec-store-db/` |
+> | `kube-system` | `hmlab-etcd-snapshot` | `hmlab-etcd/` |
+> | `hmlab-projects` | `hmlab-project-backups` | `portal-project-backups*` |
+> | `hmlab-platform` | `hmlab-platform` | `platform-db/` + `portal-project-backups*` (one Secret for Barman and the portal) |
+>
+> - The rehearsal copies are deleted. A sweep of every Secret found the admin key only in
+>   `kube-system/hmlab-rustfs-admin`.
+> - **Listing is bucket-wide** (owner decision): RustFS evaluates Barman's HeadBucket as an
+>   unconditioned `s3:ListBucket`, so every key sees object names and sizes but not contents.
+> - Still open:
+>   - Tenants share the `hmlab-project-backups` key. Per-project keys need portal code.
+>   - The admin key is still in-cluster, where cluster-wide Secret readers such as the CNPG,
+>     cert-manager and OpenEBS operators can read it. Move it to the password manager and delete
+>     the Secret.
+>   - Backups have no client-side encryption.
 
 **High.** The Secret `hmlab-rustfs` holds the **same** access key (identical hash) in
 `hmlab-platform`, `hmlab-projects`, `odootec-store`, `odootec-demos`, `demos-engine`,
@@ -494,8 +516,8 @@ Each step needs separate approval, because it changes the cluster.
    `cert-manager`, `envoy-gateway-system` and `hmlab-transfer` `restricted`. Both are quick and
    reversible.
 5. ~~**N3:**~~ Done on 2026-11-21 (#272, portal 236, all tenants; Odoo 18 image #281, portal 238).
-6. **N2 steps 2–4 and N5:** after the OpenEBS migration, scope the RustFS keys and retire the
-   rehearsal namespaces.
+6. ~~**N2 steps 2–4:**~~ Done on 2026-11-21: scoped keys in all six namespaces, and the
+   rehearsal copies deleted. **N5:** retire the rehearsal namespaces.
 7. **N4**, then **N8** (remaining steps), N7, and the Low items.
 
 ## Not covered
