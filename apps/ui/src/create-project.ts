@@ -25,6 +25,9 @@ export function mergeRepositories(pilots:RepositoryOption[],remote:RepositoryOpt
 // Every new project needs a subscription code, from a new or an existing repository. Only a
 // pilot that is already configured on the platform connects without one.
 export const requiresSubscription=(draft:ProjectDraft)=>draft.mode==='new'||!draft.repository?.project;
+// Self-service: a project creator with a free trial left may create a new repository without a code.
+export const trialAvailable=(draft:ProjectDraft,catalog:Catalog)=>{const t=!catalog.createEnabled?catalog.creator?.trial:null;return Boolean(t&&draft.mode==='new'&&t.used<t.maxProjects);};
+export const isTrial=(draft:ProjectDraft,catalog:Catalog)=>trialAvailable(draft,catalog)&&!draft.code.trim();
 export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:string;init:RequestInit;expectedProject:string}{
  if(!catalog.user)throw Error('Sign in with GitHub before creating a project.');
  const isNew=draft.mode==='new',repo=draft.repository;
@@ -35,11 +38,12 @@ export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:strin
  if(!isNew&&!repo?.project&&(!catalog.createEnabled||!/^\d+$/.test(repo?.id||'')))throw Error('Project creation is unavailable for this account.');
  const expectedProject=isNew?draft.newName:repo!.project||repo!.name.split('/').pop()!.toLowerCase();
  if(!validProjectName(expectedProject))throw Error('Choose a supported project name.');
- const needsCode=requiresSubscription(draft),code=draft.code.trim().toUpperCase();
+ const trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial,code=draft.code.trim().toUpperCase();
  if(needsCode&&!/^SUB-[A-F0-9]{24}$/.test(code))throw Error('Enter a valid subscription code.');
+ if(trial&&!catalog.creator?.trial?.releases.includes(draft.releaseId))throw Error('Free trials offer the listed Odoo editions only. Enter a subscription code for others.');
  if(needsCode&&!catalog.odooReleases.some(r=>r.id===draft.releaseId))throw Error('Choose an available Odoo version and edition.');
  const query=new URLSearchParams(isNew?{newRepository:draft.newName}:repo!.project?{project:repo!.project}:{repository:repo!.id!,name:repo!.name});
- return {expectedProject,url:'/api/projects?'+query,init:{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1','Content-Type':'application/json',Accept:'application/json'},...(needsCode?{body:JSON.stringify({code,releaseId:draft.releaseId})}:{})}};
+ return {expectedProject,url:'/api/projects?'+query,init:{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1','Content-Type':'application/json',Accept:'application/json'},...(trial?{body:JSON.stringify({releaseId:draft.releaseId})}:needsCode?{body:JSON.stringify({code,releaseId:draft.releaseId})}:{})}};
 }
 export async function readJson(response:Response):Promise<unknown>{
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('The portal returned an unexpected response. Please refresh.');

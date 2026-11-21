@@ -59,3 +59,15 @@ test('a project creator may only request a new repository; the server enforces t
  assert.throws(()=>deploymentRequest({...existing,mode:'new',newName:'creator-erp'},plain));
  assert.equal(parseCatalog({...demoCatalog,creator:{maxProjects:0,used:0}}).creator,null,'an invalid allowance is ignored');
 });
+test('a self-service creator with a free trial left may create a new repository without a code, from trial releases only',()=>{
+ const trialCatalog={...catalog,createEnabled:false,odooReleases:[{id:'20-community',version:'20.0',edition:'Community'},{id:'enterprise-20',version:'20.0',edition:'Enterprise'}],
+  creator:{maxProjects:3,used:0,trial:{days:7,maxProjects:1,used:0,releases:['20-community']}}};
+ const draft={mode:'new',newName:'my-trial',repository:null,code:'',releaseId:'20-community'};
+ const r=deploymentRequest(draft,trialCatalog);assert.deepEqual(JSON.parse(r.init.body),{releaseId:'20-community'},'no code is sent for a trial');
+ assert.throws(()=>deploymentRequest({...draft,releaseId:'enterprise-20'},trialCatalog),/Free trials/);
+ assert.deepEqual(JSON.parse(deploymentRequest({...draft,code,releaseId:'enterprise-20'},trialCatalog).init.body),{code,releaseId:'enterprise-20'},'a code gives the full release list');
+ const used={...trialCatalog,creator:{...trialCatalog.creator,trial:{...trialCatalog.creator.trial,used:1}}};
+ assert.throws(()=>deploymentRequest(draft,used),/subscription code/,'a used trial needs a code again');
+ assert.throws(()=>deploymentRequest(draft,{...trialCatalog,creator:{maxProjects:3,used:0}}),/subscription code/,'no trial without the allowance');
+ assert.deepEqual(parseCatalog({projects:[],creator:{maxProjects:3,used:0,trial:{days:7,maxProjects:1,used:0,releases:['20-community',5]}}}).creator.trial,{days:7,maxProjects:1,used:0,releases:['20-community']});
+});

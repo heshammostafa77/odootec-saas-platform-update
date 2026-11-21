@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
-import {projectCreatorStore,projectCreatorRoutes,validCreatorLimit} from '../chart/app/project-creators.mjs';
+import {projectCreatorStore,projectCreatorRoutes,validCreatorLimit,selfServiceSettings} from '../chart/app/project-creators.mjs';
 
 const origin='https://portal.example.com';
 function memoryStore(rows=[]){
@@ -49,4 +49,10 @@ test('notifications are owner only and read-only',async()=>{
   await route({method,headers:{}},new URL('http://portal/api/admin/notifications'),(status,body)=>{out={status,body};});return out;};
  assert.equal((await call(false)).status,403);assert.equal((await call(true,'POST')).status,405);
  assert.deepEqual((await call(true)).body,{notifications:[{id:'n'}]});
+});
+test('self-service is off unless enabled, and a trial never runs longer than a week',()=>{
+ assert.equal(selfServiceSettings(undefined),null);assert.equal(selfServiceSettings({enabled:'true'}),null);
+ assert.deepEqual(selfServiceSettings({enabled:true}),{maxProjects:3,trialProjects:1,trialDays:7,trialStaging:1,trialDevelopment:1,maxTrials:10,trialEditions:['Community']});
+ assert.equal(selfServiceSettings({enabled:true,trialDays:30}).trialDays,7);assert.equal(selfServiceSettings({enabled:true,trialDays:3}).trialDays,3);
+ assert.equal(selfServiceSettings({enabled:true,maxProjects:99}).maxProjects,3);assert.equal(selfServiceSettings({enabled:true,trialProjects:0}).trialProjects,0);
 });

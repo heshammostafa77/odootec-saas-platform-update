@@ -89,6 +89,19 @@ github:
   linkExistingRepository: false
   installationId: ""
   allowedUsers: []
+  # Self-service sign-up: any GitHub account may sign in and create new repositories as a project
+  # creator (Admin of their own projects only). Without a subscription code a project is a free trial
+  # of trialDays (one week at most) from the trialEditions releases; with a code it gets the code's terms.
+  # Each GitHub account gets trialProjects trials ever; maxTrials caps running trials platform-wide.
+  selfService:
+    enabled: false
+    maxProjects: 3
+    trialProjects: 1
+    trialDays: 7
+    trialStaging: 1
+    trialDevelopment: 1
+    maxTrials: 10
+    trialEditions: [Community]
   project: odoov20
   workloadNamespace: ""
   workloadDeployment: ""

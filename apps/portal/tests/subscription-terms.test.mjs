@@ -62,3 +62,20 @@ test('a code for N months sets the expiry N calendar months ahead', () => {
   assert.equal(extendMonth(undefined, now, 1), '2026-02-28T10:00:00.000Z');
   assert.equal(extendMonth(undefined, now, 24), '2028-01-31T10:00:00.000Z');
 });
+
+test('a self-service trial reserves a one-week code per name, never reopens a retired trial, and caps trials per account', async () => {
+  const {request} = catalog();
+  const s = subscriptions({provisioning:{namespace:'test'}}, request, request);
+  const code = 'SUB-' + 'B'.repeat(24), other = 'SUB-' + 'C'.repeat(24), terms = {days:7, staging:1, development:1};
+  assert.equal(await s.reserveTrial(code, 'mine', 77, 1, terms), true);
+  assert.deepEqual(await s.terms(code), {months:1, staging:1, development:1, trialDays:7});
+  assert.equal(await s.reserveTrial(code, 'mine', 77, 1, terms), true, 'a retry with the same name is accepted');
+  assert.equal(await s.reserveTrial(other, 'second', 77, 1, terms), false, 'one trial per account');
+  assert.equal(await s.reserveTrial(other, 'second', 78, 1, terms), true, 'another account has its own trial');
+  assert.equal(await s.claim(code, 'mine', 'new'), true, 'the trial code claims like any code');
+  await s.retire('mine');
+  assert.equal(await s.reserveTrial(code, 'mine', 77, 1, terms), false, 'a deleted trial is not reopened');
+  assert.equal(await s.reserveTrial('not-a-code', 'x', 79, 1, terms), false);
+  const issued = await s.issue({months:2});
+  assert.equal((await s.terms(issued.code)).trialDays, undefined, 'sold codes carry no trial period');
+});
