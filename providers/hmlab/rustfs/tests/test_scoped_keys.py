@@ -1,0 +1,44 @@
+"""Offline checks for the scoped RustFS key map and policies (no cluster, no RustFS)."""
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import scoped_keys  # noqa: E402
+
+
+class ScopedKeysTest(unittest.TestCase):
+    def test_every_namespace_has_its_own_user_and_no_overlap_with_platform_data(self):
+        users = [user for user, _ in scoped_keys.SCOPES.values()]
+        self.assertEqual(len(users), len(set(users)))
+        for namespace, (_, prefixes) in scoped_keys.SCOPES.items():
+            self.assertTrue(prefixes and all(p.endswith('/') and p.strip('/') for p in prefixes), namespace)
+            if namespace != 'kube-system':
+                self.assertNotIn('hmlab-etcd/', prefixes, 'only the etcd job reaches the etcd snapshots')
+            if namespace not in ('hmlab-platform',):
+                self.assertNotIn('platform-db/', prefixes, namespace)
+
+    def test_policy_only_names_its_prefixes_and_no_admin_or_bucket_config_actions(self):
+        statements = scoped_keys.policy(['a/', 'b/'])['Statement']
+        actions = {action for statement in statements for action in statement['Action']}
+        self.assertFalse({a for a in actions if a == 's3:*' or 'Bucket' in a and a not in
+                          ('s3:ListBucket', 's3:ListBucketMultipartUploads', 's3:GetBucketLocation')})
+        self.assertFalse({a for a in actions if 'Retention' in a or 'Lock' in a or 'Versioning' in a or 'Lifecycle' in a or 'Policy' in a})
+        objects = [s for s in statements if 's3:GetObject' in s['Action']][0]['Resource']
+        self.assertEqual(objects, ['arn:aws:s3:::hmlab-postgres/a/*', 'arn:aws:s3:::hmlab-postgres/b/*'])
+        listing = [s for s in statements if 's3:ListBucket' in s['Action']][0]
+        self.assertEqual(listing['Resource'], ['arn:aws:s3:::hmlab-postgres'])  # bucket-wide listing (HeadBucket)
+        self.assertNotIn('Condition', listing)
+
+    def test_checks_probe_another_prefix_and_the_admin_api(self):
+        labels = [(label, allowed) for label, *_, allowed in scoped_keys.checks(['demos-engine/'])]
+        self.assertIn(('list own prefix', True), labels)
+        self.assertIn(('admin API', False), labels)
+        self.assertIn(('head bucket', True), labels)
+        self.assertIn(('read hmlab-etcd/', False), labels)
+        self.assertIn(('delete hmlab-etcd/', False), labels)
+        self.assertIn(('write platform-db/', False), [(l, a) for l, *_, a in scoped_keys.checks(['hmlab-etcd/'])])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -8,6 +8,8 @@ if [ -d apps/demos/node_modules ]; then (cd apps/demos && node --test tests/unit
 sh scripts/python.sh -m unittest discover -s apps/portal/tests -p 'test_*.py'
 # Proxmox CI runner controller and cloud-init renderer (docs/PROXMOX-CI-RUNNERS.md).
 sh scripts/python.sh -m unittest discover -s providers/hmlab/ci-runner/tests -p 'test_*.py'
+# Scoped RustFS keys per namespace (security review N2).
+sh scripts/python.sh -m unittest discover -s providers/hmlab/rustfs/tests -p 'test_*.py'
 # Odoo 18 entrypoint without --db_password when PGPASSWORD is set (security review N3).
 sh scripts/python.sh -m unittest discover -s images/odoo-entrypoint/tests -p 'test_*.py'
 if command -v helm >/dev/null 2>&1; then

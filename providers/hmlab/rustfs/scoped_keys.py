@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Per-namespace RustFS keys limited to their own prefixes in the backup bucket (security review N2).
+
+Each namespace's `hmlab-rustfs` Secret held the RustFS admin key, which reaches every backup.
+This tool gives each consumer its own RustFS user and policy limited to the prefixes it uses,
+and writes that user's key into the namespace's existing `hmlab-rustfs` Secret (same name and
+keys, so no chart or ObjectStore change). The admin key stays only in `kube-system/hmlab-rustfs-admin`.
+
+  python3 providers/hmlab/rustfs/scoped_keys.py plan                 # show users, prefixes, Secrets
+  python3 providers/hmlab/rustfs/scoped_keys.py apply <namespace>    # one namespace at a time
+  python3 providers/hmlab/rustfs/scoped_keys.py check <namespace>    # what the namespace key can reach
+
+`apply` saves the namespace's current Secret to --backup-dir first (0600) and never prints keys.
+Rollback: `kubectl apply -f <backup-dir>/<namespace>-hmlab-rustfs-<time>.json`. Admin credentials are
+read from `kube-system/hmlab-rustfs-admin`, created from the original key on first use.
+Uses the RustFS admin API (/rustfs/admin/v3, plain JSON) and S3 SigV4; stdlib only.
+"""
+import argparse
+import base64
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import secrets
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ENDPOINT = '10.0.0.54:9000'
+REGION = 'us-east-1'
+BUCKET = 'hmlab-postgres'
+SECRET = 'hmlab-rustfs'
+ADMIN_SECRET = ('kube-system', 'hmlab-rustfs-admin')
+
+# namespace -> (RustFS user, prefixes it may read, write and delete under)
+SCOPES = {
+    'demos-engine': ('hmlab-demos-engine', ['demos-engine/']),
+    'odootec-demos': ('hmlab-odootec-demos', ['odootec-demos/']),
+    'odootec-store': ('hmlab-odootec-store', ['odootec-store-db/']),
+    'kube-system': ('hmlab-etcd-snapshot', ['hmlab-etcd/']),
+    # Tenant backup, update, restore and import Jobs. All tenants share these prefixes until the
+    # portal issues per-project keys (follow-up); the key no longer reaches platform, Store or etcd.
+    'hmlab-projects': ('hmlab-project-backups', ['portal-project-backups/', 'portal-project-backups-imports/']),
+    # One Secret serves both the platform-db Barman archive and the portal's project backups.
+    'hmlab-platform': ('hmlab-platform', ['platform-db/', 'portal-project-backups/', 'portal-project-backups-imports/']),
+}
+
+
+def policy(prefixes):
+    """S3 policy: read, write and delete only under the given prefixes.
+
+    Listing is bucket-wide: RustFS evaluates Barman's HeadBucket check as s3:ListBucket without a
+    prefix, and Barman fails on 403. The key can therefore see object names and sizes everywhere,
+    but not read, write or delete outside its prefixes (owner decision 2026-11-21)."""
+    return {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Action': ['s3:GetBucketLocation', 's3:ListBucket', 's3:ListBucketMultipartUploads'],
+         'Resource': [f'arn:aws:s3:::{BUCKET}']},
+        {'Effect': 'Allow', 'Action': ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload',
+                                       's3:ListMultipartUploadParts'],
+         'Resource': [f'arn:aws:s3:::{BUCKET}/{p}*' for p in prefixes]}]}
+
+
+def kubectl(*args, data=None):
+    return subprocess.run(['kubectl', *args], input=data, capture_output=True, text=True, check=True).stdout
+
+
+def secret_data(namespace, name):
+    return {k: base64.b64decode(v).decode() for k, v in json.loads(kubectl('get', 'secret', '-n', namespace, name, '-o', 'json'))['data'].items()}
+
+
+class S3:
+    def __init__(self, access, secret_key, ca_pem):
+        self.access, self.secret_key = access, secret_key
+        ca = tempfile.NamedTemporaryFile('w', delete=False, suffix='.crt')
+        ca.write(ca_pem)
+        ca.close()
+        self.context = ssl.create_default_context(cafile=ca.name)
+        self.context.check_hostname = False  # RustFS is addressed by IP; the CA pins the server.
+        os.unlink(ca.name)
+
+    def call(self, method, path, query='', body=b''):
+        now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+        digest = hashlib.sha256(body).hexdigest()
+        headers = {'host': ENDPOINT, 'x-amz-date': now, 'x-amz-content-sha256': digest}
+        canonical_query = '&'.join(sorted(f"{urllib.parse.quote(k, safe='-_.~')}={urllib.parse.quote(v, safe='-_.~')}"
+                                          for k, v in urllib.parse.parse_qsl(query, keep_blank_values=True)))
+        signed = ';'.join(sorted(headers))
+        request = '\n'.join([method, urllib.parse.quote(path), canonical_query,
+                             ''.join(f'{k}:{headers[k]}\n' for k in sorted(headers)), signed, digest])
+        scope = f'{now[:8]}/{REGION}/s3/aws4_request'
+        key = ('AWS4' + self.secret_key).encode()
+        for part in (now[:8], REGION, 's3', 'aws4_request'):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, '\n'.join(['AWS4-HMAC-SHA256', now, scope, hashlib.sha256(request.encode()).hexdigest()]).encode(),
+                             hashlib.sha256).hexdigest()
+        headers['authorization'] = f'AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={signed}, Signature={signature}'
+        url = f'https://{ENDPOINT}{urllib.parse.quote(path)}' + ('?' + canonical_query if canonical_query else '')
+        req = urllib.request.Request(url, data=body if method in ('PUT', 'POST') else None, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, context=self.context, timeout=60) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+
+def admin_client():
+    namespace, name = ADMIN_SECRET
+    try:
+        data = secret_data(namespace, name)
+    except subprocess.CalledProcessError:
+        # First use: the kube-system key is still the admin key. Keep a copy before any swap.
+        data = secret_data('kube-system', SECRET)
+        client = S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt'])
+        if client.call('GET', '/rustfs/admin/v3/list-users')[0] != 200:
+            raise SystemExit('kube-system/hmlab-rustfs is not the admin key and hmlab-rustfs-admin does not exist')
+        manifest = {'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': name, 'namespace': namespace,
+                    'labels': {'hmlab.io/purpose': 'rustfs-admin'}}, 'type': 'Opaque',
+                    'data': {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}}
+        kubectl('apply', '-f', '-', data=json.dumps(manifest))
+        print(f'Saved the admin key to {namespace}/{name}')
+    client = S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt'])
+    if client.call('GET', '/rustfs/admin/v3/list-users')[0] != 200:
+        raise SystemExit(f'{namespace}/{name} does not hold a working admin key')
+    return client, data['ca.crt']
+
+
+def checks(prefixes):
+    """(label, method, path, query, body, expect_allowed) probes for a scoped key."""
+    own = prefixes[0]
+    other = 'hmlab-etcd/' if own != 'hmlab-etcd/' else 'platform-db/'
+    # A missing key answers 404 when reading is allowed and 403 when it is denied.
+    return [('list own prefix', 'GET', f'/{BUCKET}', f'list-type=2&prefix={own}&max-keys=1', b'', True),
+            ('bucket location', 'GET', f'/{BUCKET}', 'location=', b'', True),
+            # Barman checks the bucket with HeadBucket before every archive and fails on 403.
+            ('head bucket', 'HEAD', f'/{BUCKET}', '', b'', True),
+            (f'read {other}', 'GET', f'/{BUCKET}/{other}scoped-key-check', '', b'', False),
+            (f'write {other}', 'PUT', f'/{BUCKET}/{other}scoped-key-check', '', b'x', False),
+            (f'delete {other}', 'DELETE', f'/{BUCKET}/{other}scoped-key-check', '', b'', False),
+            ('read bucket versioning', 'GET', f'/{BUCKET}', 'versioning=', b'', False),
+            ('admin API', 'GET', '/rustfs/admin/v3/list-users', '', b'', False)]
+
+
+def run_checks(client, prefixes):
+    failed = 0
+    for label, method, path, query, body, allowed in checks(prefixes):
+        status, _ = client.call(method, path, query, body)
+        good = (status in (200, 204)) == allowed if allowed else status == 403
+        failed += not good
+        print(f'  {label:28s} {"allowed" if status in (200, 204) else f"denied ({status})" if status == 403 else f"status {status}":14s} {"ok" if good else "UNEXPECTED"}')
+    return failed
+
+
+def apply(namespace, backup_dir):
+    user, prefixes = SCOPES[namespace]
+    admin, ca = admin_client()
+    current = json.loads(kubectl('get', 'secret', '-n', namespace, SECRET, '-o', 'json'))
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    backup = pathlib.Path(backup_dir) / f'{namespace}-{SECRET}-{stamp}.json'
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    clean = {'apiVersion': 'v1', 'kind': 'Secret', 'type': current.get('type', 'Opaque'), 'data': current['data'],
+             'metadata': {'name': SECRET, 'namespace': namespace, 'labels': current['metadata'].get('labels', {})}}
+    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as handle:
+        json.dump(clean, handle)
+    print(f'Saved the current Secret to {backup}')
+    key = secrets.token_urlsafe(30)
+    for step, (method, path, query, body) in {
+            'policy': ('PUT', '/rustfs/admin/v3/add-canned-policy', 'name=' + user, json.dumps(policy(prefixes)).encode()),
+            'user': ('PUT', '/rustfs/admin/v3/add-user', 'accessKey=' + user, json.dumps({'secretKey': key, 'status': 'enabled'}).encode()),
+            'attach': ('PUT', '/rustfs/admin/v3/set-user-or-group-policy', f'policyName={user}&userOrGroup={user}&isGroup=false', b'')}.items():
+        status, response = admin.call(method, path, query, body)
+        if status != 200:
+            raise SystemExit(f'RustFS {step} for {user} returned {status}: {response[:200]!r}')
+    scoped = S3(user, key, ca)
+    print(f'Checks for {user} ({", ".join(prefixes)}) before the Secret changes:')
+    if run_checks(scoped, prefixes):
+        raise SystemExit('Scoped key checks failed; the Secret was NOT changed')
+    data = {**{k: v for k, v in current['data'].items()},
+            'ACCESS_KEY_ID': base64.b64encode(user.encode()).decode(),
+            'ACCESS_SECRET_KEY': base64.b64encode(key.encode()).decode()}
+    labels = {**current['metadata'].get('labels', {}), 'hmlab.io/rustfs-user': user}
+    manifest = {**clean, 'data': data, 'metadata': {**clean['metadata'], 'labels': labels}}
+    kubectl('apply', '-f', '-', data=json.dumps(manifest))
+    print(f'{namespace}/{SECRET} now holds the {user} key')
+
+
+def check(namespace):
+    _, prefixes = SCOPES[namespace]
+    data = secret_data(namespace, SECRET)
+    print(f'{namespace}/{SECRET} key {data["ACCESS_KEY_ID"][:20]}:')
+    if run_checks(S3(data['ACCESS_KEY_ID'], data['ACCESS_SECRET_KEY'], data['ca.crt']), prefixes):
+        raise SystemExit(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('command', choices=['plan', 'apply', 'check'])
+    parser.add_argument('namespace', nargs='?')
+    parser.add_argument('--backup-dir', default=os.path.expanduser('~/.hmlab/rustfs-secret-backups'))
+    args = parser.parse_args()
+    if args.command == 'plan':
+        for namespace, (user, prefixes) in SCOPES.items():
+            print(f'{namespace:16s} {user:24s} {", ".join(prefixes)}')
+        return
+    if args.namespace not in SCOPES:
+        raise SystemExit('Choose one of: ' + ', '.join(SCOPES))
+    (apply if args.command == 'apply' else check)(*( [args.namespace, args.backup_dir] if args.command == 'apply' else [args.namespace]))
+
+
+if __name__ == '__main__':
+    main()
