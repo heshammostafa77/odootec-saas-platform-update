@@ -75,7 +75,7 @@ test('Store admin APIs require a verified second factor', { skip: !process.env.S
   const setup = await post(first)('/mfa/setup', {});
   assert.equal((await post(first)('/mfa/enable', { code: codeFor(setup.body.secret, 5) })).status, 422);
   await db.query("DELETE FROM admin_mfa WHERE account_id=(SELECT id FROM accounts WHERE email=$1)", [adminEmail]);
-  const { secret, recoveryCodes } = await enrollAdmin(post(first));
+  const { secret, recoveryCodes, enrollmentCode } = await enrollAdmin(post(first));
   const status = (await call('/session', { cookie: first })).body.mfa;
   const { enabledAt, ...rest } = status;
   assert.ok(Date.parse(enabledAt));
@@ -88,7 +88,7 @@ test('Store admin APIs require a verified second factor', { skip: !process.env.S
   // A new sign-in must verify again. The code already used at enrollment is refused; the next one works.
   const second = await signIn();
   assert.equal((await call('/admin/requests', { cookie: second })).status, 403);
-  assert.equal((await post(second)('/mfa/verify', { code: codeFor(secret) })).status, 422);
+  assert.equal((await post(second)('/mfa/verify', { code: enrollmentCode })).status, 422);
   const verified = await post(second)('/mfa/verify', { code: codeFor(secret, 1) });
   assert.equal(verified.status, 200);
   assert.equal(verified.body.recoveryCodesRemaining, 10);
