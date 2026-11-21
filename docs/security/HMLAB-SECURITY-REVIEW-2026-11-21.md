@@ -31,7 +31,7 @@ listed.
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
 | [N8](#n8-pod-security-admission-gaps) | Medium | `hmlab-projects` and `demos-projects` enforce only `baseline`, and 14 namespaces have no PSA label. **Build Jobs are compliant since portal 242** (#291). | Label the clean namespaces `restricted` now |
 | [N9](#n9-namespaces-without-default-deny) | Low | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
-| [N10](#n10-short-hsts) | Low | HSTS `max-age=300`. **Portal fixed in 242** (one year). Store and demos follow at their next upgrade. | One year |
+| [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
@@ -333,9 +333,9 @@ DNS, its own cluster, the API server and RustFS `10.0.0.54/32:9000`.
 
 ### N10 Short HSTS
 
-> **2026-11-21:** the portal sends `max-age=31536000` on every route since revision 242
-> (`gateway.hsts`). The Store's HMLAB values and the demos chart default are updated (#292) but
-> still serve `max-age=300` until their releases are upgraded.
+> **Fixed on 2026-11-21.** `max-age=31536000`, host-only, on the portal (revision 242), the Store
+> (`odootec-store` 76) and the demos portal (`odootec-demos` 10). Tenant Odoo hosts already sent
+> it through the project Envoy policy.
 
 **Low.** `strict-transport-security: max-age=300` on portal, Store and demos. **Fix:** raise it to
 `max-age=31536000` once all `*.dev.odootec.com` names are HTTPS-only. Add `includeSubDomains`
