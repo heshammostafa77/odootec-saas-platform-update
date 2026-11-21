@@ -216,3 +216,18 @@ The project subscriptions' fresh backups from before their moves are now the onl
 the values still name (`storageClass`, `legacyProjectStorageClass`). Remove them in a separate cleanup
 once those settings point at `hmlab-lvm`.
 
+## Pools retired (2026-11-21)
+
+- PR #277 (`e172b3d`): `storageClass` and `stagingCapacity.storageClass` → `hmlab-lvm`, and
+  `legacyProjectStorageClass` removed. The 512 MB WAL cap for 2 GiB Production databases now also
+  applies with `growableStorageClass`. `platform-setup` 236 → **237** and `demos-engine` 14 → **15**:
+  the only values changes are these settings, and the only code change is `project-workload` (the WAL cap).
+- The 79 empty pool slots (`Available`, all checked empty) were removed: PVs, loop mount units, images
+  and folders. Root disk use is now 30 GiB on k8s-w01 and 40 GiB on k8s-w02 (73 and 100 GiB this morning).
+- StorageClasses deleted after a zero-reference check (PVs, claims, CNPG clusters, Helm values):
+  `hmlab-production-capped-local`, `hmlab-staging-capped-local`, `hmlab-saas-capped-local`,
+  `hmlab-project-local`, `demos-capped-local`, `hmlab-demos-db-local`. Remaining classes belong to the
+  platform's own services and `hmlab-lvm`.
+- The pool manifests and scripts in this repository (`../project-storage.yaml`, `../demos/storage.yaml`,
+  the `*-storage.json` slot lists and the like) are now historical. Do not reapply them.
+
