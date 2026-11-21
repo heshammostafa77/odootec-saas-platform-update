@@ -106,6 +106,9 @@ note and that action preserve deployment and verification history.
 - **Unlisted units (PR for `ORPHAN_SECONDS`):** the controller now also stops a unit at least
   10 min old whose runner GitHub no longer lists, so a failed stop cannot keep shrinking the
   pool; the next pass retries it.
+  Deployed 2026-11-21 07:51 UTC (PR 257, merge `c898d44`): hmlab2's
+  `/usr/local/lib/hmlab-ci/controller.py` is sha256 `2be2f98d…`, both controllers restarted and
+  active. The previous file (PR 225, `a67fe0a8…`) is `/root/controller.py.bak-20261121`.
 - **Still to confirm:** the first `recycled idle runner` lines in
   `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled, with no
   `VM command failed` after them. A VM rebuilt from the template gets the current launcher.
