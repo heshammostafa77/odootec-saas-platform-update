@@ -6713,6 +6713,29 @@ DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
 
+**Pending, owner decision (added 2026-11-21): move the owner's GitHub side to the `odootec` organization.**
+Customer projects already live in customers' own GitHub accounts, and the sign-in OAuth app
+("OdooTec Portal Sign-in", client ID `Ov23li8M4oFrVfpyOx58`) already belongs to OdooTec, so this is
+optional.
+
+- **Scope:** the owner's own projects, the static pilot and the managed SaaS tenant repositories
+  (KFC `saas-1281…`, talabat `saas-786e…`, aqary `saas-ff65…`), which still sit under
+  `heshammostafa77` with the private HMLAB GitHub App installation (`github.owner`, `personal: true`).
+- **Not a values switch.** Many checks expect `heshammostafa77/...`:
+  - managed SaaS `fullName` checks and release pins (`pin.repository` owner);
+  - the static pilot and webhook routing by `config.owner`;
+  - `eligible()` and `createRepository`.
+- **Plan when started:**
+  1. Inventory every record, pin and repository that names `heshammostafa77`.
+  2. Rehearse on a non-tenant project.
+  3. Transfer the repositories to `odootec`; GitHub redirects the old names.
+  4. Update the project records and pins.
+  5. Install the HMLAB App on `odootec`.
+  6. Deploy with `github.owner: odootec`, `personal: false` and the new installation ID.
+  7. Keep a rollback.
+
+  Never test on the real tenants; ask before each step.
+
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
 with the backup verification, then continue with the follow-ups below.
 
