@@ -408,6 +408,20 @@ test('production maintenance starts the local rollback dump and an off-node upda
   assert.equal(state.phase,'backing_up');
   assert.equal(state.updateBackup,updateBackupName(f.state));
 });
+test('build Jobs meet Pod Security restricted: every container runs as non-root without privileges',async()=>{
+  const f=fixture('quiescing',{settings:backupSettings,backupTemplate:updateTemplate([]),read:jobReader({})});
+  await f.pipeline.step(f.record);
+  const job=f.writes.find(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===f.state.id+'-backup').body;
+  const pod=job.spec.template.spec;
+  assert.equal(pod.securityContext.seccompProfile.type,'RuntimeDefault');
+  for(const c of [...(pod.initContainers||[]),...pod.containers]){
+    const sc={...pod.securityContext,...c.securityContext};
+    assert.equal(sc.runAsNonRoot,true,c.name+' runAsNonRoot');
+    assert.notEqual(sc.runAsUser,0,c.name+' uid');
+    assert.equal(c.securityContext.allowPrivilegeEscalation,false,c.name);
+    assert.deepEqual(c.securityContext.capabilities?.drop,['ALL'],c.name);
+  }
+});
 test('staging, first builds and disabled backups keep only the local rollback dump',async()=>{
   for (const [settings,state] of [[backupSettings,{environment:'sample-stg-1'}],[backupSettings,{fresh:true}],[{backups:{enabled:true,preUpdateBackup:false}},{}],[{},{}]]) {
     const calls=[];const f=fixture('quiescing',{settings,state,backupTemplate:updateTemplate(calls),read:jobReader({})});

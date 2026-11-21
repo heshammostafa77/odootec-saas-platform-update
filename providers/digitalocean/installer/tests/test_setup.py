@@ -56,6 +56,14 @@ class BootstrapTests(unittest.TestCase):
   self.assertNotIn('volumeName',db['spec']['storage']);self.assertEqual(db['spec']['plugins'][0]['name'],'barman-cloud.cloudnative-pg.io')
   self.assertEqual(store['spec']['configuration']['s3Credentials']['accessKeyId']['name'],self.c['backup']['existingSecret'])
   self.assertNotIn('Secret',{i['kind'] for i in items})
+ def test_namespaces_enforce_pod_security_and_only_namespaces_carry_the_label(self):
+  items=boot.objects(self.c);label='pod-security.kubernetes.io/enforce'
+  namespaces={x['metadata']['name']:x['metadata']['labels'][label] for x in items if x['kind']=='Namespace'}
+  expected={self.c['platformNamespace']:'restricted',self.c['projectsNamespace']:'baseline',self.c['storeNamespace']:'restricted',self.c['transferNamespace']:'restricted'}
+  self.assertEqual(namespaces,expected)
+  for x in items:
+   if x['kind']!='Namespace':self.assertNotIn(label,x['metadata']['labels'],x['kind'])
+  self.assertEqual(len({id(x['metadata']['labels']) for x in items}),len(items),'objects must not share one labels dict')
  def test_bootstrap_render_has_no_portal_copy(self):
   with tempfile.TemporaryDirectory() as temp:
    out=Path(temp)/'bootstrap';r=boot.render(self.c,out)
