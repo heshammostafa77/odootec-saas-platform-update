@@ -33,4 +33,9 @@ networkPolicy:
     operatorNamespace: cnpg-system
     # Prometheus scrapes Store job health from the database exporter (apps/store/infra/monitoring-queries.yaml).
     metrics: {namespace: hmlab-monitoring, podLabels: {app.kubernetes.io/name: prometheus}}
+    # Database pods reach only DNS, the API server, their replicas and RustFS (security review N9).
+    egress:
+      enabled: true
+      apiServerCIDRs: [10.96.0.1/32, 10.0.0.51/32]
+      objectStore: {cidr: 10.0.0.54/32, port: 9000}
   defaultDenyIngress: true

@@ -58,6 +58,11 @@ networkPolicy:
     enabled: false
     operatorNamespace: cnpg-system
     # Prometheus pods allowed to scrape port 9187; leave namespace empty when not scraped.
+    # Egress from the database pods: DNS, API server CIDRs, own replicas and the backup object store.
+    egress:
+      enabled: false
+      apiServerCIDRs: []
+      objectStore: {cidr: "", port: 9000}
     metrics:
       namespace: ""
       podLabels: {app.kubernetes.io/name: prometheus}
