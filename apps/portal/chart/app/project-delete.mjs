@@ -1,6 +1,6 @@
 import { backupStore, buildSnapshotPrefix } from './backup-s3.mjs';
 import { metadataList, removeMetadata } from './kube-list.mjs';
-import { localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
+import { growableVolume, localVolumeRecycler, scrubCommand } from './volume-recycling.mjs';
 import { deleteProjectDns } from './project-dns.mjs';
 import { jobDatabasePolicyName } from './job-database-policy.mjs';
 import { databaseImportPolicyName, databasePolicyName } from './database-policy.mjs';
@@ -57,8 +57,9 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
       (!cluster && claim.name.startsWith(database + '-') && /^\d+(?:-(?:wal|tbs-.+))?$/.test(claim.name.slice(database.length + 1))));
   });
   const retained = volumes.filter(volume => volume.spec.persistentVolumeReclaimPolicy === 'Retain');
-  if (retained.some(volume => !settings.checkLocalCapacity || !volume.spec.local ||
-      !storageClasses.includes(volume.spec.storageClassName))) {
+  const growable = volume => growableVolume(volume, settings);
+  if (retained.some(volume => !growable(volume) && (!settings.checkLocalCapacity || !volume.spec.local ||
+      !storageClasses.includes(volume.spec.storageClassName)))) {
     throw new Error('This project has retained storage that requires administrator cleanup.');
   }
 
@@ -160,7 +161,7 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
         await remove(core + '/pods/' + pod.metadata.name, pod);
       }
     }
-      await recycling.prepare(volume, job);
+    if (!growable(volume)) await recycling.prepare(volume, job);
   }
   if (cluster) await remove(clusterPath, cluster);
   await wait(async () => !await checked(clusterPath), 'the PostgreSQL cluster to be removed');
@@ -177,7 +178,11 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     if (retained.includes(volume)) {
       const job = await owned(group('batch/v1', 'jobs') + '/scrub-' + volume.spec.claimRef.uid);
       if (!job?.status?.succeeded) throw new Error('A retained volume needs administrator cleanup before deletion can finish.');
-      await remove(path, volume);
+      // Growable volumes: switch the released volume to Delete so the CSI driver removes the logical
+      // volume and the PV together. Pool volumes are removed here and recycled below.
+      if (growable(volume)) await checked(path, { metadata: { resourceVersion: (await checked(path))?.metadata.resourceVersion },
+        spec: { persistentVolumeReclaimPolicy: 'Delete' } }, 'PATCH', [200, 404]);
+      else await remove(path, volume);
     }
     await wait(async () => !await checked(path), 'the persistent volume to be removed');
   }));

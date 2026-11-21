@@ -210,6 +210,12 @@ rules:
     verbs: ["create"]
 {{- end }}
 {{- end }}
+{{- if .Values.github.provisioning.growableStorageClass }}
+  # Project deletion sets a released growable volume to Delete so its CSI driver removes it.
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["patch"]
+{{- end }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

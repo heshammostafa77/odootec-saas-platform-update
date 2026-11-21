@@ -49,6 +49,9 @@ github:
     existingSecret: project-connect
     storageClass: hmlab-production-capped-local
     legacyProjectStorageClass: hmlab-project-local
+    # Growable OpenEBS LVM volumes (providers/hmlab/manifests/openebs-lvm). Databases moved onto
+    # this class keep working with builds, Infrastructure disk usage and project deletion.
+    growableStorageClass: hmlab-lvm
     storageSize: 2Gi
     checkLocalCapacity: true
     databaseInstances: 1

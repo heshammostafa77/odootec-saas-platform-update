@@ -1,5 +1,7 @@
 image: node:24-alpine
 host: portal.dev.odootec.com
+# Separate previews (ui-pb, ui-cc, ui-ss) use their own path; build with the same UI_BASE.
+basePath: /ui-preview
 gateway:
   name: hmlab-gateway
   namespace: metallb-test

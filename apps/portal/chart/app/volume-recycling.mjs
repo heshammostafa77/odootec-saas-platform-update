@@ -1,6 +1,12 @@
 import {posix} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 
+// Growable local volumes (OpenEBS LVM LocalPV, providers/hmlab/manifests/openebs-lvm). Each is its own logical
+// volume on a dedicated disk, so worker root-disk headroom does not apply, and deleting one returns its
+// space to the volume group instead of a recycled pool slot. Off unless github.provisioning.growableStorageClass is set.
+export const growableDriver = 'local.csi.openebs.io';
+export const growableVolume = (volume, settings) => Boolean(settings?.growableStorageClass &&
+  volume?.spec?.storageClassName === settings.growableStorageClass && volume.spec.csi?.driver === growableDriver);
 export const scrubCommand = 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; test -z "$(ls -A /data)"';
 
 // Only recycle the exact local directory whose successful scrub was durably

@@ -204,3 +204,37 @@ verify readiness/assets, then enable live.enabled=true. Preserve installed value
 At cutover, UI revision 23 is live and revision 22 is the tested routing rollback
 target; recheck current Helm history before later rollbacks. See HANDOVER.md.
 Live navigation stays on /projects; preview navigation stays on /ui-preview/.
+
+## Separate design previews (ui-pb, ui-cc, ui-ss)
+
+Redesign candidates are tested in their own Helm releases before any of them
+replaces the live `/projects` UI. Each is a build-time variant with its own path:
+
+| Release / path | Design | Build |
+|---|---|---|
+| `ui-pb` · `/ui-pb/` | Pipeline Board | `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` |
+| `ui-cc` · `/ui-cc/` | Command Console | not built yet |
+| `ui-ss` · `/ui-ss/` | Sidebar Studio | not built yet |
+
+The default build (no variables) is the classic design at `/ui-preview/`, so
+`platform-ui-preview` renders the same Kubernetes resources as before; only its
+static assets change. A separate preview sets chart value `basePath` (for example
+`--set basePath=/ui-pb`), which adds `UI_BASE` to the pod and routes only that
+prefix. The chart refuses `live.enabled` with any other `basePath`, so a preview
+can never take over `/projects` or `/infrastructure`.
+
+Previews run on the same host and use the existing signed-in session and backend
+APIs: they show real projects, and every action (Fork, Merge, Delete, Deploy,
+Settings, Shell) is real and still enforced by `platform-setup`. Sign in through
+`/projects` first. Remove a preview with `helm uninstall ui-pb -n hmlab-platform`;
+it owns no data.
+
+Pipeline Board (`VITE_UI_DESIGN=pb`, `src/pb/`): charcoal top bar; project cards
+with a Development › Staging › Production pipeline and health filters; inside a
+project an Environments board (drag ≡ onto Production to review a merge) above
+the selected branch's panel with Connect, Clone (command popover), Fork, Merge,
+Delete and the History/Shell/Monitor/Logs/Backups/Settings tabs; a 3-step Create
+project wizard (repository, subscription code and Odoo version, review); Settings
+as a card grid. Tabs that this portal never offers (Audit Logs, Documentation,
+FAQ, Editor, Upgrade, Tools, SSH, SQL, Submodule) are hidden in this design.
+All rules in `src/pb/pb.css` are scoped to `:root[data-design="pb"]`.

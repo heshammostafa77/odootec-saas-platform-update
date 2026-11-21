@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal redesign preview: Pipeline Board at /ui-pb/ (deployed 2026-11-21)
+
+- Three redesign directions were proposed (Command Console, Sidebar Studio, Pipeline Board). The user
+  chose to test each in its own release before any goes live: `ui-cc`, `ui-ss`, `ui-pb`. Pipeline
+  Board first.
+- PR #258 merged as `4385c3a`. It added a build-time design variant (`VITE_UI_DESIGN=pb`) and a base
+  path (`UI_BASE`, chart `basePath`). The default build, which `platform-ui-preview` uses, is
+  unchanged: its render with the installed values had the same structure as `helm get manifest`.
+  The chart refuses `live.enabled` with any other `basePath`. See `apps/ui/README.md`
+  ("Separate design previews").
+- New release **`ui-pb` revision 1** in `hmlab-platform`, from `git archive 4385c3a` with
+  `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` (106 tests, 240626 bytes). Values: host
+  `portal.dev.odootec.com`, `basePath: /ui-pb`, listener `https-dev`, hsts `max-age=300`,
+  live off. It created only `ui-pb` NetworkPolicy, ConfigMap `ui-pb-assets`, Service, Deployment
+  and HTTPRoute (PathPrefix `/ui-pb`).
+- Unchanged: `platform-setup` 232, `platform-ui-preview` 88. Checks: `/ui-pb/` 200 (assets
+  `index-C7Gw5yiH.js`), `/ui-pb` 308, `/projects` 200 (classic), `/ui-preview/` 200,
+  `/api/projects` 200, `/github/login` 303. Anonymous headless render: `data-design=pb`, sign-in
+  landing, no console errors.
+- It uses real data and the same backend: every action there is real. Signed-in acceptance by the
+  user is pending, including the creator "Waiting for GitHub access" banner and the owner bell
+  (neither shows in sample mode).
+- Remove: `helm uninstall ui-pb -n hmlab-platform` (no data). Going live later is a separate,
+  approved step.
+
 ## Provisioning recovery: automatic and administrator retries (deployed 2026-11-20)
 
 - A customer's order must finish without them. Each portal failure now records `saasFailure`:
@@ -94,8 +119,24 @@ note and that action preserve deployment and verification history.
   `hmlab-ci-controller` and `hmlab-ci-publish-controller`; both restarted and active. The old
   file (repo commit `711d651`) is kept as `/root/controller.py.bak-20261120`; rollback is copying
   it back and restarting both. `controller.env` is unchanged (default `RECYCLE_SECONDS`).
+- **First night failed (2026-11-21 00:42-01:42 UTC):** VM 210 still had the original
+  `/usr/local/sbin/hmlab-ci-launch` from 2026-11-18 (commit `125f70f`), which accepts only
+  `status` and `start`. Each retirement removed the runner on GitHub, then `stop` failed with
+  exit 64, so 10 runners were deregistered while their units kept running and counting as the
+  pool (4 usable runners until the units hit 6 h). No job was queued in that window.
+- **Fixed 2026-11-21 07:38 UTC:** VM 210 now has the `main` launcher (sha256 `7a9fdc72…`, the
+  same file VM 211 runs; adds `stop` and `hmlab-pub-` names). The old file is
+  `/root/hmlab-ci-launch.bak-20261121` on VM 210. Tested with the controller key as `hmlab-ci`:
+  `status` lists 14, `stop` of an unknown valid name exits 0, a bad command exits 64.
+- **Unlisted units (PR for `ORPHAN_SECONDS`):** the controller now also stops a unit at least
+  10 min old whose runner GitHub no longer lists, so a failed stop cannot keep shrinking the
+  pool; the next pass retries it.
+  Deployed 2026-11-21 07:51 UTC (PR 257, merge `c898d44`): hmlab2's
+  `/usr/local/lib/hmlab-ci/controller.py` is sha256 `2be2f98d…`, both controllers restarted and
+  active. The previous file (PR 225, `a67fe0a8…`) is `/root/controller.py.bak-20261121`.
 - **Still to confirm:** the first `recycled idle runner` lines in
-  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled.
+  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled, with no
+  `VM command failed` after them. A VM rebuilt from the template gets the current launcher.
 
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
