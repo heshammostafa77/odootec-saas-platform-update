@@ -1,0 +1,112 @@
+# OpenEBS LVM LocalPV (growable local volumes)
+
+Installed 2026-11-21 as a trial. Gives HMLAB a storage class whose volumes can be **grown while in
+use**. The older `hmlab-*-capped-local` classes are fixed 2 GiB loop-file volumes on the workers'
+root disk and cannot grow. Nothing uses `hmlab-lvm` yet: existing projects stay on their current
+volumes, and moving one is a separate, planned step.
+
+## Disks (Proxmox)
+
+Each worker VM has a second virtual disk just for this volume group:
+
+| VM | Disk | Storage | Size | Settings |
+|---|---|---|---|---|
+| k8s-w01 | `scsi1` (`/dev/sdb`) | `hmlab-16tb` | 300 GiB | VirtIO SCSI single, raw, Discard on, IO thread on, no cache |
+| k8s-w02 | `scsi1` (`/dev/sdb`) | `hmlab-16tb` | 300 GiB | same |
+
+On each worker the whole disk is one LVM physical volume in volume group **`hmlab-lvm`**:
+
+```bash
+D=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1   # check it is the new, empty disk first
+sudo pvcreate "$D" && sudo vgcreate hmlab-lvm "$D"
+echo dm_snapshot | sudo tee /etc/modules-load.d/hmlab-lvm.conf && sudo modprobe dm_snapshot
+```
+
+`hmlab-16tb` is a spinning disk. A 500 × 8 KiB fsync test took about 50 ms per write both on this disk
+and on the current root disk (`sda`), so it is not slower than today's project storage.
+
+## Install
+
+Chart `lvm-localpv` **1.10.1** from `https://openebs.github.io/lvm-localpv` (sha256
+`ab079a4944d4e32315cd3063f0955a5fb135c02542f517bc06295137aefcb350`, matches the repository index).
+Images: `docker.io/openebs/lvm-driver:1.10.1` and the `registry.k8s.io/sig-storage` CSI sidecars.
+Anonymous usage analytics are turned off in `values.yaml`.
+
+```bash
+helm install openebs-lvm lvm-localpv-1.10.1.tgz -n openebs --create-namespace -f values.yaml --wait
+kubectl apply -f storageclass.yaml
+kubectl -n openebs get lvmnodes   # both workers list hmlab-lvm with free space
+```
+
+The chart also installs the VolumeSnapshot CRDs and the cluster's only snapshot-controller (none was
+installed before).
+
+## Storage class `hmlab-lvm`
+
+Not the default class. `WaitForFirstConsumer`, so a volume is created on the node where its pod is
+scheduled, and it stays on that node like the current local volumes. `allowVolumeExpansion: true`:
+raise the claim's `spec.resources.requests.storage` and the volume and ext4 filesystem grow online
+(about a minute). Volumes can never shrink. `reclaimPolicy: Retain`: deleting a claim keeps the data.
+To really remove it, delete the PV, then `kubectl -n openebs delete lvmvolume <pv-name>` (that removes
+the logical volume).
+
+## Trial (2026-11-21)
+
+A 1 GiB test volume on k8s-w02 was written to (200 MB, with a checksum). It was grown to 3 GiB while
+the pod kept running: the pod did not restart, the checksum still matched, and 1.5 GB more could be
+written. Then everything was deleted, leaving `hmlab-lvm` with 300 GiB free and no logical volumes.
+
+## Rollback
+
+With no volumes in use: `kubectl delete storageclass hmlab-lvm`, `helm uninstall openebs-lvm -n openebs`
+(the CRDs are kept), then on each worker `sudo vgremove hmlab-lvm && sudo pvremove <disk>` and detach
+`scsi1` in Proxmox.
+
+## Migration trial: e2e-test Production database (2026-11-21)
+
+`build-e2e-test-db` moved from pool volume `hmlab-production-k8s-w01-pool-10` (class
+`hmlab-production-capped-local`) to `hmlab-lvm`. It stayed on k8s-w01, and the project kept its
+record, domain, GitHub link, Staging and settings. The 54 MB database keeps its attachments inside
+PostgreSQL. Method (CloudNativePG 1.30.1, no `cnpg` kubectl plugin needed):
+
+1. Check: no build lock, no running build/import/backup. Take a backup and record row counts.
+2. `spec.storage.storageClass: hmlab-lvm` and `spec.affinity.podAntiAffinityType: preferred` (one
+   ~30 s primary restart). Existing volumes are not changed; only new instances use the new class.
+3. `spec.instances: 2`: `db-2` joined on k8s-w01 on a new `hmlab-lvm` volume in under 30 s; streaming,
+   lag 0.
+4. Switchover: `kubectl patch cluster <name> --type merge --subresource status -p
+   '{"status":{"targetPrimary":"<name>-2","phase":"Switchover in progress","phaseReason":"..."}}'`
+   (what the cnpg plugin does). Took ~20 s; Odoo showed one HTTP 500, then reconnected by itself.
+5. `spec.instances: 1`: CloudNativePG removed the replica `db-1`. Its PV stays **Released** (Retain)
+   with the data on disk as a rollback. Nothing recycles it until the project is deleted.
+6. `podAntiAffinityType: required` again (another ~30 s restart; ~15 s of failed page loads).
+7. Online grow: `spec.storage.size` 2Gi → 3Gi; the volume and filesystem grew in ~75 s with no restart.
+
+Results: row counts identical (4 users, 5 partners, 67 attachments, 54 modules). The cluster spec
+differs from before only in `storageClass` (and the later size). Odoo's own connection writes to the
+new primary. The project's daily backup job ran successfully against it. Of 144 page checks
+(every 2 s), 5 failed: during the switchover and the step-6 restart, plus one isolated timeout.
+The step-2 restart was not probed.
+
+Portal checks after the move (07:45–07:52 UTC): a STG-1 **Rebuild** copied fresh, neutralized
+Production data from the new primary (copy took ~9 s; Staging counts match Production) and
+succeeded. A **Production build** and a later STG-1 build also succeeded. The Production build had no
+module changes, so it deployed without the rollback snapshot: a snapshot taken from the new primary
+is still untested. Production kept its Odoo Workers settings, and the new primary logged no errors.
+
+**Portal gaps fixed (PR #261, `platform-setup` 233, 2026-11-21):** with
+`github.provisioning.growableStorageClass: hmlab-lvm`, builds accept `hmlab-lvm` rollback volumes,
+Infrastructure shows database disk usage for any `<env>-db-<n>` claim (kubelet fallback), and
+project deletion scrubs `hmlab-lvm` volumes and then sets them to `Delete`, so OpenEBS removes them.
+That deletion path was checked on a throwaway volume. The list below is the state before that fix:
+
+Not moved and known gaps (portal changes needed before moving more projects):
+- `build-e2e-test-build-backups` stays on the pool: builds' `checkWorkerDisk` requires a classic
+  local PV.
+- Infrastructure → disk usage looks up `<project>-db-1` by name, so it shows no value after the switch.
+- Project deletion refuses retained volumes that are not local pool volumes, so do not delete
+  e2e-test until deletion can remove `hmlab-lvm` volumes.
+- Fewer restarts: skip step 6, or do it at the next planned restart.
+
+Rollback now: restore the database from the backup taken before the trial, or rebind `pool-10`.
+Recycle `pool-10` only after the rollback window (a few days).

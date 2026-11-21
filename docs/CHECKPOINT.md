@@ -7047,3 +7047,30 @@ FortiGate could clamp for the whole LAN.
 - Rollback: `helm rollback platform-setup 231 -n hmlab-platform` (brings the bug back).
 - Next idea (not started): Production size presets (CPU/memory/disk) in the portal; first check
   whether the storage class allows volume expansion and the nodes' free memory.
+
+## HMLAB: growable storage class `hmlab-lvm` (OpenEBS LVM LocalPV, installed 2026-11-21)
+
+- New 300 GiB virtual disk `scsi1` on k8s-w01 and k8s-w02 (Proxmox storage `hmlab-16tb`, raw,
+  Discard on), each made into LVM volume group `hmlab-lvm`. Helm release `openebs-lvm` (chart
+  `lvm-localpv` 1.10.1, namespace `openebs`, analytics off) plus storage class `hmlab-lvm` (Retain,
+  WaitForFirstConsumer, `allowVolumeExpansion: true`). Details, commands and rollback:
+  `providers/hmlab/manifests/openebs-lvm/README.md`.
+- Trial: a volume was grown online from 1 to 3 GiB with no pod restart and its data intact. fsync
+  latency is about the same as the current root disk. Test resources deleted.
+- Nothing uses it yet: existing projects stay on the fixed 2 GiB `*-capped-local` volumes. Next
+  (each needs approval): provision new projects on `hmlab-lvm`, a "Grow disk" action in the portal
+  (Production size), and moving existing projects one at a time with a backup first.
+- **Migration trial done (2026-11-21):** e2e-test Production database moved to `hmlab-lvm` in place
+  (add replica on the new class → switchover → remove old instance), then grown online to 3 GiB.
+  Same counts, about 5 s of errors at the switchover plus two ~30 s restarts. The old volume
+  `hmlab-production-k8s-w01-pool-10` is Released and kept as a rollback. Steps and gaps (build-backups
+  volume, Infrastructure disk usage by `-db-1` name, deletion of `hmlab-lvm` volumes):
+  `providers/hmlab/manifests/openebs-lvm/README.md`. Do not delete e2e-test until deletion supports it.
+- **Portal support deployed (2026-11-21):** PR #261 merged as `355a71f`; `platform-setup` 232 → **233**
+  with `--reset-then-reuse-values --set github.provisioning.growableStorageClass=hmlab-lvm` (the only
+  values change). Builds, Infrastructure disk usage and project deletion now handle `hmlab-lvm`
+  volumes. Render diff: `builds`, `infrastructure`, `project-delete`, `volume-recycling` modules,
+  `github.json` (the new setting), PV `patch` in the storage-reader ClusterRole and the checksum. The
+  deployed manifest matches the render. Rollback: `helm rollback platform-setup 232 -n hmlab-platform`.
+  Next: move e2e-test's rollout-backup volume, then other internal projects one at a time.
+
