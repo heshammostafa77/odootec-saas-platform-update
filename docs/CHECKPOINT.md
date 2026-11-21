@@ -94,8 +94,18 @@ note and that action preserve deployment and verification history.
   `hmlab-ci-controller` and `hmlab-ci-publish-controller`; both restarted and active. The old
   file (repo commit `711d651`) is kept as `/root/controller.py.bak-20261120`; rollback is copying
   it back and restarting both. `controller.env` is unchanged (default `RECYCLE_SECONDS`).
+- **First night failed (2026-11-21 00:42-01:42 UTC):** VM 210 still had the original
+  `/usr/local/sbin/hmlab-ci-launch` from 2026-11-18 (commit `125f70f`), which accepts only
+  `status` and `start`. Each retirement removed the runner on GitHub, then `stop` failed with
+  exit 64, so 10 runners were deregistered while their units kept running and counting as the
+  pool (4 usable runners until the units hit 6 h). No job was queued in that window.
+- **Fixed 2026-11-21 07:38 UTC:** VM 210 now has the `main` launcher (sha256 `7a9fdc72…`, the
+  same file VM 211 runs; adds `stop` and `hmlab-pub-` names). The old file is
+  `/root/hmlab-ci-launch.bak-20261121` on VM 210. Tested with the controller key as `hmlab-ci`:
+  `status` lists 14, `stop` of an unknown valid name exits 0, a bad command exits 64.
 - **Still to confirm:** the first `recycled idle runner` lines in
-  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled.
+  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled, with no
+  `VM command failed` after them. A VM rebuilt from the template gets the current launcher.
 
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
