@@ -7233,4 +7233,10 @@ FortiGate could clamp for the whole LAN.
   folders are gone; ~27 GiB of worker root disk freed. All databases and sites were checked healthy
   afterwards. Remaining: ~79 empty pool slots and the pool StorageClasses (separate cleanup with the
   values). Details in `providers/hmlab/manifests/openebs-lvm/README.md`.
+- **Pool storage retired (2026-11-21):** PR #277 (`e172b3d`). `platform-setup` 236 → **237** and
+  `demos-engine` 14 → **15**, with the storage settings on `hmlab-lvm` and `legacyProjectStorageClass`
+  removed (the WAL cap is kept). 79 empty pool slots removed, and the six pool StorageClasses deleted
+  after a zero-reference check. Every project and demo is on `hmlab-lvm`; worker root disks are 30 and
+  40 GiB used. Rollback: `helm rollback platform-setup 236` / `helm rollback demos-engine 14` (the
+  classes themselves would need recreating). Pool manifests in the repo are historical.
 
