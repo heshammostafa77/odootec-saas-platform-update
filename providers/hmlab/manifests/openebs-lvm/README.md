@@ -198,3 +198,21 @@ provisioning places them on `hmlab-lvm`.
 - No demos claim uses a pool class any more. The `demos-capped-local` and `hmlab-demos-db-local` volumes
   are Released or Available; retire them with the other pools after a few quiet days.
 
+## Old pool volumes removed (2026-11-21, approved by the owner)
+
+All 48 *Released* volumes in the pool classes were deleted for good: the 32 left by today's moves
+(`hmlab-production-capped-local`, `-staging-capped-`, `-saas-capped-`, `demos-capped-local`,
+`hmlab-demos-db-local`) and 16 older `hmlab-project-local` leftovers from 2026-11-05 to 11-13, two of
+them from the old `odootec-construction-pilot` namespace. Before deleting, each was re-checked: still
+*Released*, its claim bound elsewhere or gone, no live volume on the same worker path, path under
+`/var/lib/hmlab-volumes/`. Then, per volume: the PV was deleted (UID checked). For the 30 loop volumes,
+the systemd mount unit was disabled and removed and the `.img` deleted; then the folder (18 were plain
+folders), and parent folders that were left empty. Root disk use fell from 73 to 50 GiB on k8s-w01 and
+from 100 to 96 GiB on k8s-w02. Afterwards all 17 project and demos databases were healthy and every
+site answered 200.
+
+The project subscriptions' fresh backups from before their moves are now the only copies older than
+`hmlab-lvm`. Still present: about 79 empty pool slots (*Available*) and the pool StorageClasses, which
+the values still name (`storageClass`, `legacyProjectStorageClass`). Remove them in a separate cleanup
+once those settings point at `hmlab-lvm`.
+

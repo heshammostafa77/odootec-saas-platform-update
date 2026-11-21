@@ -7165,4 +7165,9 @@ FortiGate could clamp for the whole LAN.
   (catalogue and website) moved with identical data. WAL archiving continues, and the demos site
   stayed up apart from 3 failed checks. Rollback: `helm rollback demos-engine 13 -n demos-engine`;
   the old pool volumes are Released. Details: `providers/hmlab/manifests/openebs-lvm/README.md`.
+- **Old pool volumes removed (2026-11-21):** the owner approved deleting all 48 *Released* pool volumes
+  (32 from today's moves, 16 older `hmlab-project-local` leftovers). PVs, loop mount units, images and
+  folders are gone; ~27 GiB of worker root disk freed. All databases and sites were checked healthy
+  afterwards. Remaining: ~79 empty pool slots and the pool StorageClasses (separate cleanup with the
+  values). Details in `providers/hmlab/manifests/openebs-lvm/README.md`.
 
