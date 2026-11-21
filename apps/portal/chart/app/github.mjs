@@ -12,7 +12,7 @@ import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
 import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
-import { customerRepositoryProblem, customerRepositorySettings, customerScopes, ensureRepositoryHook, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
+import { customerRepositoryProblem, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -687,8 +687,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const capacityPlan=existing.data?.data.capacityPlan ? JSON.parse(existing.data.data.capacityPlan) : await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
     const created = portalCreated(repo, name, code);
-    let source;
-    if (!existing.data) {
+    let source, empty = false;
+    if (!existing.data && customer) {
+      ({ ref: source, empty = false } = await customerSource({ apiRequest, token: access, fullName: repo.full_name, defaultBranch: repo.default_branch }));
+    } else if (!existing.data) {
       try { source = await apiRequest(repoPath + '/git/ref/heads/main', access); }
       catch (error) {
         if (error.status !== 404) throw error;
@@ -699,6 +701,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!await projectSubscriptions.claim(code, name, id, created)) {
       return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
     }
+    // An empty customer repository gets its first commit only after the code is claimed.
+    if (!existing.data && empty) source = await initializeRepository({ apiRequest, token: access, fullName: repo.full_name, project: name });
     if (!existing.data) {
       const main = await ensureBranch(repoPath, 'main', source.object.sha, access);
       await ensureBranch(repoPath, 'PRD', main.object.sha, access);
