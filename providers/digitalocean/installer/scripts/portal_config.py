@@ -36,7 +36,7 @@ def compile_config(c,installer,p):
    'stagingCapacity':{'enabled':True,'storageClass':c['storageClass'],'databaseInstances':c['stagingDatabaseInstances'],
      'maxPerProject':cap['maxStagingPerProject'],'maxTotal':cap['maxStagingTotal'],'nodeReserve':{'cpu':cap['reserve']['cpu'],'memory':cap['reserve']['memory']}},
    'projectCapacity':{'enabled':True},'proxy':{'mode':'envoy-only','maxUploadMiB':128,'envoyPolicy':True,'redirectHTTP':True},
-   'httpsListener':'https','gatewayDataPlaneNamespace':c['platformNamespace'],
+   'httpsListener':'https','gatewayDataPlaneNamespace':c['platformNamespace'],'defaultDenyIngress':True,
    'odooImage':images['20-community'],'nginxImage':p['images']['nginx'],'postgresImage':boot.postgres_image(),'odooReleases':releases,'shellEnabled':True,'backups':backup}
  config={'owner':c['github']['owner'],**g,'prometheusUrl':p['monitoring']['prometheusUrl'],'provisioning':settings}
  module('operator_contracts').verify_saved()

@@ -306,6 +306,36 @@ spec:
           podSelector:
             matchLabels: {k8s-app: kube-dns}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+{{- if .defaultDenyIngress }}
+---
+# Security review N9: deny ingress to every pod in the projects namespace unless a policy allows it.
+# Odoo, database, build, backup and import pods already have their own policies; the placeholder
+# pages below were the only pods relying on open ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-default-deny-ingress
+  namespace: {{ .namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: project-placeholder-pages
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [build-maintenance, staging-stopped, subscription-expired, subscription-suspended]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ required "Set github.provisioning.gatewayDataPlaneNamespace for defaultDenyIngress" .gatewayDataPlaneNamespace | quote }}}
+      ports: [{port: 8080, protocol: TCP}]
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
