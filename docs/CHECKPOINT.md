@@ -3,6 +3,69 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo database password off the command line: portal 236, demos 14 and all tenants (2026-11-21)
+
+Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270); see
+[TENANT-POD-HARDENING.md](TENANT-POD-HARDENING.md#database-password-not-on-the-command-line-security-review-n3).
+
+- PR #272 merged as `3f12f30`. `hardenOdooPod()` adds `PGPASSWORD` (same `secretKeyRef` as
+  `PASSWORD`) to Odoo-image containers. The image entrypoint then stops passing
+  `--db_password`.
+- **Portal `platform-setup` 235 → 236** (09:43 UTC), from `git archive 3f12f30` with
+  `--reset-then-reuse-values`.
+  - 235 was #271 (`51b886a`), deployed at 09:39 by another session.
+  - The render with the installed values differed from 235 only by `pod-hardening.mjs` in
+    `platform-setup-app` and the Deployment's `checksum/app`. The 236 manifest equals that render.
+  - Checks: the pod is Ready and serves the new module, with no errors in its log. Portal `/`,
+    `/api/projects` and the Store return 200.
+- **Canary `build-e2e-test-stg-62c6021d77cd-odoo`** (Staging, disposable), 09:44 UTC.
+  - The Deployment was saved first. The patch came from `scripts/odoo-pod-hardening.mjs` and
+    added only `PGPASSWORD` (server dry-run on `build-e2e-test-odoo` beforehand).
+  - Recreate rollout in 13 s.
+  - Processes with `--db_password`: 1 before, 0 after.
+  - `/web/login` and `/web/health` returned 200, and the report.url sync logged no warning.
+  - Connect was not exercised in a browser.
+- **Step 3, 09:47–09:50 UTC**, one at a time. Each Deployment was saved first, the patch added
+  only `PGPASSWORD`, and every check passed: password arguments → 0, `/web/login` and
+  `/web/health` 200, no Odoo errors, no report.url warning. Restarts took 8–19 s.
+
+  | Environment | Password arguments before | Restart |
+  | --- | --- | --- |
+  | `build-e2e-test-stg-ec12e1cc1a2e` | 1 | 19 s |
+  | `build-e2e-test` | 5 | 17 s |
+  | `construction-saas-kit-stg-62c6021d77cd` | 1 | 18 s |
+  | `construction-saas-kit` | 1 | 18 s |
+  | `hmlab-ee20-verify-stg-ae045e64479e` (Enterprise) | 1 | 9 s |
+  | `hmlab-ee20-verify-stg-ec12e1cc1a2e` (Enterprise) | 1 | 9 s |
+  | `hmlab-ee20-verify` (Enterprise) | 1 | 8 s |
+  | `saas-4344…` `loadtest1` (disposable SaaS) | 1 | 17 s |
+
+- **Step 4, customer tenants, 10:09–10:10 UTC**, one at a time, with the same checks, all passed.
+  Login returned 200 for all five before starting.
+
+  | Tenant | Password arguments | Restart |
+  | --- | --- | --- |
+  | `saas-4980…` `mango` | 1 → 0 | 17 s |
+  | `saas-c396…` `comcrete` | 1 → 0 | 18 s |
+  | `saas-1281…` KFC | 1 → 0 | 18 s |
+  | `saas-786e…` talabat | 1 → 0 | 14 s |
+  | `saas-ff65…` aqary | 1 → 0 | 13 s |
+
+- Final sweep: all 14 tenant Deployments in `hmlab-projects` report 0 processes with the
+  password argument. The saved pre-patch Deployments are in the operator's scratch area only.
+- **Step 5, demos, 10:12 UTC.**
+  - `demos-engine` was already at revision 14 (09:45, deployed with the demos `hmlab-lvm` move).
+    Its render from `main` (`3358254`) equals the live manifest, and the pod serves
+    `passwordFromEnvironment`.
+  - `saas-3ad9…` (`mango.demos`) was patched once its database was healthy on `hmlab-lvm`: 1 → 0
+    password arguments, restart 25 s, login and health 200, no Odoo errors.
+- **N3 is closed on HMLAB** for all 15 tenants on Odoo 20 images.
+  - new environments and every build rollout already get the fix from portal 236
+- Open: the Odoo 18 release image `odoo-platform@95657447…` has an entrypoint without
+  `PGPASSWORD` support and needs a rebuild.
+- Rollback: `helm rollback platform-setup 235` and re-apply the saved canary Deployment. Leaving
+  `PGPASSWORD` in place is harmless.
+
 ## Portal redesign preview: Sidebar Studio at /ui-ss/ (deployed 2026-11-21)
 
 - PR #265 merged as `6c47951`. It added build variant `VITE_UI_DESIGN=ss` (Sidebar Studio):
