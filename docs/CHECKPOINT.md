@@ -281,6 +281,22 @@ The only public Gateway, its EnvoyProxy (`10.0.0.60`) and both wildcard certific
   growable ones in use since #268.
 - Rollback: upgrade with both `--set`s back to `true`.
 
+## Portal 261: empty customer repositories and repositories without main (2026-11-21)
+
+- PR #340 merged as `73f4367`. Linking an existing customer repository no longer requires `main`:
+  - `main` is used if it exists;
+  - otherwise `main` is created from the default branch;
+  - a completely empty repository (GitHub 409) gets a first README commit on `main`, only after the
+    code is claimed.
+
+  Owner App-installation projects keep their rules.
+- **`platform-setup` 260 → 261** (`--reset-then-reuse-values`). The render differed from live only by
+  `customer-github.mjs`, `github.mjs.gz` (live equalled `main` before #340) and the checksum. The
+  Enterprise trial setting is kept, and nothing was in progress.
+- After: the manifest equals the render, the values are unchanged, `/api/projects` returns 200,
+  `/github/login` 303 and `/projects` 200. No errors in the logs.
+- **Not yet tried with a real account:** deploying the owner's new user's blank repository.
+
 ## Portal 258–260 / UI 97–98: expired trials, background deletion, Enterprise trials (2026-11-21)
 
 - **PR #336 (`4ee63d2`) → `platform-setup` 257 → 258 and `platform-ui-preview` 96 → 97.**
