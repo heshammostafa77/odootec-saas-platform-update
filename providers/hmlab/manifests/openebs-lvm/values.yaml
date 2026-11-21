@@ -1,0 +1,10 @@
+# OpenEBS LVM LocalPV on HMLAB: dynamic, growable local volumes from the hmlab-lvm volume group
+# (a dedicated 300 GiB virtual disk, scsi1 on storage hmlab-16tb, on k8s-w01 and k8s-w02).
+analytics:
+  enabled: false
+lvmController:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+lvmNode:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
