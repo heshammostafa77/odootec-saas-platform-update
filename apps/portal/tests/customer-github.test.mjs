@@ -39,3 +39,13 @@ test('the account store keeps only the sealed token',async()=>{
  assert.equal(await store.get(0),null);assert.equal(queries.length,0);
  await store.save({id:77,login:'cust'},'v1.x.y.z',['repo','admin:repo_hook']);assert.deepEqual(queries[0][1],[77,'cust','v1.x.y.z','repo,admin:repo_hook']);
 });
+
+test('project-scoped modules always name the repository when asking for a GitHub token',async()=>{
+ // A customer-owned repository is reachable only with its creator's token; a token without a repository
+ // is the owner installation, which cannot see it (the PRD rollout of a customer project stalled on a 404).
+ const {readFile}=await import('node:fs/promises');
+ for(const file of ['builds.mjs','branch-delete.mjs','project-merge.mjs']){
+  const source=await readFile(new URL('../chart/app/'+file,import.meta.url),'utf8');
+  assert.doesNotMatch(source,/installationToken\(\)/,file+' asks for a token without the repository');
+ }
+});

@@ -36,7 +36,7 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
   if(typeof branch!=='string'||!branch.length||branch.length>150||branch===pilot.record.data.branch)fail('Production branches must be removed through Delete Project.');
   const existing=branchDeletions(pilot.record.data).find(r=>r.branch===branch&&!done.has(r.phase));
   if(existing)return {deletion:existing.id,phase:existing.phase};
-  const access=await installationToken(),repo=await ref(pilot,access),info=await apiRequest(repo,access);
+  const access=await installationToken(pilot.record.data.fullName),repo=await ref(pilot,access),info=await apiRequest(repo,access);
   if(String(info.id)!==pilot.record.data.repositoryId)fail('Repository identity changed.');
   if(branch===info.default_branch)fail('The GitHub default branch cannot be deleted. Choose another default on GitHub first.');
   const head=await currentRef(repo,branch,access);
@@ -81,7 +81,7 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
   for(const pilot of await projects()){
    if(!pilot.record.data.provisioned||pilot.record.data.deleting)continue;
    try{
-    const access=await installationToken(),repo=await ref(pilot,access),info=await apiRequest(repo,access);
+    const access=await installationToken(pilot.record.data.fullName),repo=await ref(pilot,access),info=await apiRequest(repo,access);
     if(String(info.id)!==pilot.record.data.repositoryId)continue;
     const names=new Set();let complete=false;
     for(let page=1;page<=20;page++){
@@ -108,7 +108,7 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
     for(const record of branchDeletions(pilot.record.data).filter(r=>!done.has(r.phase))){
      await provisionOne(async()=>{
       try{
-       const access=await installationToken(),repo=await ref(pilot,access),info=await apiRequest(repo,access);
+       const access=await installationToken(pilot.record.data.fullName),repo=await ref(pilot,access),info=await apiRequest(repo,access);
        if(record.branch===pilot.record.data.branch||record.branch===info.default_branch||String(info.id)!==pilot.record.data.repositoryId)fail('Protected branch or changed repository; cleanup paused.');
        const head=await currentRef(repo,record.branch,access);
        if(record.phase!=='cleaning'&&head&&record.phase!=='deleting_ref'){

@@ -784,7 +784,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         }
       }
       if (!state.pinned) {
-        const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken());
+        const head = await apiRequest('/repos/' + state.fullName + '/branches/' + encodeURIComponent(state.branch), await installationToken(state.fullName));
         if (head.commit.sha !== state.sha) return save(record, state, 'superseded', 'Newer commit arrived before production was changed');
       }
       if (liveRollout(state)) {
