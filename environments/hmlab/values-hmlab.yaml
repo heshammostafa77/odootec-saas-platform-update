@@ -13,6 +13,12 @@ gateway:
   namespace: hmlab-gateway
   httpsListener: https-dev
   redirect: true
+# Platform PostgreSQL (platform-db), sized like the Store and demos databases (security review N12).
+# Used when the cluster is first initialized; the live cluster was patched to match on 2026-11-21.
+postgres:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
 # Retained build/source metadata can exceed the original setup-only memory budget.
 resources:
   requests:

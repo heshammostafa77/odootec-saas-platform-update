@@ -454,6 +454,24 @@ the same image.
 
 ### N12 Containers without limits
 
+> **2026-11-21, change written, not yet deployed.** It covers:
+>
+> - **Subscription placeholders:** `subscription-expired` and `subscription-suspended` get the same
+>   sizing as the other placeholder pages: request 10m CPU and 16Mi memory, limit 64Mi memory. Their
+>   7-day peak was 18 MiB.
+> - **`platform-db`:** sized like the Store and demos databases, request 100m CPU and 256Mi memory,
+>   limit 1Gi memory. Its 7-day peak was 90 MiB.
+> - **Barman sidecar of `platform-db`:** request 128Mi, limit 512Mi; its 7-day peak was 215 MiB.
+>   This is set in `providers/hmlab/manifests/postgres-backup-store.yaml`.
+> - **New installs:** a new `postgres.resources` chart value means a newly initialized platform
+>   database gets limits (`environments/hmlab/values-hmlab.yaml`).
+> - **Guard:** `scripts/check.sh` fails if a placeholder Deployment has no memory limit.
+>
+> CPU limits are left off on purpose, as for the other databases, to avoid throttling.
+>
+> **Still open:** the Barman sidecars of the Store, demos and catalog databases. Infrastructure
+> charts can follow at their next upgrade.
+
 **Low.** No limits on `platform-db` PostgreSQL (2 pods), the `subscription-expired` and
 `subscription-suspended` nginx pods in `hmlab-projects` and `demos-projects` (created before the
 LimitRange), `metallb-test` nginx, and most infrastructure pods. **Fix:** limits on `platform-db`

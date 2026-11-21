@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Limits for platform-db and the subscription placeholders written (N12), not deployed (2026-11-21)
+
+Branch `security/n12-limits` sets the following:
+
+- **Subscription placeholders:** `subscription-expired` and `subscription-suspended` get request 10m
+  CPU and 16Mi memory, limit 64Mi memory.
+- **`platform-db`:** request 100m CPU and 256Mi memory, limit 1Gi memory.
+- **Barman sidecar:** request 128Mi, limit 512Mi.
+- **New platform databases:** the `postgres.resources` value makes `server.mjs` use the same sizing
+  for a newly initialized database.
+
+Sizes come from the 7-day Prometheus peaks: 18 MiB for the placeholders, 90 MiB for PostgreSQL,
+215 MiB for the sidecar.
+
+**Deploy (needs approval):**
+
+1. Apply `providers/hmlab/manifests/postgres-backup-store.yaml` in `hmlab-platform`. The sidecar
+   change only takes effect when pods are recreated.
+2. Patch `platform-db` `spec.resources`. CNPG restarts the replica, then the primary in place
+   (`primaryUpdateMethod: restart`), so the portal's database is briefly unavailable.
+3. Upgrade `platform-setup` from its stored chart plus this change. That rolls the two placeholders
+   in `hmlab-projects` and the portal. Then do `demos-engine` for its two placeholders.
+
+**Rollback:** remove `spec.resources` from the Cluster and the sidecar block from the ObjectStore.
+
 ## Portal workload admission policy live (N7) (2026-11-21)
 
 PR #327 (`b3922a5`) adds `apps/portal/chart/templates/workload-policy.yaml`. It renders four

@@ -47,6 +47,11 @@ if command -v helm >/dev/null 2>&1; then
   helm template demos-engine ./apps/portal/chart -n demos-engine -f environments/hmlab-demos/engine.yaml --set-string github.installationId=1 \
     --show-only templates/pv-patch-policy.yaml | grep -q 'request.userInfo.username == "system:serviceaccount:demos-engine:demos-engine"' ||
     { echo 'The demo engine must render the PV patch admission policy'; exit 1; }
+  # Every placeholder Deployment in the projects namespace declares a memory limit (security review N12).
+  placeholders=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
+  [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
+    { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
   # Portal workload admission policy (security review N7, workload-policy.yaml): it must render for
   # both HMLAB portals, and every image their values name must be on its allow list.
   for target in "platform-setup hmlab-platform environments/hmlab/values-hmlab.yaml environments/hmlab/values-hmlab-github.yaml environments/hmlab/values-hmlab-platform-modules.yaml" \

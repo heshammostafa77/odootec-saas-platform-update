@@ -26,6 +26,10 @@ postgres:
   size: 10Gi
   image: ""
   topologyKey: kubernetes.io/hostname
+  # PostgreSQL container requests/limits for a newly initialized cluster (security review N12),
+  # e.g. {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}. An existing cluster is not
+  # changed; patch its spec.resources instead.
+  resources: {}
 managedSaasSecret: ""
 managedSaasReleases: {}
 saasStoreReportSecret: ""
