@@ -61,8 +61,23 @@ Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270
     password arguments, restart 25 s, login and health 200, no Odoo errors.
 - **N3 is closed on HMLAB** for all 15 tenants on Odoo 20 images.
   - new environments and every build rollout already get the fix from portal 236
-- Open: the Odoo 18 release image `odoo-platform@95657447…` has an entrypoint without
-  `PGPASSWORD` support and needs a rebuild.
+- **Odoo 18 release image, 10:40 UTC.** Upstream 18.0's entrypoint always passed
+  `--db_password`. PR #281 (`b2b1230`) added `images/odoo-entrypoint`: upstream 18.0 plus a
+  `PGPASSWORD` check, published as one layer on the unchanged `@95657447…` image.
+  - The new image is `odoo-platform@sha256:915d204fe35fea6b0bdbe312da54ee3e6b77a7fcb92beb8e1950e79bb080d954`.
+  - Runtime test in a throwaway namespace: the new image had 0 password arguments, the old one
+    had 1. Both served `/web/login` and `/web/health` with 200, and `odoo shell` read the database.
+  - **Portal `platform-setup` 237 → 238**, from `git archive b2b1230` with
+    `--reset-then-reuse-values` plus an override file holding the full installed `odooReleases`
+    list with only the `18-enterprise` image changed. Helm replaces lists wholesale, so `--set`
+    on one index would have dropped the other entries.
+    - 237 was deployed by another session at 10:22. Its render from `main` equaled the live manifest.
+    - The diff against 237 was only `github.json`, where `odooReleases[1].image` changed, and the
+      portal checksum.
+    - The 238 manifest equals the reviewed render. The other three releases are unchanged and the
+      installation ID is kept. Portal and Store return 200.
+  - No tenant runs Odoo 18. New Odoo 18 projects get the fixed image.
+  - Rollback: `helm rollback platform-setup 237`.
 - Rollback: `helm rollback platform-setup 235` and re-apply the saved canary Deployment. Leaving
   `PGPASSWORD` in place is harmless.
 

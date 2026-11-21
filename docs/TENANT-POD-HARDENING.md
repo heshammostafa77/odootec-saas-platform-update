@@ -65,8 +65,8 @@ from the environment, which only the same user and root can read.
     (tag `18-enterprise-n3-b13dcd5`).
   - Read back from the registry: the 13 base layers and the image config are unchanged, plus one
     layer holding only `entrypoint.sh` (0755).
-  - `values-hmlab-platform-modules.yaml` lists it for `18-enterprise`. The live portal values
-    switch to it in a separate portal upgrade. No running tenant uses Odoo 18.
+  - `values-hmlab-platform-modules.yaml` lists it for `18-enterprise`. The live portal has used
+    it since revision 238 (2026-11-21). No running tenant uses Odoo 18.
   - Runtime test on 2026-11-21 in the throwaway namespace `hmlab-n3-odoo18-test` (PSA
     `restricted`, deleted afterwards, no PVs). Each pod had a PostgreSQL 18.6 sidecar with
     SCRAM password authentication and Odoo with `PASSWORD` and `PGPASSWORD` from a random test
