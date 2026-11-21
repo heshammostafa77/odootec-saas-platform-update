@@ -67,6 +67,14 @@ from the environment, which only the same user and root can read.
     layer holding only `entrypoint.sh` (0755).
   - `values-hmlab-platform-modules.yaml` lists it for `18-enterprise`. The live portal values
     switch to it in a separate portal upgrade. No running tenant uses Odoo 18.
+  - Runtime test on 2026-11-21 in the throwaway namespace `hmlab-n3-odoo18-test` (PSA
+    `restricted`, deleted afterwards, no PVs). Each pod had a PostgreSQL 18.6 sidecar with
+    SCRAM password authentication and Odoo with `PASSWORD` and `PGPASSWORD` from a random test
+    Secret, as the portal sets them.
+    - New image: the Odoo server started and installed `base`. `/web/login` and `/web/health`
+      returned 200, and `odoo shell` read the database. **0** processes had the password
+      argument, and the log had no errors.
+    - Old image `@95657447…`: the same, but with 1 process carrying the argument.
   - Rebuild: run `append_layer.py` with `--dry-run` first. The layer is deterministic, so the same
     base and entrypoint give the same digest.
 
