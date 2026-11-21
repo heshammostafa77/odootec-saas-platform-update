@@ -16,3 +16,10 @@ test('size and disk changes are POSTed once as JSON with the project header',asy
  assert.throws(()=>growDisk('shop','database',2.5,fetcher),/whole number/);
  await assert.rejects(applySize('shop','large',async()=>json({error:'k8s-w01 has 1024 MiB of memory free'},409)),/1024 MiB/);
 });
+
+test('Staging disks use the environment parameter and the same POST',async()=>{
+ assert.equal(sizeUrl('shop','shop-stg-abc'),'/api/project-size?project=shop&environment=shop-stg-abc');
+ assert.equal(parseSize({...view,staging:true}).staging,true);assert.equal(parseSize(view).staging,false);
+ const seen=[];await growDisk('shop','database',4,async(url,init)=>{seen.push([url,init.body]);return json({sizeGiB:4,message:'Growing.'});},'shop-stg-abc');
+ assert.deepEqual(seen,[['/api/project-size?project=shop&environment=shop-stg-abc','{"disk":"database","sizeGiB":4}']]);
+});

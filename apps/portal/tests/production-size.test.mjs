@@ -41,9 +41,9 @@ test('disks only grow, on growable storage, within the worker free space',()=>{
 
 // The owner-guarded endpoint against a fake cluster.
 const key='synthetic-size-session',privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
-function fixture({saas=false,args=['odoo'],allocatable='16Gi',otherRequest='1Gi'}={}){
+function fixture({saas=false,args=['odoo'],allocatable='16Gi',otherRequest='1Gi',environment=''}={}){
  const record={metadata:{name:'project-shop',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'shop',host:'shop.example.com',
-  repository:'https://github.com/owner/shop',fullName:'owner/shop',repositoryId:'1',branch:'main',provisioned:'true',...(saas&&{saasOrderId:'order-1'})}};
+  repository:'https://github.com/owner/shop',fullName:'owner/shop',repositoryId:'1',branch:'main',provisioned:'true',...(saas&&{saasOrderId:'order-1'}),stagingEnvironments:JSON.stringify([{name:'shop-stg-abc',branch:'STG-1',host:'shop-stg-abc.example.com',configured:true}])}};
  const deployment={metadata:{name:'shop-odoo',generation:1,resourceVersion:'7',annotations:{},labels:{'hmlab.io/project':'shop'}},spec:{replicas:1,strategy:{type:'Recreate'},template:{metadata:{annotations:{}},spec:{
   nodeSelector:{'kubernetes.io/hostname':'w1'},containers:[container('1','1Gi',args),{name:'gateway'}]}}},status:{availableReplicas:1,observedGeneration:1}};
  const pv=(name,cls,driver)=>({metadata:{name},spec:{storageClassName:cls,...(driver?{csi:{driver}}:{local:{path:'/x'}}),
@@ -62,6 +62,8 @@ function fixture({saas=false,args=['odoo'],allocatable='16Gi',otherRequest='1Gi'
    {metadata:{labels:{'hmlab.io/project':'shop'}},spec:{containers:[{name:'odoo',resources:{requests:{memory:'512Mi'}}}]},status:{phase:'Running'}}]}};
   if(path.endsWith('/csistoragecapacities'))return {status:200,data:{items:[{storageClassName:'hmlab-lvm',capacity:'50Gi',nodeTopology:{matchLabels:{'kubernetes.io/hostname':'w1'}}}]}};
   if(path.endsWith('/clusters/shop-db'))return {status:200,data:{metadata:{resourceVersion:'9'},status:{currentPrimary:'shop-db-2'}}};
+  if(path.endsWith('/clusters/shop-stg-abc-db'))return {status:200,data:{metadata:{resourceVersion:'12'},status:{currentPrimary:'shop-stg-abc-db-1'}}};
+  if(path.endsWith('/persistentvolumeclaims/shop-stg-abc-db-1'))return {status:200,data:pvc('shop-stg-abc-db-1','pv-db','2Gi')};
   for(const [suffix,value] of Object.entries(objects)) if(path.endsWith(suffix))return {status:200,data:structuredClone(value)};
   if(path.includes('build-record')||path.includes('/pods?')||path.includes('/jobs'))return {status:200,data:{items:[]}};
   return {status:404};
@@ -72,7 +74,7 @@ function fixture({saas=false,args=['odoo'],allocatable='16Gi',otherRequest='1Gi'
  async function call(method,input){
   const session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
   const req=Readable.from(input?[Buffer.from(JSON.stringify(input))]:[]);
-  Object.assign(req,{url:'/api/project-size?project=shop',method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
+  Object.assign(req,{url:'/api/project-size?project=shop'+(environment?'&environment='+environment:''),method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
    origin:config.origin,'x-hmlab-project':'1','content-type':'application/json'}});
   let result;const res={setHeader(){},writeHead(status){result={status};},end(){}};await handler(req,res,(status,body)=>{result={status,body};});return result;
  }
@@ -114,4 +116,19 @@ test('the endpoint refuses sizes that do not fit, bad input and SaaS subscriptio
  const view=await saas.call('GET');assert.equal(view.body.readOnly,true);
  const refused=await saas.call('POST',{size:'medium'});assert.equal(refused.status,409);assert.match(refused.body.error,/Change it in the Store/);
  for(const f of [tight,workers,saas])assert.equal(f.writes.length,0);
+});
+
+test('a Staging environment shows and grows its disks but keeps its fixed size',async()=>{
+ const f=fixture({environment:'shop-stg-abc'});
+ const view=await f.call('GET');
+ assert.equal(view.status,200,JSON.stringify(view.body));assert.equal(view.body.staging,true);
+ assert.deepEqual(view.body.disks.map(d=>[d.id,d.sizeGiB,d.growable]),[['database',2,true]],'the Staging database disk (no rollback claim in this fixture)');
+ const grown=await f.call('POST',{disk:'database',sizeGiB:4});
+ assert.equal(grown.status,200,JSON.stringify(grown.body));
+ assert.ok(f.writes.some(w=>w.path.endsWith('/clusters/shop-stg-abc-db')&&w.body.spec.storage.size==='4Gi'&&w.body.metadata.resourceVersion==='12'),'the Staging cluster is patched, not Production');
+ f.writes.length=0;
+ const size=await f.call('POST',{size:'medium'});
+ assert.equal(size.status,409);assert.match(size.body.error,/Staging keeps its fixed size/);assert.equal(f.writes.length,0);
+ const unknown=await fixture({environment:'shop-stg-nope'}).call('GET');
+ assert.equal(unknown.status,404);
 });
