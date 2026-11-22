@@ -56,7 +56,12 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
     await git('fetch','--no-tags','--depth=100',url(release.repository),release.revision);
     const history=(await git('log','--first-parent','-100','--format=%H %T',release.revision)).split('\n');
     const prior=data.saasKitRevision;
-    const base=prior ? history.find(line=>line.startsWith(prior+' '))?.split(' ')[0] :
+    // The installed release only has to be an ancestor of the new one. It may have reached the Kit's
+    // PRD through a merge (a release pinned from a Staging branch, then merged into PRD), so it need not
+    // lie on the first-parent line. Exit 1 (not an ancestor) and 128 (not in the fetched history) refuse.
+    const ancestor=async commit=>git('merge-base','--is-ancestor',commit,release.revision).then(()=>true,
+      error=>{ if ([1,128].includes(error.code)) return false; throw error; });
+    const base=prior ? (sha.test(prior) && await ancestor(prior) ? prior : undefined) :
       history.find(line=>line.endsWith(' '+seed))?.split(' ')[0];
     if (!base) throw invalid('No verified common Kit release was found. Review this tenant in GitHub.');
     if (base===release.revision) return null;
