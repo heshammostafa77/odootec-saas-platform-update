@@ -56,7 +56,12 @@ running Cluster restarts its Pods (it changes the Pod grace period), so it needs
 **Applied 2026-11-22** (#356): `stopDelay: 300`, `smartShutdownTimeout: 30` on the four HMLAB
 platform databases, the portal chart's new-cluster default and the DigitalOcean installer.
 
-## Upstream report (draft, not filed)
+## Upstream report
+
+**Filed 2026-11-22:** [cloudnative-pg/cloudnative-pg#11982](https://github.com/cloudnative-pg/cloudnative-pg/issues/11982).
+The blocking send is unchanged in v1.30.2 and on `main` (e9eec0d). The filed text uses verbatim
+log and goroutine-dump excerpts with sandbox names removed. When a fix ships, upgrade CNPG and
+consider returning `stopDelay` to a longer value. The original draft follows.
 
 > **Title:** Former primary never exits after failover when a plugin is enabled (blocking
 > `RequestFastImmediateShutdown` during SIGTERM shutdown)
