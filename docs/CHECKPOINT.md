@@ -6949,20 +6949,30 @@ The owner chose `heshammostafa07` (GitHub ID 12446144, also an `odootec` organiz
   `heshammostafa07` deletes its installation on `heshammostafa77` immediately (see
   [GitHub App reinstalled](#github-app-reinstalled-on-heshammostafa77-2026-11-22)). The transfer needs
   acceptance by the receiving account; App ID, private key and webhook secret survive it.
-- **Inventory done 2026-11-22:** [OWNER-MOVE-INVENTORY.md](OWNER-MOVE-INVENTORY.md). New finding: every Odoo
-  deployment carries `HMLAB_CONNECT_USER` = owner login, so Connect needs a code change or a restart of
-  all Odoo pods at cutover.
+- **Inventory done 2026-11-22:** [OWNER-MOVE-INVENTORY.md](OWNER-MOVE-INVENTORY.md). Every Odoo
+  deployment carries `HMLAB_CONNECT_USER` = owner login; Connect checks it.
+- **All managed SaaS clients retired 2026-11-22** (owner decision, through Store Admin), including KFC,
+  talabat, aqary, mango, comcrete and loadtest1. See
+  [Managed SaaS clients retired](#managed-saas-clients-retired-2026-11-22). Their 20 repositories stay on
+  `heshammostafa77` as retired history and are **not** part of the cutover.
+- **Smaller cutover.** Only 3 repositories move: `construction-saas-kit`, `build-e2e-test`,
+  `hmlab-ee20-verify`. Only their 6 Odoo deployments (Production and Staging) carry the owner login, so
+  restarting them at cutover is acceptable and no Connect code change is needed. No customer site is
+  affected.
 - **Plan when started:**
-  1. Inventory (done) every record, pin and repository that names `heshammostafa77`; save the rows for rollback.
-  2. Code PR so routing tolerates both owner names during the switch; rehearse on a test project.
-  3. In a window with no builds, deletions or provisioning: transfer the repositories to
-     `heshammostafa07` (tenants last), transfer the App and install it on `heshammostafa07` (All
-     repositories), update records and pins in one transaction, deploy `owner: heshammostafa07`,
-     `ownerId: 12446144`, `allowedUsers` and the new installation ID with `--reset-then-reuse-values`.
+  1. Inventory (done); SaaS clients retired (done). Before the window, archive `saas-ff65…` and
+     `saas-d37ca2a5…` by hand on GitHub (the App cannot archive; the portal retries hourly).
+  2. Code PR only if the rehearsal shows routing needs it; rehearse on `build-e2e-test`.
+  3. In a window with no builds, deletions or provisioning, and only for the 3 projects: transfer the
+     repositories to `heshammostafa07`, transfer the App and install it on `heshammostafa07` (All
+     repositories), update `fullName`/`repository` of the 3 records, the `construction` package source,
+     the `construction-kit-rollout` pins and `managedSaasReleases` in one go, then deploy
+     `owner: heshammostafa07`, `ownerId: 12446144`, `allowedUsers: [heshammostafa07]` and the new
+     installation ID with `--reset-then-reuse-values`; re-render the 6 Odoo deployments.
   4. Remove `heshammostafa07`'s customer row in `portal_catalog.github_accounts` (Disconnect GitHub).
-  5. Rollback: previous values, saved rows, transfer repositories and App back.
+  5. Rollback: previous values, saved rows, transfer the 3 repositories and the App back.
 
-  Never test on the real tenants; ask before each step.
+  Ask before each step.
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
 with the backup verification, then continue with the follow-ups below.
@@ -7054,6 +7064,24 @@ lab verification is not a peak-load benchmark. Keep the existing branch limits.
 Do not blindly reapply one-time migrations, change Staging profiles or delete
 private recovery/backup files without reviewing their retention and restore needs.
 
+
+## Managed SaaS clients retired (2026-11-22)
+
+The owner retired every managed SaaS client through Store Admin ahead of the owner move. Verified on
+the catalog and cluster afterwards:
+
+- All 20 `project-saas-*` records are in retirement phase `retired`. The six that were live (KFC
+  `kfc`, talabat `talabt`, aqary `aqary`, `mango`, `comcrete`, `loadtest1`, all `.dev.odootec.com`)
+  each have a verified final backup. Four failed provisionings were discarded (no data).
+- No SaaS Deployment, CNPG cluster or HTTPRoute remains in `hmlab-projects`; only the construction kit
+  (Production and one Staging) runs there.
+- "Delete retired subscription" (purge: prune to final + 2 newest backups for 12 months, archive the
+  repository) ran for 3: aqary, `3a94…`, `d37ca2a5…`. The other 13 keep all backups and unarchived
+  repositories; running the purge later is optional.
+- Repository archiving needs a permission the HMLAB App lacks: aqary (`saas-ff65…`) and `saas-d37ca2a5…`
+  show "not archived" and the portal retries hourly. Archive them by hand on GitHub.
+- Tenant-specific follow-ups elsewhere in this checkpoint (Talabat and aqary daily backups, SaaS
+  memory-limit monitoring) no longer apply to running sites; the final backups are the record.
 
 ## GitHub App reinstalled on heshammostafa77 (2026-11-22)
 

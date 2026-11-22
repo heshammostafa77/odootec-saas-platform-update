@@ -5,6 +5,10 @@ catalog primary `platform-db-2`, database `platform`) and the HMLAB GitHub App i
 `184677538`. Nothing was changed. The plan this feeds is the CHECKPOINT pending item
 "move the portal owner to the personal account `heshammostafa07`". Retake every count at the cutover.
 
+**Update 2026-11-22:** all managed SaaS clients were retired afterwards (CHECKPOINT "Managed SaaS clients
+retired"). The 20 `saas-*` records and repositories stay on `heshammostafa77`; the cutover now covers
+only `construction-saas-kit`, `build-e2e-test` and `hmlab-ee20-verify` and their 6 Odoo deployments.
+
 ## 1. Portal settings (`platform-setup` values)
 
 | Value | Now | At cutover |
