@@ -69,12 +69,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const demoAccounts = demoMode ? (Array.isArray(config.demos?.accounts) && config.demos.accounts.length ? config.demos.accounts : [config.owner])
     .map(login => String(login).toLowerCase()) : [];
   if (demoAccounts.some(login => !/^[a-z0-9](?:[a-z0-9-]{0,38})$/.test(login))) throw Error('github.demos.accounts must be GitHub logins.');
-  // GitHub accounts (users or organizations) whose installations of the App may hold SaaS Kit repositories
-  // (github.packageAccounts). The owner always counts; managed tenant repositories stay on the owner.
-  const packageAccounts = demoMode ? [] : [...new Set([config.owner, ...(Array.isArray(config.packageAccounts) ? config.packageAccounts : [])]
+  // GitHub accounts (users or organizations) the owner works in (github.packageAccounts): their
+  // installations of the App may hold the owner's projects and SaaS Kit repositories. The owner always
+  // counts; managed SaaS tenant repositories stay on the owner.
+  const packageAccounts = [...new Set([config.owner, ...(!demoMode && Array.isArray(config.packageAccounts) ? config.packageAccounts : [])]
     .filter(Boolean).map(login => String(login).toLowerCase()))];
   if (packageAccounts.some(login => !/^[a-z0-9](?:[a-z0-9-]{0,38})$/.test(login))) throw Error('github.packageAccounts must be GitHub logins.');
   const packageAccount = repository => packageAccounts.includes(String(repository || '').split('/')[0].toLowerCase());
+  const ownerAccount = login => packageAccounts.includes(String(login || '').toLowerCase());
   if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
     throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
@@ -142,8 +144,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const foreign = owner && owner !== config.owner.toLowerCase();
     const kitAccount = foreign && !demoMode && packageAccounts.includes(owner);
     if (!demoMode && customerRepos && foreign && !kitAccount) return customerToken(repository);
-    if ((demoMode && foreign) || kitAccount) {
-      if (demoMode && !demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
+    if (kitAccount) {
+      const installation = await accountInstallation(owner, jwt);
+      if (!installation) throw Object.assign(Error('The GitHub App is not installed on ' + owner + '.'), { status: 422 });
+      return (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
+    }
+    if (demoMode && foreign) {
+      if (!demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
       const installation = await apiRequest('/repos/' + repository + '/installation', jwt);
       if (installation.account?.login?.toLowerCase() !== owner) throw new Error('GitHub App installation belongs to a different account.');
       return (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
@@ -154,6 +161,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const result = await apiRequest('/app/installations/' + config.installationId + '/access_tokens', jwt, 'POST');
     return result.token;
+  }
+
+  // The App's active installation on an account (case-insensitive login), or null.
+  async function accountInstallation(login, jwt = appJwt()) {
+    for (let page = 1; page <= 5; page++) {
+      const batch = await apiRequest('/app/installations?per_page=100&page=' + page, jwt);
+      const found = batch.find(item => item.account?.login?.toLowerCase() === login.toLowerCase() && !item.suspended_at);
+      if (found) return found;
+      if (batch.length < 100) return null;
+    }
+    return null;
   }
 
   // A Git session that reads a SaaS Kit and writes a tenant repository: one token per account
@@ -243,7 +261,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const reservedNames = new Set(['hmlab-odoo-modules', ...pilots.map(pilot => pilot.project), new URL(config.origin).hostname.split('.')[0],
     ...(config.provisioning?.reservedNames || [])]);
   const eligible = repo => repo.private && !repo.archived && !repo.disabled && repo.default_branch &&
-    repo.owner.login.toLowerCase() === config.owner.toLowerCase() &&
+    ownerAccount(repo.owner?.login) &&
     slug.test(repo.name.toLowerCase()) && !stagingResourceName.test(repo.name.toLowerCase()) &&
     !reservedNames.has(repo.name.toLowerCase());
 
@@ -441,11 +459,16 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return result.data.items.map(dynamicPilot);
   }
 
+  // The owner's repositories on every account it works in (github.packageAccounts), for Create Project.
   async function repositories() {
-    const access = await installationToken();
     const linked = new Set((await dynamicProjects()).filter(pilot => pilot.record.data.provisioned)
       .map(pilot => pilot.record.data.repositoryId));
-    const results = [];
+    const results = [], accounts = [];
+    for (const login of packageAccounts) {
+      let access;
+      try { access = await installationToken(login === config.owner.toLowerCase() ? undefined : login + '/-'); }
+      catch (error) { if (error.status === 422) continue; throw error; }
+      accounts.push(login);
     for (let page = 1; ; page++) {
       const { repositories, total_count: count } =
         await apiRequest('/installation/repositories?per_page=100&page=' + page, access);
@@ -463,7 +486,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }));
       if (page * 100 >= count || !repositories.length) break;
     }
-    return results.sort((left, right) => left.name.localeCompare(right.name));
+    }
+    const spelled = login => results.find(repo => repo.name.split('/')[0].toLowerCase() === login)?.name.split('/')[0] ||
+      (login === config.owner.toLowerCase() ? config.owner : login);
+    return { repositories: results.sort((left, right) => left.name.localeCompare(right.name)), accounts: accounts.map(spelled) };
   }
 
   const repositoryMarker = (name, code) => 'HMLAB project ' +
@@ -501,7 +527,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   // creator: {id, login} when a project creator (not the owner) creates the project.
-  async function createRepository(name, code, releaseId, creator = null) {
+  async function createRepository(name, code, releaseId, creator = null, account = config.owner) {
+    if (typeof account !== 'string' || !ownerAccount(account)) return { error: 'Choose one of the platform GitHub accounts.' };
     if (!slug.test(name) || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
@@ -521,9 +548,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     if(!state.data && config.provisioning.projectCapacity?.enabled) await admitStaging({project:name,production:true,projects:await dynamicProjects()});
     if (!await storageAvailable(name)) return noStorage;
-    const fullName = config.owner + '/' + name;
+    const own = account.toLowerCase() === config.owner.toLowerCase();
+    let fullName = (own ? config.owner : account) + '/' + name;
     const path = '/repos/' + fullName;
-    const access = await installationToken();
+    const access = await installationToken(own ? undefined : fullName);
     const marker = repositoryDescription(name, code);
     let repo;
     try { repo = await apiRequest(path, access); }
@@ -536,16 +564,19 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (!await projectSubscriptions.claim(code, name, 'new')) {
         return { error: 'This subscription code is invalid, already used, or reserved for another project.' };
       }
-      const endpoint = config.personal ? '/user/repos' : '/orgs/' + config.owner + '/repos';
+      const organization = own ? !config.personal : (await accountInstallation(account))?.account?.type === 'Organization';
+      const endpoint = organization ? '/orgs/' + encodeURIComponent(own ? config.owner : account) + '/repos' : '/user/repos';
       try {
         repo = await apiRequest(endpoint, access, 'POST', { name, private: true, auto_init: true, description: marker });
       } catch (error) {
-        try { repo = await apiRequest(path, await installationToken()); }
+        try { repo = await apiRequest(path, await installationToken(own ? undefined : fullName)); }
         catch { throw error; }
       }
     }
     if (!eligible(repo) || !portalCreated(repo, name, code)) return { error: 'A different repository already uses that name.' };
-    const repositoryAccess = await installationToken();
+    if (repo.full_name?.toLowerCase() !== fullName.toLowerCase()) return { error: 'A different repository already uses that name.' };
+    fullName = repo.full_name;
+    const repositoryAccess = await installationToken(own ? undefined : fullName);
     try { await apiRequest(path, repositoryAccess); }
     catch (error) {
       if (error.status !== 404) throw error;
@@ -594,7 +625,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!slug.test(name || '') || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
-    if (typeof account !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(account) || account.toLowerCase() === config.owner.toLowerCase())
+    if (typeof account !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(account) || ownerAccount(account))
       return { error: 'Choose your GitHub account or one of your organizations.' };
     const release = selectedRelease(config.provisioning, releaseId);
     const state = await catalogRequest(projectMaps + '/project-' + name);
@@ -674,12 +705,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
         !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName) || customer && !creator) return null;
     const release = selectedRelease(config.provisioning, releaseId);
-    const access = customer ? customer.token : await installationToken();
+    const access = customer ? customer.token : await installationToken(ownerAccount(fullName.split('/')[0]) ? fullName : undefined);
     const repoPath = '/repos/' + fullName;
     const repo = await apiRequest(repoPath, access);
     if (String(repo.id) !== id) return null;
     if (customer) {
-      const problem = customerRepositoryProblem(repo, slug) || (repo.owner?.login?.toLowerCase() === config.owner.toLowerCase() ||
+      const problem = customerRepositoryProblem(repo, slug) || (ownerAccount(repo.owner?.login) ||
         stagingResourceName.test(repo.name.toLowerCase()) || reservedNames.has(repo.name.toLowerCase()) ? 'This repository name is reserved.' : '');
       if (problem) return { error: problem };
     } else if (!eligible(repo)) return null;
@@ -1617,7 +1648,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       let value = 'unknown';
       if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(d.fullName || '') && /^[a-z\d-]{1,39}$/i.test(d.createdBy || '')) {
         try {
-          await apiRequest('/repos/' + d.fullName + '/collaborators/' + encodeURIComponent(d.createdBy), await installationToken());
+          await apiRequest('/repos/' + d.fullName + '/collaborators/' + encodeURIComponent(d.createdBy), await installationToken(d.fullName));
           value = 'granted';
         } catch (error) { if (error.status === 404) value = 'missing'; }
       }
@@ -1754,7 +1785,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let event;
     try { event = JSON.parse(raw); }
     catch { return send(400, { error: 'Invalid webhook payload.' }); }
-    if (String(event.installation?.id) !== String(config.installationId) ||
+    // The owner's installation, or the App on another account the owner works in (github.packageAccounts).
+    if ((String(event.installation?.id) !== String(config.installationId) && !ownerAccount(event.repository?.owner?.login)) ||
         typeof event.ref !== 'string' || !/^refs\/heads\/.{1,150}$/.test(event.ref) ||
         !/^[0-9a-f]{40}$/.test(event.after)) return send(200, { message: 'Push ignored.' });
     if(event.deleted){
@@ -2318,8 +2350,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     archiveRepository:async fullName=>{
       if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(fullName)) return false;
       // A customer's own repository is theirs: never archived by the platform.
-      if (fullName.split('/')[0].toLowerCase()!==config.owner.toLowerCase()) return true;
-      const access=await installationToken();
+      if (!ownerAccount(fullName.split('/')[0])) return true;
+      const access=await installationToken(fullName);
       // Also confirms a repository an administrator archived by hand.
       if ((await apiRequest('/repos/'+fullName,access))?.archived===true) return true;
       const result=await apiRequest('/repos/'+fullName,access,'PATCH',{archived:true});
@@ -3060,7 +3092,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         // A creator never sees the installation's repositories: new repositories only.
         else if (creator) send(200, { repositories: [], baseDomain: config.provisioning.baseDomain, installationUrl: null });
         else send(200, {
-          repositories: await repositories(),
+          ...await repositories(),
           baseDomain: config.provisioning.baseDomain,
           installationUrl: github + (config.personal ? '/settings/installations/' :
             '/organizations/' + encodeURIComponent(config.owner) + '/settings/installations/') + config.installationId
@@ -3215,7 +3247,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 ? await createCustomerRepository(name, url.searchParams.get('account'), code, releaseId, owned, customerAccess)
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId, owned, { token: customerAccess }))
                 : url.searchParams.has('newRepository')
-                ? await createRepository(name, code, releaseId, owned)
+                ? await createRepository(name, code, releaseId, owned, !creator && url.searchParams.get('account') || config.owner)
                 : await createDynamicProject(url.searchParams.get('repository'), url.searchParams.get('name'), code, releaseId);
               if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
               if (pilot) return [201, { project: pilot.project }];

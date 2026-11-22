@@ -8,8 +8,9 @@ github:
   personal: true
   linkExistingRepository: true
   allowedUsers: [heshammostafa07]
-  # Accounts whose installations of the HMLAB App may hold SaaS Kit repositories (SaaS Packages).
-  # The App must be public and installed on each one; managed tenant repositories stay on the owner.
+  # Other accounts the owner works in: Create Project (new and existing repositories) and SaaS
+  # Packages offer them. The App must be public and installed on each one (OdooTec: 184758979);
+  # managed SaaS tenant repositories stay on the owner.
   packageAccounts: [heshammostafa07, OdooTec]
   workloadNamespace: ""
   workloadDeployment: ""

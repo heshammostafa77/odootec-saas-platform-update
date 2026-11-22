@@ -105,3 +105,14 @@ test('the catalogue carries a valid trial removal date only',()=>{
  assert.equal(parseCatalog({projects:[{name:'shop',trial:true,expired:true,trialRemovesAt:'2026-12-12T00:00:00.000Z'}]}).projects[0].trialRemovesAt,'2026-12-12T00:00:00.000Z');
  assert.equal(parseCatalog({projects:[{name:'shop',trialRemovesAt:'soon'}]}).projects[0].trialRemovesAt,null);
 });
+
+test('the owner picks the GitHub account for new and existing repositories',async()=>{
+ const {repositoriesOnAccount,deploymentRequest}=await import('../src/create-project.ts');
+ const list=[{name:'heshammostafa07/build-e2e-test'},{name:'OdooTec/hr-kit'},{name:'odootec/other'}];
+ assert.deepEqual(repositoriesOnAccount(list,'OdooTec').map(r=>r.name),['OdooTec/hr-kit','odootec/other']);
+ assert.equal(repositoriesOnAccount(list,'').length,3,'no account: everything');
+ const catalog={user:{login:'heshammostafa07'},createEnabled:true,odooReleases:[{id:'20-community'}]};
+ const draft={mode:'new',newName:'acme',repository:null,code:'SUB-'+'A'.repeat(24),releaseId:'20-community',account:'OdooTec'};
+ assert.equal(new URL(deploymentRequest(draft,catalog).url,'https://x').searchParams.get('account'),'OdooTec');
+ assert.equal(new URL(deploymentRequest({...draft,account:''},catalog).url,'https://x').searchParams.get('account'),null,'no account: the server uses the owner');
+});
