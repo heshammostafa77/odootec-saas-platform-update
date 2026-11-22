@@ -1535,10 +1535,11 @@ a clean-cloud bootstrap still needs an explicit inventory and migration plan.
 
 ## Current platform behavior
 
-- GitHub account/portal administrator: `heshammostafa77`; app installation ID
-  `184677538` since 2026-11-22, replacing `178586792` (identifiers, not credentials). The App
-  (ID 5612858, "HMLAB Odoo Pilot heshammostafa77") is private: transferring it to another account
-  deletes this installation. See CHECKPOINT "GitHub App reinstalled". GitHub OAuth callback is
+- GitHub account/portal administrator: `heshammostafa07` (ID 12446144) since 2026-11-22; app
+  installation ID `184742503` (identifiers, not credentials). The App (ID 5612858) is private and
+  owned by `heshammostafa07`; transferring it to another account deletes this installation. See
+  CHECKPOINT "Portal owner moved to heshammostafa07". `heshammostafa77` is now an ordinary user and
+  keeps the 20 retired `saas-*` repositories. GitHub OAuth callback is
   `/github/callback`; signed push webhook is `/github/webhook` on the portal host.
   The app has Contents write for branch/merge operations and was installed on
   All repositories at the user's request. Do not recreate it for another laptop.

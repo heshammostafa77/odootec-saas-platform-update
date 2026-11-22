@@ -3,6 +3,44 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal owner moved to heshammostafa07: `platform-setup` 267 (2026-11-22)
+
+Followed [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md) with the owner, step by step.
+
+- **Before the window:**
+  - `platform-setup` **266** deployed `main` `bd36cc2` on its own: #356 (shutdown defaults for newly
+    initialized `platform-db` only) and #359 (construction-disk history query). The render diff was
+    exactly those plus the checksum; values unchanged.
+  - Deleted `heshammostafa07`'s leftover customer row in `portal_catalog.github_accounts`. Its sealed
+    token no longer unsealed, so the portal already showed it as not connected and offered no
+    Disconnect.
+  - The owner postponed archiving the two retired repositories.
+- **Window, 18:01–18:30 UTC:**
+  - Rollback copies saved in `~/.hmlab/owner-cutover-20261122-1801/` on cp01 (mode 700): 3 records,
+    the `construction` package row and the revision 266 values.
+  - The owner transferred `build-e2e-test` (1461133477), `hmlab-ee20-verify` (1447511000) and
+    `construction-saas-kit` (1455337770) to `heshammostafa07`; IDs unchanged.
+  - The owner moved the HMLAB App (5612858) to `heshammostafa07` and installed it on All
+    repositories: installation **184742503** (29 repositories; tokens issued from the portal pod).
+    Installation `184677538` on `heshammostafa77` is gone.
+  - One transaction: `fullName` and `repository` of the 3 records, and `source.repository` of the
+    `construction` package (new revision UUID).
+  - `platform-setup` **267**: `--reset-then-reuse-values` with `github.owner heshammostafa07`,
+    `ownerId 12446144`, `allowedUsers [heshammostafa07]`, `installationId 184742503`,
+    `managedSaasReleases.9a9ef4fc-….repository heshammostafa07/construction-saas-kit`. The manifest
+    equals the render, and the values diff is exactly those 5.
+- **Verified:**
+  - `/api/projects` 200, `/github/login` 303, no installation errors in the logs, all Odoo
+    deployments ready.
+  - The owner signed in as `heshammostafa07` (administrator; the 3 projects listed) and used Connect.
+  - Store Admin → SaaS Packages shows `heshammostafa07/construction-saas-kit` with pin `b618f99…`.
+  - Test builds `2e0b7f86…` and `8cdbec55…` (check and upgrade) succeeded after the switch.
+  - `heshammostafa77` signs in as an ordinary user.
+- **No Odoo restarts were needed:** Connect ticket version 2 does not read `HMLAB_CONNECT_USER`, and
+  the next build re-renders it.
+- **Rollback (until 2026-11-29):** see the runbook. `helm rollback platform-setup 266`, restore the
+  saved rows, then transfer the 3 repositories and the App back.
+
 ## Node inotify instance limit raised to 8192 (2026-11-22)
 
 `kubectl logs -f` failed on k8s-w02 with "too many open files". Cause: Ubuntu's default
@@ -6945,55 +6983,21 @@ for the pending list. The items below are HMLAB work.
 Needs the admin key from the password manager, run from a terminal on cp01; commands in
 [N2 leftovers](#n2-leftovers-secret-copies-deleted-test-bucket-pending-2026-11-22).
 
-**Pending, owner decision (updated 2026-11-22): move the portal owner to the personal account `heshammostafa07`.**
-The owner chose `heshammostafa07` (GitHub ID 12446144, also an `odootec` organization admin) instead of the
-`odootec` organization. Customer projects stay in customers' own accounts; the sign-in OAuth app
-("OdooTec Portal Sign-in", client ID `Ov23li8M4oFrVfpyOx58`) already belongs to OdooTec.
+**Owner move to `heshammostafa07`: done 2026-11-22** (see
+[Portal owner moved to heshammostafa07](#portal-owner-moved-to-heshammostafa07-platform-setup-267-2026-11-22)).
+Left from it:
 
-- **Scope:** the 23 catalog records whose `fullName` starts with `heshammostafa77/`: the managed SaaS
-  tenants (KFC `saas-1281…`, talabat `saas-786e…`, aqary `saas-ff65…`) and other SaaS records, the
-  construction SaaS kit, the static pilot and test projects (`project-build-e2e-test`,
-  `project-hmlab-ee20-verify`). The demos engine (App 5838461, installation 183804655, also on
-  `heshammostafa77`) is separate and out of scope unless the owner asks.
-- **One cutover, not a values switch.** `github.owner`/`ownerId` is both the platform administrator and
-  the account that holds managed repositories; the installation must belong to `config.owner`, managed
-  SaaS `fullName` must be `<owner>/<slug>` and release pins must name the owner. After the switch the
-  owner's new projects are always created on `heshammostafa07/<project>` (no account selector for the
-  owner), and `heshammostafa77` signs in as an ordinary user.
-- **The App moves only at the cutover.** The HMLAB App (ID 5612858) is private; transferring it to
-  `heshammostafa07` deletes its installation on `heshammostafa77` immediately (see
-  [GitHub App reinstalled](#github-app-reinstalled-on-heshammostafa77-2026-11-22)). The transfer needs
-  acceptance by the receiving account; App ID, private key and webhook secret survive it.
-- **Inventory done 2026-11-22:** [OWNER-MOVE-INVENTORY.md](OWNER-MOVE-INVENTORY.md). Every Odoo
-  deployment carries `HMLAB_CONNECT_USER` = owner login; only Connect ticket version 1 checks it (live is 2).
-- **All managed SaaS clients retired 2026-11-22** (owner decision, through Store Admin), including KFC,
-  talabat, aqary, mango, comcrete and loadtest1. See
-  [Managed SaaS clients retired](#managed-saas-clients-retired-2026-11-22). Their 20 repositories stay on
-  `heshammostafa77` as retired history and are **not** part of the cutover.
-- **Smaller cutover.** Only 3 repositories move: `construction-saas-kit`, `build-e2e-test`,
-  `hmlab-ee20-verify`. Their 8 Odoo deployments (Production and Staging) carry the owner login, but
-  Connect ticket version 2 (live) does not check it, so no restart and no code change are needed. No
-  customer site is affected.
-- **Runbook (2026-11-22):** [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md): code check, pre-window
-  steps, exact SQL, values, verification and rollback. Before the window: archive the two retired
-  repositories by hand, decide whether retired clients must stay restorable (restore needs
-  `fullName == <owner>/<slug>`), deploy the two undeployed `main` changes (#356 defaults, #359)
-  separately, and disconnect `heshammostafa07`'s customer row.
-- **Plan when started:**
-  1. Inventory (done); SaaS clients retired (done). Before the window, archive `saas-ff65…` and
-     `saas-d37ca2a5…` by hand on GitHub (the App cannot archive; the portal retries hourly).
-  2. Code check done (runbook): no code PR needed; pushes match by repository ID.
-  3. In a window with no builds, deletions or provisioning, and only for the 3 projects: transfer the
-     repositories to `heshammostafa07`, transfer the App and install it on `heshammostafa07` (All
-     repositories), update `fullName`/`repository` of the 3 records, the `construction` package source
-     and `managedSaasReleases` in one go, then deploy
-     `owner: heshammostafa07`, `ownerId: 12446144`, `allowedUsers: [heshammostafa07]` and the new
-     installation ID with `--reset-then-reuse-values`. The `construction-kit-rollout` state is a finished
-     rollout and needs no change; the 8 Odoo deployments need no re-render (Connect v2).
-  4. Remove `heshammostafa07`'s customer row in `portal_catalog.github_accounts` (Disconnect GitHub).
-  5. Rollback: previous values, saved rows, transfer the 3 repositories and the App back.
-
-  Ask before each step.
+- **Owner, by hand:** archive `heshammostafa77/saas-ff65dbe7d73943a3a8c09ae46` (aqary) and
+  `heshammostafa77/saas-d37ca2a5dda24417baa60ecc2` on GitHub. Their purge records already say
+  "archived" or will on the next hourly check, because the portal now treats `heshammostafa77`
+  repositories as another account's.
+- **Pending, owner decision:** move the 20 retired `saas-*` repositories and records to
+  `heshammostafa07`. This is only needed to restore a retired client from its final backup: restore
+  requires `fullName == heshammostafa07/<slug>`. Per client: the owner transfers the repository; then
+  the records' `fullName`, `repository`, `saasSeed.repository` and `saasUpdate.source` are rewritten
+  as in [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md) W3.
+- Delete `~/.hmlab/owner-cutover-20261122-1801/` on cp01 (rollback copies) after 2026-11-29.
+- The demos engine App (5838461, installation 183804655) stays on `heshammostafa77` (out of scope).
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
 with the backup verification, then continue with the follow-ups below.

@@ -1,5 +1,8 @@
 # Owner move inventory: `heshammostafa77` to `heshammostafa07`
 
+**Done 2026-11-22** (`platform-setup` 267, installation 184742503): see CHECKPOINT "Portal owner moved to
+heshammostafa07". The rest of this file is the pre-cutover inventory.
+
 Read-only inventory taken 2026-11-22 against the live HMLAB cluster (`platform-setup` revision 265,
 catalog primary `platform-db-2`, database `platform`) and the HMLAB GitHub App installation
 `184677538`. Nothing was changed. The plan this feeds is the CHECKPOINT pending item
