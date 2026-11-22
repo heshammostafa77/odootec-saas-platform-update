@@ -128,23 +128,23 @@ export function AllDemos() {
     <Head title="All demos"><select className="input" style={{ width:200 }} value={filter} onChange={event => setFilter(event.target.value)} aria-label="Status filter">
       <option value="live">Current</option><option value="failed">Failed</option><option value="stopped">Stopped</option><option value="deleted">Deleted</option><option value="all">All</option></select></Head>
     <ErrorNotice message={error}/>
-    <div className="card table-wrap"><table>
-      <thead><tr><th>Demo</th><th>Consultant</th><th>Template</th><th>Status</th><th>Created</th><th>Expires</th><th/></tr></thead>
+    <div className="card table-wrap"><table className="compact">
+      <thead><tr><th>Demo</th><th>Consultant</th><th>Status</th><th>Expires</th><th/></tr></thead>
       <tbody>{(data?.demos || []).map(demo => { const state = demoState(demo); return <tr key={demo.id}>
-        <td><b>{demo.company}</b><div className="muted mono">{demo.host || demo.label}</div></td>
+        <td><b>{demo.company}</b><div className="muted mono">{demo.host || demo.label}</div>
+          <div className="muted">{demo.template_name} · <span className="mono">{short(demo.template_commit)}</span></div></td>
         <td>{demo.kind === 'test' ? <Pill tone="info">Template test</Pill> : demo.owner_name || demo.owner_email}<div className="muted">{demo.kind === 'demo' && demo.owner_email}</div></td>
-        <td>{demo.template_name}<div className="muted mono">{short(demo.template_commit)}</div></td>
         <td><Pill tone={state.tone} dot>{state.label}</Pill>
           {demo.status === 'failed' && demo.last_error && <div className="muted" style={{ color:'var(--bad)', maxWidth:360, whiteSpace:'normal' }}>{demo.last_error}</div>}</td>
-        <td className="nowrap">{shortDate(demo.created_at)}</td>
-        <td className="nowrap">{shortDate(demo.status === 'stopped' ? demo.delete_after : demo.expires_at)}{demo.status === 'stopped' && <div className="muted">deleted then</div>}</td>
-        <td className="right">{demo.status !== 'deleted' && <>
-          <button className="btn sm" onClick={() => setDialog({ kind:'logs', demo })}>Errors</button>{' '}
-          {demo.status === 'ready' && <><button className="btn sm" onClick={() => setDialog({ kind:'access', demo })}>Login</button>{' '}</>}
-          {demo.kind === 'demo' && !['removing','failed'].includes(demo.status) && <><button className="btn sm" onClick={() => setDialog({ kind:'extend', demo })}>Extend</button>{' '}</>}
-          {demo.status !== 'removing' && <button className="btn sm danger" onClick={() => setDialog({ kind:'delete', demo })}>Delete</button>}</>}</td>
+        <td className="nowrap">{shortDate(demo.status === 'stopped' ? demo.delete_after : demo.expires_at)}
+          <div className="muted">{demo.status === 'stopped' ? 'deleted then' : 'created ' + shortDate(demo.created_at)}</div></td>
+        <td>{demo.status !== 'deleted' && <div className="row-actions">
+          <button className="btn sm" onClick={() => setDialog({ kind:'logs', demo })}>Errors</button>
+          {demo.status === 'ready' && <button className="btn sm" onClick={() => setDialog({ kind:'access', demo })}>Login</button>}
+          {demo.kind === 'demo' && !['removing','failed'].includes(demo.status) && <button className="btn sm" onClick={() => setDialog({ kind:'extend', demo })}>Extend</button>}
+          {demo.status !== 'removing' && <button className="btn sm danger" onClick={() => setDialog({ kind:'delete', demo })}>Delete</button>}</div>}</td>
       </tr>; })}
-      {data && !data.demos.length && <tr><td colSpan={7} className="muted">No demos.</td></tr>}</tbody></table></div>
+      {data && !data.demos.length && <tr><td colSpan={5} className="muted">No demos.</td></tr>}</tbody></table></div>
     {dialog?.kind === 'logs' && <LogsDialog demo={dialog.demo} onClose={close}/>}
     {dialog?.kind === 'access' && <AccessDialog demo={dialog.demo} base="/admin/demos/" onClose={close}/>}
     {dialog?.kind === 'extend' && <ExtendDialog admin demo={dialog.demo} path={'/admin/demos/' + dialog.demo.id + '/extend'} maxDays={30} onClose={close}/>}
