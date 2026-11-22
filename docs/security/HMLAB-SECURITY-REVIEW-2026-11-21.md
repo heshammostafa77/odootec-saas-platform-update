@@ -67,6 +67,38 @@ listed.
 - **Secrets in configuration:** no secret-shaped values in any ConfigMap. The only match was code in `tenant-password.mjs`. Helm values have no plaintext secrets: `seedSecrets` holds Secret names. Git history (all refs) has no private keys or cloud, GitHub or Slack tokens. The one `*_TOKEN` literal is a dictionary-word test placeholder in Store tests.
 - **Workload images in `hmlab-projects`** are digest-pinned (Odoo and `nginx-unprivileged`).
 
+## Odoo deployment checklist (2026-11-22)
+
+Compared with Odoo's on-premise security checklist and the OWASP notes on odoo.com/security. The
+OWASP items are built into Odoo itself. Tenant environments already have:
+
+- the database manager off: `--no-database-list`, plus `/web/database` returning 404 at the
+  gateway. In Odoo 18 and 19, `list_db = False` also refuses dump, drop and restore over `/jsonrpc`,
+  whatever master password is sent.
+- one database per pod (`-d odoo`);
+- `--proxy-mode`, with the client address taken only from the trusted hop;
+- TLS and HSTS;
+- worker limits;
+- no demo data;
+- a random admin password;
+- a non-superuser database owner;
+- egress to its own database and DNS only;
+- separate staging;
+- daily immutable backups.
+
+The session cookie is `HttpOnly; Secure; SameSite=Lax` (checked live on a demo instance).
+
+Added on branch `security/odoo-hardening`:
+
+- **Sign-in throttling** in the tenant gateway: 30 sign-in POSTs a minute per client address,
+  burst 20, then 429. It covers `/web/login`, `/web/session/authenticate`, `/web/reset_password` and
+  `/web/signup`. Page loads and `/jsonrpc` are not limited; Odoo's own cooldown after 5 failures
+  still applies. Tested with the real gateway image: 21 of 40 POSTs passed, every GET passed.
+- **The database manager cannot be switched back on:** the workload admission policy refuses an Odoo
+  web-server container without `--no-database-list`. This replaces a per-environment master
+  password, which Odoo never consults while the manager is off. All 16 live Odoo Deployments comply,
+  and 7 sandbox admission cases passed. `scripts/check.sh` guards all three.
+
 ## Findings
 
 ### N1 Portal identity can mount any node path as root
