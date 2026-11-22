@@ -30,6 +30,12 @@ spec:
       compression: gzip
     data:
       compression: gzip
+  # Barman sidecar in each instance pod (security review N12): the 7-day peak was 135 MiB.
+  # Takes effect when the pods are next recreated.
+  instanceSidecarConfiguration:
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {memory: 512Mi}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
