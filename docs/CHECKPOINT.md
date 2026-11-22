@@ -16,7 +16,8 @@ The DigitalOcean installer and the portal chart's new-cluster default carry the 
 **Application finding from that restart:** the demos worker, Store web and Store worker each crashed
 once ("terminating connection due to administrator command", an unhandled `pg` pool error) and were
 restarted by the kubelet. They recovered, and the Store and demos portal answered 200. Any database
-restart does this; a pool `error` handler would avoid the crash.
+restart does this. The fix (a pool `error` handler and a safe `ROLLBACK`) is #360, which is not deployed:
+it needs new Store and demos images.
 
 **N11 image digests (#354).**
 
@@ -25,12 +26,16 @@ restart does this; a pool `error` handler would avoid the crash.
   reviewed render, and the pods run `node:24-alpine@sha256:116b800c…`.
 - **etcd snapshot job:** `kube-system/etcd-offhost-snapshot` is applied with pinned images. This
   takes effect at its next run.
-- **`construction-disk`: not deployed, rolled back.** The new Pod could not start, because the
-  Deployment mounts `hostPath` directories that no longer exist on `k8s-w01`
-  (`/var/lib/hmlab-volumes/promotion-2` and `staging-20261108-2`, rehearsal volumes retired under
-  N5). The old Pod predates their removal and still runs on the tag. It needs the two mounts removed
-  from `providers/hmlab/manifests/monitoring/construction-disk.yaml` before it can be applied; Git
-  is ahead of the live object until then.
+- **`construction-disk`: fixed and deployed (#359).** The first attempt was rolled back: the
+  Deployment mounted two `hostPath` directories that no longer exist (`promotion-2` and
+  `staging-20261108-2`, retired when the Construction Kit volumes moved to OpenEBS LVM), so a new
+  Pod could not start, and the old one reported 0 bytes. The collector now reads
+  `hmlab_project_local_disk_bytes` from the kubelet's `/stats/summary`. The mounts and the node pin
+  are gone. The script was replaced in the hand-made ConfigMap, keeping `kubelet-ca.pem`, and the
+  manifest was applied. The new Pod runs the pinned image on `k8s-w02` and reports
+  `construction-saas-kit-db-2` at 233 MiB, the same as `kubelet_volume_stats_used_bytes`, with
+  Prometheus `up` = 1. `build-backups` shows only while a backup Job mounts it. The portal history
+  query follows `db-[0-9]+` from its next deploy.
 
 ## Barman sidecar limits on the Store, demos and catalog databases (N12) (2026-11-22)
 

@@ -482,9 +482,8 @@ after checking the subdomains.
 
 ### N11 Images without digests
 
-> **2026-11-22, deployed** (#354) for the UI previews and the etcd snapshot job. `construction-disk`
-> is not: its Deployment mounts two retired rehearsal directories that no longer exist, so a new Pod
-> cannot start (see the checkpoint).
+> **2026-11-22, deployed** (#354, #359) for the UI previews, the etcd snapshot job and
+> `construction-disk`. `construction-disk` first needed its two retired hostPath mounts removed.
 >
 > The registry pod and `metallb-test` are already
 > gone from this list: `hmlab-registry` runs `registry:3.0.0` and `nginx:1.30.6-alpine` by digest,
