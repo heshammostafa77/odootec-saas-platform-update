@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Demos engine owner moved to heshammostafa07: `demos-engine` 28 (2026-11-22)
+
+After the portal owner move, the owner transferred `odootec_hr_demo` (ID 1464487957) to
+`heshammostafa07`. The Demos admin Templates page then showed "Could not list GitHub repositories".
+The engine's own installation (`183804655` on `heshammostafa77`) no longer existed; the public
+"OdooTec Demos" App (5838461) is installed on `heshammostafa07` (**184033635**) and `OdooTec`
+(**184034358**).
+
+- **Rollback copies:** `~/.hmlab/demos-owner-cutover-20261122-1850/` on cp01: values, the `hr` template
+  row and the running demo's record.
+- **Catalog (`demos-engine-catalog`), one transaction:**
+  - template `hr` `source.repository` changed to `heshammostafa07/odootec_hr_demo` (new revision UUID);
+  - the running demo `mango` (`project-saas-3ad9f98a…`) `fullName` and `repository` changed to match.
+- **`demos-engine` 28:**
+  - deployed from the chart stored in revision 27, because `main` carries many undeployed portal
+    changes for the engine;
+  - values changed: `owner heshammostafa07`, `ownerId 12446144`, `allowedUsers [heshammostafa07]`,
+    `installationId 184033635`, `demos.accounts [heshammostafa07, OdooTec]`;
+  - the stored chart reproduced revision 27 exactly; the manifest equals the render.
+- **Verified:**
+  - both installations issue tokens: 30 repositories on `heshammostafa07`, including
+    `odootec_hr_demo`, and 300 on `OdooTec`;
+  - the Demos portal returns 200, and `mango.demos.dev.odootec.com` returns 200.
+- `environments/hmlab-demos/engine.yaml` now carries the new owner and accounts.
+
 ## Portal owner moved to heshammostafa07: `platform-setup` 267 (2026-11-22)
 
 Followed [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md) with the owner, step by step.
@@ -6997,7 +7022,7 @@ Left from it:
   the records' `fullName`, `repository`, `saasSeed.repository` and `saasUpdate.source` are rewritten
   as in [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md) W3.
 - Delete `~/.hmlab/owner-cutover-20261122-1801/` on cp01 (rollback copies) after 2026-11-29.
-- The demos engine App (5838461, installation 183804655) stays on `heshammostafa77` (out of scope).
+- The demos engine moved too (`demos-engine` 28, see above).
 
 The [Proxmox cutover](#remaining-proxmox-vm-cutovers) is complete. Start
 with the backup verification, then continue with the follow-ups below.
