@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Create Project chooses the account: `platform-setup` 269, `platform-ui-preview` 101 (2026-11-22)
+
+PR #383 (`f994017`) deployed. Signed in as `heshammostafa07`, Create Project shows a **GitHub account**
+picker (`heshammostafa07`, `OdooTec`) for existing and new repositories.
+
+- **How it works:**
+  - existing repositories are listed from each account's installation;
+  - a new repository is created on the chosen account;
+  - pushes from those accounts' installations are accepted, but a push still has to match a linked
+    project by repository ID.
+- **No values change:** it uses `github.packageAccounts`.
+- **Render diffs:** `github.mjs.gz` only for the backend, and the new bundle for the UI. Both manifests
+  equal their renders, and both values are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303, `/api/project-repositories` 403 without a
+  session, no installation errors.
+- **Same evening, the new `kfc` SaaS client:** a README edit made in the GitHub web editor went to
+  `main` (the default branch), not PRD. That build was skipped as README-only, and PRD stayed at the
+  seed commit. This is expected behaviour; edits meant for Production go to PRD or are merged from
+  the portal.
+
 ## SaaS Packages choose the account: `platform-setup` 268, `platform-ui-preview` 100 (2026-11-22)
 
 PR #378 (`63bb4c0`) deployed. SaaS Packages has a **GitHub account** picker (`heshammostafa07`,
