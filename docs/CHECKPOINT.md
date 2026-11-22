@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Kit updates accept a release merged into PRD: `platform-setup` 270 (2026-11-22)
+
+PR #385 (`5cc4868`) deployed. KFC's update to Kit `bdd7b2e4` was blocked with "No verified common Kit
+release". Its installed release `b618f99` had been pinned from `STG-1` and reached the Kit's PRD as
+the second parent of *Merge STG-1 into PRD* (`dacb85ad`), while the check searched only the
+first-parent line.
+
+- **Fix:** the installed release must be an ancestor of the new one (`git merge-base --is-ancestor`).
+  Exit 1 and 128 still refuse.
+- **Deploy:** the render diff was `saas-updates.mjs.gz` only; the manifest equals the render, and
+  values are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303, `kfc` 200.
+- **Next:** the owner retries KFC from Store Admin → Updates (Review update → Update).
+
 ## Create Project chooses the account: `platform-setup` 269, `platform-ui-preview` 101 (2026-11-22)
 
 PR #383 (`f994017`) deployed. Signed in as `heshammostafa07`, Create Project shows a **GitHub account**
