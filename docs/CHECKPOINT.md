@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store hides retired subscriptions: `odootec-store` 80 (2026-11-22)
+
+PR #387 (`383cc12`) deployed, image `sha256:b80b5258…`. The customer account's instance picker (My
+subscription, Instance health) lists active subscriptions only.
+
+- **Retired, deleted and declined subscriptions:** they appear in a "Retired and closed" group after
+  ticking "Show retired subscriptions (N)", or when a link opens one directly. The owner's test
+  account has 1 active (`kfc`) and 18 retired.
+- **Deploy:** `--reset-then-reuse-values --set image=…`. The render diff was the image only, on web
+  and worker, plus the usual schema hook. The manifest equals the render, and only `image` changed.
+- **Checks:** web and worker 1/1; `/`, `/sign-in`, `/account` return 200; the served bundle contains
+  the new picker.
+- **Also today:** the KFC Kit update to `bdd7b2e4` succeeded after the README conflict was removed
+  from KFC's PRD (see the `platform-setup` 270 entry).
+
 ## Kit updates accept a release merged into PRD: `platform-setup` 270 (2026-11-22)
 
 PR #385 (`5cc4868`) deployed. KFC's update to Kit `bdd7b2e4` was blocked with "No verified common Kit
@@ -15,7 +30,8 @@ first-parent line.
 - **Deploy:** the render diff was `saas-updates.mjs.gz` only; the manifest equals the render, and
   values are unchanged.
 - **Checks:** `/api/projects` 200, `/github/login` 303, `kfc` 200.
-- **Next:** the owner retries KFC from Store Admin → Updates (Review update → Update).
+- **Result:** after the owner removed the conflicting README line from KFC's PRD, the update to
+  `bdd7b2e4` succeeded.
 
 ## Create Project chooses the account: `platform-setup` 269, `platform-ui-preview` 101 (2026-11-22)
 
