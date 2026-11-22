@@ -41,6 +41,12 @@ Followed [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md) with the owner, st
 - **Rollback (until 2026-11-29):** see the runbook. `helm rollback platform-setup 266`, restore the
   saved rows, then transfer the 3 repositories and the App back.
 
+## CNPG old-primary hang reported upstream (2026-11-22)
+
+Owner decision: filed [cloudnative-pg/cloudnative-pg#11982](https://github.com/cloudnative-pg/cloudnative-pg/issues/11982)
+from `docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md`. Still present in v1.30.2 and on upstream `main`.
+Our `stopDelay: 300` mitigation stays until a fixed CNPG release is installed. No cluster change.
+
 ## Node inotify instance limit raised to 8192 (2026-11-22)
 
 `kubectl logs -f` failed on k8s-w02 with "too many open files". Cause: Ubuntu's default
