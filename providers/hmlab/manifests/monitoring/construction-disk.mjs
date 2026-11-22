@@ -1,20 +1,16 @@
 import {createServer} from 'node:http';
 import {request} from 'node:https';
 import {readFileSync} from 'node:fs';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 
-const exec = promisify(execFile);
 const namespace = 'hmlab-projects';
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
 const workerCa = readFileSync('/collector/kubelet-ca.pem');
 const apiCa = readFileSync(account + 'ca.crt');
 const workers = [['k8s-w01','10.0.0.52'], ['k8s-w02','10.0.0.53']];
 const project = 'construction-saas-kit';
-const localVolumes = [
-  ['/database', project+'-db-1'],
-  ['/backups', project+'-build-backups'],
-];
+// Production volumes, read from the kubelet's volume stats (OpenEBS LVM since 2026-11-21; the old
+// hostPath directories are gone). A volume is only reported while a Pod mounts it.
+const productionClaim = new RegExp('^'+project+'-(db-[0-9]+|build-backups)$');
 function read(options) {
   return new Promise((resolve,reject)=>{
     const req=request({...options, signal:AbortSignal.timeout(4500),
@@ -35,12 +31,16 @@ function read(options) {
 }
 const sample=(metric,labels,bytes)=>metric+'{'+Object.entries(labels).map(([k,v])=>k+'='+JSON.stringify(v)).join(',')+'} '+bytes;
 async function volumeSamples(){
-  return Promise.all(localVolumes.map(async ([path,claim])=>{
-    const {stdout}=await exec('du',['-skx',path],{timeout:4000,maxBuffer:1024});
-    const bytes=Number(stdout.trim().split(/\s+/)[0])*1024;
-    if(!Number.isSafeInteger(bytes)||bytes<0) throw Error('Invalid disk measurement');
-    return sample('hmlab_project_local_disk_bytes',{claim},bytes);
-  }));
+  const summaries=await Promise.all(workers.map(([name,hostname])=>
+    read({hostname,servername:name,port:10250,ca:workerCa,path:'/stats/summary'})));
+  const seen=new Map();
+  for(const summary of summaries) for(const {volume=[]} of summary.pods) for(const v of volume){
+    const claim=v.pvcRef?.name;
+    if(v.pvcRef?.namespace!==namespace||!productionClaim.test(claim??'')||Date.now()-Date.parse(v.time)>=180000) continue;
+    if(!Number.isSafeInteger(v.usedBytes)||v.usedBytes<0) throw Error('Invalid disk measurement');
+    seen.set(claim,Math.max(seen.get(claim)??0,v.usedBytes));
+  }
+  return [...seen].map(([claim,bytes])=>sample('hmlab_project_local_disk_bytes',{claim},bytes));
 }
 async function scratchSamples(){
   const query=new URLSearchParams({labelSelector:'hmlab.io/project='+project+',hmlab.io/build=true',fieldSelector:'status.phase=Running',limit:'100'});

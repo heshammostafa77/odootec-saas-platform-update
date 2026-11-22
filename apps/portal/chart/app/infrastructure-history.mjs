@@ -48,7 +48,7 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
     ['Build backup PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-build-backups') + '}))']
   ] : [];
   const disk = scope.environments.includes('construction-saas-kit') ? [
-    ['Construction Kit Production database volume', 'hmlab_project_local_disk_bytes{claim="construction-saas-kit-db-1"}'],
+    ['Construction Kit Production database volume', 'max(hmlab_project_local_disk_bytes{claim=~"construction-saas-kit-db-[0-9]+"})'],
     ['Construction Kit Production build backup volume', 'hmlab_project_local_disk_bytes{claim="construction-saas-kit-build-backups"}']
   ] : [];
   if (builds) {
