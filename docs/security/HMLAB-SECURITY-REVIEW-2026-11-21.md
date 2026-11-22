@@ -28,12 +28,12 @@ listed.
 | [N4](#n4-secrets-are-not-encrypted-in-etcd) | Medium | Secrets are not encrypted at rest in etcd. | `EncryptionConfiguration` |
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | ~~Medium~~ **Fixed 2026-11-21** | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retired, data wiped |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | ~~Medium~~ **Fixed 2026-11-21** | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Moved to `hmlab-gateway` |
-| [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant (known, still open). | Admission guard on portal-created pods |
-| [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: unlabelled infrastructure namespaces and the registry. | Label the clean namespaces |
-| [N9](#n9-namespaces-without-default-deny) | ~~Low~~ **Projects fixed 2026-11-21** | Several namespaces have no default-deny, and database egress is open. | Default-deny ingress |
+| [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium → **workload policy live 2026-11-21** | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant. An admission policy now limits what the portal can create (#327). Still open: exec and Secret access across tenants (tenant isolation, planned for DigitalOcean). | Admission guard on portal-created pods (done), tenant isolation |
+| [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: the infrastructure namespaces and the registry have no Pod Security labels. | Label the clean namespaces |
+| [N9](#n9-namespaces-without-default-deny) | Low → **projects and database egress fixed 2026-11-21** | The projects namespaces deny ingress by default, and every tenant and platform database has an egress allow list (#341, #349). Still open: no default-deny in `cnpg-system`, `cert-manager`, `envoy-gateway-system` and `openebs`. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
 | [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
-| [N12](#n12-containers-without-limits) | Low | Containers without limits, including the platform DB. | Set limits |
+| [N12](#n12-containers-without-limits) | Low → **platform databases fixed 2026-11-21/22** | `platform-db`, the subscription placeholders and the Barman sidecars of all four platform databases have memory limits (#333, this PR). Still open: infrastructure pods, at their charts' next upgrade. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
 | [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
 | [N14](#n14-stale-h1-verification-step) | ~~Info~~ **Fixed 2026-11-21** | The H1 runbook expects 404 for a removed path that now returns 401. | Done |
@@ -510,8 +510,15 @@ the same image.
 >
 > CPU limits are left off on purpose, as for the other databases, to avoid throttling.
 >
-> **Still open:** the Barman sidecars of the Store, demos and catalog databases. Infrastructure
-> charts can follow at their next upgrade.
+> **2026-11-22, Barman sidecars of the other three databases.** The `hmlab-rustfs` ObjectStores in
+> `odootec-store` (`apps/store/infra/hmlab-backup.yaml`), `demos-engine` and `odootec-demos`
+> (`providers/hmlab/manifests/demos/backups.yaml`) get the same sizing as `platform-db`: request
+> 10m CPU and 128Mi memory, limit 512Mi memory. Their 7-day peaks were 135, 105 and 72 MiB. The plugin
+> adds the sidecar when a pod is created, so the limits reach each pod at its next restart; applying
+> the ObjectStores restarts nothing. `scripts/check.sh` fails if an HMLAB ObjectStore has no sidecar
+> memory limit.
+>
+> **Still open:** infrastructure charts, at their next upgrade.
 
 **Low.** No limits on `platform-db` PostgreSQL (2 pods), the `subscription-expired` and
 `subscription-suspended` nginx pods in `hmlab-projects` and `demos-projects` (created before the
