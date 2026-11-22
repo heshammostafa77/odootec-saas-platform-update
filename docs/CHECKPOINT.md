@@ -6965,25 +6965,31 @@ The owner chose `heshammostafa07` (GitHub ID 12446144, also an `odootec` organiz
   [GitHub App reinstalled](#github-app-reinstalled-on-heshammostafa77-2026-11-22)). The transfer needs
   acceptance by the receiving account; App ID, private key and webhook secret survive it.
 - **Inventory done 2026-11-22:** [OWNER-MOVE-INVENTORY.md](OWNER-MOVE-INVENTORY.md). Every Odoo
-  deployment carries `HMLAB_CONNECT_USER` = owner login; Connect checks it.
+  deployment carries `HMLAB_CONNECT_USER` = owner login; only Connect ticket version 1 checks it (live is 2).
 - **All managed SaaS clients retired 2026-11-22** (owner decision, through Store Admin), including KFC,
   talabat, aqary, mango, comcrete and loadtest1. See
   [Managed SaaS clients retired](#managed-saas-clients-retired-2026-11-22). Their 20 repositories stay on
   `heshammostafa77` as retired history and are **not** part of the cutover.
 - **Smaller cutover.** Only 3 repositories move: `construction-saas-kit`, `build-e2e-test`,
-  `hmlab-ee20-verify`. Only their 6 Odoo deployments (Production and Staging) carry the owner login, so
-  restarting them at cutover is acceptable and no Connect code change is needed. No customer site is
-  affected.
+  `hmlab-ee20-verify`. Their 8 Odoo deployments (Production and Staging) carry the owner login, but
+  Connect ticket version 2 (live) does not check it, so no restart and no code change are needed. No
+  customer site is affected.
+- **Runbook (2026-11-22):** [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md): code check, pre-window
+  steps, exact SQL, values, verification and rollback. Before the window: archive the two retired
+  repositories by hand, decide whether retired clients must stay restorable (restore needs
+  `fullName == <owner>/<slug>`), deploy the two undeployed `main` changes (#356 defaults, #359)
+  separately, and disconnect `heshammostafa07`'s customer row.
 - **Plan when started:**
   1. Inventory (done); SaaS clients retired (done). Before the window, archive `saas-ff65…` and
      `saas-d37ca2a5…` by hand on GitHub (the App cannot archive; the portal retries hourly).
-  2. Code PR only if the rehearsal shows routing needs it; rehearse on `build-e2e-test`.
+  2. Code check done (runbook): no code PR needed; pushes match by repository ID.
   3. In a window with no builds, deletions or provisioning, and only for the 3 projects: transfer the
      repositories to `heshammostafa07`, transfer the App and install it on `heshammostafa07` (All
-     repositories), update `fullName`/`repository` of the 3 records, the `construction` package source,
-     the `construction-kit-rollout` pins and `managedSaasReleases` in one go, then deploy
+     repositories), update `fullName`/`repository` of the 3 records, the `construction` package source
+     and `managedSaasReleases` in one go, then deploy
      `owner: heshammostafa07`, `ownerId: 12446144`, `allowedUsers: [heshammostafa07]` and the new
-     installation ID with `--reset-then-reuse-values`; re-render the 6 Odoo deployments.
+     installation ID with `--reset-then-reuse-values`. The `construction-kit-rollout` state is a finished
+     rollout and needs no change; the 8 Odoo deployments need no re-render (Connect v2).
   4. Remove `heshammostafa07`'s customer row in `portal_catalog.github_accounts` (Disconnect GitHub).
   5. Rollback: previous values, saved rows, transfer the 3 repositories and the App back.
 
