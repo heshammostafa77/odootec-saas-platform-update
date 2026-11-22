@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Node inotify instance limit raised to 8192 (2026-11-22)
+
+`kubectl logs -f` failed on k8s-w02 with "too many open files". Cause: Ubuntu's default
+`fs.inotify.max_user_instances` of 128 per user. Each containerd shim holds about two instances per
+pod, so root used about 126 on k8s-w02 (54 pods), 118 in total on cp01 and 110 on k8s-w01. Watches and
+file handles were far below their limits.
+
+- **Applied at about 13:20 UTC** on cp01, k8s-w01 and k8s-w02: `/etc/sysctl.d/99-inotify.conf` with
+  `fs.inotify.max_user_instances = 8192`, loaded with `sysctl -p`. No reboot, no pod restart; watch
+  limits unchanged.
+- **Checks:** the limit reads 8192 on all three nodes; `kubectl logs -f` streams from a k8s-w02 pod;
+  all nodes Ready.
+- **Source and install steps:** `providers/hmlab/nodes/` (install it on any new or rebuilt node).
+  Rollback: delete the file and `sysctl -w fs.inotify.max_user_instances=128`.
+
 ## N2 leftovers: Secret copies deleted; test bucket pending (2026-11-22)
 
 - **Deleted:** `~/.hmlab/rustfs-secret-backups/` on cp01 (9 pre-rollout `hmlab-rustfs` Secret copies
