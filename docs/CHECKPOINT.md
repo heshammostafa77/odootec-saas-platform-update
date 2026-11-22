@@ -17,12 +17,10 @@ only its own token.
   - `/api/projects` 200, `/github/login` 303, `/api/admin/saas-packages/repositories` 403 without an
     owner session; no installation errors.
 - **`platform-ui-preview` 100:** the new bundle only; manifest equals render; values unchanged.
-- **Pending, owner:**
-  - make the HMLAB App (5612858) public (App settings → Advanced → Make public) and install it on the
-    `OdooTec` organization. Until then, OdooTec shows "App not installed" in SaaS Packages, and
-    `heshammostafa07` works as before;
-  - after installing, check that OdooTec repositories appear in SaaS Packages. Pin one only when a
-    Kit is meant to move there.
+- **Owner, same day:** made the HMLAB App (5612858) public and installed it on `OdooTec`, All
+  repositories: installation **184758979** (300 repositories; tokens issued from the portal pod). It
+  needs no portal setting; the portal finds it from each repository.
+- **Pin an OdooTec repository** in SaaS Packages only when a Kit is meant to move there.
 
 ## Demos engine owner moved to heshammostafa07: `demos-engine` 28 (2026-11-22)
 
