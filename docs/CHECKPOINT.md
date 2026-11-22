@@ -6930,26 +6930,34 @@ for the pending list. The items below are HMLAB work.
 Needs the admin key from the password manager, run from a terminal on cp01; commands in
 [N2 leftovers](#n2-leftovers-secret-copies-deleted-test-bucket-pending-2026-11-22).
 
-**Pending, owner decision (added 2026-11-21): move the owner's GitHub side to the `odootec` organization.**
-Customer projects already live in customers' own GitHub accounts, and the sign-in OAuth app
-("OdooTec Portal Sign-in", client ID `Ov23li8M4oFrVfpyOx58`) already belongs to OdooTec, so this is
-optional.
+**Pending, owner decision (updated 2026-11-22): move the portal owner to the personal account `heshammostafa07`.**
+The owner chose `heshammostafa07` (GitHub ID 12446144, also an `odootec` organization admin) instead of the
+`odootec` organization. Customer projects stay in customers' own accounts; the sign-in OAuth app
+("OdooTec Portal Sign-in", client ID `Ov23li8M4oFrVfpyOx58`) already belongs to OdooTec.
 
-- **Scope:** the owner's own projects, the static pilot and the managed SaaS tenant repositories
-  (KFC `saas-1281…`, talabat `saas-786e…`, aqary `saas-ff65…`), which still sit under
-  `heshammostafa77` with the private HMLAB GitHub App installation (`github.owner`, `personal: true`).
-- **Not a values switch.** Many checks expect `heshammostafa77/...`:
-  - managed SaaS `fullName` checks and release pins (`pin.repository` owner);
-  - the static pilot and webhook routing by `config.owner`;
-  - `eligible()` and `createRepository`.
+- **Scope:** the 23 catalog records whose `fullName` starts with `heshammostafa77/`: the managed SaaS
+  tenants (KFC `saas-1281…`, talabat `saas-786e…`, aqary `saas-ff65…`) and other SaaS records, the
+  construction SaaS kit, the static pilot and test projects (`project-build-e2e-test`,
+  `project-hmlab-ee20-verify`). The demos engine (App 5838461, installation 183804655, also on
+  `heshammostafa77`) is separate and out of scope unless the owner asks.
+- **One cutover, not a values switch.** `github.owner`/`ownerId` is both the platform administrator and
+  the account that holds managed repositories; the installation must belong to `config.owner`, managed
+  SaaS `fullName` must be `<owner>/<slug>` and release pins must name the owner. After the switch the
+  owner's new projects are always created on `heshammostafa07/<project>` (no account selector for the
+  owner), and `heshammostafa77` signs in as an ordinary user.
+- **The App moves only at the cutover.** The HMLAB App (ID 5612858) is private; transferring it to
+  `heshammostafa07` deletes its installation on `heshammostafa77` immediately (see
+  [GitHub App reinstalled](#github-app-reinstalled-on-heshammostafa77-2026-11-22)). The transfer needs
+  acceptance by the receiving account; App ID, private key and webhook secret survive it.
 - **Plan when started:**
-  1. Inventory every record, pin and repository that names `heshammostafa77`.
-  2. Rehearse on a non-tenant project.
-  3. Transfer the repositories to `odootec`; GitHub redirects the old names.
-  4. Update the project records and pins.
-  5. Install the HMLAB App on `odootec`.
-  6. Deploy with `github.owner: odootec`, `personal: false` and the new installation ID.
-  7. Keep a rollback.
+  1. Inventory every record, pin and repository that names `heshammostafa77`; save the rows for rollback.
+  2. Code PR so routing tolerates both owner names during the switch; rehearse on a test project.
+  3. In a window with no builds, deletions or provisioning: transfer the repositories to
+     `heshammostafa07` (tenants last), transfer the App and install it on `heshammostafa07` (All
+     repositories), update records and pins in one transaction, deploy `owner: heshammostafa07`,
+     `ownerId: 12446144`, `allowedUsers` and the new installation ID with `--reset-then-reuse-values`.
+  4. Remove `heshammostafa07`'s customer row in `portal_catalog.github_accounts` (Disconnect GitHub).
+  5. Rollback: previous values, saved rows, transfer repositories and App back.
 
   Never test on the real tenants; ask before each step.
 
@@ -7042,6 +7050,26 @@ query latency, connections and backup health as business traffic increases; this
 lab verification is not a peak-load benchmark. Keep the existing branch limits.
 Do not blindly reapply one-time migrations, change Staging profiles or delete
 private recovery/backup files without reviewing their retention and restore needs.
+
+
+## GitHub App reinstalled on heshammostafa77 (2026-11-22)
+
+Preparing the owner move, the owner transferred the private HMLAB App (ID 5612858) to `heshammostafa07`.
+GitHub deleted its only installation (`178586792` on `heshammostafa77`): `/app/installations` was empty
+and token requests returned 404, so builds, rebuilds, managed SaaS provisioning and push webhooks for the
+23 `heshammostafa77/...` projects stopped. Running Odoo sites, customer-owned projects and sign-in were
+unaffected; no build was in progress.
+
+- The owner transferred the App back (accepted on `heshammostafa77`) and installed it on All
+  repositories: installation **184677538** (35 repositories visible, tokens issued).
+- `platform-setup` revision **265**: rendered from the chart stored in revision 264 (the live release
+  differs from `main`, which has undeployed changes), only `github.installationId` changed;
+  `--reset-then-reuse-values --wait`; manifest equals the render; values diff is that one line.
+  `/api/projects` 200, `/github/login` 303, the new pod issues installation tokens.
+- Pushes made to `heshammostafa77/...` repositories during the gap were not delivered; rebuild those
+  branches if any were pushed.
+- Lesson: a private App can only be installed on its owner's account, so the App moves only as part
+  of the owner cutover.
 
 ## Alertmanager e-mail alerts (2026-11-16)
 

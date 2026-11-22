@@ -1536,7 +1536,9 @@ a clean-cloud bootstrap still needs an explicit inventory and migration plan.
 ## Current platform behavior
 
 - GitHub account/portal administrator: `heshammostafa77`; app installation ID
-  `178586792` (identifier, not a credential). GitHub OAuth callback is
+  `184677538` since 2026-11-22, replacing `178586792` (identifiers, not credentials). The App
+  (ID 5612858, "HMLAB Odoo Pilot heshammostafa77") is private: transferring it to another account
+  deletes this installation. See CHECKPOINT "GitHub App reinstalled". GitHub OAuth callback is
   `/github/callback`; signed push webhook is `/github/webhook` on the portal host.
   The app has Contents write for branch/merge operations and was installed on
   All repositories at the user's request. Do not recreate it for another laptop.
