@@ -70,10 +70,11 @@ github:
   enabled: true
   # GitHub App "OdooTec Demos": Contents read-only, webhook inactive, installed on the template repositories only.
   existingSecret: demos-github-app
-  owner: heshammostafa77
-  ownerId: 86922782
+  # Owner since 2026-11-22 (installation 184033635 on heshammostafa07; 184034358 on OdooTec).
+  owner: heshammostafa07
+  ownerId: 12446144
   personal: true
-  allowedUsers: [heshammostafa77]
+  allowedUsers: [heshammostafa07]
   workloadNamespace: ""
   workloadDeployment: ""
   host: ""
@@ -89,7 +90,7 @@ github:
     # GitHub accounts (users or organizations) whose installations of the "OdooTec Demos" App may
     # supply templates. The App is installable on any account; only these are accepted. Add an
     # organization here after installing the App on it.
-    accounts: [heshammostafa77, heshammostafa07, OdooTec]
+    accounts: [heshammostafa07, OdooTec]
   provisioning:
     proxy:
       mode: envoy-only
