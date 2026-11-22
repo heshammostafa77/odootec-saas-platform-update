@@ -103,6 +103,9 @@ github:
   linkExistingRepository: false
   installationId: ""
   allowedUsers: []
+  # Other GitHub accounts (users or organizations) whose installations of the App may hold SaaS Kit
+  # repositories for SaaS Packages. The owner always counts. The App must be installable there (public).
+  packageAccounts: []
   # Self-service sign-up: any GitHub account may sign in and create new repositories as a project
   # creator (Admin of their own projects only). Without a subscription code a project is a free trial
   # of trialDays (one week at most) from the trialEditions releases; with a code it gets the code's terms.

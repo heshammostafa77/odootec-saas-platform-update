@@ -1,12 +1,16 @@
 github:
   enabled: true
   existingSecret: platform-github-app
-  owner: heshammostafa77
-  ownerId: 86922782
-  installationId: "178586792"
+  # Owner since 2026-11-22 (CHECKPOINT "Portal owner moved to heshammostafa07").
+  owner: heshammostafa07
+  ownerId: 12446144
+  installationId: "184742503"
   personal: true
   linkExistingRepository: true
-  allowedUsers: [heshammostafa77]
+  allowedUsers: [heshammostafa07]
+  # Accounts whose installations of the HMLAB App may hold SaaS Kit repositories (SaaS Packages).
+  # The App must be public and installed on each one; managed tenant repositories stay on the owner.
+  packageAccounts: [heshammostafa07, OdooTec]
   workloadNamespace: ""
   workloadDeployment: ""
   host: ""

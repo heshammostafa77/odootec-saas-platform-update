@@ -265,16 +265,32 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
 }
 
 // Git objects are handled in a bare temporary repository. Addon files are never checked out.
+// Git configuration for one session. `access` is one installation token for every GitHub repository,
+// or {accounts: {login: token}} when a SaaS Kit lives on another account (github.packageAccounts):
+// each token is then sent only to https://github.com/<login>/, so no account sees another's token.
+export function managedGitConfig(access) {
+  const header = token => 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64');
+  const entries = typeof access === 'string'
+    ? [['http.https://github.com/.extraHeader', header(access)]]
+    : Object.entries(access?.accounts || {}).map(([login, token]) => {
+      if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login) || typeof token !== 'string' || !token) throw Error('Invalid Git access.');
+      return ['http.https://github.com/' + login + '/.extraHeader', header(token)];
+    });
+  if (!entries.length) throw Error('Invalid Git access.');
+  entries.push(['http.followRedirects', 'false']);
+  return Object.fromEntries([['GIT_CONFIG_COUNT', String(entries.length)],
+    ...entries.flatMap(([key, value], index) => [['GIT_CONFIG_KEY_' + index, key], ['GIT_CONFIG_VALUE_' + index, value]])]);
+}
+
 export async function withManagedGit(access, operation, date) {
+  const config = managedGitConfig(access);
   const path = await mkdtemp(join(tmpdir(), 'hmlab-saas-'));
   try {
     const run = async (input, args) => {
       const command = exec('git', args, {
         cwd: path, timeout: 45000, maxBuffer: 1024 * 1024,
         env: { PATH: process.env.PATH, HOME: path, ...(date && {GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}), GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
-          GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
-          GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + access).toString('base64'),
-          GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' }
+          ...config }
       });
       if (input !== undefined) {
         command.child.stdin.on('error', () => {});

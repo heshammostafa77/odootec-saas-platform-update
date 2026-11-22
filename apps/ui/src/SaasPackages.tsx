@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {readJson} from './create-project';
 import {useRemote} from './useRemote';
+import {accountChoices,accountOf,parseRepositoryCatalog,repositoriesOf,type RepositoryCatalog} from './package-sources';
 
 const endpoint = '/api/admin/saas-packages';
 type RepositorySource = {repository: string; ref: string; revision: string; odooRelease: string};
@@ -18,10 +19,15 @@ function parseSettings(value: unknown): Settings {
   return settings;
 }
 
-function MappingRow({item, releases, disabled, onSaved}: {
-  item: PackageMapping; releases: OdooRelease[]; disabled: boolean; onSaved: (message: string) => void;
+function MappingRow({item, releases, catalog, disabled, onSaved}: {
+  item: PackageMapping; releases: OdooRelease[]; catalog: RepositoryCatalog | null; disabled: boolean; onSaved: (message: string) => void;
 }) {
   const [repository, setRepository] = useState(item.source?.repository ?? '');
+  const choices = catalog ? accountChoices(catalog) : [];
+  const [account, setAccount] = useState(() => {
+    const current = accountOf(item.source?.repository ?? '');
+    return choices.some(choice => choice.id === current) ? current : choices[0]?.id ?? '';
+  });
   const [ref, setRef] = useState(item.source?.ref ?? '');
   const [odooRelease, setOdooRelease] = useState(item.source?.odooRelease ?? '');
   const [commitSha, setCommitSha] = useState('');
@@ -93,9 +99,35 @@ function MappingRow({item, releases, disabled, onSaved}: {
       <span className="sftp-admin-badge">{item.source ? 'Repository linked' : item.legacy ? 'Legacy project linked' : 'Unlinked'}</span>
     </div>
     <div className="saas-project-picker">
-      <label htmlFor={'source-' + item.id}>GitHub repository</label>
-      <input id={'source-' + item.id} value={repository} placeholder="owner/repository or GitHub URL"
-        onChange={event => { setRepository(event.target.value); resetCommits(); }} disabled={saving || disabled}/>
+      {catalog ? <div className="saas-repository-fields">
+        <label>GitHub account
+          <select value={account} disabled={saving || disabled} onChange={event => {
+            setAccount(event.target.value);
+            if (accountOf(repository) !== event.target.value) { setRepository(''); resetCommits(); }
+          }}>
+            {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}{choice.count ? '' : ' (App not installed)'}</option>)}
+          </select>
+        </label>
+        <label htmlFor={'source-' + item.id}>GitHub repository
+          <select id={'source-' + item.id} value={repository} disabled={saving || disabled} onChange={event => {
+            const picked = repositoriesOf(catalog, account).find(entry => entry.repository === event.target.value);
+            setRepository(event.target.value);
+            if (picked?.defaultBranch && !ref.trim()) setRef(picked.defaultBranch);
+            resetCommits();
+          }}>
+            <option value="">{item.source ? 'None (unlink)' : 'Choose a repository'}</option>
+            {repository && !repositoriesOf(catalog, account).some(entry => entry.repository === repository) &&
+              <option value={repository}>{repository} (current)</option>}
+            {repositoriesOf(catalog, account).map(entry => <option key={entry.repository} value={entry.repository}>{entry.repository}</option>)}
+          </select>
+        </label>
+      </div> : <>
+        <label htmlFor={'source-' + item.id}>GitHub repository</label>
+        <input id={'source-' + item.id} value={repository} placeholder="owner/repository or GitHub URL"
+          onChange={event => { setRepository(event.target.value); resetCommits(); }} disabled={saving || disabled}/>
+      </>}
+      {catalog && account && !repositoriesOf(catalog, account).length &&
+        <p className="settings-note">The HMLAB GitHub App is not installed on {choices.find(choice => choice.id === account)?.label ?? account}, or it has no private repositories there.</p>}
       {(repository.trim() || item.source) && <div className="saas-repository-fields">
         <label>Branch or commit
           <input value={ref} placeholder="main" onChange={event => { setRef(event.target.value); resetCommits(); }} disabled={saving || disabled}/>
@@ -144,6 +176,7 @@ function MappingRow({item, releases, disabled, onSaved}: {
 
 export function SaasPackages({demo}: {demo: boolean}) {
   const remote = useRemote(endpoint, parseSettings, 0, demo, '', true, 15000);
+  const sources = useRemote(endpoint + '/repositories', parseRepositoryCatalog, 0, demo, '', true, 30000);
   const [message, setMessage] = useState('');
   return <section className="sftp-admin" aria-labelledby="saas-package-heading">
     <header className="sftp-admin-heading">
@@ -153,14 +186,16 @@ export function SaasPackages({demo}: {demo: boolean}) {
     {remote.error && <p className="status error" role="alert">{remote.error}</p>}
     {remote.loading && !remote.data && <p role="status">Loading SaaS packages…</p>}
     {message && <p className="sftp-admin-feedback" role="status">{message}</p>}
-    {remote.data && <div className="sftp-admin-card saas-package-card">
-      {remote.data.packages.map(item => <MappingRow key={item.id + ':' + item.revision} item={item}
-        releases={remote.data!.releases} disabled={demo || remote.loading || Boolean(remote.error)}
+    {sources.error && <p className="status error" role="alert">{sources.error} Type the repository instead.</p>}
+    {remote.data && (sources.data || sources.error || demo) && <div className="sftp-admin-card saas-package-card">
+      {remote.data.packages.map(item => <MappingRow key={item.id + ':' + item.revision + ':' + (sources.data ? 'list' : 'text')} item={item}
+        releases={remote.data!.releases} catalog={sources.data ?? null} disabled={demo || remote.loading || Boolean(remote.error)}
         onSaved={message => { setMessage(message); void remote.refresh(); }}/>)}
     </div>}
     <button className="link saas-reload" disabled={remote.loading} onClick={() => {
       setMessage('');
       void remote.refresh();
+      void sources.refresh();
     }}>Reload settings</button>
   </section>;
 }

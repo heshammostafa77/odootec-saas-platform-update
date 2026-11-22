@@ -99,10 +99,11 @@ export function saasPackageCatalog(query) {
 
 // Owner-only package administration. The bearer-token package reader
 // (/api/saas-packages/source) served only the retired construction pilot (L4).
-export function saasPackageRoutes({ catalog, isOwner, origin, resolveSource, listCommits, odooReleases }) {
+export function saasPackageRoutes({ catalog, isOwner, origin, resolveSource, listCommits, listRepositories, odooReleases }) {
   return async (req, url, send) => {
     const commits = url.pathname === '/api/admin/saas-packages/commits';
-    const admin = commits || url.pathname === '/api/admin/saas-packages';
+    const repositories = url.pathname === '/api/admin/saas-packages/repositories';
+    const admin = commits || repositories || url.pathname === '/api/admin/saas-packages';
     if (!admin) return false;
     if (!isOwner(req)) {
       send(403, { error: 'SaaS package access denied.' });
@@ -114,7 +115,15 @@ export function saasPackageRoutes({ catalog, isOwner, origin, resolveSource, lis
     }
     const id = url.searchParams.get('package');
     try {
-      if (commits) {
+      if (repositories) {
+        // Private repositories the App can read on each allowed account (github.packageAccounts).
+        if (req.method !== 'GET') send(405,{error:'Method not allowed.'});
+        else if (!listRepositories) send(503,{error:'Repository listing is unavailable.'});
+        else {
+          try { send(200,await listRepositories()); }
+          catch { send(503,{error:'Could not list GitHub repositories.'}); }
+        }
+      } else if (commits) {
         if (req.method !== 'GET') send(405,{error:'Method not allowed.'});
         else {
           const repository=url.searchParams.get('repository'), ref=url.searchParams.get('ref');
