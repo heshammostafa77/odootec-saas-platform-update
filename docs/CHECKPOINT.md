@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Barman shutdown bounds and N11 image digests deployed (2026-11-22)
+
+**Barman failover hang (#355, #356).** The cause is a CNPG 1.30.1 instance-manager race
+([CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md](security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md)). The mitigation,
+`stopDelay: 300` and `smartShutdownTimeout: 30`, was patched with `kubectl patch` at about 10:00 UTC
+on `odootec-demos-db`, `demos-engine-catalog`, `odootec-store-db` and `platform-db`, one at a time.
+Each cluster restarted in place in 69–84 s with the same primary, every Pod now has a 300 s grace
+period, and each archived a fresh WAL segment. The portal stayed up and did not restart.
+The DigitalOcean installer and the portal chart's new-cluster default carry the same values.
+
+**Application finding from that restart:** the demos worker, Store web and Store worker each crashed
+once ("terminating connection due to administrator command", an unhandled `pg` pool error) and were
+restarted by the kubelet. They recovered, and the Store and demos portal answered 200. Any database
+restart does this; a pool `error` handler would avoid the crash.
+
+**N11 image digests (#354).**
+
+- **UI previews:** the four releases were upgraded from their stored charts with only `image`
+  changed: `platform-ui-preview` 99, `ui-cc`, `ui-pb` and `ui-ss` 3. Each manifest equals the
+  reviewed render, and the pods run `node:24-alpine@sha256:116b800c…`.
+- **etcd snapshot job:** `kube-system/etcd-offhost-snapshot` is applied with pinned images. This
+  takes effect at its next run.
+- **`construction-disk`: not deployed, rolled back.** The new Pod could not start, because the
+  Deployment mounts `hostPath` directories that no longer exist on `k8s-w01`
+  (`/var/lib/hmlab-volumes/promotion-2` and `staging-20261108-2`, rehearsal volumes retired under
+  N5). The old Pod predates their removal and still runs on the tag. It needs the two mounts removed
+  from `providers/hmlab/manifests/monitoring/construction-disk.yaml` before it can be applied; Git
+  is ahead of the live object until then.
+
 ## Barman sidecar limits on the Store, demos and catalog databases (N12) (2026-11-22)
 
 PR #352 (`beaf211`) gives the `hmlab-rustfs` ObjectStores in `odootec-store`, `demos-engine`

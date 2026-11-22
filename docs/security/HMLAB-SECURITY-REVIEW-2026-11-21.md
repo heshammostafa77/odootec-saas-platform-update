@@ -32,7 +32,7 @@ listed.
 | [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: the infrastructure namespaces and the registry have no Pod Security labels. | Label the clean namespaces |
 | [N9](#n9-namespaces-without-default-deny) | Low → **projects and database egress fixed 2026-11-21** | The projects namespaces deny ingress by default, and every tenant and platform database has an egress allow list (#341, #349). Still open: no default-deny in `cnpg-system`, `cert-manager`, `envoy-gateway-system` and `openebs`. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
-| [N11](#n11-images-without-digests) | Low → **pinned 2026-11-22 (deploy pending)** | Platform-owned images without digests. The UI previews, `construction-disk` and the etcd snapshot job are now pinned; the registry already was. PostgreSQL in HMLAB database Clusters stays on its tag on purpose (DigitalOcean pins it). | Pin digests |
+| [N11](#n11-images-without-digests) | Low → **pinned 2026-11-22** | Platform-owned images without digests. The UI previews, `construction-disk` and the etcd snapshot job are now pinned; the registry already was. PostgreSQL in HMLAB database Clusters stays on its tag on purpose (DigitalOcean pins it). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low → **platform databases fixed 2026-11-21/22** | `platform-db`, the subscription placeholders and the Barman sidecars of all four platform databases have memory limits (#333, this PR). Still open: infrastructure pods, at their charts' next upgrade. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
 | [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
@@ -482,7 +482,11 @@ after checking the subdomains.
 
 ### N11 Images without digests
 
-> **2026-11-22, written, not yet deployed.** The registry pod and `metallb-test` are already
+> **2026-11-22, deployed** (#354) for the UI previews and the etcd snapshot job. `construction-disk`
+> is not: its Deployment mounts two retired rehearsal directories that no longer exist, so a new Pod
+> cannot start (see the checkpoint).
+>
+> The registry pod and `metallb-test` are already
 > gone from this list: `hmlab-registry` runs `registry:3.0.0` and `nginx:1.30.6-alpine` by digest,
 > and the `metallb-test` app was retired with N6. This change pins:
 >
