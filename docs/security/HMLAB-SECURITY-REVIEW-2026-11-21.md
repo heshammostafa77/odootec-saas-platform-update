@@ -454,8 +454,11 @@ short-lived identity.
 > **Separate finding:** after a failover, the old primary of a Barman-plugin cluster hangs in
 > Terminating for up to `stopDelay` (1800 s), with "failed waiting for all runnables to end within
 > grace period". A control cluster without any NetworkPolicy hung the same way, so the policy does
-> not cause it. Project clusters, which have no plugin, rejoined within a minute. To be
-> investigated with the CNPG 1.30.1 / plugin-barman-cloud 0.15.1 versions.
+> not cause it. Project clusters, which have no plugin, rejoined within a minute.
+>
+> **2026-11-22, cause found:** a CNPG 1.30.1 instance-manager bug. A blocking shutdown request
+> races the SIGTERM shutdown, and the plugin connection it holds keeps the process from exiting.
+> A shorter `stopDelay` caps it. See [CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md](CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
 
 **Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
 `cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the
