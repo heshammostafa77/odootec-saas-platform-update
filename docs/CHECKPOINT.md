@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store and demos survive database restarts: `odootec-store` 79, `odootec-demos` 13 (2026-11-22)
+
+#360 (`16bccb1`) adds a pool `error` listener and a safe `ROLLBACK` to `server/db.mjs` in both apps.
+Without them, the Store web, the Store worker and the demos worker each crashed when their
+databases restarted earlier today. "Publish images" run 45007858555 built:
+
+- `odootec-store@sha256:c3bde8c6…`
+- `odootec-demos@sha256:58b7c689…`
+
+Both releases were upgraded from their stored charts with only `image` changed: `odootec-demos` 12 →
+13, then `odootec-store` 78 → 79. Each manifest equals the reviewed render (without hooks; the
+schema-migration hook ran with no migrations to apply). The demos portal answered 200. The Store
+answered 503 for a few seconds while its single web Pod was replaced, then 200.
+
+- **Also shipped** with the new images: `4160b93` (express 5.3.0, nodemailer 10.6.0, vite 8.3.8), already on
+  `main` and through CI.
+- **Git pins** (`apps/store/values-hmlab.yaml`, `environments/hmlab-demos/portal.yaml`) now match. The
+  Store pin had lagged one build behind the live release.
+- **Proof** that the fix works: CI's PostgreSQL integration test terminates a pooled connection
+  in each app. It was not re-proved by killing a live connection; the next database restart
+  will show it.
+
 ## Barman shutdown bounds and N11 image digests deployed (2026-11-22)
 
 **Barman failover hang (#355, #356).** The cause is a CNPG 1.30.1 instance-manager race
@@ -16,8 +38,8 @@ The DigitalOcean installer and the portal chart's new-cluster default carry the 
 **Application finding from that restart:** the demos worker, Store web and Store worker each crashed
 once ("terminating connection due to administrator command", an unhandled `pg` pool error) and were
 restarted by the kubelet. They recovered, and the Store and demos portal answered 200. Any database
-restart does this. The fix (a pool `error` handler and a safe `ROLLBACK`) is #360, which is not deployed:
-it needs new Store and demos images.
+restart does this. The fix (a pool `error` handler and a safe `ROLLBACK`) is #360, deployed as `odootec-store` 79 and
+`odootec-demos` 13.
 
 **N11 image digests (#354).**
 
