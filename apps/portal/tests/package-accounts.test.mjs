@@ -43,7 +43,7 @@ function github(t) {
     if (pathname === '/repos/OdooTec/property-kit/installation') return ok({ id: 9, account: { login: 'OdooTec' } });
     if (pathname === '/installation/repositories') {
       const token = Object.keys(repositories).find(value => auth.includes(value));
-      return ok({ total_count: repositories[token].length, repositories: repositories[token] });
+      return ok({ total_count: repositories[token].length, repositories: repositories[token].map(repo => ({ ...repo, id: repo.name.length, owner: { login: repo.full_name.split('/')[0] } })) });
     }
     if (pathname === '/repos/OdooTec/property-kit')
       return ok({ id: 555, private: true, full_name: 'OdooTec/property-kit', name: 'property-kit', owner: { login: 'OdooTec' } });
@@ -105,4 +105,35 @@ test('the package picker lists private, active Kit candidates of each allowed ac
 
 test('packageAccounts must be GitHub logins', () => {
   assert.throws(() => portal(['not a login']), /github.packageAccounts must be GitHub logins/);
+});
+
+// Create Project: the owner sees and creates repositories on every account it works in.
+function ownerPortal(t, { created = [] } = {}) {
+  const key = 'synthetic-session';
+  const handler = githubRoutes({
+    config: { enabled: true, owner: 'owner', allowedUsers: ['owner'], installationId: '1', origin: 'https://portal.example.test', personal: true,
+      packageAccounts: ['OdooTec'], provisioning: { namespace: 'test', baseDomain: 'example.test', odooImage: image, buildsEnabled: false } },
+    credentials: { appId: '1', privateKey, clientId: 'c', clientSecret: 's', webhookSecret: 'w', sessionKey: key, projectKey: 'p' },
+    kubernetes: async path => path.includes('project-record') ? { status: 200, data: { items: [] } } : { status: 404 },
+    html: ''
+  });
+  const seen = github(t);
+  return { handler, seen, key };
+}
+
+test('Create Project lists the owner\'s repositories on each account and names the accounts', async t => {
+  const { handler, key } = ownerPortal(t);
+  const { createHmac } = await import('node:crypto');
+  const { Readable } = await import('node:stream');
+  const session = Buffer.from(JSON.stringify({ login: 'owner', id: 1, exp: Date.now() + 60000 })).toString('base64url');
+  const req = Object.assign(Readable.from([]), { url: '/api/project-repositories', method: 'GET',
+    headers: { cookie: 'hmlab_session=' + session + '.' + createHmac('sha256', key).update('portal-session-v2:' + session).digest('base64url') } });
+  let result;
+  await handler(req, { setHeader() {}, writeHead() {}, end() {} }, (status, body) => { result = { status, body }; });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.deepEqual(result.body.accounts, ['owner', 'OdooTec']);
+  const names = result.body.repositories.map(repo => repo.name);
+  assert.ok(names.includes('owner/construction-saas-kit') && names.includes('OdooTec/property-kit'), names.join(' '));
+  assert.ok(!names.some(name => name.startsWith('stranger/')), 'an installation on another account is never listed');
+  assert.equal(result.body.repositories.find(repo => repo.name === 'OdooTec/property-kit').reason, '', 'an organization repository is eligible');
 });

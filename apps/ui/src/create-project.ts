@@ -32,6 +32,10 @@ export const trialAvailable=(draft:ProjectDraft,catalog:Catalog)=>{const t=!cata
 export const isTrial=(draft:ProjectDraft,catalog:Catalog)=>trialAvailable(draft,catalog)&&!draft.code.trim();
 // A creator whose projects live in their own GitHub account (Odoo.sh model).
 export const customerGithub=(catalog:Catalog)=>!catalog.createEnabled&&catalog.creator?.github?catalog.creator.github:null;
+// The owner's repositories on one of the accounts it works in (github.packageAccounts); all when no account is chosen.
+export function repositoriesOnAccount(list:RepositoryOption[],account:string){
+ return account?list.filter(repo=>repo.name.toLowerCase().startsWith(account.toLowerCase()+'/')):list;
+}
 export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:string;init:RequestInit;expectedProject:string}{
  if(!catalog.user)throw Error('Sign in with GitHub before creating a project.');
  const isNew=draft.mode==='new',repo=draft.repository;
@@ -49,7 +53,7 @@ export function deploymentRequest(draft:ProjectDraft,catalog:Catalog):{url:strin
  if(needsCode&&!/^SUB-[A-F0-9]{24}$/.test(code))throw Error('Enter a valid subscription code.');
  if(trial&&!catalog.creator?.trial?.releases.includes(draft.releaseId))throw Error('Free trials offer the listed Odoo editions only. Enter a subscription code for others.');
  if(needsCode&&!catalog.odooReleases.some(r=>r.id===draft.releaseId))throw Error('Choose an available Odoo version and edition.');
- const query=new URLSearchParams(isNew?{newRepository:draft.newName,...(customer&&{account:draft.account!})}:repo!.project?{project:repo!.project}:{repository:repo!.id!,name:repo!.name});
+ const query=new URLSearchParams(isNew?{newRepository:draft.newName,...((customer||draft.account)&&{account:draft.account!})}:repo!.project?{project:repo!.project}:{repository:repo!.id!,name:repo!.name});
  return {expectedProject,url:'/api/projects?'+query,init:{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1','Content-Type':'application/json',Accept:'application/json'},...(trial?{body:JSON.stringify({releaseId:draft.releaseId})}:needsCode?{body:JSON.stringify({code,releaseId:draft.releaseId})}:{})}};
 }
 export async function readJson(response:Response):Promise<unknown>{
