@@ -29,8 +29,8 @@ listed.
 | [N5](#n5-leftover-rehearsal-namespaces-hold-database-copies) | ~~Medium~~ **Fixed 2026-11-21** | Leftover rehearsal namespaces hold database copies, including a restored platform DB, with no NetworkPolicy and no PSA label, and they hold the shared RustFS key. | Retired, data wiped |
 | [N6](#n6-production-gateway-and-wildcard-keys-share-a-test-namespace) | ~~Medium~~ **Fixed 2026-11-21** | The production Gateway and wildcard TLS keys are in `metallb-test`, next to a root `nginx:stable` test app that is exposed on its own LoadBalancer. | Moved to `hmlab-gateway` |
 | [N7](#n7-portal-rbac-is-broad-inside-hmlab-projects) | Medium → **workload policy live 2026-11-21** | Portal RBAC in `hmlab-projects` covers exec, Secrets and Deployments for every tenant. An admission policy now limits what the portal can create (#327). Still open: exec and Secret access across tenants (tenant isolation, planned for DigitalOcean). | Admission guard on portal-created pods (done), tenant isolation |
-| [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Infrastructure namespaces and the registry labelled; the last four (`default`, `kube-*`) written 2026-11-22, not yet applied. | Label the clean namespaces |
-| [N9](#n9-namespaces-without-default-deny) | Low → **projects and database egress fixed 2026-11-21** | The projects namespaces deny ingress by default, and every tenant and platform database has an egress allow list (#341, #349). Infrastructure namespaces written 2026-11-22, not yet applied. | Default-deny ingress |
+| [N8](#n8-pod-security-admission-gaps) | ~~Medium~~ **Fixed 2026-11-22** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Every namespace now has an explicit level (2026-11-22, #363). | Label the clean namespaces |
+| [N9](#n9-namespaces-without-default-deny) | ~~Low~~ **Fixed 2026-11-22** | The projects namespaces deny ingress by default, and every tenant and platform database has an egress allow list (#341, #349). Infrastructure namespaces deny ingress too (2026-11-22, #363). `metallb-test` was retired with N6. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
 | [N11](#n11-images-without-digests) | Low → **pinned 2026-11-22** | Platform-owned images without digests. The UI previews, `construction-disk` and the etcd snapshot job are now pinned; the registry already was. PostgreSQL in HMLAB database Clusters stays on its tag on purpose (DigitalOcean pins it). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low → **platform databases fixed 2026-11-21/22** | `platform-db`, the subscription placeholders and the Barman sidecars of all four platform databases have memory limits (#333, this PR). Still open: infrastructure pods, at their charts' next upgrade. | Set limits |
@@ -363,7 +363,7 @@ short-lived identity.
 
 ### N8 Pod Security Admission gaps
 
-> **2026-11-22, last four namespaces written, not yet applied**
+> **2026-11-22, last four namespaces live** (#363)
 > (`providers/hmlab/manifests/namespace-pod-security.yaml`). Every namespace with workloads already
 > had a level. `default`, `kube-public` and `kube-node-lease` run no Pods and get `restricted`.
 > `kube-system` gets an explicit `privileged`, with warn and audit at `baseline`. Only the static
@@ -418,7 +418,7 @@ short-lived identity.
 
 ### N9 Namespaces without default-deny
 
-> **2026-11-22, infrastructure namespaces written, not yet applied**
+> **2026-11-22, infrastructure namespaces live** (#363, applied about 10:20 UTC)
 > (`providers/hmlab/manifests/infrastructure-network-policies.yaml`). `cnpg-system`, `cert-manager`,
 > `envoy-gateway-system` and `openebs` deny ingress by default. The only allows are:
 >
@@ -431,6 +431,17 @@ short-lived identity.
 >
 > This is HMLAB only: on DigitalOcean these operators run in the platform namespace, which already
 > denies ingress and egress.
+>
+> **Checks**, one namespace at a time:
+>
+> - `openebs`: a test volume was provisioned, written and deleted.
+> - `cert-manager`: its webhook still rejects a Certificate with no names.
+> - `cnpg-system`: its webhook still rejects a fixed parameter, and an on-demand Barman backup
+>   completed (operator to plugin).
+> - `envoy-gateway-system`: every site still answers, the Gateway stays Programmed and Prometheus
+>   still scrapes Envoy. A proxy-labelled test Pod reached xDS; a plain Pod was blocked.
+> - From an ordinary Pod in another namespace, the CNPG webhook, the Barman plugin, the
+>   cert-manager webhook, Envoy xDS and OpenEBS metrics are all blocked.
 >
 > **Projects namespaces fixed on 2026-11-21.** `hmlab-projects` (portal 249) and `demos-projects`
 > (demos-engine 19) deny ingress by default. The placeholder pages accept only the gateway data
