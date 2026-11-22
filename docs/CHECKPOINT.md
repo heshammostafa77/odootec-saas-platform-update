@@ -6949,8 +6949,11 @@ The owner chose `heshammostafa07` (GitHub ID 12446144, also an `odootec` organiz
   `heshammostafa07` deletes its installation on `heshammostafa77` immediately (see
   [GitHub App reinstalled](#github-app-reinstalled-on-heshammostafa77-2026-11-22)). The transfer needs
   acceptance by the receiving account; App ID, private key and webhook secret survive it.
+- **Inventory done 2026-11-22:** [OWNER-MOVE-INVENTORY.md](OWNER-MOVE-INVENTORY.md). New finding: every Odoo
+  deployment carries `HMLAB_CONNECT_USER` = owner login, so Connect needs a code change or a restart of
+  all Odoo pods at cutover.
 - **Plan when started:**
-  1. Inventory every record, pin and repository that names `heshammostafa77`; save the rows for rollback.
+  1. Inventory (done) every record, pin and repository that names `heshammostafa77`; save the rows for rollback.
   2. Code PR so routing tolerates both owner names during the switch; rehearse on a test project.
   3. In a window with no builds, deletions or provisioning: transfer the repositories to
      `heshammostafa07` (tenants last), transfer the App and install it on `heshammostafa07` (All
