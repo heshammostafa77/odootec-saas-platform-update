@@ -30,6 +30,11 @@ postgres:
   # e.g. {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}. An existing cluster is not
   # changed; patch its spec.resources instead.
   resources: {}
+  # Shutdown bounds for a newly initialized cluster. stopDelay is also the Pod grace period: it caps
+  # the CNPG 1.30 old-primary shutdown hang after a failover with the Barman plugin
+  # (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md). An existing cluster is not changed; patch it.
+  stopDelay: 300
+  smartShutdownTimeout: 30
 managedSaasSecret: ""
 managedSaasReleases: {}
 saasStoreReportSecret: ""

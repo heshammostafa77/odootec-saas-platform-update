@@ -384,6 +384,8 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
         instances: config.instances,
         ...(defaults.image && { imageName: defaults.image }),
         ...(defaults.resources && Object.keys(defaults.resources).length && { resources: defaults.resources }),
+        ...(defaults.stopDelay && { stopDelay: defaults.stopDelay }),
+        ...(defaults.smartShutdownTimeout && { smartShutdownTimeout: defaults.smartShutdownTimeout }),
         enableSuperuserAccess: false,
         affinity: { topologyKey: defaults.topologyKey, podAntiAffinityType: 'required' },
         bootstrap: { initdb: { database: 'platform', owner: 'platform' } },

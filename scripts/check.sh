@@ -72,6 +72,12 @@ if command -v helm >/dev/null 2>&1; then
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
+  # Barman-plugin databases bound their shutdown (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md):
+  # stopDelay is the Pod grace period, and the CNPG 1.30 old-primary hang lasts until it expires.
+  [ "$(cat apps/store/infra/hmlab-database.yaml providers/hmlab/manifests/demos/databases.yaml | grep -c '^  stopDelay: 300$')" = 3 ] &&
+    grep -q '^  stopDelay: 300$' apps/portal/chart/values.yaml &&
+    grep -q "SHUTDOWN_BOUNDS={'stopDelay':300" providers/digitalocean/installer/scripts/bootstrap.py ||
+    { echo 'The platform, Store and demos database Clusters must set stopDelay: 300 (CNPG shutdown hang)'; exit 1; }
   # Every Barman ObjectStore in the HMLAB manifests limits its sidecar's memory (security review N12).
   stores=$(awk 'FNR==1 || /^---/ { if (kind) print ns, ok; kind=0; ok=0; side=0; ns=FILENAME }
                /^kind: ObjectStore$/ {kind=1} /^  namespace: / {ns=$2}
