@@ -9,7 +9,12 @@ test('customer tokens are sealed, bound to the GitHub ID and the project key, an
  assert.equal(unsealToken('synthetic-key','77',sealed),'gho_synthetic');
  assert.equal(unsealToken('synthetic-key','78',sealed),null,'another account cannot use the token');
  assert.equal(unsealToken('other-key-xx','77',sealed),null);
- assert.equal(unsealToken('synthetic-key','77',sealed.slice(0,-2)+'AA'),null,'tampering fails closed');
+ // Flip a bit in the decoded ciphertext. Editing the base64url text itself can be a no-op: the
+ // last character's spare bits are ignored, so the 'tampered' token was sometimes unchanged.
+ const parts=sealed.split('.'),body=Buffer.from(parts[3],'base64url');body[body.length-1]^=1;
+ const tampered=[...parts.slice(0,3),body.toString('base64url')].join('.');
+ assert.notEqual(tampered,sealed);
+ assert.equal(unsealToken('synthetic-key','77',tampered),null,'tampering fails closed');
  assert.equal(unsealToken('synthetic-key','77','plain'),null);
  assert.notEqual(sealToken('synthetic-key','77','gho_synthetic'),sealed,'a fresh IV each time');
 });
