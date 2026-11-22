@@ -72,6 +72,13 @@ if command -v helm >/dev/null 2>&1; then
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
+  # Tenant Odoo hardening (Odoo deployment checklist): the web server runs with the database manager off,
+  # and the tenant gateway blocks /web/database and throttles sign-in POSTs per client address.
+  grep -q "args: \['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode'," apps/portal/chart/app/project-workload.mjs &&
+    [ "$(grep -c 'location ^~ /web/database { return 404; }' apps/portal/chart/templates/project-provisioning.yaml)" = 1 ] &&
+    grep -q 'limit_req zone=odoo_login ' apps/portal/chart/templates/project-provisioning.yaml &&
+    grep -q "'--no-database-list' in c.args" apps/portal/chart/templates/workload-policy.yaml ||
+    { echo 'Tenant Odoo must keep --no-database-list, the /web/database block and the sign-in rate limit'; exit 1; }
   # HMLAB infrastructure namespaces deny ingress by default (security review N9), and the namespaces
   # without workloads enforce restricted Pod Security (N8).
   infra=providers/hmlab/manifests/infrastructure-network-policies.yaml
