@@ -1201,9 +1201,13 @@ Security review N3 (`docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, PR #270
   Deployed 2026-11-21 07:51 UTC (PR 257, merge `c898d44`): hmlab2's
   `/usr/local/lib/hmlab-ci/controller.py` is sha256 `2be2f98d…`, both controllers restarted and
   active. The previous file (PR 225, `a67fe0a8…`) is `/root/controller.py.bak-20261121`.
-- **Still to confirm:** the first `recycled idle runner` lines in
-  `journalctl -u hmlab-ci-controller`, about 5 h after the pool was last refilled, with no
-  `VM command failed` after them. A VM rebuilt from the template gets the current launcher.
+- **Confirmed 2026-11-22 00:31-00:46 UTC:** after CI was idle since 19:32 UTC, the
+  controller retired all 14 idle runners, one about every 65 s, oldest first, with no
+  `VM command failed`; the pool was back at 14 online at 00:47. A VM rebuilt from the template
+  gets the current launcher.
+- Expected log noise: `stopped runner unit … not registered on GitHub` a few seconds after a
+  job ends (the single-use runner is already removed while its unit shuts down). The jobs had
+  finished; cleanup still runs.
 
 ## OdooTec Demos stack: installed on HMLAB (2026-11-19)
 
