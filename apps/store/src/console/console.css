@@ -346,6 +346,7 @@
 .chart-dot[data-series="4"] { background: var(--chart-5); }
 .console .workspace-picker { display: inline-flex; align-items: center; gap: var(--s3); font-size: var(--text-md); font-weight: 600; flex-wrap: wrap; }
 .console .workspace-picker select { width: auto; max-width: 100%; min-width: 0; }
+.console .workspace-picker-toggle { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); color: var(--text-muted); margin-top: calc(-1 * var(--s2)); }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1080px) {
