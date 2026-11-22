@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Barman sidecar limits on the Store, demos and catalog databases (N12) (2026-11-22)
+
+PR #352 (`beaf211`) gives the `hmlab-rustfs` ObjectStores in `odootec-store`, `demos-engine`
+and `odootec-demos` the same sidecar sizing as `platform-db`: request 10m CPU and 128Mi memory,
+limit 512Mi memory. Their 7-day peaks were 135, 105 and 72 MiB. `scripts/check.sh` now fails if any
+of the four HMLAB ObjectStores has no sidecar memory limit.
+
+**Applied** at about 06:55 UTC with `kubectl apply` of `apps/store/infra/hmlab-backup.yaml` and
+`providers/hmlab/manifests/demos/backups.yaml` from `main`. Before applying, `kubectl diff` showed only the added
+`instanceSidecarConfiguration` block, and afterwards it showed no drift.
+
+**Checked:**
+
+- None of the four instance pods restarted.
+- `odootec-store-db`, `demos-engine-catalog` and `odootec-demos-db` each archived a fresh WAL segment.
+  Their only archive failures date from before 2026-11-22.
+
+**Not yet in effect on the running pods:** the plugin injects the sidecar when a pod is created,
+so each pod picks up the limit at its next restart (an upgrade, a node drain or a failover). Nobody
+needs to restart them for this.
+
 ## Platform database egress policies live (N9) (2026-11-21)
 
 PR #349 (`9a8d9f1`) adds `<release>-database-egress` to the portal, Store and demos charts
