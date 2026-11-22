@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## N2 leftovers: Secret copies deleted; test bucket pending (2026-11-22)
+
+- **Deleted:** `~/.hmlab/rustfs-secret-backups/` on cp01 (9 pre-rollout `hmlab-rustfs` Secret copies
+  holding the old admin key), shredded at about 13:00 UTC. First checked: the 2026-11-22 scheduled
+  backups all succeeded (4 CNPG daily backups, the 10 tenant daily Jobs at 01:00, the 02:30 etcd
+  snapshot), no Job failed, and all 20 CNPG clusters report `ContinuousArchiving` True. Rolling back
+  a scoped key now means issuing a new key with the admin key, not applying a saved file.
+- **Pending (owner, needs the admin key):** bucket `hmlab-objectlock-test-compliance` (one 1-byte
+  probe, lock expired 2026-11-22 11:03 UTC). The admin key is only in the password manager, so a
+  session cannot do this. From a terminal on cp01:
+
+  ```
+  read -rs RUSTFS_ADMIN_ACCESS_KEY_ID; read -rs RUSTFS_ADMIN_SECRET_ACCESS_KEY
+  export RUSTFS_ADMIN_ACCESS_KEY_ID RUSTFS_ADMIN_SECRET_ACCESS_KEY
+  python3 providers/hmlab/rustfs/delete_objectlock_test_bucket.py            # lists only
+  python3 providers/hmlab/rustfs/delete_objectlock_test_bucket.py --delete   # probe, then bucket
+  unset RUSTFS_ADMIN_ACCESS_KEY_ID RUSTFS_ADMIN_SECRET_ACCESS_KEY
+  ```
+
+  The script touches only that bucket, never prints keys, and stops if anything is still locked or
+  the bucket holds more than a tiny probe. Afterwards a session can confirm and close this item.
+
 ## Tenant Odoo hardening live: `demos-engine` 27, `platform-setup` 264 (2026-11-22)
 
 Follow-up to comparing the tenant setup with Odoo's deployment checklist. #366 (`5baf290`) was deployed
@@ -239,7 +261,7 @@ RustFS, so they need their own policy, which also allows `10.0.0.54/32:9000`.
   - ContinuousArchiving is True on `platform-db`, `odootec-store-db`, `odootec-demos-db` and
     `demos-engine-catalog`.
 - **Copies left:**
-  - `~/.hmlab/rustfs-secret-backups/` on cp01, due for deletion after tonight's backups succeed;
+  - ~~`~/.hmlab/rustfs-secret-backups/` on cp01~~: deleted 2026-11-22 after the night's backups succeeded;
   - encrypted external backups on Proxmox taken before today.
 - **If the password-manager entry is lost,** the RustFS root credentials in the server's own
   configuration on 10.0.0.54 can create a new admin key (not checked whether this key is that root
@@ -1016,6 +1038,7 @@ versioning and the 30-day noncurrent lifecycle rule.
 - **Leftover:** bucket `hmlab-objectlock-test-compliance` holds one 1-byte probe locked until
   **2026-11-22 11:03 UTC**. After that, delete the probe version and the bucket. The other two
   test buckets are already deleted.
+  Still pending on 2026-11-22: needs the admin key (see the N2 leftovers entry at the top).
 
 ## RustFS backup bucket versioning enabled (2026-11-21)
 
@@ -6902,6 +6925,10 @@ changing. To revert the Portal view, use the previously deployed backend
 DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
+
+**Pending, owner (added 2026-11-22): delete the RustFS test bucket `hmlab-objectlock-test-compliance`.**
+Needs the admin key from the password manager, run from a terminal on cp01; commands in
+[N2 leftovers](#n2-leftovers-secret-copies-deleted-test-bucket-pending-2026-11-22).
 
 **Pending, owner decision (added 2026-11-21): move the owner's GitHub side to the `odootec` organization.**
 Customer projects already live in customers' own GitHub accounts, and the sign-in OAuth app
