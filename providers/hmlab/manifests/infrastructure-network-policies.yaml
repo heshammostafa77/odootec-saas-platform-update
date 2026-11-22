@@ -1,0 +1,103 @@
+# Default-deny ingress for the HMLAB infrastructure namespaces (security review N9), with only the
+# traffic each one needs. HMLAB only: the DigitalOcean installer runs these operators in the platform
+# namespace, which already denies ingress and egress by default (install_plan.py network()).
+#
+# Sources, checked on 2026-11-22:
+# - The API server is static on k8s-cp01 (host network). Calico routes the node subnet directly
+#   (VXLAN CrossSubnet), so webhook calls come from 10.0.0.51, or from cp01's VXLAN tunnel address
+#   192.168.51.0 when they take the tunnel. Change both if the control plane moves.
+# - Kubelet probes come from the local node, which Calico admits without a rule.
+# - Prometheus scrapes only the public gateway proxy (PodMonitor hmlab-monitoring/odoo-envoy) here.
+# Egress stays open; these are trusted operators that reach the API server and the cluster.
+# Rollback: kubectl delete -f this file.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: cnpg-system}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# CNPG validating and mutating webhooks (failurePolicy: Fail).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cnpg-webhook, namespace: cnpg-system}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 10.0.0.51/32}}, {ipBlock: {cidr: 192.168.51.0/32}}]
+      ports: [{protocol: TCP, port: 9443}]
+---
+# The Barman Cloud plugin is called by the CNPG operator only; database pods use their own sidecar.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: barman-cloud-from-operator, namespace: cnpg-system}
+spec:
+  podSelector: {matchLabels: {app: barman-cloud}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}}]
+      ports: [{protocol: TCP, port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: cert-manager}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# cert-manager webhook (failurePolicy: Fail). The controller and cainjector take no ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cert-manager-webhook, namespace: cert-manager}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 10.0.0.51/32}}, {ipBlock: {cidr: 192.168.51.0/32}}]
+      ports: [{protocol: TCP, port: 10250}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: envoy-gateway-system}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Envoy Gateway controller: xDS, rate-limit and Wasm services for its proxies, and the topology
+# injector webhook (failurePolicy: Ignore) for the API server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: envoy-gateway-controller, namespace: envoy-gateway-system}
+spec:
+  podSelector: {matchLabels: {control-plane: envoy-gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy}}}]
+      ports: [{protocol: TCP, port: 18000}, {protocol: TCP, port: 18001}, {protocol: TCP, port: 18002}]
+    - from: [{ipBlock: {cidr: 10.0.0.51/32}}, {ipBlock: {cidr: 192.168.51.0/32}}]
+      ports: [{protocol: TCP, port: 9443}]
+---
+# Gateway proxies: the public listeners for every client (the LoadBalancer keeps client addresses,
+# externalTrafficPolicy: Local), and Envoy metrics for Prometheus.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: envoy-proxy, namespace: envoy-gateway-system}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy}}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{protocol: TCP, port: 10080}, {protocol: TCP, port: 10443}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: hmlab-monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports: [{protocol: TCP, port: 19001}]
+---
+# OpenEBS LVM: the controller and node plugins talk to the kubelet over local sockets and to the API
+# server outbound. Nothing scrapes their metrics, so no ingress is needed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: openebs}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
