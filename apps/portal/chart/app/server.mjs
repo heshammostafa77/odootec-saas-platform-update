@@ -158,6 +158,7 @@ const packages = saasPackageRoutes({
   isOwner: projects.isOwner,
   resolveSource: projects.resolveSaasRepository,
   listCommits: projects.listSaasRepositoryCommits,
+  listRepositories: projects.packageRepositories,
   odooReleases: projects.saasOdooReleases,
   origin: githubConfig.origin
 });

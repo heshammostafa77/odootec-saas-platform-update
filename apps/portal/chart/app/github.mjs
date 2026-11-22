@@ -69,6 +69,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const demoAccounts = demoMode ? (Array.isArray(config.demos?.accounts) && config.demos.accounts.length ? config.demos.accounts : [config.owner])
     .map(login => String(login).toLowerCase()) : [];
   if (demoAccounts.some(login => !/^[a-z0-9](?:[a-z0-9-]{0,38})$/.test(login))) throw Error('github.demos.accounts must be GitHub logins.');
+  // GitHub accounts (users or organizations) whose installations of the App may hold SaaS Kit repositories
+  // (github.packageAccounts). The owner always counts; managed tenant repositories stay on the owner.
+  const packageAccounts = demoMode ? [] : [...new Set([config.owner, ...(Array.isArray(config.packageAccounts) ? config.packageAccounts : [])]
+    .filter(Boolean).map(login => String(login).toLowerCase()))];
+  if (packageAccounts.some(login => !/^[a-z0-9](?:[a-z0-9-]{0,38})$/.test(login))) throw Error('github.packageAccounts must be GitHub logins.');
+  const packageAccount = repository => packageAccounts.includes(String(repository || '').split('/')[0].toLowerCase());
   if (config.provisioning?.storage?.mode === 'csi' && (config.workloadNamespace || config.workloadDeployment || config.addonPilot))
     throw Error('storage.mode csi cannot use the legacy HMLAB pilot settings (workloadNamespace, workloadDeployment, addonPilot).');
   const namespace = process.env.NAMESPACE;
@@ -127,14 +133,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return unsigned + '.' + sign('RSA-SHA256', Buffer.from(unsigned), credentials.privateKey).toString('base64url');
   }
 
-  // `repository` (owner/name) matters only on the demo engine: a template repository owned by another
-  // allowed account (github.demos.accounts) uses that account's installation of the same GitHub App.
+  // `repository` (owner/name) selects the installation: a repository of another allowed account (a demo
+  // template account, github.demos.accounts, or a SaaS Kit account, github.packageAccounts) uses that
+  // account's installation of the same GitHub App; another account's repository is a customer's.
   async function installationToken(repository) {
     const jwt = appJwt();
     const owner = typeof repository === 'string' ? repository.split('/')[0].toLowerCase() : '';
-    if (!demoMode && customerRepos && owner && owner !== config.owner.toLowerCase()) return customerToken(repository);
-    if (demoMode && owner && owner !== config.owner.toLowerCase()) {
-      if (!demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
+    const foreign = owner && owner !== config.owner.toLowerCase();
+    const kitAccount = foreign && !demoMode && packageAccounts.includes(owner);
+    if (!demoMode && customerRepos && foreign && !kitAccount) return customerToken(repository);
+    if ((demoMode && foreign) || kitAccount) {
+      if (demoMode && !demoAccounts.includes(owner)) throw Object.assign(Error('This GitHub account is not allowed for demo templates.'), { status: 422 });
       const installation = await apiRequest('/repos/' + repository + '/installation', jwt);
       if (installation.account?.login?.toLowerCase() !== owner) throw new Error('GitHub App installation belongs to a different account.');
       return (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
@@ -145,6 +154,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const result = await apiRequest('/app/installations/' + config.installationId + '/access_tokens', jwt, 'POST');
     return result.token;
+  }
+
+  // A Git session that reads a SaaS Kit and writes a tenant repository: one token per account
+  // (managed-saas.mjs managedGitConfig), so a Kit on another account never sees the owner's token.
+  async function gitAccess(...repositories) {
+    const accounts = {};
+    for (const repository of repositories) {
+      const login = String(repository).split('/')[0];
+      if (!accounts[login]) accounts[login] = await installationToken(login.toLowerCase() === config.owner.toLowerCase() ? undefined : repository);
+    }
+    return { accounts };
   }
 
   // Customer-owned repository: the token of the creator who linked it, for that project only.
@@ -764,9 +784,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         throw Object.assign(Error('Choose an active repository of an allowed GitHub account.'), { status: 422 });
       return repo;
     }
-    if (!repo.private || repo.archived || repo.disabled || repo.owner?.login.toLowerCase() !== config.owner.toLowerCase() ||
+    if (!repo.private || repo.archived || repo.disabled || !packageAccounts.includes(repo.owner?.login?.toLowerCase()) ||
         repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.name.startsWith('saas-'))
-      throw Object.assign(Error('Choose an active private repository owned by the HMLAB GitHub account.'), { status: 422 });
+      throw Object.assign(Error('Choose an active private repository of an allowed GitHub account.'), { status: 422 });
     return repo;
   }
 
@@ -820,9 +840,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
   }
 
-  // Demo engine: repositories the App can read on every allowed account, for the template picker.
+  // Repositories the App can read on every allowed account: demo templates (github.demos.accounts) on the
+  // demo engine, SaaS Kit sources (github.packageAccounts) on the portal, for the repository pickers.
   async function demoRepositories() {
     if (!demoMode) return { repositories: [] };
+    return accountRepositories(demoAccounts, () => true);
+  }
+  async function packageRepositories() {
+    if (demoMode || !configured) return { accounts: [], repositories: [] };
+    return accountRepositories(packageAccounts, repo => repo.private && !repo.name.startsWith('saas-'));
+  }
+  async function accountRepositories(accounts, keep) {
     const jwt = appJwt();
     const installations = [];
     for (let page = 1; page <= 5; page++) {
@@ -831,12 +859,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (batch.length < 100) break;
     }
     const repositories = [];
-    for (const installation of installations.filter(item => demoAccounts.includes(item.account?.login?.toLowerCase()) && !item.suspended_at)) {
+    for (const installation of installations.filter(item => accounts.includes(item.account?.login?.toLowerCase()) && !item.suspended_at)) {
       const access = (await apiRequest('/app/installations/' + installation.id + '/access_tokens', jwt, 'POST')).token;
       for (let page = 1; page <= 10; page++) {
         const batch = await apiRequest('/installation/repositories?per_page=100&page=' + page, access);
         for (const repo of batch.repositories || []) {
-          if (repo.archived || repo.disabled) continue;
+          if (repo.archived || repo.disabled || !keep(repo)) continue;
           repositories.push({ account: installation.account.login, accountType: installation.account.type, repository: repo.full_name,
             private: Boolean(repo.private), defaultBranch: repo.default_branch });
         }
@@ -844,7 +872,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
     }
     repositories.sort((a, b) => a.repository.localeCompare(b.repository));
-    return { accounts: demoAccounts, repositories };
+    return { accounts, repositories };
   }
 
   async function demoBranches(repository) {
@@ -1167,7 +1195,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!data.saasRevision) {
       access = await installationToken();
       if (release.bootstrapModule || data.saasRestore) {
-        const source = await apiRequest('/repos/' + release.repository, access);
+        const source = await apiRequest('/repos/' + release.repository, await installationToken(release.repository));
         if (String(source.id) !== release.repositoryId || source.full_name?.toLowerCase() !== release.repository.toLowerCase() || !source.private) {
           await saveManaged(record,{saasPhase:'failed',saasFailure:'needs-admin',saasError:'The source repository could not be verified.'});
           return;
@@ -1175,7 +1203,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
       const head = await apiRequest(path + '/git/ref/heads/' + encodeURIComponent(repo.default_branch),access);
       const revision = await seedManagedRepository({source:release.repository,revision:release.revision,
-        target:repo.full_name,initialHead:head.object.sha,access});
+        target:repo.full_name,initialHead:head.object.sha,access:await gitAccess(release.repository,repo.full_name)});
       record = await saveManaged(record,{repository:repo.html_url,repositoryId:String(repo.id),fullName:repo.full_name,
         saasRevision:revision,saasPhase:'provisioning',...(release.bootstrapModule && {saasKitRevision:release.revision})},['repository']);
     }
@@ -1266,7 +1294,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const currentKitRelease = async data => {
     const pin = await readKitRelease?.(data.saasPackage || 'construction');
     if (data.saasKitRepositoryId && data.saasKitRepositoryId !== pin?.repositoryId) return null;
-    return /^[a-f0-9]{40}$/.test(pin?.revision || '') && pin.repository?.split('/')[0].toLowerCase() === config.owner.toLowerCase() ? pin : null;
+    return /^[a-f0-9]{40}$/.test(pin?.revision || '') && packageAccount(pin.repository) ? pin : null;
   };
 
   // Restart a failed subscription from the step that failed, without the customer. 'same' repeats
@@ -1296,7 +1324,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const release = await currentKitRelease(data);
         if (!release) return [409,{error:'No current Kit release is approved for this subscription.'}];
         if (release.revision === data.saasKitRevision) return [409,{error:'This subscription already has the current Kit release. Approve a fixed release first.'}];
-        const input = {release,data,previous:data.saasRevision,access:await installationToken(),requestedAt:at};
+        const input = {release,data,previous:data.saasRevision,access:await gitAccess(release.repository,data.fullName),requestedAt:at};
         const commit = await prepareKitPromotion(input);
         if (!commit) return [409,{error:'The current Kit release has no changes for this subscription.'}];
         await prepareKitPromotion({...input,expectedCommit:commit});
@@ -2321,7 +2349,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if (record?.data.saasKitRepositoryId && record.data.saasKitRepositoryId!==pin?.repositoryId) return null;
       const canary=record?.data.saasKitCanary;
       const release=pin && (canary ? {...pin,revision:canary} : pin);
-      return /^[a-f0-9]{40}$/.test(release?.revision || '') && release?.repository?.split('/')[0].toLowerCase()===config.owner.toLowerCase() ? release : null;
+      return /^[a-f0-9]{40}$/.test(release?.revision || '') && packageAccount(release?.repository) ? release : null;
     },
     readLive:async record=>{
       const live=await kubernetes(workload(dynamicPilot(record)));
@@ -2335,7 +2363,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     },
     compare:async(release,applied)=>{
       if (!/^[a-f0-9]{40}$/.test(applied)) return null;
-      const access=await installationToken();
+      const access=await installationToken(release.repository);
       try {
         const comparison=await apiRequest('/repos/'+release.repository+'/compare/'+applied+'...'+release.revision,access);
         return comparison.status;
@@ -2345,9 +2373,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }
     },
     tree:async(release,record,currentTree)=>{
-      const access=await installationToken();
+      const [kitAccess,access]=await Promise.all([installationToken(release.repository),installationToken()]);
       const [kit,seed]=await Promise.all([
-        apiRequest('/repos/'+release.repository+'/git/commits/'+release.revision,access),
+        apiRequest('/repos/'+release.repository+'/git/commits/'+release.revision,kitAccess),
         apiRequest('/repos/'+record.data.fullName+'/git/commits/'+record.data.saasRevision,access)
       ]);
       return kit.tree.sha===currentTree || (!record.data.saasKitRevision && kit.tree.sha===seed.tree.sha);
@@ -2361,9 +2389,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         await imports?.hasActive(data.name) || await backups.running(data.name);
     },
     prepare:async(record,release,update)=>prepareKitPromotion({release,data:record.data,previous:update.previous,
-      access:await installationToken(),requestedAt:update.requestedAt}),
+      access:await gitAccess(release.repository,record.data.fullName),requestedAt:update.requestedAt}),
     promote:async(record,release,update)=>prepareKitPromotion({release,data:record.data,previous:update.previous,
-      access:await installationToken(),requestedAt:update.requestedAt,expectedCommit:update.commit}),
+      access:await gitAccess(release.repository,record.data.fullName),requestedAt:update.requestedAt,expectedCommit:update.commit}),
     buildList:record=>builds.list(record.data.name,'PRD'),
     enqueue:async(pilot,update)=>(await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:update.commit,
       head_commit:{message:'Promote SaaS Kit '+update.release}})).build,
@@ -3225,6 +3253,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.resolveSaasRepository = resolveSaasRepository;
   handler.listSaasRepositoryCommits = listSaasRepositoryCommits;
   handler.demoRepositories = demoMode ? demoRepositories : null;
+  handler.packageRepositories = demoMode ? null : packageRepositories;
   handler.demoBranches = demoMode ? demoBranches : null;
   handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
     .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
