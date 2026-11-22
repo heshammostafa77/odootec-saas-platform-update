@@ -78,6 +78,12 @@ if command -v helm >/dev/null 2>&1; then
     grep -q '^  stopDelay: 300$' apps/portal/chart/values.yaml &&
     grep -q "SHUTDOWN_BOUNDS={'stopDelay':300" providers/digitalocean/installer/scripts/bootstrap.py ||
     { echo 'The platform, Store and demos database Clusters must set stopDelay: 300 (CNPG shutdown hang)'; exit 1; }
+  # Platform-owned images are pinned by digest (security review N11): chart defaults and the live
+  # HMLAB manifests that name a container image. CNPG imageName/postgresImage are a documented exception.
+  unpinned=$(git grep -nE '^\s*-?\s*image:\s*['"'"'"]?[a-z0-9]' -- 'apps/*/chart/values.yaml' \
+    providers/hmlab/manifests/etcd-offhost-snapshot.yaml providers/hmlab/manifests/monitoring/construction-disk.yaml |
+    grep -v '@sha256:[0-9a-f]\{64\}' || true)
+  [ -z "$unpinned" ] || { echo "Pin these images by digest (security review N11):"; printf '%s\n' "$unpinned"; exit 1; }
   # Every Barman ObjectStore in the HMLAB manifests limits its sidecar's memory (security review N12).
   stores=$(awk 'FNR==1 || /^---/ { if (kind) print ns, ok; kind=0; ok=0; side=0; ns=FILENAME }
                /^kind: ObjectStore$/ {kind=1} /^  namespace: / {ns=$2}

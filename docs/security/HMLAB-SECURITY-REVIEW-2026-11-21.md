@@ -32,7 +32,7 @@ listed.
 | [N8](#n8-pod-security-admission-gaps) | Medium → **projects fixed 2026-11-21** | `hmlab-projects` and `demos-projects` now enforce `restricted` (portal 244, demos-engine 17). Still open: the infrastructure namespaces and the registry have no Pod Security labels. | Label the clean namespaces |
 | [N9](#n9-namespaces-without-default-deny) | Low → **projects and database egress fixed 2026-11-21** | The projects namespaces deny ingress by default, and every tenant and platform database has an egress allow list (#341, #349). Still open: no default-deny in `cnpg-system`, `cert-manager`, `envoy-gateway-system` and `openebs`. | Default-deny ingress |
 | [N10](#n10-short-hsts) | ~~Low~~ **Fixed 2026-11-21** | HSTS was `max-age=300`. It is now one year on the portal (242), Store (76) and demos (10). | Done |
-| [N11](#n11-images-without-digests) | Low | Platform-owned images without digests (`node:24-alpine`, `registry:3.0.0`, `nginx:stable`, CNPG). | Pin digests |
+| [N11](#n11-images-without-digests) | Low → **pinned 2026-11-22 (deploy pending)** | Platform-owned images without digests. The UI previews, `construction-disk` and the etcd snapshot job are now pinned; the registry already was. PostgreSQL in HMLAB database Clusters stays on its tag on purpose (DigitalOcean pins it). | Pin digests |
 | [N12](#n12-containers-without-limits) | Low → **platform databases fixed 2026-11-21/22** | `platform-db`, the subscription placeholders and the Barman sidecars of all four platform databases have memory limits (#333, this PR). Still open: infrastructure pods, at their charts' next upgrade. | Set limits |
 | [N13](#n13-node-hardening) | Low | sshd forwarding is enabled, nodes have no host firewall, and auditd is off. | sshd drop-in and nftables allowlist |
 | [N15](#n15-tenant-volumes-are-not-encrypted-at-rest) | Medium | Tenant volumes, both `hmlab-lvm` and the old `local` PVs, are not encrypted at rest. | LUKS under the VG, then an online `pvmove` |
@@ -454,8 +454,11 @@ short-lived identity.
 > **Separate finding:** after a failover, the old primary of a Barman-plugin cluster hangs in
 > Terminating for up to `stopDelay` (1800 s), with "failed waiting for all runnables to end within
 > grace period". A control cluster without any NetworkPolicy hung the same way, so the policy does
-> not cause it. Project clusters, which have no plugin, rejoined within a minute. To be
-> investigated with the CNPG 1.30.1 / plugin-barman-cloud 0.15.1 versions.
+> not cause it. Project clusters, which have no plugin, rejoined within a minute.
+>
+> **2026-11-22, cause found:** a CNPG 1.30.1 instance-manager bug. A blocking shutdown request
+> races the SIGTERM shutdown, and the plugin connection it holds keeps the process from exiting.
+> A shorter `stopDelay` caps it. See [CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md](CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
 
 **Low.** There is no default-deny ingress in `hmlab-projects`, `demos-projects`, `cnpg-system`,
 `cert-manager`, `envoy-gateway-system`, `openebs` or `metallb-test`. In `hmlab-projects` the
@@ -478,6 +481,28 @@ DNS, its own cluster, the API server and RustFS `10.0.0.54/32:9000`.
 after checking the subdomains.
 
 ### N11 Images without digests
+
+> **2026-11-22, written, not yet deployed.** The registry pod and `metallb-test` are already
+> gone from this list: `hmlab-registry` runs `registry:3.0.0` and `nginx:1.30.6-alpine` by digest,
+> and the `metallb-test` app was retired with N6. This change pins:
+>
+> - `node:24-alpine@sha256:116b800c…`, the digest the Dockerfiles already use and the tag's current
+>   digest on Docker Hub. This covers the UI chart default (`platform-ui-preview`, `ui-cc`, `ui-pb`
+>   and `ui-ss`), the portal chart default (not rendered on HMLAB, which runs the catalog image) and
+>   `construction-disk`. The running preview pods are on an older cached build of the tag
+>   (`8a32c8cf…`), which shows the drift this finding is about.
+> - The tool images in `kube-system/etcd-offhost-snapshot`: `etcd:3.7.0-0` by the digest the control
+>   plane runs, and the PostgreSQL client image by its current tag digest.
+>
+> `scripts/check.sh` fails if a chart default or one of those live manifests names an image
+> without `@sha256`.
+>
+> **PostgreSQL in database Clusters: left on the tag on HMLAB, on purpose.** The `18.6-system-trixie`
+> tag has moved: running databases are on `44d17e85…`, and the tag now points to `48a0038f…`. Changing
+> `imageName` on a Cluster rolls every instance with a switchover, and the tenant `postgresImage`
+> also feeds the N7 admission allow list. Doing that for every tenant database, including customer
+> tenants, is a maintenance operation and not worth it on HMLAB. The DigitalOcean installer already
+> pins the image by digest (`artifacts.lock.json`), so new environments get a fixed build.
 
 **Low.** Platform-owned workloads pull by tag only:
 
