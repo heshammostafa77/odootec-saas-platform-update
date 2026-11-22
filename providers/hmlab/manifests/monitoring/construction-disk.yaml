@@ -55,7 +55,6 @@ spec:
     metadata: {labels: {app: construction-disk}}
     spec:
       serviceAccountName: construction-disk
-      nodeSelector: {kubernetes.io/hostname: k8s-w01}
       securityContext:
         runAsUser: 26
         runAsGroup: 26
@@ -78,15 +77,9 @@ spec:
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: config, mountPath: /collector, readOnly: true}
-            - {name: database, mountPath: /database, readOnly: true, recursiveReadOnly: Enabled}
-            - {name: backups, mountPath: /backups, readOnly: true, recursiveReadOnly: Enabled}
       volumes:
         - name: config
           configMap: {name: construction-disk}
-        - name: database
-          hostPath: {path: /var/lib/hmlab-volumes/staging-20261108-2, type: Directory}
-        - name: backups
-          hostPath: {path: /var/lib/hmlab-volumes/promotion-2, type: Directory}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
