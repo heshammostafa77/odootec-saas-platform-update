@@ -77,7 +77,9 @@ for raw in names.split(b'\0'):
                        and int.from_bytes(blob[4:8], 'little') + 8 == len(blob)
                        and (int.from_bytes(blob[16:20], 'little') + 1) // 2 * 2 + 20 == len(blob))
         # These reviewed PDFs (sample accounts; tenant names and secrets omitted) ship with the handover.
-        admin_guide = (name in {'docs/saas-admin-operations-guide.pdf', 'docs/reports/hmlab-infrastructure.pdf'}
+        # The customer security overview omits internal addresses, hosts, accounts and customer names.
+        admin_guide = (name in {'docs/saas-admin-operations-guide.pdf', 'docs/reports/hmlab-infrastructure.pdf',
+                                'docs/reports/OdooTec-Infrastructure-Security-Overview.pdf'}
                        and re.match(rb'^%PDF-[12]\.[0-9]\r?\n', blob)
                        and blob.rstrip().endswith(b'%%EOF'))
         # Operation guides (docs/guides): rendered PDFs and their reviewed, redacted screenshots.
