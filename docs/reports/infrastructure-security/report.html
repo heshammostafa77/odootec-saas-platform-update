@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OdooTec SaaS Platform: Infrastructure Security Overview</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm; }
+  @page :first { margin: 0; }
+  :root { --ink:#1d2430; --muted:#5d6878; --line:#d9dee6; --soft:#f4f5f8; --brand:#8a1c6e; --brand-soft:#f6eaf3; --grey:#6b6f76;
+          --ok:#1d6b45; --ok-bg:#e7f4ec; --mit:#8a5a00; --mit-bg:#fbf1dc; --plan:#1f4e8a; --plan-bg:#e6eef9; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:#fff; color:var(--ink); font-family:"DejaVu Sans", "Liberation Sans", Helvetica, Arial, sans-serif;
+               font-size:9.2pt; line-height:1.45; }
+  h1, h2, h3 { color:var(--ink); line-height:1.2; }
+  h2 { font-size:15pt; margin:0 0 4mm; padding-bottom:2mm; border-bottom:2px solid var(--brand); break-after:avoid; }
+  h2 .num { color:var(--brand); margin-right:2.5mm; }
+  h3 { font-size:10.8pt; margin:5mm 0 2mm; color:var(--brand); break-after:avoid; }
+  p { margin:0 0 2.6mm; }
+  ul { margin:0 0 3mm; padding-left:5mm; } li { margin-bottom:1.2mm; }
+  section.chapter { break-before:page; }
+  .lead { font-size:10pt; color:#2b3442; }
+  .muted { color:var(--muted); }
+  .small { font-size:8.2pt; }
+
+  /* Cover */
+  .cover { height:297mm; position:relative; padding:28mm 22mm 0; break-after:page; }
+  .cover .bar { position:absolute; left:0; top:0; bottom:0; width:9mm; background:var(--brand); }
+  .cover img { width:52mm; }
+  .cover .kicker { margin-top:40mm; font-size:10pt; letter-spacing:0.18em; text-transform:uppercase; color:var(--brand); font-weight:bold; }
+  .cover h1 { font-size:30pt; margin:4mm 0 5mm; font-weight:bold; }
+  .cover .subtitle { font-size:13pt; color:var(--grey); max-width:150mm; }
+  .cover table { position:absolute; left:22mm; right:22mm; bottom:34mm; border-collapse:collapse; font-size:9.2pt; }
+  .cover td { padding:2.2mm 0; border-top:1px solid var(--line); vertical-align:top; }
+  .cover td:first-child { width:48mm; color:var(--muted); }
+  .cover .class { position:absolute; left:22mm; right:22mm; bottom:16mm; font-size:8.3pt; color:var(--muted); }
+  .cover .class b { color:var(--brand); }
+
+  /* Tables */
+  table.grid { width:100%; border-collapse:collapse; margin:1mm 0 4mm; font-size:8.5pt; }
+  table.grid th { background:var(--soft); color:#2b3442; text-align:left; font-weight:bold; border-bottom:1.5px solid #c6ccd6; padding:1.8mm 2mm; }
+  table.grid td { border-bottom:0.6pt solid var(--line); padding:1.8mm 2mm; vertical-align:top; }
+  table.grid tr { break-inside:avoid; }
+  table.grid td:first-child { font-weight:bold; width:31%; }
+  table.grid.status td:last-child { width:22mm; }
+  table.kv td:first-child { width:38mm; font-weight:normal; color:var(--muted); }
+  .pill { display:inline-block; padding:0.4mm 2mm; border-radius:2.5mm; font-size:7.6pt; font-weight:bold; white-space:nowrap; }
+  .ok { color:var(--ok); background:var(--ok-bg); }
+  .mit { color:var(--mit); background:var(--mit-bg); }
+  .plan { color:var(--plan); background:var(--plan-bg); }
+
+  /* Callouts and summary tiles */
+  .callout { border-left:3px solid var(--brand); background:var(--brand-soft); padding:3mm 4mm; margin:2mm 0 4mm; break-inside:avoid; }
+  .callout p:last-child { margin-bottom:0; }
+  .tiles { display:flex; gap:4mm; margin:3mm 0 5mm; }
+  .tile { flex:1; border:1px solid var(--line); border-radius:2mm; padding:3.5mm 4mm; break-inside:avoid; }
+  .tile .n { font-size:20pt; font-weight:bold; line-height:1; }
+  .tile .l { font-size:8.3pt; color:var(--muted); margin-top:1.5mm; }
+  .tile.ok .n { color:var(--ok); } .tile.mit .n { color:var(--mit); } .tile.plan .n { color:var(--plan); }
+  .tile.ok, .tile.mit, .tile.plan { background:#fff; }
+
+  /* Architecture diagram */
+  .flow { display:flex; align-items:stretch; gap:0; margin:3mm 0 2mm; break-inside:avoid; }
+  .flow .box { flex:1; border:1px solid #c9cfd9; border-radius:2mm; padding:2.6mm 2.6mm; background:#fff; font-size:7.9pt; }
+  .flow .box b { display:block; font-size:8.4pt; margin-bottom:1mm; color:var(--brand); }
+  .flow .arrow { width:7mm; display:flex; align-items:center; justify-content:center; color:var(--grey); font-size:12pt; }
+  .flow .zone { background:var(--soft); }
+  .caption { font-size:8pt; color:var(--muted); margin-bottom:4mm; }
+
+  .toc { margin:2mm 0 0; padding-left:0; list-style:none; }
+  .toc li { display:flex; border-bottom:0.6pt dotted #c6ccd6; padding:1.5mm 0; margin:0; }
+  .toc li span:first-child { width:9mm; color:var(--brand); font-weight:bold; }
+  .sig td { padding:6mm 0 1.5mm; border-bottom:0.8pt solid #9aa3b0; }
+</style>
+</head>
+<body>
+
+<!-- ============================ COVER ============================ -->
+<div class="cover">
+  <div class="bar"></div>
+  <img src="../../../apps/ui/src/console/odootec-logo.png" alt="OdooTec">
+  <div class="kicker">Security documentation</div>
+  <h1>Infrastructure Security Overview</h1>
+  <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
+    results and the hardening roadmap for the move to DigitalOcean</div>
+  <table>
+    <tr><td>Document version</td><td>1.0</td></tr>
+    <tr><td>Date</td><td>22 November 2026</td></tr>
+    <tr><td>Assessment period</td><td>21–22 November 2026 (internal review of the live environment)</td></tr>
+    <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
+    <tr><td>Intended audience</td><td>Customer information security and IT risk teams</td></tr>
+  </table>
+  <div class="class"><b>Confidential.</b> Provided to customers and prospective customers for security due diligence.
+    Please do not redistribute outside your organisation without OdooTec's agreement.</div>
+</div>
+
+<!-- ============================ 1. ABOUT ============================ -->
+<section>
+  <h2><span class="num">1</span>About this document</h2>
+  <p class="lead">This document describes how the OdooTec SaaS platform protects the Odoo environments
+    and the business data that our customers host with us. It covers the hosting infrastructure,
+    the Kubernetes platform, tenant isolation, data protection and operational security.</p>
+
+  <h3>Scope</h3>
+  <table class="grid kv">
+    <tr><td>In scope</td><td>Hosting infrastructure and Kubernetes cluster; network perimeter and internal
+      segmentation; isolation between customer environments; workload hardening; identity and access to the
+      platform; database, backup and recovery controls; secrets handling; the software supply chain; monitoring
+      and operations.</td></tr>
+    <tr><td>Out of scope</td><td>Configuration inside each customer's Odoo database (users, access rights, modules
+      the customer installs); the customer's own devices, networks and identity providers; Odoo application code
+      maintained by Odoo S.A.</td></tr>
+    <tr><td>Method</td><td>Internal configuration review of the live environment on 21–22 November 2026, followed by
+      remediation and re-testing of every finding. Each control in Section 4 was checked on the running system,
+      through configuration inspection, negative tests (blocked traffic and rejected requests) or functional
+      tests (backup, restore path and failover).</td></tr>
+    <tr><td>Limitations</td><td>This is a first-party assessment. It is not an independent penetration test or a
+      certification audit. OdooTec will share the results of independent testing when available and supports
+      reasonable customer-led assessments by prior agreement.</td></tr>
+  </table>
+
+  <h3>Contents</h3>
+  <ol class="toc">
+    <li><span>1</span><span>About this document</span></li>
+    <li><span>2</span><span>Executive summary</span></li>
+    <li><span>3</span><span>Platform architecture</span></li>
+    <li><span>4</span><span>Applied security controls</span></li>
+    <li><span>5</span><span>Verification performed</span></li>
+    <li><span>6</span><span>Pending items and the DigitalOcean roadmap</span></li>
+    <li><span>7</span><span>Shared responsibility and customer recommendations</span></li>
+    <li><span>8</span><span>Contact and document control</span></li>
+  </ol>
+</section>
+
+<!-- ============================ 2. EXECUTIVE SUMMARY ============================ -->
+<section class="chapter">
+  <h2><span class="num">2</span>Executive summary</h2>
+  <p class="lead">Every customer environment runs in isolation: its own Odoo application, its own dedicated
+    PostgreSQL database cluster and its own credentials. Network policy denies traffic by default.
+    Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.</p>
+
+  <div class="tiles">
+    <div class="tile ok"><div class="n">41</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
+    <div class="tile mit"><div class="n">4</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
+    <div class="tile plan"><div class="n">9</div><div class="l">roadmap items for the DigitalOcean environment (Section 6)</div></div>
+  </div>
+
+  <h3>Key strengths</h3>
+  <ul>
+    <li><b>Strong tenant isolation.</b> Each environment has a dedicated database cluster and credentials. Network
+      policy lets an environment reach only its own database and DNS. Customer environments cannot reach one another,
+      the platform's databases or the Kubernetes control API.</li>
+    <li><b>Encryption in transit.</b> Only TLS 1.2 and TLS 1.3 are accepted. HTTP is redirected to HTTPS, and HSTS is set for one year.
+      Application-to-database and backup traffic is also encrypted with TLS.</li>
+    <li><b>Default-deny networking</b> covers customer environments, platform services, databases and infrastructure
+      components. Database servers may open outbound connections only to the services they need.</li>
+    <li><b>Hardened workloads.</b> Every namespace that runs workloads has a Pod Security level: customer workloads run as
+      non-root with no extra privileges, a restricted system-call profile and no Kubernetes credentials. An admission policy
+      allows only approved, digest-pinned images in customer environments.</li>
+    <li><b>Ransomware-resistant backups.</b> Platform databases are archived continuously, and every database is backed up daily
+      (customer backups are kept for up to three months). Backups are
+      versioned and locked in compliance mode, so nobody can delete or overwrite them for 14 days, not even an administrator.
+      Each component writes with its own scoped credential, and encrypted offline copies are kept on separate media.</li>
+    <li><b>Controlled change management.</b> Every change goes through peer-reviewed pull requests with automated
+      security checks: secret scanning of the full history, dependency audit and container vulnerability scanning,
+      which blocks images with fixable high or critical findings.</li>
+  </ul>
+
+  <h3>Open items</h3>
+  <p>The open items are listed in Section 6. Most concern the self-managed infrastructure layer, such as
+    at-rest encryption of the cluster's key store and of data volumes. They are resolved by design in the DigitalOcean
+    environment, which uses a managed, highly available control plane and provider-encrypted storage. Until then,
+    compensating controls apply: restricted administrative access, encrypted off-host snapshots and immutable backups.</p>
+</section>
+
+<!-- ============================ 3. ARCHITECTURE ============================ -->
+<section class="chapter">
+  <h2><span class="num">3</span>Platform architecture</h2>
+  <p>The platform runs on Kubernetes. A single, hardened gateway receives all customer traffic, terminates TLS and routes
+    each request to the right customer environment. A platform control plane (the OdooTec portal) creates and manages
+    environments through the Kubernetes API. It is the only component allowed to do so, within the limits of an
+    admission policy.</p>
+
+  <div class="flow">
+    <div class="box"><b>Users</b>Browsers and API clients over the Internet</div>
+    <div class="arrow">&#8594;</div>
+    <div class="box zone"><b>Edge gateway</b>TLS 1.2/1.3 termination, HTTP-to-HTTPS redirect, HSTS, security headers,
+      routing per customer hostname</div>
+    <div class="arrow">&#8594;</div>
+    <div class="box"><b>Customer environment</b>Dedicated Odoo application, non-root, no cluster credentials;
+      accepts traffic only from the gateway</div>
+    <div class="arrow">&#8594;</div>
+    <div class="box"><b>Dedicated database</b>Own PostgreSQL cluster and credentials; accepts connections only from its own environment</div>
+    <div class="arrow">&#8594;</div>
+    <div class="box zone"><b>Backup storage</b>Encrypted transport, versioned, immutable for 14 days, scoped credentials</div>
+  </div>
+  <div class="caption">Figure 1. Request and data path for a customer environment. Each arrow is an explicitly
+    allowed flow. All other traffic between these tiers is denied.</div>
+
+  <h3>Main building blocks</h3>
+  <table class="grid">
+    <tr><th>Layer</th><th>Technology and role</th></tr>
+    <tr><td>Container platform</td><td>Kubernetes 1.37 with role-based access control, node authorization and API audit logging.
+      Nodes run Ubuntu 24.04 LTS with automatic security updates.</td></tr>
+    <tr><td>Network</td><td>Calico network policy, enforced in every namespace that hosts customer, platform, database or infrastructure workloads.</td></tr>
+    <tr><td>Edge</td><td>Envoy Gateway (Kubernetes Gateway API) with automatically renewed certificates from Let's Encrypt (cert-manager).</td></tr>
+    <tr><td>Databases</td><td>PostgreSQL 18 managed by the CloudNativePG operator. Core platform databases are replicated, with automatic failover and continuous archiving.</td></tr>
+    <tr><td>Backups</td><td>S3-compatible object storage with versioning, compliance-mode object lock and per-component credentials;
+      encrypted offline copies on separate media.</td></tr>
+    <tr><td>Operations</td><td>Prometheus, Alertmanager and Grafana for monitoring and alerting. Git-based change management with automated security gates.</td></tr>
+  </table>
+</section>
+
+<!-- ============================ 4. CONTROLS ============================ -->
+<section class="chapter">
+  <h2><span class="num">4</span>Applied security controls</h2>
+  <p>Every control below is in place on the live platform and was verified during the assessment period.
+    <span class="pill ok">Implemented</span> means in place and verified.</p>
+
+  <h3>4.1 Network and perimeter security</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Encryption in transit</td><td>Only TLS 1.2 and 1.3 are accepted; TLS 1.0 and 1.1 are refused. Publicly trusted
+      certificates renew automatically.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>HTTPS enforcement</td><td>HTTP is permanently redirected to HTTPS. HTTP Strict Transport Security is set to
+      one year.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Security headers</td><td>An enforced Content Security Policy, <i>X-Frame-Options: DENY</i> (clickjacking
+      protection) and <i>X-Content-Type-Options: nosniff</i> on the platform web applications.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Single controlled entry point</td><td>All web traffic enters through one gateway. Internal administrative and
+      service-to-service APIs have no public route; they are reachable only inside the cluster.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Default-deny segmentation</td><td>Inbound traffic is denied by default in customer, platform, database,
+      monitoring and infrastructure namespaces. Only documented flows are allowed (Figure 1).</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Database network isolation</td><td>Each database accepts connections only from its own application and
+      its maintenance jobs. Database servers may open outbound connections only to DNS, the cluster API, their own
+      replicas and backup storage. All other egress, including to the Internet, is denied.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Infrastructure component isolation</td><td>The certificate, database-operator, storage and gateway components
+      accept traffic only from their documented callers, for example the Kubernetes API server for admission webhooks.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.2 Customer (tenant) isolation</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Dedicated resources per environment</td><td>Each customer environment (production or staging) has its own
+      application deployment, its own PostgreSQL cluster and storage, and its own randomly generated credentials and signing keys.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Network separation between customers</td><td>An application accepts traffic only from the gateway and may reach only its
+      own database and DNS. Environments cannot reach each other, the platform databases or the cluster API.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>No cluster credentials in customer workloads</td><td>Customer pods get no Kubernetes service-account token, so compromised
+      application code has no access to the cluster API.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Odoo database manager disabled</td><td>The Odoo database management pages are blocked and database listing is turned off,
+      which removes a common attack surface.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Credential hygiene inside pods</td><td>Database passwords go to the application through the environment, not the
+      command line, so they do not appear in process listings.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Storage boundary</td><td>The platform cannot create storage volumes that point at arbitrary host paths, and the
+      storage driver provisions only isolated, per-volume logical volumes.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.3 Workload and container hardening</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Pod Security Standards</td><td>Customer, platform and application namespaces enforce the Kubernetes <i>restricted</i> profile.
+      Every namespace that runs workloads has an explicit level. The few system components that need host access are documented
+      exceptions, with warnings and audit at <i>baseline</i>.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Least-privilege containers</td><td>Containers run as non-root users, with privilege escalation disabled, all
+      Linux capabilities dropped and the runtime's default seccomp profile.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Admission control for customer workloads</td><td>A Kubernetes admission policy limits what the platform may deploy into
+      customer environments: approved images pinned by cryptographic digest, no cluster credentials, the default service account only
+      and approved registry credentials only.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Immutable image references</td><td>Platform and customer application images are pinned by SHA-256 digest, so a
+      changed upstream tag cannot alter what runs. The PostgreSQL server image is the one exception (Section 6).</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Resource limits</td><td>Platform services, platform databases and backup components have explicit memory limits. Customer
+      workloads get default limits and run under namespace capacity quotas, so one workload cannot exhaust a node.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.4 Identity and access management</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Platform sign-in</td><td>Developers sign in to the portal through GitHub OAuth. Access is granted per project and role,
+      bound to the immutable GitHub account ID, so a renamed account cannot take over access.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Multi-factor authentication</td><td>Administrative accounts on the OdooTec Store require TOTP (RFC 6238) or single-use
+      recovery codes. Factor secrets are sealed with AES-256-GCM, and repeated failures trigger a lockout.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Credential storage and sessions</td><td>Passwords are hashed with salted scrypt, and session and reset tokens are stored only as hashes.
+      Session cookies are HttpOnly, Secure and SameSite.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Brute-force protection</td><td>Sign-in attempts are rate-limited per client. Accounts lock for 15 minutes after repeated
+      failures. Sign-up requires email verification and reveals nothing about existing accounts.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Least-privilege cluster access</td><td>Kubernetes role-based access control applies throughout. No application service account
+      holds cluster-administrator rights. Anonymous access to the node agents is disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Administrative access</td><td>Node SSH uses keys only: password login is disabled, and no account has a usable password.
+      Interactive support access to environments is audited, including the commands typed.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.5 Data protection, backup and recovery</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Continuous database protection</td><td>Platform databases stream their transaction logs continuously to backup storage and
+      take daily base backups, which allows point-in-time recovery within a 30-day window. Customer databases are backed up daily, and
+      the backups are kept on a 7-daily, 4-weekly, 3-monthly schedule. A backup is also taken before every update.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Immutable backups</td><td>The backup store is versioned and uses compliance-mode object lock. A backup cannot be deleted or overwritten
+      for 14 days, even with administrative credentials, which protects against ransomware and accidental deletion.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Scoped backup credentials</td><td>Each platform component writes backups with its own credential, which can reach only its own backup
+      location. The storage administrator credential is kept offline and is not stored in the cluster.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Encrypted transport to backup storage</td><td>Backups travel over TLS, verified against the storage service's certificate authority.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Off-site and offline copies</td><td>An encrypted snapshot of the cluster control plane is taken regularly and stored off-host.
+      Encrypted offline copies of platform data are kept on separate removable media, and their integrity is verified after each run.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>High availability and failover</td><td>The core platform databases run as replicated clusters with automatic failover. Failover was
+      tested: a replica takes over within seconds.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.6 Secrets management</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Secrets kept out of code and configuration</td><td>Credentials live only in Kubernetes Secrets and are referenced by name.
+      Configuration and Helm values contain no secret values, as confirmed by a sweep of all configuration objects.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Repository secret scanning</td><td>Every change is scanned with gitleaks over the full Git history, plus a repository guard for credential patterns.
+      A finding blocks the change.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Per-environment keys and rotation</td><td>Each customer environment has its own signing key and administrative password, generated at random
+      on creation. Service-to-service tokens are separate per integration and reachable only on internal endpoints.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.7 Software supply chain</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Peer-reviewed change management</td><td>All changes are made through pull requests. The main branch is protected, and automated checks must
+      pass before merge. Deployments are separate, approved operations, checked against the reviewed configuration.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Vulnerability scanning</td><td>Every container image is scanned with Trivy. Publishing is blocked if a fixable high or critical
+      vulnerability is found. Dependencies are audited for high and critical advisories on every change.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Pinned build inputs</td><td>Base images and CI actions are pinned to digests or commit hashes, and downloaded tools are checksum-verified.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Private, authenticated registry</td><td>Platform images are published to a private registry. Reading requires authentication,
+      and write access is limited to a separate build identity.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+
+  <h3>4.8 Monitoring, logging and operations</h3>
+  <table class="grid status">
+    <tr><th>Control</th><th>Implementation</th><th>Status</th></tr>
+    <tr><td>Audit logging</td><td>Kubernetes API audit logging is enabled and retained for 7 days. Administrative shell sessions keep an audit
+      record. Content Security Policy violations are collected.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Monitoring and alerting</td><td>Platform, database and capacity metrics are collected centrally. Alertmanager raises alerts, including for
+      failed backup and off-site backup jobs.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Patch management</td><td>Operating-system security updates install automatically. At assessment time no security updates were pending.
+      Platform components are upgraded through the reviewed change process.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Time and integrity</td><td>Nodes are time-synchronised and run AppArmor mandatory access control.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+</section>
+
+<!-- ============================ 5. VERIFICATION ============================ -->
+<section class="chapter">
+  <h2><span class="num">5</span>Verification performed</h2>
+  <p>Each finding raised during the assessment was fixed and then re-tested on the live platform. Representative tests:</p>
+  <table class="grid">
+    <tr><th>Area</th><th>Test and result</th></tr>
+    <tr><td>Transport security</td><td>TLS 1.1 handshakes were refused, and TLS 1.2 and 1.3 accepted. Plain HTTP returned a permanent redirect.
+      HSTS, CSP and frame and content-type headers were present on live responses.</td></tr>
+    <tr><td>Network segmentation</td><td>From an ordinary workload, connections to the database operator, certificate service, storage
+      driver and gateway control ports were all blocked. Only their legitimate callers succeeded. Database pods could not reach the
+      Internet or another namespace's database.</td></tr>
+    <tr><td>Admission controls</td><td>26 admission test cases were run with a non-privileged test identity: images not on the allow list,
+      look-alike registries, privileged settings and credential mounts were all rejected. Pod Security templates were dry-run against
+      the enforced profile.</td></tr>
+    <tr><td>Backup immutability</td><td>Overwritten and deleted test objects stayed recoverable from version history. Locked objects could not
+      be removed with the shared credentials. Each scoped credential was refused access to other components' backup locations
+      and to the storage administration API.</td></tr>
+    <tr><td>Database resilience</td><td>Primary failover was exercised in isolated test clusters. A replica took over within seconds and archiving continued on the new timeline.
+      Full redundancy is restored within the configured bound (at most five minutes in production; 137 seconds in the test). Archiving was re-confirmed on every production
+      platform database after each change.</td></tr>
+    <tr><td>Application resilience</td><td>Platform services were confirmed to recover automatically when a database connection is closed
+      during maintenance or failover. This is covered by automated tests against a real PostgreSQL server.</td></tr>
+  </table>
+  <div class="callout"><p><b>Change discipline during remediation.</b> No change touched a customer environment's data.
+    Every infrastructure change was compared against the running configuration before it was applied, rolled out one
+    component at a time and checked immediately afterwards, with a documented rollback ready.</p></div>
+</section>
+
+<!-- ============================ 6. PENDING / ROADMAP ============================ -->
+<section class="chapter">
+  <h2><span class="num">6</span>Pending items and the DigitalOcean roadmap</h2>
+  <p>OdooTec is moving the platform to DigitalOcean Kubernetes (DOKS). The items below are known and tracked.
+    <span class="pill mit">Open, mitigated</span> items exist in the current environment and have compensating controls.
+    <span class="pill plan">Planned</span> items will be delivered in the DigitalOcean environment.</p>
+
+  <h3>6.1 Items resolved by the DigitalOcean platform design</h3>
+  <table class="grid">
+    <tr><th>Item</th><th>Current state and compensating controls</th><th>DigitalOcean target</th></tr>
+    <tr><td>Encryption at rest for data volumes <br><span class="pill mit">Open, mitigated</span></td>
+      <td>Database volumes are not encrypted at the disk level. Mitigations: dedicated private virtualisation hosts, no public
+        node access, encrypted off-host and offline backups.</td>
+      <td>DigitalOcean block storage volumes, which the provider encrypts at rest. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Encryption at rest for the cluster key store <br><span class="pill mit">Open, mitigated</span></td>
+      <td>Kubernetes Secrets are not encrypted at rest in the control-plane database. Mitigations: control-plane access limited to
+        administrators with SSH keys, encrypted off-host snapshots, strict RBAC on Secrets.</td>
+      <td>Managed DOKS control plane operated by DigitalOcean. Encryption at rest of the control-plane store will be confirmed with
+        the provider before migration. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Control-plane availability and exposure <br><span class="pill mit">Open, mitigated</span></td>
+      <td>Single self-managed control-plane node, reachable only from the private network. Encrypted snapshots allow recovery.</td>
+      <td>Highly available managed control plane, with a firewall that admits only an allowlist of administrative networks. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Node host hardening <br><span class="pill mit">Open, mitigated</span></td>
+      <td>Self-managed nodes: SSH keys only and automatic security updates, but no host-level firewall allowlist yet. Nodes sit on a
+        private network behind a perimeter firewall.</td>
+      <td>Provider-managed worker node images in a private VPC, with no administrative SSH access. Upgrades are controlled with surge replacement. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Database image pinning</td>
+      <td>Application and platform images are digest-pinned. The PostgreSQL server image is referenced by a version tag, so as not
+        to restart every database just to pin it.</td>
+      <td>All images, including PostgreSQL, are pinned by digest from a locked artifact list. <span class="pill plan">Planned</span></td></tr>
+  </table>
+
+  <h3>6.2 Enhancements scheduled with the migration</h3>
+  <table class="grid">
+    <tr><th>Item</th><th>Current state</th><th>Target</th></tr>
+    <tr><td>Per-customer backup credentials</td>
+      <td>Platform components each have their own scoped credential. Customer environment backups share one write credential within the
+        customer namespace. Backups are immutable for 14 days, so that credential cannot destroy recent backups.</td>
+      <td>A separate backup credential for each customer environment, limited to its own location. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Client-side backup encryption</td>
+      <td>Backups are encrypted in transit and protected by access controls and immutability. They are not encrypted before upload.</td>
+      <td>Backups encrypted before upload, with keys held separately from the storage provider. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Backup storage name visibility</td>
+      <td>Scoped backup credentials can list object names, not contents, across the backup bucket, because of a storage-engine limitation.</td>
+      <td>Separate buckets or provider-enforced prefix listing per credential in DigitalOcean Spaces. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Least privilege for the platform control plane</td>
+      <td>The portal manages all customer environments in a shared namespace. An admission policy restricts what it can deploy, but its
+        operational permissions, for example support shell access, span customer environments.</td>
+      <td>Per-customer permission boundaries, so that the control plane's access is scoped to one environment at a time. <span class="pill plan">Planned</span></td></tr>
+  </table>
+
+  <div class="callout"><p><b>Already in the DigitalOcean design:</b> a private VPC; a control-plane firewall allowlist;
+    default-deny inbound and outbound network policy, with outbound HTTPS only to approved destinations; a private container registry;
+    and a private, versioned backup bucket with deletion protection.</p></div>
+</section>
+
+<!-- ============================ 7. SHARED RESPONSIBILITY ============================ -->
+<section class="chapter">
+  <h2><span class="num">7</span>Shared responsibility and customer recommendations</h2>
+  <table class="grid">
+    <tr><th>Area</th><th>OdooTec is responsible for</th><th>The customer is responsible for</th></tr>
+    <tr><td>Infrastructure and platform</td><td>Hosting, network security, isolation, patching, monitoring, backups and recovery
+      of the platform and databases.</td><td>Nothing at this layer.</td></tr>
+    <tr><td>Odoo application</td><td>Running supported Odoo versions, applying the updates OdooTec delivers, and secure defaults
+      (database manager disabled, TLS enforced).</td><td>Choosing modules and custom code, and testing customisations before production.</td></tr>
+    <tr><td>Users and access</td><td>Secure sign-in for OdooTec services, MFA for administrators, and audited support access.</td>
+      <td>Odoo user accounts, roles and access rights; enabling Odoo two-factor authentication for users; prompt removal of leavers.</td></tr>
+    <tr><td>Data</td><td>Confidentiality, integrity and availability of hosted data; backup and restore.</td>
+      <td>Data classification, lawful processing, and the accuracy of business data entered in Odoo.</td></tr>
+  </table>
+  <h3>Recommendations for customer administrators</h3>
+  <ul>
+    <li>Enable two-factor authentication for every Odoo user, at least administrators and finance users.</li>
+    <li>Review user access rights each quarter, and deactivate accounts on the day an employee leaves.</li>
+    <li>Install modules only from trusted sources, and ask OdooTec to review custom modules before they reach production.</li>
+    <li>Report suspected security incidents or phishing that impersonates OdooTec to the contact in Section 8 without delay.</li>
+  </ul>
+</section>
+
+<!-- ============================ 8. CONTACT ============================ -->
+<section>
+  <h2 style="margin-top:8mm"><span class="num">8</span>Contact and document control</h2>
+  <p>Questions about this document, requests for further evidence under NDA, or arrangements for a customer-led security assessment
+    can be sent to your OdooTec account contact. Security incidents are handled with priority, and affected customers are
+    notified without undue delay.</p>
+  <table class="grid kv">
+    <tr><td>Version history</td><td>1.0, 22 November 2026: first issue, after the internal review of 21–22 November 2026.</td></tr>
+    <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
+    <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
+  </table>
+</section>
+
+</body>
+</html>
