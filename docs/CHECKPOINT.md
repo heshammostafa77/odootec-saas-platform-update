@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Infrastructure namespaces deny ingress (N9) and every namespace has Pod Security (N8) (2026-11-22)
+
+#363 (`34b19e3`) was applied at about 10:20 UTC, one namespace at a time:
+
+| Namespace | Allowed in | Check |
+| --- | --- | --- |
+| `openebs` | nothing | test volume provisioned, written, deleted |
+| `cert-manager` | API server → webhook 10250 | webhook still rejects a Certificate with no names |
+| `cnpg-system` | API server → webhook 9443; operator → Barman plugin 9090 | webhook still rejects a fixed parameter; on-demand backup `odootec-demos/n9i-plugin-check` completed |
+| `envoy-gateway-system` | proxies → xDS; API server → topology webhook; anyone → 10080/10443; Prometheus → 19001 | sites answer; Gateway Programmed; Envoy scraped; a proxy-labelled Pod reached xDS, a plain one was blocked |
+
+From an ordinary Pod elsewhere, all five infrastructure ports are blocked. The API-server sources
+are `10.0.0.51` and cp01's VXLAN address `192.168.51.0`; update both in
+`providers/hmlab/manifests/infrastructure-network-policies.yaml` if the control plane moves.
+Rollback: `kubectl delete -f` that file.
+
+`providers/hmlab/manifests/namespace-pod-security.yaml` is also applied: `default`, `kube-public` and
+`kube-node-lease` enforce `restricted`, and `kube-system` is `privileged` with `baseline` warn and
+audit. Every pod stayed Ready and both files match the cluster.
+
 ## Store and demos survive database restarts: `odootec-store` 79, `odootec-demos` 13 (2026-11-22)
 
 #360 (`16bccb1`) adds a pool `error` listener and a safe `ROLLBACK` to `server/db.mjs` in both apps.
