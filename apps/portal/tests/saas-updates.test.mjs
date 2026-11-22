@@ -174,3 +174,30 @@ test(solution+' scheduled rollout survives a restart, runs disposable tenants in
   assert.equal(controller.history(records[2]).source,kit.repository);
 });
 }
+
+test('an installed release merged into PRD from a Staging branch still counts as verified',async()=>{
+ // Kit PRD: release -> merge(PRD side, prior from STG-1) -> ...; prior is not on the first-parent line.
+ const prior='e'.repeat(40);
+ const run=ancestor=>{
+  const calls=[];
+  const args={release,data:{saasRevision:seed,saasKitRevision:prior,fullName:'owner/tenant'},previous,requestedAt:new Date().toISOString()};
+  const session=async(_access,work)=>work(async(...git)=>{
+   calls.push(git);
+   if(git[0]==='rev-parse') return seed;
+   if(git[0]==='log') return revision+' '+commit+'\n'+'f'.repeat(40)+' '+seed;
+   if(git[0]==='merge-base'){ assert.deepEqual(git,['merge-base','--is-ancestor',prior,revision]); if(ancestor!==true) throw Object.assign(Error('no'),{code:ancestor}); return ''; }
+   if(git[0]==='merge-tree') return 'a'.repeat(40);
+   if(git.includes('commit-tree')) return commit;
+   return '';
+  });
+  return {calls,result:prepareKitPromotion(args,session)};
+ };
+ const merged=run(true);
+ assert.equal(await merged.result,commit);
+ assert.ok(merged.calls.some(git=>git[0]==='merge-tree'&&git.includes('--merge-base='+prior)),'the installed release is the merge base');
+ for(const code of [1,128]){
+  const refused=run(code);
+  await assert.rejects(refused.result,/No verified common Kit release/);
+  assert.ok(refused.calls.every(git=>!['merge-tree','push'].includes(git[0])));
+ }
+});
