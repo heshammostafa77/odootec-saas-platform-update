@@ -8,6 +8,9 @@ spec=importlib.util.spec_from_file_location('platform_config',Path(__file__).wit
 configmod=importlib.util.module_from_spec(spec);spec.loader.exec_module(configmod)
 
 
+# stopDelay is also the Pod grace period: it caps the CNPG 1.30 old-primary shutdown hang after a
+# failover with the Barman plugin (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+SHUTDOWN_BOUNDS={'stopDelay':300,'smartShutdownTimeout':30}
 def postgres_image():
     spec=importlib.util.spec_from_file_location('bootstrap_images',ROOT/'scripts/dependency_images.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     return m.pin('ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie',json.loads((ROOT/'dependencies/artifacts.lock.json').read_text()))
@@ -37,6 +40,7 @@ def objects(c):
     items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-backup',ns,store))
     items.append(obj('postgresql.cnpg.io/v1','Cluster','platform-db',ns,{
         'instances':c['platformDatabaseInstances'],'imageName':postgres_image(),'enableSuperuserAccess':False,
+        **SHUTDOWN_BOUNDS,
         'resources':{'requests':{'cpu':'500m','memory':'1Gi','ephemeral-storage':'256Mi'},'limits':{'cpu':'2','memory':'2Gi','ephemeral-storage':'1Gi'}},
         'affinity':{'topologyKey':'kubernetes.io/hostname','podAntiAffinityType':'required'},
         'postgresql':{'parameters':{'shared_buffers':'512MB','effective_cache_size':'1GB','work_mem':'4MB','maintenance_work_mem':'64MB','max_connections':'100'}},
@@ -50,6 +54,7 @@ def objects(c):
     items.append(obj('barmancloud.cnpg.io/v1','ObjectStore',install+'-store-backup',store_ns,store_backup))
     items.append(obj('postgresql.cnpg.io/v1','Cluster',STORE_DATABASE,store_ns,{
         'instances':2,'imageName':postgres_image(),'enableSuperuserAccess':False,
+        **SHUTDOWN_BOUNDS,
         'resources':{'requests':{'cpu':'100m','memory':'256Mi','ephemeral-storage':'256Mi'},'limits':{'memory':'1Gi','ephemeral-storage':'1Gi'}},
         'affinity':{'topologyKey':'kubernetes.io/hostname','podAntiAffinityType':'required'},
         'bootstrap':{'initdb':{'database':'odootec_store','owner':'odootec_store'}},'storage':{'storageClass':c['storageClass'],'size':'5Gi'},

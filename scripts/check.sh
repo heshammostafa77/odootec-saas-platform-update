@@ -72,6 +72,12 @@ if command -v helm >/dev/null 2>&1; then
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
+  # Barman-plugin databases bound their shutdown (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md):
+  # stopDelay is the Pod grace period, and the CNPG 1.30 old-primary hang lasts until it expires.
+  [ "$(cat apps/store/infra/hmlab-database.yaml providers/hmlab/manifests/demos/databases.yaml | grep -c '^  stopDelay: 300$')" = 3 ] &&
+    grep -q '^  stopDelay: 300$' apps/portal/chart/values.yaml &&
+    grep -q "SHUTDOWN_BOUNDS={'stopDelay':300" providers/digitalocean/installer/scripts/bootstrap.py ||
+    { echo 'The platform, Store and demos database Clusters must set stopDelay: 300 (CNPG shutdown hang)'; exit 1; }
   # Platform-owned images are pinned by digest (security review N11): chart defaults and the live
   # HMLAB manifests that name a container image. CNPG imageName/postgresImage are a documented exception.
   unpinned=$(git grep -nE '^\s*-?\s*image:\s*['"'"'"]?[a-z0-9]' -- 'apps/*/chart/values.yaml' \

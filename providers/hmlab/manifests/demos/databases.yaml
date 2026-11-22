@@ -7,6 +7,10 @@ metadata:
   namespace: demos-engine
 spec:
   instances: 1
+  # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
+  # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+  stopDelay: 300
+  smartShutdownTimeout: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
   enableSuperuserAccess: false
   bootstrap:
@@ -46,6 +50,10 @@ metadata:
   namespace: odootec-demos
 spec:
   instances: 1
+  # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
+  # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+  stopDelay: 300
+  smartShutdownTimeout: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
   enableSuperuserAccess: false
   bootstrap:
