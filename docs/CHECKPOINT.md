@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Tenant Odoo hardening live: `demos-engine` 27, `platform-setup` 264 (2026-11-22)
+
+Follow-up to comparing the tenant setup with Odoo's deployment checklist. #366 (`5baf290`) was deployed
+from each release's stored chart, patched with only the PR diff (`--reset-then-reuse-values`). Each
+render diff contained exactly the two tenant gateway ConfigMaps and three workload policies, and each
+deployed manifest equals the reviewed render.
+
+- **Database manager kept off:** the `*-deployments`, `*-jobs` and `*-cronjobs` policies now refuse an
+  Odoo web server without `--no-database-list`. A server dry-run as `platform-setup`'s ServiceAccount
+  was refused without the flag and allowed with it. All 16 live Odoo Deployments already comply.
+- **Sign-in throttling:** `project-odoo-gateway` and `project-odoo-worker-gateway` in both projects
+  namespaces now limit sign-in POSTs to 30 a minute per client address (burst 20, then 429). All four
+  live files pass `nginx -t` with the tenant nginx image. nginx reads them only at start, so **each
+  environment gets the limit at its next restart**; no tenant pod was restarted by this deploy.
+- **Customer report v1.1:** `docs/reports/OdooTec-Infrastructure-Security-Overview.pdf` adds Section 5
+  (the Odoo OWASP Top risks and Odoo's deployment checklist) and these controls (42 in total).
+
 ## Infrastructure namespaces deny ingress (N9) and every namespace has Pod Security (N8) (2026-11-22)
 
 #363 (`34b19e3`) was applied at about 10:20 UTC, one namespace at a time:

@@ -88,7 +88,7 @@ OWASP items are built into Odoo itself. Tenant environments already have:
 
 The session cookie is `HttpOnly; Secure; SameSite=Lax` (checked live on a demo instance).
 
-Added on branch `security/odoo-hardening`:
+Added in #366, **live 2026-11-22** (`demos-engine` 27, `platform-setup` 264):
 
 - **Sign-in throttling** in the tenant gateway: 30 sign-in POSTs a minute per client address,
   burst 20, then 429. It covers `/web/login`, `/web/session/authenticate`, `/web/reset_password` and

@@ -83,7 +83,7 @@
   <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
     results and the hardening roadmap for the move to DigitalOcean</div>
   <table>
-    <tr><td>Document version</td><td>1.0</td></tr>
+    <tr><td>Document version</td><td>1.1</td></tr>
     <tr><td>Date</td><td>22 November 2026</td></tr>
     <tr><td>Assessment period</td><td>21–22 November 2026 (internal review of the live environment)</td></tr>
     <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
@@ -124,10 +124,11 @@
     <li><span>2</span><span>Executive summary</span></li>
     <li><span>3</span><span>Platform architecture</span></li>
     <li><span>4</span><span>Applied security controls</span></li>
-    <li><span>5</span><span>Verification performed</span></li>
-    <li><span>6</span><span>Pending items and the DigitalOcean roadmap</span></li>
-    <li><span>7</span><span>Shared responsibility and customer recommendations</span></li>
-    <li><span>8</span><span>Contact and document control</span></li>
+    <li><span>5</span><span>Odoo application security and the OWASP Top risks</span></li>
+    <li><span>6</span><span>Verification performed</span></li>
+    <li><span>7</span><span>Pending items and the DigitalOcean roadmap</span></li>
+    <li><span>8</span><span>Shared responsibility and customer recommendations</span></li>
+    <li><span>9</span><span>Contact and document control</span></li>
   </ol>
 </section>
 
@@ -139,9 +140,9 @@
     Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.</p>
 
   <div class="tiles">
-    <div class="tile ok"><div class="n">41</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
+    <div class="tile ok"><div class="n">42</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
     <div class="tile mit"><div class="n">4</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
-    <div class="tile plan"><div class="n">9</div><div class="l">roadmap items for the DigitalOcean environment (Section 6)</div></div>
+    <div class="tile plan"><div class="n">9</div><div class="l">roadmap items for the DigitalOcean environment (Section 7)</div></div>
   </div>
 
   <h3>Key strengths</h3>
@@ -166,7 +167,7 @@
   </ul>
 
   <h3>Open items</h3>
-  <p>The open items are listed in Section 6. Most concern the self-managed infrastructure layer, such as
+  <p>The open items are listed in Section 7. Most concern the self-managed infrastructure layer, such as
     at-rest encryption of the cluster's key store and of data volumes. They are resolved by design in the DigitalOcean
     environment, which uses a managed, highly available control plane and provider-encrypted storage. Until then,
     compensating controls apply: restricted administrative access, encrypted off-host snapshots and immutable backups.</p>
@@ -245,8 +246,12 @@
       own database and DNS. Environments cannot reach each other, the platform databases or the cluster API.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>No cluster credentials in customer workloads</td><td>Customer pods get no Kubernetes service-account token, so compromised
       application code has no access to the cluster API.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Odoo database manager disabled</td><td>The Odoo database management pages are blocked and database listing is turned off,
-      which removes a common attack surface.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Odoo database manager disabled</td><td>Database listing is turned off and the database management pages are blocked at the gateway.
+      Odoo then also refuses database create, copy, backup, restore and delete requests through its API. An admission policy prevents any
+      environment from being deployed with the manager re-enabled.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Hardened Odoo configuration</td><td>Each Odoo instance serves exactly one database, runs in proxy mode behind the gateway with
+      the real client address taken only from the trusted hop, has worker memory, CPU and request limits, and is created without demo data.
+      The session cookie is HttpOnly, Secure and SameSite.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Credential hygiene inside pods</td><td>Database passwords go to the application through the environment, not the
       command line, so they do not appear in process listings.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Storage boundary</td><td>The platform cannot create storage volumes that point at arbitrary host paths, and the
@@ -265,7 +270,7 @@
       customer environments: approved images pinned by cryptographic digest, no cluster credentials, the default service account only
       and approved registry credentials only.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Immutable image references</td><td>Platform and customer application images are pinned by SHA-256 digest, so a
-      changed upstream tag cannot alter what runs. The PostgreSQL server image is the one exception (Section 6).</td><td><span class="pill ok">Implemented</span></td></tr>
+      changed upstream tag cannot alter what runs. The PostgreSQL server image is the one exception (Section 7).</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Resource limits</td><td>Platform services, platform databases and backup components have explicit memory limits. Customer
       workloads get default limits and run under namespace capacity quotas, so one workload cannot exhaust a node.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
@@ -279,8 +284,11 @@
       recovery codes. Factor secrets are sealed with AES-256-GCM, and repeated failures trigger a lockout.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Credential storage and sessions</td><td>Passwords are hashed with salted scrypt, and session and reset tokens are stored only as hashes.
       Session cookies are HttpOnly, Secure and SameSite.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Brute-force protection</td><td>Sign-in attempts are rate-limited per client. Accounts lock for 15 minutes after repeated
-      failures. Sign-up requires email verification and reveals nothing about existing accounts.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Brute-force protection</td><td>Odoo sign-in is throttled per client address at each environment's gateway (sign-in
+      requests only, so offices behind one address are not affected), on top of Odoo's own delay after repeated failures. Throttling
+      was introduced on 22 November 2026 and takes effect on each environment at its next restart. On the
+      OdooTec Store, attempts are rate-limited per client, accounts lock for 15 minutes after repeated failures, and sign-up requires
+      email verification and reveals nothing about existing accounts.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Least-privilege cluster access</td><td>Kubernetes role-based access control applies throughout. No application service account
       holds cluster-administrator rights. Anonymous access to the node agents is disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Administrative access</td><td>Node SSH uses keys only: password login is disabled, and no account has a usable password.
@@ -340,9 +348,62 @@
   </table>
 </section>
 
-<!-- ============================ 5. VERIFICATION ============================ -->
+
+<!-- ============================ 5. ODOO / OWASP ============================ -->
 <section class="chapter">
-  <h2><span class="num">5</span>Verification performed</h2>
+  <h2><span class="num">5</span>Odoo application security and the OWASP Top risks</h2>
+  <p>Odoo S.A. documents how the Odoo framework addresses the OWASP Top web application risks
+    (<i>odoo.com/security</i>). Those protections are part of Odoo itself, so every environment we host has them. The table
+    adds the hosting controls OdooTec layers on top of each one.</p>
+  <table class="grid">
+    <tr><th>OWASP risk</th><th>Built into Odoo</th><th>Added by OdooTec hosting</th></tr>
+    <tr><td>Injection</td><td>The ORM builds queries and escapes parameters, so application code does not assemble SQL by hand.</td>
+      <td>Each environment has its own database and non-superuser credentials. A database accepts connections only from its own application.</td></tr>
+    <tr><td>Cross-site scripting (XSS)</td><td>Views and pages escape output by default. Raw output must be marked explicitly.</td>
+      <td>An enforced Content Security Policy on the platform applications; Odoo pages may not be framed by other sites.</td></tr>
+    <tr><td>Cross-site request forgery (CSRF)</td><td>Forms carry a security token that is checked on submission.</td>
+      <td>Session cookies are SameSite and Secure, and HTTPS is enforced with HSTS.</td></tr>
+    <tr><td>Malicious file execution</td><td>No remote file inclusion. Expressions that administrators can configure run in a restricted sandbox.</td>
+      <td>Containers run as non-root, with no privilege escalation, all capabilities dropped and a seccomp profile. Images are digest-pinned
+      and scanned for vulnerabilities.</td></tr>
+    <tr><td>Insecure direct object reference</td><td>Access rules are checked on every request, independent of the user interface, so a record
+      ID in a URL grants nothing.</td>
+      <td>Customer environments are separated at the network level and cannot reach one another.</td></tr>
+    <tr><td>Insecure cryptographic storage</td><td>User passwords are hashed with PBKDF2-SHA512, salted and key-stretched. OAuth sign-in avoids
+      storing passwords at all.</td>
+      <td>Backups are versioned and immutable for 14 days; offline copies are encrypted. Secrets never appear in code or configuration.</td></tr>
+    <tr><td>Insecure communications</td><td>Odoo recommends a TLS-terminating proxy in front of the application.</td>
+      <td>Only TLS 1.2 and 1.3 at the edge, HTTP redirected to HTTPS, HSTS for one year. Database and backup traffic uses TLS.</td></tr>
+    <tr><td>Failure to restrict URL access</td><td>Authorisation never relies on hidden links. Links that work without sign-in carry signed,
+      per-recipient tokens.</td>
+      <td>Internal and administrative APIs have no public route. The database management pages and API are disabled and cannot be re-enabled.</td></tr>
+  </table>
+
+  <h3>Alignment with Odoo's deployment security checklist</h3>
+  <p>Odoo publishes a security checklist for self-hosted deployments. Every item that applies to a hosting provider is in place:</p>
+  <table class="grid status">
+    <tr><th>Odoo recommendation</th><th>OdooTec implementation</th><th>Status</th></tr>
+    <tr><td>Disable the database manager</td><td>Database listing is off, the management pages return 404, the management API is refused,
+      and an admission policy keeps it off.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>One database per hostname</td><td>Each Odoo instance serves exactly one database.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>TLS proxy with proxy mode</td><td>Edge TLS, plus Odoo proxy mode with forwarded headers that clients cannot spoof.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>No default or weak administrator password</td><td>The administrator password is random and unique per environment.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>No demo data on production</td><td>Databases are created without demo data.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Database user is not a superuser</td><td>Each environment has its own non-superuser database owner.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Worker and resource limits</td><td>Worker memory, CPU, time and request limits are set, plus container memory limits.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Brute-force protection</td><td>Odoo's own login cooldown, plus per-address sign-in throttling at the gateway (taking effect on each environment at its next restart).</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Restrict outbound traffic and isolate tenants</td><td>Odoo may reach only its own database and DNS. Each environment runs in its own container.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Separate staging from production</td><td>Staging environments have their own database, neutralised with Odoo's standard procedure: outgoing email,
+      scheduled actions and external integrations are disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Regular off-server backups</td><td>Daily backups, immutable for 14 days, plus encrypted offline copies.</td><td><span class="pill ok">Implemented</span></td></tr>
+  </table>
+  <p class="small muted">Settings inside each Odoo database, such as two-factor authentication for users and the minimum password length,
+    are managed by the customer's Odoo administrators (Section 8).</p>
+</section>
+
+<!-- ============================ 6. VERIFICATION ============================ -->
+<section class="chapter">
+  <h2><span class="num">6</span>Verification performed</h2>
   <p>Each finding raised during the assessment was fixed and then re-tested on the live platform. Representative tests:</p>
   <table class="grid">
     <tr><th>Area</th><th>Test and result</th></tr>
@@ -360,6 +421,10 @@
     <tr><td>Database resilience</td><td>Primary failover was exercised in isolated test clusters. A replica took over within seconds and archiving continued on the new timeline.
       Full redundancy is restored within the configured bound (at most five minutes in production; 137 seconds in the test). Archiving was re-confirmed on every production
       platform database after each change.</td></tr>
+    <tr><td>Odoo hardening</td><td>With the production gateway configuration, the sign-in page stayed available under load (40 of 40), while
+      repeated sign-in submissions from one address were throttled after the allowed burst (21 of 40 accepted). API traffic was not affected,
+      and the database management pages returned 404. An Odoo deployment without the database-manager restriction was refused at admission,
+      and every running Odoo environment was confirmed compliant. The session cookie was confirmed HttpOnly, Secure and SameSite.</td></tr>
     <tr><td>Application resilience</td><td>Platform services were confirmed to recover automatically when a database connection is closed
       during maintenance or failover. This is covered by automated tests against a real PostgreSQL server.</td></tr>
   </table>
@@ -370,7 +435,7 @@
 
 <!-- ============================ 6. PENDING / ROADMAP ============================ -->
 <section class="chapter">
-  <h2><span class="num">6</span>Pending items and the DigitalOcean roadmap</h2>
+  <h2><span class="num">7</span>Pending items and the DigitalOcean roadmap</h2>
   <p>OdooTec is moving the platform to DigitalOcean Kubernetes (DOKS). The items below are known and tracked.
     <span class="pill mit">Open, mitigated</span> items exist in the current environment and have compensating controls.
     <span class="pill plan">Planned</span> items will be delivered in the DigitalOcean environment.</p>
@@ -426,7 +491,7 @@
 
 <!-- ============================ 7. SHARED RESPONSIBILITY ============================ -->
 <section class="chapter">
-  <h2><span class="num">7</span>Shared responsibility and customer recommendations</h2>
+  <h2><span class="num">8</span>Shared responsibility and customer recommendations</h2>
   <table class="grid">
     <tr><th>Area</th><th>OdooTec is responsible for</th><th>The customer is responsible for</th></tr>
     <tr><td>Infrastructure and platform</td><td>Hosting, network security, isolation, patching, monitoring, backups and recovery
@@ -443,18 +508,19 @@
     <li>Enable two-factor authentication for every Odoo user, at least administrators and finance users.</li>
     <li>Review user access rights each quarter, and deactivate accounts on the day an employee leaves.</li>
     <li>Install modules only from trusted sources, and ask OdooTec to review custom modules before they reach production.</li>
-    <li>Report suspected security incidents or phishing that impersonates OdooTec to the contact in Section 8 without delay.</li>
+    <li>Report suspected security incidents or phishing that impersonates OdooTec to the contact in Section 9 without delay.</li>
   </ul>
 </section>
 
 <!-- ============================ 8. CONTACT ============================ -->
 <section>
-  <h2 style="margin-top:8mm"><span class="num">8</span>Contact and document control</h2>
+  <h2 style="margin-top:8mm"><span class="num">9</span>Contact and document control</h2>
   <p>Questions about this document, requests for further evidence under NDA, or arrangements for a customer-led security assessment
     can be sent to your OdooTec account contact. Security incidents are handled with priority, and affected customers are
     notified without undue delay.</p>
   <table class="grid kv">
-    <tr><td>Version history</td><td>1.0, 22 November 2026: first issue, after the internal review of 21–22 November 2026.</td></tr>
+    <tr><td>Version history</td><td>1.0, 22 November 2026: first issue, after the internal review of 21–22 November 2026.<br>
+      1.1, 22 November 2026: Odoo application security and OWASP section; sign-in throttling for Odoo; database manager enforced off.</td></tr>
     <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
     <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
   </table>
