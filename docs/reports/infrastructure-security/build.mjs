@@ -25,7 +25,7 @@ await page.pdf({
   path: pdf, format: 'A4', printBackground: true, preferCSSPageSize: true, tagged: true, outline: true,
   displayHeaderFooter: true, headerTemplate: '<span></span>',
   footerTemplate: '<div style="font:7.5px DejaVu Sans,Helvetica,Arial,sans-serif;color:#7b8794;width:100%;padding:0 17mm;' +
-    'display:flex;justify-content:space-between"><span>OdooTec · Infrastructure Security Overview · v1.1 · Confidential</span>' +
+    'display:flex;justify-content:space-between"><span>OdooTec · Infrastructure Security Overview · v1.2 · Confidential</span>' +
     '<span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>'
 });
 await browser.close();
