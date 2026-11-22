@@ -107,7 +107,7 @@ items:
               automountServiceAccountToken: false
               initContainers:
                 - name: snapshot
-                  image: registry.k8s.io/etcd:3.7.0-0
+                  image: registry.k8s.io/etcd:3.7.0-0@sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
                   command: [etcdctl, --endpoints=https://127.0.0.1:2379, --cacert=/etc/kubernetes/pki/etcd/ca.crt,
                             --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt, --key=/etc/kubernetes/pki/etcd/healthcheck-client.key,
                             snapshot, save, /work/etcd.db]
@@ -116,13 +116,13 @@ items:
                     - {name: pki, mountPath: /etc/kubernetes/pki, readOnly: true}
                     - {name: work, mountPath: /work}
                 - name: verify
-                  image: registry.k8s.io/etcd:3.7.0-0
+                  image: registry.k8s.io/etcd:3.7.0-0@sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
                   command: [etcdutl, snapshot, status, /work/etcd.db, -w, table]
                   resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 500m, memory: 512Mi}}
                   volumeMounts: [{name: work, mountPath: /work}]
               containers:
                 - name: upload
-                  image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+                  image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3
                   command: [python3, /script/upload.py]
                   env:
                     - {name: ENDPOINT, value: "https://10.0.0.54:9000"}
