@@ -7,7 +7,9 @@ catalog primary `platform-db-2`, database `platform`) and the HMLAB GitHub App i
 
 **Update 2026-11-22:** all managed SaaS clients were retired afterwards (CHECKPOINT "Managed SaaS clients
 retired"). The 20 `saas-*` records and repositories stay on `heshammostafa77`; the cutover now covers
-only `construction-saas-kit`, `build-e2e-test` and `hmlab-ee20-verify` and their 6 Odoo deployments.
+only `construction-saas-kit`, `build-e2e-test` and `hmlab-ee20-verify` and their 8 Odoo deployments.
+The procedure is [OWNER-CUTOVER-RUNBOOK.md](OWNER-CUTOVER-RUNBOOK.md); it found that Connect v2 (live) does
+not check `HMLAB_CONNECT_USER`, so section 3's re-render is not needed.
 
 ## 1. Portal settings (`platform-setup` values)
 
