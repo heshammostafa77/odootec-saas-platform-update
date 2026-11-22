@@ -73,15 +73,14 @@ if command -v helm >/dev/null 2>&1; then
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
   # Every Barman ObjectStore in the HMLAB manifests limits its sidecar's memory (security review N12).
-  python3 - providers/hmlab/manifests/postgres-backup-store.yaml providers/hmlab/manifests/demos/backups.yaml \
-    apps/store/infra/hmlab-backup.yaml <<'PY' || exit 1
-import sys, yaml
-stores = [d for f in sys.argv[1:] for d in yaml.safe_load_all(open(f)) if d and d.get('kind') == 'ObjectStore']
-bad = [d['metadata']['namespace'] for d in stores
-       if not ((d['spec'].get('instanceSidecarConfiguration') or {}).get('resources') or {}).get('limits', {}).get('memory')]
-if len(stores) != 4 or bad:
-    sys.exit(f'Every HMLAB Barman ObjectStore (expected 4, found {len(stores)}) must set a sidecar memory limit: {bad}')
-PY
+  stores=$(awk 'FNR==1 || /^---/ { if (kind) print ns, ok; kind=0; ok=0; side=0; ns=FILENAME }
+               /^kind: ObjectStore$/ {kind=1} /^  namespace: / {ns=$2}
+               /^  instanceSidecarConfiguration:/ {side=1} /^[^ #]|^  [^ ]/ && !/^  instanceSidecarConfiguration:/ {side=0}
+               side && /^      limits: \{memory: / {ok=1}
+               END { if (kind) print ns, ok }' \
+    providers/hmlab/manifests/postgres-backup-store.yaml providers/hmlab/manifests/demos/backups.yaml apps/store/infra/hmlab-backup.yaml)
+  [ "$(printf '%s\n' "$stores" | grep -c ' 1$')" = 4 ] && ! printf '%s\n' "$stores" | grep -q ' 0$' ||
+    { echo "Every HMLAB Barman ObjectStore (4 expected) must set a sidecar memory limit:"; printf '%s\n' "$stores"; exit 1; }
   # Portal workload admission policy (security review N7, workload-policy.yaml): it must render for
   # both HMLAB portals, and every image their values name must be on its allow list.
   for target in "platform-setup hmlab-platform environments/hmlab/values-hmlab.yaml environments/hmlab/values-hmlab-github.yaml environments/hmlab/values-hmlab-platform-modules.yaml" \
