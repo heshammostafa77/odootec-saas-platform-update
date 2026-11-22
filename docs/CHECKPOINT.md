@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## SaaS Packages choose the account: `platform-setup` 268, `platform-ui-preview` 100 (2026-11-22)
+
+PR #378 (`63bb4c0`) deployed. SaaS Packages has a **GitHub account** picker (`heshammostafa07`,
+`OdooTec`) and a **GitHub repository** picker. A Kit on another allowed account is read with that
+account's installation. Git sessions that read a Kit and write a tenant repository send each account
+only its own token.
+
+- **`platform-setup` 268:**
+  - from `main` `63bb4c0` with `github.packageAccounts: [heshammostafa07, OdooTec]` added;
+  - the render diff was #378's modules plus that value, and the values diff is that one key;
+  - the manifest equals the render;
+  - `/api/projects` 200, `/github/login` 303, `/api/admin/saas-packages/repositories` 403 without an
+    owner session; no installation errors.
+- **`platform-ui-preview` 100:** the new bundle only; manifest equals render; values unchanged.
+- **Owner, same day:** made the HMLAB App (5612858) public and installed it on `OdooTec`, All
+  repositories: installation **184758979** (300 repositories; tokens issued from the portal pod). It
+  needs no portal setting; the portal finds it from each repository.
+- **Pin an OdooTec repository** in SaaS Packages only when a Kit is meant to move there.
+
 ## Demos engine owner moved to heshammostafa07: `demos-engine` 28 (2026-11-22)
 
 After the portal owner move, the owner transferred `odootec_hr_demo` (ID 1464487957) to
