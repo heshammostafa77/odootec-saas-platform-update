@@ -83,7 +83,7 @@
   <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
     results and the hardening roadmap for the move to DigitalOcean</div>
   <table>
-    <tr><td>Document version</td><td>1.1</td></tr>
+    <tr><td>Document version</td><td>1.2</td></tr>
     <tr><td>Date</td><td>22 November 2026</td></tr>
     <tr><td>Assessment period</td><td>21–22 November 2026 (internal review of the live environment)</td></tr>
     <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
@@ -440,7 +440,7 @@
     <span class="pill mit">Open, mitigated</span> items exist in the current environment and have compensating controls.
     <span class="pill plan">Planned</span> items will be delivered in the DigitalOcean environment.</p>
 
-  <h3>6.1 Items resolved by the DigitalOcean platform design</h3>
+  <h3>7.1 Items resolved by the DigitalOcean platform design</h3>
   <table class="grid">
     <tr><th>Item</th><th>Current state and compensating controls</th><th>DigitalOcean target</th></tr>
     <tr><td>Encryption at rest for data volumes <br><span class="pill mit">Open, mitigated</span></td>
@@ -465,7 +465,7 @@
       <td>All images, including PostgreSQL, are pinned by digest from a locked artifact list. <span class="pill plan">Planned</span></td></tr>
   </table>
 
-  <h3>6.2 Enhancements scheduled with the migration</h3>
+  <h3>7.2 Enhancements scheduled with the migration</h3>
   <table class="grid">
     <tr><th>Item</th><th>Current state</th><th>Target</th></tr>
     <tr><td>Per-customer backup credentials</td>
@@ -520,7 +520,8 @@
     notified without undue delay.</p>
   <table class="grid kv">
     <tr><td>Version history</td><td>1.0, 22 November 2026: first issue, after the internal review of 21–22 November 2026.<br>
-      1.1, 22 November 2026: Odoo application security and OWASP section; sign-in throttling for Odoo; database manager enforced off.</td></tr>
+      1.1, 22 November 2026: Odoo application security and OWASP section; sign-in throttling for Odoo; database manager enforced off.<br>
+      1.2, 22 November 2026: corrected the numbering of Section 7.</td></tr>
     <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
     <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
   </table>
