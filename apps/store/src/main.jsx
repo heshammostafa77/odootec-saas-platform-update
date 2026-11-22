@@ -7,6 +7,7 @@ import { MetricCharts, Monitoring } from './monitoring.jsx';
 import { api, Icon, useTheme } from './ui.jsx';
 import { KitPreview } from './kit-preview.jsx';
 import { ProvisioningLog } from './provisioning-log.jsx';
+import { splitSubscriptions } from './subscription-groups.js';
 import { AuthShell, Home, OdooAddress, RequestWizard, SiteHeader, SolutionPage, kits, planPrice, money, suggestAddress } from './site.jsx';
 
 const products = {
@@ -304,12 +305,20 @@ function ActivitySteps({steps}) {
   </li>)}</ol>;
 }
 
+const subscriptionLabel=row=>(row.company_name || products[row.solution]?.name || row.solution)+' · '+date(row.requested_at);
+
 function Account({account}) {
   const {data,error}=useData('/subscriptions',10000);
   const [id,setId]=useState(new URLSearchParams(location.search).get('subscription'));
   const [screen,setScreen]=useState(new URLSearchParams(location.search).get('view')==='health'?'Instance health':'My subscription');
-  const rows=data?.subscriptions || [];
-  const selected=rows.find(row=>row.id===id) || rows[0];
+  const all=data?.subscriptions || [];
+  // Retired, deleted and declined subscriptions stay reachable but are hidden until asked for.
+  const {active,closed}=splitSubscriptions(all);
+  const linkedClosed=closed.some(row=>row.id===id);
+  const [showClosed,setShowClosed]=useState(false);
+  const listClosed=showClosed || linkedClosed || !active.length;
+  const rows=listClosed ? [...active,...closed] : active;
+  const selected=rows.find(row=>row.id===id) || active[0] || rows[0];
   const lifecyclePath=selected?.status==='ready'?'/subscriptions/'+selected.id+'/lifecycle':null;
   const lifecycle=useData(lifecyclePath,10000);
   const hasLifecycle=Boolean(lifecycle.data && lifecycle.data.subscriptionId===selected?.id && !lifecycle.error);
@@ -353,14 +362,21 @@ function Account({account}) {
       description={screen==='My subscription'?'Your OdooTec Cloud plan, instance, and requests.':'Monitor availability, backups, and logs for your Odoo instance.'} action={launch}/>
     <ErrorNotice message={error}/>
     {!data&&!error&&<div className="panel flush"><Loading label="Loading subscriptions…"/></div>}
-    {data&&!rows.length&&<div className="panel"><Empty icon="layers" title="No subscriptions yet" action={<a className="button primary" href="/request">Start a subscription</a>}>
+    {data&&!all.length&&<div className="panel"><Empty icon="layers" title="No subscriptions yet" action={<a className="button primary" href="/request">Start a subscription</a>}>
       Choose an Odoo kit, your users and period, and we set up your hosted Odoo.</Empty></div>}
     {selected && <div className="dashboard-stack">
       <label className="workspace-picker">{screen==='My subscription'?'Subscription':'Instance'}
         <select value={selected.id} onChange={event=>setId(event.target.value)}>
-          {rows.map(row=><option key={row.id} value={row.id}>{row.company_name || products[row.solution]?.name || row.solution} · {date(row.requested_at)}</option>)}
+          {active.map(row=><option key={row.id} value={row.id}>{subscriptionLabel(row)}</option>)}
+          {listClosed && closed.length>0 && <optgroup label="Retired and closed">
+            {closed.map(row=><option key={row.id} value={row.id}>{subscriptionLabel(row)} · {statusLabels[row.status] || row.status}</option>)}
+          </optgroup>}
         </select>
       </label>
+      {closed.length>0 && active.length>0 && !linkedClosed && <label className="workspace-picker-toggle">
+        <input type="checkbox" checked={showClosed} onChange={event=>{ setShowClosed(event.target.checked); if (!event.target.checked && closed.some(row=>row.id===selected?.id)) setId(active[0].id); }}/>
+        {' '}Show retired subscriptions ({closed.length})
+      </label>}
       {screen==='My subscription' ? <>
         <section className="panel plan-card"><div className="instance"><div className="plan-thumb"><KitPreview id={selected.solution}/></div><div><p className="plan-kit">{title}</p><h2 dir="auto">{selected.company_name || title}</h2><p className="muted">{products[selected.solution]?.summary}</p></div><Status value={status==='failed'?'provisioning':status}/></div>
           <Facts items={[
