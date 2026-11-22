@@ -165,6 +165,14 @@ Rollback: `kubectl delete -f` that file.
 `kube-node-lease` enforce `restricted`, and `kube-system` is `privileged` with `baseline` warn and
 audit. Every pod stayed Ready and both files match the cluster.
 
+## Demos admin table fits narrow windows: `odootec-demos` 14 (2026-11-22)
+
+#381 (`1ab31bf`) puts All demos row actions in a two-column grid, moves the template under the demo
+name and shows Created under Expires, so Delete is no longer cut off at ~1000px. `odootec-demos`
+revision 13 → **14**, image `sha256:d4d40ab47a2c070370401cf43c0203b6def33eed4f2b09088fcb13dbd3369a1c`
+(publish run 45060452729). Only the image changed; the installed `gateway` values (`hmlab-gateway`,
+HSTS) were kept and are now recorded in `environments/hmlab-demos/portal.yaml`.
+
 ## Store and demos survive database restarts: `odootec-store` 79, `odootec-demos` 13 (2026-11-22)
 
 #360 (`16bccb1`) adds a pool `error` listener and a safe `ROLLBACK` to `server/db.mjs` in both apps.
