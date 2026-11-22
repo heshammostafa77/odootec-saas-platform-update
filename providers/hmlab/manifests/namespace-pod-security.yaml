@@ -1,0 +1,41 @@
+# Pod Security labels for the namespaces that had none (security review N8). Every namespace that
+# runs workloads already has an explicit level; this closes the last four.
+# - default, kube-public, kube-node-lease run no Pods: enforce restricted.
+# - kube-system runs the static control plane, kube-proxy, CoreDNS and the etcd snapshot job, which
+#   need host access: enforce privileged, but warn and audit at baseline so a new violation shows up.
+# `kubectl apply` merges these labels into the existing namespaces.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: default
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-public
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-node-lease
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-system
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline

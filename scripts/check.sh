@@ -72,6 +72,16 @@ if command -v helm >/dev/null 2>&1; then
     -f environments/hmlab/values-hmlab-github.yaml --show-only templates/project-provisioning.yaml)
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
+  # HMLAB infrastructure namespaces deny ingress by default (security review N9), and the namespaces
+  # without workloads enforce restricted Pod Security (N8).
+  infra=providers/hmlab/manifests/infrastructure-network-policies.yaml
+  [ "$(grep -A3 '^metadata: {name: default-deny-ingress, namespace: ' "$infra" | grep -c '^  podSelector: {}$')" = 4 ] &&
+    [ "$(grep -cE '^metadata: \{name: default-deny-ingress, namespace: (cnpg-system|cert-manager|envoy-gateway-system|openebs)\}$' "$infra")" = 4 ] &&
+    ! grep -q '0\.0\.0\.0/0' "$infra" ||
+    { echo "$infra must deny ingress by default in the four infrastructure namespaces, without 0.0.0.0/0"; exit 1; }
+  [ "$(awk '/^  name: (default|kube-public|kube-node-lease)$/{n=1} n && /pod-security.kubernetes.io\/enforce: restricted/{c++; n=0} END{print c+0}' \
+      providers/hmlab/manifests/namespace-pod-security.yaml)" = 3 ] ||
+    { echo 'default, kube-public and kube-node-lease must enforce restricted Pod Security'; exit 1; }
   # Barman-plugin databases bound their shutdown (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md):
   # stopDelay is the Pod grace period, and the CNPG 1.30 old-primary hang lasts until it expires.
   [ "$(cat apps/store/infra/hmlab-database.yaml providers/hmlab/manifests/demos/databases.yaml | grep -c '^  stopDelay: 300$')" = 3 ] &&
