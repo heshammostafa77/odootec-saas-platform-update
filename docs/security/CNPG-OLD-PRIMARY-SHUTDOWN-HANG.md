@@ -53,6 +53,9 @@ last WAL file. These databases are small: the clean shutdown took 3 s, and the e
 `platform-db` restart was bounded by the 180 s `smartShutdownTimeout`. Changing `stopDelay` on a
 running Cluster restarts its Pods (it changes the Pod grace period), so it needs a planned rollout.
 
+**Applied 2026-11-22** (#356): `stopDelay: 300`, `smartShutdownTimeout: 30` on the four HMLAB
+platform databases, the portal chart's new-cluster default and the DigitalOcean installer.
+
 ## Upstream report (draft, not filed)
 
 > **Title:** Former primary never exits after failover when a plugin is enabled (blocking
