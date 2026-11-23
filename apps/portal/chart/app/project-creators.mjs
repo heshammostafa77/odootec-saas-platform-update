@@ -83,6 +83,31 @@ export function projectCreatorRoutes({ store, projects, origin }) {
       }
       return true;
     }
+    if (url.pathname === '/api/admin/trials') {
+      // Settings → Trials: list the GitHub accounts that used a free trial; DELETE {id, projects} gives one back.
+      res: try {
+        if (!projects.isOwner(req)) { send(403, { error: 'Only the platform owner can manage trials.' }); break res; }
+        if (req.method === 'GET') {
+          const accounts = await projects.trialAccounts();
+          if (!accounts) send(503, { error: 'Trials are unavailable.' }); else send(200, { accounts });
+          break res;
+        }
+        if (req.method !== 'DELETE') { send(405, { error: 'Method not allowed.' }); break res; }
+        if (req.headers.origin !== origin || req.headers['x-hmlab-project'] !== '1') { send(403, { error: 'Invalid trial request.' }); break res; }
+        const input = await smallJson(req);
+        const id = typeof input?.id === 'string' && /^[1-9][0-9]{0,15}$/.test(input.id) ? input.id : '';
+        const expected = Array.isArray(input?.projects) && input.projects.every(name => typeof name === 'string') ? input.projects : null;
+        if (!id || !expected) { send(422, { error: 'Choose a trial to reset.' }); break res; }
+        const [status, body] = await projects.resetTrial(id, expected);
+        if (status === 200) console.log('Trial reset:', 'github id', id, body.login || '', 'by', projects.identity(req)?.login || 'owner');
+        send(status, status === 200 ? { accounts: await projects.trialAccounts() } : body);
+      } catch (error) {
+        const invalid = [400, 413, 415].includes(error.status);
+        if (!invalid) console.error('Trials:', error.message);
+        send(invalid ? error.status : 503, { error: invalid ? 'Send a valid trial request.' : 'Trials are temporarily unavailable.' });
+      }
+      return true;
+    }
     if (url.pathname !== '/api/admin/project-creators') return false;
     res: try {
       if (!projects.isOwner(req)) { send(403, { error: 'Only the platform owner can manage project creators.' }); break res; }

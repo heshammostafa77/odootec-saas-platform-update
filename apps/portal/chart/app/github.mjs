@@ -3320,6 +3320,46 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.creatorNotifications = creatorNotifications;
   handler.identity = sessionFor;
   handler.isOwnerIdentity = ownerSession;
+  // Settings → Trials (owner only): who used a free trial, on which projects, and whether those still
+  // exist. A trial can be given back only when none of its projects exists any more.
+  const trialLogins = new Map();
+  async function trialLogin(id, records) {
+    const own = records.find(d => d.createdById === id && /^[A-Za-z0-9-]{1,39}$/.test(d.createdBy || ''));
+    if (own) return own.createdBy;
+    if (trialLogins.has(id)) return trialLogins.get(id);
+    let login = null;
+    try { login = (await apiRequest('/user/' + id, await installationToken())).login || null; }
+    catch (error) { if (error.status !== 404) return null; }
+    trialLogins.set(id, login);
+    return login;
+  }
+  async function trialAccounts() {
+    if (!projectSubscriptions?.trialUsers) return null;
+    const records = (await dynamicProjects()).map(p => p.record.data);
+    const users = await projectSubscriptions.trialUsers();
+    const accounts = [];
+    for (const user of users) {
+      const projects = user.projects.map(name => {
+        const d = records.find(r => r.name === name && r.createdById === user.userId);
+        const state = !d ? 'deleted' : d.deleting ? 'deleting' : d.trial === 'true' ? (expired(d) ? 'expired' : 'running') : 'subscribed';
+        return { name, state, expiresAt: d?.expiresAt || null, removesAt: d ? trialRemovalDate(d, selfService) : null };
+      });
+      accounts.push({ id: user.userId, login: await trialLogin(user.userId, records), projects,
+        canReset: projects.every(p => p.state === 'deleted') });
+    }
+    return accounts.sort((a, b) => String(a.login || a.id).localeCompare(String(b.login || b.id)));
+  }
+  handler.trialAccounts = trialAccounts;
+  handler.resetTrial = async (id, expected) => {
+    const account = (await trialAccounts() || []).find(a => a.id === id);
+    if (!account) return [404, { error: 'This GitHub account has no trial to reset.' }];
+    if (JSON.stringify(account.projects.map(p => p.name)) !== JSON.stringify(expected))
+      return [409, { error: 'This trial changed. Refresh and try again.' }];
+    if (!account.canReset) return [409, { error: 'Delete the trial project first: a trial is given back only when its project no longer exists.' }];
+    if (!await projectSubscriptions.resetTrial(id, expected, expected.map(name => trialCode(id, name))))
+      return [409, { error: 'This trial changed. Refresh and try again.' }];
+    return [200, { login: account.login }];
+  };
   handler.lookupGithubUser = async login => {
     try {
       const user = await apiRequest('/users/' + encodeURIComponent(login), await installationToken());
