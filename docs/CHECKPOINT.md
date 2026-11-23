@@ -3,14 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## CI runners: gitleaks in the runner image (2026-11-23, not deployed)
+## CI runners: gitleaks in the runner image (2026-11-23, deployed)
 
 Main's CI run 45251176267 was cancelled: the guard job's gitleaks download from GitHub releases
 stalled for 9.5 minutes (10-minute limit); since 17:30 UTC it had taken 4–6 minutes several times.
 The runner image (`providers/hmlab/ci-runner/vm/Dockerfile`) now installs gitleaks 8.30.1,
 checksum-verified, and `ci.yml` uses it when the version matches, else downloads with a stall
-timeout. **Rollout pending:** VM 210's `/etc/hmlab-ci/runner/Dockerfile` must be updated and the
-runner image rebuilt (`hmlab-ci-refresh`); until then the guard job downloads as before.
+timeout (PR 412). **Deployed 2026-11-23 20:04 UTC** on VM 210: the live
+`/etc/hmlab-ci/runner/Dockerfile` matched main's previous version (backup
+`/root/runner-Dockerfile.bak-20261123`); `hmlab-ci-refresh` rebuilt `hmlab-ci-runner:current` in
+78 s (log `/root/hmlab-ci-refresh-20261123.log`); `gitleaks version` in the image prints 8.30.1,
+Trivy is unchanged at 0.70.0, and the package cache was not recreated. Runners started before the
+rebuild still download until they are used up.
 
 ## CI runners: Alpine packages through the runner VM's package cache (2026-11-23, deployed)
 
