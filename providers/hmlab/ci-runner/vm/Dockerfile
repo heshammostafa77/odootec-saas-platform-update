@@ -25,6 +25,17 @@ RUN set -eu; cd /tmp; f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"; \
  && curl -fsSL "$u/trivy_${TRIVY_VERSION}_checksums.txt" | grep " $f\$" | sha256sum -c - \
  && tar -xzf "$f" -C /usr/local/bin trivy && rm -f "$f" && trivy --version
 
+# gitleaks for the guard job's secret scan (ci.yml), which otherwise downloads it from GitHub
+# releases on every run: on 2026-11-23 that took 4-6 minutes several times and once stalled a job
+# into its 10-minute limit. Keep GITLEAKS_VERSION and GITLEAKS_SHA256 equal to ci.yml's (the
+# runner test checks this); the workflow uses this copy only when the version matches.
+ARG GITLEAKS_VERSION=8.30.1
+ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+RUN set -eu; cd /tmp; f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"; \
+    curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f" \
+ && echo "$GITLEAKS_SHA256  $f" | sha256sum -c - \
+ && tar -xzf "$f" -C /usr/local/bin gitleaks && rm -f "$f" && gitleaks version
+
 # Tool cache: the latest Node 24 and Python 3.12 (the versions ci.yml asks for), installed where
 # setup-node and setup-python look first, so jobs do not download them over the HMLAB link.
 # Node is checked against nodejs.org's SHASUMS256; Python comes from actions/python-versions,

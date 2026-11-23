@@ -358,6 +358,12 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(all(re.fullmatch(r'[\w.-]+/[\w.-]+@[0-9a-f]{40}', line) for line in actions))
         self.assertTrue(any(line.startswith('aquasecurity/trivy-action@') for line in actions))
         self.assertIn('ARG TRIVY_VERSION=', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
+        # gitleaks in the runner image must be the version and checksum ci.yml expects.
+        dockerfile = files['/etc/hmlab-ci/runner/Dockerfile']['content']
+        workflow = (HERE.parents[2] / '.github/workflows/ci.yml').read_text()
+        for name in ('GITLEAKS_VERSION', 'GITLEAKS_SHA256'):
+            value = re.search(rf'^ARG {name}=(\S+)$', dockerfile, re.M).group(1)
+            self.assertIn(f'{name}: {value}', workflow)
         self.assertIn('git.hmlab-real', files['/etc/hmlab-ci/runner/Dockerfile']['content'])
         self.assertIn('HMLAB_GIT_STALL_SECONDS', files['/etc/hmlab-ci/runner/git-watchdog']['content'])
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o600)

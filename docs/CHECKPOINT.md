@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## CI runners: gitleaks in the runner image (2026-11-23, not deployed)
+
+Main's CI run 45251176267 was cancelled: the guard job's gitleaks download from GitHub releases
+stalled for 9.5 minutes (10-minute limit); since 17:30 UTC it had taken 4–6 minutes several times.
+The runner image (`providers/hmlab/ci-runner/vm/Dockerfile`) now installs gitleaks 8.30.1,
+checksum-verified, and `ci.yml` uses it when the version matches, else downloads with a stall
+timeout. **Rollout pending:** VM 210's `/etc/hmlab-ci/runner/Dockerfile` must be updated and the
+runner image rebuilt (`hmlab-ci-refresh`); until then the guard job downloads as before.
+
 ## CI runners: Alpine packages through the runner VM's package cache (2026-11-23, deployed)
 
 On 2026-11-23 dl-cdn.alpinelinux.org gave HMLAB about 34 KB/s. `apk add git` in the
