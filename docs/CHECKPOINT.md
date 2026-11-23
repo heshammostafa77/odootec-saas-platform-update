@@ -2095,6 +2095,12 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 - Not yet checked: the first 01:00 UTC backup run after the deploy. The PDF guides in PR #115 may
   still show the removed field.
 
+## Demos: creation date and time (repository only, 2026-11-23)
+
+- My demos cards (consultant) and Admin → All demos now show when a demo was created as date and
+  time (`dateTime`, browser time zone) instead of the date only. `apps/demos/src` only; no API change.
+- Not deployed: the demos portal image must be rebuilt and rolled out as a separate step.
+
 ## Operation guides with screenshots (docs only)
 
 2026-11-20: guides refreshed for PRs #176–#242 and a new **Demos Guide** (`docs/guides/demos-guide.html`,

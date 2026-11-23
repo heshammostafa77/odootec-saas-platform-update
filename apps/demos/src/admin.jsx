@@ -137,7 +137,7 @@ export function AllDemos() {
         <td><Pill tone={state.tone} dot>{state.label}</Pill>
           {demo.status === 'failed' && demo.last_error && <div className="muted" style={{ color:'var(--bad)', maxWidth:360, whiteSpace:'normal' }}>{demo.last_error}</div>}</td>
         <td className="nowrap">{shortDate(demo.status === 'stopped' ? demo.delete_after : demo.expires_at)}
-          <div className="muted">{demo.status === 'stopped' ? 'deleted then' : 'created ' + shortDate(demo.created_at)}</div></td>
+          <div className="muted">{demo.status === 'stopped' ? 'deleted then' : 'created ' + dateTime(demo.created_at)}</div></td>
         <td>{demo.status !== 'deleted' && <div className="row-actions">
           <button className="btn sm" onClick={() => setDialog({ kind:'logs', demo })}>Errors</button>
           {demo.status === 'ready' && <button className="btn sm" onClick={() => setDialog({ kind:'access', demo })}>Login</button>}
