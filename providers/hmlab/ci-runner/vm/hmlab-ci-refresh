@@ -29,6 +29,11 @@ if [ "$(docker inspect -f '{{index .Config.Labels "hmlab.config"}}' hmlab-ci-pkg
     -v /etc/hmlab-ci/pkg-cache.conf:/etc/nginx/nginx.conf:ro \
     -v /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
     -v hmlab-ci-pkg-cache:/var/cache/nginx/pkg "$PKG_CACHE_IMAGE" >/dev/null
+  # Runners already waiting for a job were attached to the old container; without this their
+  # jobs cannot resolve pkgcache and npm/pip fail (2026-11-23).
+  for net in $(docker network ls --format '{{.Name}}' | grep -E '^hmlab-ci-[0-9]+-[0-9a-f]+$' || true); do
+    docker network connect --alias pkgcache "$net" hmlab-ci-pkg-cache >/dev/null 2>&1 || true
+  done
 fi
 docker start hmlab-ci-pkg-cache >/dev/null
 docker image prune -f >/dev/null

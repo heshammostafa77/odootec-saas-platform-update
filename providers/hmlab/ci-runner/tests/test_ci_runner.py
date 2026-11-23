@@ -340,6 +340,9 @@ class RenderTest(unittest.TestCase):
         self.assertIn('max_size=20g', pkg)
         self.assertIn('resolver 169.254.53.53', pkg)
         self.assertIn('listen 8073;', pkg)
+        # A recreated package cache is reattached to runners already waiting for a job.
+        self.assertIn('docker network connect --alias pkgcache "$net" hmlab-ci-pkg-cache',
+                      files['/usr/local/sbin/hmlab-ci-refresh']['content'])
         self.assertIn('set $alpine dl-cdn.alpinelinux.org;', pkg)
         self.assertEqual(files['/usr/local/sbin/hmlab-ci-job']['permissions'], '0755')
         # Local copies: Trivy database and pinned actions, refreshed every 6 hours, read-only in jobs.

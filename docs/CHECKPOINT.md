@@ -16,7 +16,13 @@ VM 210: 301 s uncached, 3 s cached; the built image keeps the standard repositor
 `/etc/hmlab-ci/pkg-cache.conf` matched the old template rendered with resolver 169.254.53.53 and
 20g, so only the Alpine server was added (backup `/root/pkg-cache.conf.bak-20261123`), then
 `hmlab-ci-refresh` recreated `hmlab-ci-pkg-cache` (label `f26df4f505b64ee1-a8b39bd9cf0f`).
-Ports 4873, 3141 and 8073 answer 200; a second APKINDEX fetch was a cache HIT. Rollback: restore
+Ports 4873, 3141 and 8073 answer 200; a second APKINDEX fetch was a cache HIT. The first CI build
+through it (PR 409) installed via the cache (356 s cold). **Side effect:** 11 runners started
+just before the swap were attached to the old container; two of their jobs (PR 409) failed with
+`Failed to resolve 'pkgcache'` and passed on re-run. `hmlab-ci-refresh` now reattaches a
+recreated cache to waiting runner networks (this PR; **not yet installed on VM 210**). The same
+evening hmlab2's DNS (1.1.1.1 only) failed intermittently; with three GitHub 422s before it, the
+controller backed off to 10 minutes and the pool sat at 1–2 runners from 18:40 to 19:01 UTC. Rollback: restore
 the backup and run `hmlab-ci-refresh`. Publishing (VM 211) has no package cache and still
 fetches from dl-cdn (portal-catalog publish took 8.7 minutes that evening). See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
 
