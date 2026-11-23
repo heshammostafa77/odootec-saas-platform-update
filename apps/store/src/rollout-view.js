@@ -9,5 +9,11 @@ export function rolloutHeading(rollout, locale) {
 export function rolloutSummary(rollout) {
   const targets = Array.isArray(rollout?.targets) ? rollout.targets : [];
   const retired = targets.filter(target => target.retired).length;
-  return targets.length + (targets.length === 1 ? ' customer' : ' customers') + (retired ? ' · ' + retired + ' retired since' : '');
+  const active = targets.length - retired;
+  return active + (active === 1 ? ' customer' : ' customers') + (retired ? ' · ' + retired + ' retired since, not shown' : '');
 }
+// A finished rollout is shown only while at least one of its customers is still active, and then
+// lists the active ones only: retired customers are no longer anyone to act on.
+export const showRollout = rollout => Boolean(rollout) && (activeRollout(rollout) ||
+  (Array.isArray(rollout.targets) && rollout.targets.some(target => !target.retired)));
+export const rolloutTargets = rollout => activeRollout(rollout) ? rollout.targets : rollout.targets.filter(target => !target.retired);
