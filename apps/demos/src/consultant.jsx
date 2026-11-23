@@ -1,6 +1,7 @@
 // Consultant screens: My demos (mockup: dashboard), New demo (mockup: new-demo), Templates, Profile.
 import React, { useEffect, useMemo, useState } from 'react';
 import { RecoveryCodes, Enroll } from './auth.jsx';
+import { creationTime } from './creation-time.js';
 import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Modal, Pill, plural, shortDate, useData } from './lib.jsx';
 
 const suggestLabel = text => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
@@ -52,6 +53,7 @@ export function Dashboard({ session }) {
 function DemoCard({ demo, quota, templates, onAction }) {
   const state = demoState(demo);
   const days = daysUntil(demo.expires_at);
+  const built = creationTime(demo);
   const pinned = templates?.find(item => item.id === demo.template_id)?.commit;
   const ready = demo.status === 'ready';
   const canExtend = ['ready','provisioning'].includes(demo.status) && demo.extensions_used < (quota?.extensionsAllowed ?? 0) && quota?.extensionDays > 0;
@@ -62,6 +64,7 @@ function DemoCard({ demo, quota, templates, onAction }) {
       <dl>
         <dt>Template</dt><dd>{demo.template_name}{demo.odoo_release ? ' · ' + demo.odoo_release.replace('-enterprise', '.0 EE') : ''}</dd>
         <dt>Created</dt><dd>{shortDate(demo.created_at)}</dd>
+        {built && <><dt>{built.pending ? 'Creating' : 'Creation time'}</dt><dd>{built.label}</dd></>}
         {demo.status === 'stopped' ? <><dt>Deleted on</dt><dd>{shortDate(demo.delete_after)} <Pill tone="warn">stopped</Pill></dd></> :
           <><dt>Expires</dt><dd>{shortDate(demo.expires_at)} <Pill tone={days <= demo.warning_days ? 'warn' : 'grey'}>in {plural(Math.max(days, 0), 'day')}</Pill></dd></>}
         {pinned && demo.template_commit && pinned !== demo.template_commit && <><dt>Template</dt><dd className="muted">Updated since this demo was created</dd></>}
