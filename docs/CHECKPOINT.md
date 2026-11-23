@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Updates show the last rollout as history: `odootec-store` 81 (2026-11-23)
+
+PR #396 (`4977a71`) deployed, image `sha256:c9b3a0ad…`. Store → Admin → Updates had kept showing the
+13 Nov rollout `a1b59550` (Talabat, aqary) as if those customers were current. KFC's later update
+was done on its own row, not as a rollout, so the old card stayed on top.
+
+- **Now:**
+  - a finished rollout is titled "Last rollout · <date>" and folded behind a summary such as
+    "2 customers · 2 retired since";
+  - customers retired, deleted or gone since then carry a "Retired since" badge (the
+    `retired` field from `GET /api/admin/updates/rollout`);
+  - scheduled, running and paused rollouts stay open.
+- **Deploy:** `--reset-then-reuse-values --set image=…`. The render diff was the image on web and
+  worker, plus the schema hook. The manifest equals the render, and only `image` changed in values.
+- **Checks:** web and worker 1/1; `/`, `/sign-in` and `/account` return 200 (`/account` returned 503
+  once during the restart); the served bundle contains the new card.
+
 ## Proxmox CPU temperature alerts live: PrometheusRule `hmlab-capacity` (2026-11-23)
 
 New group `hmlab-proxmox-thermal` in `providers/hmlab/manifests/monitoring/alerts.yaml`:
