@@ -8,8 +8,11 @@ note and that action preserve deployment and verification history.
 Documentation only: [`docs/security/pentest/`](security/pentest/README.md) holds the plan for a
 penetration test of the three portals (`portal.dev`, `store.dev`, `portal.demos.dev`): phase A from
 an isolated Proxmox test VM, phase B an external edge pass, phase C a third-party pentest on
-DigitalOcean before go-live. No VM was created, no scan was run, and the Proxmox and FortiGate
-steps in `TEST-VM.md` are **not applied**. Next: the owner approves the rules of engagement, sets
+DigitalOcean before go-live. No VM was created, no scan was run, and the Proxmox steps in
+`TEST-VM.md` are **not applied**. A read-only Proxmox check found one flat, non-VLAN bridge and the
+Proxmox firewall off, so the VM design uses the existing bridge with a Proxmox VM firewall that
+allows only the portal Gateway on 80/443 (a cabled spare port to the FortiGate is the stronger
+option). Next: the owner approves the rules of engagement, sets
 the dates, creates the test accounts and reviews the VM steps.
 
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
