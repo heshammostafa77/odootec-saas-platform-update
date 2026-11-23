@@ -155,6 +155,11 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   download 8 actions (~14 s); the Trivy install timed out twice on 2026-11-19 and failed the run.
   - The runner image contains Trivy (`TRIVY_VERSION` in `vm/Dockerfile`, checked against the
     release checksums; keep it at the version the pinned `trivy-action` installs).
+  - The runner image also contains gitleaks (`GITLEAKS_VERSION` and `GITLEAKS_SHA256` in
+    `vm/Dockerfile`, equal to the guard job's in `ci.yml`; the runner test checks this). The guard
+    job uses it when the version matches and downloads otherwise, dropping a stalled download
+    after 60 s under 1 KB/s. On 2026-11-23 the download took 4–6 minutes several times and once
+    held the guard job until its 10-minute limit.
   - `hmlab-ci-cache-refresh` (timer: 5 minutes after boot and at 01:30, 07:30, 13:30 and 19:30
     UTC, after the database's 6-hourly publishing) downloads the database into `/var/lib/hmlab-ci/trivy/db-<time>` and
     switches the `current` link only after a complete download, keeping one previous copy. It
