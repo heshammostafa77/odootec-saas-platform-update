@@ -20,7 +20,8 @@ Ports 4873, 3141 and 8073 answer 200; a second APKINDEX fetch was a cache HIT. T
 through it (PR 409) installed via the cache (356 s cold). **Side effect:** 11 runners started
 just before the swap were attached to the old container; two of their jobs (PR 409) failed with
 `Failed to resolve 'pkgcache'` and passed on re-run. `hmlab-ci-refresh` now reattaches a
-recreated cache to waiting runner networks (this PR; **not yet installed on VM 210**). The same
+recreated cache to waiting runner networks (PR 409; installed on VM 210 2026-11-23, sha256
+`febbd4bf…`, backup `/root/hmlab-ci-refresh.bak-20261123`). The same
 evening hmlab2's DNS (1.1.1.1 only) failed intermittently; with three GitHub 422s before it, the
 controller backed off to 10 minutes and the pool sat at 1–2 runners from 18:40 to 19:01 UTC. Rollback: restore
 the backup and run `hmlab-ci-refresh`. Publishing (VM 211) has no package cache and still
