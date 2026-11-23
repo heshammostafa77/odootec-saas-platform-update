@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Proxmox CPU temperature alerts: PrometheusRule `hmlab-capacity` (2026-11-23)
+
+New group `hmlab-proxmox-thermal` in `providers/hmlab/manifests/monitoring/alerts.yaml`:
+`HMLABProxmoxCPUHot` warning at or above 80 °C for 10 minutes, critical at or above 92 °C for
+2 minutes, e-mailed to `hmr@odootec.com`. It uses the existing Proxmox exporters; nothing changed on
+the Proxmox hosts. A server-side dry run passed and the live diff showed only the new group.
+Deployment status: see the PR and the follow-up note below.
+
+Readings from Prometheus: `hmlab2` packages at 73 °C and 77 °C (high 85 °C, critical 95 °C), median
+66 °C and 71 °C over November 16–23 at about 3 % CPU, with one-minute spikes up to 94 °C and 88 °C;
+`hmlab` at 38 °C (critical 100 °C). Replaying that week fired neither alert. `hmlab2` idles warm for its
+load: plan cleaning, a BIOS fan-mode check and, if needed, repasting in a maintenance window. Not urgent.
+See [monitoring README](../providers/hmlab/manifests/monitoring/README.md#proxmox-cpu-temperature).
+
 ## Settings → Trials: `platform-setup` 272, `platform-ui-preview` 103 (2026-11-23)
 
 PR #392 (`fee411f`) deployed. A new owner-only **Settings → Trials** screen (also in the Studio
