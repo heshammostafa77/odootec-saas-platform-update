@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## CI runners: Alpine packages through the runner VM's package cache (2026-11-23, not deployed)
+## CI runners: Alpine packages through the runner VM's package cache (2026-11-23, deployed)
 
 On 2026-11-23 dl-cdn.alpinelinux.org gave HMLAB about 34 KB/s. `apk add git` in the
 portal-catalog image build ran past the 20-minute job limit and cancelled main's CI (run
@@ -11,10 +11,20 @@ portal-catalog image build ran past the 20-minute job limit and cancelled main's
 `providers/hmlab/ci-runner/vm/pkg-cache.conf`) now also proxies Alpine (port 8073), and
 `scripts/ci/hmlab-buildkit-mirror.sh` passes `ALPINE_MIRROR` to image builds, which
 `images/portal-catalog/Dockerfile` uses for its install only. Tested with a throwaway container on
-VM 210: 301 s uncached, 3 s cached; the built image keeps the standard repositories. **Rollout
-pending:** VM 210's `/etc/hmlab-ci/pkg-cache.conf` must be updated and `hmlab-ci-refresh` run (it
-recreates the cache container). Until then the script finds nothing on port 8073, passes an
-empty `ALPINE_MIRROR`, and builds use dl-cdn as before. See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
+VM 210: 301 s uncached, 3 s cached; the built image keeps the standard repositories (PR 407).
+**Deployed 2026-11-23 18:39 UTC** on VM 210, while no job used the cache: the live
+`/etc/hmlab-ci/pkg-cache.conf` matched the old template rendered with resolver 169.254.53.53 and
+20g, so only the Alpine server was added (backup `/root/pkg-cache.conf.bak-20261123`), then
+`hmlab-ci-refresh` recreated `hmlab-ci-pkg-cache` (label `f26df4f505b64ee1-a8b39bd9cf0f`).
+Ports 4873, 3141 and 8073 answer 200; a second APKINDEX fetch was a cache HIT. The first CI build
+through it (PR 409) installed via the cache (356 s cold). **Side effect:** 11 runners started
+just before the swap were attached to the old container; two of their jobs (PR 409) failed with
+`Failed to resolve 'pkgcache'` and passed on re-run. `hmlab-ci-refresh` now reattaches a
+recreated cache to waiting runner networks (this PR; **not yet installed on VM 210**). The same
+evening hmlab2's DNS (1.1.1.1 only) failed intermittently; with three GitHub 422s before it, the
+controller backed off to 10 minutes and the pool sat at 1–2 runners from 18:40 to 19:01 UTC. Rollback: restore
+the backup and run `hmlab-ci-refresh`. Publishing (VM 211) has no package cache and still
+fetches from dl-cdn (portal-catalog publish took 8.7 minutes that evening). See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
 
 ## Portal pentest prepared; test VM created, not started (2026-11-23)
 

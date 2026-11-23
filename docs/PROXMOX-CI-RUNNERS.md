@@ -345,7 +345,9 @@ unavailable self-hosted label.
   `/etc/hmlab-ci/vm.env`, rendered by `create-vm.sh`.
 - Package cache: `docker logs hmlab-ci-pkg-cache` on VM 210; responses carry `X-Hmlab-Cache`
   (`HIT`, `MISS`, `STALE`). The daily refresh recreates it when `pkg-cache.conf` or the image
-  changes. Rollback: remove the `pkgcache` block from `/usr/local/sbin/hmlab-ci-job` (new jobs use
+  changes, then reattaches it (alias `pkgcache`) to every runner network already waiting for a
+  job. Before that step existed, the 2026-11-23 rollout left 11 waiting runners without
+  `pkgcache` and their pip installs failed. Rollback: remove the `pkgcache` block from `/usr/local/sbin/hmlab-ci-job` (new jobs use
   the registries) and `docker rm -f hmlab-ci-pkg-cache`. Jobs then install straight from the
   registries: slower, but correct.
 - DNS: `qm guest exec <id> -- unbound-control stats_noreset` (cache hits, `num.expired` answers
