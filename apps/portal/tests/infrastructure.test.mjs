@@ -88,3 +88,31 @@ test('database disk follows the current claim and falls back to kubelet volume u
   assert.equal(kit.backupDisk, 700, 'the local probe wins when it has a value');
   assert.equal(stage.volumeDisk, null, 'other namespaces are ignored');
 });
+
+test('OpenEBS view joins logical volumes to claims and lists leaks', async()=>{
+  const lv=(name,node,state='Ready')=>({metadata:{name,creationTimestamp:'2026-11-21T00:00:00Z'},spec:{ownerNodeID:node,volGroup:'hmlab-lvm',capacity:'2147483648'},status:{state}});
+  const pv=(name,claim,phase='Bound')=>({metadata:{name},spec:{capacity:{storage:'2Gi'},storageClassName:'hmlab-lvm',persistentVolumeReclaimPolicy:'Retain',
+    claimRef:{namespace:'hmlab-projects',name:claim},csi:{driver:'local.csi.openebs.io'}},status:{phase}});
+  const items={
+    '/apis/local.openebs.io/v1alpha1/lvmnodes':[{metadata:{name:'k8s-w01'},volumeGroups:[{name:'hmlab-lvm',size:'307196Mi',free:'266236Mi',lvCount:3,pvCount:1}]}],
+    '/apis/local.openebs.io/v1alpha1/lvmvolumes':[lv('pvc-a','k8s-w01'),lv('pvc-b','k8s-w01'),lv('pvc-orphan','k8s-w01')],
+    '/api/v1/persistentvolumes':[pv('pvc-a','kit-db-1'),pv('pvc-b','old-db-1','Released'),pv('pvc-gone','lost-db-1')]
+  };
+  const snapshot=await infrastructureMonitor(async path=>({status:200,data:{items:items[path.split('?')[0]]||[]}}),{},'platform','db')();
+  const {nodes,volumes,missing}=snapshot.openebs;
+  assert.deepEqual(nodes,[{name:'k8s-w01',node:'k8s-w01',volumeGroup:'hmlab-lvm',sizeBytes:307196*2**20,freeBytes:266236*2**20,volumes:3,physicalVolumes:1}]);
+  assert.deepEqual(volumes.map(v=>[v.name,v.namespace,v.pvPhase,v.capacityBytes]),[
+    ['kit-db-1','hmlab-projects','Bound',2**31],['old-db-1','hmlab-projects','Released',2**31],['pvc-orphan','','No PersistentVolume',2**31]]);
+  assert.deepEqual(missing,[{name:'pvc-gone',claim:'hmlab-projects/lost-db-1',phase:'Bound'}]);
+  assert.ok(!snapshot.errors.some(error=>error.source.startsWith('OpenEBS')));
+});
+
+test('OpenEBS view is absent without the OpenEBS API, and denied access is reported', async()=>{
+  const without=await infrastructureMonitor(async path=>path.startsWith('/apis/local.openebs.io/')?{status:404,data:{}}:{status:200,data:{items:[]}},{},'platform','db')();
+  assert.equal(without.openebs,null);
+  assert.ok(!without.errors.some(error=>error.source.startsWith('OpenEBS')));
+  const denied=await infrastructureMonitor(async path=>path.startsWith('/apis/local.openebs.io/')?{status:403,data:{}}:{status:200,data:{items:[]}},{},'platform','db')();
+  assert.deepEqual(denied.openebs,{nodes:[],volumes:[],missing:[]});
+  assert.deepEqual(denied.errors.filter(error=>error.source.startsWith('OpenEBS')).map(error=>error.message),
+    ['Kubernetes returned HTTP 403','Kubernetes returned HTTP 403']);
+});

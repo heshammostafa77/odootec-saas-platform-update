@@ -17,3 +17,4 @@ test('resource scopes match the historical selector and totals retain missing-da
  assert.deepEqual(resourceTotal(rows,'cpu','max'),{value:0.8,missing:1});
  assert.deepEqual(resourceTotal([{cpu:null}],'cpu','sum'),{value:null,missing:1});
 });
+test('OpenEBS view is selectable and its snapshot section is optional',()=>{const raw=demoInfrastructure();assert.equal(infrastructureSelection('?view=openebs').view,'OpenEBS');assert.equal(parseInfrastructure(raw).openebs,null);const s=parseInfrastructure({...raw,openebs:{nodes:[{node:'w1',sizeBytes:10,freeBytes:4}],volumes:[{name:'kit-db-1',namespace:'p',state:'Ready',pvPhase:'Bound'}],missing:'bad'}});assert.equal(s.openebs?.nodes[0].node,'w1');assert.equal(s.openebs?.volumes[0].name,'kit-db-1');assert.deepEqual(s.openebs?.missing,[]);});
