@@ -16,6 +16,7 @@ Readings from Prometheus: `hmlab2` packages at 73 °C and 77 °C (high 85 °C, c
 `hmlab` at 38 °C (critical 100 °C). Replaying that week fired neither alert. `hmlab2` idles warm for its
 load: plan cleaning, a BIOS fan-mode check and, if needed, repasting in a maintenance window. Not urgent.
 See [monitoring README](../providers/hmlab/manifests/monitoring/README.md#proxmox-cpu-temperature).
+
 ## Infrastructure OpenEBS tab and LVM allocate/release check (2026-11-23)
 
 - **Live check of OpenEBS LVM (`hmlab-lvm`)** in a throwaway namespace `lvm-check-poc` (deleted
