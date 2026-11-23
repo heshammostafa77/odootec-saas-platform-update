@@ -2154,6 +2154,14 @@ self-service, trial clean-up and customer repositories. Customer: the "taking lo
 message. All new shots use sample data from a local UI and Store build; the Demos Guide is unchanged
 because the Demos UI did not change.
 
+2026-11-23 (docs only): all four guides and PDFs cover the features merged since PR #347. Portal:
+the owner's "Projects by GitHub users" group and the GitHub account picker in Create New (images
+`portal/31`, `32`). Admin: SaaS Packages account and repository pickers (new `admin/50`), merged Kit
+releases accepted in Updates, the folded "Last rollout" history (`admin/61`) and Settings → Trials
+with Reset trial (`admin/60`). Customer: the "Show retired subscriptions" toggle (`customer/18`) and
+the Odoo sign-in rate limit. Demos: the compact All demos table (new `demos/14`). Sample data only;
+the OpenEBS Infrastructure tab is not covered because no guide documents Infrastructure.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.
