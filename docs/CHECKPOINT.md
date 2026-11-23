@@ -36,8 +36,9 @@ written disabled, the datacenter firewall is on with ACCEPT policies, and VM 220
 firewall in test mode (out only to the portal Gateway on 80/443, IP and MAC filter, all else
 dropped). The Proxmox UI, the three portals, the nodes, the backup storage VM and the CI runners
 answered before and after. Bridged traffic now passes iptables, so `INVALID` packets are dropped
-for all VMs on `vmbr0`. Rollback: delete `cluster.fw` and `host.fw`, `pve-firewall restart`. Before
-the first start: a static address and the owner's SSH key through cloud-init.
+for all VMs on `vmbr0`. Rollback: delete `cluster.fw` and `host.fw`, `pve-firewall restart`. Cloud-init
+now has the fixed address, user `pentest` and a dedicated VM-only key from `k8s-cp01`. Before the
+first start: an `IN` rule for SSH from `k8s-cp01` only, and the setup rules (`TEST-VM.md` step 3).
 
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
 
