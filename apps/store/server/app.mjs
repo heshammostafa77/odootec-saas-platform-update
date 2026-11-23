@@ -1,4 +1,5 @@
 import express from 'express';
+import { markRetiredTargets } from './rollout-history.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { enqueue, transaction } from './db.mjs';
@@ -793,7 +794,17 @@ export function storeApp({ db, provider, env = process.env }) {
       if (input.targets.some(t=>!urls.get(t.id) || new URL(urls.get(t.id)).hostname!==t.host))
         return error(res,409,'A selected customer changed. Refresh and review the selection.');
     }
-    try { res.status(input?.action==='start'?202:200).json(await provider.rollout(input,solution)); }
+    try {
+      const result=await provider.rollout(input,solution);
+      // A finished rollout is history: say which of its customers have been retired since.
+      const targets=result?.rollout?.targets;
+      if (Array.isArray(targets) && targets.length) {
+        const ids=targets.map(t=>t?.id).filter(id=>typeof id==='string' && uuid.test(id));
+        const {rows}=ids.length ? await db.query("SELECT id,CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE status END AS status FROM subscriptions WHERE id=ANY($1::uuid[])",[ids]) : {rows:[]};
+        result.rollout.targets=markRetiredTargets(targets,new Map(rows.map(row=>[row.id,row.status])));
+      }
+      res.status(input?.action==='start'?202:200).json(result);
+    }
     catch (failure) {
       if ([409,422].includes(failure.status)) return error(res,failure.status,failure.detail || 'Review the rollout and try again.');
       error(res,502,'HMLAB could not load or save the rollout.');

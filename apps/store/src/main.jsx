@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { activeRollout, rolloutHeading, rolloutSummary } from './rollout-view.js';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import './console/console.css';
@@ -1114,7 +1115,7 @@ function Updates({account}) {
   const rows=data?.subscriptions || [];
   const current=rows.find(row=>row.id===selected);
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const rolloutActive=['scheduled','running','paused'].includes(rollout?.phase);
+  const rolloutActive=activeRollout(rollout);
   const release=targets[0]?.release;
   function changeSolution(event) {
     setSolution(event.target.value);
@@ -1178,16 +1179,18 @@ function Updates({account}) {
     <ErrorNotice message={rolloutQuery.error}/>
     {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
     {rollout && <section className="panel dashboard-stack" aria-label="Latest rollout">
-      <div className="detail-title"><h2>Rollout <code>{rollout.release.slice(0,8)}</code></h2><span className="badge" data-tone={({scheduled:'info',running:'info',paused:'warn',succeeded:'ok',cancelled:'mute'})[rollout.phase]}>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}</span></div>
+      <div className="detail-title"><h2>{rolloutHeading(rollout)} <code>{rollout.release.slice(0,8)}</code></h2><span className="badge" data-tone={({scheduled:'info',running:'info',paused:'warn',succeeded:'ok',cancelled:'mute'})[rollout.phase]}>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}</span></div>
       <p>{({scheduled:'Scheduled',running:'Running',paused:'Paused',succeeded:'Succeeded',cancelled:'Cancelled'})[rollout.phase]}
         {' · '}{new Date(rollout.startAt).toLocaleString()} ({timeZone})</p>
       {rollout.phase==='paused' && <p>Remaining customers are on hold. Review the failed update before cancelling and approving a new rollout for the remaining customers.</p>}
-      <ol>{rollout.targets.map(target=><li key={target.id}>
+      {(()=>{const list=<ol>{rollout.targets.map(target=><li key={target.id}>
         <strong>{target.host}</strong>{' · '}{updateLabels[target.phase] || 'Pending'}
+        {target.retired && <>{' '}<span className="badge" data-tone="mute">Retired since</span></>}
         {target.message && <div>{target.message}</div>}
         {target.build && <div className="backup-id">Build {target.build}</div>}
         {target.backup && <div>Rollback snapshot retained</div>}
-      </li>)}</ol>
+      </li>)}</ol>;
+        return activeRollout(rollout) ? list : <details><summary>{rolloutSummary(rollout)}</summary>{list}</details>;})()}
       {['scheduled','paused'].includes(rollout.phase) && <div className="actions">
         <button type="button" className="button outline" disabled={busy} onClick={event=>changeRollout(event,'cancel')}>Cancel rollout</button>
       </div>}
