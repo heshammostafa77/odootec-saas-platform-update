@@ -2636,6 +2636,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const visible=[];
         for(const pilot of catalog){const state=await project(pilot),r=projectRole(session,ownerSession,state?.data);if(!r)continue;
           const item=await describePilot(pilot,true);item.role=r;
+          // The owner sees which projects GitHub users (project creators) made; never sent to anyone else.
+          if(ownerSession(session)&&typeof state?.data.createdBy==='string'&&/^[A-Za-z0-9-]{1,39}$/.test(state.data.createdBy)&&
+            state.data.createdBy.toLowerCase()!==config.owner.toLowerCase())item.createdBy=state.data.createdBy;
           if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
         }

@@ -1,6 +1,6 @@
 import {StrictMode,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {creatorNote,parseCatalog,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
+import {creatorNote,parseCatalog,projectGroups,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
 import './console/console.css';
 import {AccountMenu,Icon,ThemeToggle,logoUrl} from './console/ui';
@@ -35,6 +35,7 @@ function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navig
   <div><dt>Version</dt><dd>{project.odooVersion} {project.odooEdition}</dd></div>
   <div><dt>Location</dt><dd>HMLAB</dd></div>
   <div><dt>Branch</dt><dd>{project.branch}</dd></div>
+  {project.createdBy&&<div><dt>Created by</dt><dd><a href={'https://github.com/'+project.createdBy} target="_blank" rel="noopener noreferrer">{project.createdBy}</a>{project.trial&&<span className="badge trial-badge">Trial</span>}</dd></div>}
  </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={previewHref(project.name,'',1,demo)} onClick={event=>localClick(event,()=>navigate(project.name))}>Open ›</a></footer></article>;
 }
 function App(){
@@ -110,7 +111,9 @@ function App(){
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&commandConsole&&<ConsoleHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&sidebarStudio&&<StudioHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!saasSubscriptions&&!redesign&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
- <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projects.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+ <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projectGroups(projects).own.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+ {projectGroups(projects).users.length>0&&<><h2 className="project-group-title">Projects by GitHub users <small>({projectGroups(projects).users.length})</small></h2>
+ <div className="grid">{projectGroups(projects).users.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div></>}
  {catalog.creator&&<p className="status creator-allowance">Project creator: {catalog.creator.used} of {catalog.creator.maxProjects} projects used. {creatorNote(catalog.creator)}</p>}
  {!projects.length&&<p className="empty">{query?'No projects match your search.':'No projects yet.'}{query&&<> <button className="link" onClick={()=>setQuery('')}>Clear search</button></>}</p>}
  <p className="refresh-note">Updates every 15 seconds · Open shows branch History.</p></section>}

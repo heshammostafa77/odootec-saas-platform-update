@@ -417,3 +417,15 @@ test('Delete Project returns at once and runs in the background; a second click 
  Object.assign(f.parent.data,{projectDeletion:'requested',saasOrderId:'7'});
  assert.deepEqual(await f.handler.resumeDeletions(),['other'],'SaaS projects are never resumed here');
 });
+test('the owner sees which GitHub user created a project; no one else receives createdBy',async()=>{
+ const f=fixture(),owner={login:'owner',id:1};
+ Object.assign(f.parent.data,{createdBy:'creator',createdById:'50',collaborators:JSON.stringify([{id:50,login:'creator',role:'admin'},{id:20,login:'developer',role:'developer'}])});
+ f.other.data.createdBy='Owner';
+ const own=(await f.call('/api/projects',owner)).body.projects;
+ assert.equal(own.find(p=>p.name==='sample').createdBy,'creator');
+ assert.equal(own.find(p=>p.name==='other').createdBy,undefined,'a project the owner created is the owner\'s');
+ for(const user of [{login:'creator',id:50},{login:'developer',id:20}])
+  assert.doesNotMatch(JSON.stringify((await f.call('/api/projects',user)).body.projects),/createdBy/,user.login);
+ f.parent.data.createdBy='not a login';
+ assert.equal((await f.call('/api/projects',owner)).body.projects.find(p=>p.name==='sample').createdBy,undefined);
+});
