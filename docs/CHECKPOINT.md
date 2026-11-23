@@ -2095,10 +2095,14 @@ pruned by the schedule (deleting a retired subscription still keeps three for 12
 - Not yet checked: the first 01:00 UTC backup run after the deploy. The PDF guides in PR #115 may
   still show the removed field.
 
-## Demos: creation date and time (repository only, 2026-11-23)
+## Demos: build time for each demo (repository only, 2026-11-23)
 
-- My demos cards (consultant) and Admin → All demos now show when a demo was created as date and
-  time (`dateTime`, browser time zone) instead of the date only. `apps/demos/src` only; no API change.
+- My demos cards (consultant: *Build time*) and Admin → All demos (under the status) and its Errors
+  dialog show how long a demo took to build: `ready_at - created_at`, for example *Built in 6 min 12 s*.
+  While a demo is requested or provisioning it shows the time so far; a demo that never became ready
+  shows none. `ready_at` is set once, when the provisioning job first sees the demo ready, so the time
+  includes the job's polling delay. Helper `apps/demos/src/build-time.js`, unit test in
+  `tests/unit.test.mjs`. UI only; no API or schema change.
 - Not deployed: the demos portal image must be rebuilt and rolled out as a separate step.
 
 ## Operation guides with screenshots (docs only)

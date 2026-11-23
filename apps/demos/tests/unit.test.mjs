@@ -7,6 +7,7 @@ import { engine, engineHost, recentErrors, validLabel } from '../server/engine.m
 import { failureSummary } from '../server/jobs.mjs';
 import { email } from '../server/mail.mjs';
 import { startFakeEngine } from './fake-engine.mjs';
+import { buildTime, formatDuration } from '../src/build-time.js';
 
 const file = path => fileURLToPath(new URL(path, import.meta.url));
 
@@ -67,4 +68,16 @@ test('the chart publishes only the portal host and keeps Secrets as references',
   assert.match(values, /listener: https-demos/);
   assert.match(values, /host: portal\.demos\.dev\.odootec\.com/);
   assert.doesNotMatch(values, /password:|token:\s*\S{8,}/i);
+});
+
+test('build time runs from the request to the first time the demo was ready', () => {
+  assert.equal(formatDuration(42000), '42 s');
+  assert.equal(formatDuration(6 * 60000 + 12000), '6 min 12 s');
+  assert.equal(formatDuration(10 * 60000), '10 min');
+  assert.equal(formatDuration(75 * 60000), '1 h 15 min');
+  const created_at = '2026-11-23T10:00:00Z';
+  assert.equal(buildTime({ created_at, ready_at:'2026-11-23T10:06:12Z', status:'ready' }).label, 'Built in 6 min 12 s');
+  assert.equal(buildTime({ created_at, ready_at:null, status:'provisioning' }, Date.parse('2026-11-23T10:03:00Z')).label, 'Building · 3 min so far');
+  assert.equal(buildTime({ created_at, ready_at:null, status:'failed' }), null);
+  assert.equal(buildTime({ created_at:null, ready_at:null, status:'ready' }), null);
 });

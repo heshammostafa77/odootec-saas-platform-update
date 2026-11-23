@@ -1,7 +1,8 @@
 // Consultant screens: My demos (mockup: dashboard), New demo (mockup: new-demo), Templates, Profile.
 import React, { useEffect, useMemo, useState } from 'react';
 import { RecoveryCodes, Enroll } from './auth.jsx';
-import { api, artClass, copy, dateTime, daysUntil, demoState, ErrorNotice, Field, Modal, Pill, plural, shortDate, useData } from './lib.jsx';
+import { api, artClass, copy, daysUntil, demoState, ErrorNotice, Field, Modal, Pill, plural, shortDate, useData } from './lib.jsx';
+import { buildTime } from './build-time.js';
 
 const suggestLabel = text => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
 
@@ -61,7 +62,8 @@ function DemoCard({ demo, quota, templates, onAction }) {
       <h3>{demo.company}</h3><div className="url">{demo.host || demo.label + '…'}</div>
       <dl>
         <dt>Template</dt><dd>{demo.template_name}{demo.odoo_release ? ' · ' + demo.odoo_release.replace('-enterprise', '.0 EE') : ''}</dd>
-        <dt>Created</dt><dd>{dateTime(demo.created_at)}</dd>
+        <dt>Created</dt><dd>{shortDate(demo.created_at)}</dd>
+        {buildTime(demo) && <><dt>Build time</dt><dd>{buildTime(demo).label.replace(/^Built in /, '')}</dd></>}
         {demo.status === 'stopped' ? <><dt>Deleted on</dt><dd>{shortDate(demo.delete_after)} <Pill tone="warn">stopped</Pill></dd></> :
           <><dt>Expires</dt><dd>{shortDate(demo.expires_at)} <Pill tone={days <= demo.warning_days ? 'warn' : 'grey'}>in {plural(Math.max(days, 0), 'day')}</Pill></dd></>}
         {pinned && demo.template_commit && pinned !== demo.template_commit && <><dt>Template</dt><dd className="muted">Updated since this demo was created</dd></>}
