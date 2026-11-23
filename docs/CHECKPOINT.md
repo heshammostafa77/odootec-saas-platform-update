@@ -38,8 +38,10 @@ dropped). The Proxmox UI, the three portals, the nodes, the backup storage VM an
 answered before and after. Bridged traffic now passes iptables, so `INVALID` packets are dropped
 for all VMs on `vmbr0`. Rollback: delete `cluster.fw` and `host.fw`, `pve-firewall restart`. Cloud-init
 now has the fixed address, user `pentest` and a dedicated VM-only key from `k8s-cp01`. The VM firewall
-also allows SSH in from `k8s-cp01` only (applied 2026-11-23). Before the first start: the setup
-rules for tool installs (`TEST-VM.md` step 3).
+also allows SSH in from `k8s-cp01` only (applied 2026-11-23). Setup done the same day:
+tools installed in setup mode (ZAP from the Snap store, because GitHub release downloads ran at about
+3 KB/s), setup rules removed, isolation check passed on every line, snapshot `tools-ready`, VM
+**stopped**. Next: the owner's prerequisites (dates, rules of engagement, test accounts).
 
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
 
