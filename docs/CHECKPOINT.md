@@ -63,6 +63,13 @@ tools installed in setup mode (ZAP from the Snap store, because GitHub release d
 3 KB/s), setup rules removed, isolation check passed on every line, snapshot `tools-ready`, VM
 **stopped**. Next: the owner's prerequisites (dates, rules of engagement, test accounts).
 
+**2026-11-23, owner-approved, signed-out checks run** (19:20–20:10 UTC, from VM 220):
+headers, TLS, 47 unauthenticated paths, cross-site and Shell origin refusals, forged cookies,
+unsigned webhooks, ffuf discovery, nuclei (1 524 templates, 0 matches) and sign-in throttling with
+made-up addresses. All passed; four Info notes. See
+[RESULTS-2026-11-23-signed-out.md](security/pentest/RESULTS-2026-11-23-signed-out.md). VM 220 is
+stopped. Next: the owner creates the test accounts; signed-in Phase A, then Phase B.
+
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
 
 PR #398 (`d254475`) deployed, image `sha256:171177f4…`. This follows #396 after the owner's feedback.
