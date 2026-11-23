@@ -278,6 +278,8 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          # Proxmox runners: ALPINE_MIRROR (the VM's package cache) when the job network has one.
+          build-args: ${{ steps.buildkit.outputs.build-args }}
           load: true
           push: false
           tags: ci/${{ matrix.name }}:${{ github.sha }}

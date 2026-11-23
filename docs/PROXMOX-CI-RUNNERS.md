@@ -55,7 +55,7 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
      <name>         runner container (shares that network namespace), runs one job, exits
    then the containers, their volumes and the network are deleted
    hmlab-ci-mirror  Docker Hub pull-through cache (read-only proxy)
-   hmlab-ci-pkg-cache  npm and PyPI cache (nginx, read-only proxy; VM 210 only)
+   hmlab-ci-pkg-cache  npm, PyPI and Alpine cache (nginx, read-only proxy; VM 210 only)
    hmlab-ci-refresh daily: rebuild runner image on latest official runner, prune
    unbound          caching resolver on 127.0.0.1 and 169.254.53.53 (dummy interface hmlab-dns)
 ```
@@ -106,6 +106,16 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   from those registries; they cannot store content, so it cannot be poisoned by a pull request, and
   `npm ci` still checks every package against `package-lock.json`. Lockfiles keep their
   registry.npmjs.org URLs. If the container is missing, jobs use the registries directly.
+- Alpine packages in image builds come from the same cache (port 8073, `/alpine/`, from
+  dl-cdn.alpinelinux.org; indexes 10 minutes, packages 30 days). BuildKit cannot resolve
+  `pkgcache`, so `scripts/ci/hmlab-buildkit-mirror.sh` passes its address as the build argument
+  `ALPINE_MIRROR=http://<address>:8073/alpine`, and a Dockerfile that runs `apk add` rewrites a
+  copy of `/etc/apk/repositories` and uses it with `--repositories-file` (the image keeps the
+  standard repositories). apk checks the signed index and every package's hash. Without the cache
+  (or one without the Alpine server, checked on port 8073) the argument is empty and apk uses
+  dl-cdn directly. On 2026-11-23 dl-cdn gave HMLAB about
+  34 KB/s: `apk add git` in the portal-catalog build ran past the 20-minute job limit and
+  cancelled main's CI. Tested on VM 210: the first build fetched in 5 minutes, the second in 3 s.
 - `ci.yml` uses the GitHub npm/pip cache only on GitHub-hosted runners (`GITHUB_CACHE`, same rule
   as `runs-on`). Docker layers use `type=gha` in the CI image builds on GitHub-hosted runs only.
   The Proxmox runners neither save that cache (uploading it stalled for 12+ minutes: HMLAB is on
