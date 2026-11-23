@@ -3,6 +3,43 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Settings → Trials: `platform-setup` 272, `platform-ui-preview` 103 (2026-11-23)
+
+PR #392 (`fee411f`) deployed. A new owner-only **Settings → Trials** screen (also in the Studio
+sidebar) lists every GitHub account that used its free trial (`trials-<githubId>` in
+`subscription-activation-codes`), with its login and each trial project's state: running, ended,
+subscribed, being deleted or deleted.
+
+- **Reset trial** replaces the manual SQL reset. It is allowed only when every trial project of
+  that account is deleted, and the project list the owner saw must still match (409 otherwise).
+  It removes `trials-<id>` and any orphan derived trial code, so the same name can start again.
+  Each reset is logged as `Trial reset: github id … by …`.
+- **API:** `GET`/`DELETE /api/admin/trials` (owner, origin and `X-HMLAB-Project` checks).
+- **Deploy:**
+  - portal render diff: `project-creators.mjs`, `subscriptions.mjs`, `github.mjs.gz` and the checksum;
+  - UI: the new bundle and its file list;
+  - both manifests equal their renders, and both values are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303, `/api/admin/trials` 403 without a session;
+  the served `index-CTj4pIct.js` contains the Trials screen.
+
+## Projects shows who created each project: `platform-setup` 271, `platform-ui-preview` 102 (2026-11-23)
+
+PR #390 (`693589a`) deployed. The owner's Projects page lists their own projects under **Your
+Projects**. Projects that GitHub users created through self-service appear below, under **Projects by
+GitHub users (N)**, with a **Created by** row (linked GitHub login) and a **Trial** badge. Search also
+matches the creator's login.
+
+- **API:** `/api/projects` adds `createdBy` (from the project record) for the owner session only.
+  Creators, collaborators and owner-created projects never receive it.
+- **Deploy:** render diffs were `github.mjs.gz` (portal) and the new bundle (UI). Both manifests
+  equal their renders, and both values are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303; the served `index-DABK5-BQ.js` contains the
+  new section.
+- **Trial reset, same night:** `heshamoscp` (GitHub ID 359612434) had used its one trial on
+  `gh-heshamoscp-project2`, which had already been deleted. The `trials-359612434` key was removed
+  from the `subscription-activation-codes` record. Rollback copy:
+  `~/.hmlab/trial-reset-heshamoscp-20261123-0117/`.
+
 ## Store hides retired subscriptions: `odootec-store` 80 (2026-11-22)
 
 PR #387 (`383cc12`) deployed, image `sha256:b80b5258…`. The customer account's instance picker (My
