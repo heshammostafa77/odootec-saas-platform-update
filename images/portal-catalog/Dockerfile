@@ -1,6 +1,12 @@
 # Pinned by digest; Dependabot proposes digest updates.
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
-RUN apk add --no-cache git
+# ALPINE_MIRROR: set by CI on the Proxmox runners (scripts/ci/hmlab-buildkit-mirror.sh) to the
+# runner VM's package cache. Used for this install only; the image keeps the standard repositories.
+ARG ALPINE_MIRROR=
+RUN sed "s#^https://dl-cdn.alpinelinux.org/alpine#${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}#" \
+    /etc/apk/repositories > /tmp/repositories \
+  && apk add --no-cache --repositories-file /tmp/repositories git \
+  && rm /tmp/repositories
 WORKDIR /opt/portal-catalog
 COPY package.json package-lock.json ./
 # npm, npx, corepack and yarn are only needed for the install step; removing them drops the
