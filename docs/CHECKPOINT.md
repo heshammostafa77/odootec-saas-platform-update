@@ -20,6 +20,21 @@ was done on its own row, not as a rollout, so the old card stayed on top.
 - **Checks:** web and worker 1/1; `/`, `/sign-in` and `/account` return 200 (`/account` returned 503
   once during the restart); the served bundle contains the new card.
 
+## Demos portal shows demo creation time: `odootec-demos` 15 (2026-11-23)
+
+PR #402 (`1bb00e5`) deployed, image `sha256:ce123e0f…` (publish run 45184182981). The time runs
+from `created_at` (the consultant's request) to `ready_at`, so it includes any wait in the queue.
+No server or schema change; `apps/demos/src/creation-time.js`.
+
+- **Consultant, My demos card:** a "Creation time" row, or "Creating: N so far" while the demo is
+  being built.
+- **Administrator:** in All demos, "Created in …" under the status; in the Errors dialog, a
+  "Creation time" row. A demo that failed before becoming ready shows no time.
+- **Deploy:** `--reset-then-reuse-values --set image=…`. The render diff was the image on web and
+  worker only, and only `image` changed in values.
+- **Checks:** web and worker 1/1; `/`, `/sign-in` and `/api/session` return 200; the served bundle
+  contains the new labels. Rollback: `helm rollback odootec-demos 14`.
+
 ## Proxmox CPU temperature alerts live: PrometheusRule `hmlab-capacity` (2026-11-23)
 
 New group `hmlab-proxmox-thermal` in `providers/hmlab/manifests/monitoring/alerts.yaml`:
