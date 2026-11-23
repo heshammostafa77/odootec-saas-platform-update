@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
+
+PR #398 (`d254475`) deployed, image `sha256:171177f4…`. This follows #396 after the owner's feedback.
+A finished rollout is shown only while at least one of its customers is still active, and lists only
+those. The 13 Nov rollout (Talabat and aqary, both retired) is no longer shown. Single-customer
+updates, such as KFC's today, stay in that customer's Status column.
+
+- **Deploy:** the render diff was the image on web and worker, plus the schema hook. The manifest
+  equals the render, and only `image` changed in values.
+- **Checks:** web and worker 1/1; `/`, `/sign-in` and `/account` return 200; the served bundle
+  contains the change.
+- **Kit release:** the Kit's PRD is now at `a99cb666` ("Update 2 by HM"). Customers still pin
+  `81e5fed2`; the owner pins the new commit in Settings → SaaS Packages to offer it as an update.
+
 ## Store Updates show the last rollout as history: `odootec-store` 81 (2026-11-23)
 
 PR #396 (`4977a71`) deployed, image `sha256:c9b3a0ad…`. Store → Admin → Updates had kept showing the
