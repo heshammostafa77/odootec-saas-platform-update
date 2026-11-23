@@ -3,17 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Portal pentest prepared, not started (2026-11-23)
+## Portal pentest prepared; test VM created, not started (2026-11-23)
 
-Documentation only: [`docs/security/pentest/`](security/pentest/README.md) holds the plan for a
+[`docs/security/pentest/`](security/pentest/README.md) holds the plan for a
 penetration test of the three portals (`portal.dev`, `store.dev`, `portal.demos.dev`): phase A from
 an isolated Proxmox test VM, phase B an external edge pass, phase C a third-party pentest on
-DigitalOcean before go-live. No VM was created, no scan was run, and the Proxmox steps in
-`TEST-VM.md` are **not applied**. A read-only Proxmox check found one flat, non-VLAN bridge and the
+DigitalOcean before go-live. No scan was run. A read-only Proxmox check found one flat, non-VLAN bridge and the
 Proxmox firewall off, so the VM design uses the existing bridge with a Proxmox VM firewall that
 allows only the portal Gateway on 80/443 (a cabled spare port to the FortiGate is the stronger
 option). Next: the owner approves the rules of engagement, sets
 the dates, creates the test accounts and reviews the VM steps.
+
+**Owner-approved, 2026-11-23:** VM 220 `pentest-vm` was created on the Proxmox host as a full clone
+of the Ubuntu 24.04 cloud template (4 vCPU, 8 GiB, 60 GiB, `vmbr0` with `firewall=1`, onboot off).
+It is **stopped and has never booted**. The Proxmox firewall is still disabled and no firewall files
+exist. Before the first start: `TEST-VM.md` steps 2–3 (separate approval), then a static address and
+the owner's SSH key through cloud-init.
 
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
 
