@@ -68,3 +68,18 @@ test('the chart publishes only the portal host and keeps Secrets as references',
   assert.match(values, /host: portal\.demos\.dev\.odootec\.com/);
   assert.doesNotMatch(values, /password:|token:\s*\S{8,}/i);
 });
+
+test('demo creation time runs from the request to ready, or counts while creating', async () => {
+  const { creationTime, formatDuration } = await import('../src/creation-time.js');
+  assert.equal(formatDuration(42_000), '42 s');
+  assert.equal(formatDuration(4 * 60_000 + 12_000), '4 min 12 s');
+  assert.equal(formatDuration(5 * 60_000), '5 min');
+  assert.equal(formatDuration(65 * 60_000), '1 h 5 min');
+  assert.equal(formatDuration(-1), '');
+  const created_at = '2026-11-23T10:00:00Z';
+  assert.deepEqual(creationTime({ status:'ready', created_at, ready_at:'2026-11-23T10:03:40Z' }), { label:'3 min 40 s', pending:false });
+  assert.deepEqual(creationTime({ status:'stopped', created_at, ready_at:'2026-11-23T10:03:40Z' }), { label:'3 min 40 s', pending:false }, 'kept after the demo stops');
+  assert.deepEqual(creationTime({ status:'provisioning', created_at, ready_at:null }, Date.parse('2026-11-23T10:02:00Z')), { label:'2 min so far', pending:true });
+  assert.equal(creationTime({ status:'failed', created_at, ready_at:null }), null, 'a failed demo never became ready');
+  assert.equal(creationTime({ status:'ready', created_at:null }), null);
+});

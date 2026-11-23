@@ -2,6 +2,7 @@
 // Overview, All demos and Activity.
 import React, { useEffect, useState } from 'react';
 import { AccessDialog, DeleteDialog, ExtendDialog } from './consultant.jsx';
+import { creationTime } from './creation-time.js';
 import { api, dateTime, demoState, ErrorNotice, Field, Link, Modal, Pill, plural, relative, shortDate, useData } from './lib.jsx';
 
 const Head = ({ title, children, text }) => <div className="head"><div><p className="eyebrow">Administration</p><h1>{title}</h1>
@@ -135,6 +136,7 @@ export function AllDemos() {
           <div className="muted">{demo.template_name} · <span className="mono">{short(demo.template_commit)}</span></div></td>
         <td>{demo.kind === 'test' ? <Pill tone="info">Template test</Pill> : demo.owner_name || demo.owner_email}<div className="muted">{demo.kind === 'demo' && demo.owner_email}</div></td>
         <td><Pill tone={state.tone} dot>{state.label}</Pill>
+          {creationTime(demo) && <div className="muted nowrap">{creationTime(demo).pending ? 'Creating, ' : 'Created in '}{creationTime(demo).label}</div>}
           {demo.status === 'failed' && demo.last_error && <div className="muted" style={{ color:'var(--bad)', maxWidth:360, whiteSpace:'normal' }}>{demo.last_error}</div>}</td>
         <td className="nowrap">{shortDate(demo.status === 'stopped' ? demo.delete_after : demo.expires_at)}
           <div className="muted">{demo.status === 'stopped' ? 'deleted then' : 'created ' + shortDate(demo.created_at)}</div></td>
@@ -158,6 +160,7 @@ function LogsDialog({ demo, onClose }) {
     <ErrorNotice message={error}/>
     <dl className="facts" style={{ margin:'16px 0' }}><dt>Status</dt><dd>{demoState(demo).label}</dd><dt>Template</dt><dd>{demo.template_name} · <code>{short(demo.template_commit)}</code></dd>
       <dt>Created</dt><dd>{dateTime(demo.created_at)}</dd><dt>Ready</dt><dd>{dateTime(demo.ready_at)}</dd>
+      {creationTime(demo) && <><dt>Creation time</dt><dd>{creationTime(demo).label}</dd></>}
       {data?.lastError && <><dt>Last problem</dt><dd style={{ color:'var(--bad)' }}>{data.lastError}</dd></>}</dl>
     {data && (data.unavailable ? <p className="muted">The engine has no logs for this demo right now.</p> :
       data.errors.length ? data.errors.map((line, i) => <div className="logline" key={i}>{line}</div>) : <p className="muted">No recent errors in the Odoo log.</p>)}
