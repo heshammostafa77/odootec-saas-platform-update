@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## CI runners: Alpine packages through the runner VM's package cache (2026-11-23, not deployed)
+
+On 2026-11-23 dl-cdn.alpinelinux.org gave HMLAB about 34 KB/s. `apk add git` in the
+portal-catalog image build ran past the 20-minute job limit and cancelled main's CI (run
+45229346682); the next PR's job took 10 minutes. The package cache (`hmlab-ci-pkg-cache`,
+`providers/hmlab/ci-runner/vm/pkg-cache.conf`) now also proxies Alpine (port 8073), and
+`scripts/ci/hmlab-buildkit-mirror.sh` passes `ALPINE_MIRROR` to image builds, which
+`images/portal-catalog/Dockerfile` uses for its install only. Tested with a throwaway container on
+VM 210: 301 s uncached, 3 s cached; the built image keeps the standard repositories. **Rollout
+pending:** VM 210's `/etc/hmlab-ci/pkg-cache.conf` must be updated and `hmlab-ci-refresh` run (it
+recreates the cache container). Until then the script finds nothing on port 8073, passes an
+empty `ALPINE_MIRROR`, and builds use dl-cdn as before. See [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md).
+
 ## Portal pentest prepared, not started (2026-11-23)
 
 Documentation only: [`docs/security/pentest/`](security/pentest/README.md) holds the plan for a

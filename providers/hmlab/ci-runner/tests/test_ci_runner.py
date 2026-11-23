@@ -339,6 +339,8 @@ class RenderTest(unittest.TestCase):
         pkg = files['/etc/hmlab-ci/pkg-cache.conf']['content']
         self.assertIn('max_size=20g', pkg)
         self.assertIn('resolver 169.254.53.53', pkg)
+        self.assertIn('listen 8073;', pkg)
+        self.assertIn('set $alpine dl-cdn.alpinelinux.org;', pkg)
         self.assertEqual(files['/usr/local/sbin/hmlab-ci-job']['permissions'], '0755')
         # Local copies: Trivy database and pinned actions, refreshed every 6 hours, read-only in jobs.
         for script in ('hmlab-ci-cache-refresh', 'hmlab-ci-prefetch-actions'):
