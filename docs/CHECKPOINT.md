@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Settings → Trials: `platform-setup` 272, `platform-ui-preview` 103 (2026-11-23)
+
+PR #392 (`fee411f`) deployed. A new owner-only **Settings → Trials** screen (also in the Studio
+sidebar) lists every GitHub account that used its free trial (`trials-<githubId>` in
+`subscription-activation-codes`), with its login and each trial project's state: running, ended,
+subscribed, being deleted or deleted.
+
+- **Reset trial** replaces the manual SQL reset. It is allowed only when every trial project of
+  that account is deleted, and the project list the owner saw must still match (409 otherwise).
+  It removes `trials-<id>` and any orphan derived trial code, so the same name can start again.
+  Each reset is logged as `Trial reset: github id … by …`.
+- **API:** `GET`/`DELETE /api/admin/trials` (owner, origin and `X-HMLAB-Project` checks).
+- **Deploy:**
+  - portal render diff: `project-creators.mjs`, `subscriptions.mjs`, `github.mjs.gz` and the checksum;
+  - UI: the new bundle and its file list;
+  - both manifests equal their renders, and both values are unchanged.
+- **Checks:** `/api/projects` 200, `/github/login` 303, `/api/admin/trials` 403 without a session;
+  the served `index-CTj4pIct.js` contains the Trials screen.
+
 ## Projects shows who created each project: `platform-setup` 271, `platform-ui-preview` 102 (2026-11-23)
 
 PR #390 (`693589a`) deployed. The owner's Projects page lists their own projects under **Your
