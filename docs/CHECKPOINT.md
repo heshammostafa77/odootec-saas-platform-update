@@ -16,9 +16,15 @@ the dates, creates the test accounts and reviews the VM steps.
 
 **Owner-approved, 2026-11-23:** VM 220 `pentest-vm` was created on the Proxmox host as a full clone
 of the Ubuntu 24.04 cloud template (4 vCPU, 8 GiB, 60 GiB, `vmbr0` with `firewall=1`, onboot off).
-It is **stopped and has never booted**. The Proxmox firewall is still disabled and no firewall files
-exist. Before the first start: `TEST-VM.md` steps 2–3 (separate approval), then a static address and
-the owner's SSH key through cloud-init.
+It is **stopped and has never booted**.
+
+**Owner-approved, 2026-11-23:** `TEST-VM.md` steps 2 and 3 applied. The host firewall file is
+written disabled, the datacenter firewall is on with ACCEPT policies, and VM 220 has its own
+firewall in test mode (out only to the portal Gateway on 80/443, IP and MAC filter, all else
+dropped). The Proxmox UI, the three portals, the nodes, the backup storage VM and the CI runners
+answered before and after. Bridged traffic now passes iptables, so `INVALID` packets are dropped
+for all VMs on `vmbr0`. Rollback: delete `cluster.fw` and `host.fw`, `pve-firewall restart`. Before
+the first start: a static address and the owner's SSH key through cloud-init.
 
 ## Store Updates hide all-retired rollouts: `odootec-store` 82 (2026-11-23)
 
