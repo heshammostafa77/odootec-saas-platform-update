@@ -13,7 +13,7 @@ import {environmentStage,healthCounts,initial,projectHealth,repositoryPath,stagi
 // Sidebar Studio (ui-ss): a persistent berry sidebar holds global navigation, administration and the
 // user's projects; a slim top bar carries the page title, jump box, bell and theme. On phones the
 // sidebar becomes a drawer opened from the top bar.
-export type StudioScreen='projects'|'saas'|'infrastructure'|'subscriptions'|'production-sftp'|'saas-packages'|'project-creators';
+export type StudioScreen='projects'|'saas'|'infrastructure'|'subscriptions'|'production-sftp'|'saas-packages'|'project-creators'|'trials';
 export function StudioSidebar({catalog,demo,navigate,screen,project,open,onClose,onInfrastructure}:{catalog:Catalog;demo:boolean;navigate:Navigate;screen:StudioScreen;project:string;open:boolean;onClose:()=>void;onInfrastructure:()=>void}){
  useEffect(()=>{if(!open)return;const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[open,onClose]);
  const admin=(path:string)=>projectsPath()+'?screen='+path+(demo?'&demo=1':'');
@@ -33,6 +33,7 @@ export function StudioSidebar({catalog,demo,navigate,screen,project,open,onClose
     <li>{link('production-sftp',admin('production-sftp'),'database','Production SFTP')}</li>
     <li>{link('saas-packages',admin('saas-packages'),'bag','SaaS Packages')}</li>
     <li>{link('project-creators',admin('project-creators'),'users','Project creators')}</li>
+    <li>{link('trials',admin('trials'),'users','Trials')}</li>
    </ul></nav>}
    {projects.length>0&&<nav aria-labelledby="ss-projects-title"><h2 id="ss-projects-title">Your projects</h2><ul>{projects.map(p=>{const stage=environmentStage(p);return <li key={p.name}><a href={previewHref(p.name,'',1,demo)} aria-current={project===p.name?'page':undefined} onClick={event=>localClick(event,()=>{navigate(p.name);onClose();})}><span aria-hidden="true" className={'pb-dot pb-'+stage.tone+(stage.busy?' pb-busy':'')}/><span className="ss-name">{p.displayName}</span><span className="sr-only">, {stage.label}</span></a></li>;})}</ul></nav>}
    {catalog.user&&<div className="ss-me"><Avatar name={catalog.user} small/><span className="ss-who"><strong>{catalog.user}</strong><small>{catalog.administrator?'Administrator':catalog.creator?'Project creator':'Signed in with GitHub'}</small></span><SignOutForm compact/></div>}

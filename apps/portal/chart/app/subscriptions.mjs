@@ -251,5 +251,36 @@ export function subscriptions(config, kubernetes, catalogRequest = kubernetes) {
     await updateCodes(data => data[key] ? { [key]: null, [data[key]]: null, ['terms-' + data[key]]: null } : true);
   }
 
-  return { list, refresh, renew, issue, terms, reserveTrial, upgradeTrial, setLimits, claim, retire };
+  // Settings → Trials: every GitHub account that has used a free trial, as {userId, projects}.
+  async function trialUsers() {
+    const current = await catalogRequest(registry);
+    if (current.status === 404) return [];
+    if (current.status !== 200) throw new Error('Could not read activation codes.');
+    return Object.entries(current.data.data || {}).filter(([key]) => /^trials-[1-9][0-9]{0,15}$/.test(key)).flatMap(([key, value]) => {
+      try { const projects = JSON.parse(value); return Array.isArray(projects) ? [{ userId: key.slice(7), projects: projects.filter(n => typeof n === 'string') }] : []; }
+      catch { return []; }
+    });
+  }
+
+  // Gives a GitHub account its free trial back. `expected` is the project list the owner saw, so a
+  // trial started meanwhile is never wiped. `codes` are the derived trial codes of those projects;
+  // one no project holds any more (its project is gone) is removed so the same name can start again.
+  async function resetTrial(userId, expected, codes = []) {
+    const userKey = 'trials-' + userId;
+    return updateCodes(data => {
+      if (!data[userKey]) return false;
+      let names; try { names = JSON.parse(data[userKey]); } catch { return false; }
+      if (JSON.stringify(names) !== JSON.stringify(expected)) return false;
+      const update = { [userKey]: null };
+      for (const code of codes) {
+        if (!/^SUB-[A-F0-9]{24}$/.test(code)) continue;
+        const key = digest(code);
+        if (data[key] !== undefined && !Object.entries(data).some(([k, v]) => k.startsWith('project-') && v === key))
+          Object.assign(update, { [key]: null, ['terms-' + key]: null });
+      }
+      return update;
+    });
+  }
+
+  return { list, refresh, renew, issue, terms, reserveTrial, upgradeTrial, setLimits, claim, retire, trialUsers, resetTrial };
 }
