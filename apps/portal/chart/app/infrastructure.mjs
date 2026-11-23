@@ -149,6 +149,19 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         return [];
       }
     }
+    // OpenEBS LVM LocalPV (HMLAB growable volumes). Where the API group is absent (no OpenEBS, e.g.
+    // DigitalOcean) the view is simply not shown, so a 404 is not reported as a collection error.
+    async function openebsList(key, resource, map) {
+      try {
+        const response = await kubernetes('/apis/local.openebs.io/v1alpha1/' + resource + '?limit=1000');
+        if (response.status === 404) return null;
+        if (response.status !== 200) throw new Error('Kubernetes returned HTTP ' + response.status);
+        return response.data.items.map(map);
+      } catch (error) {
+        errors.push({ source: key, message: error.message });
+        return [];
+      }
+    }
     async function metric(key, query) {
       if (!config.prometheusUrl) {
         errors.push({ source: key, message: 'Prometheus is not configured.' });
@@ -193,7 +206,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
     const [rawNodes, namespaces, pods, rawPvs, rawPvcs, deployments, statefulsets, daemonsets,
       databases, backups, schedules, stores, services, gateways, routes, certificates, events,
       cpu, memory, volumes, scrapeTargets, podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, scratchDisk, scratchPeak,
-      names, buildRecords, version, apiReady, diskAvailable, memoryAvailable] = await Promise.all([
+      names, buildRecords, version, apiReady, diskAvailable, memoryAvailable, lvmNodes, lvmVolumes] = await Promise.all([
       list('nodes', '/api/v1/nodes', object => object),
       list('namespaces', '/api/v1/namespaces', object => ({ ...identity(object), phase: object.status.phase })),
       list('pods', '/api/v1/pods', object => ({
@@ -302,7 +315,18 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
       kubernetes('/readyz', undefined, 'GET', { plainText: true })
         .then(result => result.status === 200 && result.data.trim() === 'ok').catch(() => null),
       metric('worker available disk',freshHost('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
-      metric('worker available memory',freshHost('node_memory_MemAvailable_bytes'))
+      metric('worker available memory',freshHost('node_memory_MemAvailable_bytes')),
+      openebsList('OpenEBS LVM nodes', 'lvmnodes', object => (object.volumeGroups || []).map(group => ({
+        name: object.metadata.name, node: object.metadata.name, volumeGroup: group.name,
+        sizeBytes: measure(() => quantity(group.size)), freeBytes: measure(() => quantity(group.free)),
+        volumes: group.lvCount ?? null, physicalVolumes: group.pvCount ?? null
+      }))),
+      openebsList('OpenEBS LVM volumes', 'lvmvolumes', object => ({
+        volume: object.metadata.name, node: object.spec?.ownerNodeID || '', volumeGroup: object.spec?.volGroup || '',
+        capacityBytes: measure(() => quantity(object.spec?.capacity)), state: object.status?.state || 'Unknown',
+        error: object.status?.error?.message || '', createdAt: object.metadata.creationTimestamp,
+        deleting: Boolean(object.metadata.deletionTimestamp)
+      }))
     ]);
     const nodes = rawNodes.map(object => ({
         ...identity(object), conditions: conditions(object), ready: truth(object, 'Ready'),
@@ -327,6 +351,19 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         requestBytes: measure(() => quantity(object.spec.resources?.requests?.storage)),
         storageClass: object.spec.storageClassName || '', accessModes: object.spec.accessModes || []
     }));
+    // Each LVM volume is joined to its PersistentVolume and claim. A logical volume without a PV, or an
+    // OpenEBS PV without a logical volume, is listed so leaks and failed deletions are visible.
+    const openebs = lvmNodes === null && lvmVolumes === null ? null : (() => {
+      const volumes = (lvmVolumes || []).map(lv => {
+        const pv = pvs.find(item => item.name === lv.volume);
+        const [namespace = '', claim = ''] = pv?.claim?.split('/') || [];
+        return { ...lv, name: claim || lv.volume, namespace, claim, pvPhase: pv?.phase || 'No PersistentVolume',
+          reclaim: pv?.reclaim || '', storageClass: pv?.storageClass || '' };
+      });
+      const missing = pvs.filter(pv => pv.driver === 'local.csi.openebs.io' && !(lvmVolumes || []).some(lv => lv.volume === pv.name))
+        .map(pv => ({ name: pv.name, claim: pv.claim || '', phase: pv.phase }));
+      return { nodes: (lvmNodes || []).flat(), volumes, missing };
+    })();
     const settings = config.provisioning;
     // Local placement only; csi workers are admitted by chooseCsiPlacement (docs/PORTAL-PROVIDERS.md).
     const budget = settings?.projectCapacity?.enabled && storageMode(settings)==='local' && measure(() => placementBudget(settings,true));
@@ -375,7 +412,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
     return {
       checkedAt: new Date().toISOString(), errors, version, apiReady, capacity,
       nodes, namespaces, pods, pvs, pvcs, workloads: [...deployments, ...statefulsets, ...daemonsets],
-      databases, backups, schedules, stores, services, gateways, routes, certificates,
+      databases, backups, schedules, stores, services, gateways, routes, certificates, openebs,
       projectResources: {
         environments: usage.environments.map(row => ({...row, ...names.get(row.name)})),
         jobs: usage.jobs.map(row => ({...row, ...names.get(row.environment), ...builds.get(row.name.replace(/-(copy|check|backup|refresh|upgrade|restore)$/, ''))}))
