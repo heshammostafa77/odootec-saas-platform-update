@@ -168,4 +168,36 @@ spec:
             description: >-
               Prometheus has no metrics from the Store database exporter, so StoreJobsRetrying and StoreJobsGaveUp
               cannot fire. Check PodMonitor odootec-store-postgres and the Store database NetworkPolicy (port 9187).
-
+    # Proxmox host CPU package temperatures, from hmlab-proxmox-exporter (ScrapeConfig proxmox-hosts,
+    # hwmon collector). One alert name with two severities, so the critical alert inhibits the warning.
+    # hmlab2 (two Xeon packages, high 85 °C / critical 95 °C) idles around 66-71 °C and has one-minute
+    # boost spikes up to 94 °C; the `for` durations keep those quiet (zero alerts replaying Nov 16-23).
+    # The exporter being unreachable is covered by the chart's TargetDown alert (job hmlab-proxmox).
+    - name: hmlab-proxmox-thermal
+      rules:
+        - alert: HMLABProxmoxCPUHot
+          expr: |
+            max by (proxmox_host, chip) (node_hwmon_temp_celsius{job="hmlab-proxmox", chip=~"platform_coretemp_.*", sensor="temp1"}) >= 80
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Proxmox host CPU has been at or above 80 °C for 10 minutes.
+            description: >-
+              {{ $labels.proxmox_host }} CPU package {{ $labels.chip }} is at {{ $value }} °C. Its normal range is
+              about 40-75 °C. Check the fans on the Proxmox monitoring page, the room temperature and airflow,
+              and plan cleaning of the heatsinks and fans.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cpu-temperature
+        - alert: HMLABProxmoxCPUHot
+          expr: |
+            max by (proxmox_host, chip) (node_hwmon_temp_celsius{job="hmlab-proxmox", chip=~"platform_coretemp_.*", sensor="temp1"}) >= 92
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Proxmox host CPU is near its critical temperature.
+            description: >-
+              {{ $labels.proxmox_host }} CPU package {{ $labels.chip }} has been at {{ $value }} °C for 2 minutes,
+              close to its 95 °C critical limit, where it slows down. Reduce load (stop CI runners or heavy VMs),
+              check that every fan is spinning, and check the room temperature.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cpu-temperature

@@ -72,6 +72,8 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   `HMLABPostgresMemoryHigh` (80–90 % of the PostgreSQL memory limit, warning),
   `HMLABPostgresMemoryCritical` (> 90 %, critical) and `HMLABPostgresOOMKilled` (critical). Volumes
   only mounted during builds (`*-build-backups`) report no usage and are not covered.
+- Proxmox CPU temperature (`alerts.yaml`, group `hmlab-proxmox-thermal`): `HMLABProxmoxCPUHot`, see
+  [Proxmox CPU temperature](#proxmox-cpu-temperature).
 - `KubeJobFailed` is the HMLAB version in `alerts.yaml` (group `hmlab-jobs`); the chart's own rule is
   disabled in `values.yaml` (`defaultRules.disabled`). It leaves out portal build steps
   `build-<id>-copy|check|backup|refresh|upgrade`: the portal keeps the serving environment unchanged or
@@ -92,3 +94,28 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   --template.text='{{ template "hmlab.email.html" . }}'`.
 - A test notification: post an alert to `/api/v2/alerts` through the API server proxy
   (`kubectl get --raw` is read-only; use `kubectl port-forward` and `curl -XPOST`).
+
+## Proxmox CPU temperature
+
+`hmlab-proxmox-exporter` on both Proxmox hosts (`proxmox/`, ScrapeConfig `proxmox-hosts`, job
+`hmlab-proxmox`) exports the CPU package temperatures (`node_hwmon_temp_celsius`, `chip`
+`platform_coretemp_N`, `sensor="temp1"`). They show on the Portal under Infrastructure Monitoring → Proxmox.
+`HMLABProxmoxCPUHot` e-mails `hmr@odootec.com`:
+
+| Severity | Condition | Limits reported by the CPUs |
+|---|---|---|
+| warning | a package at or above 80 °C for 10 minutes | `hmlab2`: high 85 °C, critical 95 °C |
+| critical | a package at or above 92 °C for 2 minutes (inhibits the warning) | `hmlab`: high and critical 100 °C |
+
+Baseline (November 16–23, 2026): `hmlab2` packages median 66 °C and 71 °C at about 3 % CPU, with
+one-minute boost spikes up to 94 °C; `hmlab` about 40 °C. Replaying that week fired neither alert. An
+unreachable exporter raises the chart's `TargetDown` alert for job `hmlab-proxmox`.
+
+If it fires:
+1. Open the Proxmox page: check that no fan reads 0 RPM and whether the load explains the heat.
+2. Check the room temperature and that the vents are not blocked.
+3. Critical: reduce load on that host (CI runners, heavy VMs). The CPU slows itself down at 95 °C
+   rather than failing, but sustained heat means the cooling needs attention.
+4. Plan a maintenance window (on `hmlab2` it stops the control plane, `k8s-w02` and RustFS): clean the
+   heatsinks, fans and front intake, set the BIOS fan mode to increased cooling, and repaste if cleaning
+   does not help.
