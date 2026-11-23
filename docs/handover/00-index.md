@@ -88,6 +88,7 @@
 | [15-live-verification-2026-11-15.md](15-live-verification-2026-11-15.md) | **[cluster]** Independent read-only verification of documents 00–14 against the live cluster and both source repositories, with the gaps they missed (Store database backup, etcd, installer drift, SFTP image provenance). |
 | [16-external-disk-backup-plan.md](16-external-disk-backup-plan.md) | **[live]** Plan (not yet run) for an encrypted external-disk backup of the HMLAB platform on `hmlab2`, excluding Odoo instances: inventory with sizes, tools, schedule, rotation, restore tests and rebuild order. |
 | [../demos-portal/PLAN.md](../demos-portal/PLAN.md) | **[code]** Proposal (2026-11-19, not built) for a fully separate OdooTec Demos stack: single address `portal.demos.dev.odootec.com` (consultants and admin) backed by an internal-only second portal install (demo engine, own GitHub App), demo instances at `<name>.demos.dev.odootec.com`; mockups and open decisions. |
+| [../security/pentest/README.md](../security/pentest/README.md) | **[code]** Prepared, not started (2026-11-23): pentest plan for the three portals, rules of engagement, isolated Proxmox test VM design (not applied) and per-role checklist. |
 
 ## Unverified
 
