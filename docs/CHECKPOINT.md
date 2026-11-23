@@ -3,6 +3,29 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Infrastructure OpenEBS tab and LVM allocate/release check (2026-11-23)
+
+- **Live check of OpenEBS LVM (`hmlab-lvm`)** in a throwaway namespace `lvm-check-poc` (deleted
+  afterwards): a 1 GiB claim got a Ready logical volume on k8s-w02; 200 MB written; online growth to
+  2 GiB kept the data (md5 OK) and took 2 GiB from the volume group; deleting the claim left the PV
+  Released (Retain, data kept); switching it to Delete (the project-deletion step) removed the PV,
+  the LVMVolume and the logical volume, and k8s-w02 free space returned to 284668 MiB / 13 LVs.
+  Afterwards: 32 LVMVolumes = 32 `hmlab-lvm` PVs, all Ready/Bound, no Released PVs or orphans.
+  Controller log errors (48 h) were retried update conflicts and cancelled gRPC calls only.
+- **OpenEBS tab** (PR 393, merge `ea75807`): Infrastructure → OpenEBS shows each worker's LVM volume
+  group (size, allocated, free, LV count; warn 80 %, bad 90 %), every logical volume joined to its PV
+  and claim, and flags LVs without a PV or OpenEBS PVs without an LV. The infrastructure reader
+  ClusterRole gained read-only `lvmnodes`/`lvmvolumes`. Without the OpenEBS API (404) the view says
+  it is not installed and no collection error is shown.
+- **Deployed 2026-11-23:** `platform-setup` 272 → **273** and `platform-ui-preview` 103 → **104**, both
+  with `--reset-then-reuse-values`. Before each upgrade the live manifest equalled the render of
+  `ea75807^1`; the diffs were the compressed `infrastructure.mjs`, the RBAC rule and app checksum
+  (portal) and the main bundle `index-DV_1B6r-.js` plus `index.html` (UI). After: manifests equal the
+  renders, the service account can list both resources, `/api/projects` 200, `/github/login` 303.
+  Not yet seen signed in: the tab's rendering with live data (an administrator should open
+  `/infrastructure?view=openebs`). Rollback: `helm rollback platform-ui-preview 103` and
+  `helm rollback platform-setup 272`.
+
 ## Settings → Trials: `platform-setup` 272, `platform-ui-preview` 103 (2026-11-23)
 
 PR #392 (`fee411f`) deployed. A new owner-only **Settings → Trials** screen (also in the Studio
