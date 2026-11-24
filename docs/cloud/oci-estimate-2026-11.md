@@ -56,8 +56,18 @@ DigitalOcean estimates, which priced projects and SaaS only.
 | 40 + 40 + 40 | $35.76 | $22.27 | $13.70 |
 | 50 + 50 + 50 | $34.60 | $21.55 | $13.25 |
 
-On OCI ARM (A1), 10 + 10 + 10 costs $34.09 per project, $21.33 per SaaS client and $11.45 per
-demo. ARM needs image changes first (see [ARM](#arm-a1-flex-are-the-images-multi-arch)).
+**Same units on OCI ARM (A1 Flex):**
+
+| Size | Portal project | SaaS client | Demo instance |
+| --- | ---: | ---: | ---: |
+| 10 + 10 + 10 | $34.09 ($409.03 a year) | $21.33 ($255.93 a year) | $11.45 ($137.38 a year) |
+| 20 + 20 + 20 | $32.57 | $20.38 | $11.02 |
+| 30 + 30 + 30 | $31.56 | $19.75 | $10.69 |
+| 40 + 40 + 40 | $31.13 | $19.48 | $10.55 |
+| 50 + 50 + 50 | $31.06 | $19.43 | $10.53 |
+
+The A1 figures use VM.Standard.A1.Flex nodes at 8 OCPU each, with the A1 free allowance. ARM needs
+image changes first (see [ARM](#arm-a1-flex-are-the-images-multi-arch)).
 
 **Recommendation:** start on OKE **Enhanced** in **Jeddah (`me-jeddah-1`)** with backups copied to
 **Riyadh (`me-riyadh-1`)**, so all customer data stays in Saudi Arabia. Use 6 ×

@@ -15,6 +15,7 @@ import math
 SIZES = (10, 20, 30, 40, 50)
 UNITS = ("project", "saas", "demo")
 LABEL = {"project": "Portal project", "saas": "SaaS client", "demo": "Demo instance"}
+TITLE = {"project": "portal project", "saas": "SaaS client", "demo": "demo instance"}
 
 # Requested CPU, memory (GiB) and volumes per unit; HMLAB requests, 2026-11-24.
 SHARED = {"cpu": 2.40 + 0.35, "mem": 7.0 + 0.8}  # platform + demos portal/engine
@@ -187,10 +188,9 @@ def write_pdf(path):
     s.append(Paragraph("Oracle OCI and DigitalOcean: cost per project, SaaS client and demo", h1))
     s.append(Paragraph(
         "One Kubernetes cluster carrying <b>N portal projects + N SaaS clients + N demo instances</b>, "
-        "for N = 10, 20, 30, 40 and 50. Monthly list prices in USD before VAT. OCI prices are from "
-        "Oracle's price list API (updated 2026-11-02, read 2026-11-24). DigitalOcean prices are from its "
-        "pages on 2026-11-17, as in the repository's DigitalOcean estimates. Both are sized the same way: "
-        "on the Kubernetes requests of the current HMLAB configuration, measured on 2026-11-24.", body))
+        "for N = 10, 20, 30, 40 and 50. List prices in USD before VAT (mo = per month, yr = per year, "
+        "DO = DigitalOcean): OCI from Oracle's price list API (updated 2026-11-02), DigitalOcean from its "
+        "pages on 2026-11-17. Both are sized on the Kubernetes requests of the HMLAB configuration, measured on 2026-11-24.", body))
     s.append(Spacer(1, 4))
 
     s.append(Paragraph("1. Selected model and monthly total", h2))
@@ -212,13 +212,16 @@ def write_pdf(path):
         "50 + 50: $2,878.70).", small))
 
     for u in UNITS:
-        s.append(Paragraph(f"{2 + UNITS.index(u)}. Cost per {LABEL[u][0].lower() + LABEL[u][1:]}", h2))
-        rows = [["Size", "OCI per month", "OCI per year", "DigitalOcean per month", "DigitalOcean per year", "Difference / month"]]
+        s.append(Paragraph(f"{2 + UNITS.index(u)}. Cost per {TITLE[u]}", h2))
+        rows = [["Size", "OCI x86 / mo", "OCI x86 / yr", "OCI A1 / mo", "OCI A1 / yr", "DO / mo", "DO / yr"]]
         for n in SIZES:
-            o, d, _ = R[n]
+            o, d, a = R[n]
             rows.append([f"{n} + {n} + {n}", money(o["unit"][u]), money(o["unit"][u] * 12),
-                         money(d["unit"][u]), money(d["unit"][u] * 12), money(o["unit"][u] - d["unit"][u])])
-        s.append(table(rows, [24 * mm, 28 * mm, 28 * mm, 34 * mm, 34 * mm, 30 * mm]))
+                         money(a["unit"][u]), money(a["unit"][u] * 12),
+                         money(d["unit"][u]), money(d["unit"][u] * 12)])
+        t = table(rows, [22 * mm] + [26 * mm] * 6)
+        t.setStyle(TableStyle([("BACKGROUND", (3, 1), (4, -1), colors.HexColor("#FBEDEA"))]))
+        s.append(t)
 
     s.append(Paragraph(
         "<b>What a unit is.</b> Portal project: Production Odoo with a PostgreSQL primary and standby, two "
@@ -226,7 +229,8 @@ def write_pdf(path):
         "with PostgreSQL HA (1.30 CPU / 2.625 GiB). Demo instance: Odoo with one PostgreSQL, no standby "
         "(0.80 CPU / 1.625 GiB). Shared costs (platform, control plane, registry, backups, load balancer) "
         "are spread over the units in proportion to their own cost, so N projects + N SaaS + N demos add "
-        "up exactly to the monthly total.", small))
+        "up exactly to the monthly total. OCI ARM A1 (shaded) uses VM.Standard.A1.Flex nodes with the "
+        "A1 free allowance; it needs arm64 builds of OdooTec's images first (section 8).", small))
 
     s.append(PageBreak())
     s.append(Paragraph("5. Requested capacity and node fill", h2))
