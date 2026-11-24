@@ -14,7 +14,9 @@ estimates.
 - **DigitalOcean, same footprint:** $874.10. OCI's 50 GB minimum block volume is the main
   difference.
 - **On A1 (ARM, needs arm64 images first):** $668.62.
-- **Side-by-side PDF** for 10 to 50 of each, with the selected model per size:
+- **5 + 5 + 5:** $615.74 on OCI x86 ($62.11 / $38.88 / $22.16 per unit), $480.90 on
+  DigitalOcean, $415.90 on A1.
+- **Side-by-side PDF** for 5 and 10 to 50 of each, with the selected model per size:
   [cloud/oci-vs-digitalocean-2026-11.pdf](cloud/oci-vs-digitalocean-2026-11.pdf). Regenerate it
   with `scripts/cost/cloud_estimate.py --pdf`, which needs `reportlab`.
 - **Sources:** prices from Oracle's price list API, 2026-11-02.

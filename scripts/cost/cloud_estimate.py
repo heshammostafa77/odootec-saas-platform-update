@@ -12,7 +12,7 @@ OCI from Oracle's price list API (lastUpdated 2026-11-02), DigitalOcean from its
 import argparse
 import math
 
-SIZES = (10, 20, 30, 40, 50)
+SIZES = (5, 10, 20, 30, 40, 50)
 UNITS = ("project", "saas", "demo")
 LABEL = {"project": "Portal project", "saas": "SaaS client", "demo": "Demo instance"}
 TITLE = {"project": "portal project", "saas": "SaaS client", "demo": "demo instance"}
@@ -188,7 +188,7 @@ def write_pdf(path):
     s.append(Paragraph("Oracle OCI and DigitalOcean: cost per project, SaaS client and demo", h1))
     s.append(Paragraph(
         "One Kubernetes cluster carrying <b>N portal projects + N SaaS clients + N demo instances</b>, "
-        "for N = 10, 20, 30, 40 and 50. List prices in USD before VAT (mo = per month, yr = per year, "
+        "for N = 5, 10, 20, 30, 40 and 50. List prices in USD before VAT (mo = per month, yr = per year, "
         "DO = DigitalOcean): OCI from Oracle's price list API (updated 2026-11-02), DigitalOcean from its "
         "pages on 2026-11-17. Both are sized on the Kubernetes requests of the HMLAB configuration, measured on 2026-11-24.", body))
     s.append(Spacer(1, 4))
@@ -212,6 +212,8 @@ def write_pdf(path):
         "50 + 50: $2,878.70).", small))
 
     for u in UNITS:
+        if u == "demo":
+            s.append(PageBreak())
         s.append(Paragraph(f"{2 + UNITS.index(u)}. Cost per {TITLE[u]}", h2))
         rows = [["Size", "OCI x86 / mo", "OCI x86 / yr", "OCI A1 / mo", "OCI A1 / yr", "DO / mo", "DO / yr"]]
         for n in SIZES:
@@ -232,7 +234,6 @@ def write_pdf(path):
         "up exactly to the monthly total. OCI ARM A1 (shaded) uses VM.Standard.A1.Flex nodes with the "
         "A1 free allowance; it needs arm64 builds of OdooTec's images first (section 8).", small))
 
-    s.append(PageBreak())
     s.append(Paragraph("5. Requested capacity and node fill", h2))
     rows = [["Size", "CPU requested", "Memory requested", "OCI nodes", "OCI CPU / memory fill",
              "DO nodes", "DO CPU / memory fill"]]
@@ -248,6 +249,8 @@ def write_pdf(path):
         "than requests (7-day peak 2.6 cores and 15 GiB), so right-sizing requests lowers both bills.", small))
 
     for title, idx, color in (("6. Oracle OCI bill, line by line", 0, OCI_C), ("7. DigitalOcean bill, line by line", 1, DO_C)):
+        if idx == 1:
+            s.append(PageBreak())
         s.append(Paragraph(title, h2))
         items = [ln[0] for ln in R[10][idx]["lines"]]
         rows = [["Item"] + [f"{n}+{n}+{n}" for n in SIZES]]
@@ -255,7 +258,7 @@ def write_pdf(path):
             rows.append([name] + [money(R[n][idx]["lines"][i][2]) for n in SIZES])
         rows.append(["Total per month"] + [money(R[n][idx]["total"]) for n in SIZES])
         rows.append(["Total per year"] + [money(R[n][idx]["total"] * 12) for n in SIZES])
-        t = table(rows, [58 * mm] + [24 * mm] * 5, head_color=color)
+        t = table(rows, [58 * mm] + [20 * mm] * len(SIZES), head_color=color)
         t.setStyle(TableStyle([("FONT", (0, -2), (-1, -1), "Helvetica-Bold", 8)]))
         s.append(t)
 
@@ -265,7 +268,6 @@ def write_pdf(path):
         "Network Load Balancers are free; outbound transfer is free up to 10 TB a month. "
         "DigitalOcean volumes are 2 GiB at $0.10 per GiB-month.", small))
 
-    s.append(PageBreak())
     s.append(Paragraph("8. Option: OCI on ARM (A1 Flex)", h2))
     rows = [["Size", "Model", "Per month", "Project", "SaaS client", "Demo"]]
     for n in SIZES:
