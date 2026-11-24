@@ -7,11 +7,18 @@ note and that action preserve deployment and verification history.
 
 [cloud/oci-estimate-2026-11.md](cloud/oci-estimate-2026-11.md): one OKE cluster in Jeddah
 (`me-jeddah-1`), backups copied to Riyadh, sized on HMLAB requests like the DigitalOcean
-estimates. 10 projects + 10 SaaS + 10 demos on 6 × E6.Flex 4 OCPU / 24 GB with OKE Enhanced:
-**$984.53 a month**, which is $49.74 per project, $31.13 per SaaS client and $17.59 per demo. The
-same footprint on DigitalOcean costs $874.10. OCI's 50 GB minimum block volume is the main
-difference. On A1 (ARM, needs arm64 images first) it costs $695.40. Prices from Oracle's price
-list API, 2026-11-02. No Oracle account was created; nothing was deployed.
+estimates.
+
+- **10 projects + 10 SaaS + 10 demos:** 6 × E6.Flex 4 OCPU / 20 GB with OKE Enhanced,
+  **$948.81 a month**. That is $47.97 per project, $30.02 per SaaS client and $16.90 per demo.
+- **DigitalOcean, same footprint:** $874.10. OCI's 50 GB minimum block volume is the main
+  difference.
+- **On A1 (ARM, needs arm64 images first):** $668.62.
+- **Side-by-side PDF** for 10 to 50 of each, with the selected model per size:
+  [cloud/oci-vs-digitalocean-2026-11.pdf](cloud/oci-vs-digitalocean-2026-11.pdf). Regenerate it
+  with `scripts/cost/cloud_estimate.py --pdf`, which needs `reportlab`.
+- **Sources:** prices from Oracle's price list API, 2026-11-02.
+- **Status:** no Oracle account was created; nothing was deployed.
 
 ## CI runners: gitleaks in the runner image (2026-11-23, deployed)
 
