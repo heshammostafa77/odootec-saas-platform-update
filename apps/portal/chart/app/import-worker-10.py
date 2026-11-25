@@ -62,7 +62,34 @@ def verify_filestore(rows, root=FILESTORE):
     return len(rows)
 
 
+# The import pod runs as the PostgreSQL user (26), which the Odoo 10 image has no passwd entry for.
+# Odoo 10 looks its own user up with pwd.getpwuid (cli/server.py check_root_user, service/db.py) and
+# crashes on KeyError; Odoo 18-20 use getpass, which reads USER. Odoo's Python loads this fallback.
+SITE_DIR = '/work/hmlab-python'
+SITECUSTOMIZE = """import os
+import pwd
+_getpwuid = pwd.getpwuid
+def _hmlab_getpwuid(uid):
+    try:
+        return _getpwuid(uid)
+    except KeyError:
+        return pwd.struct_passwd((os.environ.get('USER') or 'hmlab-import', 'x', uid, os.getgid(), '',
+                                  os.environ.get('HOME') or '/work', '/bin/false'))
+pwd.getpwuid = _hmlab_getpwuid
+"""
+
+
+def python_environment(site_dir=SITE_DIR):
+    if not os.path.isdir(site_dir):
+        os.makedirs(site_dir)
+    with io.open(os.path.join(site_dir, 'sitecustomize.py'), 'w', encoding='utf-8') as stream:
+        stream.write(SITECUSTOMIZE if isinstance(SITECUSTOMIZE, type(u'')) else SITECUSTOMIZE.decode('utf-8'))
+    path = os.environ.get('PYTHONPATH')
+    os.environ['PYTHONPATH'] = site_dir + (os.pathsep + path if path else '')
+
+
 def odoo(*arguments, **kwargs):
+    python_environment()
     if os.environ.get('HOST'):
         os.environ['PGHOST'] = os.environ['HOST']
         os.environ['PGPASSWORD'] = os.environ.get('PASSWORD', '')
