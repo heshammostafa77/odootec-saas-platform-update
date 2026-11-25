@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo worker memory limits count address space (2026-11-25, not deployed)
+
+Owner report: `build-e2e-test` logged `psycopg2.OperationalError: cannot allocate memory for output buffer` (500 on
+`/web/assets/04b27d3/web.assets_web.min.js`) and `Virtual memory limit (…) reached` after every 2–4 requests. Cause:
+its Odoo Workers limits were the portal's suggestion, 288 MiB soft / 352 MiB hard (2 HTTP + 1 cron, 1 GiB). Odoo
+applies them to **address space**: idle workers measured ~285 MB address space but ~130 MB resident, so they sat at
+the soft limit, and saving the 7 MB bundle into PostgreSQL needed more than the 64 MiB left below the hard limit. The
+old formula divided pod memory as if the limits were resident memory. Not caused by Connect as (the image switch
+restarted the pod; the limits were older). Only `build-e2e-test` had limits set. Branch `claude/worker-limits-virtual`.
+
+- **`worker-limits.mjs` (+ UI mirror):** soft ≥ 448 MiB; hard ≥ soft + 128 MiB; hard − 160 MiB (address-space overhead)
+  ≤ pod − 160 MiB reserve; every worker idle (≈150 MiB) fits the pod. The old "all workers at the soft limit fit"
+  rule is gone (workers are replaced when they pass it). Suggestion: soft = max(448, round32(share + 288)), hard =
+  max(soft + 128, min(pod, soft + 384)): 1 GiB with 2 HTTP + 1 cron → **576/960 MiB**; every suggestion passes the
+  rules (tested for 1/2/4 GiB). Field minimums 448/576; the settings note explains address space.
+- **`build-e2e-test` fixed now (owner approved):** guarded JSON patch of the two args 288/352 → 576/960 MiB, rolled out
+  1/1. The bundle that failed (`04b27d3`, 7.2 MB) then built and served 200 with no error or recycle; the worker that
+  built it reached ~344 MiB address space (above the old soft, at the old hard limit). Until this PR is deployed the
+  live portal's old rules flag these values on its Odoo Workers page.
+- **Checks:** `scripts/check.sh` passed (portal 419 tests); UI 141 tests. The portal release record is at 943,432
+  bytes, only ~290 bytes under the 90% budget: the next portal change must make room first.
+
 ## Connect as, phase 2: odoo-platform images pinned: `platform-setup` 284 (2026-11-25, deployed)
 
 Owner approved starting phase 2. The module inside the current images was compared with the repository first: it

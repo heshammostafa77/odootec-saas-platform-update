@@ -6,8 +6,8 @@
 // Threaded mode ignores most of these and would restart the whole server on the soft limit, so
 // the limits are removed when a project returns to threaded mode.
 export const workerLimitRanges = {
-  memorySoftMiB: [128, 16384],
-  memoryHardMiB: [160, 16384],
+  memorySoftMiB: [448, 16384],
+  memoryHardMiB: [576, 16384],
   timeCpu: [10, 3600],
   timeReal: [20, 7200],
   request: [100, 1000000]
@@ -73,29 +73,51 @@ const rangeMessage = field => labels[field] + ' must be ' + workerLimitRanges[fi
 // pod's memory; together they use about 120-180 MiB, so that much is kept free for them.
 export const reservedMemoryMiB = 160;
 
-// Every HTTP and cron worker may grow to the soft limit at the same time, and one worker may briefly
-// reach the hard limit; both must fit in the pod's memory limit after the reserve.
+// Odoo's memory limits apply to a worker's address space (virtual memory), not to the memory it holds:
+// measured on build-e2e-test (Odoo 20, 2026-11-25), an idle worker had about 285 MB of address space but
+// only about 130 MB in memory. So a worker holds about this much less memory than its limits say.
+export const addressSpaceOverheadMiB = 160;
+// Below this soft limit an idle worker is already over it and is replaced after almost every request.
+export const minimumSoftMiB = 448;
+// Room above the soft limit for one request to finish (building the 7 MB web asset bundle into the
+// database failed with 64 MiB of room, at 288/352 MiB).
+export const minimumHeadroomMiB = 128;
+// Memory one idle HTTP or cron worker holds.
+export const idleWorkerMiB = 150;
+
+// Problems with these limits for this pod, or null. Every worker must be able to sit idle in the pod,
+// and one worker at the hard limit must fit beside the main and live-chat processes. Workers are not
+// all expected at the soft limit at once: they are replaced when they pass it.
 export function workerLimitProblem(limits, { workers, cronThreads, podMemoryMiB }) {
   if (!limits) return null;
-  if (limits.memoryHardMiB <= limits.memorySoftMiB) return 'The memory hard limit must be higher than the soft limit.';
+  if (limits.memorySoftMiB < minimumSoftMiB) return 'The memory soft limit must be at least ' + minimumSoftMiB +
+    ' MiB. Odoo limits address space, and an idle worker already uses about 300 MiB of it, so a lower limit restarts workers after almost every request.';
+  if (limits.memoryHardMiB < limits.memorySoftMiB + minimumHeadroomMiB) return 'The memory hard limit must be at least ' +
+    minimumHeadroomMiB + ' MiB above the soft limit (' + (limits.memorySoftMiB + minimumHeadroomMiB) +
+    ' MiB), so a request that passes the soft limit, such as building the web assets or a large report, can finish.';
   if (limits.timeReal < limits.timeCpu) return 'The real time limit must be at least the CPU time limit.';
   if (!podMemoryMiB) return null;
   const processes = workers + cronThreads, usable = Math.max(0, podMemoryMiB - reservedMemoryMiB);
   const reserve = ' (the pod memory limit of ' + podMemoryMiB + ' MiB minus ' + reservedMemoryMiB + ' MiB for the main and live-chat processes)';
-  if (limits.memoryHardMiB > usable) return 'The memory hard limit must be at most ' + usable + ' MiB' + reserve + '.';
-  if (processes * limits.memorySoftMiB > usable) {
-    return processes + ' workers (' + workers + ' HTTP + ' + cronThreads + ' cron) × ' + limits.memorySoftMiB +
-      ' MiB is more than ' + usable + ' MiB' + reserve + '. Lower the memory soft limit to ' +
-      Math.floor(usable / processes) + ' MiB or less.';
+  if (limits.memoryHardMiB - addressSpaceOverheadMiB > usable) return 'The memory hard limit must be at most ' +
+    (usable + addressSpaceOverheadMiB) + ' MiB: a worker at the hard limit holds about ' + addressSpaceOverheadMiB +
+    ' MiB less than it, which must fit in ' + usable + ' MiB' + reserve + '.';
+  if (processes * idleWorkerMiB > usable) {
+    return processes + ' workers (' + workers + ' HTTP + ' + cronThreads + ' cron) need about ' + processes * idleWorkerMiB +
+      ' MiB even when idle, more than ' + usable + ' MiB' + reserve + '. Use at most ' + Math.floor(usable / idleWorkerMiB) +
+      ' workers in total, or a larger size.';
   }
   return null;
 }
 
-// A starting point the settings form offers when a project still runs Odoo's defaults.
+// A starting point the settings form offers when a project still runs Odoo's defaults: each worker's
+// share of the pod plus the address-space overhead and some room, and a hard limit that leaves room
+// for one large request. Without a pod memory limit, Odoo's own defaults.
 export function suggestedWorkerLimits({ workers, cronThreads, podMemoryMiB }) {
-  const processes = Math.max(2, workers + cronThreads), usable = podMemoryMiB && podMemoryMiB - reservedMemoryMiB;
-  const soft = podMemoryMiB ? Math.max(128, Math.floor(usable / processes / 32) * 32) : 2048;
-  const hard = podMemoryMiB ? Math.max(soft + 32, Math.min(usable, Math.floor(soft * 1.25 / 32) * 32)) : 2560;
+  if (!podMemoryMiB) return { memorySoftMiB: 2048, memoryHardMiB: 2560, timeCpu: 60, timeReal: 120, request: 65536 };
+  const processes = Math.max(2, workers + cronThreads), usable = podMemoryMiB - reservedMemoryMiB;
+  const soft = Math.max(minimumSoftMiB, Math.floor((usable / processes + addressSpaceOverheadMiB + 128) / 32) * 32);
+  const hard = Math.max(soft + minimumHeadroomMiB, Math.min(usable + addressSpaceOverheadMiB, soft + 384));
   return { memorySoftMiB: soft, memoryHardMiB: hard, timeCpu: 60, timeReal: 120, request: 65536 };
 }
 

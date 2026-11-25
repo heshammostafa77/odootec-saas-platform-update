@@ -20,8 +20,8 @@ test('sizes are recognised as presets or custom, and a preset sets limits and re
 });
 
 test('a size is refused when the worker limits would not fit or the worker lacks memory',()=>{
- // 3 HTTP + 1 cron at 464 MiB fit Medium (2 GiB) but not Small (1 GiB).
- const args=limitArgs(3,1,464,576);
+ // 4 HTTP + 2 cron fit Medium (2 GiB) but not Small (1 GiB): six idle workers need about 900 MiB.
+ const args=limitArgs(4,2,512,896);
  assert.equal(sizeProblem(preset('medium'),{args,freeMemoryBytes:8*GiB}),null);
  assert.match(sizeProblem(preset('small'),{args,freeMemoryBytes:8*GiB}),/do not fit Small.*Change Odoo Workers first/);
  assert.equal(sizeProblem(preset('small'),{args:['odoo'],freeMemoryBytes:8*GiB}),null,'threaded mode has no limits to fit');

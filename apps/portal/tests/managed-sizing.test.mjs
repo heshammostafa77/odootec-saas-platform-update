@@ -7,7 +7,7 @@ import {managedProjectSlug} from '../chart/app/managed-saas.mjs';
 // Store → subscription → Resources (managedSizing): volumes grow on growable storage only, never
 // shrink, and a lower Odoo memory limit must still fit the subscription's Odoo Workers limits.
 const MiB=1024*1024,id='0f4e1b2c-aaaa-bbbb-cccc-1234567890ab',name=managedProjectSlug(id),privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
-const workerArgs=['odoo','--workers=2','--max-cron-threads=1','--limit-memory-soft='+288*MiB,'--limit-memory-hard='+352*MiB,
+const workerArgs=['odoo','--workers=2','--max-cron-threads=1','--limit-memory-soft='+576*MiB,'--limit-memory-hard='+960*MiB,
  '--limit-time-cpu=60','--limit-time-real=120','--limit-request=65536'];
 function fixture({dbClass='hmlab-lvm',backupClass='hmlab-lvm',free='50Gi',args=workerArgs,digitalOcean=false}={}){
  const record={metadata:{name:'project-'+name,resourceVersion:'3'},data:{name,host:name+'.example.com',saasOrderId:id,saasPhase:'ready',
@@ -74,7 +74,7 @@ test('volumes never shrink, fixed storage cannot grow, and growth needs free spa
 });
 test('a lower Odoo memory limit is refused while the worker limits would not fit it',async()=>{
  const tight=fixture();
- // 2 HTTP + 1 cron at 288 MiB need 864 MiB plus the 160 MiB reserve: 768 MiB is too small.
+ // A 960 MiB hard limit holds about 800 MiB, more than 768 MiB minus the 160 MiB reserve.
  const r=await save(tight,{odooMemoryMiB:768});
  assert.equal(r.status,409);assert.match(r.body.error,/Odoo Workers limits do not fit 768 MiB.*Lower the worker limits in the portal first/);
  assert.equal(tight.writes.length,0);
