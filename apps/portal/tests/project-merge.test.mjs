@@ -56,3 +56,56 @@ test('a portal merge records who clicked Merge as a commit trailer; unsafe login
   assert.equal(calls.find(c=>c.method==='POST').body.commit_message,'Merge STG into PRD via HMLAB'+suffix);
  }
 });
+
+// Any branch into any other (Odoo.sh style).
+function anyFixture({targetBuilds=[],devPassed=true}={}){
+ const {options,calls}=fixture();
+ const other='e'.repeat(40),feature='f'.repeat(40);
+ options.stages=[{name:'sample-stg',branch:'STG',configured:true},{name:'sample-stg2',branch:'STG2',configured:true},{name:'sample-new',branch:'NEW',configured:false}];
+ const api=options.apiRequest;
+ options.apiRequest=async(path,token,method='GET',body)=>{
+  if(path.endsWith('/branches/STG2')){calls.push({path,method});return {commit:{sha:other}};}
+  if(path.endsWith('/branches/feature')){calls.push({path,method});return {commit:{sha:feature}};}
+  if(path.endsWith('/branches/gone'))throw Object.assign(Error('missing'),{status:404});
+  return api(path,token,method,body);
+ };
+ options.listBuilds=async(project,branch)=>[...(branch==='main'&&devPassed?[{sha:head,branch:'main',phase:'succeeded',development:true}]:[]),...targetBuilds.filter(b=>b.branch===branch)];
+ return {options,calls,other,feature};
+}
+test('Staging merges into another Staging; the target may be on any commit but not building',async()=>{
+ const {options,calls,other}=anyFixture();
+ const preview=await mergeBranchCode({...options,source:'STG',target:'STG2'});
+ assert.deepEqual([preview.sourceType,preview.targetType,preview.baseSha,preview.headSha],['staging','staging',other,head]);
+ const result=await mergeBranchCode({...options,source:'STG',target:'STG2',mergedBy:'sara',confirm:{project:'sample',baseSha:other,headSha:head}});
+ assert.equal(result.merged,true);
+ assert.deepEqual(calls.find(c=>c.method==='POST').body,{base:'STG2',head,commit_message:'Merge STG into STG2 via HMLAB\n\nMerged-by: sara'});
+ const busy=anyFixture({targetBuilds:[{sha:other,branch:'STG2',phase:'upgrading'}]});
+ await assert.rejects(mergeBranchCode({...busy.options,source:'STG',target:'STG2'}),/Staging \(STG2\) has a build in progress/);
+});
+test('Development merges into Development, Staging or PRD only after its exact commit passed checks',async()=>{
+ const {options,calls,feature}=anyFixture();
+ const preview=await mergeBranchCode({...options,source:'main',target:'feature'});
+ assert.deepEqual([preview.sourceType,preview.targetType,preview.checksPassed,preview.baseSha],['development','development',true,feature]);
+ await mergeBranchCode({...options,source:'main',target:'feature',confirm:{project:'sample',baseSha:feature,headSha:head}});
+ assert.equal(calls.find(c=>c.method==='POST').body.base,'feature');
+ const failing=anyFixture({devPassed:false});
+ assert.equal((await mergeBranchCode({...failing.options,source:'main',target:'STG2'})).checksPassed,false);
+ await assert.rejects(mergeBranchCode({...failing.options,source:'main',target:'STG2',confirm:{project:'sample',baseSha:failing.other,headSha:head}}),/exact commit/);
+ assert.ok(failing.calls.every(c=>c.method==='GET'));
+ const busy=anyFixture({targetBuilds:[{sha:feature,branch:'feature',phase:'queued',development:true}]});
+ await assert.rejects(mergeBranchCode({...busy.options,source:'main',target:'feature'}),/Development \(feature\) has a build in progress/);
+});
+test('Production is never a merge source',async()=>{
+ const {options,calls}=anyFixture();
+ for(const target of ['STG','feature'])
+  await assert.rejects(mergeBranchCode({...options,source:'PRD',target}),e=>e.status===400&&/Production cannot be merged into other branches/.test(e.message));
+ assert.ok(calls.every(c=>c.method==='GET'));
+});
+test('a merge needs two different, existing, configured branches; the target defaults to PRD',async()=>{
+ const {options}=anyFixture();
+ await assert.rejects(mergeBranchCode({...options,source:'STG',target:'STG'}),e=>e.status===400);
+ await assert.rejects(mergeBranchCode({...options,source:'..',target:'STG'}),e=>e.status===400);
+ await assert.rejects(mergeBranchCode({...options,source:'gone',target:'STG2'}),e=>e.status===404&&/gone no longer exists/.test(e.message));
+ await assert.rejects(mergeBranchCode({...options,source:'STG',target:'NEW'}),/Wait until Staging NEW is configured/);
+ assert.equal((await mergeBranchCode({...options,source:'STG'})).target,'PRD');
+});

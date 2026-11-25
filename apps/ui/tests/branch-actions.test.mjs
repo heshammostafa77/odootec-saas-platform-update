@@ -7,3 +7,25 @@ test('staging forks use Production and custom bounded names only',async()=>{asse
 test('merge submits exact reviewed refs and owner confirmation without any database request',async()=>{let calls=0;await mergeCode('example','STG-test','PRD',preview,async(url,init)=>{calls++;const q=new URL(url,'https://example.invalid');assert.equal(q.pathname,'/api/project-merge');assert.equal(q.searchParams.get('baseSha'),baseSha);assert.equal(q.searchParams.get('headSha'),headSha);assert.equal(init.headers['X-HMLAB-Confirm-Project'],'example');assert.equal(init.method,'POST');return json({...preview,merged:true,queued:true});});assert.equal(calls,1);for(const patch of [{project:'other'},{source:'other'},{target:'other'},{ahead:0},{checksPassed:false}])assert.throws(()=>mergeCode('example','STG-test','PRD',{...preview,...patch}));});
 test('permanent branch deletion requires exact confirmation and never targets Production',async()=>{assert.throws(()=>deleteBranch('example','PRD','PRD','PRD'));assert.throws(()=>deleteBranch('example','STG','PRD','stg'));await deleteBranch('example','STG','PRD','STG',async(url,init)=>{assert.equal(new URL(url,'https://example.invalid').pathname,'/api/project-branch');assert.equal(init.method,'DELETE');assert.equal(init.headers['X-HMLAB-Confirm-Branch'],'STG');return json({deletion:'branch-delete-example',phase:'deleting_ref'},202);});});
 test('unknown mutation outcomes never retry; explicit refusals retain server guidance',async()=>{for(const response of [()=>Promise.reject(Error('offline')),()=>new Response('upstream reset',{status:502}),()=>json({}),()=>json({error:'oops'},500)]){let calls=0;await assert.rejects(forkStaging('example','PRD','STG',async()=>{calls++;return response();}),BranchUncertain);assert.equal(calls,1);}await assert.rejects(mergeCode('example','STG-test','PRD',preview,async()=>json({error:'Branches changed since preview'},409)),/Branches changed/);});
+import {mergeTargets,mergeNote,parseMerge as parseMergeAny,mergeCode as mergeCodeAny} from '../src/branch-actions.ts';
+test('a Staging or Development branch can be merged into PRD or any other branch; PRD is never a source',()=>{
+ const project={branch:'PRD',staging:[{branch:'STG-1'},{branch:'STG-2'}]};
+ assert.deepEqual(mergeTargets(project,'STG-1',['main','feature']).map(t=>t.kind+':'+t.name),['Production:PRD','Staging:STG-2','Development:main','Development:feature']);
+ assert.deepEqual(mergeTargets(project,'feature',['main','feature','STG-1']).map(t=>t.name),['PRD','STG-1','STG-2','main']);
+ assert.deepEqual(mergeTargets(project,'PRD',['main']),[]);
+ assert.match(mergeNote('Staging','STG-2'),/keeps its own database/);
+ assert.match(mergeNote('Development','main'),/runs its checks again/);
+ assert.match(mergeNote('Production','PRD'),/Production keeps its database/);
+});
+test('merge previews carry the target kind and the merge request names the target',async()=>{
+ const sha='a'.repeat(40),head='b'.repeat(40);
+ const preview={project:'p',source:'STG-1',target:'STG-2',sourceType:'staging',targetType:'staging',baseSha:sha,headSha:head,ahead:1,behind:0,checksPassed:true,commits:[],files:[],filesMayBeTruncated:false};
+ assert.equal(parseMergeAny(preview).targetType,'staging');
+ assert.equal(parseMergeAny({...preview,targetType:undefined}).targetType,'production');
+ assert.throws(()=>parseMergeAny({...preview,targetType:'other'}),/Invalid merge preview/);
+ assert.throws(()=>parseMergeAny({...preview,sourceType:'production'}),/Invalid merge preview/);
+ let url='';
+ const result=await mergeCodeAny('p','STG-1','STG-2',preview,async u=>{url=u;return new Response(JSON.stringify({project:'p',source:'STG-1',target:'STG-2',merged:true,queued:true}),{headers:{'content-type':'application/json'}});});
+ assert.equal(new URL(url,'https://x.invalid').searchParams.get('target'),'STG-2');
+ assert.equal(result.merged,true);
+});

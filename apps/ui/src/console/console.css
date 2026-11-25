@@ -275,3 +275,11 @@ body.console .merge-stats strong { display: block; font: 700 20px/1.2 var(--font
   body.console .merge-path i:first-child { opacity: 1; left: calc(50% - 4px); }
   body.console .branches .branch-add:hover:not(:disabled) { transform: none; }
 }
+/* Merge any Staging or Development branch into another branch: the target picker and its kind colour. */
+body.console .branch-action-dialog .merge-target { display: grid; gap: 6px; margin: 0 0 12px; font-size: 13px; color: var(--fg-2); }
+body.console .branch-action-dialog .merge-target select { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-md, 6px); background: var(--surface); color: var(--fg); font: inherit; }
+body.console .merge-flow--staging .merge-node--target { border-color: var(--warn-line, var(--line-strong)); }
+body.console .merge-flow--staging .merge-node--target strong { color: var(--warn, var(--accent)); }
+body.console .merge-flow--development .merge-node--target { border-color: var(--line-strong); }
+body.console .merge-flow--development .merge-node--target strong { color: var(--fg); }
+body.console .branches .branch-entry.branch-drop-target { border-radius: var(--r-md, 6px); }

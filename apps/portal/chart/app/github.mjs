@@ -2829,13 +2829,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } else if (path === '/api/project-merge' && ['GET','POST'].includes(req.method)) {
         if (!session || !projectAdministrator ||
             (req.method === 'POST' && (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1'))) {
-          send(403, {error:'Only the project owner can merge branches into Production.'}); return true;
+          send(403, {error:'Only project administrators can merge branches.'}); return true;
         }
         const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
         if (!pilot || !builds) { send(404, {error:'This project does not support automatic production builds.'}); return true; }
         const operation = async () => {
           try {
-            const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'),
+            const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'), target:url.searchParams.get('target') || undefined,
               stages:stagingEnvironments(pilot.record.data),expired:subscriptionPaused,mergedBy:session.login,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
               ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],baseSha:url.searchParams.get('baseSha'),headSha:url.searchParams.get('headSha')}})});
             if (result.merged) {
@@ -2844,16 +2844,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 await deployPush({repository:{id:pilot.record.data.repositoryId,full_name:pilot.record.data.fullName},
                   ref:'refs/heads/' + result.target,after:result.sha,
                   head_commit:{message:'Merge ' + result.source + ' into ' + result.target + ' via HMLAB'}}, code => {queued=[200,202].includes(code);});
+                // A Staging or Development target builds like a push to it (the GitHub webhook may also arrive; builds are de-duplicated).
               } catch (error) { console.error('Merge committed; build enqueue will rely on GitHub webhook:',error.message); }
               result.queued = queued;
             }
             return [200,result];
           } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
         };
-        const source = url.searchParams.get('source') || '';
-        const [status,body] = req.method === 'POST' && source && source.length <= 255
-          ? await locked([envScope(pilot.project, pilot.record.data.branch), envScope(pilot.project, source)],
-            {by:session.login, label:'merging ' + source + ' into ' + pilot.record.data.branch}, operation)
+        const source = url.searchParams.get('source') || '', target = url.searchParams.get('target') || pilot.record.data.branch;
+        const [status,body] = req.method === 'POST' && source && source.length <= 255 && target.length <= 255 && source !== target
+          ? await locked([envScope(pilot.project, target), envScope(pilot.project, source)],
+            {by:session.login, label:'merging ' + source + ' into ' + target}, operation)
           : await operation();
         send(status,body);
       } else if(path==='/api/project-branch'&&req.method==='DELETE'){
