@@ -39,12 +39,13 @@ def retained_automatic(records):
 
 def expired_backups(records, now):
     # One policy for every project, SaaS tenants included: GFS for automatic backups,
-    # 7 days for manual, rollback and update backups. Final backups are never pruned here.
+    # 7 days for manual, rollback, update and import (safety before a database import) backups.
+    # Final backups are never pruned here.
     cutoff = now - timedelta(days=7)
     keep = retained_automatic([r for r in records if r.get('type') == 'automatic'])
     for record in records:
         kind = record.get('type')
-        if kind not in ('automatic', 'manual', 'rollback', 'update'):
+        if kind not in ('automatic', 'manual', 'rollback', 'update', 'import'):
             continue
         if kind == 'automatic':
             if record['id'] not in keep:
@@ -91,6 +92,8 @@ def main():
                   'createdAt': created, 'type': os.environ.get('BACKUP_TYPE', 'automatic'),
                   'comment': os.environ.get('BACKUP_COMMENT', ''), 'attachmentCount': attachment_count,
                   'attachmentBytes': attachment_bytes, 'storage': 'postgresql', 'format': 'odoo-sql-zip'}
+        if os.environ.get('BACKUP_CREATED_BY'):
+            record['createdBy'] = os.environ['BACKUP_CREATED_BY']
         if record['type'] == 'final':
             record['databaseUid'] = os.environ['BACKUP_DATABASE_UID']
         print('Exporting transaction-consistent database snapshot',flush=True)

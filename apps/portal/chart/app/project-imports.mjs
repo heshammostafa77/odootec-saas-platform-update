@@ -118,7 +118,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,report,safetyBackupId,environment})=>({id,phase,message,createdAt,report,safetyBackupId,environment}))};}
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size})=>({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
       record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
@@ -246,7 +246,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       s.safetyBackupId=s.id+'-safety';await save(record,s,'backing_up','Application stopped. Creating a fresh full safety backup before replacement');return;
     }
     if(s.phase==='backing_up'){
-      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'manual','Before import '+s.id);
+      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'import','Before import '+s.id);
       if(s.staging){spec.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_PREFIX').value=storage.prefix+'-import-rollback';}
       await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...spec.metadata,name:s.safetyBackupId},spec:spec.spec},'POST',[201,409]);
       const result=await jobState(s.safetyBackupId);if(result==='running')return;

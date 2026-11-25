@@ -16,7 +16,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     if(branch&&branch!==pilot.record.data.branch)fail('Scheduled and manual portal backups are available for Production only.',400);
     return pilot;
   }
-  async function template(pilot,type,comment='') {
+  async function template(pilot,type,comment='',createdBy='') {
     const project=pilot.project;
     const data=pilot.record.data;
     const deployment=await checked('/apis/apps/v1/namespaces/'+ns+'/deployments/'+pilot.workloadDeployment);
@@ -30,7 +30,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
           command:['python3','/runner/backup.py'],securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}},
           env:[...Object.entries({PGHOST:project+'-db-rw',PGUSER:'odoo',PGDATABASE:'odoo',BACKUP_PROJECT:project,
             BACKUP_BRANCH:pilot.record.data.branch,ODOO_VERSION:pilot.record.data.odooVersion||'20.0',
-            BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,
+            BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,...(createdBy&&{BACKUP_CREATED_BY:createdBy}),
             BACKUP_ENDPOINT:settings.endpoint,BACKUP_BUCKET:settings.bucket,BACKUP_REGION:settings.region||'us-east-1',BACKUP_PREFIX:settings.prefix,
             AWS_EC2_METADATA_DISABLED:'true',TMPDIR:'/work'}).map(([name,value])=>({name,value})),
             {name:'BACKUP_JOB_NAME',valueFrom:{fieldRef:{fieldPath:"metadata.labels['batch.kubernetes.io/job-name']"}}},
@@ -46,12 +46,13 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     return jobs.items.map(j=>({id:j.metadata.name,createdAt:j.metadata.creationTimestamp,
       status:j.status?.succeeded?'completed':j.status?.failed&&!j.status?.active?'failed':'running',
       comment:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_COMMENT')?.value||'',
-      type:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_TYPE')?.value||'automatic'}));
+      type:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_TYPE')?.value||'automatic',
+      createdBy:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_CREATED_BY')?.value||''}));
   }
   async function list(project,branch) {
     const p=await pilotFor(project,branch),[entries,jobs]=await Promise.all([s3.list(project),jobRows(project)]);
     const ids=new Set(entries.map(e=>e.id));
-    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual and pre-update backups 7 days',
+    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days',
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running')};
   }
@@ -63,7 +64,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
         !Number.isSafeInteger(entry.size) || entry.size<=0 ||
         entry.size>(settings.importMaxUploadBytes || 2147483648) ||
         entry.key!==settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+entry.id+'.zip') return false;
-    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update'].includes(entry.type);
+    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update','import'].includes(entry.type);
     const receipt=retirement?.backup;
     return retirement?.phase==='retired' && Boolean(retirement.verifiedAt) && Boolean(retirement.databaseUid) &&
       entry.databaseUid===retirement.databaseUid && receipt?.id===entry.id &&
@@ -108,13 +109,15 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       };
     })};
   }
-  async function create(project,branch,comment='') {
+  // createdBy: the GitHub login of the person who asked for the backup (system backups have none).
+  async function create(project,branch,comment='',createdBy='') {
     const p=await pilotFor(project,branch);
     if(p.record.data.saasRetirement)fail('Subscription retirement is in progress.');
     if(comment.length>200)fail('Use a backup comment of at most 200 characters.',422);
+    if(createdBy&&!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(createdBy))fail('Invalid backup creator.',422);
     if(await hasBuild(project)||(await jobRows(project)).some(j=>j.status==='running'))fail('Wait for the current build or backup to finish.');
     const name='backup-'+project.slice(0,24)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
-    const object=await template(p,'manual',comment);
+    const object=await template(p,'manual',comment,createdBy);
     await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...object.metadata,name},spec:object.spec},'POST');
     return {id:name,status:'running'};
   }

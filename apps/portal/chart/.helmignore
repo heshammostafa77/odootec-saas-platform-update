@@ -18,6 +18,8 @@ terminal/
 app/builds.mjs
 app/project-workload.mjs
 app/project-imports.mjs
+app/project-backups.mjs
+app/staging-capacity.mjs
 app/infrastructure.mjs
 app/saas-updates.mjs
 app/managed-saas.mjs

@@ -20,11 +20,11 @@ class Retention(unittest.TestCase):
         now = datetime(2026, 11, 14, tzinfo=timezone.utc)
         records = [
             {'id': f'{kind}-{days}', 'type': kind, 'createdAt': (now-timedelta(days=days)).isoformat()}
-            for kind in ('automatic', 'manual', 'rollback', 'update', 'final') for days in (6, 8, 40)
+            for kind in ('automatic', 'manual', 'rollback', 'update', 'import', 'final') for days in (6, 8, 40)
         ]
         expired = {r['id'] for r in worker.expired_backups(records, now)}
         self.assertEqual({i for i in expired if not i.startswith('automatic')},
-                         {'manual-8', 'manual-40', 'rollback-8', 'rollback-40', 'update-8', 'update-40'})
+                         {'manual-8', 'manual-40', 'rollback-8', 'rollback-40', 'update-8', 'update-40', 'import-8', 'import-40'})
         self.assertNotIn('automatic-6', expired)
         self.assertFalse(any(i.startswith('final') for i in expired))
     def test_pre_update_backups_expire_after_seven_days_like_manual_ones(self):

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {acceptedOperation,backupDownload,confirmImport,createBackup,importsActive,OperationUncertain,parseBackups,parseImports,uploadImport,validateUpload} from '../src/backup-data.ts';
+import {acceptedOperation,backupDownload,backupLabel,catalogRows,confirmImport,createBackup,importsActive,OperationUncertain,parseBackups,parseImports,uploadImport,validateUpload} from '../src/backup-data.ts';
 import {demoWorkspace} from '../src/demo-workspace.ts';import {previewHref,selection} from '../src/branch-history.ts';
 const json=(data,status=202)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 const catalog=parseBackups(demoWorkspace('/api/project-backups')),imports=parseImports(demoWorkspace('/api/project-imports?branch=PRD'));
@@ -9,3 +9,34 @@ test('manual backup is Production-only and uses the existing guarded contract on
 test('database replacement requires a ready validated record and exact environment confirmation',async()=>{const item=imports.imports[0];assert.throws(()=>confirmImport('example','PRD',item,'wrong'),/exact/);assert.throws(()=>confirmImport('example','PRD',{...item,phase:'validating'},item.environment),/validated/);let calls=0;await confirmImport('example','PRD',item,item.environment,async(url,init)=>{calls++;const q=new URL(url,'https://local.invalid').searchParams;assert.equal(q.get('id'),item.id);assert.equal(q.get('confirmation'),item.environment);assert.equal(q.get('branch'),'PRD');assert.equal(init.headers['X-HMLAB-Project'],'1');return json({id:item.id,phase:'quiescing'});});assert.equal(calls,1);});
 test('ambiguous mutation responses never automatically retry; backend refusals surface',async()=>{for(const result of [()=>Promise.reject(Error('offline')),()=>new Response('upstream timeout',{status:504}),()=>json(null),()=>json({})]){let calls=0;await assert.rejects(createBackup('example','PRD','PRD','',async()=>{calls++;return result();}),OperationUncertain);assert.equal(calls,1);}assert.throws(()=>acceptedOperation(409,{error:'Wait for build'},'backup'),/Wait for build/);});
 test('ZIP selection enforces the server limit and upload uses the binary contract and progress',async()=>{assert.throws(()=>validateUpload({name:'source.sql',size:1},10),/ZIP/);assert.throws(()=>validateUpload({name:'source.zip',size:11},10),/limit/);assert.throws(()=>validateUpload({name:'source.zip',size:0},10),/non-empty/);const headers={},file=new File(['zip'],'sample.zip'),progress=[];let sent=0;const id=await uploadImport('example','STG',file,10,n=>progress.push(n),new AbortController().signal,()=>({upload:{},open(method,url){assert.equal(method,'POST');assert.equal(new URL(url,'https://local.invalid').searchParams.get('branch'),'STG');},setRequestHeader(k,v){headers[k]=v;},send(body){sent++;assert.equal(body,file);this.upload.onprogress({lengthComputable:true,loaded:3,total:3});this.status=202;this.responseText=JSON.stringify({id:'import-example-1',phase:'queued'});queueMicrotask(()=>this.onload());}}));assert.equal(id,'import-example-1');assert.equal(sent,1);assert.deepEqual(progress,[100]);assert.equal(headers['Content-Type'],'application/zip');assert.equal(headers['X-HMLAB-Project'],'1');});
+
+test('the backup list records completed and rolled-back imports for every Odoo version, newest first',()=>{
+ const parsed=parseImports({maxUploadBytes:10,imports:[
+  {id:'import-odoo10-done',phase:'completed',environment:'legacy',message:'Database imported successfully. Odoo is Ready.',createdAt:'2026-11-25T14:28:31Z',updatedAt:'2026-11-25T14:35:01Z',version:'10.0',revision:'43113f814b01',size:4366621,report:{attachmentCount:295}},
+  {id:'import-odoo20-back',phase:'rolled_back',environment:'current',message:'Original database restored',createdAt:'2026-11-24T09:00:00Z',updatedAt:'2026-11-24T09:05:00Z',version:'20.0',revision:'not-a-revision',size:-1},
+  {id:'import-odoo18-fail',phase:'failed',environment:'current',message:'Validation failed',createdAt:'2026-11-25T15:00:00Z',version:'18.0'},
+  {id:'import-odoo19-ready',phase:'ready',environment:'current',message:'Validation passed',createdAt:'2026-11-25T16:00:00Z',version:'19.0'}]});
+ assert.equal(parsed.imports[0].updatedAt,'2026-11-25T14:35:01Z');assert.equal(parsed.imports[0].version,'10.0');assert.equal(parsed.imports[0].size,4366621);
+ assert.equal(parsed.imports[1].revision,'');assert.equal(parsed.imports[1].size,null);
+ const backups=[{id:'backup-safety',createdAt:'2026-11-25T14:32:11Z'},{id:'backup-old',createdAt:'2026-11-23T01:00:00Z'}];
+ const rows=catalogRows(backups,parsed.imports);
+ assert.deepEqual(rows.map(r=>r.kind+':'+(r.kind==='import'?r.item.id:r.backup.id)),
+  ['import:import-odoo10-done','backup:backup-safety','import:import-odoo20-back','backup:backup-old']);
+ assert.equal(rows[0].at,'2026-11-25T14:35:01Z');
+ assert.equal(catalogRows([],[{...parsed.imports[0],updatedAt:''}])[0].at,'2026-11-25T14:28:31Z');
+});
+
+test('user actions are told apart from system backups, older pre-import safety backups included',()=>{
+ const parsed=parseBackups({schedule:'0 1 * * *',retention:'',running:false,backups:[
+  {id:'b-user',createdAt:'2026-11-25T13:41:03Z',type:'manual',comment:'HM',createdBy:'octo-cat'},
+  {id:'b-legacy-safety',createdAt:'2026-11-25T14:32:11Z',type:'manual',comment:'Before import import-odoo10-test-mww7y475-67b74f'},
+  {id:'b-safety',createdAt:'2026-11-26T10:00:00Z',type:'import',comment:'Before import import-x'},
+  {id:'b-update',createdAt:'2026-11-24T10:00:00Z',type:'update',comment:'Before update to abc'},
+  {id:'b-daily',createdAt:'2026-11-24T01:00:00Z',type:'automatic',comment:'Automatic daily backup',createdBy:'not valid!'}]});
+ assert.equal(parsed.backups[0].createdBy,'octo-cat');assert.equal(parsed.backups[4].createdBy,'');
+ assert.deepEqual(parsed.backups.map(backupLabel),['Manual','Before import','Before import','Before update','Automatic daily']);
+ const imported={id:'import-done',phase:'completed',environment:'e',message:'',createdAt:'2026-11-25T14:28:31Z',updatedAt:'2026-11-25T14:35:01Z',version:'10.0',revision:'',size:null,safetyBackupId:'',report:null};
+ const rows=catalogRows(parsed.backups,[imported]);
+ assert.deepEqual(rows.filter(r=>r.user).map(r=>r.kind==='import'?r.item.id:r.backup.id),['import-done','b-user']);
+ assert.equal(rows.filter(r=>!r.user).length,4);
+});

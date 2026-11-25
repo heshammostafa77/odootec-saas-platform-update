@@ -2620,7 +2620,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           else if (req.method==='GET') send(200,await backups.list(project,branch));
           else if (req.method==='POST') {
             if(req.headers.origin!==config.origin || req.headers['x-hmlab-project']!=='1') send(403,{error:'Invalid backup request.'});
-            else send(202,await backups.create(project,branch,url.searchParams.get('comment')||''));
+            else send(202,await backups.create(project,branch,url.searchParams.get('comment')||'',session.login||''));
           } else send(405,{error:'Method not allowed.'});
         }
       } else if (path === '/api/project-builds') {
