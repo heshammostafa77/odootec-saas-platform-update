@@ -16,11 +16,11 @@ test('user actions lock only their own project or environments and name who is a
   const route = (marker, scopes) => {
     const start = github.indexOf(marker);
     assert.ok(start > 0, marker);
-    const body = github.slice(start, start + 2500);
+    const body = github.slice(start, start + 4000);
     assert.match(body, scopes, marker);
     assert.match(body, /by:session\.login/, marker);
   };
-  route("path === '/api/project-merge'", /locked\(\[envScope\(pilot\.project, pilot\.record\.data\.branch\), envScope\(pilot\.project, source\)\]/);
+  route("path === '/api/project-merge'", /locked\(\[envScope\(pilot\.project, target\), envScope\(pilot\.project, source\)\]/);
   route("path === '/api/staging-environment' && req.method === 'DELETE'", /locked\(\[envScope\(url\.searchParams\.get\('project'\),stagingBranch\)\]/);
   route("path === '/api/staging-fork'", /locked\(\[envScope\(pilot\.project, branch\), envScope\(pilot\.project, pilot\.record\.data\.branch\), CAPACITY\]/);
   route("url.searchParams.has('rename')", /locked\(\[projectScope\(url\.searchParams\.get\('project'\)\)\]/);

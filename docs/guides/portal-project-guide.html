@@ -189,6 +189,7 @@
   <div class="step">
     <h3><span class="n">4.3</span>Merge into PRD</h3>
     <p>On a Staging or Development branch choose <strong>Merge</strong> (or drag its ≡ to Production). The dialog shows the commits and changed files that will reach <span class="mono">PRD</span>. Only code is merged: Production keeps its database, records, attachments and sessions, and Staging data is never copied back. Select <strong>Merge into PRD</strong>; the normal Production build then runs with its checks, backup, maintenance and rollback safeguards.</p>
+    <p><strong>Merge into another branch.</strong> A Staging or Development branch can also be merged into another Staging or Development branch: drag its ≡ onto that branch, or choose <strong>Merge</strong> and pick the branch under <strong>Into</strong>. Only code is merged; each environment keeps its own database, and nothing is copied between them. The target then builds as after a push. Before merging, a Staging source must be Ready on its latest commit and a Development source must have passed its checks for that exact commit; the target must have no build running. Production is never merged into other branches. Merging is for project Admins.</p>
     <figure><img src="images/portal/11-merge-dialog.jpg" alt=""><figcaption>Merge into Production review (no new code in this example; cancelled).</figcaption></figure>
   </div>
   <div class="step">

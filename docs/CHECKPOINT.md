@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Merge any Staging or Development branch into another branch (2026-11-25, not deployed)
+
+Owner request: besides Staging→PRD and Development→PRD, merge Staging→Staging and Development→Development, with the
+merge UI and locking handled for many developers. Owner decisions: any Staging/Development branch into any other
+branch (Staging↔Development included); **Production is never a merge source**; source checks must have passed;
+Admins only. Branch `claude/merge-any-branch`.
+
+- **`mergeBranchCode`** takes `target` (default PRD). Into PRD: unchanged gates (Production Ready on its commit;
+  Staging source Ready on its commit; Development source checks passed for the exact commit). Into Staging or
+  Development: same source rule, and the target must have no build or rollout running (it may be on a failed
+  commit, so a merge can fix it). Same branch, `.`/`..`, a deleted GitHub branch (404) or an unconfigured Staging
+  are refused. Preview adds `targetType`. Commit message `Merge <source> into <target> via HMLAB` + `Merged-by`.
+- **Route** `/api/project-merge?target=` locks the target and source environments (scoped locks) and queues
+  the target's build like a push.
+- **UI:** drag ≡ onto any other branch (Production column or a Staging/Development entry, highlighted while
+  dragging) or click Merge; the dialog "Merge branches" has an **Into** picker grouped by Production / Staging /
+  Development, a From → Into diagram coloured by target kind, and a target-specific note. Toolbar: "Merge into
+  another branch…".
+- **Checks:** `scripts/check.sh` passed (4 new merge tests); UI `npm run package` passed (136 tests). Not tried
+  in a browser or on the live cluster.
+
 ## Refused Connect GitHub tokens ask the creator to reconnect: `platform-setup` 278, `platform-ui-preview` 108 (2026-11-25, deployed)
 
 After `platform-setup` 277 the portal logged "Missing-branch audit: … GitHub request failed (401)" every minute for
