@@ -3,6 +3,42 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo 10 Enterprise for OdooTec projects: phase 1 images tested (2026-11-25, not offered yet)
+
+Owner request: an Odoo 10 Enterprise release for OdooTec projects only, then a disposable test project
+for PostgreSQL attachments, backup and import. Plan agreed with the owner: (1) images and an Odoo 10
+platform module tested in isolation, (2) portal changes, (3) disposable project test.
+
+**Phase 1 done.** Sources: `/home/ubuntu/odoo_enterprise/10/` on `k8s-cp01` (Enterprise `a27e3599eaca`,
+2020-11-01; themes `3b950ac178e4`). Base: official `odoo:10.0` from 2019 (Debian jessie, Python 2.7),
+copied unchanged; see `providers/hmlab/registry/README.md` for the build and the Odoo 10 differences.
+
+| Image | Digest |
+| --- | --- |
+| `odoo-enterprise` `10.0-eea27e3599eaca-th3b950ac178e4-b7bbade53c6b-c19d33d8e` | `sha256:4bbfebe58e15139f0af997aa1a18d59ce131ba0a92263b0180fec3557dbd9fa1` |
+| `odoo-platform` `10-enterprise-…-mfc5065c5` (with the Odoo 10 `hmlab_shared_state`) | `sha256:95af8f0718af48e20e1eeef92574f7024e95fce6805310fdd8a346c6c1ab0a64` |
+
+Isolated test (throwaway namespace `hmlab-odoo10-test`, deleted; PostgreSQL 18.6 with SCRAM; non-root
+under `restricted`), all passed: install of `web_enterprise`, `theme_anelusia` and the module (~35 s);
+all 249 attachments in PostgreSQL after install and 0 files at the end; password and Connect sessions
+stored in `hmlab_http_session`; Connect 303 to `/web` with a working administrator session; replayed,
+wrong-origin, bad-signature, expired and other-database tickets refused with 403; a ticket refused as a
+login-form or XML-RPC password; sessions and attachments survive a server restart; logout ends the
+session; no process has `--db_password`. Issues found and fixed during the test: Odoo 10 rejects an
+empty addons folder; Odoo 10's `force_storage()` skips field attachments; `session_token` must stay a
+`str` for Python 2's `compare_digest`; Odoo 10 has no `request.redirect()` and no `make_response(status=)`;
+psycopg2 2.5 refuses keyword arguments with a DSN.
+
+Not done: Trivy/SBOM (the jessie base will show many unfixable findings, which is why the release must
+stay OdooTec-only). Nothing is configured in the portal; no project can select Odoo 10 yet.
+
+Next action (phase 2, needs a PR and the owner's deploy approval): an `accounts` restriction on
+`odooReleases` (Odoo 10 only for the `OdooTec` account, administrator only, never trials/Store/Demos),
+a `10-enterprise` release with `addonsPath` without an empty `/mnt/extra-addons`, Odoo 10 variants of
+the init container, build runner and import worker (Python 2, `base.user_root`, `datas`,
+`_hmlab_move_to_database`), and the `odoo-platform` image on the workload policy. Then phase 3: a
+disposable `OdooTec` project to test attachments in PostgreSQL, a backup, and importing that backup.
+
 ## Enterprise 18/19/20 sources refreshed: `platform-setup` 274, `demos-engine` 29 (2026-11-25, deployed)
 
 The owner supplied current `odoo/enterprise` and `odoo/design-themes` checkouts on `k8s-cp01` under

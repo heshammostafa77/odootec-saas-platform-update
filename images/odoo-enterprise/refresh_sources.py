@@ -32,6 +32,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'odoo-en
 from append_layer import LAYER_TYPES, MANIFESTS, Registry, sha  # noqa: E402
 
 ODOO_UID, ODOO_GID = 100, 101
+# The odoo user of each official base image (Odoo 10's Debian package created 105:109).
+OWNERS = {'10.0': (105, 109), '18.0': (100, 101), '19.0': (100, 101), '20.0': (100, 101)}
 TARGETS = {'enterprise': 'COPY --chown=odoo:odoo enterprise/ /opt/odoo/enterprise/',
            'themes': 'COPY --chown=odoo:odoo themes/ /opt/odoo/themes/'}
 CHUNK = 1 << 20
@@ -56,7 +58,7 @@ def check_checkout(checkout, version, marker):
     return git(checkout, 'rev-parse', 'HEAD')
 
 
-def normalize(member, prefix):
+def normalize(member, prefix, owner=(ODOO_UID, ODOO_GID)):
     """Rewrites one `git archive` member to the image's ownership and mode conventions."""
     member.name = (prefix + member.name.removeprefix('./')).rstrip('/')
     if member.type == tarfile.DIRTYPE:
@@ -65,12 +67,12 @@ def normalize(member, prefix):
         member.mode = 0o755 if member.mode & 0o111 else 0o644
     elif member.type != tarfile.SYMTYPE:
         raise SystemExit(f'Unsupported entry type in source: {member.name}')
-    member.uid, member.gid, member.uname, member.gname = ODOO_UID, ODOO_GID, '', ''
+    (member.uid, member.gid), member.uname, member.gname = owner, '', ''
     member.pax_headers = {}
     return member
 
 
-def write_layer(checkout, prefix, destination):
+def write_layer(checkout, prefix, destination, owner=(ODOO_UID, ODOO_GID)):
     """Writes the gzip layer for a checkout and returns (layer digest, size, diff_id)."""
     mtime = int(git(checkout, 'show', '-s', '--format=%ct', 'HEAD'))
     raw_hash = hashlib.sha256()
@@ -87,13 +89,13 @@ def write_layer(checkout, prefix, destination):
                                stdout=subprocess.PIPE)
     with destination.open('wb') as file, gzip.GzipFile(filename='', fileobj=file, mode='wb', mtime=0) as stream:
         with tarfile.open(fileobj=Hashing(stream), mode='w|', format=tarfile.PAX_FORMAT) as out:
-            parents = [('opt', 0, 0), ('opt/odoo', ODOO_UID, ODOO_GID)]
+            parents = [('opt', 0, 0), ('opt/odoo', *owner)]
             for name, uid, gid in parents:
                 info = tarfile.TarInfo(name)
                 info.type, info.mode, info.mtime, info.uid, info.gid = tarfile.DIRTYPE, 0o755, mtime, uid, gid
                 out.addfile(info)
             root = tarfile.TarInfo(prefix.rstrip('/'))
-            root.type, root.mode, root.mtime, root.uid, root.gid = tarfile.DIRTYPE, 0o755, mtime, ODOO_UID, ODOO_GID
+            root.type, root.mode, root.mtime, (root.uid, root.gid) = tarfile.DIRTYPE, 0o755, mtime, owner
             out.addfile(root)
             with tarfile.open(fileobj=archive.stdout, mode='r|') as source:
                 for member in source:
@@ -104,7 +106,7 @@ def write_layer(checkout, prefix, destination):
                         raise SystemExit('Unsafe path in source archive')
                     member.mtime = mtime
                     data = source.extractfile(member) if member.isreg() else None
-                    out.addfile(normalize(member, prefix), data)
+                    out.addfile(normalize(member, prefix, owner), data)
     if archive.wait() != 0:
         raise SystemExit(f'git archive failed in {checkout}')
     digest = hashlib.sha256()
@@ -177,7 +179,7 @@ def main():
     _, config = registry.get(f'/v2/{repository}/blobs/{manifest["config"]["digest"]}')
     config = json.loads(config)
     version = (config['config'].get('Labels') or {}).get('org.opencontainers.image.version', '')
-    if version not in ('18.0', '19.0', '20.0'):
+    if version not in OWNERS:
         raise SystemExit(f'Image is not an HMLAB Enterprise image (version label {version!r})')
     commits = {'enterprise': check_checkout(args.enterprise, version, 'web_enterprise/__manifest__.py'),
                'themes': check_checkout(args.themes, version, 'theme_anelusia/__manifest__.py')}
@@ -185,7 +187,7 @@ def main():
     layers = {}
     for key, checkout in (('enterprise', args.enterprise), ('themes', args.themes)):
         path = args.work / f'{version}-{key}-{commits[key]}.tar.gz'
-        layers[key] = write_layer(checkout, f'opt/odoo/{key}/', path) + (path,)
+        layers[key] = write_layer(checkout, f'opt/odoo/{key}/', path, OWNERS[version]) + (path,)
     labels = {'io.hmlab.enterprise.commit': commits['enterprise'], 'io.hmlab.themes.commit': commits['themes'],
               'io.hmlab.sources.refreshed-from': base_digest}
     manifest, config_bytes = replace_layers(manifest, config, {k: v[:3] for k, v in layers.items()}, labels,
