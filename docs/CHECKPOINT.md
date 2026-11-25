@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Branch History merge cards, Odoo.sh style (2026-11-25, not deployed)
+
+Owner request (comparing an Odoo.sh screenshot with ours): make History look like Odoo.sh's for merges.
+Branch `claude/projects-portal-features-3d4cbd`.
+
+- **Merged commits grouped:** `/api/project-commits` adds `parents` and, for a merge, `merged` (up to 50,
+  newest first) and `mergedTotal` from GitHub `compare/<parent1>...<parent2>`, cached per merge SHA
+  (new `project-history.mjs`, registered in `setup.yaml`). Commits listed under a merge on the same page get
+  no card of their own; more than 50 links to the GitHub compare page.
+- **Who merged:** a portal merge's commit message ends with `Merged-by: <login>` (safe GitHub logins only).
+  The API returns `mergedBy` only for commits authored by a GitHub App, so a typed trailer is ignored.
+  Merges made before this change still show the App.
+- **One status per card:** Running (+ Connect), the build's progress or failure, Replaced, Not running or
+  No build, plus one Logs link. Removed: Deployment ready, Errors / warnings, Previous deployment, No
+  retained build. Relative times ("12 minutes ago"), exact time on hover; one bordered commit list.
+- **Checks:** `scripts/check.sh` passed; UI `npm run package` passed (130 UI tests). Not checked in a browser.
+  The guide's History text is updated; its PDF and History screenshot need re-rendering after a deploy.
+- **Deploy (needs owner approval):** `platform-setup` (render diff expected: `project-history.mjs`,
+  `project-merge.mjs`, `github.mjs.gz`, checksum) and `platform-ui-preview` (new bundle).
+
 ## Odoo 10 Enterprise for OdooTec projects: phases 1-2 built and tested (2026-11-25, not deployed)
 
 Owner request: an Odoo 10 Enterprise release for OdooTec projects only, then a disposable test project
