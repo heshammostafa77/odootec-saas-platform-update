@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo worker memory limits count address space (2026-11-25, not deployed)
+## Odoo worker memory limits count address space: `platform-setup` 285, `platform-ui-preview` 112 (2026-11-25, deployed)
 
 Owner report: `build-e2e-test` logged `psycopg2.OperationalError: cannot allocate memory for output buffer` (500 on
 `/web/assets/04b27d3/web.assets_web.min.js`) and `Virtual memory limit (…) reached` after every 2–4 requests. Cause:
@@ -24,6 +24,11 @@ restarted the pod; the limits were older). Only `build-e2e-test` had limits set.
   live portal's old rules flag these values on its Odoo Workers page.
 - **Checks:** `scripts/check.sh` passed (portal 419 tests); UI 141 tests. The portal release record is at 943,432
   bytes, only ~290 bytes under the 90% budget: the next portal change must make room first.
+- **Deploy (owner approved):** PR #437 (`e6191d9`) from 284/111 (111: another session's Backups list UI), both equal
+  to renders of `main` before #437; `--reset-then-reuse-values --wait`, guarded on the revisions. Render diffs: portal
+  `worker-limits.mjs` and the checksum; UI the new bundle (`index-BkaPO96V.js`) and its file list. Both manifests equal
+  their renders; values unchanged. `/api/projects` 200, `/github/login` 303; the served bundle has the new rules and
+  note; the new rules accept `build-e2e-test`'s live 576/960 MiB limits.
 
 ## Connect as, phase 2: odoo-platform images pinned: `platform-setup` 284 (2026-11-25, deployed)
 
