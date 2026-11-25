@@ -36,7 +36,7 @@ function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navig
   <div><dt>Version</dt><dd>{project.odooVersion} {project.odooEdition}</dd></div>
   <div><dt>Location</dt><dd>HMLAB</dd></div>
   <div><dt>Branch</dt><dd>{project.branch}</dd></div>
-  {project.createdBy&&<div><dt>Created by</dt><dd><a href={'https://github.com/'+project.createdBy} target="_blank" rel="noopener noreferrer">{project.createdBy}</a>{project.trial&&<span className="badge trial-badge">Trial</span>}</dd></div>}
+  {project.githubDisconnected&&<div className="github-disconnected"><dt>GitHub</dt><dd>Disconnected. {project.createdBy?project.createdBy+' must':'Its creator must'} reconnect GitHub from Projects.</dd></div>}{project.createdBy&&<div><dt>Created by</dt><dd><a href={'https://github.com/'+project.createdBy} target="_blank" rel="noopener noreferrer">{project.createdBy}</a>{project.trial&&<span className="badge trial-badge">Trial</span>}</dd></div>}
  </dl><footer><a href={project.repository!} target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href={previewHref(project.name,'',1,demo)} onClick={event=>localClick(event,()=>navigate(project.name))}>Open ›</a></footer></article>;
 }
 function App(){

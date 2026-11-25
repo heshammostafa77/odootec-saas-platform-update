@@ -522,3 +522,4 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 /* Scoped locks: what is running on this project or branch right now. */
 .branch-busy{margin-left:6px;padding:0 6px;border-radius:999px;font-size:10px;line-height:16px;background:var(--warn,#b7791f);color:#1b1b1b;font-weight:650}
 .activity-banner{display:flex;align-items:center;gap:8px;margin:0;padding:8px 18px;font-size:13px;background:var(--surface-2);color:var(--fg-2);border-bottom:1px solid var(--line)}
+.github-disconnected dd{color:var(--bad);font-weight:600}

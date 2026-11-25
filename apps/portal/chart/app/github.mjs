@@ -12,7 +12,7 @@ import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
 import {smallJson} from './import-sftp.mjs';
 import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
-import { customerRepositoryProblem, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
+import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
@@ -107,6 +107,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     } catch { return null; }
   };
 
+  const refusedGithubTokens = githubAccounts && credentials.projectKey ? refusedTokens({ accounts: githubAccounts,
+    unseal: (id, sealed) => unsealToken(credentials.projectKey, id, sealed) }) : null;
   async function request(url, options) {
     const response = await fetch(url, { ...options, signal: AbortSignal.timeout(12000) });
     const data = response.status === 204 ? null : await response.json();
@@ -119,7 +121,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   function apiRequest(path, bearer, method = 'GET', body) {
-    return request(api + path, {
+    const sent = request(api + path, {
       method,
       headers: {
         Authorization: 'Bearer ' + bearer, Accept: 'application/vnd.github+json',
@@ -127,6 +129,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       },
       body: body && JSON.stringify(body)
     });
+    // A creator's saved token that GitHub refuses is forgotten; the creator is asked to reconnect.
+    return refusedGithubTokens ? sent.catch(async error => {
+      if (error.status !== 401 || !refusedGithubTokens.has(bearer)) throw error;
+      await refusedGithubTokens.refused(bearer);
+      throw Object.assign(Error(RECONNECT_GITHUB), { status: 409, reconnect: true });
+    }) : sent;
   }
 
   function appJwt() {
@@ -193,13 +201,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const pilot = (await dynamicProjects()).find(p => p.record.data.githubAccount === 'user' &&
       [p.record.data.fullName, p.record.data.previousFullName].some(name => name?.toLowerCase() === repository.toLowerCase()));
     const token = pilot && await userToken(Number(pilot.record.data.githubUserId));
-    if (!token) throw Object.assign(Error('The project owner must reconnect GitHub from Projects.'), { status: 409 });
+    if (!token) throw Object.assign(Error(RECONNECT_GITHUB), { status: 409, reconnect: true });
     return token;
   }
   async function userToken(id) {
     if (!githubAccounts || !Number.isSafeInteger(id)) return null;
     const row = await githubAccounts.get(id);
-    return row ? unsealToken(credentials.projectKey, id, row.sealedToken) : null;
+    const token = row ? unsealToken(credentials.projectKey, id, row.sealedToken) : null;
+    refusedGithubTokens?.remember(token, id);
+    return token;
   }
 
   async function project(pilot = config) {
@@ -2675,6 +2685,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           // The owner sees which projects GitHub users (project creators) made; never sent to anyone else.
           if(ownerSession(session)&&typeof state?.data.createdBy==='string'&&/^[A-Za-z0-9-]{1,39}$/.test(state.data.createdBy)&&
             state.data.createdBy.toLowerCase()!==config.owner.toLowerCase())item.createdBy=state.data.createdBy;
+          // A project in a creator's own GitHub account needs that creator's Connect GitHub token.
+          if(state?.data.githubAccount==='user'&&githubAccounts&&(ownerSession(session)||state.data.githubUserId===String(session.id))&&
+            !await githubAccounts.get(Number(state.data.githubUserId)))item.githubDisconnected=true;
           if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
           const shown=visible.at(-1);

@@ -53,7 +53,11 @@ export function githubAccountStore(query) {
       await query('INSERT INTO ' + table + ' (github_id, login, sealed_token, scopes) VALUES ($1,$2,$3,$4) ON CONFLICT (github_id) DO UPDATE SET ' +
         'login=excluded.login, sealed_token=excluded.sealed_token, scopes=excluded.scopes, connected_at=now()', [id, login, sealedToken, scopes.join(',')]);
     },
-    async remove(id) { await query('DELETE FROM ' + table + ' WHERE github_id=$1', [id]); }
+    async remove(id) { await query('DELETE FROM ' + table + ' WHERE github_id=$1', [id]); },
+    // Only while the row still holds this sealed token: a reconnect in the meantime is kept.
+    async removeIfToken(id, sealedToken) {
+      return (await query('DELETE FROM ' + table + ' WHERE github_id=$1 AND sealed_token=$2', [id, sealedToken])).rowCount > 0;
+    }
   };
 }
 
@@ -124,4 +128,31 @@ export async function initializeRepository({ apiRequest, token, fullName, projec
   await apiRequest('/repos/' + fullName + '/contents/README.md', token, 'PUT',
     { message: 'Initialize repository for OdooTec', content, branch: 'main' });
   return apiRequest('/repos/' + fullName + '/git/ref/heads/main', token);
+}
+
+export const RECONNECT_GITHUB = 'The project owner must reconnect GitHub from Projects.';
+
+// Saved Connect GitHub tokens that GitHub refuses (401: revoked on GitHub or by GitHub) are forgotten, so the
+// creator is asked to connect again instead of every action failing with a bare 401. Tokens are only
+// remembered in memory, keyed by the token, to map a refused request back to its GitHub account.
+export function refusedTokens({ accounts, unseal, log = console, limit = 500 }) {
+  const known = new Map();
+  return {
+    remember(token, id) {
+      if (!token || !Number.isSafeInteger(id)) return;
+      known.delete(token); known.set(token, id);
+      while (known.size > limit) known.delete(known.keys().next().value);
+    },
+    has: token => known.has(token),
+    async refused(token) {
+      const id = known.get(token);
+      if (id === undefined) return false;
+      known.delete(token);
+      const row = await accounts.get(id);
+      if (!row || unseal(id, row.sealedToken) !== token) return true;
+      if (await accounts.removeIfToken(id, row.sealedToken))
+        log.warn('GitHub refused the saved token of ' + row.login + ' (' + id + '); they must reconnect GitHub from Projects.');
+      return true;
+    }
+  };
 }

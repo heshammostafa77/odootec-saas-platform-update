@@ -75,6 +75,7 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
   }
   await removeMetadata(k,maps,selectorAll,accepts);
  }
+ const disconnected=new Set();
  async function auditMissing(){
   if(!settings.branchDeletion?.reconcileMissing||Date.now()-lastAudit<60000)return;
   lastAudit=Date.now();
@@ -96,7 +97,12 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
      if(branch===pilot.record.data.branch||branch===info.default_branch||names.has(branch))continue;
      await request(pilot,branch,{source:'github',delivery:'audit:'+Date.now()});
     }
-   }catch(error){console.error('Missing-branch audit:',pilot.project,error.message);}
+    disconnected.delete(pilot.project);
+   }catch(error){
+    // A creator whose GitHub must be reconnected: say so once, then skip quietly until they reconnect.
+    if(error.reconnect){if(!disconnected.has(pilot.project)){disconnected.add(pilot.project);console.error('Missing-branch audit:',pilot.project,error.message);}}
+    else console.error('Missing-branch audit:',pilot.project,error.message);
+   }
   }
  }
  async function reconcile(){

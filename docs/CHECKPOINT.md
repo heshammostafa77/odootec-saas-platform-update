@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Refused Connect GitHub tokens ask the creator to reconnect (2026-11-25, not deployed)
+
+After `platform-setup` 277 the portal logged "Missing-branch audit: … GitHub request failed (401)" every minute for
+`gh-heshamadminstrator-project1` (`heshamadministrator`, GitHub 358321907) and `gh-heshamoscp-project1`
+(`heshamoscp`, 359612434), both trials in the creators' own accounts. Their saved Connect GitHub tokens (22 and
+23 Nov, classic OAuth tokens of "OdooTec Portal Sign-in", which do not expire) are refused by GitHub: revoked on
+GitHub or by GitHub. The portal checked only that a token was saved, so it still showed them as connected and
+every repository action failed with a bare 401. Branch `claude/github-token-refused`.
+
+- **Fix:** tokens read from `portal_catalog.github_accounts` are remembered in memory. A 401 for one removes
+  that row only if it still holds the same sealed token (a reconnect meanwhile is kept), logs once
+  ("GitHub refused the saved token of <login> (<id>); they must reconnect GitHub from Projects."), and the
+  request fails with 409 "The project owner must reconnect GitHub from Projects." Installation and owner
+  tokens are never affected.
+- **Then:** the creator's Projects shows Connect GitHub again (`creator.github.connected` false); the
+  missing-branch audit logs a disconnected project once and skips it until reconnect; `/api/projects` adds
+  `githubDisconnected` for such projects (owner and that creator), shown as "GitHub: Disconnected" on the card.
+- **Checks:** `scripts/check.sh` passed (5 new tests); UI `npm run package` passed (134 tests).
+- **Deploy needs owner approval.** After deploy, the two rows above are removed on the first refused call; the
+  owner can reconnect each test account with Connect GitHub.
+
 ## Concurrent changes: scoped locks replace the portal-wide lock: `platform-setup` 277, `platform-ui-preview` 107 (2026-11-25, deployed)
 
 Owner report: "Another environment is being provisioned. Try again shortly." appeared at random on merges and

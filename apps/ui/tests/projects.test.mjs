@@ -13,3 +13,10 @@ test('the owner\'s Projects page groups projects by who created them and searche
  assert.ok(!groups.own.some(p=>p.createdBy));
  assert.deepEqual(visibleProjects(c,'EXAMPLE-USER').map(p=>p.name),['example-community']);
 });
+import {parseCatalog as parseCatalogForGithub} from '../src/projects.ts';
+import {demoCatalog as demoForGithub} from '../src/demo.ts';
+test('a creator project whose GitHub token is gone is marked disconnected; anything else is not',()=>{
+ const projects=parseCatalogForGithub({...demoForGithub,projects:[{...demoForGithub.projects[0],githubDisconnected:true},{...demoForGithub.projects[0],name:'other',githubDisconnected:'yes'}]}).projects;
+ assert.equal(projects[0].githubDisconnected,true);
+ assert.equal(projects[1].githubDisconnected,false);
+});
