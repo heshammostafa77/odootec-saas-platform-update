@@ -1100,16 +1100,19 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const pod = pods.items[0];
       const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
       for (const status of statuses.filter(s => s.name !== 'postgres' && !s.state.waiting)) {
-        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + status.name + '&tailLines=1000', undefined, 'GET', { plainText: true });
+        // The full log (the Build logs dialog's Full log tab): up to 5,000 lines and 256 KB per step.
+        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + status.name + '&tailLines=5000&limitBytes=262144', undefined, 'GET', { plainText: true, maxResponseBytes: 300000 });
         if (result.status === 200 && result.data) {
           const prefix = '[' + phase + ' / ' + status.name + ']\n';
           diagnostics.push(...buildDiagnostics(prefix + result.data));
-          sections.push(prefix + String(result.data).slice(-16000));
+          const text = String(result.data);
+          sections.push(prefix + (text.length > 262144 ? '[earlier lines of this step omitted]\n' + text.slice(-262144) : text));
         }
       }
     }
-    const logs = sections.join('\n').slice(-60000) || 'No build pod logs are available yet.';
-    return { phase: state.phase, logs, diagnostics: diagnostics.slice(-200) };
+    const all = sections.join('\n'), limit = 1048576;
+    const logs = (all.length > limit ? '[earlier lines omitted: the log is longer than 1 MB]\n' + all.slice(-limit) : all) || 'No build pod logs are available yet.';
+    return { phase: state.phase, logs, truncated: all.length > limit, diagnostics: diagnostics.slice(-200) };
   }
   // `firstBuild` (managed SaaS recovery): a subscription's first Production build may also be run
   // again after it was rolled back or superseded; the database was restored or never served anyone.
