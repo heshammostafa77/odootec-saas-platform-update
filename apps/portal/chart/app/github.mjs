@@ -20,7 +20,7 @@ import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, proje
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
 import { publicError, publicText } from './public-text.mjs';
-export const logView=t=>t.split('\n').filter(l=>!l.includes('"GET /web/login?db=odoo HTTP/1.1" 200 ')).slice(-501).join('\n').replace(/\bS\/[\w-]+/g,'S/[redacted]');
+import { logView } from './saas-subscriptions.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';

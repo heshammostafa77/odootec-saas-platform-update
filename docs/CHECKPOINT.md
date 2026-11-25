@@ -3,7 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Health checks no longer fill odoo.log: branch `fix/quiet-readiness-probe` (2026-11-25, PR open, not deployed)
+## Portal outage 2026-11-25 20:53–21:03 UTC: deploy of #456 rolled back (`platform-setup` 292 failed, 293 = 291)
+
+**What happened:** #456 (`0b671ad`) passed CI and `scripts/check.sh`, but the new pod crash-looped:
+`ERR_MODULE_NOT_FOUND .../github.mjs` imported from `saas-subscriptions.mjs`. `github.mjs` ships only as
+`github.mjs.gz`; only `server.mjs` loads it (its own hook, for its full URL, after its static imports resolve), so any
+other static import of `./github.mjs` fails in the pod. Tests import the plain repository copy, so they passed.
+The Deployment is `Recreate`, so the portal returned 503 while the new pod crashed (about 10 minutes, until the
+upgrade timed out and was rolled back). `platform-ui-preview` went to 118 (bundle with the "health checks hidden"
+label only; harmless with 291's API). Owner-visible impact: portal unavailable 20:53–21:03 UTC; tenant Odoo
+environments were not affected.
+
+**Recovery:** `helm rollback platform-setup 291 --wait` → revision **293**; `/api/projects` 200, `/github/login` 303.
+
+**Fix, branch `fix/logview-import`:** `logView` moved to `saas-subscriptions.mjs` (plain), and `github.mjs` imports it
+from there. New test `no packaged module imports github.mjs statically` (fails on `0b671ad`). Simulated the pod
+start from the rendered ConfigMap plus Shell assets: the fix loads every module (stops at `SETUP_PASSWORD is
+required`, as expected without secrets); `0b671ad` reproduces the outage error. Release record 943,652.
+**Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
+rendered ConfigMap once (as above) — CI does not.
+
+## Health checks no longer fill odoo.log: merged as #456; redeploy pending with the import fix (2026-11-25)
 
 Owner report: the health check spams `odoo.log` (`/web/login` every 5 s). Cause: environments behind Envoy (all 19
 live) had `readinessProbe` `httpGet /web/login?db=odoo` every 5 s for the pod's life: 720 of 729 log lines an hour
