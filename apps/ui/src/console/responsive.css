@@ -1,0 +1,52 @@
+/* Narrow-window layout for the classic workspace.
+   Toolbars wrap instead of hiding items in a scroll area with no visible
+   scrollbar, the project menu moves to its own row before it runs out of
+   room, and the backups table becomes stacked cards when its column is
+   too narrow for ten columns. */
+
+:root[data-design="classic"] body.console .workspace-compact .clone-toolbar .branch-tools { flex-wrap: wrap; overflow: visible; }
+:root[data-design="classic"] body.console .workspace-compact .branch-tabs { flex-wrap: wrap; overflow: visible; }
+
+@media (max-width: 1180px) {
+  :root[data-design="classic"] body.console .workspace-compact .workspace-head { flex-wrap: wrap; }
+  :root[data-design="classic"] body.console .workspace-compact .workspace-brand { min-height: 56px; }
+  :root[data-design="classic"] body.console .workspace-compact .project-nav { order: 3; flex: 1 0 100%; flex-wrap: wrap; overflow: visible; padding-bottom: 8px; }
+  :root[data-design="classic"] body.console .workspace-compact .project-identity { max-width: none; flex: 1 1 0; min-width: 0; text-align: right; }
+  :root[data-design="classic"] body.console .workspace-compact .workspace-body { min-height: calc(100dvh - 104px); }
+}
+
+@media (max-width: 560px) {
+  :root[data-design="classic"] body.console .workspace-compact .workspace-brand { margin-right: auto; }
+  :root[data-design="classic"] body.console .workspace-compact .project-identity { order: 2; flex: 1 0 100%; text-align: left; padding: 0 14px 6px; white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 1100px) {
+  :root[data-design="classic"] body.console .workspace-compact .branch-heading { flex-direction: column; gap: 10px; min-height: 0; }
+  :root[data-design="classic"] body.console .workspace-compact .clone-toolbar { width: 100%; }
+}
+
+:root[data-design="classic"] body.console .backup-page { container-type: inline-size; }
+:root[data-design="classic"] body.console .backup-catalog td:last-child { overflow-wrap: break-word; }
+:root[data-design="classic"] body.console .backup-catalog td:last-child a { white-space: nowrap; }
+
+@container (max-width: 880px) {
+  :root[data-design="classic"] body.console .backup-catalog { overflow: visible; }
+  :root[data-design="classic"] body.console .backup-catalog table,
+  :root[data-design="classic"] body.console .backup-catalog tbody { display: block; }
+  :root[data-design="classic"] body.console .backup-catalog thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :root[data-design="classic"] body.console .backup-catalog tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 16px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+  :root[data-design="classic"] body.console .backup-catalog td { display: block; padding: 0; border: 0; max-width: none; white-space: normal; min-width: 0; }
+  :root[data-design="classic"] body.console .backup-catalog td::before { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(1)::before { content: "Time (UTC)"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(2)::before { content: "Database"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(3)::before { content: "Branch"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(4)::before { content: "Version"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(5) { grid-column: 1 / -1; order: -1; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(6)::before { content: "Taken by"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(7)::before { content: "Revision"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(8)::before { content: "Size"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(9)::before { content: "Status"; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(10) { grid-column: 1 / -1; }
+  :root[data-design="classic"] body.console .backup-catalog td:nth-child(10):empty { display: none; }
+  :root[data-design="classic"] body.console .backup-comment { max-width: 100%; white-space: normal; }
+}
