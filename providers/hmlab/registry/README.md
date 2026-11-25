@@ -32,6 +32,38 @@ Secret to a `0600` file outside the repository and delete it afterwards. Tags ar
 Publishing changes nothing live: switching releases is a values change and a Helm upgrade that
 needs the owner's approval.
 
+### Odoo 10 Enterprise (OdooTec projects only)
+
+`images/odoo-enterprise/compose.py` builds Odoo 10 without Docker: it copies the official
+`docker.io/library/odoo:10.0` linux/amd64 image (`@sha256:7bbade53c6b0…`, built 2019-10-17: Debian
+jessie, Python 2.7, Odoo 10.0 nightly 20190816) into the private registry unchanged and adds the
+Enterprise and design-themes layers (owner `odoo` 105:109), a config layer (`odoo.conf` and the N3
+`entrypoint.sh` from `images/odoo-enterprise/odoo10/`) and, for `odoo-platform`, the Python 2 module
+`images/odoo-enterprise/odoo10/hmlab_shared_state`.
+
+**Security:** the base gets no security updates (jessie ended in 2020, Odoo 10 support in 2021), so
+these images are for OdooTec's own projects only, never customer, trial, Store or Demos instances.
+
+Odoo 10 differences the platform must handle (phase 2 of the Odoo 10 plan in `docs/CHECKPOINT.md`):
+
+- Odoo 10 refuses an `--addons-path` folder without modules, so add `/mnt/extra-addons` only when the
+  repository has addons; the image's default path is Enterprise, themes and the Community addons.
+- Install the module with `-i web_enterprise,hmlab_shared_state` and run Odoo with
+  `--load=base,web,hmlab_shared_state` and the usual `HMLAB_SESSION_DSN` / `HMLAB_CONNECT_*` variables.
+- To move attachments into PostgreSQL call `env["ir.attachment"]._hmlab_move_to_database()`:
+  Odoo 10's `force_storage()` skips field attachments (country flags, partner images). The module
+  does this when installed.
+- The administrator is `base.user_root` (id 1); there is no `base.user_admin`, no `raw` field and no
+  Python 3 in the image (the build runner and import worker scripts need Odoo 10 variants).
+- Sessions: this Odoo 10 build keeps an HMAC `session_token`, not the password. Connect passes the
+  ticket through `check_credentials` (accepted only on the `/hmlab/connect` POST from the portal
+  origin, consumed once in `hmlab_connect_ticket`).
+
+`images/odoo-enterprise/odoo10/tests/run.sh` repeats the isolated test (PostgreSQL 18 with SCRAM,
+non-root `restricted` Pods): installation, attachments in the database, password and Connect
+sessions in PostgreSQL, replay/origin/signature/expiry/database refusals, a ticket refused as a
+password on the login form and XML-RPC, and sessions and attachments surviving a server restart.
+
 These image builds do not change existing Odoo projects or add Enterprise choices to Create Project. Portal integration and compatibility checks for its shared sessions/attachments modules are required before enabling each new Enterprise version there. Enterprise use requires the customer's appropriate Odoo license.
 
 ## Rollback
