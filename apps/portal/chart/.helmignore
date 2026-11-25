@@ -23,3 +23,7 @@ app/staging-capacity.mjs
 app/infrastructure.mjs
 app/saas-updates.mjs
 app/managed-saas.mjs
+# Current platform module: shipped in the odoo-platform images (images/odoo-enterprise/module_layer.py);
+# the immutable bundles read their frozen *_v1/*_v2 copies.
+modules/hmlab_shared_state/
+modules/hmlab_shared_state_legacy/

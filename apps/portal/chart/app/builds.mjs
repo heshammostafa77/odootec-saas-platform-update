@@ -794,6 +794,19 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       if (liveRollout(state)) {
         state.live = true;
+        // Odoo.sh style: every Production update gets the off-site pre-update backup, here taken online
+        // (Odoo keeps serving). Production is not touched until it passes.
+        if (updateBackupRequired(state)) {
+          try {
+            const template = await backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
+            if (!template) throw Error('backup storage is not configured');
+            await checked(jobs, { apiVersion: 'batch/v1', kind: 'Job', metadata: { ...template.metadata, name: updateBackupName(state) }, spec: template.spec }, 'POST', [201, 409]);
+          } catch (error) {
+            return save(record, state, 'failed', 'Could not start the pre-update backup; Production kept serving the previous revision. ' + error.message);
+          }
+          state.updateBackup = updateBackupName(state);
+          return save(record, state, 'backing_up', 'Taking an off-site pre-update backup while Odoo keeps serving');
+        }
         await setDeployment(state, {});
         await job(state, 'upgrade');
         return save(record, state, 'upgrading', 'No module installs or upgrades: Odoo keeps serving while the new revision is prepared');
@@ -833,6 +846,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       return save(record, state, 'backing_up', state.updateBackup ? 'Taking a rollback snapshot and an off-site pre-update backup with application writes stopped' :
         'Taking a fresh rollback snapshot with application writes stopped');
+    }
+    if (state.phase === 'backing_up' && state.live) {
+      const status = await jobStatus(state.updateBackup);
+      if (status === 'failed') return save(record, state, 'failed', 'Pre-update backup to backup storage failed; Production kept serving the previous revision. ' + await jobError(state.updateBackup));
+      if (status !== 'passed') return;
+      await setDeployment(state, {});
+      await job(state, 'upgrade');
+      return save(record, state, 'upgrading', 'Pre-update backup complete; Odoo keeps serving while the new revision is prepared');
     }
     if (state.phase === 'backing_up') {
       const backups = [[state.id + '-backup', 'Backup failed'], ...(state.updateBackup ? [[state.updateBackup, 'Pre-update backup to backup storage failed']] : [])];

@@ -165,7 +165,7 @@
       <tr><th style="width:24%"></th><th>Code-only rollout</th><th>Full upgrade</th></tr>
       <tr><td>When</td><td>The check finds no module to install or upgrade (for example a Python fix, a README edit, or a new module not installed yet).</td><td>A manifest version bump, a new install, a first build, a fresh Staging copy.</td></tr>
       <tr><td>Downtime</td><td>None. The new pod starts next to the old one and takes over when ready.</td><td>A short maintenance window: maintenance page, Odoo stopped.</td></tr>
-      <tr><td>Backups</td><td>None needed (the database is not changed).</td><td>Local rollback snapshot, plus an off-node <em>Before update</em> backup in Production.</td></tr>
+      <tr><td>Backups</td><td>In Production, an off-node <em>Before update</em> backup taken while Odoo keeps serving (Odoo.sh style: every Production update gets one). If it fails, Production keeps the previous revision and the build fails. Staging: none.</td><td>Local rollback snapshot, plus an off-node <em>Before update</em> backup in Production.</td></tr>
       <tr><td>If it fails</td><td>The previous revision, which never stopped, keeps serving.</td><td>The previous database and code are restored automatically (<em>Rolled back</em>).</td></tr>
       <tr><td>Card text</td><td><em>deployed without downtime (no module changes, no maintenance)</em></td><td><em>revision deployed; rollback snapshot retained</em></td></tr>
     </table>
@@ -204,7 +204,7 @@
   <h2>5. Backups</h2>
   <div class="step">
     <h3><span class="n">5.1</span>Backups tab</h3>
-    <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>) backups are kept 7 days. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
+    <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>, taken before every Production update) backups are kept 7 days. Automatic, pre-update and pre-import backups are system backups: they are listed only after ticking <strong>Show system backups</strong>. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
     <figure><img src="images/portal/12-backups.jpg" alt=""><figcaption>Production backups with Download links.</figcaption></figure>
   </div>
 </section>
