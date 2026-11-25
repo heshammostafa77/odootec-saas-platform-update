@@ -67,10 +67,11 @@ export function projectStatus({config,kubernetes,projects,backups}){
     const services=[
       {group:'Platform',name:new URL(config.origin).hostname,online:deploymentState(portal),signal:deploymentSignal(portalNs,portalName),detail:'Portal ready replicas'},
       {group:'Production',name:pilot.host,online:deploymentState(production),signal:deploymentSignal(ns,pilot.workloadDeployment),detail:'Odoo ready replicas · '+pilot.record.data.branch},
-      {group:'PostgreSQL',name:project+'-db',online:database?Number(database.status?.readyInstances||0)>0:null,
+      // Shown to every project member: no internal cluster names or storage addresses.
+      {group:'Database',name:'Production database',online:database?Number(database.status?.readyInstances||0)>0:null,
         signal:'(max(cnpg_collector_up{namespace='+JSON.stringify(ns)+',cnpg_cluster='+JSON.stringify(project+'-db')+'}) > bool 0)',
         detail:database?(database.status?.readyInstances||0)+' / '+database.spec.instances+' database instances ready':'Database state unavailable'},
-      {group:'Backup storage',name:storage?new URL(storage.endpoint).hostname:'Not configured',online:archive?true:null,signal:null,
+      {group:'Backup storage',name:storage?'Off-site backup storage':'Not configured',online:archive?true:null,signal:null,
         detail:latest?'Latest full backup: '+latest.createdAt:archive?'Waiting for the first completed full backup':'Backup storage could not be checked'}
     ];
     await Promise.all(services.map(async s=>{s.history=await history(s.signal);delete s.signal;}));

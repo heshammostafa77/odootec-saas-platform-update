@@ -111,6 +111,8 @@ data:
 {{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
   project-locks.mjs: |
 {{ .Files.Get "app/project-locks.mjs" | indent 4 }}
+  public-text.mjs: |
+{{ .Files.Get "app/public-text.mjs" | indent 4 }}
   connect-users.mjs: |
 {{ .Files.Get "app/connect-users.mjs" | indent 4 }}
   project-history.mjs: |

@@ -19,6 +19,7 @@ import { mergeBranchCode } from './project-merge.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
+import { publicError, publicText } from './public-text.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
@@ -530,7 +531,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     } catch (error) { if (error.status !== 404) throw error; }
     const files = {
       '__init__.py': '\n',
-      '__manifest__.py': `{'name': 'HMLAB Starter Addon', 'version': '${release.version}.1.0.0', 'depends': ['base'], 'data': ['probe.xml'], 'license': 'LGPL-3'}\n`,
+      '__manifest__.py': `{'name': 'OdooTec Starter Addon', 'version': '${release.version}.1.0.0', 'depends': ['base'], 'data': ['probe.xml'], 'license': 'LGPL-3'}\n`,
       'probe.xml': '<odoo/>\n'
     };
     const tree = await apiRequest(path + '/git/trees', access, 'POST', {
@@ -540,7 +541,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       }))
     });
     const commit = await apiRequest(path + '/git/commits', access, 'POST', {
-      message: 'Add the HMLAB starter addon', tree: tree.sha, parents: [head.commit.sha]
+      message: 'Add the OdooTec starter addon', tree: tree.sha, parents: [head.commit.sha]
     });
     await apiRequest(path + '/git/refs/heads/' + encodeURIComponent(branch), access, 'PATCH', {
       sha: commit.sha, force: false
@@ -2868,7 +2869,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               try {
                 await deployPush({repository:{id:pilot.record.data.repositoryId,full_name:pilot.record.data.fullName},
                   ref:'refs/heads/' + result.target,after:result.sha,
-                  head_commit:{message:'Merge ' + result.source + ' into ' + result.target + ' via HMLAB'}}, code => {queued=[200,202].includes(code);});
+                  head_commit:{message:'Merge ' + result.source + ' into ' + result.target + ' via OdooTec'}}, code => {queued=[200,202].includes(code);});
                 // A Staging or Development target builds like a push to it (the GitHub webhook may also arrive; builds are de-duplicated).
               } catch (error) { console.error('Merge committed; build enqueue will rely on GitHub webhook:',error.message); }
               result.queued = queued;
@@ -3140,6 +3141,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           return true;
         }
         const result=await odooLogs(pilot);
+        if (typeof result.body?.logs === 'string') result.body.logs = publicText(result.body.logs);
         send(result.status,result.body);
       } else if (path === '/api/project-commits' && req.method === 'GET') {
         if (!session) {
@@ -3279,7 +3281,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const creator = !owner && await creatorGrant(user), projectAccess = owner || member || Boolean(creator);
         const saasViewer = !owner && !member && await canViewSaas(user);
         if (!projectAccess && !saasViewer) {
-          send(403, { error: 'This GitHub account has no HMLAB access.' });
+          send(403, { error: 'This GitHub account has no access to OdooTec Projects.' });
           return true;
         }
         res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
@@ -3366,8 +3368,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
       } else send(404, { error: 'Page unavailable.' });
     } catch (error) {
-      console.error(error.message);
-      send(error.status||502, { error: error.message });
+      // Users never see internal addresses or Kubernetes details; the reference finds the full error here.
+      const reference = randomBytes(4).toString('hex');
+      console.error('Request failed [' + reference + ']', req.method, path, error.message);
+      send(error.status||502, { error: publicError(error.message, reference) });
     }
     return true;
   };
