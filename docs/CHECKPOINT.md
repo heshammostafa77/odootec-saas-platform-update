@@ -49,6 +49,65 @@ restart, attachments in PostgreSQL, no `--db_password`) also passed on the new 1
   in the Odoo log. Its two Staging environments keep `c33c0afe1f42`. Later builds reuse the new image. Rollback: set
   both containers back to `c33c0afe1f42…`. Connect as from the portal not yet tried by the owner.
 
+## Odoo 10 phase 3 tested on `odoo10-test`; import fixes; Backups list: `platform-setup` 279/281/283, `platform-ui-preview` 111 (2026-11-25, deployed)
+
+**Phase 3, live on HMLAB.** The owner did the portal steps; the cluster checks were done from `k8s-cp01`.
+- **Project:** `odoo10-test` (account `OdooTec`, Odoo 10 Enterprise). The release is offered only for `OdooTec`
+  repositories, as designed.
+- **Accounting setup:** installing Sales installed Accounting without a chart of accounts, because Odoo 10 installs
+  one automatically only when the company has a country. This is standard Odoo 10 behaviour; the owner set it up
+  in Odoo.
+- **Attachments and sessions:** a 13,866-byte PDF uploaded through the chatter was stored in PostgreSQL
+  (attachment 298; 295 attachments, none on disk, no filestore folder, `ir_attachment.location=db`). After
+  `kubectl delete pod` the owner was still signed in and the PDF downloaded.
+- **Backup:** `backup-odoo10-test-mww6912l-a33758`, 4.4 MB `odoo-sql-zip`, 295 attachments, taken in the portal
+  and downloaded.
+- **Import:** a note added after the backup was gone, and the PDF was back with the same checksum. Connect worked
+  afterwards. The completed import is `import-odoo10-test-mww7y475-67b74f` (check 2m42s; safety backup, restore and
+  Odoo ready in 3 minutes).
+- The project is **kept**: the owner will test other Odoo 10 databases on it.
+
+**Imports had been broken for every Odoo version since 2026-11-21. PR 426 (`78b5688`), `platform-setup` 279.**
+- **Cause:** `hmlab-projects` began enforcing Pod Security `restricted` (`c60c850`). The import check job's
+  temporary `postgres` container wasn't hardened, so Kubernetes refused every validate pod.
+- **Seen on:** `odootec-platform-project-1` (Odoo 20, twice), `build-e2e-test`, and `odoo10-test`.
+- **Fix:** the same securityContext as the other import containers. A test checks every import-job container
+  against the restricted profile. Checked with a throwaway pod in the namespace.
+
+**Odoo 10 imports: the import pod user had no passwd entry. PR 430 (`72540fc`), `platform-setup` 281.**
+- **Cause:** the import pod runs as uid 26, and Odoo 10 calls `pwd.getpwuid` (in `check_root_user` and
+  `service/db.py`), so it crashed with `KeyError`. Odoo 18-20 use `getpass`, which reads `USER`.
+- **Fix:** `import10.py` writes a `sitecustomize` into `/work/hmlab-python` that falls back to `USER`.
+- **Checked:** in the Odoo 10 image as uid 26 under `restricted`, `base` installed, the data folder was written
+  and an attachment was created through `odoo shell`.
+
+**Backups list. PR 433 (`a020b78`), `platform-setup` 283 and `platform-ui-preview` 111.**
+- **Owner request:** show imports in the list, and tell user backups apart from system ones.
+- **Imports:** completed and rolled-back imports appear as **Import** rows, for every Odoo version.
+- **Taken by column:** the GitHub login from **Create Backup**, stored as `createdBy`. Backups taken before this
+  change show *User*.
+- **Filter:** by default the list shows user actions; **Show system backups** adds the daily, before-update and
+  before-import ones.
+- **New type `import`:** the safety backup before a Production import is now type `import` ("Before import";
+  7-day retention; restorable). Older ones stored as `manual` are recognised by their comment.
+- **Release size:** `main` had only 110 bytes of headroom in the Helm release record. `project-backups.mjs` and
+  `staging-capacity.mjs` now ship as `.mjs.gz` twins, leaving about 2.3 KB; the rendered ConfigMap was checked to
+  load both from `.gz`.
+
+**Deploys:**
+- **Method:** each was approved by the owner and made with `--reset-then-reuse-values`. Before each, the live
+  manifest equalled the render of `main` without the PR. After each, the manifest equalled the render,
+  `/api/projects` returned 200 and `/github/login` 303.
+- **Concurrent deploys:** 276-278, 280 and 282 were deployed from other sessions' work. 284 (Connect as images)
+  came after 283.
+- **Rollback:** the UI with `helm rollback platform-ui-preview 110`. For the backend, don't roll back to 282:
+  that would also undo 284 (the Connect as image pins). Revert the PR on `main` and redeploy instead.
+
+**Not seen signed in:** the new Backups tab (the owner was asked to check `odoo10-test → Backups`).
+
+**Still pending, kept by the owner:** Trivy/SBOM for the 18/19/20 images, a portal Create Project test on them,
+and the DigitalOcean installer image lock.
+
 ## Connect as, phase 1: code: `platform-setup` 282, `platform-ui-preview` 110 (2026-11-25, deployed; images not yet rebuilt)
 
 Owner request: Odoo.sh-style **Connect as**. Owner decisions: internal **and** portal users; project Admins only;
@@ -214,7 +273,7 @@ PR #421 (`349226e`).
   a session; the served `/ui-preview/assets/index-DCZ7EwKm.js` contains the merge cards. Not yet seen by the
   owner in a browser: the first portal merge after this deploy is the first to show "merged via HMLAB".
 
-## Odoo 10 Enterprise for OdooTec projects: phases 1-2 built and tested (2026-11-25, not deployed)
+## Odoo 10 Enterprise for OdooTec projects: `platform-setup` 275, `platform-ui-preview` 105 (2026-11-25, deployed)
 
 Owner request: an Odoo 10 Enterprise release for OdooTec projects only, then a disposable test project
 for PostgreSQL attachments, backup and import. Plan agreed with the owner: (1) images and an Odoo 10
@@ -259,9 +318,19 @@ server started with the deployment's arguments, a repository without addons (pla
 (neutralized, no crons, "tests are not run" warning), and an import of a filestore-based Odoo 10 database
 (247 files verified then moved; a missing file refused before Odoo runs; ZIP made in the PostgreSQL image).
 
-Next action: owner review of the phase 2 PR, then (with approval) deploy `platform-setup` and
-`platform-ui-preview`, and phase 3: a disposable `OdooTec` project to test attachments in PostgreSQL,
-a backup, and importing that backup.
+PRs 418 (phase 1, merge `d869b23`) and 419 (phase 2, merge `1ebc67d`) merged with CI green.
+
+**Deployed 2026-11-25 with owner approval**, both with `--reset-then-reuse-values`:
+
+- **`platform-setup` 274 → 275** (11:44 UTC) from `1ebc67d`'s chart plus an override with the full
+  `odooReleases` list from `values-hmlab-platform-modules.yaml` (the four existing entries unchanged,
+  `10-enterprise` added). Before: the live manifest equalled the render of `93030bb`. After: the manifest
+  equals the render, the installation ID is kept, `10-enterprise` is listed with `accounts: [OdooTec]`,
+  `/api/projects` 200, `/github/login` 303.
+- **`platform-ui-preview` 104 → 105** (11:45 UTC), packaged from `1ebc67d` (account filter in Create Project).
+- `demos-engine` was not upgraded (no Odoo 10 for Demos).
+
+Phase 3 (the live test) is recorded in the newer section "Odoo 10 phase 3 tested on `odoo10-test`" above.
 
 ## Enterprise 18/19/20 sources refreshed: `platform-setup` 274, `demos-engine` 29 (2026-11-25, deployed)
 
