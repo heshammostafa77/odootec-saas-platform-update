@@ -2,7 +2,7 @@ import {useState} from 'react';
 import type {Project} from './projects';
 import {parseRuntime,runtimeUrl,setWorkers} from './settings-data';
 import {useRemote} from './useRemote';
-import {memoryProblem,reservedMemoryMiB,suggestedWorkerLimits,workerLimitFields,workerLimitProblem,workerLimitsEqual,type WorkerLimits} from './worker-limits';
+import {addressSpaceOverheadMiB,memoryProblem,reservedMemoryMiB,suggestedWorkerLimits,workerLimitFields,workerLimitProblem,workerLimitsEqual,type WorkerLimits} from './worker-limits';
 
 // Project Settings → Odoo Workers: HTTP workers, cron workers (scheduled actions) and, with 2 or more
 // HTTP workers, the per-worker limits. One request, one Production restart.
@@ -41,7 +41,7 @@ export function WorkerSettings({project,demo,disabled,run}:{project:Project;demo
     <fieldset className="worker-limits" disabled={disabled||!multiprocess}>
       <legend>Worker limits</legend>
       <p className="settings-note">{multiprocess
-        ?<>Each of the {workers} HTTP workers{cronThreads?<> and {cronThreads===1?'the cron worker':'the '+cronThreads+' cron workers'}</>:null} may grow to the soft limit.{podMemoryMiB?<> Together they must fit in this pod&apos;s {podMemoryMiB} MiB memory limit, less {reservedMemoryMiB} MiB kept for Odoo&apos;s main and live-chat processes.</>:null}{!current&&<> Production now runs Odoo&apos;s defaults; the values below are suggested to fit this pod and follow the worker counts until you change one.</>}</>
+        ?<>Odoo counts each worker&apos;s address space, about {addressSpaceOverheadMiB} MiB more than the memory it holds: an idle worker already has about 300 MiB. A worker past the soft limit is replaced after its request; the hard limit leaves room for one large request, such as building the web assets.{podMemoryMiB?<> The {workers} HTTP workers{cronThreads?<> and {cronThreads===1?'the cron worker':cronThreads+' cron workers'}</>:null} must fit in this pod&apos;s {podMemoryMiB} MiB memory limit, less {reservedMemoryMiB} MiB kept for Odoo&apos;s main and live-chat processes.</>:null}{!current&&<> Production now runs Odoo&apos;s defaults; the values below are suggested to fit this pod and follow the worker counts until you change one.</>}</>
         :'Limits apply only with 2 to 4 HTTP workers. Threaded mode removes them and uses Odoo defaults.'}</p>
       <div className="worker-limit-grid">{workerLimitFields.map(({field,label,unit,min,max,help})=><label key={field}><span>{label}</span>
         <span className="worker-limit-input"><input type="number" inputMode="numeric" min={min} max={max} step={1} required={multiprocess} value={Number.isFinite(limits[field])?limits[field]:''}
