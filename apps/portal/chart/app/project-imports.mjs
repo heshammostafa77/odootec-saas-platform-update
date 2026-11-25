@@ -1,3 +1,4 @@
+import { odooRuntime } from './odoo-runtime.mjs';
 import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
 import {randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
@@ -158,7 +159,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
-  function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:['python3','/import-runner/import.py',mode],env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
+  // Odoo 10 (odoo-runtime.mjs): the steps that run in the Odoo image use the Python 2.7 runner.
+  const workerCommand=(s,mode)=>['validate','connect'].includes(mode)&&odooRuntime(s.version).legacy
+    ?['python','/import-runner/import10.py',mode]:['python3','/import-runner/import.py',mode];
+  function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:workerCommand(s,mode),env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
     resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':workspace(s).importScratchSize||'10Gi'}},
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
   async function job(s,type){

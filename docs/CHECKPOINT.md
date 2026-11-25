@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo 10 Enterprise for OdooTec projects: phase 1 images tested (2026-11-25, not offered yet)
+## Odoo 10 Enterprise for OdooTec projects: phases 1-2 built and tested (2026-11-25, not deployed)
 
 Owner request: an Odoo 10 Enterprise release for OdooTec projects only, then a disposable test project
 for PostgreSQL attachments, backup and import. Plan agreed with the owner: (1) images and an Odoo 10
@@ -32,12 +32,25 @@ psycopg2 2.5 refuses keyword arguments with a DSN.
 Not done: Trivy/SBOM (the jessie base will show many unfixable findings, which is why the release must
 stay OdooTec-only). Nothing is configured in the portal; no project can select Odoo 10 yet.
 
-Next action (phase 2, needs a PR and the owner's deploy approval): an `accounts` restriction on
-`odooReleases` (Odoo 10 only for the `OdooTec` account, administrator only, never trials/Store/Demos),
-a `10-enterprise` release with `addonsPath` without an empty `/mnt/extra-addons`, Odoo 10 variants of
-the init container, build runner and import worker (Python 2, `base.user_root`, `datas`,
-`_hmlab_move_to_database`), and the `odoo-platform` image on the workload policy. Then phase 3: a
-disposable `OdooTec` project to test attachments in PostgreSQL, a backup, and importing that backup.
+**Phase 2 (portal support) implemented, not deployed** (branch `claude/odoo10-portal`, stacked on the
+phase 1 PR): `odoo-runtime.mjs` (per-version Python, runners, user and command line);
+`odooReleases[].accounts` (enforced in all three Create Project paths, hidden from creators, trials, SaaS
+packages, the Store and Demos; the UI filters by the chosen account); `build-runner-10.py` and
+`import-worker-10.py` (Python 2.7); the import's dump/ZIP moved to the PostgreSQL-image publish step for
+Odoo 10; pod hardening as 105:109; the Shell's `--no-xmlrpc`; and the `10-enterprise` release
+(`accounts: [OdooTec]`) in `values-hmlab-platform-modules.yaml`. `_hmlab_move_to_database()` now verifies
+each file's SHA-1 before moving it (Odoo 10 reads a missing file as empty data), so `odoo-platform` 10 is
+now `sha256:e8d28d13af0e18adc4061c94f7d1089eadbd7ca5c3a13c9653925d032b44955f`.
+
+Isolated end-to-end test on the real image (PostgreSQL 18.6, all passed): extract and fresh build with a
+repository module (247 attachments, all in PostgreSQL; Connect initialized), a version bump upgraded, the
+server started with the deployment's arguments, a repository without addons (placeholder), a check build
+(neutralized, no crons, "tests are not run" warning), and an import of a filestore-based Odoo 10 database
+(247 files verified then moved; a missing file refused before Odoo runs; ZIP made in the PostgreSQL image).
+
+Next action: owner review of the phase 2 PR, then (with approval) deploy `platform-setup` and
+`platform-ui-preview`, and phase 3: a disposable `OdooTec` project to test attachments in PostgreSQL,
+a backup, and importing that backup.
 
 ## Enterprise 18/19/20 sources refreshed: `platform-setup` 274, `demos-engine` 29 (2026-11-25, deployed)
 

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { subscriptionPaused, pausedAnnotation } from './subscriptions.mjs';
 import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
+import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
@@ -46,6 +47,8 @@ const clone = object => JSON.parse(JSON.stringify(object));
 const hash = value => createHash('sha256').update(value).digest('hex');
 const snapshotGuard=readFileSync(new URL('./snapshot-guard.py',import.meta.url),'utf8');
 const runner = readFileSync(new URL('./build-runner.py', import.meta.url), 'utf8');
+// Python 2.7 runner for the Odoo 10 image (odoo-runtime.mjs).
+const runner10 = readFileSync(new URL('./build-runner-10.py', import.meta.url), 'utf8');
 
 const requirementsMessages = {
   blocked: 'requirements.txt contains Python dependencies. Automatic pip installation is disabled. Use an administrator-built Odoo image.',
@@ -261,7 +264,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       } });
     }
     await create(maps, 'ConfigMap', state.id + '-runner', state, { immutable: true, data: {
-      'runner.py': runner, 'archive.json': JSON.stringify({ sha256: hash(archive), parts: parts.map(p => p.part) })
+      'runner.py': runner, ...(odooRuntime(state.version).legacy && { 'runner10.py': runner10 }), 'archive.json': JSON.stringify({ sha256: hash(archive), parts: parts.map(p => p.part) })
     } });
     return parts;
   }
@@ -418,7 +421,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     "DELETE FROM ir_config_parameter WHERE key IN ('hmlab.connect_initialized', 'web.base.url');\n";
   function extraction(state) {
     const spec = sourceSpec(state);
-    return { name: 'source', image: state.image, command: ['python3', '/runner/runner.py', 'extract'], volumeMounts: spec.mounts,
+    const runtime = odooRuntime(state.version);
+    return { name: 'source', image: state.image, command: [runtime.python, '/runner/' + runtime.buildRunner, 'extract'], volumeMounts: spec.mounts,
       env: [{ name: 'PREVIOUS_MODULES', value: JSON.stringify(state.previousModules) }],
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '256Mi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
@@ -431,7 +435,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       { name: 'HOST', value: '127.0.0.1' }, { name: 'USER', value: 'odoo' }, { name: 'PASSWORD', value: 'unused-local-trust' },
       { name: 'HMLAB_SESSION_DSN', value: 'postgresql://odoo@127.0.0.1:5432/odoo' }
     ] : platform.env;
-    return { name: 'odoo', image: state.image, command: ['python3', '/runner/runner.py', mode],
+    const runtime = odooRuntime(state.version);
+    return { name: 'odoo', image: state.image, command: [runtime.python, '/runner/' + runtime.buildRunner, mode],
       volumeMounts: [...mounts, ...sourceSpec(state).mounts, ...(seed ? [{name:'saas-seed',mountPath:'/seed',readOnly:true}] : [])],
       env: [...env, { name: 'HMLAB_NEUTRALIZE_DATABASE', value: mode === 'check' || (!state.development && state.environment !== state.project) ? 'true' : 'false' },
         { name: 'BUILD_ADDONS_PATH', value: state.addonsPath },
@@ -510,7 +515,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     // (default 7 days), so failed builds stop alerting once they age out (L4).
     await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
       ttlSecondsAfterFinished: buildJobRetention(settings),
-      template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec) } } }, 'batch/v1');
+      template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec, state.version) } } }, 'batch/v1');
     return name;
   }
   async function jobStatus(name) {
@@ -588,7 +593,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     // Keep serving while the pod is removed from Service and Envoy endpoints: without it the old pod of a
     // rolling update refuses connections for about a second (live check 2026-11-17).
     app.lifecycle = { ...app.lifecycle, preStop: { sleep: { seconds: 5 } } };
-    hardenOdooPod(spec);
+    hardenOdooPod(spec, state.version);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
       'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
     return template;

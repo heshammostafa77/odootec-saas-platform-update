@@ -17,7 +17,7 @@ import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
-import { releaseCatalog, selectedRelease } from './odoo-releases.mjs';
+import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
 import { deleteEnvironment } from './project-delete.mjs';
 import { expired, extendMonth, pausedAnnotation, projectLimits, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
@@ -533,6 +533,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return { error: 'Use a repository name of up to 30 lowercase letters, numbers, and hyphens. Start and end with a letter or number.' };
     }
     const release = selectedRelease(config.provisioning, releaseId);
+    if (!releaseAllowed(release, { account, creator: Boolean(creator) })) return { error: 'This Odoo version is not available for this account.' };
     const state = await catalogRequest(projectMaps + '/project-' + name);
     if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) {
       return { error: 'Retry with the Odoo version originally selected for this project.' };
@@ -628,6 +629,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (typeof account !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(account) || ownerAccount(account))
       return { error: 'Choose your GitHub account or one of your organizations.' };
     const release = selectedRelease(config.provisioning, releaseId);
+    if (!releaseAllowed(release, { account, creator: true })) return { error: 'This Odoo version is not available for this account.' };
     const state = await catalogRequest(projectMaps + '/project-' + name);
     if (![200, 404].includes(state.status)) throw new Error('Could not check the project reservation.');
     if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) return { error: 'Retry with the Odoo version originally selected for this project.' };
@@ -705,6 +707,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (!/^[0-9]{1,20}$/.test(id || '') || typeof fullName !== 'string' ||
         !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9-]{1,30}$/.test(fullName) || customer && !creator) return null;
     const release = selectedRelease(config.provisioning, releaseId);
+    if (!releaseAllowed(release, { account: fullName.split('/')[0], creator: Boolean(creator || customer) })) return { error: 'This Odoo version is not available for this account.' };
     const access = customer ? customer.token : await installationToken(ownerAccount(fullName.split('/')[0]) ? fullName : undefined);
     const repoPath = '/repos/' + fullName;
     const repo = await apiRequest(repoPath, access);
@@ -843,7 +846,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   async function resolveSaasRepository({ repository, ref, odooRelease, commitSha }) {
     const runtime = releaseCatalog(config.provisioning).find(item => item.id === odooRelease);
-    if (!runtime || !/@sha256:[a-f0-9]{64}$/.test(runtime.image))
+    if (!runtime || restrictedRelease(runtime) || !/@sha256:[a-f0-9]{64}$/.test(runtime.image))
       throw Object.assign(Error('Choose an Odoo runtime with a pinned image.'), { status: 422 });
     try {
       const access = await installationToken(repository);
@@ -1076,7 +1079,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       : {status:409,body:{error:'The managed project reservation differs from the original order.'}};
     const existing = await managedRecord(order.id);
     if (existing) return reply(existing);
-    if (!release || !releaseCatalog(config.provisioning).some(item => item.id === release.odooRelease && item.image === release.image))
+    if (!release || !releaseCatalog(config.provisioning).some(item => item.id === release.odooRelease && item.image === release.image && !restrictedRelease(item)))
       return {status:422,body:{error:'The approved SaaS template is unavailable.'}};
     if (demoMode && (await dynamicProjects()).filter(p => p.record.data.saasOrderId && !p.record.data.deleting).length >= demoCap)
       return {status:409,body:{error:'The demo capacity is full. Try again later.'}};
@@ -1275,7 +1278,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const source=await backups.restoreSource(dynamicPilot(record),retirement,input.backupId);
       const runtime=releaseCatalog(config.provisioning).find(item=>item.id===data.odooRelease &&
         item.version===data.odooVersion && item.edition===data.odooEdition);
-      if (!runtime || data.fullName!==config.owner+'/'+managedProjectSlug(id) || !/^[1-9][0-9]*$/.test(data.repositoryId || ''))
+      if (!runtime || restrictedRelease(runtime) || data.fullName!==config.owner+'/'+managedProjectSlug(id) || !/^[1-9][0-9]*$/.test(data.repositoryId || ''))
         return [422,{error:'The original Odoo runtime or private repository is unavailable.'}];
       const access=await installationToken();
       const repoPath='/repos/'+data.fullName;
@@ -1631,7 +1634,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       .finally(() => setTimeout(sweep, 3600000).unref());
     setTimeout(sweep, 600000).unref();
   }
-  const trialReleases = () => selfService ? releaseCatalog(config.provisioning).filter(r => selfService.trialEditions.includes(r.edition)) : [];
+  const trialReleases = () => selfService ? releaseCatalog(config.provisioning).filter(r => selfService.trialEditions.includes(r.edition) && !restrictedRelease(r)) : [];
   // The trial's code is derived, never shown: the same user and name always give the same code.
   const trialCode = (id, name) => 'SUB-' + createHmac('sha256', credentials.projectKey).update('trial:' + id + ':' + name).digest('hex').slice(0, 24).toUpperCase();
 
@@ -2648,7 +2651,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         saasRuntime: Boolean(saasRuntimeEnabled && ownerSession(session)),
         saasShell: Boolean(resolveSaasShell && config.provisioning?.shellEnabled && ownerSession(session)),
         saasSubscriptions: ownerSession(session) || Boolean(session && await canViewSaas(session)),
-        odooReleases: session ? releaseCatalog(config.provisioning).map(({ id, version, edition }) => ({ id, version, edition })) : [],
+        // Restricted releases (github.provisioning.odooReleases[].accounts) are listed for the owner only.
+        odooReleases: session ? releaseCatalog(config.provisioning).filter(r => !restrictedRelease(r) || ownerSession(session))
+          .map(({ id, version, edition, accounts }) => ({ id, version, edition, ...(accounts && { accounts }) })) : [],
         // Project creators may create new repositories only, up to their limit.
         creator: await (async () => { const grant = await creatorGrant(session);
           if (!grant) return null;
@@ -3291,7 +3296,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   handler.packageRepositories = demoMode ? null : packageRepositories;
   handler.demoBranches = demoMode ? demoBranches : null;
   handler.saasOdooReleases = () => releaseCatalog(config.provisioning)
-    .filter(({ image }) => /@sha256:[a-f0-9]{64}$/.test(image))
+    .filter(release => /@sha256:[a-f0-9]{64}$/.test(release.image) && !restrictedRelease(release))
     .map(({ id, version, edition }) => ({ id, version, edition }));
   handler.statusManaged = statusManaged;
   handler.managedSteps = managedSteps;

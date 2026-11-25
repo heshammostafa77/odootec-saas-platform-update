@@ -6,6 +6,7 @@ import {randomBytes} from 'node:crypto';
 import {buildLock} from './builds.mjs';
 import {expired} from './subscriptions.mjs';
 import {createInputRecorder} from './shell-input.mjs';
+import {odooRuntime} from './odoo-runtime.mjs';
 const {WebSocket,WebSocketServer}=WS;
 const account='/var/run/secrets/kubernetes.io/serviceaccount/';
 export const shellQuote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
@@ -13,7 +14,7 @@ export function shellCommand({project,branch,production,version,addons}){
  const welcome=`HMLAB CLOUD\nConnected to ${production?'PRODUCTION':'STAGING'} · ${project} · ${branch}\nOdoo ${version} · Changes to this database take effect immediately.\nCommands typed in this session are recorded in its audit log.\n\nUseful commands:\n  odoo-bin shell    Open the Odoo Python shell (exit to return)\n  psql              Open PostgreSQL for this environment\n  hmlab-storage     Show database and PostgreSQL attachment sizes\n  odoo-restart      Restart Odoo in this pod (asks for confirmation)\n  hmlab-help        Show this help\n\nUse the Logs tab for live application logs. Deploy module updates through Builds.\nRepository addons are read-only; push code through GitHub.\n`;
  const rc=`export TERM=xterm-256color HISTFILE=/dev/null LANG=C.UTF-8 LC_ALL=C.UTF-8\nexport TMOUT=900\nreadonly TMOUT\nstty -echoctl 2>/dev/null || true\ncd /mnt/project-addons 2>/dev/null || cd /mnt/extra-addons\nexport PS1=${shellQuote('\\[\\e[35m\\]'+project+' ['+branch+']\\[\\e[0m\\] \\w $ ')}
 hmlab-help(){ printf '%s\\n' ${shellQuote(welcome)}; }
-odoo-bin(){ if [[ "\${1:-}" == shell ]]; then shift; /entrypoint.sh odoo shell -d odoo --no-http --workers=0 --max-cron-threads=0 ${shellQuote('--addons-path='+addons)} "$@"; else printf 'Use odoo-bin shell here; deploy updates through the portal Builds workflow.\\n'; return 1; fi; }
+odoo-bin(){ if [[ "\${1:-}" == shell ]]; then shift; /entrypoint.sh odoo shell -d odoo ${odooRuntime(version).noHttp} --workers=0 --max-cron-threads=0 ${shellQuote('--addons-path='+addons)} "$@"; else printf 'Use odoo-bin shell here; deploy updates through the portal Builds workflow.\\n'; return 1; fi; }
 psql(){ PGPASSWORD="$PASSWORD" command psql -h "$HOST" -U "\${USER:-odoo}" -d odoo "$@"; }
 hmlab-storage(){ psql -X -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS database_including_attachments, pg_size_pretty(coalesce(sum(octet_length(db_datas)),0)::bigint) AS attachment_payloads, count(*) FILTER(WHERE db_datas IS NOT NULL) AS stored_attachments FROM ir_attachment;"; }
 odoo-restart(){ local answer; read -r -p 'Restart Odoo in THIS pod? Type RESTART: ' answer; [[ "$answer" == RESTART ]] || return 1; kill -TERM 1; }

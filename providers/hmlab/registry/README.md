@@ -44,7 +44,8 @@ Enterprise and design-themes layers (owner `odoo` 105:109), a config layer (`odo
 **Security:** the base gets no security updates (jessie ended in 2020, Odoo 10 support in 2021), so
 these images are for OdooTec's own projects only, never customer, trial, Store or Demos instances.
 
-Odoo 10 differences the platform must handle (phase 2 of the Odoo 10 plan in `docs/CHECKPOINT.md`):
+Odoo 10 differences, and how the portal handles them (`apps/portal/chart/app/odoo-runtime.mjs` maps a
+project's `odooVersion` to its runtime):
 
 - Odoo 10 refuses an `--addons-path` folder without modules, so add `/mnt/extra-addons` only when the
   repository has addons; the image's default path is Enterprise, themes and the Community addons.
@@ -54,7 +55,19 @@ Odoo 10 differences the platform must handle (phase 2 of the Odoo 10 plan in `do
   Odoo 10's `force_storage()` skips field attachments (country flags, partner images). The module
   does this when installed.
 - The administrator is `base.user_root` (id 1); there is no `base.user_admin`, no `raw` field and no
-  Python 3 in the image (the build runner and import worker scripts need Odoo 10 variants).
+  Python 3 in the image. Builds run `build-runner-10.py` and imports run `import-worker-10.py` (validate,
+  connect) with Python 2.7; Odoo 10's `pg_dump` (11) cannot dump PostgreSQL 18, so the import's dump and
+  ZIP are made by `import-worker.py`'s publish step in the PostgreSQL image.
+- The image runs as `odoo` 105:109 (pod hardening pins it per version), and its command line has
+  `--no-xmlrpc`/`--xmlrpc-interface` instead of `--no-http`/`--http-interface`, no `--test-tags` (checks
+  install and upgrade without running repository tests and say so) and no `--with-demo`.
+- A repository without addons gets a non-installable `hmlab_addons_placeholder` in `/work/addons`, so the
+  deployment's `/mnt/project-addons` stays a valid addons folder.
+- Staging copies and checks are neutralized with SQL (crons, mail servers, payment acquirers), because
+  Odoo 10 has no `neutralize_database`. SaaS packages, managed restores and trials are not available.
+- The release must set `accounts` (portal: `odooReleases[].accounts`); it is then offered only to the
+  platform owner for repositories on those accounts, never to project creators, trials, SaaS packages,
+  the Store or Demos.
 - Sessions: this Odoo 10 build keeps an HMAC `session_token`, not the password. Connect passes the
   ticket through `check_credentials` (accepted only on the `/hmlab/connect` POST from the portal
   origin, consumed once in `hmlab_connect_ticket`).

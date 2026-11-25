@@ -7,7 +7,7 @@ import {pipeline,commandConsole,sidebarStudio,wizard} from './design';
 type StepKey='source'|'code'|'odoo'|'options'|'review';
 const wizardSteps:[StepKey,string][]=commandConsole?[['source','Repository'],['code','Subscription'],['odoo','Odoo & hosting'],['review','Review & deploy']]:[['source','Where does your code live?'],['options','Subscription and Odoo version'],['review','Review and deploy']];
 const stepOf=(group:'source'|'code'|'odoo'|'review')=>1+wizardSteps.findIndex(([key])=>key===group||(key==='options'&&(group==='code'||group==='odoo')));
-import {customerGithub,deploymentRequest,isTrial,repositoriesOnAccount,trialAvailable,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
+import {customerGithub,releaseForAccount,deploymentRequest,isTrial,repositoriesOnAccount,trialAvailable,mergeRepositories,parseRepositories,pilotRepositories,readJson,requiresSubscription,submitProject,validHost,validProjectName,type RepositoryCatalog,type ProjectDraft} from './create-project';
 
 export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;demo:boolean;onClose:()=>void;onCreated?:(name:string)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<AbortController|null>(null),submitting=useRef(false);
@@ -38,7 +38,8 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
  const ownerAccounts=!customer&&catalog.createEnabled&&accounts.length>0;
  const listed=ownerAccounts?repositoriesOnAccount(repositories.repositories,chosenAccount):repositories.repositories;
  const draft:ProjectDraft={mode,newName,repository,code,releaseId,account:chosenAccount},canTrial=trialAvailable(draft,catalog),trial=isTrial(draft,catalog),needsCode=requiresSubscription(draft)&&!trial;
- const trialInfo=creator?.trial||null,releases=trial&&trialInfo?catalog.odooReleases.filter(r=>trialInfo.releases.includes(r.id)):catalog.odooReleases;
+ const repositoryAccount=mode==='existing'&&repository?repository.name.split('/')[0]:chosenAccount;
+ const trialInfo=creator?.trial||null,releases=(trial&&trialInfo?catalog.odooReleases.filter(r=>trialInfo.releases.includes(r.id)):catalog.odooReleases).filter(r=>releaseForAccount(r,repositoryAccount));
  useEffect(()=>{if(releases.length&&!releases.some(r=>r.id===releaseId))setReleaseId(releases[0].id);},[releases,releaseId]);
  const target=mode==='new'?(validProjectName(newName)&&repositories.baseDomain?'https://'+newName+'.'+repositories.baseDomain:'Use up to 30 lowercase letters, numbers or hyphens. Start and end with a letter or number.'):(repository&&validHost(repository.host)?'https://'+repository.host+' · Production: PRD':'');
  let valid=false;try{deploymentRequest(draft,catalog);valid=mode!=='new'||Boolean(repositories.baseDomain);}catch{/* Field validation is shown on submit or by native form controls. */}

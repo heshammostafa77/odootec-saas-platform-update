@@ -33,6 +33,8 @@ export const isTrial=(draft:ProjectDraft,catalog:Catalog)=>trialAvailable(draft,
 // A creator whose projects live in their own GitHub account (Odoo.sh model).
 export const customerGithub=(catalog:Catalog)=>!catalog.createEnabled&&catalog.creator?.github?catalog.creator.github:null;
 // The owner's repositories on one of the accounts it works in (github.packageAccounts); all when no account is chosen.
+// A release with accounts is offered only when the project's repository is on one of them.
+export const releaseForAccount=(release:{accounts?:string[]},account:string)=>!release.accounts||release.accounts.some(a=>a.toLowerCase()===account.toLowerCase());
 export function repositoriesOnAccount(list:RepositoryOption[],account:string){
  return account?list.filter(repo=>repo.name.toLowerCase().startsWith(account.toLowerCase()+'/')):list;
 }

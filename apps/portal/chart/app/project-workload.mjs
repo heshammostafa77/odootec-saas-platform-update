@@ -6,6 +6,7 @@ import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
+import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
 
 const projectLabel = 'hmlab.io/project';
@@ -27,7 +28,7 @@ env.invalidate_all()
 // --no-http) skip it; a failure only warns.
 export const reportUrlStart = ['/bin/sh', '-c', [
   'w=0; g=8072; serve=1',
-  'for a in "$@"; do case "$a" in --workers=*) w="${a#*=}";; --gevent-port=*) g="${a#*=}";; --stop-after-init|--no-http) serve=0;; esac; done',
+  'for a in "$@"; do case "$a" in --workers=*) w="${a#*=}";; --gevent-port=*) g="${a#*=}";; --stop-after-init|--no-http|--no-xmlrpc) serve=0;; esac; done',
   "case \"$w\" in ''|*[!0-9]*) w=0;; esac",
   "case \"$g\" in ''|*[!0-9]*) g=8072;; esac",
   'p=8069; [ "$w" -gt 0 ] && p="$g"',
@@ -71,6 +72,9 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     pullSecrets = pod.imagePullSecrets || [];
   }
   const addonsPath = release.addonsPath || '/mnt/extra-addons';
+  // Odoo 10 (odoo-runtime.mjs) has its own command line and is initialized only by push builds.
+  const odooCli = odooRuntime(release.version);
+  if (odooCli.legacy && !settings.buildsEnabled) throw new Error('Odoo 10 projects need push builds (github.provisioning.buildsEnabled).');
   const mode=(pilot.record?.data ? pilot.record.data.proxyMode||'nginx' : settings.proxy?.mode||'nginx');
   if(!['nginx','envoy-only'].includes(mode))throw Error('Unknown project proxy mode');
   const direct=mode==='envoy-only';
@@ -80,8 +84,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const add = async (path, apiVersion, kind, resourceName, fields) => {
     const {metadata:extra,...rest}=fields;
     const object={apiVersion,kind,metadata:{...extra,name:resourceName,labels},...rest};
-    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push('--http-interface=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
-    if(kind==='Deployment')hardenOdooPod(object.spec.template.spec);
+    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push(odooCli.httpInterface+'=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
+    if(kind==='Deployment')hardenOdooPod(object.spec.template.spec, release.version);
     const result = await kubernetes(path, object);
     if (result.status === 201) return;
     if (result.status === 409) {
