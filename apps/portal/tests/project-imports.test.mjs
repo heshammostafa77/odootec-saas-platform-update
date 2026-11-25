@@ -40,6 +40,14 @@ test('validation has no database egress label while apply and rollback select th
   await api.reconcile();
   const job=writes.find(write=>write.body.kind==='Job')?.body;
   assert.equal(job?.metadata.name,state.id+'-'+type);
+  // hmlab-projects enforces Pod Security restricted: one unhardened container refuses the whole pod.
+  const pod=job.spec.template.spec;
+  assert.equal(pod.securityContext.runAsNonRoot,true);
+  assert.equal(pod.securityContext.seccompProfile.type,'RuntimeDefault');
+  for(const container of [...(pod.initContainers||[]),...pod.containers]){
+   assert.equal(container.securityContext?.allowPrivilegeEscalation,false,type+' '+container.name);
+   assert.deepEqual(container.securityContext?.capabilities?.drop,['ALL'],type+' '+container.name);
+  }
   const policy=writes.find(write=>write.body.kind==='NetworkPolicy')?.body;
   if(type==='validate'){
    assert.equal(policy,undefined);
