@@ -11,7 +11,7 @@ data:
     import { registerHooks } from 'node:module';
     import { gunzipSync } from 'node:zlib';
     const runtime = new URL('./server-runtime.mjs', import.meta.url);
-    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
+    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
     const loader = registerHooks({
       resolve(specifier, context, next) {
         if (specifier.startsWith('.') || specifier.startsWith('file:')) {
@@ -101,8 +101,6 @@ data:
 {{ .Files.Get "app/shell-input.mjs" | indent 4 }}
   project-status.mjs: |
 {{ .Files.Get "app/project-status.mjs" | indent 4 }}
-  project-backups.mjs: |
-{{ .Files.Get "app/project-backups.mjs" | indent 4 }}
   saas-retirement.mjs: |
 {{ .Files.Get "app/saas-retirement.mjs" | indent 4 }}
   saas-steps.mjs: |
@@ -128,8 +126,6 @@ data:
   project-proxy.mjs: |
 {{ .Files.Get "app/project-proxy.mjs" | indent 4 }}
 
-  staging-capacity.mjs: |
-{{ .Files.Get "app/staging-capacity.mjs" | indent 4 }}
   project-access.mjs: |
 {{ .Files.Get "app/project-access.mjs" | indent 4 }}
   github.json: |
@@ -145,6 +141,8 @@ binaryData:
   saas-updates.mjs.gz: {{ .Files.Get "app/saas-updates.mjs.gz" | b64enc | quote }}
   infrastructure.mjs.gz: {{ .Files.Get "app/infrastructure.mjs.gz" | b64enc | quote }}
   project-imports.mjs.gz: {{ .Files.Get "app/project-imports.mjs.gz" | b64enc | quote }}
+  project-backups.mjs.gz: {{ .Files.Get "app/project-backups.mjs.gz" | b64enc | quote }}
+  staging-capacity.mjs.gz: {{ .Files.Get "app/staging-capacity.mjs.gz" | b64enc | quote }}
   project-workload.mjs.gz: {{ .Files.Get "app/project-workload.mjs.gz" | b64enc | quote }}
   builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
   server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}

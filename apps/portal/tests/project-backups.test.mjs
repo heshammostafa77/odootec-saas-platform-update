@@ -116,3 +116,14 @@ test('retired-subscription deletion verifies kept archives and removes every oth
  assert.equal(await service.removeExcept('sample',['final-a']),2);
  assert.deepEqual(removed,['portal/sample/auto-1.zip','portal/sample/auto-1.json','portal/sample/orphan.zip']);
 });
+
+test('a manual backup records the GitHub login of the person who took it; system backups record none',async()=>{
+ const f=fixture();await f.service.create('sample','PRD','Before changes','octo-cat');
+ const env=f.writes.find(w=>w.body.kind==='Job'||w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].env;
+ assert.equal(env.find(e=>e.name==='BACKUP_CREATED_BY').value,'octo-cat');
+ assert.equal(env.find(e=>e.name==='BACKUP_TYPE').value,'manual');
+ const g=fixture();await g.service.create('sample','PRD','No user');
+ const plain=g.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].env;
+ assert.equal(plain.some(e=>e.name==='BACKUP_CREATED_BY'),false);
+ await assert.rejects(fixture().service.create('sample','PRD','x','bad login!'),/Invalid backup creator/);
+});

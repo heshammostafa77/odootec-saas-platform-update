@@ -538,3 +538,4 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .connect-user-kind{grid-column:2;grid-row:1/span 2;align-self:center;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line-strong);color:var(--fg-2)}
 .connect-user-kind.is-portal{border-color:var(--warn,#b7791f);color:var(--warn,#b7791f)}
 .connect-menu-note{margin:6px 0 0;font-size:12px;color:var(--muted)}.connect-menu-note.error{color:var(--bad)}
+.backup-filter{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px;cursor:pointer}
