@@ -42,6 +42,12 @@ restart, attachments in PostgreSQL, no `--db_password`) also passed on the new 1
   to `sha256:38ebaf64…` with only the module layer changed (no module upgrade, a restart). Environments on
   `1004c6dce084` need a module-only image built on that digest (same tool) before they can switch without an
   Enterprise source change.
+- **`build-e2e-test` switched (owner approved):** idle (no build lock or running Job), then `kubectl set image
+  deployment/build-e2e-test-odoo source=… odoo=…` from `c33c0afe1f42` to
+  `odoo-platform@sha256:38ebaf648336a344627a6d89a74ed6f131f019e1db29096706ace9445a337457` (module layer only; no
+  module upgrade). Rolled out 1/1; `/hmlab/connect/version` 404 → 200 `{"connect":3}`; `/web/login` 200; no errors
+  in the Odoo log. Its two Staging environments keep `c33c0afe1f42`. Later builds reuse the new image. Rollback: set
+  both containers back to `c33c0afe1f42…`. Connect as from the portal not yet tried by the owner.
 
 ## Connect as, phase 1: code: `platform-setup` 282, `platform-ui-preview` 110 (2026-11-25, deployed; images not yet rebuilt)
 
