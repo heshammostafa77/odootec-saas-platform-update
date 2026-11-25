@@ -50,11 +50,13 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       createdBy:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_CREATED_BY')?.value||''}));
   }
   async function list(project,branch) {
-    const p=await pilotFor(project,branch),[entries,jobs]=await Promise.all([s3.list(project),jobRows(project)]);
+    const p=await pilotFor(project,branch),[entries,jobs,building]=await Promise.all([s3.list(project),jobRows(project),
+      // A running build or rollout also blocks Create Backup (create() refuses); the page says so up front.
+      Promise.resolve(hasBuild(project)).then(Boolean,()=>false)]);
     const ids=new Set(entries.map(e=>e.id));
     return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days',
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
-      includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running')};
+      includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
   }
   function restorable(entry, pilot, retirement) {
     if (!entry || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||

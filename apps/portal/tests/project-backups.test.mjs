@@ -127,3 +127,13 @@ test('a manual backup records the GitHub login of the person who took it; system
  assert.equal(plain.some(e=>e.name==='BACKUP_CREATED_BY'),false);
  await assert.rejects(fixture().service.create('sample','PRD','x','bad login!'),/Invalid backup creator/);
 });
+
+test('the backup list says when a build or rollout blocks Create Backup',async()=>{
+ const store={list:async()=>[],json:async()=>null,get:async()=>{throw Error('unused');}};
+ for (const [hasBuild,building] of [[async()=>true,true],[async()=>false,false],[async()=>{throw Error('builds unavailable');},false]]) {
+  const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[pilot],hasBuild,store});
+  const listed=await service.list('sample');
+  assert.equal(listed.building,building);
+  assert.equal(listed.running,false);
+ }
+});

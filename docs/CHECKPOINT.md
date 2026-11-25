@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Create Backup says why it is unavailable (2026-11-25, not deployed)
+
+Owner request ("Create Backup gives no feedback when blocked"). The Backups page disabled Create Backup and Import
+Database without a reason in six cases (loading, status unavailable, import running, import needing recovery, a backup
+running, the owner's own pending request), and a running build was refused only after submitting. Now
+`/api/project-backups` returns `building` (from the same check `create()` uses; a failing check reads as false), and
+`backupBlockedReason()` puts one note under the buttons (also their tooltip) saying what is happening and what to do.
+Tests: portal 423 (1 new), UI 143 (1 new). Branch `feat/create-backup-feedback`.
+
 ## Pre-update backup before every Production update (2026-11-25, not deployed)
 
 Owner request ("No pre-update backup on PRD merges/pushes"). Live check: only module-changing rollouts took the off-site
