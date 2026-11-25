@@ -123,7 +123,9 @@ CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 
   from it to load the image, and on 2026-11-19 the 57 MB base layer took up to 15 minutes. They
   rebuild from the VM's Docker Hub mirror instead (about a minute per image). For the same reason the Trivy steps use the GitHub cache
   only on GitHub-hosted runners and download the vulnerability database otherwise. Downloads use
-  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. `docker/build-push-action`
+  `SEGMENT_DOWNLOAD_TIMEOUT_MINS=2` so a stalled download is dropped. The checkout's git fetch
+  likewise aborts after 60 s under 1 KB/s (`GIT_HTTP_LOW_SPEED_LIMIT`/`_TIME`) and actions/checkout
+  retries it: evening fetches had hung for 7-9 minutes (2026-11-24/25). `docker/build-push-action`
   writes no build summary and uploads no build record there either (`DOCKER_BUILD_SUMMARY`,
   `DOCKER_BUILD_RECORD_UPLOAD`): its post step once spent 16 minutes uploading 31 KB to GitHub. The Docker Hub mirror avoids
   repeat pulls and anonymous rate limits.
