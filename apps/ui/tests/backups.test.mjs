@@ -40,3 +40,9 @@ test('user actions are told apart from system backups, older pre-import safety b
  assert.deepEqual(rows.filter(r=>r.user).map(r=>r.kind==='import'?r.item.id:r.backup.id),['import-done','b-user']);
  assert.equal(rows.filter(r=>!r.user).length,4);
 });
+test('pre-update backups are system backups: hidden until Show system backups is ticked',()=>{
+ const b=t=>({id:'b-'+t,createdAt:'2026-11-25T10:00:00Z',database:'odoo',branch:'PRD',version:'20.0',comment:'',type:t,createdBy:'',revision:'',size:null,status:'completed'});
+ const rows=catalogRows([b('update'),b('daily'),{...b('manual'),createdBy:'sara'}],[]);
+ assert.deepEqual(rows.filter(r=>r.user).map(r=>r.backup.type),['manual'],'the default view shows people\'s backups only');
+ assert.equal(rows.find(r=>r.backup.type==='update').user,false);
+});

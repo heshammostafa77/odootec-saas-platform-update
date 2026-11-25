@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Pre-update backup before every Production update (2026-11-25, not deployed)
+
+Owner request ("No pre-update backup on PRD merges/pushes"). Live check: only module-changing rollouts took the off-site
+"Before update" backup; code-only rollouts (no installs/upgrades: most merges and pushes) skipped it by design
+(`build-e2e-test`: 1 of its last 6 PRD builds, including today's STG-1 merge, had one). Owner decisions: back up
+before **every** PRD update; if the backup fails, stop the rollout. Branch `feat/backup-every-prd-update`.
+
+- **`builds.mjs`:** in `checked`, a code-only Production rollout with backups on creates the `update-<hash>` Job
+  (same template, type `update`, "Before update to <sha>") while Odoo keeps serving, and moves to `backing_up` (live);
+  the rollout (RollingUpdate, no maintenance) starts only after it passes. A Job that fails or cannot start fails the
+  build with Production untouched ("…; Production kept serving the previous revision"). Staging, Development, first
+  builds and `preUpdateBackup: false` unchanged.
+- **Backups list:** "Before update" backups are system backups (`userBackup` = manual only, from #433), so they stay
+  hidden until **Show system backups**; a UI test pins it.
+- **Checks:** builds tests 70 (3 new); UI backups test added. Docs: `ENVIRONMENT-LIFECYCLE.md`, guide 3.5 and 5.
+- **Release size:** `builds.mjs` grew past the 90% budget (944,112 bytes). `.helmignore` now leaves out
+  `modules/hmlab_shared_state/` and `_legacy/`, which no template reads since Connect as ships in the images (the
+  immutable bundles read the frozen `*_v1`/`*_v2` copies; the render diff confirms the bundles are unchanged): 937,864
+  bytes. (Shipping another module as `.gz` made it larger, because the record already compresses plain text.)
+
 ## Connect as user list fixed: one-line query: `platform-setup` 286 (2026-11-25, deployed)
 
 Owner report: the Connect as menu on `build-e2e-test` PRD showed "Could not list Odoo users". The version probe passed;

@@ -723,6 +723,36 @@ test('nothing to install or upgrade: Odoo keeps serving, no maintenance route, n
  assert.ok(deploymentWrites(f).every(w=>w.body.spec.replicas===undefined));
 });
 
+test('a code-only Production update still takes the off-site pre-update backup, online, before anything changes', async()=>{
+ const calls=[];const f=fixture('checked',{state:{modulePlan:emptyPlan},settings:backupSettings,backupTemplate:updateTemplate(calls),read:jobReader({})});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'backing_up'); assert.equal(state.live,true); assert.equal(state.updateBackup,updateBackupName(f.state));
+ assert.deepEqual(f.writes.filter(w=>w.path.endsWith('/jobs')).map(w=>w.body.metadata.name),[updateBackupName(f.state)],'no local dump, no upgrade yet');
+ assert.deepEqual(calls.map(c=>[c.type,c.comment]),[['update','Before update to '+sha.slice(0,8)]]);
+ assert.equal(deploymentWrites(f).length,0,'Production is not touched while the backup runs');
+ assert.ok(!f.writes.some(w=>w.path.includes('/httproutes/')),'no maintenance page');
+});
+test('the online pre-update backup gates the live rollout; a failure leaves Production untouched', async()=>{
+ const id='build-'+'b'.repeat(32),update=updateBackupName({id});
+ for (const [status,phase] of [['running',null],['failed','failed'],['passed','upgrading']]) {
+  const f=fixture('backing_up',{settings:backupSettings,state:{live:true,modulePlan:emptyPlan,updateBackup:update},read:jobReader({[update]:status})});
+  await f.pipeline.step(f.record);
+  const saved=f.writes.filter(w=>w.path.includes('/configmaps/'));
+  const state=saved.length?JSON.parse(saved.at(-1).body.data.state):null;
+  assert.equal(state?.phase??null,phase,status);
+  assert.equal(f.writes.some(w=>w.path.endsWith('/jobs')&&w.body.metadata.name===id+'-upgrade'),phase==='upgrading');
+  if (phase==='failed') { assert.match(state.message,/^Pre-update backup to backup storage failed; Production kept serving the previous revision/); assert.equal(deploymentWrites(f).length,0); }
+  if (phase==='upgrading') assert.match(state.message,/Pre-update backup complete; Odoo keeps serving/);
+ }
+});
+test('a code-only update whose backup cannot start fails without touching Production', async()=>{
+ const f=fixture('checked',{state:{modulePlan:emptyPlan},settings:backupSettings,backupTemplate:async()=>{throw Error('cluster unavailable');},read:jobReader({})});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'failed'); assert.match(state.message,/Could not start the pre-update backup; Production kept serving.*cluster unavailable/);
+ assert.equal(deploymentWrites(f).length,0);
+});
 test('module changes, fresh databases, fresh copies and the opt-out keep the full maintenance path', async()=>{
  for (const [state, settings] of [[{modulePlan:{install:[],upgrade:['demo']}}], [{modulePlan:{install:['demo'],upgrade:[]}}], [{}],
    [{modulePlan:emptyPlan,fresh:true}], [{modulePlan:emptyPlan,freshData:true}], [{modulePlan:emptyPlan},{buildLiveRollouts:false}]]) {

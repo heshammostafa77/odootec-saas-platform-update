@@ -31,7 +31,8 @@ sessions/attachments remain intact.
 ## Pre-update backup (Odoo.sh-style)
 
 When portal backups are enabled, every Production rollout of an existing
-database writes two backups while Odoo is stopped, before the upgrade:
+database takes an off-node pre-update backup first (Odoo.sh style). A rollout with
+module changes writes two backups while Odoo is stopped, before the upgrade:
 
 - the local rollback dump on `<env>-build-backups` (fast restore when the
   upgrade or readiness check fails), and
@@ -112,7 +113,11 @@ database. This covers a Python fix, a README edit, or a new addon that is not
 installed yet. Such a Production or Staging build therefore skips the maintenance
 window:
 
-1. no maintenance page, no Odoo stop, no rollback dump and no pre-update backup;
+1. no maintenance page, no Odoo stop and no rollback dump. In Production the
+   off-node pre-update backup (`update-<build hash>`, "Before update") still runs
+   first, online while Odoo keeps serving; the rollout continues only after it
+   passes, and if it fails or cannot start the build fails and Production keeps the
+   previous revision untouched;
 2. the `upgrade` Job runs while Odoo keeps serving. It refreshes the Apps list
    and storage settings, and it re-checks the module plan against the live
    database. If modules changed since the check (for example someone installed
