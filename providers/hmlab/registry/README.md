@@ -79,6 +79,18 @@ password on the login form and XML-RPC, and sessions and attachments surviving a
 
 These image builds do not change existing Odoo projects or add Enterprise choices to Create Project. Portal integration and compatibility checks for its shared sessions/attachments modules are required before enabling each new Enterprise version there. Enterprise use requires the customer's appropriate Odoo license.
 
+### Updating the platform module (`hmlab_shared_state`)
+
+`images/odoo-enterprise/module_layer.py` appends one deterministic layer holding the module at
+`/opt/hmlab/addons/hmlab_shared_state` to a digest-pinned `odoo-platform` image, without Docker; everything
+else stays byte-identical (label `io.hmlab.platform-module.base` records the previous digest). Odoo 20
+(Community and Enterprise) takes `apps/portal/chart/modules/hmlab_shared_state`, 18 and 19 take
+`hmlab_shared_state_legacy`, and 10 takes `images/odoo-enterprise/odoo10/hmlab_shared_state`.
+`images/odoo-enterprise/tests/connect-as/run.sh name=image ...` tests the result in a throwaway namespace
+(`hmlab-connect-as-test`, restricted, with a copy of `hmlab-registry-pull`; delete it afterwards). Then pin
+the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml` (a values change that needs the
+owner's approval to deploy).
+
 ## Rollback
 
 The six known-good Enterprise Deployment templates are saved on `k8s-cp01`
