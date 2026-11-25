@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo 10 database manager hole closed: branch `fix/odoo10-db-rpc` (2026-11-25, PR open, not deployed)
+## Odoo 10 database manager hole closed: `platform-setup` 291 (2026-11-25, deployed)
 
 Owner request: check `list_db = True` in `odoo.conf` (Database Manager likely exposed). Findings:
 
@@ -34,8 +34,24 @@ Fix:
   with `admin` refused over `/jsonrpc`, XML-RPC `db.dump` refused, `db.list` hidden. Generated Lua run with Lupa:
   `/xmlrpc/db`, `/xmlrpc/2/db` (with query) 404; `/xmlrpc/2/common`, `/xmlrpc/2/object`, `/jsonrpc` pass.
 
-**To finish (owner approval):** merge and deploy `platform-setup`; switch `odoo10-test` to the new image (existing
-environments keep their image through builds); patch the live EnvoyExtensionPolicies; repeat the public probe.
+- **Deploy (owner approved):** PR #453 (`c418ace`). Live 290 equalled a render of `main` before it (`8147ce1`); no
+  build running. `helm upgrade platform-setup --reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-platform-modules.yaml --wait`, guarded on 290 → **291**. Render diff: only the
+  `10-enterprise` image in `github.json`, `project-envoy.mjs`, both nginx gateway `default.conf`, `checksum/app`.
+  Manifest equals render; values differ only in that image; installation ID kept. `/api/projects` 200,
+  `/github/login` 303.
+- **`odoo10-test` switched:** `kubectl set image deployment/odoo10-test-odoo source=… odoo=…` from
+  `e8d28d13af0e…` to `3c8526fab8d5…` (module layer only on `c006df1b878b`, which adds the Connect as layer too;
+  no module upgrade). Rolled out 1/1. Rollback: both containers back to `e8d28d13af0e…`.
+- **Live gateway policies:** all 19 EnvoyExtensionPolicies (17 `hmlab-projects`, 2 `demos-projects`) had exactly the
+  old Lua; each was patched to the new Lua with its resourceVersion; all Accepted. Every envoy host: `POST
+  /xmlrpc/2/db` 404, `GET /web/login` 200.
+- **Public probe after:** `odoo10-test` `/jsonrpc` `db.dump`/`db.drop` with `admin` → AccessDenied (Odoo logs
+  "Database management refused"), `db.list` AccessDenied, `common.version` and XML-RPC `common.version` work,
+  `/web/login` 200. A control run of the harness on the old image failed exactly at the new dump check.
+- **Left:** the `demos-engine` release (29) ships its own copy of `project-envoy.mjs`, so demos created before it is
+  redeployed get the old Lua (no `/xmlrpc/db` block). Demos run Odoo 20, which has no database RPC service, so this
+  is defense in depth only; redeploying `demos-engine` needs owner approval.
 
 ## Internal details hidden from users: `platform-setup` 290, `platform-ui-preview` 117 (2026-11-25, deployed)
 
