@@ -75,6 +75,22 @@ PR #444 (`14fd6de`; `main` merged in first because #442 touched the checkpoint) 
 bundle (`index-C5e7IpoE.js`) and its file list. Both manifests equal their renders; values unchanged. `/api/projects`
 200, `/github/login` 303; the served bundle has the new notes.
 
+## Workspace fits narrow browser windows: `platform-ui-preview` 113 (2026-11-25, deployed)
+
+Owner report (screenshot, ~960 px wide, `build-e2e-test` PRD Backups): the backups table's last cell shrank to one
+letter per line ("D o w n l o a d"), and the Clone/Fork/…/Submodule bar, the branch tabs and the top project menu were
+cut off: they were scroll areas with no visible scrollbar. PR #442 (`b74810e`) adds `apps/ui/src/console/responsive.css`,
+scoped to `data-design="classic"` (ui-pb/cc/ss unchanged): toolbars and tabs wrap; below 1180 px the project menu takes
+its own row (below 560 px the project name too); below 1100 px the branch heading stacks; when the backups area is
+under 880 px (container query) each backup is a labelled card and Download never wraps. Checked with sample data at
+1280/960/800/640/390 px: no horizontal page scroll. `tests/responsive.test.mjs` keeps card labels equal to the table
+headers. UI 145 tests; `scripts/check.sh` passed.
+
+**Deploy (owner approved):** from 112 (main's only UI change since 112 was a test), `--reset-then-reuse-values --wait`.
+Render diff against 112: asset names only; values unchanged. `/projects`, `/ui-preview/`, `/api/projects` 200,
+`/github/login` 303, ui-pb/cc/ss 200; the served CSS has the new rules. Not checked signed in (anonymous sees the
+landing page): owner to narrow the window on a project's Backups tab. Rollback: `helm rollback platform-ui-preview 112`. Later UI revisions (114+) are built from `main` and include it.
+
 ## Pre-update backup before every Production update: `platform-setup` 287 (2026-11-25, deployed)
 
 Owner request ("No pre-update backup on PRD merges/pushes"). Live check: only module-changing rollouts took the off-site
