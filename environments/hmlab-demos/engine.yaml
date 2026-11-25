@@ -127,14 +127,14 @@ github:
       - id: 18-enterprise
         version: "18.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-enterprise@sha256:0ad14da5cae302bd11caff7d9262811808c72a007bfc6e45eacdcf05c01bb113
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:a53f4fe63ddca58280db56352795e6e3704aa6369dedaa5ef639d102f33a2600
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state-18
       - id: 19-enterprise
         version: "19.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-enterprise@sha256:788c57f1cb0f49dd2e7f7ddca2ffcaf0c4a2d2ae6ea1de513186d8aac4ed73ab
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:374001f4b14ee65111eb768385439eaca32ec4f48f938bb6605032a3445dae44
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state-19
@@ -142,7 +142,7 @@ github:
       - id: 20-enterprise
         version: "20.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-enterprise@sha256:0874db018c76043dc1c3bfae524fca76bdab945e2591808d492c4bcbf53245ec
+        image: registry.dev.odootec.com/odoo-enterprise@sha256:7ab45154b23217c5fda8cae8ce09b56c940a83f3e429c74c08d4dbccf2c732c3
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         sharedStateConfigMap: project-shared-state

@@ -12,23 +12,23 @@ github:
       - id: 18-enterprise
         version: "18.0"
         edition: Enterprise
-        # 956574471aed plus /entrypoint.sh without --db_password when PGPASSWORD is set
+        # Enterprise e7ac1edf3b16 / themes a1176418b72b (2026-11-25) on 956574471aed, plus /entrypoint.sh without --db_password when PGPASSWORD is set
         # (images/odoo-entrypoint, security review N3).
-        image: registry.dev.odootec.com/odoo-platform@sha256:915d204fe35fea6b0bdbe312da54ee3e6b77a7fcb92beb8e1950e79bb080d954
+        image: registry.dev.odootec.com/odoo-platform@sha256:bf87f0f90347cf5f421590a25ed5890de680b2adc95bbec396146630870b798e
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
       - id: 19-enterprise
         version: "19.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:36d40fb7622f656a5a83ee276de21027f213f11d83fd4fff6116985890dc9033
+        image: registry.dev.odootec.com/odoo-platform@sha256:eb91b6d9ce05e518f9498a59b07f1f7a4819efb963139f72f69bd68fc7742cbe
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
       - id: 20-enterprise
         version: "20.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:1004c6dce084ccb4c79f4421cbb66f32bb7c3bc4d98de4d1ccebd220a0aadd1a
+        image: registry.dev.odootec.com/odoo-platform@sha256:b577f368a794b3b222f3fa530b97618891feb3445c25bd7e3920f46cba412381
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
