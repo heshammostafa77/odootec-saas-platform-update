@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Concurrent changes: scoped locks replace the portal-wide lock (2026-11-25, not deployed)
+## Concurrent changes: scoped locks replace the portal-wide lock: `platform-setup` 277, `platform-ui-preview` 107 (2026-11-25, deployed)
 
 Owner report: "Another environment is being provisioned. Try again shortly." appeared at random on merges and
 project deletion. Cause: one in-memory flag for the whole portal (`provisionOne`), refused at once (no waiting),
@@ -31,7 +31,15 @@ every project, and by project deletion clean-up for its whole duration. Branch `
   needs a shared backend, e.g. Kubernetes Leases, behind the same interface. Create project still holds
   `capacity` for its whole run (tens of seconds); narrowing it to the check-and-reserve step is a follow-up.
 - **Checks:** `scripts/check.sh` passed (portal tests include 10 lock tests and wiring checks); UI
-  `npm run package` passed (133 tests). Not exercised against the live cluster.
+  `npm run package` passed (133 tests).
+- **Deploy (owner approved):** PR #423 (`bd41bee`), `--reset-then-reuse-values --wait` from 276/106. Render diffs:
+  portal `builds.mjs.gz`, `github.mjs.gz`, `saas-updates.mjs.gz`, `branch-delete.mjs`, `saas-retirement.mjs`,
+  new `project-locks.mjs` and the checksum; UI the new bundle (`index-ct0ekAy4.js`) and its file list. Both
+  manifests equal their renders; values unchanged.
+- **After deploy:** both Deployments 1/1; `/api/projects` 200, `/github/login` 303; the served bundle has the busy
+  tag and "Waiting for its turn". Portal log after start: only "Missing-branch audit … GitHub request failed
+  (401)" for `gh-heshamadminstrator-project1` and `gh-heshamoscp-project1` (branch-audit code not changed here;
+  to investigate separately). Concurrent use by several people not yet tried live.
 
 ## Branch History merge cards, Odoo.sh style: `platform-setup` 276, `platform-ui-preview` 106 (2026-11-25, deployed)
 
