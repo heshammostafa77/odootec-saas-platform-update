@@ -183,7 +183,9 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       pod.initContainers=[...(source?[clone(source)]:[]),worker(s,'download',pgImage,'download',secrets(s),[...mounts,...ca]),
         {name:'postgres',image:pgImage,restartPolicy:'Always',command:['sh','-ec','initdb -D /checkdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; exec postgres -D /checkdb/data -h 127.0.0.1 -k /checkdb -c shared_buffers=64MB'],
           volumeMounts:[{name:'checkdb',mountPath:'/checkdb'}],resources:{requests:{cpu:'50m',memory:'128Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})},limits:{cpu:'1',memory:'512Mi',...(s.sftp&&{'ephemeral-storage':workspace(s).importDatabaseSize||'10Gi'})}},
-          startupProbe:{exec:{command:['pg_isready','-h','127.0.0.1','-U','odoo','-d','postgres']},periodSeconds:2,failureThreshold:60}},
+          startupProbe:{exec:{command:['pg_isready','-h','127.0.0.1','-U','odoo','-d','postgres']},periodSeconds:2,failureThreshold:60},
+          // Pod Security restricted (hmlab-projects) refuses the whole pod without this.
+          securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}},
         worker(s,'restore-test',pgImage,'restore-test'),worker(s,'validate',app.image,'validate',odooEnv,[...mounts,...codeMounts])];
       pod.containers=[worker(s,'publish',pgImage,'publish',secrets(s),[...mounts,...ca])];
     }else{
