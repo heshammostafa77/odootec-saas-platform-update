@@ -49,3 +49,17 @@ test('users see OdooTec, not HMLAB, and the Status page shows no storage address
   assert.match(read('project-shell.mjs'), /ODOOTEC CLOUD/);
   assert.match(read('github.mjs'), /OdooTec Starter Addon/);
 });
+
+test('the Logs view leaves kubelet page checks out of the newest 500 lines and hides session ids', async () => {
+  const { logView } = await import('../chart/app/github.mjs');
+  const probe = '2026-11-25 20:36:51 16 INFO odoo odoo.http.server: 10.0.0.52 S/yGLAOmjF - "GET /web/login?db=odoo HTTP/1.1" 200 6599 5';
+  const lines = [];
+  for (let i = 0; i < 700; i++) lines.push(probe, 'INFO odoo S/abc-12 "POST /web/dataset/call_kw HTTP/1.1" 200 ' + i);
+  lines.push('WARNING odoo "GET /web/login?db=odoo HTTP/1.1" 500 failed', '');
+  const view = logView(lines.join('\n')).split('\n').filter(Boolean);
+  assert.equal(view.length, 500);
+  assert.ok(!view.some(line => line.includes('" 200 6599')), 'successful page checks are gone');
+  assert.match(view.at(-1), /500 failed/); assert.match(view.at(-2), / 699$/);
+  assert.ok(view.every(line => !/S\/(?!\[redacted\])\w/.test(line)), 'session ids are hidden');
+  assert.match(readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8'), /tailLines:'3000',limitBytes:'2000000'/);
+});

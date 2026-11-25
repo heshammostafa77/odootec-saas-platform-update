@@ -20,6 +20,7 @@ import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, proje
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
 import { publicError, publicText } from './public-text.mjs';
+export const logView=t=>t.split('\n').filter(l=>!l.includes('"GET /web/login?db=odoo HTTP/1.1" 200 ')).slice(-501).join('\n').replace(/\bS\/[\w-]+/g,'S/[redacted]');
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
@@ -1517,10 +1518,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       .sort((a,b)=>b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
     if (!pod) return {status:200,body:{logs:'',pod:null}};
     const result=await kubernetes(pods+'/'+encodeURIComponent(pod.metadata.name)+'/log?'+
-      new URLSearchParams({container:'odoo',tailLines:'500',limitBytes:'262144'}),undefined,'GET',{plainText:true});
+      new URLSearchParams({container:'odoo',tailLines:'3000',limitBytes:'2000000'}),undefined,'GET',{plainText:true});
     if (result.status!==200) return {status:result.status===400 || result.status===404 ? 409 : 502,
       body:{error:'Odoo logs are temporarily unavailable. The pod may be starting.'}};
-    return {status:200,body:{pod:pod.metadata.name,logs:result.data.replace(/\bS\/[A-Za-z0-9_-]+/g,'S/[redacted]')}};
+    return {status:200,body:{pod:pod.metadata.name,logs:logView(result.data)}};
   }
 
   let resourcesCache, resourcesPending;

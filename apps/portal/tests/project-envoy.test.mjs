@@ -21,6 +21,6 @@ test('real direct provisioner creates one Odoo container, both Service ports and
   const svc=writes.find(w=>w.body.kind==='Service').body;
   assert.deepEqual(svc.spec.ports.map(p=>p.port),mode==='envoy-only'?[80,8072]:[80]);
   const policies=writes.filter(w=>w.body.kind==='BackendTrafficPolicy');assert.equal(policies.length,mode==='envoy-only'?2:0);
-  if(mode==='envoy-only'){assert.equal(d.spec.template.spec.containers[0].readinessProbe.httpGet.port,8069);assert.ok(!d.spec.template.spec.volumes.some(v=>v.name==='gateway'));}
+  if(mode==='envoy-only'){assert.deepEqual(d.spec.template.spec.containers[0].readinessProbe,{tcpSocket:{port:8069},periodSeconds:5});assert.equal(d.spec.template.spec.containers[0].startupProbe.httpGet.path,'/web/login?db=odoo');assert.ok(!d.spec.template.spec.volumes.some(v=>v.name==='gateway'));}
  }
 });

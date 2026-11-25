@@ -1,5 +1,6 @@
 import {projectMonitor} from './project-monitor.mjs';
 import { smallJson } from './import-sftp.mjs';
+import { logView } from './github.mjs';
 
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
 const subscriptionId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -136,9 +137,9 @@ export function saasSubscriptionRoutes({ viewers, projects, managedProjects, ori
       .sort((a,b) => b.metadata.creationTimestamp.localeCompare(a.metadata.creationTimestamp))[0];
     if (!pod) return send(200, {logs: '', pod: null});
     const logs = await kubernetes(pods + '/' + encodeURIComponent(pod.metadata.name) + '/log?' +
-      new URLSearchParams({container:'odoo', tailLines:'500', limitBytes:'262144'}), undefined, 'GET', {plainText:true});
+      new URLSearchParams({container:'odoo', tailLines:'3000', limitBytes:'2000000'}), undefined, 'GET', {plainText:true});
     if (logs.status !== 200) return send(409, {error: 'Odoo logs are temporarily unavailable.'});
-    send(200, {pod:pod.metadata.name, logs:logs.data.replace(/\bS\/[A-Za-z0-9_-]+/g, 'S/[redacted]')});
+    send(200, {pod:pod.metadata.name, logs:logView(logs.data)});
   }
 
   const route = async (req, url, send) => {

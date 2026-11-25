@@ -95,7 +95,8 @@ test('tenant tools bind the approved order to its own Odoo workload and exclude 
         {metadata:{name:name+'-pod',labels},spec:{containers:[{name:'odoo'}]}}
       ]}};
       assert.match(path,new RegExp('^/api/v1/namespaces/'+namespace+'/pods/'+name+'-pod/log\\?'));
-      return {status:200,data:'Odoo log S/session-id'};
+      assert.match(path,/tailLines=3000&limitBytes=2000000$/);
+      return {status:200,data:'Odoo log S/session-id\n2026-11-25 20:36:51,089 16 INFO odoo odoo.http.server: 10.0.0.52 S/yGLAOmjF - [25/Nov/2026 20:36:51] "GET /web/login?db=odoo HTTP/1.1" 200 6599 5 0.004 0.008 rw\n'};
     }
   });
   async function logs(owner) {
@@ -108,7 +109,7 @@ test('tenant tools bind the approved order to its own Odoo workload and exclude 
   assert.equal(requests.length,0);
   assert.equal(await routes.resolveRuntime('construction-saas-ket','PRD'),null);
   assert.equal(await routes.resolveRuntime(id,'STG'),null);
-  assert.deepEqual(await logs(true),{status:200,data:{pod:name+'-pod',logs:'Odoo log S/[redacted]'}});
+  assert.deepEqual(await logs(true),{status:200,data:{pod:name+'-pod',logs:'Odoo log S/[redacted]\n'}}); // kubelet page check left out
   mismatch = true;
   assert.equal((await logs(true)).status,404);
   assert.equal(requests.length,4);

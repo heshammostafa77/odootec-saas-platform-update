@@ -220,7 +220,7 @@
 
   <div class="step">
     <h3><span class="n">6.2</span>Logs</h3>
-    <p><strong>Logs</strong> shows the latest 500 lines of <span class="mono">odoo.log</span> and refreshes every 5 seconds. Search, filter by level, or <strong>Pause</strong> to read. Client IP addresses are redacted.</p>
+    <p><strong>Logs</strong> shows the latest 500 lines of <span class="mono">odoo.log</span> and refreshes every 5 seconds. Search, filter by level, or <strong>Pause</strong> to read. Client IP addresses are redacted. The platform's own health checks (a successful <span class="mono">GET /web/login?db=odoo</span>) are left out, so the 500 lines are real activity; a failing check still shows.</p>
     <figure><img src="images/portal/15-logs.jpg" alt=""><figcaption>Live Odoo logs.</figcaption></figure>
   </div>
 

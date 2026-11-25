@@ -25,7 +25,7 @@ export function OdooLogs({project,branch,demo,canReadImports,saas=false}:{projec
   const refreshed=data&&'Updated '+new Date(data.updatedAt).toLocaleTimeString()+' · Refreshes every 5 seconds';
   const status=paused?'Auto-refresh paused':data
     ? source==='odoo'
-      ? data.pod?data.pod+' · Latest 500 lines · '+refreshed:'Waiting for an Odoo pod…'
+      ? data.pod?data.pod+' · Latest 500 lines, health checks hidden · '+refreshed:'Waiting for an Odoo pod…'
       : [data.context,refreshed].filter(Boolean).join(' · ')
     : resource.error?'Logs unavailable.':'Loading logs…';
 

@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Health checks no longer fill odoo.log: branch `fix/quiet-readiness-probe` (2026-11-25, PR open, not deployed)
+
+Owner report: the health check spams `odoo.log` (`/web/login` every 5 s). Cause: environments behind Envoy (all 19
+live) had `readinessProbe` `httpGet /web/login?db=odoo` every 5 s for the pod's life: 720 of 729 log lines an hour
+on `build-e2e-test`, each a full login-page render (5 queries). No sessions were stored (3 rows, none anonymous).
+Odoo's `/web/health` would not help: Odoo logs it too.
+
+- **Readiness checks the port** (`tcpSocket 8069`, as nginx-mode environments already did); the startup probe keeps
+  `/web/login?db=odoo`, so a pod is ready only once Odoo serves pages. New environments: `project-workload.mjs`.
+  Existing environments: a build's candidate template (`builds.mjs`) converts the old probe, so each environment
+  changes at its next build (Deployments are `Recreate`; changing them by hand would restart them).
+- **Logs view** (project and SaaS): reads the last 3000 lines (`limitBytes` 2,000,000; it cuts the newest lines, so
+  it stays large), drops successful `GET /web/login?db=odoo` lines and keeps the newest 500 (`logView` in
+  `github.mjs`, used by `saas-subscriptions.mjs`). A failing check still shows. Header says "health checks hidden".
+- **Release budget:** 943,660 bytes (58 under). Plain-file additions cost ~1.7 record bytes per character, gzip
+  twins ~3.5 per compressed byte, so the code is minimal and uncommented; this note is the explanation.
+- **Checks:** `scripts/check.sh` passes; new tests in `builds`, `public-text`, `saas-subscriptions`, `project-envoy`.
+
 ## CI: stalled git fetches abort after 60 s: branch `ci/git-stall-timeout` (2026-11-25, PR open)
 
 On the HMLAB runners the checkout's git fetch hung on a dead connection in the evening: 9 min 18 s
