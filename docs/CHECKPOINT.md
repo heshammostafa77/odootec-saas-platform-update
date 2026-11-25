@@ -20,13 +20,25 @@ existing `hmlab-platform/hmlab-registry-build` Secret (written to a 0600 scratch
 Checks: layer sizes match the previous images (Enterprise 72/93/107 MiB, themes 133/103/207 MiB);
 the 20.0 Enterprise file list differs from the 2 November layer only by upstream module changes; the
 `odoo-platform` 20 digest equals the earlier dry run (deterministic). Not done: Trivy/SBOM (no Trivy
-on `k8s-cp01`; the OS and Python layers are unchanged), and no Odoo start or database
-initialization test of the new images yet.
+on `k8s-cp01`; the OS and Python layers are unchanged).
+
+Runtime test (2026-11-25, owner-approved, throwaway namespace `hmlab-ee-refresh-test`, deleted
+afterwards): one Pod per image, the new image as its non-root user under the `restricted` Pod
+Security profile, with a disposable PostgreSQL 18.6 sidecar. Each created a fresh database with
+`web_enterprise` and `theme_anelusia` (plus `hmlab_shared_state` from `/opt/hmlab/addons` on
+`odoo-platform`), then served `/web/login` 200 and `/web/health` `pass`.
+
+| Image | Init | Installed modules |
+| --- | --- | --- |
+| `odoo-platform` 18 / 19 / 20 | 69 s / 102 s / 49 s | 50 / 56 / 59 |
+| `odoo-enterprise` 18 / 19 / 20 | 52 s / 78 s / 55 s | 49 / 55 / 58 |
+
+The only log line was a docutils "Unexpected indentation" warning from a module description on 18.
+Not covered: portal provisioning, Connect, attachments and upgrades of existing databases.
 
 The PR pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`,
 `values-hmlab-github.yaml` and `environments/hmlab-demos/engine.yaml`. **Nothing is deployed.**
-Next action: with owner approval, verify the images (fresh database with `web_enterprise` and a
-theme, per release) in a throwaway namespace, then upgrade `platform-setup` (273) and
+Next action: with owner approval, merge the PR and upgrade `platform-setup` (273) and
 `demos-engine` (28) with `--reset-then-reuse-values` plus the full `odooReleases` list. Existing
 projects are not moved: push builds reuse the Deployment's own image (`builds.mjs`) and new
 staging environments copy it from their source (`project-workload.mjs`), so only new projects and
