@@ -34,7 +34,7 @@ function Card({project,demo,navigate}:{project:Project;demo:boolean;navigate:Nav
 export function ConsoleHome({catalog,projects,query,setQuery,refreshing,onRefresh,onCreate,demo,navigate}:{catalog:Catalog;projects:Project[];query:string;setQuery:(value:string)=>void;refreshing:boolean;onRefresh:()=>void;onCreate:(()=>void)|null;demo:boolean;navigate:Navigate}){
  const [filter,setFilter]=useState<Health|''>('');
  const counts=healthCounts(projects),shown=filter?projects.filter(p=>projectHealth(p)===filter):projects;
- const kpis:[Health|'',string,number,string][]=[['','Projects',projects.length,'On HMLAB'],['healthy','Healthy',counts.healthy,'Production ready'],['deploying','Deploying',counts.deploying,'Building or updating'],['attention','Needs attention',counts.attention,'Pending, suspended or stopped']];
+ const kpis:[Health|'',string,number,string][]=[['','Projects',projects.length,'On OdooTec Cloud'],['healthy','Healthy',counts.healthy,'Production ready'],['deploying','Deploying',counts.deploying,'Building or updating'],['attention','Needs attention',counts.attention,'Pending, suspended or stopped']];
  return <section aria-label="Projects" className="cc-home">
   <div className="cc-home-head"><div><p className="pb-eyebrow">OdooTec Platform</p><h1>Projects</h1></div>{onCreate&&<button type="button" className="primary" onClick={onCreate}><Icon name="plus"/>New project</button>}</div>
   <div className="cc-kpis">{kpis.map(([key,label,value,detail])=><div className={'cc-kpi'+(key?' cc-kpi-'+key:'')} key={label}><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>)}</div>

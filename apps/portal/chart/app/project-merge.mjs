@@ -65,7 +65,7 @@ export async function mergeBranchCode({pilot, source, target, stages, expired, b
   try {
     // Freeze the reviewed source commit; never force-update a branch or copy a database.
     const merged = await apiRequest(repo + '/merges', token, 'POST', {base:target,head:headSha,
-      commit_message:'Merge ' + source + ' into ' + target + ' via HMLAB' + mergedByTrailer(mergedBy)});
+      commit_message:'Merge ' + source + ' into ' + target + ' via OdooTec' + mergedByTrailer(mergedBy)});
     if (!merged?.sha) return {...preview,merged:false,unchanged:true};
     return {...preview,merged:true,sha:merged.sha};
   } catch (error) {

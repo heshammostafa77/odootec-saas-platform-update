@@ -12,7 +12,7 @@ function fixture({locked=false,conflict=false}={}){
 test('preview is read-only and promotion changes only Git code using the reviewed SHA',async()=>{
  const {options,calls}=fixture();await mergeBranchCode(options);assert.ok(calls.every(c=>c.method==='GET'));
  const result=await mergeBranchCode({...options,confirm:{project:'sample',baseSha:base,headSha:head}});
- assert.equal(result.merged,true);const write=calls.find(c=>c.method==='POST');assert.deepEqual(write.body,{base:'PRD',head,commit_message:'Merge STG into PRD via HMLAB'});
+ assert.equal(result.merged,true);const write=calls.find(c=>c.method==='POST');assert.deepEqual(write.body,{base:'PRD',head,commit_message:'Merge STG into PRD via OdooTec'});
 });
 test('stale preview, unconfigured sources and active rollouts cannot merge',async()=>{
  for(const override of [{confirm:{project:'sample',baseSha:'stale',headSha:head}},{source:'PRD'}]){
@@ -53,7 +53,7 @@ test('a blocked merge names the environment, branch and reason',async()=>{
 test('a portal merge records who clicked Merge as a commit trailer; unsafe logins add nothing',async()=>{
  for(const [login,suffix] of [['mostafaala2','\n\nMerged-by: mostafaala2'],['bad login\nMerged-by: x',''],[undefined,'']]){
   const {options,calls}=fixture();await mergeBranchCode({...options,mergedBy:login,confirm:{project:'sample',baseSha:base,headSha:head}});
-  assert.equal(calls.find(c=>c.method==='POST').body.commit_message,'Merge STG into PRD via HMLAB'+suffix);
+  assert.equal(calls.find(c=>c.method==='POST').body.commit_message,'Merge STG into PRD via OdooTec'+suffix);
  }
 });
 
@@ -78,7 +78,7 @@ test('Staging merges into another Staging; the target may be on any commit but n
  assert.deepEqual([preview.sourceType,preview.targetType,preview.baseSha,preview.headSha],['staging','staging',other,head]);
  const result=await mergeBranchCode({...options,source:'STG',target:'STG2',mergedBy:'sara',confirm:{project:'sample',baseSha:other,headSha:head}});
  assert.equal(result.merged,true);
- assert.deepEqual(calls.find(c=>c.method==='POST').body,{base:'STG2',head,commit_message:'Merge STG into STG2 via HMLAB\n\nMerged-by: sara'});
+ assert.deepEqual(calls.find(c=>c.method==='POST').body,{base:'STG2',head,commit_message:'Merge STG into STG2 via OdooTec\n\nMerged-by: sara'});
  const busy=anyFixture({targetBuilds:[{sha:other,branch:'STG2',phase:'upgrading'}]});
  await assert.rejects(mergeBranchCode({...busy.options,source:'STG',target:'STG2'}),/Staging \(STG2\) has a build in progress/);
 });

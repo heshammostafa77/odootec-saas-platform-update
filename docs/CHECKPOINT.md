@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Internal details hidden from users (2026-11-25, not deployed)
+
+Owner request: internal information shown to users (backup storage IP 10.0.0.54, "HMLAB" in merge commits, Kubernetes
+errors). Findings and fixes, branch `fix/internal-info-for-users`:
+
+- **Storage IP:** every project's Status page showed the backup endpoint's host (`10.0.0.54`) and the database cluster
+  name (`<project>-db`); now "Off-site backup storage" and "Production database".
+- **Raw errors and log text:** the request error handler sent internal messages ("Backup Kubernetes operation failed
+  (403)", "Kubernetes API timed out", "GitHub request failed (502)") to the browser, and job excerpts/logs were unfiltered.
+  New `public-text.mjs`: private IPs, `*.svc` names and Kubernetes API paths become `[internal address]`/`[internal
+  path]`; plumbing errors become plain wording ("The backup service could not complete this step (code 403). Try again;
+  if it keeps happening, contact support (reference <8 hex>).") and the full error is logged as `Request failed
+  [<reference>]`. Applied to the error handler, build messages/warnings/full logs/diagnostics, import messages and the
+  Odoo log view. Messages written for users pass through unchanged. (No current job log contained an internal address.)
+- **Branding:** new merge commits "via OdooTec" (History "merged via OdooTec"); starter module "OdooTec Starter Addon";
+  project card Location and header "OdooTec Cloud"; Create Project, landing FAQ, Console KPI, Shell banners ("ODOOTEC
+  CLOUD"), sign-in refusal, Store step labels ("Provisioning on OdooTec Cloud"), and a build warning without the HMLAB
+  prefix. Kept: the "HMLAB project" marker (recognises repositories created before the OdooTec description), the
+  "HMLAB GitHub App" name (the App's real name), owner-only screens, request headers, existing commits/repositories.
+- **Checks:** portal 428 (4 new), UI 150. Release record 942,796 bytes (~900 under the 90% budget).
+
 ## Build logs: full log tab and a readable viewer (2026-11-25, not deployed)
 
 Owner request ("Build logs show errors/warnings only; need the full log; display it pretty"). The dialog opened on the

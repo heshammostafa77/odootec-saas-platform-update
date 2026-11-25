@@ -116,7 +116,7 @@ export function saasSteps({ data, build = null, database = null, update = null, 
   ].map(item => item.status === 'pending' ? { ...item, status: 'waiting' } : item);
   const lastRetry = Array.isArray(times.retries) ? time(times.retries.at(-1)?.at) : null;
   const settled = settle(steps, data.saasPhase, data.saasError, times.failed, lastRetry);
-  const sections = [{ key: 'provision', label: restore ? 'Restore on HMLAB' : 'Provisioning on HMLAB', steps: settled }];
+  const sections = [{ key: 'provision', label: restore ? 'Restore on OdooTec Cloud' : 'Provisioning on OdooTec Cloud', steps: settled }];
 
   if (update) {
     const phase = update.phase;
