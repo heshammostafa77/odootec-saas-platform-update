@@ -40,7 +40,7 @@ github:
       - id: 10-enterprise
         version: "10.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:c006df1b878bd98f67a221701cc0be21d5d1ff3e38752bcd51655ba8167ab7e6
+        image: registry.dev.odootec.com/odoo-platform@sha256:3c8526fab8d5a00941f1b321e614efd708c5028a3b469b90e364a67c53733997
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/usr/lib/python2.7/dist-packages/odoo/addons
         platformModulesInImage: true

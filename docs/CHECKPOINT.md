@@ -3,6 +3,40 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo 10 database manager hole closed: branch `fix/odoo10-db-rpc` (2026-11-25, PR open, not deployed)
+
+Owner request: check `list_db = True` in `odoo.conf` (Database Manager likely exposed). Findings:
+
+- **`list_db` is off everywhere.** All 21 tenant Odoo Deployments run `--no-database-list` (the admission policy
+  enforces it), `/web/database*` is 404 at the gateway, and the `; list_db = True` line in
+  `images/odoo-enterprise/odoo10/odoo.conf` is a comment. Odoo 20 has no `db` RPC service at all; Odoo 18/19 refuse
+  dump/drop/restore while `list_db` is off (no 18/19 environment is live).
+- **Odoo 10 was open.** Its `service/db.py` checks only the master password before create, duplicate, drop, dump,
+  restore, rename and change_admin_password, never `list_db`, and the master password was Odoo's default `admin`
+  (no `admin_passwd` in the image config). From the internet, `POST https://odoo10-test.dev.odootec.com/jsonrpc`
+  `db.dump("admin", <bogus name>)` was **accepted** (a wrong password got AccessDenied; probed with a made-up
+  database name, nothing dumped). With the real name it would have returned the whole database; `drop` would delete
+  it. Only `odoo10-test` runs Odoo 10.
+
+Fix:
+
+- `images/odoo-enterprise/odoo10/hmlab_shared_state/database_manager.py` (new, server-wide): while `list_db` is False
+  every master-password check fails (`odoo.service.db.check_super` and the `res_users` copy), as in Odoo 18+.
+- New Odoo 10 image (module layer on `c006df1b878b…`, tag `10-enterprise-dbmanager-off-bc006df1b878`):
+  `registry.dev.odootec.com/odoo-platform@sha256:3c8526fab8d5a00941f1b321e614efd708c5028a3b469b90e364a67c53733997`,
+  pinned for `10-enterprise` in `environments/hmlab/values-hmlab-platform-modules.yaml`.
+- Tenant gateway (`project-envoy.mjs` Lua and the nginx template): `/xmlrpc/db` and `/xmlrpc/2/db` return 404.
+  New environments only: `add` does not replace an existing EnvoyExtensionPolicy, so the 19 live policies
+  (17 `hmlab-projects`, 2 `demos-projects`) need a one-time patch after the deploy.
+- `scripts/check.sh` guards the blocks and the module import; the security review records the correction.
+- **Tests:** Odoo 10 harness (`images/odoo-enterprise/odoo10/tests/run.sh`, throwaway `hmlab-odoo10-test`, deleted)
+  on the new image: 24 PASS, ALL-PASSED, including `db.dump`/`drop`/`change_admin_password`/`duplicate_database`
+  with `admin` refused over `/jsonrpc`, XML-RPC `db.dump` refused, `db.list` hidden. Generated Lua run with Lupa:
+  `/xmlrpc/db`, `/xmlrpc/2/db` (with query) 404; `/xmlrpc/2/common`, `/xmlrpc/2/object`, `/jsonrpc` pass.
+
+**To finish (owner approval):** merge and deploy `platform-setup`; switch `odoo10-test` to the new image (existing
+environments keep their image through builds); patch the live EnvoyExtensionPolicies; repeat the public probe.
+
 ## Internal details hidden from users: `platform-setup` 290, `platform-ui-preview` 117 (2026-11-25, deployed)
 
 Owner request: internal information shown to users (backup storage IP 10.0.0.54, "HMLAB" in merge commits, Kubernetes

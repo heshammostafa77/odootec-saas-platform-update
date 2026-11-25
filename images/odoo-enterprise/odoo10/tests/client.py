@@ -84,6 +84,20 @@ if sys.argv[1] == 'phase1':
     import xmlrpclib
     common = xmlrpclib.ServerProxy(BASE + '/xmlrpc/2/common')
     check('ticket as XML-RPC password refused', not common.authenticate('odoo', 'admin', 'hmlab-connect-ticket:' + ticket(), {}))
+    # Database manager off (--no-database-list): no master-password call works, not even with Odoo 10's default.
+    def db_call(method, args):
+        body = json.dumps({'jsonrpc': '2.0', 'method': 'call', 'id': 1, 'params': {'service': 'db', 'method': method, 'args': args}})
+        data = json.loads(call(opener(cookielib.CookieJar()), '/jsonrpc', body, {'Content-Type': 'application/json'})[2])
+        return data.get('error', {}).get('data', {}).get('name', 'accepted')
+    for method, args in (('dump', ['admin', 'odoo', 'zip']), ('drop', ['admin', 'no-such-db-probe']),
+                         ('change_admin_password', ['admin', 'probe']), ('duplicate_database', ['admin', 'odoo', 'probe-copy'])):
+        check('db.%s with the default master password refused' % method, db_call(method, args) == 'odoo.exceptions.AccessDenied')
+    xdb = xmlrpclib.ServerProxy(BASE + '/xmlrpc/db')
+    try: xdb.dump('admin', 'odoo', 'zip'); refused = False
+    except xmlrpclib.Fault: refused = True
+    check('XML-RPC db.dump refused', refused)
+    check('database list stays hidden', db_call('list', []) == 'odoo.exceptions.AccessDenied')
+    check('database still exists', db_call('db_exist', ['odoo']) == 'accepted')
     # Logged-out request after Connect logout.
     pickle.dump({'password': [(c.name, c.value) for c in jar], 'connect': [(c.name, c.value) for c in cjar], 'att': att}, open(STATE, 'wb'))
 else:

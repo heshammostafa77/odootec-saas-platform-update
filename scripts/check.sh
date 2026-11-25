@@ -74,12 +74,16 @@ if command -v helm >/dev/null 2>&1; then
   [ "$(printf '%s\n' "$placeholders" | grep -c '^kind: Deployment$')" = "$(printf '%s\n' "$placeholders" | grep -c 'limits: {memory: ')" ] ||
     { echo 'Every placeholder Deployment in project-provisioning.yaml must set a memory limit'; exit 1; }
   # Tenant Odoo hardening (Odoo deployment checklist): the web server runs with the database manager off,
-  # and the tenant gateway blocks /web/database and throttles sign-in POSTs per client address.
+  # the tenant gateway blocks /web/database and /xmlrpc/db and throttles sign-in POSTs per client address,
+  # and the Odoo 10 module refuses master-password calls while the manager is off (Odoo 10 never checks list_db).
   grep -q "args: \['odoo', '-d', 'odoo', '--no-database-list', '--proxy-mode'," apps/portal/chart/app/project-workload.mjs &&
     [ "$(grep -c 'location ^~ /web/database { return 404; }' apps/portal/chart/templates/project-provisioning.yaml)" = 1 ] &&
+    [ "$(grep -cF 'location ~ ^/xmlrpc/(2/)?db(/|$) { return 404; }' apps/portal/chart/templates/project-provisioning.yaml)" = 1 ] &&
+    grep -q "route=='/xmlrpc/db' or route=='/xmlrpc/2/db'" apps/portal/chart/app/project-envoy.mjs &&
+    grep -q '^from \. import .*database_manager' images/odoo-enterprise/odoo10/hmlab_shared_state/__init__.py &&
     grep -q 'limit_req zone=odoo_login ' apps/portal/chart/templates/project-provisioning.yaml &&
     grep -q "'--no-database-list' in c.args" apps/portal/chart/templates/workload-policy.yaml ||
-    { echo 'Tenant Odoo must keep --no-database-list, the /web/database block and the sign-in rate limit'; exit 1; }
+    { echo 'Tenant Odoo must keep --no-database-list, the /web/database and /xmlrpc/db blocks, the Odoo 10 database_manager patch and the sign-in rate limit'; exit 1; }
   # HMLAB infrastructure namespaces deny ingress by default (security review N9), and the namespaces
   # without workloads enforce restricted Pod Security (N8).
   infra=providers/hmlab/manifests/infrastructure-network-policies.yaml
