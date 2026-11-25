@@ -71,7 +71,8 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
       await save(record,next,{deleting:'true'});
       return [202,view(next)];
     };
-    const [status,body]=command ? await provisionOne(operation) : await operation();
+    // provisionOne(operation, id) holds this subscription's project lock (see project-locks.mjs).
+    const [status,body]=command ? await provisionOne(operation,id) : await operation();
     return {status,body};
   }
 

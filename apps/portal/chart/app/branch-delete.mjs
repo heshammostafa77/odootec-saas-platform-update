@@ -145,7 +145,7 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
        try{await save(pilot,record.id,{message:'Cleanup paused: '+error.message});}catch{}
        return [202,{}]; // durable phase retries; never claim successful cleanup on failure
       }
-     });
+     },pilot.project);
      return; // one cleanup at a time, bounded resource use
     }
    }

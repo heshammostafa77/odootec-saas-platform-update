@@ -16,6 +16,7 @@ import { customerRepositoryProblem, customerRepositorySettings, customerScopes, 
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
+import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
@@ -287,13 +288,21 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const admitStaging = config.provisioning && stagingAdmission(kubernetes, config);
   const selfService = selfServiceSettings(config.selfService);
   const customerRepos = Boolean(customerRepositorySettings(config.customerRepositories) && githubAccounts && credentials.projectKey && projectMaps);
-  let provisioning = false;
-  async function provisionOne(operation) {
-    if (provisioning) return [409, { error: 'Another environment is being provisioned. Try again shortly.' }];
-    provisioning = true;
-    try { return await operation(); }
-    finally { provisioning = false; }
+  // Scoped locks (project-locks.mjs): operations lock only the project, environments or shared
+  // capacity they change, wait their turn, and time out with a message naming what is running.
+  const locks = lockManager();
+  // Waits: 60 s for browser actions (their route allows 30 min), less where the caller gives up sooner.
+  const STORE_WAIT = 8000, CREATE_WAIT = 30000;
+  async function locked(scopes, info, operation, timeoutMs) {
+    try { return await locks.run(scopes, operation, info, timeoutMs ? { timeoutMs } : undefined); }
+    catch (error) {
+      if (error instanceof LockBusy) return [409, { error: error.message, busy: { label: error.holder.label || '', by: error.holder.by || null } }];
+      throw error;
+    }
   }
+  const managedScope = id => projectScope(managedProjectSlug(id));
+  // Running operations on one project, for its Projects card and branch list: who, what and where.
+  const projectActivity = (name, branches) => activityFor(locks.activity(), name, branches);
 
   async function storageAvailable(project, overrides) {
     const settings = {...config.provisioning,...overrides};
@@ -955,7 +964,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   async function managedSizing(id, input) {
-    const [status,body] = await (input ? provisionOne(read) : read());
+    const [status,body] = await (input ? locked([managedScope(id), CAPACITY], {label:'changing the subscription size'}, read, STORE_WAIT) : read());
     return {status,body};
 
     async function read() {
@@ -1064,10 +1073,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   async function reserveManaged(order, release) {
-    const [status, body] = await provisionOne(async () => {
+    const [status, body] = await locked([managedScope(order.id), CAPACITY], {label:'reserving a SaaS subscription'}, async () => {
       const result = await reserveManagedProject(order, release);
       return [result.status, result.body];
-    });
+    }, STORE_WAIT);
     return { status, body };
   }
 
@@ -1294,7 +1303,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         revision:source.revision,odooRelease:runtime.id,image:runtime.image});
       return [result.status,result.body];
     };
-    const [status,body]=input ? await provisionOne(operation) : await operation();
+    const scopes=[managedScope(id),...(input?.id && input.id!==id ? [managedScope(input.id)] : []),CAPACITY];
+    const [status,body]=input ? await locked(scopes,{label:'restoring a SaaS backup'},operation,STORE_WAIT) : await operation();
     return {status,body};
   }
 
@@ -1335,7 +1345,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // Restart a failed subscription from the step that failed, without the customer. 'same' repeats
   // the step (a failed first build runs again for the same commit); 'release' first promotes the
   // current approved Kit release onto PRD, for a first build that failed on the Kit's own code.
-  // Callers hold provisionOne.
+  // Callers hold the subscription's project lock and CAPACITY.
   async function retryManagedNow(id, {mode = 'same', automatic = false} = {}) {
     if (!managedSaasEnabled || !projectMaps || !builds) return [503,{error:'Managed project provisioning is disabled.'}];
     if (!['same','release'].includes(mode)) return [422,{error:'Choose Retry or Retry with the current release.'}];
@@ -1372,7 +1382,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return [202,managedResult(id,'provisioning',data.host)];
   }
   async function retryManaged(id, input) {
-    const [status,body] = await provisionOne(() => retryManagedNow(id,{mode:input?.mode,automatic:false}));
+    const [status,body] = await locked([managedScope(id), CAPACITY], {label:'retrying the subscription setup'}, () => retryManagedNow(id,{mode:input?.mode,automatic:false}), STORE_WAIT);
     return {status,body};
   }
 
@@ -1477,7 +1487,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         project:pilot.project
       }];
     };
-    const [status, body] = action ? await provisionOne(read) : await read();
+    const [status, body] = action ? await locked([managedScope(id)], {label:(action === 'stop' ? 'stopping' : action === 'start' ? 'starting' : 'changing') + ' the subscription'}, read, STORE_WAIT) : await read();
     return {status, body};
   }
 
@@ -1555,7 +1565,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // Demo engine: delete a demo instance outright. No final backup, and the template repository it was
   // built from is never changed or archived (unlike managed SaaS retirement).
   async function removeDemo(id, confirmation) {
-    const [status, body] = await provisionOne(async () => {
+    const [status, body] = await locked([managedScope(id)], {label:'deleting the demo'}, async () => {
       const record = await managedRecord(id);
       if (!demoMode || record?.data.saasOrderId !== id) return [404, {error:'Demo unavailable.'}];
       if (confirmation !== record.data.host) return [409, {error:'Type the exact demo hostname to confirm.'}];
@@ -1681,9 +1691,6 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // of failing, and is resumed after a portal restart by the sweep below (every step is safe to repeat).
   const deletionsRunning = new Map();
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
-  async function whenFree(operation) {
-    for (;;) { if (!provisioning) return provisionOne(operation); await pause(1000); }
-  }
   async function deleteProject(name, confirmation) {
     if (!slug.test(name) || confirmation !== name) {
       return [400, { error: 'Type the exact project name to confirm deletion.' }];
@@ -1716,7 +1723,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const run = (async () => {
       for (let attempt = 0; attempt < 20; attempt++) {
         try {
-          const [status, body] = await whenFree(() => finishDeletion(name));
+          // Waits for this project's own operations only; other projects are never held up.
+          const [status, body] = await locked([projectScope(name)], {label:'deleting the project'}, () => finishDeletion(name));
           if (status === 200 || status === 404) return status;
           console.error('Project deletion:', name, body?.error || status);
         } catch (error) { console.error('Project deletion:', name, error.message); }
@@ -2261,6 +2269,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   // `backups` is created below; the pre-update backup only runs after startup, once both exist.
   const builds = buildPipeline({ kubernetes, config, installationToken, apiRequest,
+    // A build step waits while its own environment (or whole project) is being changed, then resumes.
+    guard: async (state, step) => {
+      const result = await locks.tryRun([envScope(state.project, state.branch)], step, {label:'running a build step', quiet:true});
+      return result.ran ? result.value : { deferred: true };
+    },
     backupTemplate: async (pilot, type, comment) => backups ? backups.template(pilot, type, comment) : null,
     resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
@@ -2294,7 +2307,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
   if (builds && config.provisioning.buildsEnabled) {
     const reconcile = async () => {
-      try { if(!provisioning) await builds.refresh(); } catch (error) { console.error('Build worker:', error.message); }
+      try { await builds.refresh(); } catch (error) { console.error('Build worker:', error.message); }
       finally { setTimeout(reconcile, 3000).unref(); }
     };
     void reconcile();
@@ -2326,16 +2339,24 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   if (managedSaasEnabled && configured && projectMaps && builds && (backups || demoMode) && credentials.projectKey) {
     const tick = async () => {
       try {
-        await provisionOne(async () => {
-          const pending = (await dynamicProjects()).map(p => p.record).filter(record =>
-            record.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase));
-          // Round-robin lets new orders progress while a build is waiting for readiness.
-          if (pending.length) await reconcileManaged(pending[cursor++ % pending.length]);
-          // Infrastructure failures retry on their own after 5, 15 and 30 minutes.
-          const due = (await dynamicProjects()).map(p => p.record).find(record => record.data.saasOrderId &&
-            !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due);
-          if (due) await retryManagedNow(due.data.saasOrderId,{mode:'same',automatic:true});
-        });
+        const active = record => record?.data.saasOrderId && !record.data.deleting && ['queued','provisioning'].includes(record.data.saasPhase);
+        const pending = (await dynamicProjects()).map(p => p.record).filter(active);
+        // Round-robin lets new orders progress while a build is waiting for readiness; a busy one waits a tick.
+        if (pending.length) {
+          const chosen = pending[cursor++ % pending.length];
+          await locks.tryRun([projectScope(chosen.data.name), CAPACITY], async () => {
+            const record = await managedRecord(chosen.data.saasOrderId);
+            if (active(record)) await reconcileManaged(record);
+          }, {label:'setting up the subscription'});
+        }
+        // Infrastructure failures retry on their own after 5, 15 and 30 minutes.
+        const due = (await dynamicProjects()).map(p => p.record).find(record => record.data.saasOrderId &&
+          !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due);
+        if (due) await locks.tryRun([projectScope(due.data.name), CAPACITY], async () => {
+          const record = await managedRecord(due.data.saasOrderId);
+          if (record && !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due)
+            await retryManagedNow(record.data.saasOrderId,{mode:'same',automatic:true});
+        }, {label:'retrying the subscription setup'});
       } catch { console.error('Managed SaaS: provisioning will retry.'); }
       finally { setTimeout(tick,5000).unref(); }
     };
@@ -2343,7 +2364,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     void tick();
   }
   const retirement=saasRetirement({
-    kubernetes,catalogRequest,projectMaps,managedRecord,pilotFor:dynamicPilot,backups,provisionOne,
+    kubernetes,catalogRequest,projectMaps,managedRecord,pilotFor:dynamicPilot,backups,
+    provisionOne:(operation,id)=>locked([managedScope(id)],{label:'retiring the subscription'},operation,STORE_WAIT),
     hasWork:async pilot=>{
       if (await builds?.hasActive(pilot.project) || await imports?.hasActive(pilot.project)) return true;
       const live=await kubernetes(workload(pilot));
@@ -2366,13 +2388,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   if(managedSaasEnabled && backups && projectMaps) {
     const tick=async()=>{
       try {
-        await provisionOne(async()=>{
-          const pending=(await dynamicProjects()).map(p=>p.record).filter(r=>r.data.saasRetirement);
-          for (const record of pending) {
-            try { await retirement.reconcile(record); }
-            catch (error) { console.error('SaaS retirement:',record.data.name,error.message); }
-          }
-        });
+        const pending=(await dynamicProjects()).map(p=>p.record).filter(r=>r.data.saasRetirement);
+        for (const candidate of pending) {
+          try {
+            await locks.tryRun([projectScope(candidate.data.name)],async()=>{
+              const record=await managedRecord(candidate.data.saasOrderId);
+              if (record?.data.saasRetirement) await retirement.reconcile(record);
+            },{label:'retiring the subscription'});
+          } catch (error) { console.error('SaaS retirement:',candidate.data.name,error.message); }
+        }
       } catch(error) { console.error('SaaS retirement controller:',error.message); }
       finally { setTimeout(tick,5000).unref(); }
     };
@@ -2432,7 +2456,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     buildList:record=>builds.list(record.data.name,'PRD'),
     enqueue:async(pilot,update)=>(await builds.enqueue(pilot,{ref:'refs/heads/PRD',after:update.commit,
       head_commit:{message:'Promote SaaS Kit '+update.release}})).build,
-    save:saveManaged,serialize:provisionOne,
+    save:saveManaged,
+    serialize:(operation,id,solution)=>id ? locked([managedScope(id)],{label:'updating the SaaS Kit'},operation,STORE_WAIT)
+      : locked([keyScope('kit-rollout:'+solution)],{label:'scheduling a SaaS Kit rollout'},operation,STORE_WAIT),
+    lockTarget:(id,operation)=>locks.run([managedScope(id)],operation,{label:'updating the SaaS Kit'}),
     readRollout:async solution=>{
       const response=await kubernetes(projectMaps+'/'+rolloutName(solution));
       if (response.status===404) return null;
@@ -2452,20 +2479,24 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   if (managedSaasEnabled && builds && readKitRelease) {
     const tick=async()=>{
       try {
-        await provisionOne(async()=>{
-          for (const pilot of await dynamicProjects()) {
-            if (!pilot.record.data.saasUpdate) continue;
-            try { await updates.reconcile(pilot.record); }
-            catch { console.error('SaaS Kit update will retry:',pilot.project); }
-          }
-          for (const solution of ['construction','property','fund']) await updates.advanceRollout(solution);
-        });
+        for (const pilot of await dynamicProjects()) {
+          if (!pilot.record.data.saasUpdate) continue;
+          try {
+            await locks.tryRun([projectScope(pilot.project)],async()=>{
+              const record=pilot.record.data.saasOrderId ? await managedRecord(pilot.record.data.saasOrderId) : pilot.record;
+              if (record?.data.saasUpdate) await updates.reconcile(record);
+            },{label:'updating the SaaS Kit'});
+          } catch { console.error('SaaS Kit update will retry:',pilot.project); }
+        }
+        for (const solution of ['construction','property','fund'])
+          await locks.tryRun([keyScope('kit-rollout:'+solution)],()=>updates.advanceRollout(solution),{label:'advancing a SaaS Kit rollout'});
       } catch { console.error('SaaS Kit update inventory is unavailable.'); }
       finally { setTimeout(tick,5000).unref(); }
     };
     void tick();
   }
-  const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,provisionOne,
+  const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,
+    provisionOne:async(operation,project)=>{const result=await locks.tryRun([projectScope(project)],operation,{label:'cleaning up a deleted branch'});return result.ran?result.value:[409,{error:'Project busy; cleanup waits.'}];},
     cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
   if(branchCleanup && config.enabled){
     const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
@@ -2646,6 +2677,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             state.data.createdBy.toLowerCase()!==config.owner.toLowerCase())item.createdBy=state.data.createdBy;
           if(r==='developer'){const stages=item.staging.map(stage=>({...stage,role:r,canDelete:false,canForkStaging:false}));visible.push(developerCatalog(item,stages));}
           else visible.push(item);
+          const shown=visible.at(-1);
+          shown.activity=projectActivity(shown.name,[shown.branch,...(shown.staging||[]).map(stage=>stage.branch)].filter(Boolean));
         }
         send(200, { configured, createEnabled: Boolean(projectMaps && credentials.projectKey &&
           ownerSession(session)),
@@ -2679,7 +2712,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           return true;
         }
         if (url.searchParams.has('rename')) {
-          const [status, body] = await provisionOne(() =>
+          const [status, body] = await locked([projectScope(url.searchParams.get('project'))],
+            {by:session.login, label:'renaming the project'}, () =>
             renameProduction(url.searchParams.get('project'), url.searchParams.get('rename')));
           send(status, body);
           return true;
@@ -2803,7 +2837,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             return [200,result];
           } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
         };
-        const [status,body] = req.method === 'POST' ? await provisionOne(operation) : await operation();
+        const source = url.searchParams.get('source') || '';
+        const [status,body] = req.method === 'POST' && source && source.length <= 255
+          ? await locked([envScope(pilot.project, pilot.record.data.branch), envScope(pilot.project, source)],
+            {by:session.login, label:'merging ' + source + ' into ' + pilot.record.data.branch}, operation)
+          : await operation();
         send(status,body);
       } else if(path==='/api/project-branch'&&req.method==='DELETE'){
         const branch=url.searchParams.get('branch');
@@ -2833,7 +2871,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if(!session||!projectAdministrator||req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1') {
           send(403,{error:'Only the project owner can delete Staging.'}); return true;
         }
-        const [status,body]=await provisionOne(async()=>{
+        const stagingBranch=url.searchParams.get('branch')||'';
+        const [status,body]=await locked([envScope(url.searchParams.get('project'),stagingBranch)],{by:session.login,label:'deleting Staging '+stagingBranch},async()=>{
+         // Other environments of this project may change its record meanwhile: re-read and retry the mark.
+         for(let attempt=0;;attempt++){
           const parent=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project'));
           if(!parent||parent.record.data.deleting)return [404,{error:'Project unavailable.'}];
           const stages=stagingEnvironments(parent.record.data),branch=url.searchParams.get('branch');
@@ -2843,12 +2884,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           if(await builds.hasActive(parent.project)||(imports && await imports.hasActive(parent.project)))return [409,{error:'Wait for active builds or imports to finish before deleting Staging.'}];
           const path=projectMaps+'/'+parent.record.metadata.name;
           const saved=await catalogRequest(path,{metadata:{resourceVersion:parent.record.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stages.map(s=>s.name===stage.name?{...s,deleting:'true'}:s))}},'PATCH');
+          if(saved.status===409&&attempt<4)continue;
           if(saved.status!==200)return [409,{error:'Project changed. Refresh and retry.'}];
           await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,stagingPilot(parent,stage));
-          const current=await catalogRequest(path);
-          const result=await catalogRequest(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
-          if(result.status!==200)return [409,{error:'Cleanup completed. Retry to finish removing the Staging record.'}];
-          return [200,{message:'Staging deleted. The GitHub branch was kept.'}];
+          for(let removal=0;removal<5;removal++){
+           const current=await catalogRequest(path);
+           const result=await catalogRequest(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
+           if(result.status===200)return [200,{message:'Staging deleted. The GitHub branch was kept.'}];
+           if(result.status!==409)break;
+          }
+          return [409,{error:'Cleanup completed. Retry to finish removing the Staging record.'}];
+         }
         });
         send(status,body);
       } else if (path === '/api/staging-fork' && req.method === 'POST') {
@@ -2860,7 +2906,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
         if (!pilot) send(404, { error: 'Staging forks require a project created through the portal.' });
         else {
-          const [status, body] = await provisionOne(() => forkStaging(pilot, url.searchParams.get('source'), url.searchParams.get('branch')));
+          const branch = url.searchParams.get('branch') || '';
+          // CAPACITY covers the pool and Staging-limit checks; Production is locked while its database is the source.
+          const [status, body] = await locked([envScope(pilot.project, branch), envScope(pilot.project, pilot.record.data.branch), CAPACITY],
+            {by:session.login, label:'creating Staging ' + branch}, async () => {
+              for (let attempt = 0, current = pilot; ; attempt++) {
+                const result = await forkStaging(current, url.searchParams.get('source'), branch);
+                if (result[0] !== 409 || result[1]?.error !== 'The project changed. Retry the fork.' || attempt >= 3) return result;
+                current = (await dynamicProjects()).find(candidate => candidate.project === pilot.project);
+                if (!current) return [404, { error: 'Project unavailable.' }];
+              }
+            });
           send(status, body);
         }
       } else if (path === '/api/project-size' && ['GET', 'POST'].includes(req.method)) {
@@ -3233,10 +3289,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               send(400, { error: 'Choose an available Odoo version and edition.' });
               return true;
             }
-            const [status, body] = await provisionOne(async () => {
-              // Counted inside provisionOne, so two requests cannot both take the last place.
-              const name = url.searchParams.has('newRepository') ? url.searchParams.get('newRepository')
-                : String(url.searchParams.get('name') || '').split('/')[1]?.toLowerCase();
+            const name = url.searchParams.has('newRepository') ? url.searchParams.get('newRepository')
+              : String(url.searchParams.get('name') || '').split('/')[1]?.toLowerCase();
+            const [status, body] = await locked([CAPACITY], {by:session.login, label:'creating project ' + String(name || '').slice(0, 60)}, async () => {
+              // Counted under CAPACITY, so two requests cannot both take the last place.
               if (creator && await creatorUsage(session.id, name) >= creator.maxProjects)
                 return [409, { error: 'You have reached your limit of ' + creator.maxProjects + ' projects. Ask the platform owner for more.' }];
               if (trial) {
@@ -3260,7 +3316,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               if (pilot?.error) return [pilot === noStorage ? 409 : 400, { error: pilot.error }];
               if (pilot) return [201, { project: pilot.project }];
               return [400, { error: 'Choose a supported private repository from the GitHub App installation.' }];
-            });
+            }, CREATE_WAIT);
             send(status, body);
           }
         } else {

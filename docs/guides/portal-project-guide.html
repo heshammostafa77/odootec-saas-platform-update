@@ -190,6 +190,11 @@
     <p>On a Staging or Development branch choose <strong>Merge</strong> (or drag its ≡ to Production). The dialog shows the commits and changed files that will reach <span class="mono">PRD</span>. Only code is merged: Production keeps its database, records, attachments and sessions, and Staging data is never copied back. Select <strong>Merge into PRD</strong>; the normal Production build then runs with its checks, backup, maintenance and rollback safeguards.</p>
     <figure><img src="images/portal/11-merge-dialog.jpg" alt=""><figcaption>Merge into Production review (no new code in this example; cancelled).</figcaption></figure>
   </div>
+  <div class="step">
+    <h3><span class="n">4.4</span>Several people at the same time</h3>
+    <p>Changes wait only for other changes to the <strong>same branch</strong>, or to the whole project. Different projects, and different branches of one project, change at the same time: one developer can delete <span class="mono">STG-1</span> while another creates <span class="mono">STG-2</span> and a third merges <span class="mono">STG-3</span> into <span class="mono">PRD</span>. Pushes and builds were never held up.</p>
+    <p>A branch that is being changed shows a yellow <strong>busy</strong> tag in the branch list. Hover over it to see who is doing what, for example <em>“sara is deleting Staging STG-2”</em>. The same line appears above the branch. An action that has to wait says <em>“Waiting for its turn: …”</em> and continues by itself when the other change finishes. If it waits more than a minute it stops with the same explanation. Nothing has changed then, so try again later. Renaming or deleting the project waits for every branch of that project.</p>
+  </div>
 </section>
 
 <section class="part" id="backups">
