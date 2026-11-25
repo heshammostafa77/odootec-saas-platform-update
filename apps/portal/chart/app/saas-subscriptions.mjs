@@ -1,6 +1,6 @@
 import {projectMonitor} from './project-monitor.mjs';
 import { smallJson } from './import-sftp.mjs';
-import { logView } from './github.mjs';
+export const logView=t=>t.split('\n').filter(l=>!l.includes('"GET /web/login?db=odoo HTTP/1.1" 200 ')).slice(-501).join('\n').replace(/\bS\/[\w-]+/g,'S/[redacted]');
 
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
 const subscriptionId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

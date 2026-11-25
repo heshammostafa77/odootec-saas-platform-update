@@ -51,7 +51,7 @@ test('users see OdooTec, not HMLAB, and the Status page shows no storage address
 });
 
 test('the Logs view leaves kubelet page checks out of the newest 500 lines and hides session ids', async () => {
-  const { logView } = await import('../chart/app/github.mjs');
+  const { logView } = await import('../chart/app/saas-subscriptions.mjs');
   const probe = '2026-11-25 20:36:51 16 INFO odoo odoo.http.server: 10.0.0.52 S/yGLAOmjF - "GET /web/login?db=odoo HTTP/1.1" 200 6599 5';
   const lines = [];
   for (let i = 0; i < 700; i++) lines.push(probe, 'INFO odoo S/abc-12 "POST /web/dataset/call_kw HTTP/1.1" 200 ' + i);
