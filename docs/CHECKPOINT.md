@@ -3,10 +3,10 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Branch History merge cards, Odoo.sh style (2026-11-25, not deployed)
+## Branch History merge cards, Odoo.sh style: `platform-setup` 276, `platform-ui-preview` 106 (2026-11-25, deployed)
 
 Owner request (comparing an Odoo.sh screenshot with ours): make History look like Odoo.sh's for merges.
-Branch `claude/projects-portal-features-3d4cbd`.
+PR #421 (`349226e`).
 
 - **Merged commits grouped:** `/api/project-commits` adds `parents` and, for a merge, `merged` (up to 50,
   newest first) and `mergedTotal` from GitHub `compare/<parent1>...<parent2>`, cached per merge SHA
@@ -20,8 +20,15 @@ Branch `claude/projects-portal-features-3d4cbd`.
   retained build. Relative times ("12 minutes ago"), exact time on hover; one bordered commit list.
 - **Checks:** `scripts/check.sh` passed; UI `npm run package` passed (130 UI tests). Not checked in a browser.
   The guide's History text is updated; its PDF and History screenshot need re-rendering after a deploy.
-- **Deploy (needs owner approval):** `platform-setup` (render diff expected: `project-history.mjs`,
-  `project-merge.mjs`, `github.mjs.gz`, checksum) and `platform-ui-preview` (new bundle).
+- **Before deploy:** live `platform-setup` 275 and `platform-ui-preview` 105 (deployed earlier the same day, not
+  yet in this checkpoint) each equalled a render of `main` `1ebc67d` with the installed values.
+- **Deploy (owner approved):** `--reset-then-reuse-values --wait`. Render diffs: portal `github.mjs.gz`,
+  `project-history.mjs`, `project-merge.mjs` and the app checksum; UI the new bundle (`index-DCZ7EwKm.js`,
+  `index-BhJFAZLy.css`) and its file list. Both manifests equal their renders; both values are unchanged
+  (GitHub installation ID kept).
+- **Checks:** both Deployments 1/1; `/api/projects` 200, `/github/login` 303, `/api/project-commits` 403 without
+  a session; the served `/ui-preview/assets/index-DCZ7EwKm.js` contains the merge cards. Not yet seen by the
+  owner in a browser: the first portal merge after this deploy is the first to show "merged via HMLAB".
 
 ## Odoo 10 Enterprise for OdooTec projects: phases 1-2 built and tested (2026-11-25, not deployed)
 
