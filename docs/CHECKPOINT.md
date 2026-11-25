@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Pre-update backup before every Production update (2026-11-25, not deployed)
+## Pre-update backup before every Production update: `platform-setup` 287 (2026-11-25, deployed)
 
 Owner request ("No pre-update backup on PRD merges/pushes"). Live check: only module-changing rollouts took the off-site
 "Before update" backup; code-only rollouts (no installs/upgrades: most merges and pushes) skipped it by design
@@ -22,6 +22,15 @@ before **every** PRD update; if the backup fails, stop the rollout. Branch `feat
   `modules/hmlab_shared_state/` and `_legacy/`, which no template reads since Connect as ships in the images (the
   immutable bundles read the frozen `*_v1`/`*_v2` copies; the render diff confirms the bundles are unchanged): 937,864
   bytes. (Shipping another module as `.gz` made it larger, because the record already compresses plain text.)
+- **Deploy (owner approved):** PR #441 (`101f9b1`; GitHub's API timed out on the merge call but the merge landed)
+  from 286 with no build running, `--reset-then-reuse-values --wait`, guarded: render diff `builds.mjs.gz` and the
+  checksum only; manifest equals render; values unchanged; `/api/projects` 200, `/github/login` 303. UI unchanged (112).
+- **Confirmed live:** code-only push `e8f9603` (`REGRESSION-RUN.txt`) to `build-e2e-test` PRD → build
+  `…59042e198339`: queued 15:47:11, checking, **backing_up 15:47:57 "Taking an off-site pre-update backup while Odoo
+  keeps serving"**, upgrading 15:48:12, succeeded 15:48:28 "deployed without downtime". Job
+  `update-cc4e6b21db89f5ddf8de59042e198339` succeeded: type `update`, "Before update to e8f9603b", no creator (a system
+  backup, hidden until Show system backups), a transaction-consistent snapshot of revision `b681b7ea` uploaded to
+  private storage. Odoo served throughout (`/web/login` 200).
 
 ## Connect as user list fixed: one-line query: `platform-setup` 286 (2026-11-25, deployed)
 
