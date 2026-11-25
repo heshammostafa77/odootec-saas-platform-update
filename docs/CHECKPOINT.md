@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Internal details hidden from users (2026-11-25, not deployed)
+## Internal details hidden from users: `platform-setup` 290, `platform-ui-preview` 117 (2026-11-25, deployed)
 
 Owner request: internal information shown to users (backup storage IP 10.0.0.54, "HMLAB" in merge commits, Kubernetes
 errors). Findings and fixes, branch `fix/internal-info-for-users`:
@@ -23,6 +23,12 @@ errors). Findings and fixes, branch `fix/internal-info-for-users`:
   prefix. Kept: the "HMLAB project" marker (recognises repositories created before the OdooTec description), the
   "HMLAB GitHub App" name (the App's real name), owner-only screens, request headers, existing commits/repositories.
 - **Checks:** portal 428 (4 new), UI 150. Release record 942,796 bytes (~900 under the 90% budget).
+- **Deploy (owner approved):** PR #451 (`74edc1f`; `main` merged in after #450) from 289/116, both equal to renders of
+  `main` before #451 (`dc4bbb1`), no build running; `--reset-then-reuse-values --wait`, guarded. Render diffs: portal
+  `builds`/`github`/`project-imports`/`project-workload` `.mjs.gz`, `project-merge`/`project-shell`/`project-status`/
+  `saas-steps.mjs`, new `public-text.mjs`, checksum; UI the new bundle (`index-BxPmZBQA.js`) and its file list. Both
+  manifests equal their renders; values unchanged. `/api/projects` 200, `/github/login` 303; the served bundle says
+  "OdooTec Cloud" and "merged via OdooTec". Not yet seen in a browser.
 
 ## Build logs: full log tab and a readable viewer: `platform-setup` 289, `platform-ui-preview` 116 (2026-11-25, deployed)
 
