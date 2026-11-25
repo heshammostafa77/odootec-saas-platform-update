@@ -3,6 +3,31 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Connect as, phase 2: odoo-platform images published and tested (2026-11-25, pins not deployed)
+
+Owner approved starting phase 2. The module inside the current images was compared with the repository first: it
+equals `main` before #431 (frozen `*_v2` copies), so the new layer adds only the Connect as change.
+`images/odoo-enterprise/module_layer.py` (new) appended the module layer to each pinned image, without Docker:
+
+| Release | Previous | New `odoo-platform` digest |
+| --- | --- | --- |
+| `20-community` | `sha256:c33c0afe1f42…` | `sha256:38ebaf648336a344627a6d89a74ed6f131f019e1db29096706ace9445a337457` |
+| `18-enterprise` | `sha256:bf87f0f90347…` | `sha256:ff3bba9fe0c9f0d3ee290df77873f1fffe28d4eda774215f4b178c417dc7d13b` |
+| `19-enterprise` | `sha256:eb91b6d9ce05…` | `sha256:0328a413480fd1507331294ef0e5cde8eed92c0c6448072e46bb6a14d9ab9a25` |
+| `20-enterprise` | `sha256:b577f368a794…` | `sha256:fb67e53f1d76266a4f473a70c68d3bc4ab2d9219834289b8316774fdfb0f8a1b` |
+| `10-enterprise` | `sha256:e8d28d13af0e…` | `sha256:c006df1b878bd98f67a221701cc0be21d5d1ff3e38752bcd51655ba8167ab7e6` |
+
+Isolated test (`images/odoo-enterprise/tests/connect-as/run.sh`, throwaway namespace `hmlab-connect-as-test`,
+restricted Pod Security, PostgreSQL 18.6; deleted afterwards), **all 5 images ALL-PASSED**: version route answers
+`{"connect":3}`; a v2 ticket opens the administrator; Connect as an internal user and a portal user; a ticket works
+once; Connect as the administrator by id; refused: public user, inactive user, unknown user, a v2 ticket naming a
+user; (17+) a two-factor user is not opened. Odoo 10 ran the Python 2.7 port for real (uid 105).
+
+Branch `claude/connect-as-images` pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`.
+**Not deployed.** Deploy (owner approval): `platform-setup` upgrade with `--reset-then-reuse-values -f
+environments/hmlab/values-hmlab-platform-modules.yaml`; running environments keep their image until their next
+deploy (build), so redeploy a disposable test environment first and check Connect as from the portal.
+
 ## Connect as, phase 1: code: `platform-setup` 282, `platform-ui-preview` 110 (2026-11-25, deployed; images not yet rebuilt)
 
 Owner request: Odoo.sh-style **Connect as**. Owner decisions: internal **and** portal users; project Admins only;
