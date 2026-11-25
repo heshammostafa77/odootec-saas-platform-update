@@ -32,3 +32,15 @@ github:
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
+      # OdooTec projects only (odoo-releases.mjs accounts): the official 2019 Odoo 10 base (Debian
+      # jessie, Python 2.7) gets no security updates. Enterprise a27e3599eaca, themes 3b950ac178e4,
+      # images/odoo-enterprise/odoo10 (Python 2 hmlab_shared_state). Odoo 10 rejects an addons
+      # folder without modules, so there is no /mnt/extra-addons here.
+      - id: 10-enterprise
+        version: "10.0"
+        edition: Enterprise
+        image: registry.dev.odootec.com/odoo-platform@sha256:e8d28d13af0e18adc4061c94f7d1089eadbd7ca5c3a13c9653925d032b44955f
+        imagePullSecret: hmlab-registry-pull
+        addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/usr/lib/python2.7/dist-packages/odoo/addons
+        platformModulesInImage: true
+        accounts: [OdooTec]

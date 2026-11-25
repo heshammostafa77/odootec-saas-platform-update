@@ -5,6 +5,16 @@ export function releaseCatalog(settings = {}) {
     addonsPath: '/mnt/extra-addons', sharedStateConfigMap: 'project-shared-state' };
   const releases = configured.some(item => item.id === community.id) ? configured : [community, ...configured];
   return releases.filter(item => item.image).map(item => {
+    if (item.accounts !== undefined && (!Array.isArray(item.accounts) || !item.accounts.length ||
+        !item.accounts.every(account => typeof account === 'string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(account)))) {
+      throw new Error('odooReleases accounts must be a non-empty list of GitHub account names.');
+    }
+    if (item.version === '10.0' && !item.accounts) {
+      throw new Error('The Odoo 10 release must be restricted to accounts (its base image gets no security updates).');
+    }
+    if (item.version === '10.0' && !item.platformModulesInImage) {
+      throw new Error('The Odoo 10 release needs its platform module in the image (images/odoo-enterprise/odoo10).');
+    }
     if (item.platformModulesInImage) {
       if (!/@sha256:[a-f0-9]{64}$/.test(item.image)) {
         throw new Error('Odoo images with bundled platform modules must be pinned by digest.');
@@ -25,4 +35,15 @@ export function selectedRelease(settings, id = '20-community') {
   const release = releaseCatalog(settings).find(item => item.id === id);
   if (!release) throw new Error('Choose an available Odoo version and edition.');
   return release;
+}
+
+// A release with `accounts` (for example Odoo 10, OdooTec projects only) is offered only to the platform
+// owner for repositories on those GitHub accounts: never to project creators, trials, SaaS packages,
+// the Store or Demos.
+export const restrictedRelease = release => Array.isArray(release?.accounts);
+
+export function releaseAllowed(release, { account = null, creator = false } = {}) {
+  if (!restrictedRelease(release)) return true;
+  return !creator && typeof account === 'string' &&
+    release.accounts.some(allowed => allowed.toLowerCase() === account.toLowerCase());
 }

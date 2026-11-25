@@ -116,3 +116,12 @@ test('the owner picks the GitHub account for new and existing repositories',asyn
  assert.equal(new URL(deploymentRequest(draft,catalog).url,'https://x').searchParams.get('account'),'OdooTec');
  assert.equal(new URL(deploymentRequest({...draft,account:''},catalog).url,'https://x').searchParams.get('account'),null,'no account: the server uses the owner');
 });
+test('a release restricted to accounts (Odoo 10) is parsed and offered only for those accounts',async()=>{
+ const {releaseForAccount}=await import('../src/create-project.ts');
+ const parsed=parseCatalog({...demoCatalog,odooReleases:[{id:'20-community',version:'20.0',edition:'Community'},{id:'10-enterprise',version:'10.0',edition:'Enterprise',accounts:['OdooTec',7]}]});
+ const [open,restricted]=parsed.odooReleases;
+ assert.equal(open.accounts,undefined);assert.deepEqual(restricted.accounts,['OdooTec']);
+ assert.equal(releaseForAccount(open,'anyone'),true);
+ assert.equal(releaseForAccount(restricted,'odootec'),true);
+ assert.equal(releaseForAccount(restricted,'heshammostafa07'),false);
+});

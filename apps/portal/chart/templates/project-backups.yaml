@@ -66,6 +66,8 @@ metadata:
 data:
   import.py: |
 {{ $.Files.Get "app/import-worker.py" | indent 4 }}
+  import10.py: |
+{{ $.Files.Get "app/import-worker-10.py" | indent 4 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

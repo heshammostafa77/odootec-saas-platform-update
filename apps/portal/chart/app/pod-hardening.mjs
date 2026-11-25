@@ -1,5 +1,7 @@
-// Declared hardening for tenant pods (security finding L2). Every Odoo release image runs
-// as odoo (uid 100, gid 101) and the unprivileged nginx image as uid 101, so pinning these
+import { odooRuntime } from './odoo-runtime.mjs';
+
+// Declared hardening for tenant pods (security finding L2). Odoo 18-20 release images run
+// as odoo (uid 100, gid 101; Odoo 10: 105:109, see odoo-runtime.mjs) and the unprivileged nginx image as uid 101, so pinning these
 // changes nothing at runtime; it makes a future image that runs as root fail to start
 // instead of running silently as root. The user is set per container because Odoo images
 // name their user ("odoo") and runAsNonRoot needs a numeric one.
@@ -33,11 +35,14 @@ export function passwordFromEnvironment(container) {
 }
 
 // Hardens a pod spec in place and returns it. Unknown containers are left unchanged.
-export function hardenOdooPod(spec) {
+// `version` is the project's Odoo version (record odooVersion); it selects the image's odoo user.
+export function hardenOdooPod(spec, version = '20.0') {
+  const runtime = odooRuntime(version);
+  const odooSecurity = runtime.legacy ? { ...odooContainerSecurity, runAsUser: runtime.uid, runAsGroup: runtime.gid } : odooContainerSecurity;
   spec.securityContext = { ...spec.securityContext, seccompProfile: { type: 'RuntimeDefault' } };
   for (const container of [...(spec.initContainers || []), ...(spec.containers || [])]) {
     if (odooContainers.has(container.name)) {
-      container.securityContext = merged(container.securityContext, odooContainerSecurity);
+      container.securityContext = merged(container.securityContext, odooSecurity);
       passwordFromEnvironment(container);
     } else if (container.name === 'gateway') container.securityContext = merged(container.securityContext, nginxContainerSecurity);
   }

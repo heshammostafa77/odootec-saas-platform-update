@@ -83,8 +83,12 @@ data:
 {{ .Files.Get "app/snapshot-guard.py" | indent 4 }}
   build-runner.py: |
 {{ .Files.Get "app/build-runner.py" | indent 4 }}
+  build-runner-10.py: |
+{{ .Files.Get "app/build-runner-10.py" | indent 4 }}
   odoo-releases.mjs: |
 {{ .Files.Get "app/odoo-releases.mjs" | indent 4 }}
+  odoo-runtime.mjs: |
+{{ .Files.Get "app/odoo-runtime.mjs" | indent 4 }}
   import-sftp.mjs: |
 {{ .Files.Get "app/import-sftp.mjs" | indent 4 }}
   project-sftp-imports.mjs: |

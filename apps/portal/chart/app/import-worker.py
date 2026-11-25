@@ -166,6 +166,28 @@ def odoo_script(script):
     subprocess.run(['/entrypoint.sh','odoo','shell','-d','odoo','--no-http','--workers=0','--max-cron-threads=0','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH']],input=script,text=True,check=True)
 
 
+def finalize():
+    """Report, normalized dump and validated.zip of the prepared database. Runs after PREPARE in the Odoo image,
+    or in the PostgreSQL image's publish step for Odoo 10 (whose pg_dump cannot dump PostgreSQL 18)."""
+    import psycopg2
+    # The publish container (PostgreSQL image) has no HMLAB_SESSION_DSN; libpq reads PGHOST/PGUSER/PGDATABASE.
+    database=psycopg2.connect(os.environ['HMLAB_SESSION_DSN']) if os.environ.get('HMLAB_SESSION_DSN') else psycopg2.connect(connect_timeout=15)
+    with database as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name,latest_version FROM ir_module_module WHERE state='installed'");modules=dict(cursor.fetchall())
+            cursor.execute('SELECT count(*),coalesce(sum(octet_length(db_datas)),0) FROM ir_attachment WHERE db_datas IS NOT NULL');count,size=cursor.fetchone()
+            cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
+            cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
+    report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':True}
+    subprocess.run(['pg_dump','--no-owner','--no-acl','--file=/work/normalized.sql'],check=True)
+    with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
+        archive.write(ROOT/'normalized.sql','dump.sql');archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
+    digest=hashlib.sha256()
+    with (ROOT/'validated.zip').open('rb') as stream:
+        for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
+    report['sha256']=digest.hexdigest();(ROOT/'report.json').write_text(json.dumps(report))
+
+
 def main(mode):
     ROOT.mkdir(exist_ok=True)
     if mode=='download':
@@ -177,22 +199,9 @@ def main(mode):
     elif mode=='validate':
         subprocess.run(['/entrypoint.sh','odoo','-d','odoo','--stop-after-init','--workers=0','--max-cron-threads=0','--load=base,web,hmlab_shared_state','--data-dir=/work/data','--addons-path='+os.environ['IMPORT_ADDONS_PATH'],'-i','hmlab_shared_state,'+os.environ.get('BUILD_WEB_MODULE','web')],check=True)
         odoo_script(PREPARE)
-        import psycopg2
-        with psycopg2.connect(os.environ['HMLAB_SESSION_DSN']) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT name,latest_version FROM ir_module_module WHERE state='installed'");modules=dict(cursor.fetchall())
-                cursor.execute('SELECT count(*),coalesce(sum(octet_length(db_datas)),0) FROM ir_attachment WHERE db_datas IS NOT NULL');count,size=cursor.fetchone()
-                cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
-                cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
-        report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':True}
-        subprocess.run(['pg_dump','--no-owner','--no-acl','--file=/work/normalized.sql'],check=True)
-        with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
-            archive.write(ROOT/'normalized.sql','dump.sql');archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
-        digest=hashlib.sha256()
-        with (ROOT/'validated.zip').open('rb') as stream:
-            for block in iter(lambda:stream.read(1024*1024),b''):digest.update(block)
-        report['sha256']=digest.hexdigest();(ROOT/'report.json').write_text(json.dumps(report))
+        finalize()
     elif mode=='publish':
+        if not (ROOT/'validated.zip').exists():finalize()  # Odoo 10: validated by import-worker-10.py
         client=s3();bucket=os.environ['BACKUP_BUCKET'];prefix=os.environ['IMPORT_KEY_PREFIX']
         client.upload_file(str(ROOT/'validated.zip'),bucket,prefix+'/validated.zip')
         client.upload_file(str(ROOT/'report.json'),bucket,prefix+'/report.json')
