@@ -21,7 +21,7 @@ def sign(claims, key=KEY):
 
 
 def claims(**changes):
-    return dict(purpose='odoo-connect-v2', aud=HOST, db='odoo', sub='developer-user', exp=NOW+30, nonce='a'*43, **changes)
+    return {**dict(purpose='odoo-connect-v2', aud=HOST, db='odoo', sub='developer-user', exp=NOW+30, nonce='a'*43), **changes}
 
 
 def load(folder, filename):
@@ -68,7 +68,7 @@ class ConnectTests(unittest.TestCase):
             http=types.ModuleType('odoo.http');http.request=request
             with patch.dict(sys.modules,{'odoo':odoo,'odoo.exceptions':exc,'odoo.http':http}),patch.dict('os.environ',{'HMLAB_CONNECT_ORIGIN':'https://portal.example.invalid','HMLAB_CONNECT_HOST':HOST,'HMLAB_CONNECT_KEY':KEY,'HMLAB_CONNECT_PASSWORD':'deliberately-wrong-bootstrap-password'}):
                 module=load(folder,'connect_users'); user=module.HmlabConnectUsers();user.id=2;user.active=True
-                user.env=types.SimpleNamespace(cr=Cursor(),ref=lambda name:types.SimpleNamespace(id=2))
+                user.env=types.SimpleNamespace(cr=Cursor(),ref=lambda name,raise_if_not_found=True:types.SimpleNamespace(id={'base.user_admin':2,'base.public_user':3,'base.user_root':1}.get(name,99)))
                 ticket={'type':'hmlab_connect_ticket','ticket':sign(claims())}
                 with patch.object(module.time,'time',return_value=NOW):
                     result=user._check_credentials(ticket,{'interactive':True})
@@ -89,5 +89,60 @@ class ConnectTests(unittest.TestCase):
                     self.assertEqual(result['uid'],5)
                     with self.assertRaises(Denied):user._check_credentials({'type':'password','password':'wrong'},{'interactive':True})
 
+
+    def test_connect_as_tickets_name_one_user_and_older_purposes_never_carry_one(self):
+        for folder in ['hmlab_shared_state', 'hmlab_shared_state_legacy']:
+            module = load(folder, 'ticket')
+            ok = module.validate_ticket(sign(claims(purpose='odoo-connect-v3', user=7)), KEY, HOST, 'odoo', NOW)
+            self.assertEqual(module.ticket_user(ok), 7)
+            self.assertIsNone(module.ticket_user(module.validate_ticket(sign(claims()), KEY, HOST, 'odoo', NOW)))
+            for bad in [claims(purpose='odoo-connect-v3'), claims(purpose='odoo-connect-v3', user=True),
+                        claims(purpose='odoo-connect-v3', user=0), claims(purpose='odoo-connect-v3', user='7'),
+                        claims(purpose='odoo-connect-v3', user=2**31), claims(user=7), claims(purpose='odoo-connect-v4', user=7)]:
+                with self.subTest(folder=folder, claims=bad), self.assertRaises(ValueError):
+                    module.validate_ticket(sign(bad), KEY, HOST, 'odoo', NOW)
+
+    def test_connect_as_signs_in_only_as_the_named_non_service_user(self):
+        for folder in ['hmlab_shared_state', 'hmlab_shared_state_legacy']:
+            class Denied(Exception): pass
+            class Parent:
+                def _check_credentials(self, credential, env): raise Denied()
+            class Cursor:
+                dbname = 'odoo'; used = set(); inserted = False
+                def execute(self, sql, args):
+                    if sql.startswith('INSERT'): self.inserted = args[0] not in self.used; self.used.add(args[0])
+                def fetchone(self): return ('nonce',) if self.inserted else None
+            request = types.SimpleNamespace(httprequest=types.SimpleNamespace(path='/hmlab/connect', method='POST', headers={'Origin': 'https://portal.example.invalid'}))
+            odoo = types.ModuleType('odoo'); odoo.models = types.SimpleNamespace(Model=Parent)
+            exc = types.ModuleType('odoo.exceptions'); exc.AccessDenied = Denied
+            http = types.ModuleType('odoo.http'); http.request = request
+            refs = {'base.user_admin': 2, 'base.public_user': 3, 'base.user_root': 1, 'base.template_portal_user': 4}
+            with patch.dict(sys.modules, {'odoo': odoo, 'odoo.exceptions': exc, 'odoo.http': http}), patch.dict('os.environ', {'HMLAB_CONNECT_ORIGIN': 'https://portal.example.invalid', 'HMLAB_CONNECT_HOST': HOST, 'HMLAB_CONNECT_KEY': KEY}):
+                module = load(folder, 'connect_users')
+                def user(uid):
+                    u = module.HmlabConnectUsers(); u.id = uid; u.active = True
+                    u.env = types.SimpleNamespace(cr=Cursor(), ref=lambda name, raise_if_not_found=True: types.SimpleNamespace(id=refs[name]) if name in refs else None)
+                    return u
+                def ticket(uid, nonce):
+                    return {'type': 'hmlab_connect_ticket', 'ticket': sign(claims(purpose='odoo-connect-v3', user=uid, nonce=nonce))}
+                with patch.object(module.time, 'time', return_value=NOW):
+                    self.assertEqual(user(7)._check_credentials(ticket(7, 'b'*43), {'interactive': True})['uid'], 7)
+                    for uid, named, nonce in [(5, 7, 'c'*43), (2, 7, 'd'*43), (3, 3, 'e'*43), (4, 4, 'f'*43), (1, 1, 'g'*43)]:
+                        with self.subTest(folder=folder, uid=uid, named=named), self.assertRaises(Denied):
+                            user(uid)._check_credentials(ticket(named, nonce), {'interactive': True})
+                    # A Connect as ticket for the administrator's own id is allowed like any user.
+                    self.assertEqual(user(2)._check_credentials(ticket(2, 'h'*43), {'interactive': True})['uid'], 2)
+
+    def test_odoo10_port_has_the_same_connect_as_rules(self):
+        # No Python 2.7 here: the port is exercised in the Odoo 10 image test; this guards its source.
+        root = pathlib.Path(__file__).resolve().parents[3] / 'images/odoo-enterprise/odoo10/hmlab_shared_state'
+        ticket, users, connect = [(root / name).read_text() for name in ('ticket.py', 'connect_users.py', 'connect.py')]
+        self.assertIn('PURPOSES = ("odoo-connect-v2", "odoo-connect-v3")', ticket)
+        self.assertIn('if claims["purpose"] == "odoo-connect-v3":', ticket)
+        self.assertIn('elif "user" in claims:', ticket)
+        self.assertIn('if not connect_allowed(self.env, self.env.uid, ticket_user(claims)):', users)
+        self.assertIn('SERVICE_USERS = ("base.public_user", "base.default_user")', users)
+        self.assertIn('if not uid or uid != user.id:', connect)
+        self.assertIn('/hmlab/connect/version', connect)
 
 if __name__ == '__main__':unittest.main()

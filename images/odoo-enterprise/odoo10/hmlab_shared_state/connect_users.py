@@ -7,7 +7,7 @@ from odoo.exceptions import AccessDenied
 from odoo.http import request
 
 from .connect import TICKET_PREFIX
-from .ticket import validate_ticket
+from .ticket import ticket_user, validate_ticket
 
 
 def _connect_request():
@@ -21,9 +21,23 @@ def _connect_request():
         return False
 
 
+# Odoo's own service records are never a Connect as target (internal and portal users are).
+# In Odoo 10 base.user_root (id 1) is the administrator.
+SERVICE_USERS = ("base.public_user", "base.default_user")
+
+
+def connect_allowed(env, uid, target):
+    """True when a ticket naming `target` (None = administrator) may sign in as user `uid`."""
+    if target is None:
+        return uid == 1
+    if uid != target:
+        return False
+    return not any(getattr(env.ref(xmlid, raise_if_not_found=False), "id", None) == uid for xmlid in SERVICE_USERS)
+
+
 class HmlabConnectUsers(models.Model):
     _inherit = "res.users"
-    _hmlab_connect_version = 2
+    _hmlab_connect_version = 3
 
     @api.model
     def check_credentials(self, password):
@@ -31,12 +45,15 @@ class HmlabConnectUsers(models.Model):
             return super(HmlabConnectUsers, self).check_credentials(password)
         now = int(time.time())
         # A ticket is valid only inside the Connect POST controller, never for RPC or the login form.
-        if not _connect_request() or self.env.uid != 1:
+        if not _connect_request():
             raise AccessDenied()
         try:
             claims = validate_ticket(password[len(TICKET_PREFIX):], os.environ.get("HMLAB_CONNECT_KEY"),
                                      os.environ.get("HMLAB_CONNECT_HOST"), self.env.cr.dbname, now)
         except ValueError:
+            raise AccessDenied()
+        # Odoo 10 checks credentials as the user being signed in (env.uid).
+        if not connect_allowed(self.env, self.env.uid, ticket_user(claims)):
             raise AccessDenied()
         # Consume on the authentication cursor so a ticket works once across all workers.
         self.env.cr.execute("DELETE FROM hmlab_connect_ticket WHERE expires < %s", (now,))

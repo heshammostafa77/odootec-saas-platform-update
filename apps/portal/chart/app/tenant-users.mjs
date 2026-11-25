@@ -19,33 +19,38 @@ export function parseActiveUsers(output) {
 }
 
 // Same exec channel as the Production Runtime facts (project-runtime.mjs): psql in the tenant's
-// PostgreSQL primary, read-only transaction, no credentials leave the pod.
-export function postgresActiveUsers(namespace, pod) {
+// PostgreSQL primary, read-only transaction, no credentials leave the pod. Resolves the last output
+// line, or null when psql failed or printed more than maxBytes.
+export function psqlRead(namespace, pod, sql, maxBytes = 1024) {
   const WebSocket = createRequire(import.meta.url)('/terminal/ws.cjs').WebSocket;
   const query = new URLSearchParams({ container: 'postgres', stdout: 'true', stderr: 'true' });
   for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', 'odoo', '-At', '-v', 'ON_ERROR_STOP=1',
-    '-c', 'SET default_transaction_read_only = on', '-c', activeUsersQuery]) query.append('command', arg);
+    '-c', 'SET default_transaction_read_only = on', '-c', sql]) query.append('command', arg);
   const path = '/api/v1/namespaces/' + encodeURIComponent(namespace) + '/pods/' + encodeURIComponent(pod) + '/exec?' + query;
   return new Promise(resolve => {
     const socket = new WebSocket('wss://kubernetes.default.svc' + path, 'v5.channel.k8s.io', {
       headers: { Authorization: 'Bearer ' + readFileSync(account + 'token', 'utf8').trim() },
-      ca: readFileSync(account + 'ca.crt'), handshakeTimeout: 3000, maxPayload: 4096
+      ca: readFileSync(account + 'ca.crt'), handshakeTimeout: 3000, maxPayload: maxBytes + 4096
     });
-    let output = '', succeeded = false;
+    let output = '', succeeded = false, tooLarge = false;
     const timer = setTimeout(() => socket.terminate(), 12000);
     socket.on('error', () => socket.terminate());
     socket.on('message', frame => {
       if (frame[0] === 1) output += frame.subarray(1).toString();
       if (frame[0] === 3) { try { succeeded = JSON.parse(frame.subarray(1)).status === 'Success'; } catch { socket.terminate(); } }
-      if (output.length > 1024) socket.terminate();
+      if (output.length > maxBytes) { tooLarge = true; socket.terminate(); }
     });
     socket.on('close', () => {
       clearTimeout(timer);
-      // psql prints "SET" for the first command; the count is the last line.
-      const last = output.trim().split('\n').pop() ?? '';
-      resolve(succeeded ? parseActiveUsers(last) : null);
+      // psql prints "SET" for the first command; the result is the last line.
+      resolve(succeeded && !tooLarge ? output.trim().split('\n').pop() ?? '' : null);
     });
   });
+}
+
+export async function postgresActiveUsers(namespace, pod) {
+  const last = await psqlRead(namespace, pod, activeUsersQuery);
+  return last === null ? null : parseActiveUsers(last);
 }
 
 // pilot: {workloadNamespace, project}. Reads the CNPG cluster's current primary, then counts.
