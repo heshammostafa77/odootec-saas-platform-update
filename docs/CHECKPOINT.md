@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Connect as, phase 2: odoo-platform images published and tested (2026-11-25, pins not deployed)
+## Connect as, phase 2: odoo-platform images pinned: `platform-setup` 284 (2026-11-25, deployed)
 
 Owner approved starting phase 2. The module inside the current images was compared with the repository first: it
 equals `main` before #431 (frozen `*_v2` copies), so the new layer adds only the Connect as change.
@@ -23,10 +23,25 @@ restricted Pod Security, PostgreSQL 18.6; deleted afterwards), **all 5 images AL
 once; Connect as the administrator by id; refused: public user, inactive user, unknown user, a v2 ticket naming a
 user; (17+) a two-factor user is not opened. Odoo 10 ran the Python 2.7 port for real (uid 105).
 
-Branch `claude/connect-as-images` pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`.
-**Not deployed.** Deploy (owner approval): `platform-setup` upgrade with `--reset-then-reuse-values -f
-environments/hmlab/values-hmlab-platform-modules.yaml`; running environments keep their image until their next
-deploy (build), so redeploy a disposable test environment first and check Connect as from the portal.
+PR #434 (`c722421`) pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`. The other
+session's Odoo 10 harness (`images/odoo-enterprise/odoo10/tests/run.sh`: Connect, refusals, sessions across a
+restart, attachments in PostgreSQL, no `--db_password`) also passed on the new 10 image.
+
+- **Before deploy:** live **283** (14:49, another session: PR #433 Backups list, on `main`) equalled a render of
+  `main` before #434 (`a020b78`); the installed `odooReleases` equalled the old pin file.
+- **Deploy (owner approved):** `helm upgrade platform-setup --reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-platform-modules.yaml --wait`, guarded on 283 → **284**. Render diff: only the
+  five `odooReleases` images in `github.json` and `checksum/app`. Manifest equals render; values differ only in the
+  five images; installation ID kept. `/api/projects` 200, `/github/login` 303. `platform-ui-preview` unchanged (110).
+- **Correction:** existing environments do **not** pick the module up on their next deploy: push builds reuse each
+  Deployment's image and new Staging copies Production's (see the Enterprise refresh entry). Only new projects and
+  SaaS subscriptions get Connect as now. In `hmlab-projects`: 10 × `odoo-platform` `1004c6dce084` (older 20
+  Enterprise), 4 × `c33c0afe1f42` (20 Community, the base of the new 20 Community image: `build-e2e-test` and its 2
+  Staging, `gh-heshamoscp-project1`), 1 × `e8d28d13af0e` (`odoo10-test`, base of the new 10 image).
+- **Next action (owner decision):** move a disposable environment to Connect as. `build-e2e-test` (c33c0) can switch
+  to `sha256:38ebaf64…` with only the module layer changed (no module upgrade, a restart). Environments on
+  `1004c6dce084` need a module-only image built on that digest (same tool) before they can switch without an
+  Enterprise source change.
 
 ## Connect as, phase 1: code: `platform-setup` 282, `platform-ui-preview` 110 (2026-11-25, deployed; images not yet rebuilt)
 
