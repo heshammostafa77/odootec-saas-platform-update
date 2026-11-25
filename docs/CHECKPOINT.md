@@ -23,7 +23,19 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Health checks no longer fill odoo.log: merged as #456; redeploy pending with the import fix (2026-11-25)
+## Health checks no longer fill odoo.log: `platform-setup` 294, `platform-ui-preview` 118 (2026-11-25, deployed)
+
+- **Deploy (owner approved):** #456 + #457 (`f4253da`). Live 293 equalled a render of `main` before #456 (`727bfef`);
+  no build running. Smoke start of the rendered ConfigMap (with Shell assets) reached `SETUP_PASSWORD is required`.
+  `helm upgrade platform-setup --reset-then-reuse-values --wait --timeout 4m` with automatic rollback, guarded on
+  293 → **294** in 42 s (21:10–21:11 UTC). Render diff: `builds`/`github`/`project-workload` `.mjs.gz`,
+  `saas-subscriptions.mjs`, checksum. Manifest equals render; values unchanged. `/api/projects` 200,
+  `/github/login` 303. The pod's modules carry the TCP readiness, the build conversion and `logView`.
+  `platform-ui-preview` 118 (from the failed attempt) already serves the "health checks hidden" label.
+- **Real log:** `build-e2e-test`'s last 3000 lines (about 4 hours) held 34 non-probe lines; the view now shows those
+  34 and no probe line. Before, the 500-line window was almost only probes.
+- **Existing environments** keep the `/web/login` readiness probe until their next build (by design; no restarts).
+
 
 Owner report: the health check spams `odoo.log` (`/web/login` every 5 s). Cause: environments behind Envoy (all 19
 live) had `readinessProbe` `httpGet /web/login?db=odoo` every 5 s for the pod's life: 720 of 729 log lines an hour
