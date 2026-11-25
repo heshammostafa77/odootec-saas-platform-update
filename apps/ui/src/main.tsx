@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {creatorNote,parseCatalog,projectGroups,projectStatus,visibleProjects,type Catalog,type Project} from './projects';
 import './styles.css';
 import './console/console.css';
+import './console/responsive.css';
 import {AccountMenu,Icon,ThemeToggle,logoUrl} from './console/ui';
 import {isLiveUi,projectsPath} from './ui-location';
 import {ProductionSftp} from './ProductionSftp';
