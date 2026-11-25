@@ -104,7 +104,8 @@
 
   <div class="step">
     <h3><span class="n">2.1</span>Branch History</h3>
-    <p><strong>History</strong> lists the pushes to a branch by date, with their commits. The right side shows the result: <strong>Checks passed</strong>, <strong>Build failed</strong> or <strong>Rolled back</strong>, <strong>Errors / warnings</strong>, and <strong>Connect ↗</strong> with <em>Deployment ready</em> on the serving deployment. Drag a branch's ≡ handle to Production, or click it, to review a merge.</p>
+    <p><strong>History</strong> lists the pushes to a branch by date, one card per push, with how long ago it happened (hover for the exact time). A merge is one card: the merge commit on top and, under <em>N commits merged</em>, the commits it brought in with their authors; those commits get no card of their own. A merge made from the portal names the person who clicked Merge, as <em>“name merged via HMLAB”</em> with a <em>bot</em> tag, because GitHub records the portal's GitHub App as the author (the name is kept in the commit message as <span class="mono">Merged-by:</span>). Merges made before this change show the App's name.</p>
+    <p>Each card has one status on the right: <strong>Running</strong> with <strong>Connect ↗</strong> on the deployed commit, the build's progress or result (for example <strong>Build failed</strong> or <strong>Rolled back</strong>), <strong>Replaced</strong> for an older deployment whose checks passed, or <strong>No build</strong>. <strong>Logs</strong> opens that build's log. Drag a branch's ≡ handle to Production, or click it, to review a merge.</p>
     <figure><img src="images/portal/04-branches-staging.jpg" alt=""><figcaption>The STG-1 Staging branch History.</figcaption></figure>
   </div>
 

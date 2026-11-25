@@ -50,3 +50,9 @@ test('a blocked merge names the environment, branch and reason',async()=>{
  const stopped=async path=>{const r=await k(path);if(path.endsWith('sample-stg-odoo'))r.data.spec.replicas=0;return r;};
  await assert.rejects(mergeBranchCode({...options,kubernetes:stopped}),/Staging \(STG\) is stopped/);
 });
+test('a portal merge records who clicked Merge as a commit trailer; unsafe logins add nothing',async()=>{
+ for(const [login,suffix] of [['mostafaala2','\n\nMerged-by: mostafaala2'],['bad login\nMerged-by: x',''],[undefined,'']]){
+  const {options,calls}=fixture();await mergeBranchCode({...options,mergedBy:login,confirm:{project:'sample',baseSha:base,headSha:head}});
+  assert.equal(calls.find(c=>c.method==='POST').body.commit_message,'Merge STG into PRD via HMLAB'+suffix);
+ }
+});

@@ -16,6 +16,7 @@ import { customerRepositoryProblem, customerRepositorySettings, customerScopes, 
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
+import { historyCommits, mergeCache } from './project-history.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
@@ -2196,6 +2197,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   };
   // The platform owner is matched by immutable GitHub account id when github.ownerId is set (finding M1):
   // GitHub logins can be renamed and re-registered by someone else. Without ownerId the login is used.
+  const mergedCommits=mergeCache();
   const ownerSession=session=>Boolean(session && (ownerId ? session.id===ownerId : session.login?.toLowerCase()===config.owner.toLowerCase()));
   async function accessProject(session,name){
     if(!session||!name)return {role:null,pilot:null};
@@ -2787,7 +2789,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const operation = async () => {
           try {
             const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'),
-              stages:stagingEnvironments(pilot.record.data),expired:subscriptionPaused,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
+              stages:stagingEnvironments(pilot.record.data),expired:subscriptionPaused,mergedBy:session.login,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
               ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],baseSha:url.searchParams.get('baseSha'),headSha:url.searchParams.get('headSha')}})});
             if (result.merged) {
               let queued = false;
@@ -3061,12 +3063,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const repository = '/repos/' + (state.data.fullName || config.owner + '/' + pilot.project);
         const page = Math.max(1, Math.min(1000, Number.parseInt(url.searchParams.get('page'), 10) || 1));
         const query = new URLSearchParams({ sha: branch, per_page: '20', page: String(page) });
-        const commits = await apiRequest(repository + '/commits?' + query, await installationToken(state.data.fullName));
-        send(200, { page, hasMore: commits.length === 20, commits: commits.map(entry => ({
-          id: entry.sha, message: entry.commit.message, date: entry.commit.committer.date,
-          author: entry.author?.login || entry.commit.author.name,
-          avatar: entry.author?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? entry.author.avatar_url : null
-        })) });
+        const access = await installationToken(state.data.fullName);
+        const commits = await apiRequest(repository + '/commits?' + query, access);
+        send(200, { page, hasMore: commits.length === 20, commits: await historyCommits(commits, { cache: mergedCommits,
+          compare: (base, head) => apiRequest(repository + '/compare/' + base + '...' + head, access) }) });
       } else if (path === '/api/project-branches' && req.method === 'GET') {
         if(role==='developer'){send(200,{branches:[]});return true;}
         if (!session) {

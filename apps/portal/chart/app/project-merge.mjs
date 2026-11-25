@@ -1,5 +1,7 @@
+import { mergedByTrailer } from './project-history.mjs';
+
 // Promotion changes Git only. The existing PRD pipeline owns checks, backups and rollout.
-export async function mergeBranchCode({pilot, source, stages, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, confirm}) {
+export async function mergeBranchCode({pilot, source, stages, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, confirm, mergedBy}) {
   const fail = (message, status = 409) => { const error = Error(message); error.status = status; throw error; };
   const data = pilot.record.data;
   const stage = stages.find(s => s.configured && s.branch === source);
@@ -30,7 +32,7 @@ export async function mergeBranchCode({pilot, source, stages, expired, buildLock
   try {
     // Freeze the reviewed source commit; never force-update PRD or copy a database.
     const merged = await apiRequest(repo + '/merges', token, 'POST', {base:data.branch,head:headSha,
-      commit_message:'Merge ' + source + ' into ' + data.branch + ' via HMLAB'});
+      commit_message:'Merge ' + source + ' into ' + data.branch + ' via HMLAB' + mergedByTrailer(mergedBy)});
     if (!merged?.sha) return {...preview,merged:false,unchanged:true};
     return {...preview,merged:true,sha:merged.sha};
   } catch (error) {

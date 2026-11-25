@@ -111,6 +111,8 @@ data:
 {{ .Files.Get "app/saas-retry.mjs" | indent 4 }}
   backup-s3.mjs: |
 {{ .Files.Get "app/backup-s3.mjs" | indent 4 }}
+  project-history.mjs: |
+{{ .Files.Get "app/project-history.mjs" | indent 4 }}
   project-merge.mjs: |
 {{ .Files.Get "app/project-merge.mjs" | indent 4 }}
   project-envoy.mjs: |
