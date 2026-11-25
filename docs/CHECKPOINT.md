@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## CI: stalled git fetches abort after 60 s: branch `ci/git-stall-timeout` (2026-11-25, PR open)
+
+On the HMLAB runners the checkout's git fetch hung on a dead connection in the evening: 9 min 18 s
+on 2026-11-24 19:41 UTC (the guard job hit its 10-minute limit and was cancelled) and 6 min 50 s on
+2026-11-25 20:12 UTC (chart lint; `RPC failed; curl 92 ... early EOF`, then checkout's retry took
+seconds). A normal full-history fetch takes about 40 s. `.github/workflows/ci.yml` now sets
+`GIT_HTTP_LOW_SPEED_LIMIT=1000` and `GIT_HTTP_LOW_SPEED_TIME=60`, so git aborts a fetch moving under
+1 KB/s for 60 s and actions/checkout retries it. Workflow-only change; nothing to deploy.
+
 ## Odoo 10 database manager hole closed: branch `fix/odoo10-db-rpc` (2026-11-25, PR open, not deployed)
 
 Owner request: check `list_db = True` in `odoo.conf` (Database Manager likely exposed). Findings:
