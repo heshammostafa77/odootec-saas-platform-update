@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Connect as user list fixed: one-line query (2026-11-25, not deployed)
+
+Owner report: the Connect as menu on `build-e2e-test` PRD showed "Could not list Odoo users". The version probe passed;
+the query ran, but `json_agg` prints a line break between elements and `psqlRead` keeps only psql's last line, so any
+environment with 2+ listed users failed to parse (502). The phase 2 image test covered Odoo, not the portal's list.
+Fix: `jsonb_agg(to_jsonb(r) ORDER BY …)::text` (one line). Run read-only against `build-e2e-test-db-2`: one JSON line,
+parsed as `2:admin 5:internal`. The portal service account may `get pods/exec` (WebSocket exec) in `hmlab-projects`.
+Release record 943,568 bytes (~150 under budget). Branch `fix/connect-users-one-line`; deploy needs owner approval.
+
 ## Odoo worker memory limits count address space: `platform-setup` 285, `platform-ui-preview` 112 (2026-11-25, deployed)
 
 Owner report: `build-e2e-test` logged `psycopg2.OperationalError: cannot allocate memory for output buffer` (500 on
