@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo 10 Enterprise for OdooTec projects: phases 1-2 built and tested (2026-11-25, not deployed)
+## Odoo 10 Enterprise for OdooTec projects: `platform-setup` 275, `platform-ui-preview` 105 (2026-11-25, deployed)
 
 Owner request: an Odoo 10 Enterprise release for OdooTec projects only, then a disposable test project
 for PostgreSQL attachments, backup and import. Plan agreed with the owner: (1) images and an Odoo 10
@@ -48,9 +48,31 @@ server started with the deployment's arguments, a repository without addons (pla
 (neutralized, no crons, "tests are not run" warning), and an import of a filestore-based Odoo 10 database
 (247 files verified then moved; a missing file refused before Odoo runs; ZIP made in the PostgreSQL image).
 
-Next action: owner review of the phase 2 PR, then (with approval) deploy `platform-setup` and
-`platform-ui-preview`, and phase 3: a disposable `OdooTec` project to test attachments in PostgreSQL,
-a backup, and importing that backup.
+PRs 418 (phase 1, merge `d869b23`) and 419 (phase 2, merge `1ebc67d`) merged with CI green.
+
+**Deployed 2026-11-25 with owner approval**, both with `--reset-then-reuse-values`:
+
+- **`platform-setup` 274 → 275** (11:44 UTC) from `1ebc67d`'s chart plus an override with the full
+  `odooReleases` list from `values-hmlab-platform-modules.yaml` (the four existing entries unchanged,
+  `10-enterprise` added). Before: the live manifest equalled the render of `93030bb` (no other change on
+  `main`). Reviewed diff: `platform-setup-app` (`build-runner-10.py`, `github.json`, `odoo-releases.mjs`,
+  `odoo-runtime.mjs`, `pod-hardening.mjs`, `project-shell.mjs`, and the compressed `builds`, `github`,
+  `project-imports`, `project-workload`), `project-import-worker` (`import.py`, `import10.py`) and
+  `checksum/app`. After: the manifest equals the render, the installation ID is kept, `10-enterprise` is
+  listed with `accounts: [OdooTec]`, `/api/projects` 200, `/github/login` 303, no errors in the pod log.
+- **`platform-ui-preview` 104 → 105** (11:45 UTC), packaged from `git archive 1ebc67d` (126 tests, 255437
+  bytes). Before: the `93030bb` package rendered equal to live. Diff: the main bundle
+  `index-DV_1B6r-.js` → `index-CcIlxNrw.js` and `index.html`. After: the manifest equals the render, values
+  unchanged, `/projects` serves the new bundle (it contains the account filter), `/api/projects` 200.
+- `demos-engine` was not upgraded (no Odoo 10 for Demos; its chart stays at release 29).
+- Rollback: `helm rollback platform-ui-preview 104` and `helm rollback platform-setup 274` (no Odoo 10
+  project exists yet).
+
+Not yet seen signed in: Create Project offering **Odoo 10.0 Enterprise** only for the `OdooTec` account.
+
+Next action (phase 3): create a disposable `OdooTec` project on Odoo 10 Enterprise and test attachments in
+PostgreSQL (upload, pod replacement), Connect, a backup and its download, and importing that backup;
+delete the project afterwards.
 
 ## Enterprise 18/19/20 sources refreshed: `platform-setup` 274, `demos-engine` 29 (2026-11-25, deployed)
 
