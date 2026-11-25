@@ -3,6 +3,38 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Connect as, phase 1: code (2026-11-25, not deployed)
+
+Owner request: Odoo.sh-style **Connect as**. Owner decisions: internal **and** portal users; project Admins only;
+projects and SaaS (SaaS: platform owner only). Plan: phase 1 code (this PR), phase 2 rollout (rebuild the
+`odoo-platform` images with the new module, pin them, deploy, environments pick it up on their next deploy) — each
+phase 2 step needs owner approval. Branch `claude/connect-as`.
+
+- **Odoo module** (`hmlab_shared_state`, its 18/19 variant `_legacy`, and the Odoo 10 port in
+  `images/odoo-enterprise/odoo10`): ticket purpose `odoo-connect-v3` carries `user` (Odoo user id); v2 stays
+  administrator-only and may not carry a user. An older module refuses v3, so a Connect as ticket can never open
+  an administrator session by mistake. The controller reads the signed ticket to find the user, refuses inactive
+  users and service records (`user_root`, `public_user`, `default_user`, `template_portal_user`; Odoo 10:
+  `public_user`, `default_user`), then authenticates; `_check_credentials` validates and consumes the ticket again
+  and signs in only as that exact user. MFA stays `default` (two-factor users cannot be opened). New public route
+  `GET /hmlab/connect/version` → `{"connect":3}`; no data model change (no module upgrade needed).
+- **Bundles:** the immutable `project-shared-state-v2`/`-18-v2`/`-19-v2` ConfigMaps now read frozen copies
+  (`modules/hmlab_shared_state_v2`, `_legacy_v2`, identical to before) so they never change. Only 5 deployments
+  use a bundle (`-v2`: `hmlab-ee20-verify` and its 2 Staging, 2 demos); every release ships the module in its image,
+  so Connect as reaches environments through the phase 2 images. No `-v3` bundle (it pushed the portal release
+  record over budget; now 89%, ~1.6 KB under the 90% budget).
+- **Portal:** `GET /api/project-connect-users?project=&branch=` (Admins; owner on SaaS) probes
+  `/hmlab/connect/version` (cached 5 min / 30 s) and lists up to 500 active users (`id`, `login`, partner name,
+  `share`, administrator flag) read-only from the environment's PostgreSQL primary (`connect-users.mjs`,
+  `psqlRead` in `tenant-users.mjs`). `/github/connect?as=<id>` signs v3 for Admins (owner on SaaS) and logs
+  `Connect as: <github login> opened <environment> as Odoo user <id>`.
+- **UI:** `ConnectMenu`: Connect plus ▾ menu with search, Administrator / Internal / Portal tags; on the History
+  card, the redesign branch heading and the SaaS workspace (owner). An environment without the new module shows
+  "Connect as arrives with this environment's next deploy".
+- **Checks:** `scripts/check.sh` passed (module tests: v3 claims, named-user-only sign-in, service accounts refused,
+  Odoo 10 port source); 5 portal tests; UI 139 tests. The Odoo 10 port is not executed here (no Python 2.7): test it
+  in the phase 2 image test. Not deployed; no image rebuilt.
+
 ## Merge any Staging or Development branch into another branch: `platform-setup` 280, `platform-ui-preview` 109 (2026-11-25, deployed)
 
 Owner request: besides Staging→PRD and Development→PRD, merge Staging→Staging and Development→Development, with the

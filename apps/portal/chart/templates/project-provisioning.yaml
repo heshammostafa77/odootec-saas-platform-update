@@ -106,7 +106,7 @@ metadata:
   namespace: {{ $namespace }}
 immutable: true
 data:
-{{ ($.Files.Glob "modules/hmlab_shared_state/*.py").AsConfig | indent 2 }}
+{{ ($.Files.Glob "modules/hmlab_shared_state_v2/*.py").AsConfig | indent 2 }}
 {{- range $version := list "18" "19" }}
 ---
 apiVersion: v1
@@ -116,7 +116,7 @@ metadata:
   namespace: {{ $namespace }}
 immutable: true
 data:
-{{ ($.Files.Glob "modules/hmlab_shared_state_legacy/*.py").AsConfig | indent 2 }}
+{{ ($.Files.Glob "modules/hmlab_shared_state_legacy_v2/*.py").AsConfig | indent 2 }}
 {{- end }}
 ---
 apiVersion: v1

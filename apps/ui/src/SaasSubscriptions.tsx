@@ -7,6 +7,7 @@ import {readJson} from './create-project';
 import {useRemote} from './useRemote';
 import {projectsPath} from './ui-location';
 import {instanceHost, managedProject, odooHref} from './saas-links';
+import {ConnectMenu} from './ConnectMenu';
 
 const subscriptionsEndpoint = '/api/saas-subscriptions';
 const viewersEndpoint = '/api/admin/saas-subscription-viewers';
@@ -287,7 +288,7 @@ export function SaasSubscriptionWorkspace({id, account, runtime, shell}: {id: st
         <section className="branch-group"><h2>Development</h2><p>No development environment</p></section>
       </aside>
       <div className="branch-main">
-        <div className="branch-heading"><h2>PRD</h2>{connect && <a className="connect" href={connect} target="_blank" rel="noopener noreferrer">Open Odoo ↗</a>}</div>
+        <div className="branch-heading"><h2>PRD</h2>{connect && item && <ConnectMenu href={connect} project={managedProject(item) || ''} branch="PRD" allowed={runtime && Boolean(managedProject(item))} demo={false} label="Open Odoo ↗"/>}</div>
         <nav className="branch-tabs" aria-label="Production navigation">
           <a className="menu-item" href={subscriptionHref(id)} aria-current={tab==='history'?'page':undefined}>History</a>
           {(['Shell','Editor','Monitor','Logs','Backups','Upgrade','Tools'] as const).map(label=>{
