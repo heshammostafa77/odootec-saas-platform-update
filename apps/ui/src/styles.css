@@ -539,3 +539,39 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .connect-user-kind.is-portal{border-color:var(--warn,#b7791f);color:var(--warn,#b7791f)}
 .connect-menu-note{margin:6px 0 0;font-size:12px;color:var(--muted)}.connect-menu-note.error{color:var(--bad)}
 .backup-filter{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px;cursor:pointer}
+.backup-blocked{margin:8px 0 0;padding:8px 12px;border-left:3px solid var(--warn,#b7791f);background:var(--surface-2);font-size:13px;color:var(--fg-2)}
+/* Build logs: a full-log viewer and an errors/warnings tab. */
+.build-log-dialog{width:min(1280px,96vw);height:min(88vh,980px);max-height:none;display:flex;flex-direction:column;padding:0;background:var(--surface);color:var(--fg)}
+.build-log-dialog[open]{display:flex}
+.build-log-dialog .build-dialog-header{align-items:flex-start}
+.build-log-title h2{margin:0;font-size:18px}.build-log-title p{margin:4px 0 0;font-size:13px;color:var(--fg-2)}
+.build-log-status{padding:1px 8px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:650}
+.build-log-status--failed{color:var(--bad)}.build-log-status--passed{color:var(--ok)}.build-log-status--warning,.build-log-status--pending{color:var(--warn,#b7791f)}.build-log-status--idle{color:var(--fg-3)}
+.build-log-close{border:0;background:transparent;font-size:24px;line-height:1;cursor:pointer;color:var(--fg-2)}
+.build-log-tabs{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line)}
+.build-log-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;padding:10px 12px;font:inherit;font-size:14px;cursor:pointer;color:var(--fg-2);display:inline-flex;gap:8px;align-items:center}
+.build-log-tabs button[aria-selected="true"]{border-bottom-color:var(--accent,var(--teal));color:var(--fg);font-weight:650}
+.build-log-tabs small{font-size:11px;padding:0 7px;border-radius:999px;background:var(--surface-2);color:var(--fg-2);font-weight:600}
+.build-log-tabs small.is-error{background:var(--bad);color:#fff}.build-log-tabs small.is-warning{background:var(--warn,#b7791f);color:#1b1b1b}
+.build-log-dialog .build-dialog-body{flex:1;min-height:0;overflow:auto;padding:12px 20px;display:flex;flex-direction:column;gap:10px}
+.build-log-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:-12px;z-index:1;background:var(--surface);padding:4px 0}
+.build-log-toolbar input[type=search]{flex:1 1 220px;min-width:0;padding:6px 10px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;font-size:13px}
+.build-log-filter{display:inline-flex;border:1px solid var(--line-strong);border-radius:4px;overflow:hidden}
+.build-log-filter button,.build-log-actions button{border:0;background:var(--surface);color:var(--fg-2);padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}
+.build-log-filter button+button{border-left:1px solid var(--line-strong)}.build-log-filter button[aria-pressed="true"]{background:var(--surface-2);color:var(--fg);font-weight:650}
+.build-log-actions{display:inline-flex;gap:6px;align-items:center;margin-left:auto;font-size:12px;color:var(--fg-2)}
+.build-log-actions button{border:1px solid var(--line-strong);border-radius:4px}
+.build-log-note{margin:0;font-size:12px;color:var(--fg-2)}
+.build-log-view{flex:1;min-height:240px;overflow:auto;border-radius:6px;background:#0f1419;color:#d6dde6;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px 0}
+.build-log-line{display:flex;padding:0 12px 0 0}.build-log-line:hover{background:#ffffff0d}
+.build-log-n{flex:0 0 56px;text-align:right;padding-right:12px;color:#5c6773;user-select:none}
+.build-log-text{white-space:pre;flex:1;min-width:0}.build-log-view.is-wrapped .build-log-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.build-log-line.is-error{background:#f8514914;color:#ff9b93}.build-log-line.is-error .build-log-n{color:#ff9b93;box-shadow:inset 3px 0 #f85149}
+.build-log-line.is-warning{background:#d2992214;color:#f2cc60}.build-log-line.is-warning .build-log-n{box-shadow:inset 3px 0 #d29922}
+.build-log-line.is-info{color:#9fb0c3}
+.build-log-line.is-section{color:#79c0ff;font-weight:700;margin-top:8px;border-top:1px solid #30363d;padding-top:6px}
+.build-log-empty{padding:12px;color:var(--fg-3);font-size:13px}
+.build-log-level{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700}
+.build-log-level.is-error{background:var(--bad);color:#fff}.build-log-level.is-warning{background:var(--warn,#b7791f);color:#1b1b1b}
+.build-diagnostics pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+@media(max-width:700px){.build-log-actions{margin-left:0}.build-log-n{flex-basis:40px}}

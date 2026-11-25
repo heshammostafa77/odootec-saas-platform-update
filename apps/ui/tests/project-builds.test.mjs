@@ -44,3 +44,13 @@ test('a passed build with install warnings is shown yellow with its warning line
   assert.equal(buildStatus(build).tone,'warning');
   assert.equal(buildStatus({...build,warnings:[]}).tone,'passed');
 });
+import {freshDataWarning} from '../src/project-builds.ts';import {readFileSync} from 'node:fs';
+test('Rebuild with fresh data asks first and says what is replaced and what is kept',()=>{
+ const w=freshDataWarning('STG-1','PRD');
+ assert.equal(w.title,'Rebuild STG-1 with fresh data?');
+ assert.match(w.body,/replaces the current database of Staging STG-1 with a fresh, neutralized copy of Production \(PRD\)/);
+ assert.match(w.body,/since its last copy are lost/);assert.match(w.body,/rollback snapshot .* is kept, and Production is not changed/);
+ assert.equal(w.confirm,'Replace STG-1 data and rebuild');
+ const source=readFileSync(new URL('../src/Builds.tsx',import.meta.url),'utf8');
+ assert.match(source,/onClick=\{\(\)=>type==='staging'\?setConfirmFresh\(build\):void retry\(build,true\)\}/,'only Staging asks; Development rebuilds use a new database anyway');
+});

@@ -1,3 +1,4 @@
+import { publicText } from './public-text.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
 import {randomBytes} from 'node:crypto';
@@ -118,7 +119,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size})=>({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size}))};}
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size})=>({id,phase,message:publicText(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
       record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))

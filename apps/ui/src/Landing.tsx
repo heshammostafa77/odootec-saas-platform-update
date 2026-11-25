@@ -21,7 +21,7 @@ const steps: Array<[string, string]> = [
 
 const faq: Array<[string, string]> = [
   ['Which Odoo versions are supported?', 'Current Odoo releases in Community and Enterprise editions. Enterprise needs your own Odoo Enterprise licence.'],
-  ['Where does my Odoo run?', 'On the OdooTec HMLAB Kubernetes cluster. Each environment has its own database and storage.'],
+  ['Where does my Odoo run?', 'On OdooTec Cloud. Each environment has its own database and storage.'],
   ['Do I keep control of my code?', 'Yes. Your code stays in your GitHub repository; the platform builds from it and never pushes to Production on its own.'],
   ['How do I get access?', 'Sign in with GitHub. New projects need an active OdooTec subscription; ask your administrator if you do not see your project.'],
 ];

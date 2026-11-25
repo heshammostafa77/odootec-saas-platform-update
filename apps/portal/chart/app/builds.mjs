@@ -1,3 +1,4 @@
+import { publicText } from './public-text.mjs';
 import { buildSnapshotPrefix } from './backup-s3.mjs';
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { databaseInstances, growableProvisioning, operatorReady, quantity, stagingStorage, withGrowableStorage } from './staging-capacity.mjs';
@@ -184,7 +185,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
       .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings }) =>
-        ({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings : [],
+        ({ id, sha, branch, phase, message: publicText(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
@@ -1100,16 +1101,21 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const pod = pods.items[0];
       const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
       for (const status of statuses.filter(s => s.name !== 'postgres' && !s.state.waiting)) {
-        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + status.name + '&tailLines=1000', undefined, 'GET', { plainText: true });
+        // The full log (the Build logs dialog's Full log tab): up to 5,000 lines and 256 KB per step.
+        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + status.name + '&tailLines=5000&limitBytes=262144', undefined, 'GET', { plainText: true, maxResponseBytes: 300000 });
         if (result.status === 200 && result.data) {
           const prefix = '[' + phase + ' / ' + status.name + ']\n';
           diagnostics.push(...buildDiagnostics(prefix + result.data));
-          sections.push(prefix + String(result.data).slice(-16000));
+          const text = String(result.data);
+          sections.push(prefix + (text.length > 262144 ? '[earlier lines of this step omitted]\n' + text.slice(-262144) : text));
         }
       }
     }
-    const logs = sections.join('\n').slice(-60000) || 'No build pod logs are available yet.';
-    return { phase: state.phase, logs, diagnostics: diagnostics.slice(-200) };
+    const all = sections.join('\n'), limit = 1048576;
+    const logs = (all.length > limit ? '[earlier lines omitted: the log is longer than 1 MB]\n' + all.slice(-limit) : all) || 'No build pod logs are available yet.';
+    // Shown to project members: no internal addresses (public-text.mjs).
+    return { phase: state.phase, logs: publicText(logs), truncated: all.length > limit,
+      diagnostics: diagnostics.slice(-200).map(row => ({ ...row, message: publicText(row.message) })) };
   }
   // `firstBuild` (managed SaaS recovery): a subscription's first Production build may also be run
   // again after it was rolled back or superseded; the database was restored or never served anyone.

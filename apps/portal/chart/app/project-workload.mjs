@@ -36,7 +36,7 @@ export const reportUrlStart = ['/bin/sh', '-c', [
   '  PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=5 psql -h "$HOST" -U "$USER" -d odoo -qAt -v ON_ERROR_STOP=1 -c ' +
     "\"UPDATE ir_config_parameter SET value='http://127.0.0.1:$p' WHERE key='report.url' " +
     "AND value ~ '^http://127[.]0[.]0[.]1:[0-9]+\\$' AND value <> 'http://127.0.0.1:$p'\" >/dev/null 2>&1 || " +
-    "echo 'HMLAB: report.url was not synchronized; PDF reports can stall with HTTP workers' >&2",
+    "echo 'report.url was not synchronized; PDF reports can stall with HTTP workers' >&2",
   'fi',
   'exec /entrypoint.sh "$@"'
 ].join('\n'), 'hmlab-odoo'];

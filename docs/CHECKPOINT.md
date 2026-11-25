@@ -3,6 +3,78 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Internal details hidden from users: `platform-setup` 290, `platform-ui-preview` 117 (2026-11-25, deployed)
+
+Owner request: internal information shown to users (backup storage IP 10.0.0.54, "HMLAB" in merge commits, Kubernetes
+errors). Findings and fixes, branch `fix/internal-info-for-users`:
+
+- **Storage IP:** every project's Status page showed the backup endpoint's host (`10.0.0.54`) and the database cluster
+  name (`<project>-db`); now "Off-site backup storage" and "Production database".
+- **Raw errors and log text:** the request error handler sent internal messages ("Backup Kubernetes operation failed
+  (403)", "Kubernetes API timed out", "GitHub request failed (502)") to the browser, and job excerpts/logs were unfiltered.
+  New `public-text.mjs`: private IPs, `*.svc` names and Kubernetes API paths become `[internal address]`/`[internal
+  path]`; plumbing errors become plain wording ("The backup service could not complete this step (code 403). Try again;
+  if it keeps happening, contact support (reference <8 hex>).") and the full error is logged as `Request failed
+  [<reference>]`. Applied to the error handler, build messages/warnings/full logs/diagnostics, import messages and the
+  Odoo log view. Messages written for users pass through unchanged. (No current job log contained an internal address.)
+- **Branding:** new merge commits "via OdooTec" (History "merged via OdooTec"); starter module "OdooTec Starter Addon";
+  project card Location and header "OdooTec Cloud"; Create Project, landing FAQ, Console KPI, Shell banners ("ODOOTEC
+  CLOUD"), sign-in refusal, Store step labels ("Provisioning on OdooTec Cloud"), and a build warning without the HMLAB
+  prefix. Kept: the "HMLAB project" marker (recognises repositories created before the OdooTec description), the
+  "HMLAB GitHub App" name (the App's real name), owner-only screens, request headers, existing commits/repositories.
+- **Checks:** portal 428 (4 new), UI 150. Release record 942,796 bytes (~900 under the 90% budget).
+- **Deploy (owner approved):** PR #451 (`74edc1f`; `main` merged in after #450) from 289/116, both equal to renders of
+  `main` before #451 (`dc4bbb1`), no build running; `--reset-then-reuse-values --wait`, guarded. Render diffs: portal
+  `builds`/`github`/`project-imports`/`project-workload` `.mjs.gz`, `project-merge`/`project-shell`/`project-status`/
+  `saas-steps.mjs`, new `public-text.mjs`, checksum; UI the new bundle (`index-BxPmZBQA.js`) and its file list. Both
+  manifests equal their renders; values unchanged. `/api/projects` 200, `/github/login` 303; the served bundle says
+  "OdooTec Cloud" and "merged via OdooTec". Not yet seen in a browser.
+
+## Build logs: full log tab and a readable viewer: `platform-setup` 289, `platform-ui-preview` 116 (2026-11-25, deployed)
+
+Owner request ("Build logs show errors/warnings only; need the full log; display it pretty"). The dialog opened on the
+diagnostics table with the full log in a collapsed section (collapsed when opened from an error), and the server cut each
+step to its last 16,000 characters (~150 lines) and the whole log to 60,000.
+
+- **Server (`builds.mjs` `logs`):** up to 5,000 lines and 256 KB per step container (`tailLines=5000&limitBytes=262144`),
+  1 MB in total; a cut is marked in the log and as `truncated`.
+- **UI (`BuildLogs.tsx`, `build-log-view.ts`):** tabs **Full log** (default; line count) and **Errors & warnings**
+  (count, red when errors; first when opened from an error and there are any). The full log is a dark viewer with line
+  numbers, red error lines (tracebacks included), amber warnings, blue step headers; search, All / Errors and warnings /
+  Errors filters that keep step headers, jump to first error, wrap toggle, Copy and Download (`build-<branch>-<sha>.log`).
+- **Checks:** portal 424 (1 new), UI 150 (3 new); release record 938,760 bytes. Branch `feat/build-logs-full`.
+- **Deploy (owner approved):** PR #449 (`c0c39b3`; `main` merged in after #448) from 288/115, both equal to renders of
+  `main` before #449 (`929f315`), no build running; `--reset-then-reuse-values --wait`, guarded. Render diffs: portal
+  `builds.mjs.gz` and the checksum; UI the new bundle (`index-Bxb-JfIE.js`) and its file list. Both manifests equal their
+  renders; values unchanged. `/api/projects` 200, `/github/login` 303; the served bundle has the new viewer. Not yet
+  opened in a browser.
+
+## Rebuild with fresh data asks for confirmation: `platform-ui-preview` 115 (2026-11-25, deployed)
+
+Owner request ("Rebuild with fresh data has no confirmation"). On the Builds page, **Rebuild with fresh data** on a
+Staging build queued at once and replaced the Staging database. It now opens a dialog naming the Staging branch and
+Production, saying what is lost (changes in Staging since its last copy) and kept (the rollback snapshot; Production
+unchanged); only "Replace <branch> data and rebuild" queues it, Cancel/Escape does nothing. Development **Rebuild**
+(a new check database, no data lost) is unchanged. UI only (`Builds.tsx`, `freshDataWarning` in `project-builds.ts`,
+1 new test). PR #447 (`9569789`, `main` merged in after #446) deployed (owner approved): `platform-ui-preview`
+114 → 115, `--reset-then-reuse-values --wait`, guarded; render diff the new bundle (`index-BsBAJAB_.js`) and its file
+list only; manifest equals render; values unchanged. `platform-setup` unchanged (288; its render equals live).
+`/api/projects` 200, `/github/login` 303, `/projects` 200; the served bundle has the dialog. Not yet clicked in a browser.
+
+## Create Backup says why it is unavailable: `platform-setup` 288, `platform-ui-preview` 114 (2026-11-25, deployed)
+
+Owner request ("Create Backup gives no feedback when blocked"). The Backups page disabled Create Backup and Import
+Database without a reason in six cases (loading, status unavailable, import running, import needing recovery, a backup
+running, the owner's own pending request), and a running build was refused only after submitting. Now
+`/api/project-backups` returns `building` (from the same check `create()` uses; a failing check reads as false), and
+`backupBlockedReason()` puts one note under the buttons (also their tooltip) saying what is happening and what to do.
+Tests: portal 423 (1 new), UI 143 (1 new). Branch `feat/create-backup-feedback`.
+PR #444 (`14fd6de`; `main` merged in first because #442 touched the checkpoint) deployed (owner approved) from 287/113
+(113: another session's #442 UI fix), both equal to renders of `main` before #444 (`682c84e`);
+`--reset-then-reuse-values --wait`, guarded. Render diffs: portal `project-backups.mjs.gz` and the checksum; UI the new
+bundle (`index-C5e7IpoE.js`) and its file list. Both manifests equal their renders; values unchanged. `/api/projects`
+200, `/github/login` 303; the served bundle has the new notes.
+
 ## Workspace fits narrow browser windows: `platform-ui-preview` 113 (2026-11-25, deployed)
 
 Owner report (screenshot, ~960 px wide, `build-e2e-test` PRD Backups): the backups table's last cell shrank to one
@@ -17,9 +89,9 @@ headers. UI 145 tests; `scripts/check.sh` passed.
 **Deploy (owner approved):** from 112 (main's only UI change since 112 was a test), `--reset-then-reuse-values --wait`.
 Render diff against 112: asset names only; values unchanged. `/projects`, `/ui-preview/`, `/api/projects` 200,
 `/github/login` 303, ui-pb/cc/ss 200; the served CSS has the new rules. Not checked signed in (anonymous sees the
-landing page): owner to narrow the window on a project's Backups tab. Rollback: `helm rollback platform-ui-preview 112`.
+landing page): owner to narrow the window on a project's Backups tab. Rollback: `helm rollback platform-ui-preview 112`. Later UI revisions (114+) are built from `main` and include it.
 
-## Pre-update backup before every Production update (2026-11-25, not deployed)
+## Pre-update backup before every Production update: `platform-setup` 287 (2026-11-25, deployed)
 
 Owner request ("No pre-update backup on PRD merges/pushes"). Live check: only module-changing rollouts took the off-site
 "Before update" backup; code-only rollouts (no installs/upgrades: most merges and pushes) skipped it by design
@@ -38,6 +110,15 @@ before **every** PRD update; if the backup fails, stop the rollout. Branch `feat
   `modules/hmlab_shared_state/` and `_legacy/`, which no template reads since Connect as ships in the images (the
   immutable bundles read the frozen `*_v1`/`*_v2` copies; the render diff confirms the bundles are unchanged): 937,864
   bytes. (Shipping another module as `.gz` made it larger, because the record already compresses plain text.)
+- **Deploy (owner approved):** PR #441 (`101f9b1`; GitHub's API timed out on the merge call but the merge landed)
+  from 286 with no build running, `--reset-then-reuse-values --wait`, guarded: render diff `builds.mjs.gz` and the
+  checksum only; manifest equals render; values unchanged; `/api/projects` 200, `/github/login` 303. UI unchanged (112).
+- **Confirmed live:** code-only push `e8f9603` (`REGRESSION-RUN.txt`) to `build-e2e-test` PRD → build
+  `…59042e198339`: queued 15:47:11, checking, **backing_up 15:47:57 "Taking an off-site pre-update backup while Odoo
+  keeps serving"**, upgrading 15:48:12, succeeded 15:48:28 "deployed without downtime". Job
+  `update-cc4e6b21db89f5ddf8de59042e198339` succeeded: type `update`, "Before update to e8f9603b", no creator (a system
+  backup, hidden until Show system backups), a transaction-consistent snapshot of revision `b681b7ea` uploaded to
+  private storage. Odoo served throughout (`/web/login` 200).
 
 ## Connect as user list fixed: one-line query: `platform-setup` 286 (2026-11-25, deployed)
 
