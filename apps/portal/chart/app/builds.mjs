@@ -128,7 +128,7 @@ export function buildDiagnostics(logs) {
 // Production rollouts also write an off-node "update" backup (like Odoo.sh's pre-update backup) to the
 // project's backup storage while Odoo is stopped. The local dump stays the fast rollback source.
 export const updateBackupName = state => 'update-' + state.id.slice('build-'.length);
-export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment, backupTemplate }) {
+export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment, backupTemplate, guard }) {
   const settings = config.provisioning;
   if (!settings) return null;
   const ns = settings.namespace;
@@ -1009,7 +1009,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         try {
           // Incomplete provisioning cannot monopolize the global build queue.
           // Keep its durable intent and let another ready environment progress.
-          if ((await step(record))?.deferred) continue;
+          // guard(state, step) runs the step under its environment's lock, or defers it while busy.
+          const outcome = guard ? await guard(JSON.parse(record.data.state), () => step(record)) : await step(record);
+          if (outcome?.deferred) continue;
         } catch (error) {
           const state = JSON.parse(record.data.state);
           console.error('Build reconciliation:', state.id, error.message);

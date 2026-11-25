@@ -85,7 +85,7 @@ export async function prepareKitPromotion({release,data,previous,access,requeste
 }
 
 export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,head,tree,compare,prepare,promote,
-  buildList,enqueue,busy,save,serialize,readRollout,saveRollout,now=()=>new Date()}) {
+  buildList,enqueue,busy,save,serialize,readRollout,saveRollout,lockTarget=(id,operation)=>operation(),now=()=>new Date()}) {
   const history = record => JSON.parse(record.data.saasUpdate || 'null');
   const stateOf = async(record,update)=>{
     if (!update || !update.commit || (terminal.has(update.phase) && update.phase!=='recovery_required')) return update;
@@ -276,10 +276,12 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
     if (pin?.revision!==state.release || (state.source &&
         (pin.repository!==state.source || pin.odooRelease!==state.odooRelease || pin.image!==state.image)))
       return mark('paused',{phase:'blocked',message:'The pinned Kit release or runtime changed.'});
-    const [status,body]=await request(target.id,{confirmation:target.host,release:state.release,serving:target.serving},state.id,solution,pin);
+    // The tick holds only this rollout's lock; the target subscription is locked for its own request.
+    const [status,body]=await lockTarget(target.id,()=>request(target.id,{confirmation:target.host,release:state.release,serving:target.serving},state.id,solution,pin));
     if (status!==202) await mark('paused',{phase:'blocked',message:body.error});
   }
 
-  return {inspect,history,reconcile,request:(id,input,solution)=>input?serialize(()=>request(id,input,null,solution)):request(id,null,null,solution),
-    rollout:(input,solution='construction')=>input?serialize(()=>rollout(input,solution)):rollout(null,solution),advanceRollout};
+  // serialize(operation, id, solution): a subscription's request locks that subscription, a rollout its solution.
+  return {inspect,history,reconcile,request:(id,input,solution)=>input?serialize(()=>request(id,input,null,solution),id,solution):request(id,null,null,solution),
+    rollout:(input,solution='construction')=>input?serialize(()=>rollout(input,solution),null,solution):rollout(null,solution),advanceRollout};
 }

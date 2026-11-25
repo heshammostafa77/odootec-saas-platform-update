@@ -3,6 +3,36 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Concurrent changes: scoped locks replace the portal-wide lock (2026-11-25, not deployed)
+
+Owner report: "Another environment is being provisioned. Try again shortly." appeared at random on merges and
+project deletion. Cause: one in-memory flag for the whole portal (`provisionOne`), refused at once (no waiting),
+and held every 5 s by three background jobs (SaaS provisioning, SaaS retirement, Kit updates) while they walked
+every project, and by project deletion clean-up for its whole duration. Branch `claude/scoped-locks`.
+
+- **`project-locks.mjs` (new, in `setup.yaml`):** scopes are the whole project, one environment (project +
+  branch), or a named key (`capacity`, `kit-rollout:<solution>`). Different projects never conflict; different
+  branches of one project do not conflict. All scopes are taken at once (no lock-order deadlock), the queue is
+  first come first served (a whole-project request is not starved), nested calls reuse held scopes, and a
+  timeout returns 409 naming the holder ("sara is deleting Staging STG-2").
+- **Scopes:** merge = PRD + source branch; Staging delete = that branch; create Staging = new branch + PRD +
+  `capacity`; rename and project deletion = whole project; create project = `capacity`; Store/Demos calls = the
+  subscription's project (+ `capacity` for reserve, restore, retry, sizing).
+- **Waits:** 60 s for browser actions (routes allow 30 min; client 120 s); 30 s for create project (its route
+  allows 90 s); 8 s for Store/Demos internal calls (their client gives up at 10 s; Store jobs retry a 409).
+- **Background:** SaaS provisioning, retirement, Kit update, branch clean-up and every build-worker step use
+  `tryRun` on their own project or environment and skip it while busy; project deletion waits for its own
+  project only. Store/Kit/retirement/branch-delete modules take the lock with the subscription or project id.
+- **Records:** Staging delete and create retry a record write that lost a version race (other branches of the
+  project now write it at the same time). Shared subscription codes were already versioned with retries.
+- **UI:** `/api/projects` adds `activity` per project (branch, label, login; build steps omitted). A busy branch
+  shows a "busy" tag and a line above the branch; a slow action reads "Waiting for its turn: …".
+- **Limits:** state is in memory; the portal runs one replica (Recreate). A multi-replica portal (DigitalOcean)
+  needs a shared backend, e.g. Kubernetes Leases, behind the same interface. Create project still holds
+  `capacity` for its whole run (tens of seconds); narrowing it to the check-and-reserve step is a follow-up.
+- **Checks:** `scripts/check.sh` passed (portal tests include 10 lock tests and wiring checks); UI
+  `npm run package` passed (133 tests). Not exercised against the live cluster.
+
 ## Branch History merge cards, Odoo.sh style: `platform-setup` 276, `platform-ui-preview` 106 (2026-11-25, deployed)
 
 Owner request (comparing an Odoo.sh screenshot with ours): make History look like Odoo.sh's for merges.
