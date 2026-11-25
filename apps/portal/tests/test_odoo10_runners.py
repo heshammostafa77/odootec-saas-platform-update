@@ -121,6 +121,23 @@ class ImportWorker10Tests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Unsupported attachment storage path'):
                 importer.verify_filestore([(5, '../etc/passwd', None)], directory)
 
+    def test_odoo_processes_survive_a_user_without_a_passwd_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            saved = os.environ.get('PYTHONPATH')
+            try:
+                importer.python_environment(directory)
+                self.assertEqual(os.environ['PYTHONPATH'].split(os.pathsep)[0], directory)
+                import subprocess
+                missing = 4242421  # no passwd entry, like uid 26 in the Odoo 10 image
+                result = subprocess.run(['python3', '-c', 'import pwd; e = pwd.getpwuid(%d); print(e.pw_name, e.pw_uid)' % missing],
+                                        env=dict(os.environ, USER='odoo'), capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.split(), ['odoo', str(missing)])
+            finally:
+                if saved is None:
+                    os.environ.pop('PYTHONPATH', None)
+                else:
+                    os.environ['PYTHONPATH'] = saved
+
     def test_managed_restores_are_refused(self):
         os.environ['IMPORT_MANAGED_RESTORE'] = 'true'
         try:
