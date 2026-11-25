@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Build logs: full log tab and a readable viewer (2026-11-25, not deployed)
+## Build logs: full log tab and a readable viewer: `platform-setup` 289, `platform-ui-preview` 116 (2026-11-25, deployed)
 
 Owner request ("Build logs show errors/warnings only; need the full log; display it pretty"). The dialog opened on the
 diagnostics table with the full log in a collapsed section (collapsed when opened from an error), and the server cut each
@@ -16,6 +16,11 @@ step to its last 16,000 characters (~150 lines) and the whole log to 60,000.
   numbers, red error lines (tracebacks included), amber warnings, blue step headers; search, All / Errors and warnings /
   Errors filters that keep step headers, jump to first error, wrap toggle, Copy and Download (`build-<branch>-<sha>.log`).
 - **Checks:** portal 424 (1 new), UI 150 (3 new); release record 938,760 bytes. Branch `feat/build-logs-full`.
+- **Deploy (owner approved):** PR #449 (`c0c39b3`; `main` merged in after #448) from 288/115, both equal to renders of
+  `main` before #449 (`929f315`), no build running; `--reset-then-reuse-values --wait`, guarded. Render diffs: portal
+  `builds.mjs.gz` and the checksum; UI the new bundle (`index-Bxb-JfIE.js`) and its file list. Both manifests equal their
+  renders; values unchanged. `/api/projects` 200, `/github/login` 303; the served bundle has the new viewer. Not yet
+  opened in a browser.
 
 ## Rebuild with fresh data asks for confirmation: `platform-ui-preview` 115 (2026-11-25, deployed)
 
