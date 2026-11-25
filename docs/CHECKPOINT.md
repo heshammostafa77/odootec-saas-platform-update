@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Connect as, phase 1: code (2026-11-25, not deployed)
+## Connect as, phase 1: code: `platform-setup` 282, `platform-ui-preview` 110 (2026-11-25, deployed; images not yet rebuilt)
 
 Owner request: Odoo.sh-style **Connect as**. Owner decisions: internal **and** portal users; project Admins only;
 projects and SaaS (SaaS: platform owner only). Plan: phase 1 code (this PR), phase 2 rollout (rebuild the
@@ -33,7 +33,20 @@ phase 2 step needs owner approval. Branch `claude/connect-as`.
   "Connect as arrives with this environment's next deploy".
 - **Checks:** `scripts/check.sh` passed (module tests: v3 claims, named-user-only sign-in, service accounts refused,
   Odoo 10 port source); 5 portal tests; UI 139 tests. The Odoo 10 port is not executed here (no Python 2.7): test it
-  in the phase 2 image test. Not deployed; no image rebuilt.
+  in the phase 2 image test.
+- **Before deploy:** live `platform-setup` **281** (14:26, another session: PR #430 `fix/odoo10-import-uid`, on `main`)
+  equalled a render of `main` just before #431 (`72540fc`); values unchanged.
+- **Deploy (owner approved):** PR #431 (`5b88930`) from 281/109, `--reset-then-reuse-values --wait`, guarded on the
+  revisions. Render diffs: portal `github.mjs.gz`, `connect-users.mjs` (new), `tenant-users.mjs`, checksum (module
+  bundles unchanged: frozen copies are identical); UI the new bundle (`index-C6Mp-yhZ.js`) and its file list. Both
+  manifests equal their renders; values unchanged.
+- **After deploy:** both Deployments 1/1; `/api/projects` 200, `/github/login` 303, `/api/project-connect-users` and
+  `/github/connect?as=` 403 without a session; the served bundle has the Connect as menu. An existing environment
+  answers 404 on `/hmlab/connect/version`, so its menu says Connect as arrives with its next deploy.
+- **Next action (phase 2, owner approval per step):** rebuild the `odoo-platform` images (20 Community, 18/19/20
+  Enterprise, 10) with this module (coordinate with the odoo-enterprise-images session), test them in isolation
+  (including the Odoo 10 port and a two-factor user), pin them in `values-hmlab-platform-modules.yaml`, deploy, then
+  redeploy a disposable test environment first.
 
 ## Merge any Staging or Development branch into another branch: `platform-setup` 280, `platform-ui-preview` 109 (2026-11-25, deployed)
 
