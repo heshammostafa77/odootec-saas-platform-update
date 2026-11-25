@@ -851,6 +851,18 @@ test('deployed Odoo pods drain for 5 s before stopping, so a rolling update drop
  assert.deepEqual(odoo.lifecycle.preStop,{sleep:{seconds:5}});
 });
 
+test('a build moves the Odoo readiness probe off /web/login to the port; startup keeps the page check', async()=>{
+ const odooPrevious=previous.template.spec.containers[0],login={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};
+ Object.assign(odooPrevious,{startupProbe:{...login,failureThreshold:90},readinessProbe:{...login}});
+ try {
+  const f=fixture('upgrading',{state:{live:true,modulePlan:emptyPlan},read:jobReader({['build-'+'b'.repeat(32)+'-upgrade']:'passed'})});
+  await f.pipeline.step(f.record);
+  const odoo=deploymentWrites(f).at(-1).body.spec.template.spec.containers.find(c=>c.name==='odoo');
+  assert.deepEqual(odoo.readinessProbe,{tcpSocket:{port:8069},periodSeconds:5});
+  assert.deepEqual(odoo.startupProbe,{...login,failureThreshold:90});
+ } finally { delete odooPrevious.startupProbe; delete odooPrevious.readinessProbe; }
+});
+
 test('install warnings from the check are kept on the build and listed, never failing it', async()=>{
  const id='build-'+'b'.repeat(32);
  const f=fixture('checking',{read:async path=>{

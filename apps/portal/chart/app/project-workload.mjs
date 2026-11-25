@@ -84,7 +84,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const add = async (path, apiVersion, kind, resourceName, fields) => {
     const {metadata:extra,...rest}=fields;
     const object={apiVersion,kind,metadata:{...extra,name:resourceName,labels},...rest};
-    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push(odooCli.httpInterface+'=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5};}
+    if(direct&&kind==='Deployment'){const pod=object.spec.template.spec,o=pod.containers.find(c=>c.name==='odoo');pod.containers=[o];pod.volumes=pod.volumes.filter(v=>v.name!=='gateway');o.args.push(odooCli.httpInterface+'=0.0.0.0');o.ports=[{name:'web',containerPort:8069},{name:'websocket',containerPort:8072}];o.startupProbe={httpGet:{path:'/web/login?db=odoo',port:8069},periodSeconds:5,failureThreshold:90};o.readinessProbe={tcpSocket:{port:8069},periodSeconds:5};}
     if(kind==='Deployment')hardenOdooPod(object.spec.template.spec, release.version);
     const result = await kubernetes(path, object);
     if (result.status === 201) return;
