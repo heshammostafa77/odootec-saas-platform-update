@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Build logs: full log tab and a readable viewer (2026-11-25, not deployed)
+
+Owner request ("Build logs show errors/warnings only; need the full log; display it pretty"). The dialog opened on the
+diagnostics table with the full log in a collapsed section (collapsed when opened from an error), and the server cut each
+step to its last 16,000 characters (~150 lines) and the whole log to 60,000.
+
+- **Server (`builds.mjs` `logs`):** up to 5,000 lines and 256 KB per step container (`tailLines=5000&limitBytes=262144`),
+  1 MB in total; a cut is marked in the log and as `truncated`.
+- **UI (`BuildLogs.tsx`, `build-log-view.ts`):** tabs **Full log** (default; line count) and **Errors & warnings**
+  (count, red when errors; first when opened from an error and there are any). The full log is a dark viewer with line
+  numbers, red error lines (tracebacks included), amber warnings, blue step headers; search, All / Errors and warnings /
+  Errors filters that keep step headers, jump to first error, wrap toggle, Copy and Download (`build-<branch>-<sha>.log`).
+- **Checks:** portal 424 (1 new), UI 150 (3 new); release record 938,760 bytes. Branch `feat/build-logs-full`.
+
 ## Rebuild with fresh data asks for confirmation (2026-11-25, not deployed)
 
 Owner request ("Rebuild with fresh data has no confirmation"). On the Builds page, **Rebuild with fresh data** on a

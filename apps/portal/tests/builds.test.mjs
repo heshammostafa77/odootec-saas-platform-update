@@ -692,6 +692,21 @@ test('build logs fall back to the saved excerpt once the failed pod is gone', as
  assert.ok(result.diagnostics.some(row=>/KeyError/.test(row.message)));
 });
 
+test('the full build log keeps up to 5,000 lines and 256 KB per step, not only the tail', async()=>{
+ const id='build-'+'f'.repeat(32),reads=[];
+ const big=Array.from({length:3000},(_,i)=>'2026-11-25 10:00:00,000 7 INFO odoo line '+i).join('\n');
+ const k=async(path,body,method,options)=>{
+  if(path.endsWith('/configmaps/'+id))return {status:200,data:{metadata:{labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({phase:'failed',jobType:'check'})}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:path.includes('-check')?[{metadata:{name:'p'},status:{containerStatuses:[{name:'odoo',state:{terminated:{}}}]}}]:[]}};
+  if(path.includes('/log?')){reads.push([path,options]);return {status:200,data:big};}
+  throw Error('Unexpected '+path);
+ };
+ const result=await buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null}).logs(id);
+ assert.match(reads[0][0],/tailLines=5000&limitBytes=262144/);
+ assert.ok(result.logs.includes('line 0\n') && result.logs.includes('line 2999'),'the whole step log, not the last 16,000 characters');
+ assert.equal(result.truncated,false);
+});
+
 // No-downtime code rollouts (finding 6 of the 2026-11-17 end-to-end test).
 const emptyPlan = { install: [], upgrade: [] };
 const deploymentWrites = f => f.writes.filter(w => w.path.includes('/deployments/'));
