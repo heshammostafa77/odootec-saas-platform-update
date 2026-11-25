@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Refused Connect GitHub tokens ask the creator to reconnect (2026-11-25, not deployed)
+## Refused Connect GitHub tokens ask the creator to reconnect: `platform-setup` 278, `platform-ui-preview` 108 (2026-11-25, deployed)
 
 After `platform-setup` 277 the portal logged "Missing-branch audit: … GitHub request failed (401)" every minute for
 `gh-heshamadminstrator-project1` (`heshamadministrator`, GitHub 358321907) and `gh-heshamoscp-project1`
@@ -21,8 +21,14 @@ every repository action failed with a bare 401. Branch `claude/github-token-refu
   missing-branch audit logs a disconnected project once and skips it until reconnect; `/api/projects` adds
   `githubDisconnected` for such projects (owner and that creator), shown as "GitHub: Disconnected" on the card.
 - **Checks:** `scripts/check.sh` passed (5 new tests); UI `npm run package` passed (134 tests).
-- **Deploy needs owner approval.** After deploy, the two rows above are removed on the first refused call; the
-  owner can reconnect each test account with Connect GitHub.
+- **Deploy (owner approved):** PR #425 (`a41139f`), `--reset-then-reuse-values --wait` from 277/107. Render diffs:
+  portal `github.mjs.gz`, `branch-delete.mjs`, `customer-github.mjs` and the checksum; UI the new bundle
+  (`index-Dq2QYBA0.js`) and its file list. Both manifests equal their renders; values unchanged.
+- **After deploy:** both Deployments 1/1; `/api/projects` 200, `/github/login` 303; the served bundle has the
+  disconnected label. Within the first audit the portal logged, once each: "GitHub refused the saved token of
+  heshamadministrator (358321907) …" and "… of heshamoscp (359612434) …", then one "must reconnect" line per
+  project, and nothing more. `portal_catalog.github_accounts` now holds only `heshammostafa77`. To use the two
+  trial projects again, sign in as each test account and click Connect GitHub.
 
 ## Concurrent changes: scoped locks replace the portal-wide lock: `platform-setup` 277, `platform-ui-preview` 107 (2026-11-25, deployed)
 
