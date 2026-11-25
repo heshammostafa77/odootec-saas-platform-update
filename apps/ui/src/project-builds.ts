@@ -29,3 +29,12 @@ export async function rebuildBuild(build:Build,fetcher:Fetcher=fetch):Promise<st
  if(!data||typeof data!=='object'||!('build' in data)||typeof data.build!=='string'||!/^build-[a-f0-9]{32}$/.test(data.build))throw new RetryUncertain('Rebuild could not be confirmed. Check the newest builds before trying again.');
  return data.build;
 }
+
+// Rebuild with fresh data replaces a Staging database: the confirmation says exactly what happens.
+export function freshDataWarning(staging:string,production:string){
+  return {title:'Rebuild '+staging+' with fresh data?',
+    body:'This replaces the current database of Staging '+staging+' with a fresh, neutralized copy of Production ('+production+
+      '), then rebuilds this commit on it. Records, attachments and settings changed in '+staging+' since its last copy are lost. '+
+      'A rollback snapshot of the current Staging database is kept, and Production is not changed.',
+    confirm:'Replace '+staging+' data and rebuild'};
+}
