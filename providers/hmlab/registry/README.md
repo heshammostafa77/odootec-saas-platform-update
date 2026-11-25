@@ -12,6 +12,26 @@ Images for Odoo 18.0, 19.0, and 20.0 include their matching Enterprise and desig
 
 `images/odoo-enterprise/build.py` builds Linux amd64 images from the locally downloaded ZIP archives and a digest-pinned official Odoo base. Source archives and registry passwords are not committed here. Each version passed initialization of a disposable PostgreSQL database with `web_enterprise` and `theme_anelusia`, and a pull/source check on both Kubernetes workers.
 
+### Refreshing Enterprise and theme sources
+
+`images/odoo-enterprise/refresh_sources.py` updates the Enterprise and design-themes sources of a
+published image without Docker (`k8s-cp01` has none). It takes the current digest-pinned
+`odoo-enterprise` (Demos) or `odoo-platform` (portal and Store) image and replaces only its
+`/opt/odoo/enterprise` and `/opt/odoo/themes` layers with layers made by `git archive HEAD` from
+clean local checkouts on the matching `18.0`/`19.0`/`20.0` branch. The official Odoo base, the
+`addons_path` layer, the platform modules and the Odoo 18 entrypoint fix stay byte-identical. The
+labels `io.hmlab.enterprise.commit`, `io.hmlab.themes.commit` and `io.hmlab.sources.refreshed-from`
+record the sources and the image it was made from. Layers are deterministic and owned by `odoo`
+(100:101); `.git` is never included.
+
+Keep the checkouts outside Git (on HMLAB: `/home/ubuntu/odoo_enterprise/<major>/{enterprise,design-themes}`
+on `k8s-cp01`). Write the push credential from the existing `hmlab-platform/hmlab-registry-build`
+Secret to a `0600` file outside the repository and delete it afterwards. Tags are
+`<major>.0-ee<commit12>-th<commit12>-r<source digest12>` (`odoo-enterprise`) and
+`<major>-enterprise-ee<commit12>-th<commit12>-r<source digest12>` (`odoo-platform`); deploy by digest.
+Publishing changes nothing live: switching releases is a values change and a Helm upgrade that
+needs the owner's approval.
+
 These image builds do not change existing Odoo projects or add Enterprise choices to Create Project. Portal integration and compatibility checks for its shared sessions/attachments modules are required before enabling each new Enterprise version there. Enterprise use requires the customer's appropriate Odoo license.
 
 ## Rollback

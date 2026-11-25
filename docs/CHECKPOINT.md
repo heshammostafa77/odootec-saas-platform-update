@@ -3,6 +3,38 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Enterprise 18/19/20 sources refreshed (2026-11-25, images published, not deployed)
+
+The owner supplied current `odoo/enterprise` and `odoo/design-themes` checkouts on `k8s-cp01` under
+`/home/ubuntu/odoo_enterprise/<major>/` (outside Git; clean, on the `18.0`/`19.0`/`20.0` branches).
+`images/odoo-enterprise/refresh_sources.py` (new, no Docker needed) replaced only the Enterprise
+and theme layers of the six images in use; every other layer is byte-identical. It pushed with the
+existing `hmlab-platform/hmlab-registry-build` Secret (written to a 0600 scratch file, then shredded).
+
+| Release | Enterprise / themes commit | Demos `odoo-enterprise` | Portal and Store `odoo-platform` |
+| --- | --- | --- | --- |
+| 18 | `e7ac1edf3b16` / `a1176418b72b` | `a53f4fe63ddc` (was `0ad14da5cae3`) | `bf87f0f90347` (was `915d204fe35f`, keeps the N3 entrypoint) |
+| 19 | `60a6c38366cb` / `bce0f9715387` | `374001f4b14e` (was `788c57f1cb0f`) | `eb91b6d9ce05` (was `36d40fb7622f`) |
+| 20 | `19f40fc55c9e` / `05fb8beb8341` | `7ab45154b232` (was `0874db018c76`) | `b577f368a794` (was `1004c6dce084`) |
+
+Checks: layer sizes match the previous images (Enterprise 72/93/107 MiB, themes 133/103/207 MiB);
+the 20.0 Enterprise file list differs from the 2 November layer only by upstream module changes; the
+`odoo-platform` 20 digest equals the earlier dry run (deterministic). Not done: Trivy/SBOM (no Trivy
+on `k8s-cp01`; the OS and Python layers are unchanged), and no Odoo start or database
+initialization test of the new images yet.
+
+The PR pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`,
+`values-hmlab-github.yaml` and `environments/hmlab-demos/engine.yaml`. **Nothing is deployed.**
+Next action: with owner approval, verify the images (fresh database with `web_enterprise` and a
+theme, per release) in a throwaway namespace, then upgrade `platform-setup` (273) and
+`demos-engine` (28) with `--reset-then-reuse-values` plus the full `odooReleases` list. Existing
+projects are not moved: push builds reuse the Deployment's own image (`builds.mjs`) and new
+staging environments copy it from their source (`project-workload.mjs`), so only new projects and
+demos get the new digests. Moving an existing project (and running `-u` on its Enterprise modules)
+is a separate, per-project decision. The DigitalOcean
+installer lock (`providers/digitalocean/installer/images/odoo-images.lock.json`) still lists the
+old digests.
+
 ## CI runners: gitleaks in the runner image (2026-11-23, deployed)
 
 Main's CI run 45251176267 was cancelled: the guard job's gitleaks download from GitHub releases
