@@ -46,3 +46,17 @@ test('pre-update backups are system backups: hidden until Show system backups is
  assert.deepEqual(rows.filter(r=>r.user).map(r=>r.backup.type),['manual'],'the default view shows people\'s backups only');
  assert.equal(rows.find(r=>r.backup.type==='update').user,false);
 });
+import {backupBlockedReason} from '../src/backup-data.ts';
+test('a blocked Create Backup always says why and what to do',()=>{
+ const backups={schedule:'0 1 * * *',retention:'',running:false,backups:[]},imports={maxUploadBytes:1,imports:[]};
+ const base={production:true,backups,backupsError:'',imports,importsError:'',pending:false};
+ assert.equal(backupBlockedReason(base),'');
+ assert.match(backupBlockedReason({...base,backups:{...backups,running:true}}),/A backup is running/);
+ assert.match(backupBlockedReason({...base,backups:{...backups,building:true}}),/build or rollout is running.*see Builds/);
+ assert.match(backupBlockedReason({...base,imports:{...imports,imports:[{id:'i',phase:'recovery_required'}]}}),/import needs recovery/);
+ assert.match(backupBlockedReason({...base,importsError:'down'}),/unavailable right now.*Refresh/);
+ assert.match(backupBlockedReason({...base,backups:undefined}),/Loading/);
+ assert.match(backupBlockedReason({...base,pending:true}),/accepted/);
+ assert.equal(backupBlockedReason({...base,production:false,backups:undefined}),'','Staging has no backup list to wait for');
+ assert.equal(parseBackups({schedule:'',retention:'',running:false,building:true,backups:[]}).building,true);
+});
