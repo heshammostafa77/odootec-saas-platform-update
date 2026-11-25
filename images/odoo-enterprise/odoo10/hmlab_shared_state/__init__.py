@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Odoo 10 / Python 2.7 port of hmlab_shared_state: attachments and HTTP sessions in PostgreSQL,
-and the portal's single-use Connect ticket. Same tables and ticket format as the Odoo 18-20 module."""
-from . import attachment, connect, connect_users, session_store
+and the portal's single-use Connect ticket. Same tables and ticket format as the Odoo 18-20 module.
+Database management (drop, dump, restore...) stays off while list_db is False, as in Odoo 18+."""
+from . import attachment, connect, connect_users, database_manager, session_store
 
 
 def configure_database_attachments(cr, registry):

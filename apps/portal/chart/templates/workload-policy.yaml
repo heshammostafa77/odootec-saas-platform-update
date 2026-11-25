@@ -77,7 +77,7 @@ spec:
         variables.pod.imagePullSecrets.all(s, has(s.name) && s.name in {{ $.Values.github.provisioning.workloadPolicy.pullSecrets | default list | toJson }})
       message: The portal's pods may only use the listed image pull Secrets.
     # Odoo's database manager (create, drop, dump, restore) stays off: every container that starts the
-    # Odoo web server must pass --no-database-list. With it, the master password is never consulted.
+    # Odoo web server must pass --no-database-list (Odoo 10: plus the hmlab_shared_state patch).
     - expression: >-
         variables.pod.containers.all(c, !(c.name == 'odoo' && has(c.args) && size(c.args) > 0 && c.args[0] == 'odoo' &&
           !('--no-http' in c.args) && !(size(c.args) > 1 && c.args[1] == 'shell')) || '--no-database-list' in c.args)

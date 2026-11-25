@@ -74,7 +74,12 @@ OWASP items are built into Odoo itself. Tenant environments already have:
 
 - the database manager off: `--no-database-list`, plus `/web/database` returning 404 at the
   gateway. In Odoo 18 and 19, `list_db = False` also refuses dump, drop and restore over `/jsonrpc`,
-  whatever master password is sent.
+  whatever master password is sent; Odoo 20 has no database RPC service.
+  **Correction (2026-11-25):** Odoo 10 never checks `list_db` before these calls, only the master
+  password, which was still its default `admin`: a public `/jsonrpc` `db.dump` was accepted on
+  `odoo10-test`. Fixed by `hmlab_shared_state` (Odoo 10 `database_manager.py`: every master-password
+  check fails while `list_db` is off) and by the gateway now returning 404 for `/xmlrpc/db` and
+  `/xmlrpc/2/db`.
 - one database per pod (`-d odoo`);
 - `--proxy-mode`, with the client address taken only from the trusted hop;
 - TLS and HSTS;

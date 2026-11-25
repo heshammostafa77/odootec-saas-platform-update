@@ -48,6 +48,9 @@ function envoy_on_request(h)
   local headers=h:headers()
   local path=headers:get(':path') or ''
   if string.sub(path,1,13)=='/web/database' then h:respond({[':status']='404'},'Not found');return end
+  -- Odoo's database service over XML-RPC (create, drop, dump, restore); the database manager is off.
+  local route=string.match(path,'^[^?#]*')
+  if route=='/xmlrpc/db' or route=='/xmlrpc/2/db' or string.match(route,'^/xmlrpc/db/') or string.match(route,'^/xmlrpc/2/db/') then h:respond({[':status']='404'},'Not found');return end
   -- Envoy is the edge proxy and appends its observed peer to XFF.
   -- Match the deployed Nginx last-address trust rule; ignore client prefixes.
   local xff=headers:get('x-forwarded-for') or ''
