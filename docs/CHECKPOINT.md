@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Merge any Staging or Development branch into another branch (2026-11-25, not deployed)
+## Merge any Staging or Development branch into another branch: `platform-setup` 280, `platform-ui-preview` 109 (2026-11-25, deployed)
 
 Owner request: besides Staging→PRD and Development→PRD, merge Staging→Staging and Development→Development, with the
 merge UI and locking handled for many developers. Owner decisions: any Staging/Development branch into any other
@@ -21,8 +21,15 @@ Admins only. Branch `claude/merge-any-branch`.
   dragging) or click Merge; the dialog "Merge branches" has an **Into** picker grouped by Production / Staging /
   Development, a From → Into diagram coloured by target kind, and a target-specific note. Toolbar: "Merge into
   another branch…".
-- **Checks:** `scripts/check.sh` passed (4 new merge tests); UI `npm run package` passed (136 tests). Not tried
-  in a browser or on the live cluster.
+- **Checks:** `scripts/check.sh` passed (4 new merge tests); UI `npm run package` passed (136 tests).
+- **Before deploy:** live `platform-setup` was **279** (13:57, another session: PR `fix/import-postgres-pod-security`,
+  `0b69d9a`, on `main`; only `project-imports.mjs.gz` changed and its content equals `main`). Values unchanged.
+- **Deploy (owner approved):** PR #428 (`df9f868`) from 279/108, `--reset-then-reuse-values --wait`, guarded on
+  the revisions. Render diffs: portal `github.mjs.gz`, `project-merge.mjs` and the checksum (the 279 import fix
+  kept); UI the new bundle (`index-BRwB0qem.js`) and its file list. Both manifests equal their renders; values
+  unchanged.
+- **After deploy:** both Deployments 1/1; `/api/projects` 200, `/github/login` 303, `/api/project-merge` 403
+  without a session; the served bundle has "Merge branches" and the new drag hint. Not yet tried in a browser.
 
 ## Refused Connect GitHub tokens ask the creator to reconnect: `platform-setup` 278, `platform-ui-preview` 108 (2026-11-25, deployed)
 
