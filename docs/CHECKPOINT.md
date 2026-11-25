@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Enterprise 18/19/20 sources refreshed (2026-11-25, images published, not deployed)
+## Enterprise 18/19/20 sources refreshed: `platform-setup` 274, `demos-engine` 29 (2026-11-25, deployed)
 
 The owner supplied current `odoo/enterprise` and `odoo/design-themes` checkouts on `k8s-cp01` under
 `/home/ubuntu/odoo_enterprise/<major>/` (outside Git; clean, on the `18.0`/`19.0`/`20.0` branches).
@@ -36,16 +36,35 @@ Security profile, with a disposable PostgreSQL 18.6 sidecar. Each created a fres
 The only log line was a docutils "Unexpected indentation" warning from a module description on 18.
 Not covered: portal provisioning, Connect, attachments and upgrades of existing databases.
 
-The PR pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`,
-`values-hmlab-github.yaml` and `environments/hmlab-demos/engine.yaml`. **Nothing is deployed.**
-Next action: with owner approval, merge the PR and upgrade `platform-setup` (273) and
-`demos-engine` (28) with `--reset-then-reuse-values` plus the full `odooReleases` list. Existing
-projects are not moved: push builds reuse the Deployment's own image (`builds.mjs`) and new
-staging environments copy it from their source (`project-workload.mjs`), so only new projects and
-demos get the new digests. Moving an existing project (and running `-u` on its Enterprise modules)
-is a separate, per-project decision. The DigitalOcean
-installer lock (`providers/digitalocean/installer/images/odoo-images.lock.json`) still lists the
-old digests.
+PR 416 (merge `81e9e32`) pins the new digests in `environments/hmlab/values-hmlab-platform-modules.yaml`,
+`values-hmlab-github.yaml` and `environments/hmlab-demos/engine.yaml`.
+
+**Deployed 2026-11-25 with owner approval**, both with `--reset-then-reuse-values` plus an override
+file holding only the full `github.provisioning.odooReleases` list from those values files:
+
+- **`platform-setup` 273 → 274** (10:21 UTC) from `main`'s chart: before the upgrade, `main` rendered
+  with the live values equalled the live manifest. The reviewed diff was only `github.json`
+  (`odooReleases[1..3].image`) and `checksum/app`. The deployed manifest equals the reviewed render, the
+  installation ID is kept, the new pod's `/app/github.json` holds the new digests, `/api/projects` 200 and
+  `/github/login` 303.
+- **`demos-engine` 28 → 29** (10:22 UTC) from the chart stored in release 28. `main` carries portal
+  changes not yet deployed to the engine, so its chart was not used. The stored chart rendered equal
+  to live; the diff was only the three `odooReleases` images and `checksum/app`. The deployed manifest
+  equals the reviewed render, the installation ID is kept, and `https://portal.demos.dev.odootec.com/` returned 200.
+- Rollback: `helm rollback platform-setup 273` and `helm rollback demos-engine 28`. The old images stay
+  in the registry.
+
+Existing workloads were not changed and keep their images: in `hmlab-projects`, 8 × `odoo-platform`
+`1004c6dce084`, 4 × Community `c33c0afe1f42` and 3 × `odoo-enterprise` `0874db018c76`; in
+`demos-projects`, 3 × `0874db018c76`. Push builds reuse each Deployment's image (`builds.mjs`), and new
+staging environments copy it (`project-workload.mjs`), so only new projects and demos get the new
+sources. Moving an existing project (new image plus `-u` of its Enterprise modules) is a separate,
+per-project decision.
+
+Next action: optional follow-ups. (1) Trivy scan and SBOM of the six new images, from a machine
+with Trivy, for example the publishing VM. (2) A portal Create Project test on Enterprise 18/19/20
+with the new images (Connect, attachments). (3) Update the DigitalOcean installer lock
+(`providers/digitalocean/installer/images/odoo-images.lock.json`), which still lists the old digests.
 
 ## CI runners: gitleaks in the runner image (2026-11-23, deployed)
 
