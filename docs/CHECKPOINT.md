@@ -12,7 +12,7 @@ unchanged); only "Replace <branch> data and rebuild" queues it, Cancel/Escape do
 (a new check database, no data lost) is unchanged. UI only (`Builds.tsx`, `freshDataWarning` in `project-builds.ts`,
 1 new test). Branch `feat/fresh-data-confirm`; deploy (`platform-ui-preview` only) needs owner approval.
 
-## Create Backup says why it is unavailable (2026-11-25, not deployed)
+## Create Backup says why it is unavailable: `platform-setup` 288, `platform-ui-preview` 114 (2026-11-25, deployed)
 
 Owner request ("Create Backup gives no feedback when blocked"). The Backups page disabled Create Backup and Import
 Database without a reason in six cases (loading, status unavailable, import running, import needing recovery, a backup
@@ -20,6 +20,11 @@ running, the owner's own pending request), and a running build was refused only 
 `/api/project-backups` returns `building` (from the same check `create()` uses; a failing check reads as false), and
 `backupBlockedReason()` puts one note under the buttons (also their tooltip) saying what is happening and what to do.
 Tests: portal 423 (1 new), UI 143 (1 new). Branch `feat/create-backup-feedback`.
+PR #444 (`14fd6de`; `main` merged in first because #442 touched the checkpoint) deployed (owner approved) from 287/113
+(113: another session's #442 UI fix), both equal to renders of `main` before #444 (`682c84e`);
+`--reset-then-reuse-values --wait`, guarded. Render diffs: portal `project-backups.mjs.gz` and the checksum; UI the new
+bundle (`index-C5e7IpoE.js`) and its file list. Both manifests equal their renders; values unchanged. `/api/projects`
+200, `/github/login` 303; the served bundle has the new notes.
 
 ## Pre-update backup before every Production update: `platform-setup` 287 (2026-11-25, deployed)
 
