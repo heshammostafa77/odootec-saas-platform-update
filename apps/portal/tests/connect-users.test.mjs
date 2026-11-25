@@ -13,6 +13,9 @@ test('the user list leaves out service records; Odoo 10 treats user_root as the 
     assert.match(sql, /WHERE u\.active AND/);
     assert.match(sql, new RegExp('LIMIT ' + CONNECT_USERS_LIMIT));
     assert.doesNotMatch(sql, /password|totp|api_key/i);
+    // One output line: psqlRead keeps only psql's last line (json_agg broke lists of 2+ users).
+    assert.match(sql, /^SELECT coalesce\(jsonb_agg\(to_jsonb\(r\) ORDER BY/);
+    assert.doesNotMatch(sql, /[^b]json_agg/);
   }
 });
 

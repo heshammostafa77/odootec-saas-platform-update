@@ -14,7 +14,8 @@ export function connectUsersQuery(version) {
   const admin = legacy ? 'user_root' : 'user_admin';
   const xmlid = names => "SELECT res_id FROM ir_model_data WHERE model = 'res.users' AND module = 'base' AND name IN (" +
     names.map(name => "'" + name + "'").join(',') + ')';
-  return 'SELECT coalesce(json_agg(r ORDER BY r.admin DESC, r.share, lower(r.name), r.id), \'[]\') FROM (' +
+  // One line: psqlRead keeps psql's last line.
+  return 'SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.admin DESC, r.share, lower(r.name), r.id), \'[]\'::jsonb)::text FROM (' +
     'SELECT u.id, u.login, p.name::text AS name, coalesce(u.share, false) AS share, u.id IN (' + xmlid([admin]) + ') AS admin ' +
     'FROM res_users u JOIN res_partner p ON p.id = u.partner_id ' +
     'WHERE u.active AND u.id NOT IN (' + xmlid(service) + ') ' +
