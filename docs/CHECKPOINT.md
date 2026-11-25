@@ -3,14 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Rebuild with fresh data asks for confirmation (2026-11-25, not deployed)
+## Rebuild with fresh data asks for confirmation: `platform-ui-preview` 115 (2026-11-25, deployed)
 
 Owner request ("Rebuild with fresh data has no confirmation"). On the Builds page, **Rebuild with fresh data** on a
 Staging build queued at once and replaced the Staging database. It now opens a dialog naming the Staging branch and
 Production, saying what is lost (changes in Staging since its last copy) and kept (the rollback snapshot; Production
 unchanged); only "Replace <branch> data and rebuild" queues it, Cancel/Escape does nothing. Development **Rebuild**
 (a new check database, no data lost) is unchanged. UI only (`Builds.tsx`, `freshDataWarning` in `project-builds.ts`,
-1 new test). Branch `feat/fresh-data-confirm`; deploy (`platform-ui-preview` only) needs owner approval.
+1 new test). PR #447 (`9569789`, `main` merged in after #446) deployed (owner approved): `platform-ui-preview`
+114 → 115, `--reset-then-reuse-values --wait`, guarded; render diff the new bundle (`index-BsBAJAB_.js`) and its file
+list only; manifest equals render; values unchanged. `platform-setup` unchanged (288; its render equals live).
+`/api/projects` 200, `/github/login` 303, `/projects` 200; the served bundle has the dialog. Not yet clicked in a browser.
 
 ## Create Backup says why it is unavailable: `platform-setup` 288, `platform-ui-preview` 114 (2026-11-25, deployed)
 
