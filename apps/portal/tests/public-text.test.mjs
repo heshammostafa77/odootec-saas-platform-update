@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { internalError, publicError, publicText } from '../chart/app/public-text.mjs';
+import { internalError, publicError, publicMessage, publicText } from '../chart/app/public-text.mjs';
 
 test('internal addresses never reach users', () => {
   assert.equal(publicText('Could not connect to the endpoint URL: "https://10.0.0.54:9000/hmlab-postgres/portal/x.zip"'),
@@ -34,10 +34,10 @@ test('the portal masks its request errors and the texts it returns', () => {
   assert.match(github, /console\.error\('Request failed \[' \+ reference \+ '\]'/);
   assert.match(github, /result\.body\.logs = publicText\(result\.body\.logs\)/);
   const builds = read('builds.mjs');
-  assert.match(builds, /message: publicText\(message\)/);
+  assert.match(builds, /message: publicMessage\(message\)/);
   assert.match(builds, /logs: publicText\(logs\)/);
   assert.match(builds, /warnings\.map\(publicText\)/);
-  assert.match(read('project-imports.mjs'), /message:publicText\(message\)/);
+  assert.match(read('project-imports.mjs'), /message:publicMessage\(message\)/);
   assert.match(readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8'), /public-text\.mjs: \|/);
 });
 
@@ -62,4 +62,17 @@ test('the Logs view leaves kubelet page checks out of the newest 500 lines and h
   assert.match(view.at(-1), /500 failed/); assert.match(view.at(-2), / 699$/);
   assert.ok(view.every(line => !/S\/(?!\[redacted\])\w/.test(line)), 'session ids are hidden');
   assert.match(readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8'), /tailLines:'3000',limitBytes:'2000000'/);
+});
+
+test('build and import messages never mention Kubernetes, including ones stored before the plain wording',()=>{
+  assert.equal(publicMessage('Import job failed. Check Kubernetes events.'),'The import service could not complete this step.');
+  assert.equal(publicMessage('Build job failed or timed out. Check its Kubernetes events.'),'The build service could not complete this step.');
+  assert.equal(publicMessage('Checks passed and revision deployed without downtime'),'Checks passed and revision deployed without downtime');
+  for (const file of ['builds.mjs','project-imports.mjs']) {
+    const source = readFileSync(new URL('../chart/app/' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /Check (its )?Kubernetes events/, file);
+    assert.match(source, /message: ?publicMessage\(message\)/, file + ' lists messages through publicMessage');
+  }
+  const builds = readFileSync(new URL('../chart/app/builds.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(builds, /return 'Build could not be scheduled: '\+/, 'the scheduler reason is logged, not shown');
 });
