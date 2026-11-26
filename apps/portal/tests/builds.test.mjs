@@ -680,6 +680,14 @@ test('failure reasons name failed tests, the real exception and its file, not th
    "SyntaxError: expected ':'"].join('\n')), "SyntaxError: expected ':' in e2e_probe/models/probe.py line 11");
  assert.equal(failureReason(['Traceback (most recent call last):','  File "/work/addons/e2e_probe/migrations/20.0.1.0.2/pre-migrate.py", line 8, in migrate',
    'RuntimeError: drill',...runnerWrapper].join('\n')), 'RuntimeError: drill in e2e_probe/migrations/20.0.1.0.2/pre-migrate.py line 8');
+ // A post-migration runs after the data files load: the migration is named, not the last data file (browser test 10.14).
+ assert.equal(failureReason([odooLog('INFO','odoo.modules.loading','loading e2e_probe/data/probe.xml'),'Traceback (most recent call last):',
+   '  File "/odoo/odoo/modules/migration.py", line 190, in migrate_module','  File "/work/addons/e2e_probe/migrations/20.0.1.0.9/post-migrate.py", line 2, in migrate',
+   'RuntimeError: Scenario 14: deliberate migration failure',...runnerWrapper].join('\n')), 'RuntimeError: Scenario 14: deliberate migration failure in e2e_probe/migrations/20.0.1.0.9/post-migrate.py line 2');
+ // An earlier, unrelated traceback from repository code does not name the file of a later Odoo-internal error.
+ assert.equal(failureReason(['Traceback (most recent call last):','  File "/work/addons/e2e_probe/models/probe.py", line 3','ValueError: earlier',
+   odooLog('INFO','odoo.modules.loading','loading e2e_probe/data/probe.xml'),'Traceback (most recent call last):','  File "/odoo/odoo/tools/convert.py", line 600',
+   'ParseError: bad record',...runnerWrapper].join('\n')), 'ParseError: bad record while loading e2e_probe/data/probe.xml');
  assert.equal(failureReason(odooLog('CRITICAL','odoo.service.server','Failed to initialize database `odoo`.')+'\n   ^^^^^^^^\n'), 'Failed to initialize database `odoo`.');
  assert.equal(failureReason('ERROR: password authentication failed for user "odoo"\n'), '');
 });

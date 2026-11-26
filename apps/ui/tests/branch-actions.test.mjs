@@ -8,12 +8,18 @@ test('staging forks use Production and custom bounded names only',async()=>{asse
 test('merge submits exact reviewed refs and owner confirmation without any database request',async()=>{let calls=0;await mergeCode('example','STG-test','PRD',preview,async(url,init)=>{calls++;const q=new URL(url,'https://example.invalid');assert.equal(q.pathname,'/api/project-merge');assert.equal(q.searchParams.get('baseSha'),baseSha);assert.equal(q.searchParams.get('headSha'),headSha);assert.equal(init.headers['X-HMLAB-Confirm-Project'],'example');assert.equal(init.method,'POST');return json({...preview,merged:true,queued:true});});assert.equal(calls,1);for(const patch of [{project:'other'},{source:'other'},{target:'other'},{ahead:0},{checksPassed:false}])assert.throws(()=>mergeCode('example','STG-test','PRD',{...preview,...patch}));});
 test('permanent branch deletion requires exact confirmation and never targets Production',async()=>{assert.throws(()=>deleteBranch('example','PRD','PRD','PRD'));assert.throws(()=>deleteBranch('example','STG','PRD','stg'));await deleteBranch('example','STG','PRD','STG',async(url,init)=>{assert.equal(new URL(url,'https://example.invalid').pathname,'/api/project-branch');assert.equal(init.method,'DELETE');assert.equal(init.headers['X-HMLAB-Confirm-Branch'],'STG');return json({deletion:'branch-delete-example',phase:'deleting_ref'},202);});});
 test('unknown mutation outcomes never retry; explicit refusals retain server guidance',async()=>{for(const response of [()=>Promise.reject(Error('offline')),()=>new Response('upstream reset',{status:502}),()=>json({}),()=>json({error:'oops'},500)]){let calls=0;await assert.rejects(forkStaging('example','PRD','STG',async()=>{calls++;return response();}),BranchUncertain);assert.equal(calls,1);}await assert.rejects(mergeCode('example','STG-test','PRD',preview,async()=>json({error:'Branches changed since preview'},409)),/Branches changed/);});
-import {mergeTargets,mergeNote,parseMerge as parseMergeAny,mergeCode as mergeCodeAny} from '../src/branch-actions.ts';
+import {defaultMergeTarget,mergeTargets,mergeNote,parseMerge as parseMergeAny,mergeCode as mergeCodeAny} from '../src/branch-actions.ts';
 test('a Staging or Development branch can be merged into PRD or any other branch; PRD is never a source',()=>{
  const project={branch:'PRD',staging:[{branch:'STG-1'},{branch:'STG-2'}]};
  assert.deepEqual(mergeTargets(project,'STG-1',['main','feature']).map(t=>t.kind+':'+t.name),['Production:PRD','Staging:STG-2','Development:main','Development:feature']);
  assert.deepEqual(mergeTargets(project,'feature',['main','feature','STG-1']).map(t=>t.name),['PRD','STG-1','STG-2','main']);
  assert.deepEqual(mergeTargets(project,'PRD',['main']),[]);
+ // Production is never preselected while another target exists (browser test 10.16 defaulted to PRD).
+ assert.equal(defaultMergeTarget(mergeTargets(project,'feature',['main','feature']),undefined),'STG-1');
+ assert.equal(defaultMergeTarget(mergeTargets(project,'feature',['main','feature']),'PRD'),'PRD');
+ assert.equal(defaultMergeTarget([{name:'PRD',kind:'Production'},{name:'main',kind:'Development'}]),'main');
+ assert.equal(defaultMergeTarget([{name:'PRD',kind:'Production'}]),'PRD');
+ assert.equal(defaultMergeTarget([]),'');
  assert.match(mergeNote('Staging','STG-2'),/keeps its own database/);
  assert.match(mergeNote('Development','main'),/runs its checks again/);
  assert.match(mergeNote('Production','PRD'),/Production keeps its database/);

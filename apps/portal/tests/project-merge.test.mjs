@@ -41,7 +41,7 @@ test('a blocked merge names the environment, branch and reason',async()=>{
  const deployedOld=async path=>{const r=await k(path);if(path.endsWith('sample-stg-odoo'))r.data.spec.template.metadata.annotations['hmlab.io/git-revision']='d'.repeat(40);return r;};
  const failed=[{sha:head,branch:'STG',phase:'failed',message:'Checks failed: IndentationError: unexpected indent in e2e_probe/models/probe.py line 8\n  File "/usr/lib/python3.12/ast.py"'}];
  await assert.rejects(mergeBranchCode({...options,kubernetes:deployedOld,listBuilds:async(project,branch)=>{assert.deepEqual([project,branch],['sample','STG']);return failed;}}),
-  e=>e.status===409&&e.message==='Staging (STG) is still running ddddddd; its latest commit bbbbbbb failed its build (Checks failed: IndentationError: unexpected indent in e2e_probe/models/probe.py line 8). Fix STG and push again. Close this dialog and review the merge again.');
+  e=>e.status===409&&e.message==='Staging (STG) is still running ddddddd; its latest commit bbbbbbb failed its build (Checks failed: IndentationError: unexpected indent in e2e_probe/models/probe.py line 8). Fix STG and push again.');
  await assert.rejects(mergeBranchCode({...options,kubernetes:deployedOld,listBuilds:async()=>[{sha:head,branch:'STG',phase:'checking'}]}),/latest commit bbbbbbb is still building \(checking\)/);
  await assert.rejects(mergeBranchCode({...options,kubernetes:deployedOld,listBuilds:async()=>{throw Error('down');}}),/latest commit bbbbbbb was not deployed\. Push to STG again/);
  const {options:locked}=fixture({locked:true});await assert.rejects(mergeBranchCode(locked),/^Error: Production \(PRD\) has a build in progress/);

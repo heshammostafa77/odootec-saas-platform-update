@@ -33,6 +33,11 @@ export function mergeTargets(project:{branch:string;staging:{branch:string}[]},s
   const add=(name:string,kind:MergeTarget['kind'])=>{if(!name||seen.has(name))return [];seen.add(name);return [{name,kind}];};
   return [...add(project.branch,'Production'),...staging.flatMap(b=>add(b,'Staging')),...development.flatMap(b=>add(b,'Development'))];
 }
+// The dialog's first choice: the branch it was dropped on, else a Staging branch, else a Development one. Production is
+// preselected only when it is the only target, so code reaches Production only when someone picks it.
+export function defaultMergeTarget(targets:MergeTarget[],requested?:string):string{
+  return (targets.find(t=>t.name===requested)||targets.find(t=>t.kind==='Staging')||targets.find(t=>t.kind==='Development')||targets[0])?.name||'';
+}
 export function mergeNote(kind:MergeTarget['kind'],target:string){
   return kind==='Production'
     ?'Only code is merged into '+target+'. Production keeps its database, records, attachments and sessions. Source data is never copied back. Addon upgrades can change schema or data; checks, safety backup, maintenance and rollback safeguards still apply.'
