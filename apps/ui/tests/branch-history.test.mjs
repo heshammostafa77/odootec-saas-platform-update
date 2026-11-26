@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 import {parseCatalog} from '../src/projects.ts';
-import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,cloneCommand,environmentBuilds,historyBadge,relativeTime} from '../src/branch-history.ts';
+import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
 import {demoCatalog} from '../src/demo.ts';import {demoWorkspace} from '../src/demo-workspace.ts';
 const project=parseCatalog(demoCatalog).projects[0],builds=parseBuilds(demoWorkspace('/api/project-builds')),stage=project.staging[0];
 
@@ -65,3 +65,32 @@ test('each History card has one status: running, the build result, or replaced',
  assert.equal(historyBadge(undefined,false,'Production',true).label,'No build');
  assert.equal(historyBadge(undefined,true,'Staging',false).label,'Not running');
 });
+
+test('History cards show an Odoo.sh-style test result beside the status',()=>{
+ const raw=(phase,history,extra={})=>parseBuilds({builds:[{id:'build-'+'a'.repeat(32),sha:'a'.repeat(40),branch:'PRD',phase,message:'',createdAt:'2026-11-26T13:00:00Z',history:history.map(p=>({phase:p,at:'2026-11-26T13:00:00Z'})),...extra}]})[0];
+ assert.equal(historyTest(undefined),null);
+ assert.equal(historyTest(raw('checking',['queued','checking'])).label,'Test: Running');
+ assert.deepEqual(historyTest(raw('failed',['queued','checking','failed'],{message:'Checks failed: Tests failed (1 failed…)'})),{label:'Test: Failed',tone:'failed',title:'Checks failed: Tests failed (1 failed…)'});
+ assert.equal(historyTest(raw('succeeded',['queued','checking','checked','deploying','succeeded'])).label,'Test: Success');
+ assert.equal(historyTest(raw('succeeded',['queued','checking','checked','succeeded'],{warnings:['Repository tests do not run on Odoo 10']})).label,'Test: Warning');
+ // A deploy problem after the checks passed keeps the checks' result.
+ assert.equal(historyTest(raw('rolled_back',['queued','checking','checked','upgrading','rolled_back'])).label,'Test: Success');
+ // Development: checking -> succeeded.
+ assert.equal(historyTest(raw('succeeded',['queued','checking','succeeded'],{development:true})).label,'Test: Success');
+ // Superseded before its checks finished: no result; after them: their result.
+ assert.equal(historyTest(raw('superseded',['queued','checking','superseded'])),null);
+ assert.equal(historyTest(raw('superseded',['queued','checking','checked','superseded'])).label,'Test: Success');
+ assert.equal(historyTest(raw('skipped',['skipped'])),null);
+ // Records without history: judged by the message.
+ assert.equal(historyTest(raw('failed',[],{history:undefined,message:'Checks failed: SyntaxError'})).label,'Test: Failed');
+});
+test('History avatars: the merger\'s GitHub picture on merges, the author\'s otherwise',()=>{
+ const c={id:'a'.repeat(40),message:'m',author:'odootec-build-platform[bot]',date:'',avatar:'https://avatars.githubusercontent.com/in/1?v=4'};
+ assert.equal(commitAvatar({...c,mergedBy:'octo-cat'}),'https://avatars.githubusercontent.com/octo-cat?s=64');
+ assert.equal(commitAvatar(c),'https://avatars.githubusercontent.com/in/1?v=4');
+ assert.equal(commitAvatar({...c,avatar:null}),null);
+ const source=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
+ assert.match(source,/onError=\{\(\)=>setFailed\(src\)\}/);
+ assert.match(source,/historyTest\(build\)/);
+});
+
