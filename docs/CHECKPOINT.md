@@ -23,6 +23,14 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## History density closer to Odoo.sh (2026-11-26, PR pending deploy)
+
+- `styles.css`: commit lines 11.5 px, hashes 11 px in grey, row padding 3 px, avatar 28 px, card padding 12–14 px
+  without a minimum height, labels and badges 11 px. Checked on demo data at desktop and phone width.
+- `historyTest`: records without phase history get a label only when the outcome is certain ("Checks failed" or
+  succeeded); a demo build that failed for another reason no longer shows "Test: Success".
+- Deploy: `platform-ui-preview` only.
+
 ## History cards: Odoo.sh-style test result and GitHub avatars: `platform-ui-preview` 129 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #488 (`8398726`). Live 128 equalled the render of `514dddf`; diff only the UI

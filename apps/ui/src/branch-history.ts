@@ -69,7 +69,9 @@ export function historyBadge(build:Build|undefined,current:boolean,kind:Kind,rea
 export function historyTest(build:Build|undefined):{label:string;tone:string;title:string}|null{
  if(!build||build.phase==='skipped')return null;
  if(['queued','copying','checking'].includes(build.phase))return {label:'Test: Running',tone:'pending',title:'Checks are running on a throwaway database'};
- const passed=build.checked??(!/^Checks failed/i.test(build.message)&&build.phase!=='superseded');
+ // Without phase history (older records) only a certain outcome gets a label.
+ const passed=build.checked??(/^Checks failed/i.test(build.message)?false:build.phase==='succeeded'?true:undefined);
+ if(passed===undefined)return null;
  if(!passed)return build.phase==='superseded'?null:{label:'Test: Failed',tone:'failed',title:build.message};
  const warn=build.warnings?.length?build.warnings.join('\n'):'';
  return warn?{label:'Test: Warning',tone:'warning',title:warn}:{label:'Test: Success',tone:'passed',title:'Checks and tests passed'};

@@ -83,6 +83,8 @@ test('History cards show an Odoo.sh-style test result beside the status',()=>{
  assert.equal(historyTest(raw('skipped',['skipped'])),null);
  // Records without history: judged by the message.
  assert.equal(historyTest(raw('failed',[],{history:undefined,message:'Checks failed: SyntaxError'})).label,'Test: Failed');
+ assert.equal(historyTest(raw('failed',[],{history:undefined,message:'Odoo did not become ready'})),null);
+ assert.equal(historyTest(raw('succeeded',[],{history:undefined})).label,'Test: Success');
 });
 test('History avatars: the merger\'s GitHub picture on merges, the author\'s otherwise',()=>{
  const c={id:'a'.repeat(40),message:'m',author:'odootec-build-platform[bot]',date:'',avatar:'https://avatars.githubusercontent.com/in/1?v=4'};
