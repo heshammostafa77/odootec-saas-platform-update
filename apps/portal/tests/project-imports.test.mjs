@@ -120,15 +120,14 @@ test('restoring a listed backup queues an isolated check of the stored archive a
   {phase:'queued',sourceKey:f.key,sourceSha256:f.sha,size:1234,restoreBackup:{id:'test-daily-1',revision:'b'.repeat(40)}});
  assert.ok(!s.prefix.includes('backups/test/'),'the import works under its own prefix, never the backup key');
 });
-test('restore is Production only and passes on the backup checks',async()=>{
- await assert.rejects(restoreFixture({parentStateName:'project-test'}).api.restoreBackup('test','STG','x'),/Production backups only/);
- await assert.rejects(restoreFixture().api.restoreBackup('test','STG','x'),/Production backups only/);
+test('restore needs this project\'s Production backup and passes on the backup checks',async()=>{
+ await assert.rejects(restoreFixture().api.restoreBackup('test','STG','x'),/Production backup of this project/);
  const f=restoreFixture({refuse:true});await assert.rejects(f.api.restoreBackup('test','PRD','x'),/unavailable for restore/);assert.equal(f.writes.length,0);
 });
 test('a restore keeps the environment mail settings and checks the archive size',()=>{
  const source=readFileSync(new URL('../chart/app/project-imports.mjs',import.meta.url),'utf8');
  assert.match(source,/\.\.\.\(\(s\.managedRestore\|\|s\.restoreBackup\) && \{IMPORT_SOURCE_SIZE:String\(s\.size\)\}\)/);
- assert.match(source,/IMPORT_RESTORE_BACKUP:s\.restoreBackup\?'true':'false'/);
+ assert.match(source,/IMPORT_RESTORE_BACKUP:s\.restoreBackup&&!s\.staging\?'true':'false'/);
  for(const file of ['import-worker.py','import-worker-10.py']){
   const worker=readFileSync(new URL('../chart/app/'+file,import.meta.url),'utf8');
   assert.match(worker,/restore_own ?= ?os\.environ\.get\('IMPORT_RESTORE_BACKUP'\) ?== ?'true'/,file);
@@ -144,4 +143,24 @@ test('the SQL replay skips per-statement flush waits, takes no per-table locks, 
  assert.match(replay,/'PGOPTIONS':\(os\.environ\.get\('PGOPTIONS',''\)\+' -c synchronous_commit=off'\)\.strip\(\)/);
  assert.doesNotMatch(replay,/--single-transaction|'-1'/,'one transaction would lock every created table until commit');
  assert.ok(replay.indexOf('synchronous_commit=off')<replay.indexOf("CREATE TEMP TABLE hmlab_restore_flush(); DROP TABLE hmlab_restore_flush"),'a synchronous commit follows the replay');
+});
+
+test('a Production backup loads into a Staging environment through the neutralizing Staging import',async()=>{
+ const writes=[],asked=[];
+ const production={project:'test',workloadDeployment:'test-odoo',host:'test.example',record:{data:{provisioned:'true',branch:'PRD',odooVersion:'20.0'}}};
+ const staging={...production,project:'test-stg-abc',parentStateName:'project-test',workloadDeployment:'test-stg-abc-odoo',host:'stg.example',record:{data:{...production.record.data,branch:'STG-1'}}};
+ const k=async(path,body,method)=>{if(method){writes.push({path,body,method});return {status:201,data:body};}
+  if(path.includes('/configmaps?'))return {status:200,data:{items:[]}};
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{uid:'uid-2',annotations:{}},status:{availableReplicas:1},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'c'.repeat(40)}},spec:{}}}}};
+  throw Error('Unexpected request '+path);};
+ const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},hasBuild:async()=>false,
+  resolve:async(project,branch,scope)=>scope==='production'?production:branch==='STG-1'?staging:branch==='PRD'?production:null,
+  backups:{list:async()=>({running:false}),restoreSource:async(p,retirement,id)=>{asked.push(p.project);return {id,key:'backups/test/'+id+'.zip',sha256:'f'.repeat(64),size:99,revision:'b'.repeat(40)};}}});
+ const result=await api.restoreBackup('test','STG-1','test-daily-1');
+ assert.equal(result.phase,'queued');assert.deepEqual(asked,['test'],'checked against the Production backups');
+ const s=JSON.parse(writes[0].body.data.state);
+ assert.deepEqual({environment:s.environment,staging:s.staging,restoreBackup:s.restoreBackup,sourceKey:s.sourceKey},
+  {environment:'test-stg-abc',staging:true,restoreBackup:{id:'test-daily-1',revision:'b'.repeat(40),intoStaging:true},sourceKey:'backups/test/test-daily-1.zip'});
+ const github=readFileSync(new URL('../chart/app/github.mjs',import.meta.url),'utf8');
+ assert.match(github,/if\(scope==='production'\|\|branch===parent\.record\.data\.branch\)return parent;/);
 });

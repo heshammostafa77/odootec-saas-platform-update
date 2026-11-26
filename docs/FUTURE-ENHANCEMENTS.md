@@ -2,7 +2,7 @@
 
 A place for suggestions that are agreed in principle but not built yet. Each entry says what it is, why it
 matters, a sketch of the design and what must be decided before building it. When an entry is built, move it
-to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-7 came from comparing the platform with
+to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-6 came from comparing the platform with
 an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) on 2026-11-26.
 
 To add a suggestion, append a section with the same headings. Keep it short; link to the code it would touch.
@@ -39,19 +39,7 @@ backup must exist and have finished, recorded in History with who did it.
 after an update it is offered (pre-update backups follow the backup retention), and whether to notify project
 members when Production data is rolled back.
 
-## 2. Restore a Production backup into a Staging environment
-
-**Status:** suggested 2026-11-26 (gap 2; Odoo.sh reference 9.2 step 4: "Restore the selected backup into staging first").
-
-**Today:** **Rebuild with fresh data** copies the *current* Production database only.
-
-**Sketch:** on a Staging branch, **Load a Production backup…** picks a listed backup, loads it into that Staging
-database, neutralizes it as for a fresh copy, and builds the Staging code on it. It checks a recovery point
-before touching Production, and lets Staging reproduce a past state.
-
-**To decide:** who may use it (backups hold Production data), and whether it counts against backup download limits.
-
-## 3. Running Development environments
+## 2. Running Development environments
 
 **Status:** suggested 2026-11-26 (gap 3).
 
@@ -64,7 +52,7 @@ or on the next push. It counts against cluster capacity like Staging (`staging-c
 
 **To decide:** limits per project, size, lifetime and whether it is part of the subscription.
 
-## 4. Mail catcher for Staging and Development
+## 3. Mail catcher for Staging and Development
 
 **Status:** suggested 2026-11-26 (gap 4).
 
@@ -75,7 +63,7 @@ outgoing server, and the portal shows a **Mails** tab for Staging/Development. N
 
 **To decide:** retention of caught mail (it may hold Production-derived personal data) and access rights.
 
-## 5. Optional approval before Production deploys
+## 4. Optional approval before Production deploys
 
 **Status:** suggested 2026-11-26 (gap 5; Odoo.sh reference 13 `awaiting_approval`).
 
@@ -88,7 +76,7 @@ commit supersedes a waiting one. Alternatively, document GitHub branch protectio
 
 **To decide:** default (off), whether approval expires, and how it interacts with the code-only rollback commit.
 
-## 6. Business smoke tests after a Production deploy
+## 5. Business smoke tests after a Production deploy
 
 **Status:** suggested 2026-11-26 (gap 6; Odoo.sh reference 5.3).
 
@@ -100,7 +88,7 @@ updates) or marks the build "deployed with failing smoke tests" with the rollbac
 
 **To decide:** where test credentials are stored (a Kubernetes Secret, never the record), and timeouts.
 
-## 7. Manual backups for Staging
+## 6. Manual backups for Staging
 
 **Status:** suggested 2026-11-26 (gap 7).
 

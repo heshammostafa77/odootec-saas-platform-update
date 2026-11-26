@@ -222,6 +222,7 @@
     <p>Select <strong>Restore…</strong> next to a completed Production backup (tick <strong>Show system backups</strong> to see <em>Before update</em> backups). The dialog says what will be lost: everything written after the backup was taken. It also warns when the backup was taken on a different code revision.</p>
     <p><strong>Check backup</strong> loads the backup into an isolated database and checks it against the code Production runs now. Nothing changes yet. When the check passes, select <strong>Review and import</strong> under Imports and type the environment name: Odoo stops briefly, a fresh safety backup of the current data is taken, the backup is applied, and Odoo must answer before it is back. A failed restore is rolled back to the safety backup automatically.</p>
     <p>Restoring this project's own backup keeps its outgoing and incoming mail servers. Everyone has to sign in again. The backup itself is never changed or deleted.</p>
+    <p><strong>Into Staging.</strong> On a Staging branch, <strong>Backups</strong> → <strong>Load a Production backup…</strong> lists the Production backups. Pick one and select <strong>Check backup</strong>; after <strong>Review and import</strong> the Staging database is replaced with that backup, neutralized like a fresh copy (scheduled actions, mail and payment providers off). Use it to check a backup before restoring it on Production, or to reproduce a past state. <strong>Rebuild with fresh data</strong> (step 4.2) still copies Production as it is now.</p>
   </div>
 </section>
 
