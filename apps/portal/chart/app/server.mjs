@@ -224,7 +224,8 @@ if (internalPort) {
 // L1: enforced CSP on the portal's HTML; inline scripts allowed only by hash.
 const cspMode = process.env.PORTAL_CSP || 'enforce';
 if (!cspModes.has(cspMode)) throw new Error('PORTAL_CSP must be enforce, report-only or off');
-const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'projects', 'infrastructure']
+// /projects is the platform-ui-preview release; its fallback page here has no inline script.
+const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'infrastructure']
   .map(page => gunzipSync(asset(page + '.html.gz')).toString('utf8'))));
 const cspReports = createCspReportReceiver();
 setInterval(cspReports.flush, 300000).unref();
