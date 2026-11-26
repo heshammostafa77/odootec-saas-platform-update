@@ -23,7 +23,15 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Faster restores and imports: branch `perf/restore-single-transaction` (2026-11-26, PR open, not deployed)
+## Faster restores and imports: `platform-setup` 302 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #469 (`ecfdac6`; its first CI run failed in "Build and scan image portal-catalog"
+  on the self-hosted runner: stale `.git/shallow.lock` from an interrupted checkout; the job rerun passed). Live 301
+  equalled a render of `a1cbc06`; no import or build running; smoke start passed. Guarded upgrade: **302**
+  (10:55:19–10:56:01 UTC). Diff: `project-import-worker` `import.py`, checksum. Manifest equals render; values
+  unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200; the live import worker has the change.
+  The next restore or import shows the real timings.
+
 
 The owner's restore took 7 min 32 s with Odoo stopped about 4 min 10 s: validate 181 s, safety backup 8 s,
 apply 207 s, for a 4 MiB backup (34 MB SQL, about 8,500 statements). Cause: `import-worker.py` `restore()` replays the
