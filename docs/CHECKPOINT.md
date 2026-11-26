@@ -23,7 +23,15 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Code-only pushes now run the changed modules' tests (2026-11-26, PR pending deploy)
+## Code-only pushes now run the changed modules' tests: `platform-setup` 307 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #483 (`09f2aa1`). Live 306 equalled the render of `fe45a33`; diff only
+  `builds.mjs.gz`, `build-runner.py`, checksum; smoke start passed; no build or import running. Guarded upgrade:
+  **307** (13:44:44–13:45:27 UTC); values unchanged, manifest equals render, `/api/projects` 200, `/github/login` 303.
+- **Verified (scenario 7 rerun):** a PRD push that only touched the failing test now fails its checks
+  (`BUILD_TESTED_MODULES:["e2e_probe"]`, "TestProbe.test_release_record … AssertionError") in 36 s; PRD kept serving.
+- Results of the full push/merge/failure run: `docs/testing/portal-browser-test-plan.md` section 10.
+
 
 Found by the Chrome end-to-end run on `build-e2e-test` (scenario 7): a push to PRD that only broke a test
 (`e2e_probe/tests/test_probe.py`, no version bump) deployed, because the check ran `--test-tags` only for modules

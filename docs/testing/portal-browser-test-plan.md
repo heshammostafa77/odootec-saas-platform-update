@@ -78,3 +78,58 @@ one at a time.
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 9.1 | R | History, Logs, Connect | Work as on Odoo 20 |
+
+## 10. Push, merge and failure scenarios (Odoo.sh workflow)
+Pushes are commits in GitHub's web editor (owner's Chrome); merges and rollbacks in the portal. After every step the
+branch head is compared with the serving revision (`hmlab.io/git-revision`, scenario 17), and PRD is probed every 2 s
+(`/web/login`) while it changes. Odoo.sh references: §4 branch matrix, §6 merges, §7 upgrades, §8.1 failures, §9.1 rollback.
+
+| # | Kind | Case | Expected |
+|---|---|---|---|
+| 10.1 | C | Push to STG-1 (comment in `probe.py`) | Checks pass; zero-downtime rollout |
+| 10.2 | C | Merge STG-1 → STG-2 with a version bump | Merge "via OdooTec"; full upgrade with maintenance |
+| 10.3 | C | Syntax error pushed to STG-2 | Checks fail naming file and line; STG-2 keeps serving |
+| 10.4 | R | Merge the broken STG-2 → PRD | Refused |
+| 10.5 | C | Merge STG-1 → PRD (code only) | Pre-update backup; no downtime |
+| 10.6 | C | Roll back that update | Rollback commit; previous revision served; no downtime |
+| 10.7 | C | PRD push that breaks only a test (no version bump) | Checks run the changed module's tests and fail; PRD unchanged |
+| 10.8 | C | Cleanup | Every branch green |
+| 10.9 | C | Conflicting edits, then merge | "GitHub found merge conflicts"; nothing merged |
+| 10.10 | R | Merge with nothing new | "No new code to merge" |
+| 10.11 | C | Push to the target after opening the preview | "Branches changed since the preview" |
+| 10.12 | C | Version bump on STG-1 | Full upgrade; database module version updated |
+| 10.13 | C | Data file change without a version bump | Code-only; database record unchanged |
+| 10.14 | C | Failing migration with a version bump (STG-2) | Checks fail; STG-2 keeps serving; fix-forward recovers |
+| 10.15 | C | Merge a version bump into PRD, then Roll back… | Maintenance plus pre-update backup; Roll back refuses and points to Restore |
+| 10.16 | C | New Development branch from Staging, then merge it into Staging | Listed under Development, checks pass, merge builds the target |
+| 10.18 | C | Rebuild STG-1 with fresh data | Production copy, neutralized: dummy mail server, crons off |
+| 10.19 | R | Production as a merge source | Not offered |
+
+### Results 2026-11-26 (`build-e2e-test`, `platform-setup` 306, then 307 from 10.7 rerun on)
+Times are queue → finished from the build record; "maint." is the PRD probe's 503 window.
+
+| # | Result | Time | Notes |
+|---|---|---|---|
+| 10.1 | Pass | 71 s (checks 33 s) | |
+| 10.2 | Pass | 91 s | ≈46 s maintenance; 0.7 → 0.8 |
+| 10.3 | Pass | 10 s | "SyntaxError … probe.py line 18" |
+| 10.4 | Pass | instant | Message repeats "review again" (open) |
+| 10.5 | Pass | 74 s | Pre-update backup 9 s; probe 42/42 OK |
+| 10.6 | Pass | 75 s | Probe 44/44 OK |
+| 10.7 | **Failed on 306, pass on 307** | 78 s / 36 s | 306 ran no tests on code-only pushes and deployed it; fixed by PR #483 |
+| 10.8 | Pass | 75 s | PRD test restored (code-only, probe 39/39) |
+| 10.9 | Pass | 68 s to resolve | The preview cannot predict conflicts |
+| 10.10 | Pass | instant | |
+| 10.11 | Pass | 69 s build | |
+| 10.12 | Pass | 94 s | ≈49 s maintenance; STG-1 database 20.0.1.0.9, PRD still 0.8 |
+| 10.13 | Pass | 70 s | Tested `e2e_probe`; record stayed `v1.0.1` |
+| 10.14 | Pass | 50 s | Earlier migration-only push passed checks, then superseded. Fix-forward (delete the migration) 95 s, full upgrade |
+| 10.15 | Pass | 96 s | Off-site pre-update backup; 503 maintenance 14:08:58–14:09:42 (≈44 s), 44 × 200 otherwise; Roll back refused |
+| 10.16 | Pass | Dev checks 181 s; STG-2 67 s | Ran on new branch `dev-s16` (old `dev-feature` uses an `addons/` layout and would duplicate the module) |
+| 10.17 | Pass | — | Serving = head after every success; unchanged after every failure |
+| 10.18 | Pass | 122 s | Mail server `invalid:1025`; 1/21 crons (Auto-vacuum); `database.is_neutralized`; Staging base URL |
+| 10.19 | Pass | — | No merge button on PRD |
+
+Observations, not fixed: the merge dialog defaults the target to PRD even for a Development source; a failing
+`post-migrate.py` is reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeats "review
+again"; a fresh Staging keeps Production's `database.uuid` (Odoo's neutralization does not change it).
