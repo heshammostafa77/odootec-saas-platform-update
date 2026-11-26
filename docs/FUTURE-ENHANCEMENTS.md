@@ -41,16 +41,37 @@ members when Production data is rolled back.
 
 ## 2. Running Development environments
 
-**Status:** suggested 2026-11-26 (gap 3).
+**Status:** design agreed 2026-11-26 with the owner; not built. Odoo.sh keeps every Development build's database for
+about three days; today our Development builds only run checks.
 
-**Today:** Development builds are checks only (fresh database, demo data, tests); there is nothing to open.
-Odoo.sh keeps a Development database for about three days, which you can connect to.
+**Decisions (owner, 2026-11-26):**
+- **Opt-in per branch:** a **Keep running** switch per Development branch (Branch Settings). Other branches stay
+  checks-only.
+- **Lifetime:** each push rebuilds it fresh (new database, demo data per the project's Development settings) and
+  restarts a **3-day** clock; then the environment is deleted automatically (the branch stays, the switch turns off).
+- **Limit:** the subscription's existing Development limit (`projectLimits(data).development`, default 2, 0–10),
+  plus the cluster capacity check used for Staging (`staging-capacity.mjs` admission).
+- **Size:** small fixed: one Odoo process (no workers), 1 GiB memory, 2 GiB database volume, no backups, no daily
+  schedule, neutralized like Staging (mail caught by the Mails tab).
 
-**Sketch:** an opt-in **Keep running** per Development branch: after passing checks, keep the check database
-behind a short-lived environment (small fixed size, demo data, mail blocked), stopped and deleted after N days
-or on the next push. It counts against cluster capacity like Staging (`staging-capacity.mjs`).
+**Implementation plan (separate PRs, each deployable on its own):**
+1. **Data model and provisioning.** Record field `developmentEnvironments` (JSON: branch, name
+   `<project>-dev-<sha12(branch)>`, host, configured, createdAt, expiresAt). A pilot built like `stagingPilot`
+   (`kind:'development'`). Turning the switch on: limit and capacity admission, reserve, `provisionProject` with the
+   small size, DNS. Turning it off or expiry: `deleteEnvironment` + remove the entry. Branch delete removes it too.
+2. **Builds.** `resolveEnvironment` returns the running Development pilot for a switched-on branch, so its push
+   builds and deploys it like Staging, with three differences: the check runs on an empty database
+   (`emptyDatabase`), demo data follows the Development setting, and the upgrade job first resets the environment's
+   database (new `BUILD_RESET_DATABASE` in `build-runner.py` / `build-runner-10.py`: drop and recreate `odoo`, then
+   install). No pre-update or rollback backup (nothing to keep). Each successful build moves `expiresAt` to +3 days.
+   Production and Staging paths must stay byte-for-byte unchanged; the existing builds tests guard that.
+3. **Expiry controller.** A reconcile loop (like the backup scheduler) deletes environments past `expiresAt` and
+   records it in History.
+4. **UI.** Branch Settings switch with the limit and expiry shown; the branch list marks running Development
+   branches; Connect, Logs and Mails (item 3) enabled for them; developer access as for their Staging.
 
-**To decide:** limits per project, size, lifetime and whether it is part of the subscription.
+**To decide while building:** whether Connect is offered to Developers on their own Development environments (Staging
+already allows it), and whether an expired environment's last build stays listed.
 
 ## 3. Mail catcher for Development
 
