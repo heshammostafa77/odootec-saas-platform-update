@@ -11,7 +11,7 @@ one at a time.
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 1.1 | R | Branch list | PRD under Production; STG-1, STG-2 under Staging; dev-feature, main under Development; status dots |
-| 1.2 | R | Top menu | Branches, Builds, Status, Settings open; Audit Logs/Documentation/FAQ marked unavailable |
+| 1.2 | R | Top menu | Branches, Builds, Status, Audit Logs, Settings open; Documentation/FAQ marked unavailable |
 | 1.3 | R | Tabs per kind | Production: Shell, Monitor, Logs, Backups, Settings. Staging adds **Mails**. Development: no Shell/Monitor/Logs/Backups/Mails |
 | 1.4 | R | Browser console | No errors while navigating |
 
@@ -28,7 +28,7 @@ one at a time.
 |---|---|---|---|
 | 3.1 | R | Builds list | Production, Staging, Development sections; filters by environment and text |
 | 3.2 | R | Build logs | Errors/warnings and full log tabs; level filter; download name |
-| 3.3 | R | Roll back… | Only on the newest successful PRD build; preview shows now-running → returns-to and files; "Data is kept"; Cancel |
+| 3.3 | R | Roll back… | Only on the newest successful PRD build; preview shows now-running → returns-to and files; Code only / Code and data with reasons; Cancel |
 | 3.4 | C | Roll back (code only) | Rollback commit on PRD, build runs, Production returns to the previous revision |
 | 3.4a | C | Roll back (code and data) | After an update that upgraded a module and a record written since: Code and data offered (Code only greyed with the reason); data-loss line; button disabled until the project name is typed; Backups shows *Code and data rollback*; maintenance, then the previous revision served, the record gone, a *Before rollback* backup, a rollback commit and its build; Audit Logs "Code and data" |
 | 3.5 | R | Rebuild with fresh data (Staging) | Confirmation dialog explains data replacement; Cancel |
@@ -62,7 +62,7 @@ one at a time.
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 6.1 | R | Logs | "health checks hidden"; no `/web/login?db=odoo` 200 lines; search and level filters |
-| 6.2 | R | Monitor | Charts load |
+| 6.2 | R | Monitor | System, Storage and HTTP sections load (charts, tiles, donuts, deploy markers) |
 | 6.3 | R | Mails (STG-1) | Lists the digest mail; opens as plain text; links listed; Production has no Mails tab |
 | 6.4 | R | Shell | Opens and shows the OdooTec banner; exit without commands |
 | 6.5 | R | Status page | Off-site backup storage and Production database wording; no internal IPs or "HMLAB" |
@@ -149,6 +149,23 @@ Observations: the merge dialog defaulted the target to PRD even for a Developmen
 was reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeated "review again". All three
 fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging keeps Production's
 `database.uuid` (Odoo's neutralization does not change it).
+
+### Results 2026-11-26, batch 2 (`platform-setup` 314, then 315 from the 5.7 retest)
+| # | Result | Time | Notes |
+|---|---|---|---|
+| 5.9 | Pass | 8 s backup | Comment shown; download 4.3 MB ZIP `<project>-<backup id>.zip` with `dump.sql` + `manifest.json` (attachments are in the dump; no separate filestore) |
+| 5.4 | Pass | check 31 s; 54 s confirm → Ready | 503 maintenance ≈51 s |
+| 5.10 | Pass | — | Value changed after the backup restored; *Before import* safety backup listed |
+| 5.7 | **Failed on 314, pass on 315** | check 33 s; 56 s confirm → Ready | 314: safety backup *AccessDenied* (prefix `-import-rollback` not allowed by the scoped key), STG-1 unchanged; fixed by #506. 315: Production data loaded, STG-only value gone, mail `invalid:1025`, 1/21 crons, neutralized, Staging base URL |
+| 5.8 | Pass | 7 s | Staging backup listed with comment; ZIP download |
+| 4.7 | Blocked | — | Project limit of 2 Staging environments reached; needs a higher limit or STG-2 deleted |
+| 7.5 | Pass (limit) | — | "This project has reached its limit of 2 Staging environments"; button stays off |
+| 6.6 | Pass | — | Chatter message to a test contact listed "Not sent (Staging)" with text and links. Odoo's invitation (immediate send) is refused and kept nowhere on neutralized Staging. Cosmetic: preview text shows as a duplicate first line; empty From |
+| 6.4, 6.7 | Pass | — | Banner, `pwd`, `ls`, `exit` (banner lists `hmlab-storage`: wording, see 12.4) |
+| 2.3, 2.4 | Pass | — | STG-1 as administrator; PRD as internal user (not admin). STG-1 shows Connect as only after its next deploy |
+| 9.1 | History, Connect pass; Logs **failed on 314, opens on 315** | — | "Log response exceeded the size limit" (Odoo 10's 3,000-line tail); #506 keeps the newest lines. Live check on 315 ran on a short log (pod restarted 19:58) |
+| 9.2 | Pass | 62 s | README push; no downtime; warning "Odoo 10: repository tests are not run by the platform checks" |
+| 9.3 | Pass | 10 s | "SyntaxError: invalid syntax in probe10/__manifest__.py line 1"; PRD kept serving; cleanup push deployed (106/106 probes 200) |
 
 ## 11. More failure cases
 | # | Kind | Case | Expected |
