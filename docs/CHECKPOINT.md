@@ -23,6 +23,31 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Production rollback "Code and data" (2026-11-26, built; not deployed)
+
+From `docs/FUTURE-ENHANCEMENTS.md` (was item 1; removed there, 5 items left). Builds → **Roll back…** on the newest
+successful Production build now offers **Code only** (unchanged: a rollback commit, data kept, only for updates without
+module installs or upgrades) or **Code and data**:
+
+- **Code and data** restores the update's own *Before update* backup (`update-<build>`, must be completed and taken on
+  the previous revision) and deploys the pod template that served before the update (`state.previous.template` of the
+  build record, `builds.rollbackTemplate`). It reuses the Restore path in `project-imports.mjs` (`rollbackRestore`):
+  isolated check of the backup against the **previous** code (`IMPORT_REVISION` = previous revision), no second
+  confirmation, maintenance, *Before rollback* safety backup, restore, deploy previous template, readiness; on failure
+  the safety backup **and the current template** return. When Ready, phase `committing` adds the rollback commit on
+  GitHub (fast-forward only, safe to repeat) and queues its build (same files as what runs, so a code-only rollout).
+  A GitHub refusal there is reported on the operation (`gitWarning`), not rolled back.
+- **Decisions taken (owner may change):** not offered for SaaS subscriptions (`saasOrderId`); offered while the
+  Before update backup exists (pre-update backups are kept 7 days); recorded in Audit Logs as *Roll back* with
+  "Code and data" or "Code only"; no member notification. The user types the project name; the dialog says since when
+  data is lost.
+- Backups → Import history labels the operation *Code and data rollback* with from → to, who, and the commit.
+- Tests: `apps/portal/tests/rollback-code-and-data.test.mjs` (preview, refusals, full reconcile run, failure path,
+  GitHub refusal, idempotent commit), `apps/ui/tests/project-rollback.test.mjs`. Guide 3.6 and image 46.
+- **Not yet tested live.** After deploy: on `build-e2e-test`, push a module version bump to PRD (update with upgrade),
+  write a record, then Roll back… → Code and data; expect the record gone, the previous revision served, a
+  *Before rollback* backup, and a rollback commit plus its build (test plan 3.4a).
+
 ## Project Audit Logs: `platform-setup` 312, `platform-ui-preview` 134 (2026-11-26, deployed)
 
 - **Feature:** PR #500 (`764e608`): Project → Audit Logs (Odoo.sh style). Owner decisions: 90-day retention (30 on

@@ -30,6 +30,7 @@ one at a time.
 | 3.2 | R | Build logs | Errors/warnings and full log tabs; level filter; download name |
 | 3.3 | R | Roll back… | Only on the newest successful PRD build; preview shows now-running → returns-to and files; "Data is kept"; Cancel |
 | 3.4 | C | Roll back (code only) | Rollback commit on PRD, build runs, Production returns to the previous revision |
+| 3.4a | C | Roll back (code and data) | After an update that upgraded a module and a record written since: Code and data offered (Code only greyed with the reason); data-loss line; button disabled until the project name is typed; Backups shows *Code and data rollback*; maintenance, then the previous revision served, the record gone, a *Before rollback* backup, a rollback commit and its build; Audit Logs "Code and data" |
 | 3.5 | R | Rebuild with fresh data (Staging) | Confirmation dialog explains data replacement; Cancel |
 
 ## 4. Staging and merging

@@ -194,16 +194,22 @@
   <div class="step">
     <h3><span class="n">3.6</span>Roll back a Production update</h3>
     <p>If an update deployed successfully but has a problem, project Admins can select <strong>Roll back…</strong> on the newest successful Production build. The dialog shows the revision that is running, the one Production returns to, and the files that change back.</p>
-    <p>Rolling back adds a new commit on the Production branch with the files of the previous revision, so GitHub always matches what runs. That commit goes through the normal pipeline: checks, a pre-update backup and a rollout without downtime. <strong>Data is kept</strong>: records created or changed since the update stay.</p>
-    <p>It is offered only for code-only updates. If the update installed or upgraded modules, the dialog explains that older module code cannot run on the upgraded database. Push a fix instead, or bring the data back: in <strong>Backups</strong>, tick <strong>Show system backups</strong> and select <strong>Restore…</strong> on the update's <em>Before update</em> backup (step 5.2). Then roll back or fix the code so it matches the restored data.</p>
+    <p>The dialog offers two choices under <em>What to roll back</em>. If a choice is not possible for this update, it is greyed out with the reason.</p>
+    <ul>
+      <li><strong>Code only</strong> (data is kept): a new commit on the Production branch with the files of the previous revision, so GitHub always matches what runs. That commit goes through the normal pipeline: checks, a pre-update backup and a rollout without downtime. Records created or changed since the update stay. It is offered only for code-only updates: older module code cannot run on a database where the update installed or upgraded modules.</li>
+      <li><strong>Code and data</strong>: Production returns to the update's <em>Before update</em> backup and runs the previous revision again. <strong>Data written since that backup is lost</strong>; the dialog says since when, and you type the project name to confirm. The backup is first checked in an isolated database against the previous code while Production keeps serving. Then Production shows the maintenance page, a <em>Before rollback</em> safety backup of the current data is taken (so the rollback itself can be undone with <strong>Restore…</strong>), the backup is restored and the previous revision deployed. If Odoo is not Ready, the safety backup and the current code return. When Production is Ready, the same rollback commit is added on GitHub. Follow it in <strong>Backups</strong>, <em>Import history</em> (<em>Code and data rollback</em>). It is offered while the update's <em>Before update</em> backup is kept (7 days), not for SaaS subscriptions, and it is recorded in Audit Logs.</li>
+    </ul>
+    <p>For an older update, push a fix, or bring the data back by hand: in <strong>Backups</strong>, tick <strong>Show system backups</strong> and select <strong>Restore…</strong> on a backup (step 5.2).</p>
     <p class="howto-title">To roll back the latest Production update</p>
     <ol class="howto">
       <li>Open <strong>Builds</strong> in the top bar.</li>
       <li>Under <em>Production</em>, find the newest successful build (it shows <strong>Connect ↗</strong> and <em>Deployment ready</em>) and select <strong>Roll back…</strong>.</li>
       <li>Check the dialog: <em>Now running</em> is the current revision and <em>Returns to</em> the previous one. Open <em>N files will return to …</em> to see which files change back.</li>
-      <li>Select <strong>Roll back Production</strong>, or <strong>Cancel</strong>. A new build card appears for the rollback commit; follow it like any update.</li>
+      <li>Choose <strong>Code only</strong> or <strong>Code and data</strong>. For Code and data, read the data-loss line and type the project name.</li>
+      <li>Select <strong>Roll back Production</strong> (or <strong>Roll back code and data</strong>), or <strong>Cancel</strong>. Code only: a new build card appears for the rollback commit; follow it like any update. Code and data: follow it in <strong>Backups</strong>; Production shows the maintenance page for a few minutes, then the rollback commit's build card appears.</li>
     </ol>
     <figure><img src="images/portal/37-rollback.jpg" alt=""><figcaption>Roll back Production: the running revision, the revision it returns to and what happens to data (sample data).</figcaption></figure>
+    <figure><img src="images/portal/46-rollback-code-and-data.jpg" alt=""><figcaption>Code and data: the data-loss line, the four steps and the project name to type (sample data).</figcaption></figure>
   </div>
 </section>
 
