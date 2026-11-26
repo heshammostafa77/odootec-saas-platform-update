@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Production rollback "Code and data" (2026-11-26, built; not deployed)
+## Production rollback "Code and data": `platform-setup` 313, `platform-ui-preview` 135 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #502 (`562127e`). Live 312/134 equalled renders of `dd12b32`; diff only
+  `builds.mjs.gz`, `github.mjs.gz`, `project-imports.mjs.gz`, `project-audit.mjs`, `project-rollback.mjs`, checksum
+  and the UI bundle; smoke start passed; no build or import running. Guarded upgrade: **313** and **135**
+  (19:00:36–19:01:28 UTC); values unchanged, manifests equal renders, portal 200/303/200, no errors in the log.
+- **Checked in Chrome (preview only, cancelled):** `build-e2e-test` PRD Roll back…: the latest update (94fe6e5, merge
+  of STG-1) upgraded modules, so Code only is greyed with the reason; Code and data offers
+  `update-ca26ab8cc1d8254f80580923aedeaaea` (taken 16:09:13 UTC) returning to 51b366b; button disabled until the project
+  name is typed. Nothing was rolled back.
 
 From `docs/FUTURE-ENHANCEMENTS.md` (was item 1; removed there, 5 items left). Builds → **Roll back…** on the newest
 successful Production build now offers **Code only** (unchanged: a rollback commit, data kept, only for updates without
