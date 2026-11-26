@@ -86,3 +86,28 @@ to sign in. Run after the readiness check; a failure rolls back like a failed re
 updates) or marks the build "deployed with failing smoke tests" with the rollback action highlighted.
 
 **To decide:** where test credentials are stored (a Kubernetes Secret, never the record), and timeouts.
+
+## 6. Audit Logs page
+
+**Status:** suggested 2026-11-26 by the owner, from Odoo.sh's **Audit Logs** menu (one list per project: date
+(UTC), user, stage, action, extra information; filter and sort; the last 30 days on screen, up to one year as XLS or
+CSV for project administrators).
+
+**Today:** the portal's **Audit Logs** menu is shown as unavailable. What happened is scattered: Shell sessions are
+recorded as their own records (`project-shell.mjs`); Connect as is written only to the portal's container log
+(`github.mjs`, "Connect as: …"), which rolls over; merges and rollbacks carry `Merged-by:` / `Rolled-back-by:` in the
+commit; builds, imports, restores and backups have their own records with times but not always the person who
+started them.
+
+**Sketch:** one append-only audit store per project, written by the portal at the moment of each action: date (UTC),
+GitHub user, environment (Production, Staging name, Development branch), action and a short detail. Actions:
+Connect as (which Odoo user), Shell opened and closed, Open database logs, merge, roll back, rebuild with fresh
+data, create and delete Staging, create, download and restore backups, import and load a Production backup,
+settings and collaborator changes, sign-in. An **Audit Logs** page for project Admins (Developers see nothing, or
+only their own Staging) with filter, sort, paging over 30 days, and an XLS/CSV download covering one year. Stored in
+the platform's PostgreSQL (not ConfigMaps, which do not scale to a year of rows), never containing passwords,
+tokens or Odoo data.
+
+**To decide:** where it is stored and how it is backed up; retention (one year, as Odoo.sh); whether Developers see
+their own entries; whether failed attempts (refused merges, denied Connect as) are logged; whether to backfill
+from existing records.
