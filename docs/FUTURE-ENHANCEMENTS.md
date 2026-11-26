@@ -111,3 +111,23 @@ tokens or Odoo data.
 **To decide:** where it is stored and how it is backed up; retention (one year, as Odoo.sh); whether Developers see
 their own entries; whether failed attempts (refused merges, denied Connect as) are logged; whether to backfill
 from existing records.
+
+## 7. CPU split by HTTP and cron workers (Monitor → System)
+
+**Status:** pending, owner decision 2026-11-26 (from Odoo.sh's System CPU chart: Other, Cron Worker, HTTP Workers,
+Postgresql).
+
+**Today:** Monitor → System → CPU shows Odoo and PostgreSQL as a share of the environment's CPU limit
+(`platform-setup` 311). Kubernetes measures CPU per container, and Odoo's main process, its prefork HTTP and cron
+workers and the gevent worker all run in one container with the same command line, so the platform cannot tell
+them apart from outside.
+
+**Sketch:** the platform's Odoo module (which already exports the `hmlab_odoo_*` metrics) counts CPU time per worker
+type: each prefork worker knows whether it is `WorkerHTTP` or `WorkerCron`, and the main and gevent processes are
+"Other". A counter such as `hmlab_odoo_cpu_seconds_total{worker="http|cron|other"}` (from `resource.getrusage` or
+`/proc/self/stat`, added at each request or cron run and on a timer) feeds a stacked CPU chart: Other, Cron Worker,
+HTTP Workers, PostgreSQL. Alternative: run cron in its own container (`--no-http` with cron threads, HTTP with
+`--max-cron-threads=0`), which gives the split from container metrics but changes how environments run.
+
+**To decide:** in-module counters or a separate cron container; Odoo 10 support (older worker classes); how
+threaded (non-prefork) environments are labelled.
