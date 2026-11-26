@@ -23,6 +23,35 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Create Staging: name messages and duplicate names refused: branch `fix/staging-name-checks` (2026-11-26, PR open, not deployed)
+
+Owner report: Create Staging gives no message for an invalid name, and a duplicate name is not blocked in the UI.
+Findings:
+
+- **UI:** an invalid name only disabled **Create branch**; the dialog compared the name with Production only, never
+  with the branch list it already had.
+- **Server (`forkStaging`, `github.mjs`):** a name that already exists on GitHub was reserved as a Staging slot first.
+  A Development branch ahead of Production was then **turned into Staging (with a Production data copy)**;
+  otherwise the fork failed ("does not descend from the reserved Production commit") but **left the reserved slot**
+  in the record, counting against the Staging limit.
+
+Fix:
+
+- UI: `stagingNameProblem` (`branch-actions.ts`) explains length, first character, allowed characters, the
+  Production name and an existing branch (GitHub branches plus Staging environments, any letter case); shown under
+  the field (`role="alert"` when there is a problem), and the button stays off. Workspace passes the branch list.
+- Server: before reserving, a name that exists on GitHub is refused (409 "A branch named X already exists"); nothing
+  is reserved. A Staging name that differs only in letter case is refused. A repeated fork of the same reserved or
+  finished Staging stays idempotent (an uncertain-result retry is safe), as the existing test requires.
+- **Release space:** `projects.html.gz` (the old Projects page, 128 KB) left the `platform-setup` release
+  (`.helmignore`, `setup.yaml`); `platform-ui-preview` already serves `/projects` (HTTPRoute), and the DigitalOcean
+  plan installs `apps/ui/chart` too. `server.mjs` answers `/projects` with a short "temporarily unavailable" page
+  if that route is ever missing. The repository copy stays for UI style tests. Release record 850,760 bytes
+  (was 943,652; budget 943,718).
+- **Checks:** `scripts/check.sh` passes; new tests (server: existing GitHub branch refused with nothing reserved,
+  letter-case duplicate; UI: messages, wiring). Smoke start of the rendered ConfigMap reached
+  `SETUP_PASSWORD is required`. Not checked visually in a browser.
+
 ## Health checks no longer fill odoo.log: `platform-setup` 294, `platform-ui-preview` 118 (2026-11-25, deployed)
 
 - **Deploy (owner approved):** #456 + #457 (`f4253da`). Live 293 equalled a render of `main` before #456 (`727bfef`);
