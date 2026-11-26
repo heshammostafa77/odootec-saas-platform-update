@@ -35,7 +35,7 @@ export async function mergeBranchCode({pilot, source, target, stages, expired, b
   const ready = async (kind, branch, sha) => {
     const result = await kubernetes('/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + kind.deployment);
     const reason = await notReadyReason({label: kind.label, branch, sha, result, buildLock, builds: () => builds(branch)});
-    if (reason) fail(reason + ' Close this dialog and review the merge again.');
+    if (reason) fail(reason); // The reason already says what to do (push again, wait for the build).
   };
   // The source has passed: a deployed environment is Ready on its commit; Development checks passed.
   // Production is checked first when it is the target, so its state is reported before the source's.

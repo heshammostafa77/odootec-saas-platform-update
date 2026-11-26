@@ -89,12 +89,15 @@ export function failureReason(log) {
   }
   if (exceptionAt >= 0) {
     let reason = lines[exceptionAt];
+    // Only this exception's own traceback: an earlier, unrelated traceback must not name the file.
     const before = lines.slice(Math.max(0, exceptionAt - 40), exceptionAt);
-    const file = [...before].reverse().find(line => /^\s*File "\/work\/addons\/[^"]+", line \d+/.test(line));
+    const start = before.findLastIndex(line => /^Traceback \(most recent call last\)/.test(line));
+    const file = [...before.slice(start + 1)].reverse().find(line => /^\s*File "\/work\/addons\/[^"]+", line \d+/.test(line));
     const loading = [...lines.slice(0, exceptionAt)].reverse().map(line => /odoo\.modules\.loading: loading (\S+)/.exec(line)?.[1]).find(Boolean);
-    if (file && /^SyntaxError|^IndentationError/.test(reason)) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
+    // Repository code in the traceback (a migration, a model, a syntax error) is where to look; otherwise the data file
+    // Odoo was loading (an XML or CSV error raised inside Odoo itself).
+    if (file) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
     else if (loading && /\//.test(loading)) reason += ' while loading ' + loading;
-    else if (file) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
     return reason.slice(0, 600);
   }
   const error = [...lines].reverse().map(line => odooLine.exec(line)).find(entry => entry && ['ERROR', 'CRITICAL'].includes(entry[1]));

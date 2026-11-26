@@ -130,6 +130,7 @@ Times are queue → finished from the build record; "maint." is the PRD probe's 
 | 10.18 | Pass | 122 s | Mail server `invalid:1025`; 1/21 crons (Auto-vacuum); `database.is_neutralized`; Staging base URL |
 | 10.19 | Pass | — | No merge button on PRD |
 
-Observations, not fixed: the merge dialog defaults the target to PRD even for a Development source; a failing
-`post-migrate.py` is reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeats "review
-again"; a fresh Staging keeps Production's `database.uuid` (Odoo's neutralization does not change it).
+Observations: the merge dialog defaulted the target to PRD even for a Development source; a failing `post-migrate.py`
+was reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeated "review again". All three
+fixed in branch `fix/merge-default-and-messages` (pending deploy). Not fixed: a fresh Staging keeps Production's
+`database.uuid` (Odoo's neutralization does not change it).
