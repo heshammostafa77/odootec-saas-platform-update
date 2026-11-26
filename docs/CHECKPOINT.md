@@ -23,6 +23,19 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Storage monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+
+- Metrics collector (`project-provisioning.yaml`, CNPG custom query `odoo_storage`): `cnpg_odoo_storage_attachments_bytes`
+  (ir_attachment with TOAST and indexes; attachments live in PostgreSQL), `_tables_bytes`, `_toast_bytes`,
+  `_indexes_bytes` for the other user tables. Sizes only; checked as `cnpg_metrics_exporter` on `build-e2e-test`.
+  History starts at the deploy.
+- `storage-breakdown.mjs` (new, in `setup.yaml`): read-only psql on the environment's primary for the Breakdown,
+  Filestore (by type from `file_size`, with counts) and Database (top 6 + Other tables) donuts; cached 5 minutes;
+  returned as `storage` by `/api/project-monitor` (null if it cannot be read). Reads Production's size metadata too.
+- `project-monitor.json`: stacked **Storage over time** (`stack: true`) with deploy markers. UI: stacked areas, donuts
+  (validated palette on the dark surface; part colours shared with the stacked chart), Storage open by default.
+- Deploy: `platform-setup` and `platform-ui-preview`.
+
 ## HTTP monitoring like Odoo.sh: `platform-setup` 309, `platform-ui-preview` 131 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #493 (`15895de`). Live 308/130 equalled renders of `00085bb`; diff only

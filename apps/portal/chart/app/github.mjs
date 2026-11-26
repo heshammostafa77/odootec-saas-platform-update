@@ -18,6 +18,7 @@ import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
 import { productionRollback } from './project-rollback.mjs';
 import { stagingMails } from './staging-mails.mjs';
+import { storageBreakdown } from './storage-breakdown.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
@@ -2115,6 +2116,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // Dynamic projects sign with the key stored in their own Secret, which Odoo also reads.
   const odooConnectUsers = connectUsers({ kubernetes });
   const readStagingMails = stagingMails({ kubernetes });
+  const readStorage = storageBreakdown({ kubernetes });
   const connectAvailable = pilot => pilot.dynamic ? true : Boolean(pilot.addon ? credentials.connectKey : credentials.pilotConnectKey);
   const connectKey = async pilot => pilot.dynamic ?
     readTenantSecret(kubernetes, pilot.workloadNamespace, pilot.project, 'signing-key') :
@@ -3155,7 +3157,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         // Deploy, rollback and restore markers for the charts; monitoring still answers if the records cannot be read.
         const [buildList, importList] = await Promise.all([builds ? builds.list(name, branch).catch(() => []) : [],
           imports ? imports.list(name, branch).then(result => result.imports || []).catch(() => []) : []]);
-        send(200, {...monitor, markers: monitorMarkers({builds: buildList, imports: importList, environment, start: monitor.start, end: monitor.end})});
+        // Storage breakdown (sizes only; cached five minutes). Monitoring still answers without it.
+        const storage = await readStorage({namespace: pilot.workloadNamespace, cluster: environment + '-db'}).catch(() => null);
+        send(200, {...monitor, markers: monitorMarkers({builds: buildList, imports: importList, environment, start: monitor.start, end: monitor.end}), storage});
       } else if (path === '/api/project-logs' && req.method === 'GET') {
         res.setHeader('Cache-Control', 'no-store');
         if (!session || !role && !projectAdministrator) {

@@ -607,3 +607,11 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .monitor-tile{margin:auto 0;white-space:nowrap;font-size:clamp(20px,2.2vw,34px);line-height:1.1;font-weight:600;color:#8bd178;text-align:center;font-variant-numeric:tabular-nums}
 @media(min-width:900px){.monitor-grid--http{grid-template-columns:repeat(6,minmax(0,1fr))}.monitor-grid--http>.monitor-card{grid-column:span 3}.monitor-grid--http>.monitor-card--tile{grid-column:span 1}}
 .monitor-marker{cursor:help}
+/* Monitor storage donuts. */
+.monitor-grid--storage{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.monitor-donut{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.monitor-donut svg{flex:0 0 auto}
+.monitor-donut-total{fill:#e1e6ed;font-size:15px;font-weight:650}.monitor-donut-caption{fill:#bec8d4;font-size:11px}
+.monitor-donut-legend{list-style:none;margin:0;padding:0;flex:1 1 150px;min-width:0;font-size:12px}
+.monitor-donut-legend li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 7px;align-items:center;padding:3px 0;border-bottom:1px solid #343941}
+.monitor-donut-legend i{width:10px;height:10px;border-radius:2px}.monitor-donut-legend span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e1e6ed}
+.monitor-donut-legend strong{color:#e1e6ed;font-weight:600;white-space:nowrap}.monitor-donut-legend small{grid-column:2/4;color:#bec8d4}

@@ -188,7 +188,7 @@ export async function projectMonitor({prometheusUrl, environment, hours, namespa
         points: (series.values || [series.value]).map(([t, value]) => [t, Number.isFinite(Number(value)) ? Number(value) : null])
       }));
     }));
-    return { title: panel.title, description: panel.description, type: panel.type,
+    return { title: panel.title, description: panel.description, type: panel.type, ...(panel.stack && { stack: true }),
       unit: panel.fieldConfig.defaults.unit, error: queries.some(q => q.status === 'rejected'),
       series: queries.flatMap(q => q.status === 'fulfilled' ? q.value : []) };
   }));
