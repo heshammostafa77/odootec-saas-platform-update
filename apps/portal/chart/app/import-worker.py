@@ -105,7 +105,14 @@ def restore(source,replace=False):
         connection.cursor().execute('SELECT pg_advisory_lock(704821914241)')
         if replace:subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-c','DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION odoo;'],check=True,stdout=subprocess.DEVNULL)
         restricted_sql(source,ROOT/'restricted.sql')
-        subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-f',str(ROOT/'restricted.sql')],check=True,stdout=subprocess.DEVNULL)
+        # Each dump statement commits on its own; waiting for a disk flush per commit made a 34 MB dump take
+        # 152 s instead of 5 s (measured 2026-11-26). synchronous_commit=off for this session only skips that
+        # wait and, unlike --single-transaction, holds no lock per created table, so large databases cannot run
+        # out of lock slots. A failed replay is handled as before (throwaway check database; safety backup).
+        subprocess.run(['psql','-X','-v','ON_ERROR_STOP=1','-f',str(ROOT/'restricted.sql')],check=True,stdout=subprocess.DEVNULL,
+                       env={**os.environ,'PGOPTIONS':(os.environ.get('PGOPTIONS','')+' -c synchronous_commit=off').strip()})
+        # One synchronous commit flushes the whole replay to disk before the next step relies on it.
+        connection.cursor().execute('CREATE TEMP TABLE hmlab_restore_flush(); DROP TABLE hmlab_restore_flush')
     finally:connection.close()
 
 

@@ -23,7 +23,32 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Restore report mail flag: branch `fix/restore-report-mail-flag` (2026-11-26, PR open, not deployed)
+## Faster restores and imports: branch `perf/restore-single-transaction` (2026-11-26, PR open, not deployed)
+
+The owner's restore took 7 min 32 s with Odoo stopped about 4 min 10 s: validate 181 s, safety backup 8 s,
+apply 207 s, for a 4 MiB backup (34 MB SQL, about 8,500 statements). Cause: `import-worker.py` `restore()` replays the
+dump with `psql -f`, one commit per statement, each waiting for a WAL flush (`WalSync`, seen live).
+
+Measured in a throwaway namespace on the same node (`k8s-w02`), same dump (copied from `build-e2e-test`, deleted after):
+per-statement commits 152 s; `synchronous_commit=off` 4.6 s; `--single-transaction` 5.1 s. Chosen:
+`synchronous_commit=off` for the replay session only (`PGOPTIONS`). One transaction would hold a lock on every created
+relation until commit: `build-e2e-test` already has 1,791 relations against about 6,400 lock slots
+(`max_locks_per_transaction` 64 × 100 connections), so a large database could fail with "out of shared memory".
+A synchronous commit after the replay flushes it all to disk. The worker's own `restore()`: **167.4 s → 5.8 s**;
+both databases dump byte-identical. Applies to the import check and apply steps, uploads and Restore alike.
+
+Not changed: `build-runner.py` restores rollback snapshots with `pg_restore --single-transaction`; that has the same
+per-relation lock limit for very large databases (not seen yet).
+
+## Restore report mail flag: `platform-setup` 301 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #468 (`a1cbc06`), after the owner's restore completed and with no import or build
+  running. Live 300 equalled a render of `bcbadb8`; smoke start passed. Guarded upgrade: **301** (10:36:33–10:37:15 UTC).
+  Diff: `project-import-worker` `import.py`, checksum. Manifest equals render; values unchanged; `/api/projects` 200,
+  `/github/login` 303, `/projects` 200; the live import worker has the fix.
+- The restore itself (`build-e2e-test` PRD, "Test Backup" of 2026-11-25 12:29) completed at 10:27:41 UTC; Odoo 1/1,
+  `/web/login` 200.
+
 
 The owner's first real restore (`build-e2e-test` PRD, manual backup "Test Backup" of 2026-11-25 12:29) passed
 validation in 3 minutes (10:20:09–10:23:14 UTC; 66 attachments, 54 modules) and waits at Review and import. Its
