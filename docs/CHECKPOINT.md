@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Browser test findings fixed: branch `fix/user-facing-wording` (2026-11-26, PR open, not deployed)
+## Browser test findings fixed: `platform-setup` 306, `platform-ui-preview` 127 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #481 (`358662e`). Live 305/126 equalled renders of `9fe4822`; no import or build
+  running; smoke start passed. Guarded upgrade with automatic rollback: **306** and **127** (12:46:19–12:47:10 UTC).
+  Diff: `builds`/`project-imports` `.mjs.gz`, `public-text.mjs`, checksum, UI bundle (`index-0ca5Ger6.js`).
+  Manifests equal renders; values unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200.
+- **Checked in Chrome:** `build-e2e-test` PRD Backups has no "Kubernetes" text (the old import shows "The import
+  service could not complete this step."); none of the 20 History commit lines has a `Merged-by:`/`Rolled-back-by:`
+  tooltip.
+
 
 Read-only Claude in Chrome run on `build-e2e-test` (plan `docs/testing/portal-browser-test-plan.md`): navigation,
 History, Connect as, Builds, Roll back preview, build logs, Create Staging name checks, merge preview, Backups
