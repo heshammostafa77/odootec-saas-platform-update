@@ -3,19 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## External-disk backup: third run, My Passport only (2026-11-26)
+## External-disk backup: third run on both disks (2026-11-26)
 
-`providers/hmlab/ext-backup/run.sh` (unchanged) ran onto the **WD My Passport 4 TB** disk, which now
+`providers/hmlab/ext-backup/run.sh` (unchanged) ran onto **both external disks**. Each now
 holds `HMLAB-backup/2026-11-19/`, `2026-11-21/` and `2026-11-26/`. Details:
 [doc 16, Third run](handover/16-external-disk-backup-plan.md#third-run-2026-11-26).
 
-- 20:34–20:48 UTC, **34 GB**, etcd rev 23162649 (376 MB), registry **282/282 tags**.
-- **Checks passed:** platform and Store dumps read back (11 and 12 table-data entries), VM 201 and
+- **WD My Passport 4 TB:** 20:34–20:48 UTC, **34 GB**, etcd rev 23162649 (376 MB), registry **282/282 tags**.
+- **Seagate 2 TB (`Transcend`):** 20:54–21:09 UTC, **33 GB**, etcd rev 23180817 (376 MB), registry **282/282 tags**.
+- **Checks passed on both:** platform and Store dumps read back (11 and 12 table-data entries), VM 201 and
   template images decrypted and `zstd -t` tested, `SHA256SUMS` written.
-- Disk unmounted; no temporary files left on `k8s-cp01` or `hmlab2`. Odoo instances still excluded.
-  Credential files encrypted with the etcd snapshot key, which is not on the disk.
-- **Open:** the Seagate 2 TB disk's latest copy is still 2026-11-21; run it there next time it is
-  plugged in. Keep one disk away from the lab.
+- Both disks unmounted; no temporary files left on `k8s-cp01` or `hmlab2`. Odoo instances still excluded.
+  Credential files encrypted with the etcd snapshot key, which is not on the disks.
+- **Open:** keep one disk away from the lab.
 
 ## Portal outage 2026-11-25 20:53–21:03 UTC: deploy of #456 rolled back (`platform-setup` 292 failed, 293 = 291)
 
