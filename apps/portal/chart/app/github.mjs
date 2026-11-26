@@ -19,7 +19,7 @@ import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRep
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
-import { productionRollback } from './project-rollback.mjs';
+import { productionRollback, rollbackCommit, rollbackMessage } from './project-rollback.mjs';
 import { stagingMails } from './staging-mails.mjs';
 import { storageBreakdown } from './storage-breakdown.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
@@ -2318,7 +2318,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   let imports;
   const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project)),
     stages:async parent=>stagingEnvironments(parent.record.data).filter(s=>s.configured&&!s.deleting&&!s.legacy).map(s=>stagingPilot(parent,s))});
-  imports = projectImports({kubernetes,catalogRequest,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
+  // Code and data rollback: once Production is Ready on the restored data, add the rollback commit and queue its build
+  // (the same files as what now runs, so it rolls out without module changes).
+  const rollbackGitCommit = async s => {
+    const {fullName, from, to, fromMessage, by} = s.rollback;
+    const sha = await rollbackCommit({apiRequest, installationToken, fullName, branch: s.branch, from, to,
+      message: rollbackMessage({branch: s.branch, from, to, fromMessage, by, data: true})});
+    const pilot = (await dynamicProjects()).find(p => p.project === s.project);
+    if (pilot) try {
+      await deployPush({repository:{id:pilot.record.data.repositoryId,full_name:fullName},ref:'refs/heads/' + s.branch,after:sha,
+        head_commit:{message:'Roll back ' + s.branch + ' to ' + to.slice(0,7) + ' via OdooTec'}}, () => {});
+    } catch (error) { console.error('Rollback committed; build enqueue will rely on GitHub webhook:', error.message); }
+    return sha;
+  };
+  imports = projectImports({kubernetes,catalogRequest,config,backups,rollbackCommit:rollbackGitCommit,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
@@ -2930,7 +2943,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           : await operation();
         send(status,body);
       } else if (path === '/api/project-rollback' && ['GET','POST'].includes(req.method)) {
-        // Production "Roll back this update" (code only): a Git commit restoring the previous revision's files.
+        // Production "Roll back this update": Code only (a Git commit restoring the previous revision's files) or
+        // Code and data (restore the update's Before update backup and deploy the previous revision; project-rollback.mjs).
         if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
             req.headers['x-hmlab-project'] !== '1' || req.headers['x-hmlab-confirm-project'] !== url.searchParams.get('project')))) {
           send(403, {error:'Only project administrators can roll back Production.'}); return true;
@@ -2941,7 +2955,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           try {
             const result = await productionRollback({pilot,expired:subscriptionPaused,buildLock,kubernetes,apiRequest,installationToken,by:session.login,
               listBuilds:(project,branch)=>builds.list(project,branch),
-              ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],from:url.searchParams.get('from'),to:url.searchParams.get('to')}})});
+              ...(imports && backups && {listBackups:(project,branch)=>backups.list(project,branch),
+                dataRollback:async ({update,backup,by}) => {
+                  const template = await builds.rollbackTemplate(update.id);
+                  if (!template) { const error = Error('The previous revision’s deployment is not recorded for this update.'); error.status = 409; throw error; }
+                  return imports.rollbackRestore(pilot.project, pilot.record.data.branch, {backupId:backup.id, buildId:update.id, from:update.sha, to:update.previousSha,
+                    template, fullName:pilot.record.data.fullName, fromMessage:update.commitMessage, by});
+                }}),
+              ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],from:url.searchParams.get('from'),to:url.searchParams.get('to'),
+                mode:url.searchParams.get('mode') === 'data' ? 'data' : 'code', backup:url.searchParams.get('backup') || ''}})});
             if (result.rolledBack) {
               let queued = false;
               try {

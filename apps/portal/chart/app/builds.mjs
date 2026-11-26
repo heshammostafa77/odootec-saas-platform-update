@@ -187,11 +187,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous }) =>
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous, updateBackup }) =>
         ({ id, sha, branch, phase, message: publicMessage(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging'),
           // Production rollback (project-rollback.mjs): what served before this build, and whether it changed modules.
           previousSha: previous?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || undefined,
+          ...(typeof updateBackup === 'string' && { updateBackup }),
           codeOnly: !fresh && Array.isArray(modulePlan?.install) && Array.isArray(modulePlan?.upgrade) && !modulePlan.install.length && !modulePlan.upgrade.length }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
@@ -1185,6 +1186,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }
+  // Code and data rollback (project-rollback.mjs): the pod template that served before a successful Production update.
+  async function rollbackTemplate(id) {
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
+    const record = await checked(maps + '/' + id);
+    if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
+    const state = JSON.parse(record.data.state);
+    return state.phase === 'succeeded' && state.environment === state.project && !state.development && state.previous?.template ? clone(state.previous.template) : null;
+  }
   const hasActive = async project => {
     for (const record of await all()) {
       const state = JSON.parse(record.data.state);
@@ -1208,5 +1217,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return latest;
   }
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, rollbackTemplate, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
 }

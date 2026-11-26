@@ -19,6 +19,7 @@ const importPhases = {
   backing_up: ['INFO', 'Application stopped. Creating the safety backup.'],
   applying: ['INFO', 'Safety backup complete. Restoring the validated database.'],
   starting: ['INFO', 'Database restored. Checking Odoo readiness.'],
+  committing: ['INFO', 'Production is Ready on the restored data. Adding the rollback commit on GitHub.'],
   completed: ['INFO', 'Database import completed and Odoo is ready.'],
   rolling_back: ['WARNING', 'Import or readiness failed. Restoring the safety backup.'],
   recovering: ['WARNING', 'Checking readiness of the original database.'],
@@ -33,7 +34,7 @@ function importEvents(state) {
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
-export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient}) {
+export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient,rollbackCommit}) {
   const settings=config.provisioning,storage=settings?.backups;
   if(!storage?.enabled)return null;
   const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
@@ -111,6 +112,22 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       restoreBackup:{id:backupId,revision:source.revision,...(staging&&{intoStaging:true})},sourceKey:source.key,sourceSha256:source.sha256,size:source.size});
     return {id:s.id,phase:'queued'};
   }
+  // Production rollback "Code and data" (project-rollback.mjs): restore the update's Before update backup and deploy
+  // the pod template that served before the update. The backup is validated against that previous code (not the
+  // running code), then applied without a second confirmation (the user confirmed the rollback). On success the
+  // rollback commit is added on GitHub (phase committing); on failure the safety backup and current code return.
+  async function rollbackRestore(project,branch,{backupId,buildId,from,to,template,fullName,fromMessage,by}){
+    const pilot=await environment(project,branch);
+    if(pilot.parentStateName||branch!==pilot.record.data.branch||pilot.record.data.saasOrderId)fail('Code and data rollback is for this project’s Production only.',422);
+    if(!template?.spec?.containers?.some(c=>c.name==='odoo')||template.metadata?.annotations?.['hmlab.io/git-revision']!==to)fail('The previous revision’s deployment is not recorded for this update.',422);
+    const source=await backups.restoreSource(pilot,null,backupId);
+    if(source.revision!==to)fail('The Before update backup was not taken on '+to.slice(0,7)+'.',422);
+    const {s}=await reserve(project,branch,{phase:'queued',message:'Rollback to '+to.slice(0,7)+' queued: checking its Before update backup against that code',
+      restoreBackup:{id:backupId,revision:source.revision},rollback:{buildId,from,to,template:clone(template),fullName,fromMessage:String(fromMessage||'').slice(0,200),by:by||''},
+      sourceKey:source.key,sourceSha256:source.sha256,size:source.size});
+    if(s.revision!==from){await save((await state(s.id)),s,'failed','Production is not running '+from.slice(0,7)+' any more. Nothing was changed.');fail('Production changed since the preview. Nothing was changed.');}
+    return {id:s.id,phase:'queued'};
+  }
   async function restoreManaged(project,branch,source) {
     const id='import-restore-'+project.slice(5);
     const result=await k(maps+'/'+id);
@@ -132,7 +149,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id}))};}
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup,rollback})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id,
+        ...(rollback&&{rollback:{from:rollback.from,to:rollback.to,by:rollback.by,commit:rollback.commit,gitWarning:rollback.gitWarning&&publicText(rollback.gitWarning)}})}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
       record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
@@ -179,7 +197,9 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   function worker(s,name,image,mode,env=[],volumeMounts=mounts){return {name,image,command:workerCommand(s,mode),env:[...new Map([...common(s),...env].map(e=>[e.name,e])).values()],volumeMounts,
     resources:{requests:{cpu:'100m',memory:'256Mi','ephemeral-storage':s.sftp&&['download','validate','apply','rollback'].includes(mode)?workspace(s).importScratchSize:'256Mi'},limits:{cpu:'2',memory:'1Gi','ephemeral-storage':workspace(s).importScratchSize||'10Gi'}},
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
-  async function job(s,type){
+  async function job(record,type){
+    // Code and data rollback: validate and apply with the previous revision's code; return to the safety backup with the current code.
+    const s=record.rollback&&type!=='rollback'?{...record,revision:record.rollback.to,previous:{...record.previous,template:record.rollback.template}}:record;
     const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
     const pgImage=storage.image||cluster.status?.image||settings.postgresImage;
     const app=s.previous.template.spec.containers.find(c=>c.name==='odoo');
@@ -229,8 +249,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     const c=[...(pod.status.initContainerStatuses||[]),...(pod.status.containerStatuses||[])].find(c=>c.state?.terminated?.exitCode&&c.name!=='postgres');
     if(!c)return 'Import job failed or timed out.';
     const log=await k(core+'/pods/'+pod.metadata.name+'/log?container='+c.name+'&tailLines=10',undefined,'GET',{plainText:true});return String(log.data).slice(-2500);}
-  async function deployment(s,replicas,unlock=false){const d=await checked(path(s));if(d.metadata.annotations?.[buildLock]&&d.metadata.annotations[buildLock]!==s.id)fail('Another operation owns this environment');
-    await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas}},'PATCH');}
+  async function deployment(s,replicas,unlock=false,template){const d=await checked(path(s));if(d.metadata.annotations?.[buildLock]&&d.metadata.annotations[buildLock]!==s.id)fail('Another operation owns this environment');
+    await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas,...(template&&{template})}},'PATCH');}
   async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,(maintenance || s.managedRestore)?'build-maintenance':s.environment+'-odoo');}
 
   async function healthy(s){const d=await checked(path(s));if(d.status?.observedGeneration!==d.metadata.generation||d.status?.availableReplicas!==s.previous.replicas||d.status?.updatedReplicas!==s.previous.replicas)return false;
@@ -245,10 +265,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.phase==='validating'){
       const result=await jobState(s.id+'-validate');if(result==='failed')return save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
       s.report=await store.json(s.prefix+'/report.json');
-      if(s.managedRestore){
+      if(s.managedRestore||s.rollback){
         await assertTarget(s,await environment(s.project,s.branch));
         if(await hasBuild(s.project)||(await backups.list(s.project,s.branch)).running)return;
-        return save(record,s,'quiescing','Validation passed. Restoring into the new managed instance.');
+        return save(record,s,'quiescing',s.rollback?'Backup check passed on '+s.rollback.to.slice(0,7)+'. Production enters maintenance for the rollback.':'Validation passed. Restoring into the new managed instance.');
       }
       return save(record,s,'ready','Validation passed. Review the report and confirm the environment name before replacement.');
     }
@@ -260,7 +280,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       s.safetyBackupId=s.id+'-safety';await save(record,s,'backing_up','Application stopped. Creating a fresh full safety backup before replacement');return;
     }
     if(s.phase==='backing_up'){
-      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'import','Before import '+s.id);
+      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'import',s.rollback?'Before rollback to '+s.rollback.to.slice(0,8):'Before import '+s.id);
       if(s.staging){spec.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_PREFIX').value=storage.prefix+'-import-rollback';}
       await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...spec.metadata,name:s.safetyBackupId},spec:spec.spec},'POST',[201,409]);
       const result=await jobState(s.safetyBackupId);if(result==='running')return;
@@ -272,17 +292,27 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.phase==='applying'){
       await job(s,'apply');const result=await jobState(s.id+'-apply');if(result==='running')return;
       if(result==='failed'){s.failure=await jobError(s.id+'-apply');await save(record,s,'rolling_back','Import failed. Restoring the full safety backup');return;}
-      await deployment(s,s.previous.replicas);return save(record,s,'starting','Database restored. Checking Odoo readiness');
+      await deployment(s,s.previous.replicas,false,s.rollback?.template);return save(record,s,'starting',s.rollback?'Before update backup restored and '+s.rollback.to.slice(0,7)+' deployed. Checking Odoo readiness':'Database restored. Checking Odoo readiness');
     }
     if(s.phase==='starting'){
-      if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);return save(record,s,'completed','Database imported successfully. Odoo is Ready.');}
+      if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);
+        if(s.rollback)return save(record,s,'committing','Production is Ready on '+s.rollback.to.slice(0,7)+' with the restored data. Adding the rollback commit on GitHub');
+        return save(record,s,'completed','Database imported successfully. Odoo is Ready.');}
       if(Date.now()-Date.parse(s.updatedAt)>180000){s.failure='Imported database did not pass Odoo readiness';await deployment(s,0);return save(record,s,'rolling_back','Readiness failed. Restoring the safety backup');}return;
+    }
+    if(s.phase==='committing'){
+      // Git must match what runs, or the next push would build on the update's code. Production already runs the
+      // previous revision on the restored data, so a GitHub refusal is reported, not rolled back.
+      try{s.rollback.commit=await rollbackCommit(s);}
+      catch(error){if(!error.status)throw error;s.rollback.gitWarning='Production runs '+s.rollback.to.slice(0,7)+' on the restored data, but GitHub still has '+s.rollback.from.slice(0,7)+': '+error.message+
+        ' Push a revert of '+s.rollback.from.slice(0,7)+' so the next build does not bring it back.';}
+      return save(record,s,'completed',s.rollback.commit?'Rolled back code and data to '+s.rollback.to.slice(0,7)+'. Rollback commit '+s.rollback.commit.slice(0,7)+' added on GitHub.':s.rollback.gitWarning);
     }
     if(s.phase==='rolling_back'){
       await deployment(s,0);const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));if(pods.items.some(p=>p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
       await job(s,'rollback');const result=await jobState(s.id+'-rollback');if(result==='running')return;
       if(result==='failed')return save(record,s,'recovery_required','Rollback failed. Maintenance remains enabled; administrator recovery required.');
-      await deployment(s,s.previous.replicas);return save(record,s,'recovering','Safety backup restored; checking the original Odoo database');
+      await deployment(s,s.previous.replicas,false,s.rollback?s.previous.template:undefined);return save(record,s,'recovering','Safety backup restored; checking the original Odoo database');
     }
     if(s.phase==='recovering'){
       if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);return save(record,s,s.noDatabaseChange?'failed':'rolled_back',s.failure||'Original database restored');}
@@ -300,5 +330,5 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       }
       if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup};
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup,rollbackRestore};
 }
