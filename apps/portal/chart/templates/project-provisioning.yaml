@@ -137,6 +137,32 @@ data:
         - database_bytes:
             usage: GAUGE
             description: Bytes of Odoo attachment payloads stored in PostgreSQL.
+    odoo_storage:
+      primary: true
+      target_databases: [odoo]
+      # Sizes only (no contents) for Monitor → Storage over time. Non-overlapping: ir_attachment as a whole (attachments
+      # live in PostgreSQL), then every other user table's own data, its TOAST and its indexes.
+      query: |
+        SELECT coalesce((SELECT pg_total_relation_size(to_regclass('public.ir_attachment'))), 0) AS attachments_bytes,
+          coalesce(sum(pg_relation_size(c.oid) + pg_relation_size(c.oid, 'fsm') + pg_relation_size(c.oid, 'vm')), 0) AS tables_bytes,
+          coalesce(sum(CASE WHEN c.reltoastrelid <> 0 THEN pg_total_relation_size(c.reltoastrelid) ELSE 0 END), 0) AS toast_bytes,
+          coalesce(sum(pg_indexes_size(c.oid)), 0) AS indexes_bytes
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+          AND c.oid IS DISTINCT FROM to_regclass('public.ir_attachment')
+      metrics:
+        - attachments_bytes:
+            usage: GAUGE
+            description: Bytes of the ir_attachment table (attachments are stored in PostgreSQL), with its TOAST and indexes.
+        - tables_bytes:
+            usage: GAUGE
+            description: Bytes of the other user tables' own data.
+        - toast_bytes:
+            usage: GAUGE
+            description: Bytes of the other user tables' TOAST (large values stored apart).
+        - indexes_bytes:
+            usage: GAUGE
+            description: Bytes of the other user tables' indexes.
 ---
 {{- $proxy := .proxy | default dict }}
 {{- range $multiprocess := list false true }}

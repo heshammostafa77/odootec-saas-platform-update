@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {parseMonitor,chartDomain,chartPath,isolatedPoints,metricValue} from '../src/monitor-data.ts';
+import {parseMonitor,chartDomain,chartPath,isolatedPoints,metricValue,parseStorage,donutArcs,stackSeries} from '../src/monitor-data.ts';
 import {demoMonitor} from '../src/demo-monitor.ts';import {previewHref,selection} from '../src/branch-history.ts';
 test('Monitor routing and time ranges keep the selected branch',()=>{assert.deepEqual(selection(new URL(previewHref('example','STG/test',1,false,'monitor'),'https://local.invalid').search),{project:'example',branch:'STG/test',page:1,tab:'monitor'});const d=parseMonitor(demoMonitor('/api/project-monitor?hours=24'));assert.equal(d.end-d.start,86400);});
 test('all existing monitor panels including Filestore, Mail and log history are retained',()=>{const d=parseMonitor(demoMonitor('/api/project-monitor'));const definitions=JSON.parse(readFileSync(new URL('../../portal/chart/app/project-monitor.json',import.meta.url)));assert.deepEqual(d.sections.flatMap(s=>[s.title,...s.metrics.map(m=>m.title)]),definitions.map(p=>p.title));const filestore=d.sections.find(s=>s.title==='Storage').metrics.find(m=>m.title==='Filestore');assert.equal(metricValue(filestore.series[0].points.at(-1)[1],filestore.unit),'6.8 MiB');assert.ok(d.sections.some(s=>s.metrics.some(m=>m.error)));});
@@ -17,6 +17,19 @@ test('HTTP monitoring: deploy markers are parsed and checked, request counts rea
  const http=parsed.sections.find(s=>s.title==='HTTP');
  assert.deepEqual(http.metrics.filter(m=>m.type==='stat').map(m=>m.title),['Average Response Time','Average Request Rate','Total Successful Requests']);
  const source=readFileSync(new URL('../src/Monitor.tsx',import.meta.url),'utf8');
- assert.match(source,/new Set\(\['System','HTTP'\]\)/);
- assert.match(source,/markers=\{section\.title==='HTTP'\?data\.markers:\[\]\}/);
+ assert.match(source,/new Set\(\['System','Storage','HTTP'\]\)/);
+ assert.match(source,/markers=\{section\.title==='HTTP'\|\|metric\.stack\?data\.markers:\[\]\}/);
+});
+test('Storage monitoring: breakdown is parsed strictly, donuts close and stacks add up',()=>{
+ const d=parseMonitor(demoMonitor('/api/project-monitor'));
+ assert.equal(d.storage.breakdown.reduce((s,x)=>s+x.bytes,0),d.storage.database);
+ assert.equal(parseStorage(null),null);assert.equal(parseStorage({database:'x'}),null);
+ assert.deepEqual(parseStorage({database:10,breakdown:[{name:'A',bytes:4},{name:'bad',bytes:-1},{bytes:2}],files:[{name:'PDF',bytes:3,count:2}]}),{database:10,breakdown:[{name:'A',bytes:4}],files:[{name:'PDF',bytes:3,count:2}],tables:[],measuredAt:''});
+ const arcs=donutArcs([{name:'a',bytes:3},{name:'b',bytes:1},{name:'z',bytes:0}],80,80,76,46);
+ assert.deepEqual(arcs.map(a=>[a.item.name,a.share]),[['a',0.75],['b',0.25]]);assert.ok(arcs.every(a=>/^M[\d.,]+ A/.test(a.path)&&a.path.endsWith('Z')));
+ assert.equal(donutArcs([{name:'only',bytes:5}],80,80,76,46).length,1);assert.deepEqual(donutArcs([],80,80,76,46),[]);
+ const stacked=stackSeries([{name:'A',points:[[0,1],[30,2],[60,null]]},{name:'B',points:[[0,10],[30,null],[60,5]]}]);
+ assert.deepEqual(stacked[1].series.points,[[0,11],[30,null],[60,5]]);assert.deepEqual(stacked[1].base,[[0,1],[30,2],[60,0]]);
+ const storage=d.sections.find(s=>s.title==='Storage').metrics.find(m=>m.title==='Storage over time');
+ assert.equal(storage.stack,true);
 });

@@ -123,6 +123,8 @@ data:
 {{ .Files.Get "app/project-rollback.mjs" | indent 4 }}
   staging-mails.mjs: |
 {{ .Files.Get "app/staging-mails.mjs" | indent 4 }}
+  storage-breakdown.mjs: |
+{{ .Files.Get "app/storage-breakdown.mjs" | indent 4 }}
   project-envoy.mjs: |
 {{ .Files.Get "app/project-envoy.mjs" | indent 4 }}
   staging-idle.mjs: |
