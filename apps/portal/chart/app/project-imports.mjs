@@ -149,7 +149,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup,rollback})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id,
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,rollbackKey,environment,version,revision,size,restoreBackup,rollback})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId:rollbackKey?safetyBackupId:undefined,environment,version,revision,size,restoredFrom:restoreBackup?.id,
         ...(rollback&&{rollback:{from:rollback.from,to:rollback.to,by:rollback.by,commit:rollback.commit,gitWarning:rollback.gitWarning&&publicText(rollback.gitWarning)}})}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
@@ -281,11 +281,12 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     }
     if(s.phase==='backing_up'){
       const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,s.staging?'rollback':'import',s.rollback?'Before rollback to '+s.rollback.to.slice(0,8):'Before import '+s.id);
-      if(s.staging){spec.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_PREFIX').value=storage.prefix+'-import-rollback';}
       await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...spec.metadata,name:s.safetyBackupId},spec:spec.spec},'POST',[201,409]);
       const result=await jobState(s.safetyBackupId);if(result==='running')return;
-      if(result==='failed'){s.failure=await jobError(s.safetyBackupId);s.noDatabaseChange=true;await deployment(s,s.previous.replicas);return save(record,s,'recovering','Safety backup failed; restarting the unchanged database');}
-      const prefix=(s.staging?storage.prefix+'-import-rollback':storage.prefix)+'/'+s.environment+'/'+s.safetyBackupId;
+      // Staging and Production safety backups use the normal backup prefix (the storage key is scoped to it).
+      if(result==='failed'){console.error('Import safety backup failed:',s.id,(await jobError(s.safetyBackupId)).slice(-500));
+        s.failure='The safety backup could not be stored, so the database was not replaced; the environment kept running unchanged. Try again later or contact support.';s.noDatabaseChange=true;await deployment(s,s.previous.replicas);return save(record,s,'recovering','Safety backup failed; restarting the unchanged database');}
+      const prefix=storage.prefix+'/'+s.environment+'/'+s.safetyBackupId;
       const metadata=await store.json(prefix+'.json');s.rollbackKey=metadata.key;s.rollbackSha=metadata.sha256;
       await save(record,s,'applying','Safety backup complete. Restoring the validated database');return;
     }

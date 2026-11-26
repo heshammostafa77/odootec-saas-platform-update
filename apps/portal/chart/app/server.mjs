@@ -1,7 +1,7 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
 import { projectCreatorRoutes, selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
-import { saasSubscriptionRoutes } from './saas-subscriptions.mjs';
+import { logTail, saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
 import { registerHooks } from 'node:module';
@@ -66,8 +66,11 @@ function kubernetes(path, body, method = body ? 'POST' : 'GET', { plainText = fa
           bytes += Buffer.byteLength(chunk);
           if(bytes>maxResponseBytes){response.destroy();throw Error('Kubernetes response exceeded the bounded size limit.');}
           data += chunk;
-          if (plainText && data.length > 300000) throw new Error('Log response exceeded the size limit.');
+          // Logs: keep only the newest 300,000 characters (whole lines) instead of failing. Odoo 10's 3,000-line
+          // tail (mostly health checks) is larger than that.
+          if (plainText && data.length > 600000) data = data.slice(-300000);
         }
+        if (plainText) data = logTail(data);
         const status = response.statusCode;
         resolve({ status, data: status === 404 ? null : plainText && status === 200 ? data : JSON.parse(data) });
       } catch (error) { reject(error); }
