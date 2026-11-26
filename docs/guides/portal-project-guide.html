@@ -31,7 +31,8 @@
       <ol><li>Project builds</li><li>Failures and rollbacks</li><li>Yellow warnings</li><li>Errors and warnings</li><li>Code-only rollouts vs full upgrades</li><li>Roll back a Production update</li></ol></li>
     <li><a href="#staging">Staging and merging</a>
       <ol><li>Create a Staging branch from Production</li><li>Rebuild with fresh data</li><li>Merge into PRD</li></ol></li>
-    <li><a href="#backups">Backups</a></li>
+    <li><a href="#backups">Backups</a>
+      <ol><li>Backups tab</li><li>Restore a backup</li></ol></li>
     <li><a href="#tools">Shell, Logs and Monitor</a></li>
     <li><a href="#settings">Project Settings</a>
       <ol><li>Name and collaborators</li><li>SSH access</li><li>Production Size, Odoo Workers, Outgoing Mail and Development branches</li><li>Activation and deleting a project</li></ol></li>
@@ -176,7 +177,7 @@
     <h3><span class="n">3.6</span>Roll back a Production update</h3>
     <p>If an update deployed successfully but has a problem, project Admins can select <strong>Roll back…</strong> on the newest successful Production build. The dialog shows the revision that is running, the one Production returns to, and the files that change back.</p>
     <p>Rolling back adds a new commit on the Production branch with the files of the previous revision, so GitHub always matches what runs. That commit goes through the normal pipeline: checks, a pre-update backup and a rollout without downtime. <strong>Data is kept</strong>: records created or changed since the update stay.</p>
-    <p>It is offered only for code-only updates. If the update installed or upgraded modules, the dialog explains that older module code cannot run on the upgraded database. Push a fix instead, or bring the data back: in <strong>Backups</strong>, tick <strong>Show system backups</strong>, download the update's <em>Before update</em> backup, then use <strong>Import Database</strong> (it checks the file on an isolated database and takes a safety backup first). Then roll back or fix the code so it matches the restored data.</p>
+    <p>It is offered only for code-only updates. If the update installed or upgraded modules, the dialog explains that older module code cannot run on the upgraded database. Push a fix instead, or bring the data back: in <strong>Backups</strong>, tick <strong>Show system backups</strong> and select <strong>Restore…</strong> on the update's <em>Before update</em> backup (step 5.2). Then roll back or fix the code so it matches the restored data.</p>
   </div>
 </section>
 
@@ -214,6 +215,13 @@
     <h3><span class="n">5.1</span>Backups tab</h3>
     <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>, taken before every Production update) backups are kept 7 days. Automatic, pre-update and pre-import backups are system backups: they are listed only after ticking <strong>Show system backups</strong>. When <strong>Create Backup</strong> and <strong>Import Database</strong> are unavailable, a note under them says why and what to do: a backup or import is running, an import needs recovery, a build or rollout is running (see Builds), or the backup status could not be read. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
     <figure><img src="images/portal/12-backups.jpg" alt=""><figcaption>Production backups with Download links.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">5.2</span>Restore a backup</h3>
+    <p>Select <strong>Restore…</strong> next to a completed Production backup (tick <strong>Show system backups</strong> to see <em>Before update</em> backups). The dialog says what will be lost: everything written after the backup was taken. It also warns when the backup was taken on a different code revision.</p>
+    <p><strong>Check backup</strong> loads the backup into an isolated database and checks it against the code Production runs now. Nothing changes yet. When the check passes, select <strong>Review and import</strong> under Imports and type the environment name: Odoo stops briefly, a fresh safety backup of the current data is taken, the backup is applied, and Odoo must answer before it is back. A failed restore is rolled back to the safety backup automatically.</p>
+    <p>Restoring this project's own backup keeps its outgoing and incoming mail servers. Everyone has to sign in again. The backup itself is never changed or deleted.</p>
   </div>
 </section>
 

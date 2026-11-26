@@ -22,7 +22,7 @@ export async function productionRollback({pilot, expired, buildLock, kubernetes,
   if (!update) fail('There is no successful Production update to roll back.');
   if (!update.previousSha) fail('This was the first Production deployment; there is no earlier revision to return to.');
   if (!update.codeOnly) fail('The latest update (' + short(update.sha) + ') installed or upgraded modules, so its code cannot be rolled back alone: ' +
-    'older module code must not run on the upgraded database. Push a fix, or download its Before update backup from Backups and bring it back with Import Database.');
+    'older module code must not run on the upgraded database. Push a fix, or restore its Before update backup: Backups, Show system backups, Restore….');
   const live = await kubernetes('/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + pilot.workloadDeployment);
   if (live.status !== 200) fail('Production has no running deployment.');
   if (live.data.metadata.annotations?.[buildLock]) fail('A Production build is in progress. Wait for it to finish.');

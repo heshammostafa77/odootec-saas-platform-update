@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectImports} from '../chart/app/project-imports.mjs';
+import {readFileSync} from 'node:fs';
 function fixture(phase='ready'){
  const s={id:'import-test-123',project:'test',branch:'PRD',environment:'test',phase,revision:'abc',prefix:'imports/test/123',previous:{replicas:1},createdAt:new Date().toISOString()};
  const writes=[];const record=()=>({metadata:{resourceVersion:'1',labels:{'hmlab.io/import-record':'true','hmlab.io/project':s.environment}},data:{state:JSON.stringify(s)}});
@@ -94,4 +95,43 @@ test('import log retains phase transitions and excludes other branches and raw r
  assert.equal((await api.log('test','STG-one','test')).logs,'');
  assert.equal((await api.log('other','PRD','test')).logs,'');
  assert.equal((await api.log('test','PRD','another-environment')).logs,'');
+});
+
+function restoreFixture({parentStateName,branch='PRD',refuse}={}){
+ const writes=[],key='backups/test/test-daily-1.zip',sha='f'.repeat(64);
+ const pilot={project:'test',workloadDeployment:'test-odoo',host:'test.example',...(parentStateName&&{parentStateName}),record:{data:{provisioned:'true',branch:'PRD',odooVersion:'20.0'}}};
+ const k=async(path,body,method)=>{if(method){writes.push({path,body,method});return {status:201,data:body};}
+  if(path.includes('/configmaps?'))return {status:200,data:{items:[]}};
+  if(path.includes('/deployments/'))return {status:200,data:{metadata:{uid:'uid-1',annotations:{}},status:{availableReplicas:1},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'a'.repeat(40)}},spec:{}}}}};
+  throw Error('Unexpected request '+path);};
+ const asked=[];
+ const api=projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>pilot,hasBuild:async()=>false,
+  backups:{list:async()=>({running:false}),restoreSource:async(p,retirement,id)=>{asked.push({project:p.project,retirement,id});if(refuse)throw Object.assign(Error('This backup is unavailable for restore.'),{status:422});return {id,key,sha256:sha,size:1234,revision:'b'.repeat(40)};}}});
+ return {api,writes,asked,key,sha,branch};
+}
+test('restoring a listed backup queues an isolated check of the stored archive and changes nothing live',async()=>{
+ const f=restoreFixture(),result=await f.api.restoreBackup('test','PRD','test-daily-1');
+ assert.equal(result.phase,'queued');assert.match(result.id,/^import-test-/);
+ assert.deepEqual(f.asked,[{project:'test',retirement:null,id:'test-daily-1'}]);
+ assert.equal(f.writes.length,1,'only the import record is written');
+ const record=f.writes[0];assert.ok(record.path.endsWith('/configmaps'));
+ const s=JSON.parse(record.body.data.state);
+ assert.deepEqual({phase:s.phase,sourceKey:s.sourceKey,sourceSha256:s.sourceSha256,size:s.size,restoreBackup:s.restoreBackup},
+  {phase:'queued',sourceKey:f.key,sourceSha256:f.sha,size:1234,restoreBackup:{id:'test-daily-1',revision:'b'.repeat(40)}});
+ assert.ok(!s.prefix.includes('backups/test/'),'the import works under its own prefix, never the backup key');
+});
+test('restore is Production only and passes on the backup checks',async()=>{
+ await assert.rejects(restoreFixture({parentStateName:'project-test'}).api.restoreBackup('test','STG','x'),/Production backups only/);
+ await assert.rejects(restoreFixture().api.restoreBackup('test','STG','x'),/Production backups only/);
+ const f=restoreFixture({refuse:true});await assert.rejects(f.api.restoreBackup('test','PRD','x'),/unavailable for restore/);assert.equal(f.writes.length,0);
+});
+test('a restore keeps the environment mail settings and checks the archive size',()=>{
+ const source=readFileSync(new URL('../chart/app/project-imports.mjs',import.meta.url),'utf8');
+ assert.match(source,/\.\.\.\(\(s\.managedRestore\|\|s\.restoreBackup\) && \{IMPORT_SOURCE_SIZE:String\(s\.size\)\}\)/);
+ assert.match(source,/IMPORT_RESTORE_BACKUP:s\.restoreBackup\?'true':'false'/);
+ for(const file of ['import-worker.py','import-worker-10.py']){
+  const worker=readFileSync(new URL('../chart/app/'+file,import.meta.url),'utf8');
+  assert.match(worker,/restore_own ?= ?os\.environ\.get\('IMPORT_RESTORE_BACKUP'\) ?== ?'true'/,file);
+  assert.match(worker,/if not restore_own(?: and 'active' in env\['ir\.mail_server'\]\._fields)?:/,file);
+ }
 });

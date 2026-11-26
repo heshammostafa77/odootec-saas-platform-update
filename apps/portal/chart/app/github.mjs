@@ -2530,7 +2530,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2602,7 +2602,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if(!session||!role && !projectAdministrator)send(403,{error:'Only the portal administrator can view service availability.'});
         else if(req.method!=='GET')send(405,{error:'Read-only availability endpoint.'});
         else send(200,await statusPage(url.searchParams.get('project'),role==='developer'?url.searchParams.get('branch'):null));
-      } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'||path==='/api/project-imports/ssh'){
+      } else if(path==='/api/project-imports'||path==='/api/project-imports/confirm'||path==='/api/project-imports/restore'||path==='/api/project-imports/ssh'){
         if(!session||!projectAdministrator)send(403,{error:'Sign in as the project owner to import databases.'});
         else if(!imports)send(503,{error:'Configure private backup storage before importing.'});
         else{
@@ -2618,6 +2618,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           else if(req.method==='POST'){
             if(req.headers.origin!==config.origin||req.headers['x-hmlab-project']!=='1')send(403,{error:'Invalid import request.'});
             else if(path.endsWith('/confirm'))send(202,await imports.confirm(project,branch,url.searchParams.get('id'),url.searchParams.get('confirmation')));
+            else if(path.endsWith('/restore'))send(202,await imports.restoreBackup(project,branch,url.searchParams.get('backup')));
             else send(202,await imports.start(project,branch,req));
           }else send(405,{error:'Method not allowed.'});
         }

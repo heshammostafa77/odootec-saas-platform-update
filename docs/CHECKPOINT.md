@@ -23,6 +23,24 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Restore a listed backup (one click to check, then confirm): branch `feature/backup-restore` (2026-11-26, PR open, not deployed)
+
+From `docs/FUTURE-ENHANCEMENTS.md` (was item 2; now removed there). **Restore…** on each completed Production backup
+row (project Admins). It reuses the Import Database pipeline with the stored archive as the source, no upload:
+
+- `project-imports.mjs` `restoreBackup`: Production only; `project-backups.mjs` `restoreSource` checks the backup
+  (same project, branch and Odoo version, `odoo-sql-zip`, checksum, size). It reserves an import record
+  (`restoreBackup:{id,revision}`, `sourceKey` = the backup key, SHA-256 and size; the worker checks the size too).
+  The import keeps its own prefix, so cleanup never touches the backup. Route `POST /api/project-imports/restore`.
+- Then the existing flow: isolated validation against the current code → `ready` → **Review and import** with the
+  typed environment name → stop Odoo, fresh safety backup, apply, readiness, rollback on failure.
+- **Own-backup restores keep mail:** validation normally switches off all outgoing/incoming mail servers and removes
+  `mail.catchall.domain` (right for a foreign database). With `IMPORT_RESTORE_BACKUP=true` (`import-worker.py` and the
+  Odoo 10 `import-worker-10.py`) they are kept; sessions are still cleared.
+- UI: Restore… button, dialog (lost-data window, revision mismatch warning, **Check backup**), import rows say
+  "Database restored from backup X". Rollback refusal/dialog and guide 3.6 now point to Restore…; guide 5.2 new.
+- Checks: new tests (imports 3, UI 2). Not tried live.
+
 ## Odoo.sh workflow comparison; restore wording fixed: `platform-setup` 299, `platform-ui-preview` 121 (2026-11-26, deployed)
 
 The owner shared an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) for comparison. Checked in the

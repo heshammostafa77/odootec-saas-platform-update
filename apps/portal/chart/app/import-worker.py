@@ -140,9 +140,12 @@ env.cr.execute('SELECT count(*) FROM ir_attachment WHERE store_fname IS NOT NULL
 if env.cr.fetchone()[0]:raise ValueError('Attachment migration did not complete')
 set_parameter('web.base.url','https://'+os.environ['IMPORT_HOST'])
 set_parameter('report.url','http://127.0.0.1:8069')
-p.search([('key','in',['mail.catchall.domain','hmlab.connect_initialized'])]).unlink()
-if 'active' in env['ir.mail_server']._fields:env['ir.mail_server'].sudo().search([]).write({'active':False})
-if 'fetchmail.server' in env and 'active' in env['fetchmail.server']._fields:env['fetchmail.server'].sudo().search([]).write({'active':False})
+# Restoring this environment's own backup (IMPORT_RESTORE_BACKUP) keeps its mail servers and catch-all domain;
+# a database from elsewhere has them switched off so it cannot send or fetch mail as another system.
+restore_own=os.environ.get('IMPORT_RESTORE_BACKUP')=='true'
+p.search([('key','in',['hmlab.connect_initialized'] if restore_own else ['mail.catchall.domain','hmlab.connect_initialized'])]).unlink()
+if not restore_own and 'active' in env['ir.mail_server']._fields:env['ir.mail_server'].sudo().search([]).write({'active':False})
+if not restore_own and 'fetchmail.server' in env and 'active' in env['fetchmail.server']._fields:env['fetchmail.server'].sudo().search([]).write({'active':False})
 env.cr.execute('TRUNCATE hmlab_http_session,hmlab_connect_ticket')
 env.cr.execute("CREATE OR REPLACE VIEW public.hmlab_filestore_metrics AS SELECT COALESCE(sum(octet_length(db_datas)),0) AS database_bytes FROM public.ir_attachment WHERE db_datas IS NOT NULL")
 env.cr.execute("SELECT 1 FROM pg_roles WHERE rolname='cnpg_metrics_exporter'")
