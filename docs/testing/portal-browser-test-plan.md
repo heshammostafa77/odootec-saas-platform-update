@@ -132,5 +132,5 @@ Times are queue → finished from the build record; "maint." is the PRD probe's 
 
 Observations: the merge dialog defaulted the target to PRD even for a Development source; a failing `post-migrate.py`
 was reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeated "review again". All three
-fixed in branch `fix/merge-default-and-messages` (pending deploy). Not fixed: a fresh Staging keeps Production's
+fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging keeps Production's
 `database.uuid` (Odoo's neutralization does not change it).
