@@ -30,7 +30,7 @@
     <li><a href="#builds">Builds and their statuses</a>
       <ol><li>Project builds</li><li>Failures and rollbacks</li><li>Yellow warnings</li><li>Errors and warnings</li><li>Code-only rollouts vs full upgrades</li><li>Roll back a Production update</li></ol></li>
     <li><a href="#staging">Staging and merging</a>
-      <ol><li>Create a Staging branch from Production</li><li>Rebuild with fresh data</li><li>Merge into PRD</li></ol></li>
+      <ol><li>Create a Staging branch from Production</li><li>Rebuild with fresh data</li><li>Merge into PRD</li><li>Several people at the same time</li><li>Mails (Staging)</li></ol></li>
     <li><a href="#backups">Backups</a>
       <ol><li>Backups tab</li><li>Restore a backup</li></ol></li>
     <li><a href="#tools">Shell, Logs and Monitor</a></li>
@@ -206,6 +206,12 @@
     <h3><span class="n">4.4</span>Several people at the same time</h3>
     <p>Changes wait only for other changes to the <strong>same branch</strong>, or to the whole project. Different projects, and different branches of one project, change at the same time: one developer can delete <span class="mono">STG-1</span> while another creates <span class="mono">STG-2</span> and a third merges <span class="mono">STG-3</span> into <span class="mono">PRD</span>. Pushes and builds were never held up.</p>
     <p>A branch that is being changed shows a yellow <strong>busy</strong> tag in the branch list. Hover over it to see who is doing what, for example <em>“sara is deleting Staging STG-2”</em>. The same line appears above the branch. An action that has to wait says <em>“Waiting for its turn: …”</em> and continues by itself when the other change finishes. If it waits more than a minute it stops with the same explanation. Nothing has changed then, so try again later. Renaming or deleting the project waits for every branch of that project.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.5</span>Mails (Staging)</h3>
+    <p>Staging cannot send mail: its database is neutralized. Odoo still keeps every message it would have sent, and the <strong>Mails</strong> tab of a Staging branch lists them, newest first: subject, recipients, date and attachment names. Open a message to read it as plain text, with its links listed separately (for example an invitation or password-reset link to try on Staging).</p>
+    <p>Messages stay until the Staging data is replaced (<strong>Rebuild with fresh data</strong>, <strong>Load a Production backup</strong> or <strong>Import Database</strong>). Project Admins and the Developers who have that Staging branch can read them. Production mail is never shown here. If the Discuss/Mail app is not installed, the tab says so.</p>
   </div>
 </section>
 

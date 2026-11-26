@@ -23,6 +23,24 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Mails tab for Staging: branch `feature/staging-mails` (2026-11-26, PR open, not deployed)
+
+From `docs/FUTURE-ENHANCEMENTS.md` item 3 (Staging part; Development waits for running Development environments).
+Owner chose reading Odoo's own queue over an SMTP catcher. Checked live: neutralized Staging databases keep each
+outgoing message in `mail_mail` (state `exception`, "Connection refused" to the neutralization server).
+
+- `staging-mails.mjs` (new, plain, in `setup.yaml`): read-only `psqlRead` on the Staging primary; first checks the
+  mail tables exist (a list query on a database without Mail does not even parse), then lists the newest 100
+  (`mail_mail` + `mail_message`: date, sender, recipients incl. partners, cc, subject, state, failure via `to_jsonb`
+  for Odoo 10, record, attachment names). Body on demand by numeric id, capped at 200,000 characters. Ran read-only
+  on `build-e2e-test-stg-62c6021d77cd`, `hmlab-ee20-verify-stg-ec12e1cc1a2e` (Odoo 20), `odoo10-test` (Odoo 10)
+  and a database without Mail.
+- Route `GET /api/project-mails` (Staging only; 404 for Production). Admins, and Developers through
+  `developerRequest` for their own Staging.
+- UI: **Mails** tab on Staging branches only. Bodies are never rendered as HTML: an inert `DOMParser` document gives
+  plain text, scripts/styles dropped, http(s) links listed separately (no images, no tracking).
+- Guide 4.5. Tests: server 5, UI 3; access test.
+
 ## Manual backups for Staging: `platform-setup` 304, `platform-ui-preview` 124 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #473 (`aecd4aa`). Before it, a read-only listing from the portal pod showed **no**

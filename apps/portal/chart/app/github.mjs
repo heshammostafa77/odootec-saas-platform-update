@@ -17,6 +17,7 @@ import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
 import { productionRollback } from './project-rollback.mjs';
+import { stagingMails } from './staging-mails.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
@@ -2113,6 +2114,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   // Dynamic projects sign with the key stored in their own Secret, which Odoo also reads.
   const odooConnectUsers = connectUsers({ kubernetes });
+  const readStagingMails = stagingMails({ kubernetes });
   const connectAvailable = pilot => pilot.dynamic ? true : Boolean(pilot.addon ? credentials.connectKey : credentials.pilotConnectKey);
   const connectKey = async pilot => pilot.dynamic ?
     readTenantSecret(kubernetes, pilot.workloadNamespace, pilot.project, 'signing-key') :
@@ -2532,7 +2534,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2651,6 +2653,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
         else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
         else {const rows=builds?await builds.list(url.searchParams.get('project'),url.searchParams.get('branch')):[];send(200,{builds:role==='developer'?rows.filter(b=>b.environmentType==='staging'&&stagingAccess(accessPilot.record.data,b.branch,stagingEnvironments)).map(({backup,...b})=>b):rows});}
+      } else if (path === '/api/project-mails' && req.method === 'GET') {
+        // Mails (Staging only): what the neutralized Staging database would have sent, read from its own mail queue.
+        res.setHeader('Cache-Control', 'no-store');
+        const parent = accessPilot, branch = url.searchParams.get('branch') || '';
+        const stage = parent?.dynamic && stagingEnvironments(parent.record.data).find(item => item.configured && !item.deleting && item.branch === branch);
+        if (!stage) { send(404, { error: 'Mails are captured on Staging environments only.' }); return true; }
+        const [status, body] = await readStagingMails(stagingPilot(parent, stage), url.searchParams.get('id') ?? undefined);
+        send(status, body);
       } else if (path === '/api/project-connect-users' && req.method === 'GET') {
         // The Odoo users a project Admin may Connect as (the platform owner only, on a SaaS subscription).
         res.setHeader('Cache-Control', 'no-store');
