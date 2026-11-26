@@ -134,4 +134,6 @@ test('a restore keeps the environment mail settings and checks the archive size'
   assert.match(worker,/restore_own ?= ?os\.environ\.get\('IMPORT_RESTORE_BACKUP'\) ?== ?'true'/,file);
   assert.match(worker,/if not restore_own(?: and 'active' in env\['ir\.mail_server'\]\._fields)?:/,file);
  }
+ // The validation report states what happened: mail is switched off for foreign imports only.
+ assert.match(readFileSync(new URL('../chart/app/import-worker.py',import.meta.url),'utf8'),/'mailServersDisabled':os\.environ\.get\('IMPORT_RESTORE_BACKUP'\)!='true'/);
 });

@@ -23,6 +23,15 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Restore report mail flag: branch `fix/restore-report-mail-flag` (2026-11-26, PR open, not deployed)
+
+The owner's first real restore (`build-e2e-test` PRD, manual backup "Test Backup" of 2026-11-25 12:29) passed
+validation in 3 minutes (10:20:09–10:23:14 UTC; 66 attachments, 54 modules) and waits at Review and import. Its
+report said `"mailServersDisabled": true`: `import-worker.py` wrote it as a constant for every import. It now follows
+`IMPORT_RESTORE_BACKUP` (false for own-backup restores). The job had `IMPORT_RESTORE_BACKUP=true`, so mail settings
+were kept; not provable on this project, which has no mail servers. Deploying needs `platform-setup` only
+(`project-import-worker` ConfigMap).
+
 ## Restore a listed backup (one click to check, then confirm): `platform-setup` 300, `platform-ui-preview` 122 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #466 (`c94442c`). Live 299/121 equalled renders of `5869a21`; no build or import
