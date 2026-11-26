@@ -23,7 +23,7 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Odoo.sh workflow comparison; restore wording fixed: branch `fix/restore-wording-and-suggestions` (2026-11-26, PR open, not deployed)
+## Odoo.sh workflow comparison; restore wording fixed: `platform-setup` 299, `platform-ui-preview` 121 (2026-11-26, deployed)
 
 The owner shared an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) for comparison. Checked in the
 code: the Backups tab has **no Restore action** (Create Backup, Download, Import Database). The rollback refusal,
@@ -31,7 +31,13 @@ its dialog and guide 3.6 said "restore its pre-update backup from Backups"; they
 update* backup and bring it back with **Import Database** (isolated validation and a safety backup first).
 `docs/FUTURE-ENHANCEMENTS.md` gained items 2-8 from the comparison: one-click Restore, restore a backup into
 Staging, running Development environments, a mail catcher, optional approval before Production, business smoke
-tests, manual Staging backups. Deploying the wording needs `platform-setup` and `platform-ui-preview`.
+tests, manual Staging backups.
+
+- **Deploy (owner approved):** PR #464 (`16d82bc`). Live 298/120 equalled renders of `0b21195`; no build running;
+  `scripts/portal-smoke-start.sh` passed. Guarded upgrade with automatic rollback: **299** and **121**
+  (09:27:22–09:28:13 UTC). Diff: `project-rollback.mjs`, checksum, UI bundle (`index-jm26Gu8U.js`). Manifests equal
+  renders; values unchanged. `/api/projects` 200, `/github/login` 303, `/projects` 200; the served bundle has the
+  new wording and not the old. No startup errors.
 
 ## Production "Roll back this update" (code only): `platform-setup` 298, `platform-ui-preview` 120 (2026-11-26, deployed)
 
