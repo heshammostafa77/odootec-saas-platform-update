@@ -23,14 +23,18 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## History cards: Odoo.sh-style test result and GitHub avatars (2026-11-26, PR pending deploy)
+## History cards: Odoo.sh-style test result and GitHub avatars: `platform-ui-preview` 129 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #488 (`8398726`). Live 128 equalled the render of `514dddf`; diff only the UI
+  bundle. Guarded upgrade: **129** (14:49:10–14:49:23 UTC); values unchanged, manifest equals render, portal 200/303/200.
+- **Checked in Chrome:** `build-e2e-test` PRD History shows Test: Success / Test: Failed beside Running, Replaced and
+  Build failed; the portal merge card shows the merging person's GitHub picture.
 
 - `branch-history.ts`: `historyTest` gives **Test: Success / Warning / Failed / Running** from whether the build's
   history reached `checked` (or `succeeded` on Development) and its runner warnings; a later deploy problem keeps the
   checks' result; superseded before checks finished shows none. `commitAvatar`: a portal merge shows the merging
   person's GitHub picture (`avatars.githubusercontent.com/<login>`), other cards the author's; the initial is the
   fallback, also when the picture fails to load. Guide 2.1 updated (and "via HMLAB" → "via OdooTec").
-- Deploy: `platform-ui-preview` only.
 
 ## Merge dialog prefers Staging; clearer failure messages: `platform-setup` 308, `platform-ui-preview` 128 (2026-11-26, deployed)
 
