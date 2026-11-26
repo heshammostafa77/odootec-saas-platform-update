@@ -65,8 +65,8 @@
 
   <div class="step">
     <h3><span class="n">2.1</span>The dashboard</h3>
-    <p><strong>My demos</strong> shows how many demos you are using against your limit (<em>2 of 3</em>), the next expiry, the demo lifetime and how often you can extend, and which templates are available. Each card shows the demo's address, template and Odoo version, creation date and expiry, with <strong>Open Odoo</strong>, <strong>Copy login</strong>, <strong>Extend</strong> and <strong>Delete</strong>. A free slot appears as a dashed card.</p>
-    <figure><img src="images/demos/03-dashboard.jpg" alt=""><figcaption>My demos: two demos, one expiring tomorrow, one slot free (fictional data).</figcaption></figure>
+    <p><strong>My demos</strong> shows how many demos you are using against your limit (<em>2 of 3</em>), the next expiry, the demo lifetime and how often you can extend, and which templates are available. Each card shows the demo's address, template and Odoo version, creation date, <strong>Creation time</strong> (how long the demo took to create, from your request until it was ready, for example <em>6 min 12 s</em>; while it is still being created the card shows <em>Creating</em> with the time so far) and expiry, with <strong>Open Odoo</strong>, <strong>Copy login</strong>, <strong>Extend</strong> and <strong>Delete</strong>. A free slot appears as a dashed card.</p>
+    <figure><img src="images/demos/03-dashboard.jpg" alt=""><figcaption>My demos: two demos with their creation times, one expiring tomorrow, one slot free (fictional data).</figcaption></figure>
     <div class="note"><strong>Every demo counts</strong> until it is deleted, including stopped and failed ones. Delete demos you no longer need to free a slot. <strong>+ New demo</strong> is also unavailable while the platform's running-demo capacity is full: try again later.</div>
   </div>
 
@@ -157,15 +157,15 @@
 <section class="part" id="admin-demos">
   <h2>5. Administration: All demos</h2>
   <div class="step">
-    <p><strong>All demos</strong> lists every demo in a compact table that fits the window without scrolling sideways: the demo column shows the company, address and template with its commit; then the consultant, the status, and the expiry with the creation date under it (for a stopped demo, the date it will be deleted). The row buttons sit in two columns. Filter by <em>Current</em>, <em>Failed</em>, <em>Stopped</em>, <em>Deleted</em> or <em>All</em>. Per demo:</p>
+    <p><strong>All demos</strong> lists every demo in a compact table that fits the window without scrolling sideways: the demo column shows the company, address and template with its commit; then the consultant, the status with the creation time under it (<em>Created in 6 min 12 s</em>, or <em>Creating, 3 min so far</em>; nothing for a demo that failed before it was ready), and the expiry with the creation date under it (for a stopped demo, the date it will be deleted). The row buttons sit in two columns. Filter by <em>Current</em>, <em>Failed</em>, <em>Stopped</em>, <em>Deleted</em> or <em>All</em>. Per demo:</p>
     <ul>
-      <li><strong>Errors</strong>: status, template commit, timestamps, the last problem and recent errors from the Odoo log.</li>
+      <li><strong>Errors</strong>: status, template commit, timestamps, the creation time, the last problem and recent errors from the Odoo log.</li>
       <li><strong>Login</strong>: the demo's Odoo login, as in section 2.3.</li>
       <li><strong>Extend</strong>: up to 30 days, any number of times. Extending a <strong>stopped</strong> demo restarts it and runs from today.</li>
       <li><strong>Delete</strong>: as in section 2.6.</li>
     </ul>
     <p>A <strong>Failed</strong> demo shows the engine's reason (for example capacity full, or a template that is not pinned). Failed demos are not retried: fix the cause, then delete it. <em>Template test</em> rows are test demos (section 6.2).</p>
-    <figure><img src="images/demos/14-a-demos.jpg" alt=""><figcaption>All demos in the compact layout, with a failed demo and a template test (fictional data).</figcaption></figure>
+    <figure><img src="images/demos/14-a-demos.jpg" alt=""><figcaption>All demos with creation times, a demo still being created, a failed demo and a template test (fictional data).</figcaption></figure>
   </div>
 </section>
 
