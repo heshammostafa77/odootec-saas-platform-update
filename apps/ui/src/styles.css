@@ -581,3 +581,14 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .branch-action-dialog input[aria-invalid="true"]{border-color:var(--bad);outline-color:var(--bad)}
 .rollback-dialog details{margin:14px 0}.rollback-dialog ul{max-height:200px;overflow:auto;overflow-wrap:anywhere}
 .backup-restore{margin-left:10px}
+.staging-mails .mails-toolbar{display:flex;align-items:center;gap:12px}.staging-mails .mails-toolbar h2{margin:0}
+.mail-list{list-style:none;margin:12px 0;padding:0;border-top:1px solid var(--line)}
+.mail-item{border-bottom:1px solid var(--line)}
+.mail-summary{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) auto;gap:12px;width:100%;text-align:left;background:none;border:0;padding:10px 4px;cursor:pointer;font:inherit;color:inherit}
+.mail-summary:hover{background:var(--bg)}.mail-subject{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-to,.mail-meta{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.mail-detail{padding:4px 4px 14px}.mail-detail dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0 0 10px;font-size:13px}.mail-detail dt{color:var(--muted)}.mail-detail dd{margin:0;overflow-wrap:anywhere}
+.mail-body{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;background:var(--bg);border:1px solid var(--line);padding:12px;font:13px/1.5 system-ui,sans-serif;margin:0}
+.mail-links{margin:6px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}.mail-links small{color:var(--muted)}
+.mails-note{color:var(--muted);font-size:13px}
+@media (max-width:720px){.mail-summary{grid-template-columns:1fr}}

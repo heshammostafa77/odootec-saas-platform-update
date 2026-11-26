@@ -15,7 +15,7 @@ export function stagingAccess(data,branch,stages){return Boolean(branch&&stages(
 export function developerRequest(path,method,branch,data,stages){
   if(method!=='GET')return false;
   if(['/api/project-builds','/api/project-branches'].includes(path))return !branch||stagingAccess(data,branch,stages);
-  return ['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/github/connect'].includes(path)&&stagingAccess(data,branch,stages);
+  return ['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-mails','/github/connect'].includes(path)&&stagingAccess(data,branch,stages);
 }
 export function publicProfile(user){
   if(user.type!=='User'||!Number.isSafeInteger(user.id)||user.id<=0||! /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(user.login||''))throw Error('Choose a GitHub user account.');

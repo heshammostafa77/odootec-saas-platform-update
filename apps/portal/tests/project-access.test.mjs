@@ -44,7 +44,7 @@ test('Developer catalogue includes assigned Staging only, never Production field
 });
 test('Developer direct URLs reject every Production read and administrative mutation before any write',async()=>{
  const f=fixture();await new Promise(r=>setImmediate(r));f.writes.length=0;
- const paths=['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-storage','/api/project-backups','/api/project-backups/download','/api/project-imports','/api/project-imports/ssh','/api/project-collaborators','/api/github-users','/api/project-merge','/api/project-rollback'];
+ const paths=['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-storage','/api/project-backups','/api/project-backups/download','/api/project-imports','/api/project-imports/ssh','/api/project-collaborators','/api/github-users','/api/project-merge','/api/project-rollback','/api/project-mails'];
  for(const path of paths)assert.equal((await f.call(path+'?project=sample&branch=PRD')).status,403,path);
  for(const path of ['/api/projects','/api/project-branch','/api/staging-environment','/api/project-collaborators'])for(const method of ['DELETE','PATCH'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,method)).status,403,path+method);
  for(const path of ['/api/project-merge','/api/project-rollback','/api/staging-fork','/api/project-builds','/api/project-backups','/api/project-imports/confirm','/api/project-imports/ssh'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,'POST')).status,403,path);

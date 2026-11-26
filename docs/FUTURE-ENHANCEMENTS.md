@@ -52,16 +52,15 @@ or on the next push. It counts against cluster capacity like Staging (`staging-c
 
 **To decide:** limits per project, size, lifetime and whether it is part of the subscription.
 
-## 3. Mail catcher for Staging and Development
+## 3. Mail catcher for Development
 
-**Status:** suggested 2026-11-26 (gap 4).
+**Status:** Staging part built 2026-11-26 (Mails tab, `staging-mails.mjs`: reads the neutralized database's own mail
+queue, no SMTP service). Development follows item 2: once a Development branch can keep running, its Mails tab uses
+the same reader. Chosen over an SMTP catcher (Mailpit), which would need a new service, a tenant egress change,
+storage and a proxy; it would also catch the rare mail that bypasses Odoo's queue.
 
-**Today:** neutralization blocks outgoing mail; nobody can read what would have been sent.
-
-**Sketch:** an SMTP catcher (for example Mailpit) per project namespace; neutralized databases get it as their
-outgoing server, and the portal shows a **Mails** tab for Staging/Development. Never connected to Production.
-
-**To decide:** retention of caught mail (it may hold Production-derived personal data) and access rights.
+**To decide:** nothing new; Development inherits Staging's rules (visible until the database is replaced; Admins and
+that branch's Developers).
 
 ## 4. Optional approval before Production deploys
 

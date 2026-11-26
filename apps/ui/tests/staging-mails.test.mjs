@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {mailStateLabel,mailText,parseMailBody,parseMails} from '../src/staging-mails.ts';
+
+// A tiny document: enough DOM for mailText (no DOM library in the UI's dev dependencies).
+function el(tag,children=[],attrs={}){const node={nodeType:1,tagName:tag,attrs,childNodes:children,parent:null,
+ getAttribute:name=>attrs[name]??null,remove(){const list=this.parent.childNodes;list.splice(list.indexOf(this),1);},
+ get textContent(){return this.childNodes.map(c=>c.textContent).join('');}};children.forEach(c=>c.parent=node);return node;}
+const t=value=>({nodeType:3,textContent:value});
+function doc(body){const all=[];const visit=n=>{if(n.nodeType===1){all.push(n);n.childNodes.forEach(visit);}};
+ return {body,querySelectorAll(selector){all.length=0;visit(body);const tags=selector.toUpperCase().split(',');
+  return {forEach:fn=>all.filter(n=>selector==='a[href]'?n.tagName==='A'&&n.attrs.href:tags.includes(n.tagName)).forEach(fn)};}};}
+
+test('mail bodies become plain text with their links; scripts and styles never appear',()=>{
+ const body=el('BODY',[el('SCRIPT',[t('alert(1)')]),el('STYLE',[t('p{color:red}')]),el('P',[t('Hello   Ana,')]),el('P',[t('Please '),el('A',[t('accept the invitation')],{href:'https://stg.example/web/signup?token=x'}),t('.')]),
+  el('A',[t('mail me')],{href:'mailto:a@example.com'}),el('A',[t('javascript')],{href:'javascript:alert(1)'}),el('A',[t('again')],{href:'https://stg.example/web/signup?token=x'})]);
+ const out=mailText('<ignored>',()=>doc(body));
+ assert.equal(out.text,'Hello Ana,\n\nPlease accept the invitation.\nmail mejavascriptagain');
+ assert.deepEqual(out.links,[{text:'accept the invitation',href:'https://stg.example/web/signup?token=x'}],'only http(s), once');
+ assert.ok(!out.text.includes('alert')&&!out.text.includes('color'));
+});
+test('the list and body parsers keep well-formed data only',()=>{
+ const list=parseMails({installed:true,total:3,limit:100,mails:[{id:1,state:'exception',subject:'Hi',attachments:['a.pdf',3]},{id:'x'}]});
+ assert.equal(list.mails.length,1);assert.deepEqual(list.mails[0].attachments,['a.pdf']);
+ assert.throws(()=>parseMails({mails:[]}),/unavailable/);
+ assert.equal(parseMailBody({id:5,body:'<p>x</p>'},5),'<p>x</p>');assert.throws(()=>parseMailBody({id:6,body:'x'},5),/unavailable/);
+ assert.equal(mailStateLabel('exception'),'Not sent (Staging)');
+});
+test('the Mails tab is shown for Staging only and bodies are never rendered as HTML',()=>{
+ const workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8'),mails=readFileSync(new URL('../src/Mails.tsx',import.meta.url),'utf8');
+ assert.match(workspace,/\.filter\(tab=>tab!=='Mails'\|\|kind==='Staging'\)/);
+ assert.match(workspace,/route\.tab==='mails'\?\(found&&kind==='Staging'\?<Mails /);
+ assert.doesNotMatch(mails,/dangerouslySetInnerHTML|srcDoc|<iframe/);
+ assert.match(mails,/<pre className="mail-body">\{content\.text/);
+});
