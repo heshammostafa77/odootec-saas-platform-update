@@ -23,7 +23,22 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Create Staging: name messages and duplicate names refused: branch `fix/staging-name-checks` (2026-11-26, PR open, not deployed)
+## Portal outage 2026-11-26 08:27–08:32 UTC: deploy of #459 rolled back (`platform-setup` 295 failed, 296 = 294)
+
+**What happened:** #459 (`7ac13d9`) removed `projects.html.gz` from the release, but `server.mjs` still read it at
+startup to build the CSP (`['login', 'projects', 'infrastructure'].map(page => asset(page + '.html.gz'))`; a search
+for `projects.html` missed the assembled name). The new pod crashed (`ENOENT projects.html.gz`); the guarded
+upgrade timed out after 4 minutes and rolled back automatically to 294's content (revision 296).
+`platform-ui-preview` was not upgraded (the script stops after a failed portal upgrade). The smoke start used then
+stopped at `SETUP_PASSWORD is required`, before that line, so it could not catch this.
+
+**Fix, branch `fix/csp-projects-page`:** `projects` left the CSP page list (the fallback page has no inline script).
+New test `every asset server.mjs reads is packaged` (fails on `7ac13d9`). New `scripts/portal-smoke-start.sh <values>`:
+renders the ConfigMap and starts the portal with dummy secrets, stubbed cluster mounts
+(`scripts/portal-smoke/mounts.mjs`) and pg 8.23.1, and passes only when `/healthz` answers. It fails on `7ac13d9`
+with the outage error and passes on the fix (`/healthz 503`: no database). **Run it before every portal deploy.**
+
+## Create Staging: name messages and duplicate names refused: merged as #459; deploy pending the CSP fix (2026-11-26)
 
 Owner report: Create Staging gives no message for an invalid name, and a duplicate name is not blocked in the UI.
 Findings:

@@ -30,3 +30,16 @@ test('no packaged module imports github.mjs statically', () => {
     assert.doesNotMatch(source, /(?:^|\n)\s*import\b[^;]*?from\s*['"]\.\/github\.mjs['"]/, file + ' imports github.mjs statically');
   }
 });
+
+// Every file server.mjs reads at startup must be in the ConfigMap. Outage 2026-11-26 (platform-setup 295):
+// projects.html.gz left the release but the CSP list still read 'projects' + '.html.gz'.
+test('every asset server.mjs reads is packaged', () => {
+  const template = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8').split('\n---')[0];
+  const packaged = new Set([...template.matchAll(/^  ([A-Za-z0-9._-]+):/gm)].map(([, name]) => name));
+  const server = readFileSync(new URL('../chart/app/server.mjs', import.meta.url), 'utf8');
+  const names = [...server.matchAll(/asset\('([^']+)'\)/g)].map(([, name]) => name);
+  for (const [, list, suffix] of server.matchAll(/\[((?:'[^']+',?\s*)+)\][\s\S]{0,80}?asset\(page \+ '([^']+)'\)/g))
+    names.push(...[...list.matchAll(/'([^']+)'/g)].map(([, page]) => page + suffix));
+  assert.ok(names.includes('index.html.gz') && names.includes('login.html.gz'), 'found ' + names);
+  for (const name of names) assert.ok(packaged.has(name), name + ' is read by server.mjs but not packaged');
+});
