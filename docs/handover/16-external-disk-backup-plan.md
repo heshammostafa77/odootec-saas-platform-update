@@ -2,7 +2,8 @@
 
 [Index](00-index.md) · [Infrastructure inventory](03-infrastructure-inventory.md) · [Operations runbook](11-operations-runbook.md)
 
-Status: **latest backup 2026-11-21 on both disks** (see [Second run](#second-run-2026-11-21)); first
+Status: **latest backup 2026-11-26 on the My Passport disk only** (see [Third run](#third-run-2026-11-26));
+the Seagate disk's latest is 2026-11-21 (see [Second run](#second-run-2026-11-21)); first
 backup 2026-11-19 (see [First run](#first-run-2026-11-19)). It went onto
 the owner's existing data disk in a plain folder; the rest of this document is the original plan.
 Repeat runs and the second disk use `providers/hmlab/ext-backup/run.sh`.
@@ -69,10 +70,25 @@ Both passed every check: `platform` and `odootec_store` dumps read back by `pg_r
 written. Both disks were unmounted, `/mnt/hmlab-ext` removed, and no temporary files were left on
 `k8s-cp01` or `hmlab2`. Odoo instances still excluded. Free space afterwards: 1.8 TB on each.
 
+## Third run (2026-11-26)
+
+`run.sh` unchanged, **My Passport disk only** (the Seagate was not plugged in; its latest is still
+2026-11-21). The disk now holds `2026-11-19/`, `2026-11-21/` and `2026-11-26/`.
+
+| Disk | UTC | Size | etcd | Registry | VM 201 dump |
+| --- | --- | --- | --- | --- | --- |
+| WD My Passport 4 TB (`sdc1`) | 20:34:06–20:48:25 (14 min 19 s) | 34 GB | rev 23162649, 4,012 keys, 376 MB | 282/282 tags | 4 min 41 s |
+
+All checks passed: `platform` and `odootec_store` dumps read back by `pg_restore -l` (11 and 12
+table-data entries), VM 201 and 9000 images decrypted and `zstd -t` tested, `SHA256SUMS` written.
+The disk was unmounted, `/mnt/hmlab-ext` removed, and no temporary files were left on `k8s-cp01` or
+`hmlab2`. Odoo instances still excluded. Free space afterwards: 1.7 TB. The run grew about 10 GB
+in five days, mostly registry images (215 → 282 tags).
+
 **Next runs:** plug the disk into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
 `mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX<n> /mnt/hmlab-ext`). On
 `k8s-cp01`, run `providers/hmlab/ext-backup/run.sh`; it refuses to overwrite an existing dated
-folder. Then `ssh hmlab2 'cd / && sync && umount /mnt/hmlab-ext'`. Space: about 20–25 GB per run (growing with the registry).
+folder. Then `ssh hmlab2 'cd / && sync && umount /mnt/hmlab-ext'`. Space: about 20–35 GB per run (growing with the registry).
 Delete old dated folders by hand. Keep one disk away from the lab.
 
 ## 1. Key findings
