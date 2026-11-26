@@ -23,6 +23,20 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Mails body request loop fixed: branch `fix/mails-body-loop` (2026-11-26, PR open, not deployed)
+
+Found by the first Claude in Chrome test run on `build-e2e-test` (test plan `docs/testing/portal-browser-test-plan.md`):
+opening a message in **Mails** never finished ("Loading message…") and Chrome hung until the owner ended it. Cause:
+`MailRow` passed `useRemote` an inline parse function; `useRemote` listed `parse` as a dependency, so every render
+aborted and restarted the request (each one a read-only database session on the Staging primary). Afterwards the
+portal was healthy, no session was left open on STG-1's database, and the portal logged no errors.
+
+- `useRemote` reads `parse` through a ref (no longer a dependency), so no caller can cause this again.
+- `Mails.tsx`: stable parser (`useCallback`) and memoized text conversion.
+- Test: no screen passes an inline parse function to `useRemote` (flags `main`'s `Mails.tsx`).
+- The digest message's empty "To" is real (no `email_to`, no partners); the tab now says "(no recipient)".
+- UI only: deploy `platform-ui-preview`.
+
 ## Mails tab for Staging: `platform-setup` 305, `platform-ui-preview` 125 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #475 (`3df37fe`). Live 304/124 equalled renders of `b9eef3c`; no import or build
