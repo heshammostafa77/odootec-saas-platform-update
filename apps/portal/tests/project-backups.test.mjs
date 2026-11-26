@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
+import {readFileSync} from 'node:fs';
 import {signedS3} from '../chart/app/backup-s3.mjs';
 import {projectBackups} from '../chart/app/project-backups.mjs';
 const config={provisioning:{namespace:'test',postgresImage:'postgres',backups:{enabled:true,endpoint:'https://s3.example.com',bucket:'backups',prefix:'portal',existingSecret:'backup-key',schedule:'0 1 * * *'}}};
@@ -16,10 +17,10 @@ function fixture(){
  let gets=0;const store={list:async()=>entries,json:async key=>entries.find(entry=>entry.key?.replace(/\.zip$/,'.json')===key) || null,get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
  return {writes,entries,get gets(){return gets;},service:projectBackups({kubernetes:k,config,projects:async()=>[pilot],hasBuild:async()=>false,store})};
 }
-test('staging and development cannot create or download production backups',async()=>{
+test('unknown branches (Development, unconfigured Staging) cannot create or download backups',async()=>{
  const f=fixture();
- await assert.rejects(f.service.create('sample','STG'),/Production only/);
- await assert.rejects(f.service.download('sample','main','backup-owned',{}),/Production only/);
+ await assert.rejects(f.service.create('sample','STG'),/Production and configured Staging/);
+ await assert.rejects(f.service.download('sample','main','backup-owned',{}),/Production and configured Staging/);
  assert.equal(f.writes.length,0);assert.equal(f.gets,0);
 });
 test('download rejects arbitrary S3 paths and unknown backup ids before storage access',async()=>{
@@ -136,4 +137,46 @@ test('the backup list says when a build or rollout blocks Create Backup',async()
   assert.equal(listed.building,building);
   assert.equal(listed.running,false);
  }
+});
+
+function stagingFixture(entries=[]){
+ const writes=[],removed=[];const stage={...pilot,project:'sample-stg-abc',parentStateName:'project-sample',workloadDeployment:'sample-stg-abc-odoo',record:{data:{...pilot.record.data,branch:'STG-1'}}};
+ const k=async(path,body,method)=>{
+  if(body){writes.push({path,body,method});return {status:method==='PATCH'?200:201,data:body};}
+  if(path.includes('/deployments/'))return {status:200,data:{spec:{template:{metadata:{annotations:{'hmlab.io/git-revision':'b'.repeat(40)}}}}}};
+  if(path.includes('/clusters/'))return {status:200,data:{status:{image:'postgres18'}}};
+  return {status:200,data:{items:[]}};
+ };
+ const listed=[];
+ const store={list:async project=>{listed.push(project);return project==='sample-stg-abc'?entries:[];},json:async()=>null,get:async()=>{const r=Readable.from(['ZIP']);r.statusCode=200;return r;},remove:async key=>{removed.push(key);}};
+ return {writes,removed,listed,service:projectBackups({kubernetes:k,config,projects:async()=>[pilot],hasBuild:async()=>false,store,stages:async parent=>parent.project==='sample'?[stage]:[],now:()=>Date.parse('2026-11-26T12:00:00Z')})};
+}
+test('a configured Staging environment gets manual backups of its own database, listed without a daily schedule',async()=>{
+ const f=stagingFixture([{id:'backup-sample-stg-abc-x',project:'sample-stg-abc',key:'portal/sample-stg-abc/backup-sample-stg-abc-x.zip',size:3,sha256:'abc',createdAt:'2026-11-26T10:00:00Z',type:'manual'}]);
+ const created=await f.service.create('sample','STG-1','before test','owner');
+ assert.match(created.id,/^backup-sample-stg-abc-/);
+ const job=f.writes.find(w=>w.path.endsWith('/jobs')).body,env=Object.fromEntries(job.spec.template.spec.containers[0].env.filter(e=>e.value!==undefined).map(e=>[e.name,e.value]));
+ assert.deepEqual({project:job.metadata.labels['hmlab.io/project'],PGHOST:env.PGHOST,BACKUP_PROJECT:env.BACKUP_PROJECT,BACKUP_BRANCH:env.BACKUP_BRANCH,BACKUP_TYPE:env.BACKUP_TYPE},
+  {project:'sample-stg-abc',PGHOST:'sample-stg-abc-db-rw',BACKUP_PROJECT:'sample-stg-abc',BACKUP_BRANCH:'STG-1',BACKUP_TYPE:'manual'});
+ const list=await f.service.list('sample','STG-1');
+ assert.equal(list.staging,true);assert.equal(list.schedule,'');assert.match(list.retention,/no daily backups/);
+ assert.deepEqual(list.backups.map(b=>b.id),['backup-sample-stg-abc-x']);
+ assert.ok(f.listed.every(p=>p==='sample-stg-abc'),'never lists Production backups for Staging');
+ const headers={};await f.service.download('sample','STG-1','backup-sample-stg-abc-x',{writeHead:(code,h)=>Object.assign(headers,h),on(){},destroy(){},write(){},end(){},once(){},emit(){},removeListener(){}});
+ assert.match(headers['Content-Disposition'],/sample-stg-abc-backup-sample-stg-abc-x\.zip/);
+});
+test('the scheduler prunes Staging backups after 7 days and never creates a daily Staging job',async()=>{
+ const old={id:'backup-sample-stg-abc-old',project:'sample-stg-abc',createdAt:'2026-11-18T10:00:00Z',type:'manual'},
+  fresh={id:'backup-sample-stg-abc-new',project:'sample-stg-abc',createdAt:'2026-11-25T10:00:00Z',type:'import'},
+  final={id:'final-x',project:'sample-stg-abc',createdAt:'2026-01-01T00:00:00Z',type:'final'};
+ const f=stagingFixture([old,fresh,final]);
+ await f.service.reconcile();
+ assert.deepEqual(f.removed,['portal/sample-stg-abc/backup-sample-stg-abc-old.zip','portal/sample-stg-abc/backup-sample-stg-abc-old.json']);
+ const crons=f.writes.filter(w=>w.path.endsWith('/cronjobs'));
+ assert.deepEqual(crons.map(w=>w.body.metadata.name),['sample-daily']);
+});
+test('deleting a Staging branch removes its stored backups with the environment',()=>{
+ const github=readFileSync(new URL('../chart/app/github.mjs',import.meta.url),'utf8');
+ assert.match(github,/cleanup:async pilot=>\{await deleteEnvironment\([^)]*\);if\(backups&&pilot\.parentStateName\)await backups\.removeExcept\(pilot\.project,\[\]\);\}/);
+ assert.match(github,/stages:async parent=>stagingEnvironments\(parent\.record\.data\)\.filter\(s=>s\.configured&&!s\.deleting&&!s\.legacy\)\.map\(s=>stagingPilot\(parent,s\)\)/);
 });

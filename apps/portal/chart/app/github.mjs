@@ -2308,7 +2308,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return stage ? {...stagingPilot(parent, stage),branchDeleted:deleted} : null;
   } });
   let imports;
-  const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project))});
+  const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project)),
+    stages:async parent=>stagingEnvironments(parent.record.data).filter(s=>s.configured&&!s.deleting&&!s.legacy).map(s=>stagingPilot(parent,s))});
   imports = projectImports({kubernetes,catalogRequest,config,backups,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
@@ -2520,7 +2521,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
   const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,
     provisionOne:async(operation,project)=>{const result=await locks.tryRun([projectScope(project)],operation,{label:'cleaning up a deleted branch'});return result.ran?result.value:[409,{error:'Project busy; cleanup waits.'}];},
-    cleanup:pilot=>deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot)});
+    // A deleted Staging environment's stored backups (manual and import safety; Production-derived data) go with it.
+    cleanup:async pilot=>{await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot);if(backups&&pilot.parentStateName)await backups.removeExcept(pilot.project,[]);}});
   if(branchCleanup && config.enabled){
     const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
     void reconcile();

@@ -2,7 +2,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
-export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
+export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stages=async()=>[],now=()=>Date.now()}) {
   const settings=config.provisioning?.backups;
   if(!settings?.enabled)return null;
   if(!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(settings.bucket)||!/^[a-zA-Z0-9/_-]+$/.test(settings.prefix))throw Error('Invalid backup bucket or prefix');
@@ -10,11 +10,14 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
   const core='/api/v1/namespaces/'+ns, batch='/apis/batch/v1/namespaces/'+ns;
   const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Backup Kubernetes operation failed ('+r.status+')');return r.data;};
   const labels=project=>({'hmlab.io/project':project,'hmlab.io/backup-job':'true'});
+  // Production, or one of its configured Staging environments (manual backups only; `stages` lists their pilots).
   async function pilotFor(project,branch) {
     const pilot=(await projects()).find(p=>p.project===project);
     if(!pilot||pilot.parentStateName||pilot.record.data.deleting||!pilot.record.data.provisioned)fail('Production project is unavailable.',404);
-    if(branch&&branch!==pilot.record.data.branch)fail('Scheduled and manual portal backups are available for Production only.',400);
-    return pilot;
+    if(!branch||branch===pilot.record.data.branch)return pilot;
+    const stage=(await stages(pilot)).find(s=>s.record.data.branch===branch);
+    if(!stage||stage.record.data.deleting||!stage.record.data.provisioned)fail('Backups are available for Production and configured Staging environments.',400);
+    return stage;
   }
   async function template(pilot,type,comment='',createdBy='') {
     const project=pilot.project;
@@ -50,10 +53,13 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       createdBy:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_CREATED_BY')?.value||''}));
   }
   async function list(project,branch) {
-    const p=await pilotFor(project,branch),[entries,jobs,building]=await Promise.all([s3.list(project),jobRows(project),
+    const p=await pilotFor(project,branch),env=p.project,[entries,jobs,building]=await Promise.all([s3.list(env),jobRows(env),
       // A running build or rollout also blocks Create Backup (create() refuses); the page says so up front.
       Promise.resolve(hasBuild(project)).then(Boolean,()=>false)]);
     const ids=new Set(entries.map(e=>e.id));
+    if(p.parentStateName)return {schedule:'',timeZone:'UTC',retention:'Staging: no daily backups; manual and pre-import backups 7 days',staging:true,
+      branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+      includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
     return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days',
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
@@ -117,8 +123,8 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     if(p.record.data.saasRetirement)fail('Subscription retirement is in progress.');
     if(comment.length>200)fail('Use a backup comment of at most 200 characters.',422);
     if(createdBy&&!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(createdBy))fail('Invalid backup creator.',422);
-    if(await hasBuild(project)||(await jobRows(project)).some(j=>j.status==='running'))fail('Wait for the current build or backup to finish.');
-    const name='backup-'+project.slice(0,24)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
+    if(await hasBuild(project)||(await jobRows(p.project)).some(j=>j.status==='running'))fail('Wait for the current build or backup to finish.');
+    const name='backup-'+p.project.slice(0,24)+'-'+Date.now().toString(36)+'-'+randomBytes(3).toString('hex');
     const object=await template(p,'manual',comment,createdBy);
     await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...object.metadata,name},spec:object.spec},'POST');
     return {id:name,status:'running'};
@@ -191,13 +197,13 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
     return removed.size;
   }
   async function download(project,branch,id,res) {
-    await pilotFor(project,branch);
+    const env=(await pilotFor(project,branch)).project;
     if(!/^[a-z0-9-]{1,63}$/.test(id||''))fail('Invalid backup identifier.',400);
-    const entry=(await s3.list(project)).find(e=>e.id===id);
+    const entry=(await s3.list(env)).find(e=>e.id===id);
     if(!entry)fail('Completed backup not found.',404);
     const remote=await s3.get(entry.key);
     if(remote.statusCode!==200){remote.resume();fail('Backup archive is unavailable.',503);}
-    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+project+'-'+id+'.zip"',
+    res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+env+'-'+id+'.zip"',
       'Content-Length':String(entry.size),'X-Backup-SHA256':entry.sha256,'Cache-Control':'no-store'});
     remote.on('error',()=>res.destroy());res.on('close',()=>remote.destroy());remote.pipe(res);
   }
@@ -219,6 +225,15 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store}) {
       }
       for(const old of current.items)if(!catalog.some(p=>p.project===old.metadata.labels['hmlab.io/project'])){
         await checked(batch+'/cronjobs/'+old.metadata.name,{preconditions:{uid:old.metadata.uid}},'DELETE',[200,202,404]);
+      }
+      // Staging has no daily job to run the worker's pruning, so its backups (manual, pre-import) expire here after 7 days.
+      const cutoff=now()-7*86400000;
+      for(const pilot of catalog)for(const stage of await stages(pilot)){
+        const prefix=settings.prefix.replace(/\/$/,'')+'/'+stage.project+'/';
+        for(const entry of await s3.list(stage.project)){
+          if(entry.type==='final'||!/^[a-z0-9-]{1,63}$/.test(entry.id||'')||!(Date.parse(entry.createdAt)<cutoff))continue;
+          await s3.remove(prefix+entry.id+'.zip');await s3.remove(prefix+entry.id+'.json');
+        }
       }
     } finally {running=false;}
   }

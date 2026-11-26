@@ -29,7 +29,7 @@ export class OperationUncertain extends Error{}
 const uncertain=()=>new OperationUncertain('The portal could not confirm this operation. Check backup/import history before trying again. This request will not be repeated automatically.');
 export function acceptedOperation(status:number,value:unknown,kind:'backup'|'import'){let d:Record<string,unknown>;try{d=object(value);}catch{throw uncertain();}if(status>=400&&status<500)throw Error(text(d.error)||'The portal refused this operation.');if(status!==202)throw uncertain();const id=text(d.id);if(!(kind==='backup'?validBackupId(id)&&d.status==='running':validImportId(id)&&['queued','quiescing'].includes(text(d.phase))))throw uncertain();return id;}
 async function post(url:string,kind:'backup'|'import',fetcher:Fetcher){let response:Response,data:unknown;try{response=await fetcher(url,{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json'},signal:AbortSignal.timeout(20000)});if(!response.headers.get('content-type')?.includes('application/json'))throw uncertain();data=await response.json();}catch{throw uncertain();}return acceptedOperation(response.status,data,kind);}
-export function createBackup(project:string,branch:string,productionBranch:string,comment:string,fetcher:Fetcher=fetch){if(branch!==productionBranch)throw Error('Backups are available for Production only.');if(comment.length>200)throw Error('Use a backup comment of at most 200 characters.');return post('/api/project-backups?'+new URLSearchParams({project,branch,comment}),'backup',fetcher);}
+export function createBackup(project:string,branch:string,comment:string,fetcher:Fetcher=fetch){if(comment.length>200)throw Error('Use a backup comment of at most 200 characters.');return post('/api/project-backups?'+new URLSearchParams({project,branch,comment}),'backup',fetcher);}
 export function confirmImport(project:string,branch:string,item:ImportItem,confirmation:string,fetcher:Fetcher=fetch){if(item.phase!=='ready'||!validImportId(item.id)||!item.environment||confirmation!==item.environment)throw Error('Type the exact validated environment name before replacing the database.');return post('/api/project-imports/confirm?'+new URLSearchParams({project,branch,id:item.id,confirmation}),'import',fetcher);}
 // Restore a listed Production backup into Production or a Staging environment (`branch`): the server validates it in isolation first; nothing changes until the
 // validated import is confirmed with Review and import (fresh safety backup, apply, readiness, rollback on failure).
@@ -39,9 +39,9 @@ export function uploadImport(project:string,branch:string,file:File,limit:number
 
 // Why Create Backup and Import Database are unavailable right now ('' when they are available), so a
 // disabled button always says what is happening and what to do.
-export function backupBlockedReason({production,backups,backupsError,imports,importsError,pending}:{production:boolean;backups:BackupCatalog|undefined;backupsError:string;imports:ImportCatalog|undefined;importsError:string;pending:boolean}):string{
-  if(importsError||production&&backupsError)return 'Backup status is unavailable right now, so backups and imports are paused. Refresh the page to try again.';
-  if(!imports||production&&!backups)return 'Loading backup status…';
+export function backupBlockedReason({backups,backupsError,imports,importsError,pending}:{backups:BackupCatalog|undefined;backupsError:string;imports:ImportCatalog|undefined;importsError:string;pending:boolean}):string{
+  if(importsError||backupsError)return 'Backup status is unavailable right now, so backups and imports are paused. Refresh the page to try again.';
+  if(!imports||!backups)return 'Loading backup status…';
   if(imports.imports.some(i=>i.phase==='recovery_required'))return 'A database import needs recovery (see Imports below). Backups and imports are paused until it is resolved.';
   if(importsActive(imports.imports))return 'A database import is in progress. Backups and imports are available again when it finishes.';
   if(pending)return 'Your request was accepted; waiting for it to appear in the list below.';
