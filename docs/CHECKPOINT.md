@@ -23,6 +23,17 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Merge dialog prefers Staging; clearer failure messages: `platform-setup` 308, `platform-ui-preview` 128 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #485 (`fb90b23`). Live 307/127 equalled renders of `504ed7e`; diff only
+  `builds.mjs.gz`, `project-merge.mjs`, checksum, UI bundle (`index-DBOEBYiA.js`); smoke start passed; no build or
+  import running. Guarded upgrade: **308** and **128** (14:28:31–14:29:23 UTC); values unchanged, manifests equal
+  renders, `/api/projects` 200, `/github/login` 303, `/projects` 200.
+- **Checked in Chrome:** merging `dev-s16` now preselects STG-1 (was PRD).
+- Fixes from the browser run (test plan section 10): merge target default (`defaultMergeTarget`), a failing
+  migration/model names the repository file and line, no doubled "review again".
+- A PDF report of the run (diagrams, phase timings, PRD availability, screenshots) was generated outside the repo.
+
 ## Code-only pushes now run the changed modules' tests: `platform-setup` 307 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #483 (`09f2aa1`). Live 306 equalled the render of `fe45a33`; diff only
