@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Storage monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+## Storage monitoring like Odoo.sh: `platform-setup` 310, `platform-ui-preview` 132 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #495 (`3a96150`). Live 309/131 equalled renders of `729699d`; diff only
+  `github.mjs.gz`, `project-monitor.json.gz`, `project-monitor.mjs`, `storage-breakdown.mjs`, the
+  `project-odoo-storage-metrics` queries, checksum and the UI bundle; smoke start passed; no build or import running.
+  Guarded upgrade: **310** and **132** (16:09:01–16:09:53 UTC); values unchanged, manifests equal renders, portal 200/303/200.
+- **Collector:** `cnpg_odoo_storage_*_bytes` present for all 17 databases a minute later; no collector errors.
+- **Checked in Chrome:** `build-e2e-test` PRD Monitor → Storage: donuts (53.26 MiB database; Attachments 3.94 MiB,
+  Tables 8.6, Indexes 14.58, TOAST 2.55, System and free space 23.59), Filestore by type, top tables; Storage over time
+  starts at the deploy.
 
 - Metrics collector (`project-provisioning.yaml`, CNPG custom query `odoo_storage`): `cnpg_odoo_storage_attachments_bytes`
   (ir_attachment with TOAST and indexes; attachments live in PostgreSQL), `_tables_bytes`, `_toast_bytes`,
@@ -34,7 +43,6 @@ rendered ConfigMap once (as above) — CI does not.
   returned as `storage` by `/api/project-monitor` (null if it cannot be read). Reads Production's size metadata too.
 - `project-monitor.json`: stacked **Storage over time** (`stack: true`) with deploy markers. UI: stacked areas, donuts
   (validated palette on the dark surface; part colours shared with the stacked chart), Storage open by default.
-- Deploy: `platform-setup` and `platform-ui-preview`.
 
 ## HTTP monitoring like Odoo.sh: `platform-setup` 309, `platform-ui-preview` 131 (2026-11-26, deployed)
 
