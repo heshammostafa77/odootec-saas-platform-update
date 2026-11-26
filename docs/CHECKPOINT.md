@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Restore a listed backup (one click to check, then confirm): branch `feature/backup-restore` (2026-11-26, PR open, not deployed)
+## Restore a listed backup (one click to check, then confirm): `platform-setup` 300, `platform-ui-preview` 122 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #466 (`c94442c`). Live 299/121 equalled renders of `5869a21`; no build or import
+  running; `scripts/portal-smoke-start.sh` passed. Guarded upgrade with automatic rollback: **300** and **122**
+  (09:42:02–09:42:53 UTC). Diff: `github`/`project-imports` `.mjs.gz`, `project-rollback.mjs`, `project-import-worker`
+  `import.py`/`import10.py`, checksum, UI bundle (`index-cYKvZwR7.js`). Manifests equal renders; values unchanged.
+  `/api/projects` 200, `/github/login` 303, `/projects` 200, `/api/project-imports/restore` 403 without a session;
+  the served bundle has the dialog; `hmlab-projects/project-import-worker` has the own-backup mail fix. No startup errors.
+  Not tried live yet (suggested: `build-e2e-test` PRD, its latest daily backup).
+
 
 From `docs/FUTURE-ENHANCEMENTS.md` (was item 2; now removed there). **Restore…** on each completed Production backup
 row (project Admins). It reuses the Import Database pipeline with the stored archive as the source, no upload:
