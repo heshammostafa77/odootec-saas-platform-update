@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Manual backups for Staging: branch `feature/staging-manual-backups` (2026-11-26, PR open, not deployed)
+## Manual backups for Staging: `platform-setup` 304, `platform-ui-preview` 124 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #473 (`aecd4aa`). Before it, a read-only listing from the portal pod showed **no**
+  stored backups for any of the 8 live Staging environments, so the first pruning run removed nothing. Live 303/123
+  equalled renders of `082b74b`; no import or build running; smoke start passed. Guarded upgrade with automatic
+  rollback: **304** and **124** (11:39:15–11:40:07 UTC). Diff: `github`/`project-backups` `.mjs.gz`, checksum, UI
+  bundle (`index-C-K5aQPZ.js`). Manifests equal renders; values unchanged; `/api/projects` 200, `/github/login` 303,
+  `/projects` 200; no backup-scheduler errors after a full reconcile; still 9 daily CronJobs (Production only).
+  Not tried on a Staging environment yet.
+
 
 From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 5 items left). A configured Staging branch's Backups tab lists its
 own backups (manual and pre-import safety), with **Create Backup** and **Download**; no daily schedule, no Restore.
