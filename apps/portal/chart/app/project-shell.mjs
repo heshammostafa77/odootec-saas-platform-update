@@ -27,7 +27,9 @@ export function shellAdmission(req,config,isOwner){
  const url=new URL(req.url,'http://localhost');
  return url.pathname==='/api/project-shell/socket'&&Boolean(config.provisioning?.shellEnabled);
 }
-export function projectShell({config,kubernetes,resolve,isOwner,authorize=async()=>true,actor=()=>config.owner}){
+// audit(req,project,branch,scope,action,result,detail): the project Audit Logs (project-audit.mjs); never throws into the shell.
+export function projectShell({config,kubernetes,resolve,isOwner,authorize=async()=>true,actor=()=>config.owner,audit=async()=>{}}){
+ const note=(...args)=>{Promise.resolve().then(()=>audit(...args)).catch(()=>{});};
  const sessions=new Map(),server=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
  const ns=config.provisioning?.namespace;
  const reject=(socket,status)=>{if(!socket.destroyed)socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');};
@@ -55,7 +57,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
   const id='shell-'+randomBytes(12).toString('hex');
   sessions.set(id,{project});let upstream;
   try{
-   if(!await authorize(req,project,branch,scope)){reject(socket,'403 Forbidden');sessions.delete(id);return;}
+   if(!await authorize(req,project,branch,scope)){note(req,project,branch,scope,'Open shell','refused','Refused: no shell access to this environment');reject(socket,'403 Forbidden');sessions.delete(id);return;}
    const selected=await target(project,branch,scope);
    if(socket.destroyed||!isOwner(req)||!await authorize(req,project,branch,scope))throw Error('Session unavailable');
    const query=new URLSearchParams({container:'odoo',stdin:'true',stdout:'true',stderr:'false',tty:'true'});selected.command.forEach(c=>query.append('command',c));
@@ -78,11 +80,13 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    let timer;let ended=false,lastInput=Date.now(),traffic=0,trafficAt=Date.now();
    const started=Date.now();
    client.send(JSON.stringify({type:'connected',pod:selected.pod,environment:selected.pilot.project,branch}));
+   note(req,project,branch,scope,'Open shell','done','Pod '+selected.pod);
    const stop=(reason='disconnected')=>{if(ended)return;ended=true;clearInterval(timer);sessions.delete(id);
     if(upstream.readyState===WebSocket.OPEN){upstream.send(Buffer.from([255,0]));upstream.close();}else upstream.terminate();
     if(client.readyState===WebSocket.OPEN)client.close(1000,reason.slice(0,120));
     const input=recorder.take(true);
     record({state:'closed',endedAt:new Date().toISOString(),reason,...(input!==null&&{input})});
+    note(req,project,branch,scope,'Close shell','done',reason+' after '+Math.max(1,Math.round((Date.now()-started)/60000))+' min');
    };
    const output=buffer=>{if(ended||client.readyState!==WebSocket.OPEN)return;if(client.bufferedAmount>1048576)return stop('Terminal output exceeded the buffer limit');
     const channel=buffer[0];if(channel===1||channel===2)client.send(buffer.subarray(1));else if(channel===3){client.send(JSON.stringify({type:'exit',message:'The remote shell has exited.'}));stop('Shell exited');}};
@@ -102,7 +106,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
     if(!pong)return stop('Browser connection inactive');pong=false;if(client.readyState===WebSocket.OPEN)client.ping();
     if(checking)return;checking=true;try{if(!await authorize(req,project,branch,scope))return stop('Project access revoked');const current=await target(project,branch,scope);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
    },15000);timer.unref();
-  }catch(error){sessions.delete(id);upstream?.terminate();console.error('Shell connection:',id,error.message);reject(socket,'503 Service Unavailable');}
+  }catch(error){sessions.delete(id);upstream?.terminate();console.error('Shell connection:',id,error.message);note(req,project,branch,scope,'Open shell','failed','Failed: the shell could not be opened');reject(socket,'503 Service Unavailable');}
  }
  return {upgrade};
 }

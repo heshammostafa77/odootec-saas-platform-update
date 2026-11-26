@@ -10,7 +10,10 @@ import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.
 import { assertStorageSettings, growableProvisioning, podRequest, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
 import { deploymentAvailability, projectStatus } from './project-status.mjs';
-import {smallJson} from './import-sftp.mjs';
+import {smallJson as readSmallJson} from './import-sftp.mjs';
+import {auditAction,auditCsv,auditResult,auditScreenDays,auditRetentionDays,repeatFilter} from './project-audit.mjs';
+// The parsed body is kept on the request so the audit log can record its safe fields (project-audit.mjs).
+const smallJson=async(req,...rest)=>{const value=await readSmallJson(req,...rest);req.hmlabAuditInput=value;return value;};
 import { selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
 import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRepositorySettings, customerScopes, customerSource, ensureRepositoryHook, initializeRepository, grantedScopes, removeRepositoryHook, repositoryById, repositoryHookSecret, sealToken, unsealToken } from './customer-github.mjs';
 import { projectImports } from './project-imports.mjs';
@@ -56,7 +59,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, runtimeFacts }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, runtimeFacts }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -2269,6 +2272,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>4096)return [413,{error:'Request too large.'}];}
     let input;try{input=JSON.parse(raw);}catch{return [400,{error:'Invalid request.'}];}
     if(!input||typeof input!=='object'||Array.isArray(input))return [400,{error:'Invalid request.'}];
+    req.hmlabAuditInput={login:typeof input.login==='string'?input.login:list.find(g=>g.id===input.id)?.login,role:input.role};
     if(input.version!==state.metadata.resourceVersion)return [409,{error:'Collaborators changed. Reload the list before saving.'}];
     if(!Number.isSafeInteger(input.id)||input.id<=0)return [400,{error:'Select a GitHub account.'}];
     const index=list.findIndex(g=>g.id===input.id);
@@ -2533,10 +2537,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   const statusPage=projectStatus({config,kubernetes,projects:dynamicProjects,backups});
-  const handler = async (req, res, send) => {
+  const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2573,6 +2577,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           url.searchParams.set('branch',identity.branch);
         }
         const access=await accessProject(session,name);role=access.role;accessPilot=access.pilot;
+        if(req.hmlabAudit&&role)Object.assign(req.hmlabAudit,{session,pilot:accessPilot,role});
         if(!role){send(403,{error:'Project access denied.'});return true;}
         if(role==='developer'&&buildId){const identity=await builds.identity(buildId);if(identity.development||identity.environmentType!=='staging'||!stagingEnvironments(accessPilot.record.data).some(s=>s.configured&&s.name===identity.environment&&s.branch===identity.branch)){send(403,{error:'Build access denied.'});return true;}}
         const requestedBranch=url.searchParams.get(path==='/github/connect'?'environment':'branch');
@@ -2581,6 +2586,22 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
       }
       const projectAdministrator=ownerSession(session)||role==='admin';
+      if(path==='/api/project-audit'||path==='/api/project-audit/export'){
+        // Audit Logs: Admins (and the platform owner) see the whole project; Developers only their own actions.
+        res.setHeader('Cache-Control','no-store');
+        if(req.method!=='GET'){send(405,{error:'Method not allowed.'});return true;}
+        if(!accessPilot?.dynamic){send(404,{error:'Audit Logs are available for projects created through the portal.'});return true;}
+        if(!auditLog){send(503,{error:'Audit Logs are not set up yet.'});return true;}
+        const own=projectAdministrator?null:session.id,exporting=path.endsWith('/export');
+        const until=new Date(),since=new Date(until.getTime()-(exporting?auditRetentionDays:auditScreenDays)*86400000);
+        const {ready,rows}=await auditLog.list({project:accessPilot.project,since,until,githubId:own,limit:exporting?50000:5000});
+        if(!ready){send(503,{error:'Audit Logs are not set up yet.'});return true;}
+        if(!exporting){send(200,{rows,days:auditScreenDays,retentionDays:auditRetentionDays,own:own!==null});return true;}
+        res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+          'Content-Disposition':'attachment; filename="'+accessPilot.project+'-audit-log-'+until.toISOString().slice(0,10)+'.csv"'});
+        res.end(auditCsv(rows));
+        return true;
+      }
       if(path==='/api/project-collaborators'||path==='/api/github-users'){
         const [code,body]=await collaborators(req,url,accessPilot,session);send(code,body);
       } else if(path==='/api/project-subscription'){
@@ -3435,7 +3456,48 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     return true;
   };
-  const shells=projectShell({config,kubernetes,isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
+  // Audit Logs (project-audit.mjs): every audited request is recorded once it is answered, including refusals.
+  const auditRepeat=repeatFilter();
+  const auditEnvironment=(pilot,branch)=>{
+    const data=pilot?.record?.data;
+    if(!data||!branch||branch===data.branch)return {environment:'production',branch:data?.branch||''};
+    if(stagingEnvironments(data).some(s=>s.branch===branch||(branch==='staging'&&s.legacy)))return {environment:'staging',branch};
+    return {environment:'development',branch};
+  };
+  const recordAudit=(entry)=>auditLog?auditLog.append(entry):Promise.resolve(false);
+  const handler = async (req, res, send) => {
+    const context={};req.hmlabAudit=context;
+    let reply=null;
+    const answer=(status,body)=>{reply={status,body};return send(status,body);};
+    const handled=await routeRequest(req,res,answer);
+    if(handled&&auditLog)try{
+      const url=new URL(req.url,'http://localhost');
+      let {session,pilot}=context,project=pilot?.project;
+      const status=reply?.status??res.statusCode;
+      if(url.pathname==='/api/projects'&&req.method==='POST'&&status===201&&typeof reply?.body?.project==='string'){
+        session=sessionFor(req);project=reply.body.project;
+        if(session)await recordAudit({project,environment:'production',branch:'',githubId:session.id,login:session.login,action:'Create project',result:'done',detail:''});
+        return handled;
+      }
+      if(!session||!project)return handled;
+      const audited=auditAction(req.method,url.pathname,url.searchParams,req.hmlabAuditInput);
+      const outcome=audited&&auditResult(status,reply?.body);
+      if(!outcome)return handled;
+      const place=audited.environment==='production'||audited.environment===''?{environment:audited.environment,branch:audited.environment?pilot.record?.data?.branch||'':''}
+        :audited.environment==='staging'?{environment:'staging',branch:audited.branch||''}:auditEnvironment(pilot,audited.branch);
+      if(audited.repeat&&!auditRepeat([session.id,project,place.branch,audited.action,audited.detail,outcome.result].join('\u0000')))return handled;
+      const action=audited.action==='Rebuild'&&place.environment==='staging'?'Rebuild with fresh data':audited.action;
+      await recordAudit({project,...place,githubId:session.id,login:session.login,action,result:outcome.result,
+        detail:[audited.detail,outcome.reason&&(outcome.result==='refused'?'Refused: ':'Failed: ')+outcome.reason].filter(Boolean).join(' · ')});
+    }catch(error){console.error('Audit log:',error.message);}
+    return handled;
+  };
+  const shells=projectShell({config,kubernetes,audit:async(req,project,branch,scope,action,result,detail)=>{
+    // Shell opened, closed and refused (SaaS subscription shells belong to the platform owner, not a project log).
+    const session=sessionFor(req);if(scope==='saas'||!session||!project)return;
+    const parent=(await dynamicProjects()).find(p=>p.project===project);if(!parent)return;
+    await recordAudit({project,...auditEnvironment(parent,branch),githubId:session.id,login:session.login,action,result,detail});
+  },isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent || parent.record.data.saasRetirement)return null;

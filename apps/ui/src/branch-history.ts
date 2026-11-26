@@ -7,14 +7,14 @@ export interface Commit {id:string;message:string;author:string;date:string;avat
 export interface Build {id:string;sha:string;branch:string;phase:string;message:string;createdAt:string;updatedAt:string;version:string;environment:string;development:boolean;environmentType:string;commits:Commit[];commitMessage:string;author:string;warnings?:string[];codeOnly?:boolean;previousSha?:string;checked?:boolean}
 export interface Diagnostic {date:string;level:string;type:string;message:string}
 export interface BuildLog {logs:string;truncated?:boolean;diagnostics:Diagnostic[]}
-export interface Selection {project:string;branch:string;page:number;tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'}
+export interface Selection {project:string;branch:string;page:number;tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'|'audit'}
 export type Kind='Production'|'Staging'|'Development';
 export const object=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('The portal returned an unexpected response.');return v as Record<string,unknown>;};
 const str=(v:unknown)=>typeof v==='string'?v:'';
 const sha=(v:unknown)=>/^[a-fA-F0-9]{7,64}$/.test(str(v))?str(v):'';
 export const validBranch=(v:string)=>Boolean(v)&&v.length<=255&&!/[\u0000-\u001f\u007f]/.test(v);
-export function selection(search:string):Selection {const q=new URLSearchParams(search);return {project:q.get('project')||'',branch:q.get('branch')||'',page:Math.min(1000,Math.max(1,Number.parseInt(q.get('page')||'1',10)||1)),...(['builds','status','logs','monitor','backups','mails','settings','branch-settings','shell'].includes(q.get('tab')||'')?{tab:q.get('tab') as 'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'}:{})};}
-export function previewHref(project='',branch='',page=1,demo=false,tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'):string{const q=new URLSearchParams();if(demo)q.set('demo','1');if(project){q.set('project',project);if(branch)q.set('branch',branch);if(page>1)q.set('page',String(page));if(tab)q.set('tab',tab);}return projectsPath()+(q.size?'?'+q:'');}
+export function selection(search:string):Selection {const q=new URLSearchParams(search);return {project:q.get('project')||'',branch:q.get('branch')||'',page:Math.min(1000,Math.max(1,Number.parseInt(q.get('page')||'1',10)||1)),...(['builds','status','audit','logs','monitor','backups','mails','settings','branch-settings','shell'].includes(q.get('tab')||'')?{tab:q.get('tab') as 'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'|'audit'}:{})};}
+export function previewHref(project='',branch='',page=1,demo=false,tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'|'audit'):string{const q=new URLSearchParams();if(demo)q.set('demo','1');if(project){q.set('project',project);if(branch)q.set('branch',branch);if(page>1)q.set('page',String(page));if(tab)q.set('tab',tab);}return projectsPath()+(q.size?'?'+q:'');}
 // A commit message as shown to people: the platform's own trailer lines (who merged or rolled back, shown as
 // "merged via OdooTec" instead) are dropped, along with the blank lines left behind.
 export const commitText=(message:string)=>message.split('\n').filter(line=>!/^\s*(Merged-by|Rolled-back-by):/i.test(line)).join('\n').replace(/\s+$/,'');

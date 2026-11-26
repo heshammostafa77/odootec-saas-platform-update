@@ -1,0 +1,24 @@
+\set ON_ERROR_STOP on
+-- Project Audit Logs (apps/portal/chart/app/project-audit.mjs): who did what, when and where.
+-- Append-only for the portal: it may insert, read and delete rows older than 90 days, never update.
+-- Until this table exists the portal records nothing and the Audit Logs page says it is not set up.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS portal_catalog.audit_log (
+    id bigserial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    project text NOT NULL CHECK (length(project) BETWEEN 1 AND 128),
+    environment text NOT NULL DEFAULT '' CHECK (environment IN ('', 'production', 'staging', 'development')),
+    branch text NOT NULL DEFAULT '' CHECK (length(branch) <= 255),
+    github_id bigint CHECK (github_id > 0),
+    login text NOT NULL DEFAULT '' CHECK (length(login) <= 64),
+    action text NOT NULL CHECK (length(action) BETWEEN 1 AND 64),
+    result text NOT NULL CHECK (result IN ('done', 'refused', 'failed')),
+    detail text NOT NULL DEFAULT '' CHECK (length(detail) <= 300)
+);
+CREATE INDEX IF NOT EXISTS audit_log_project_at ON portal_catalog.audit_log (project, at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_at ON portal_catalog.audit_log (at);
+REVOKE ALL ON portal_catalog.audit_log FROM PUBLIC;
+GRANT SELECT, INSERT, DELETE ON portal_catalog.audit_log TO portal_catalog_app;
+GRANT USAGE ON SEQUENCE portal_catalog.audit_log_id_seq TO portal_catalog_app;
+COMMIT;
