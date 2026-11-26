@@ -38,7 +38,16 @@ renders the ConfigMap and starts the portal with dummy secrets, stubbed cluster 
 (`scripts/portal-smoke/mounts.mjs`) and pg 8.23.1, and passes only when `/healthz` answers. It fails on `7ac13d9`
 with the outage error and passes on the fix (`/healthz 503`: no database). **Run it before every portal deploy.**
 
-## Create Staging: name messages and duplicate names refused: merged as #459; deploy pending the CSP fix (2026-11-26)
+## Create Staging: name messages and duplicate names refused: `platform-setup` 297, `platform-ui-preview` 119 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** #459 + #460 (`d3b7ccd`). Live 296/118 equalled renders of `8e5606b` (294's and 118's
+  source); no build running. `scripts/portal-smoke-start.sh` with the live values passed (`/healthz 503`). Guarded
+  `--reset-then-reuse-values --wait --timeout 4m` with automatic rollback: **297** and **119** (08:41:33–08:42:34 UTC).
+  Render diff: `github`/`server` `.mjs.gz`, `projects.html.gz` removed, checksum; UI the new bundle
+  (`index-Xl0sVV1j.js`). Manifests equal renders; values unchanged. `/api/projects` 200, `/github/login` 303,
+  `/projects`, `/infrastructure`, `/login` 200; CSP still enforced (`/login`, `/`, `/infrastructure`). The served
+  bundle has the new name messages. No startup errors in the portal log. Not tried in a browser by the owner yet.
+
 
 Owner report: Create Staging gives no message for an invalid name, and a duplicate name is not blocked in the UI.
 Findings:
