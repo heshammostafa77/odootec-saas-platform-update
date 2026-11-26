@@ -36,8 +36,8 @@ rendered ConfigMap once (as above) — CI does not.
   upgrades: **312** (18:31:29–18:32:11 UTC) and **134** (18:33:02–18:33:12); values unchanged, manifests equal renders;
   `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/project-audit` without a session 403; the served bundle
   contains the Audit Logs page. No audit write errors in the portal log.
-- **Still to check:** a signed-in action appears in the log (none recorded yet: nobody used the portal after the
-  deploy).
+- **Checked live (owner signed in, 18:38 UTC):** a Production Shell on `build-e2e-test` recorded *Open shell* (pod
+  name) and *Close shell* ("disconnected after 1 min"), stage Production `PRD`, user `heshammostafa07`, result done.
 
 ## System monitoring like Odoo.sh: `platform-setup` 311, `platform-ui-preview` 133 (2026-11-26, deployed)
 
