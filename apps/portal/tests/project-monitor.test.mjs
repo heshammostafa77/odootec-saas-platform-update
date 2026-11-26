@@ -49,3 +49,17 @@ test('deploy markers: this environment\'s deploys, automatic rollbacks and resto
     { time: 3000, kind: 'rollback', label: 'Update bbbbbbb rolled back' },
     { time: 4000, kind: 'restore', label: 'Backup restored' }]);
 });
+
+test('System panels follow Odoo.sh; the old System panels stay available by title for the store', async () => {
+  const queries = [];
+  const monitor = await projectMonitor({ prometheusUrl: 'http://prometheus.test', environment: 'sample', hours: 6, fetcher: fakePrometheus(queries) });
+  const titles = monitor.panels.map(panel => panel.title);
+  assert.deepEqual(titles.slice(titles.indexOf('System') + 1, titles.indexOf('Storage')),
+    ['Memory', 'CPU', 'IOPS', 'Average IO Throughput', 'Average IO Operation Rate', 'Average IO Operation Size', 'Total IO Throughput']);
+  assert.deepEqual(monitor.panels.filter(panel => panel.tile).map(panel => panel.series.map(series => series.name).join('/')), ['Read/Write', 'Read/Write', 'Read/Write', 'Read/Write']);
+  assert.ok(queries.some(query => /kube_pod_container_resource_limits\{.*resource="cpu"\}/.test(query)), 'CPU is a share of the limit');
+  const titled = await projectMonitor({ prometheusUrl: 'http://prometheus.test', environment: 'sample', hours: 6, fetcher: fakePrometheus([]),
+    panelTitles: ['CPU usage', 'Memory working set', 'Pod disk operations', 'Pod disk throughput'] });
+  assert.deepEqual(titled.panels.map(panel => panel.title), ['Memory working set', 'CPU usage', 'Pod disk operations', 'Pod disk throughput']);
+  assert.deepEqual(titled.panels[0].series.map(series => series.name), ['Odoo', 'PostgreSQL']);
+});

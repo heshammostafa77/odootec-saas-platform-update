@@ -615,3 +615,9 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .monitor-donut-legend li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 7px;align-items:center;padding:3px 0;border-bottom:1px solid #343941}
 .monitor-donut-legend i{width:10px;height:10px;border-radius:2px}.monitor-donut-legend span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e1e6ed}
 .monitor-donut-legend strong{color:#e1e6ed;font-weight:600;white-space:nowrap}.monitor-donut-legend small{grid-column:2/4;color:#bec8d4}
+/* Monitor: Odoo.sh-style Read/Write tiles, grouped 2×2 beside the charts. */
+.monitor-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.monitor-card--pair{display:flex;flex-direction:column;justify-content:space-between;min-height:130px}
+.monitor-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto}
+.monitor-pair span{display:block;color:#bec8d4;font-size:12px}.monitor-pair strong{display:block;color:#8bd178;font-size:clamp(18px,1.9vw,30px);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:520px){.monitor-tiles{grid-template-columns:1fr}}

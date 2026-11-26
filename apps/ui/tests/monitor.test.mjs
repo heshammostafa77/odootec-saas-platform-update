@@ -18,7 +18,7 @@ test('HTTP monitoring: deploy markers are parsed and checked, request counts rea
  assert.deepEqual(http.metrics.filter(m=>m.type==='stat').map(m=>m.title),['Average Response Time','Average Request Rate','Total Successful Requests']);
  const source=readFileSync(new URL('../src/Monitor.tsx',import.meta.url),'utf8');
  assert.match(source,/new Set\(\['System','Storage','HTTP'\]\)/);
- assert.match(source,/markers=\{section\.title==='HTTP'\|\|metric\.stack\?data\.markers:\[\]\}/);
+ assert.match(source,/markers=\{section\.title==='HTTP'\|\|section\.title==='System'\|\|metric\.stack\?data\.markers:\[\]\}/);
 });
 test('Storage monitoring: breakdown is parsed strictly, donuts close and stacks add up',()=>{
  const d=parseMonitor(demoMonitor('/api/project-monitor'));
@@ -32,4 +32,12 @@ test('Storage monitoring: breakdown is parsed strictly, donuts close and stacks 
  assert.deepEqual(stacked[1].series.points,[[0,11],[30,null],[60,5]]);assert.deepEqual(stacked[1].base,[[0,1],[30,2],[60,0]]);
  const storage=d.sections.find(s=>s.title==='Storage').metrics.find(m=>m.title==='Storage over time');
  assert.equal(storage.stack,true);
+});
+test('System monitoring follows Odoo.sh: stacked Memory, CPU and IOPS, then Read/Write tiles grouped together',()=>{
+ const d=parseMonitor(demoMonitor('/api/project-monitor'));const system=d.sections.find(s=>s.title==='System');
+ assert.deepEqual(system.metrics.filter(m=>!m.tile).map(m=>[m.title,m.stack===true,m.unit]),[['Memory',true,'bytes'],['CPU',true,'percent'],['IOPS',true,'iops']]);
+ assert.deepEqual(system.metrics.filter(m=>m.tile).map(m=>[m.title,m.series.map(s=>s.name).join('/')]),[['Average IO Throughput','Read/Write'],['Average IO Operation Rate','Read/Write'],['Average IO Operation Size','Read/Write'],['Total IO Throughput','Read/Write']]);
+ assert.equal(metricValue(12.5,'percent'),'12.5%');
+ const source=readFileSync(new URL('../src/Monitor.tsx',import.meta.url),'utf8');
+ assert.match(source,/className="monitor-tiles"/);
 });

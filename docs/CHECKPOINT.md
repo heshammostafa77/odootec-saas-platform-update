@@ -23,6 +23,18 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## System monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+
+- `project-monitor.json` System row: stacked **Memory** (Odoo, PostgreSQL), **CPU** as % of the environment's CPU limit
+  (`kube_pod_container_resource_limits`, Odoo + PostgreSQL), stacked **IOPS**, and four Read/Write tiles (`tile: true`):
+  Average IO Throughput, Average IO Operation Rate, Average IO Operation Size, Total IO Throughput.
+- The old System panels (Memory working set, CPU usage, Pod disk operations/throughput) join the HTTP ones in
+  `titledPanels`, so the store, subscription summary and admin usage view are unchanged.
+- No CPU split by HTTP/cron worker: Kubernetes measures per container and all Odoo workers share one (same command
+  line); a split needs per-worker counters inside Odoo (owner to decide).
+- UI: Read/Write tiles grouped 2×2 beside IOPS; deploy markers on System charts. Queries checked on live Prometheus
+  (48 h). Deploy: `platform-setup` and `platform-ui-preview`.
+
 ## Storage monitoring like Odoo.sh: `platform-setup` 310, `platform-ui-preview` 132 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #495 (`3a96150`). Live 309/131 equalled renders of `729699d`; diff only
