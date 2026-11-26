@@ -170,7 +170,7 @@ fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging k
 ## 13. Next run
 Proposed order (about 1.5 hours on `build-e2e-test`, plus `odoo10-test`): 5.9, 5.4 and 5.10 (Production data is
 replaced and Odoo is offline for a few minutes while the restore applies), 5.7, 5.8, 4.7, 6.6, 6.4 and 6.7, 2.4,
-then 9.1–9.3. Sections 8 and 8.3 need the owner to sign in a second GitHub account in another Chrome profile.
+then 9.1–9.3. Section 8 (including 8.3) needs the owner to sign in a second GitHub account in another Chrome profile.
 Sections 11 and 12 can follow in a separate session.
 
 For the report: save screenshots during the run (not afterwards); take phase timings from the build or import
