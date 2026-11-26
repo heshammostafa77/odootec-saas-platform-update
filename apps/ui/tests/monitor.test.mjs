@@ -7,3 +7,16 @@ test('missing and nonfinite metrics stay unknown while real zero remains measura
 test('chart paths break at nulls and collection gaps; negative and all-zero domains stay finite',()=>{const points=[[0,1],[30,2],[60,null],[90,2],[600,1]];const path=chartPath(points,0,600,(time,value)=>[94+time,214-101*value]);assert.match(path,/^M94\.0,113\.0L124\.0,12\.0/);assert.equal((path.match(/M/g)||[]).length,3);assert.equal((path.match(/L/g)||[]).length,1);assert.deepEqual(chartDomain([{name:'zero',points:[[0,0]]}]),{minimum:0,maximum:1});assert.deepEqual(chartDomain([{name:'negative',points:[[0,-2],[30,3]]}]),{minimum:-2,maximum:3});assert.doesNotMatch(path,/NaN|Infinity/);});
 
 test('sparse isolated samples remain visible as markers without connecting monitoring gaps',()=>{assert.deepEqual(isolatedPoints([[0,1],[30,2],[60,null],[90,3],[600,1]],0,600),[[90,3],[600,1]]);});
+test('HTTP monitoring: deploy markers are parsed and checked, request counts read like Odoo.sh',()=>{
+ const d=demoMonitor('/api/project-monitor');
+ d.markers=[...d.markers,{time:d.start-1,kind:'deploy',label:'before range'},{time:d.end-1,kind:'unknown',label:'x'}];
+ const parsed=parseMonitor(d);
+ assert.deepEqual(parsed.markers.map(m=>m.kind),['deploy','restore']);
+ assert.equal(parseMonitor({...d,markers:undefined}).markers.length,0);
+ assert.equal(metricValue(38140,'reqs'),'38.14k reqs');assert.equal(metricValue(7,'reqs'),'7 reqs');
+ const http=parsed.sections.find(s=>s.title==='HTTP');
+ assert.deepEqual(http.metrics.filter(m=>m.type==='stat').map(m=>m.title),['Average Response Time','Average Request Rate','Total Successful Requests']);
+ const source=readFileSync(new URL('../src/Monitor.tsx',import.meta.url),'utf8');
+ assert.match(source,/new Set\(\['System','HTTP'\]\)/);
+ assert.match(source,/markers=\{section\.title==='HTTP'\?data\.markers:\[\]\}/);
+});

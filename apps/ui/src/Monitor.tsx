@@ -1,9 +1,9 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {useRemote} from './useRemote';
-import {chartDomain,chartPath,isolatedPoints,metricValue,parseMonitor,ranges,type Metric} from './monitor-data';
+import {chartDomain,chartPath,isolatedPoints,metricValue,parseMonitor,ranges,type Marker,type Metric} from './monitor-data';
 const colors=['#8bd178','#78b3ff','#f0c46b','#ff999b','#d2a1ff','#78dfd2'];
 const time=(value:number)=>new Date(value*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-export function Chart({metric,start,end,light=false,cursor,onCursor}:{metric:Metric;start:number;end:number;light?:boolean;cursor?:number;onCursor?:(time:number|undefined)=>void}){
+export function Chart({metric,start,end,light=false,cursor,onCursor,markers=[]}:{metric:Metric;start:number;end:number;light?:boolean;cursor?:number;onCursor?:(time:number|undefined)=>void;markers?:Marker[]}){
   const palette=light?['#007b80','#4446a1','#9b5507','#a23d6c','#655197','#226838']:colors;
   const svg=useRef<SVGSVGElement>(null);
   const [width,setWidth]=useState(620);
@@ -59,6 +59,9 @@ export function Chart({metric,start,end,light=false,cursor,onCursor}:{metric:Met
           })}
         </g>;
       })}
+      {markers.map(m=>{const [x]=project(m.time,minimum);return <g key={m.kind+m.time} className={'monitor-marker monitor-marker--'+m.kind}><title>{m.label} · {time(m.time)}</title>
+        <line x1={x} x2={x} y1={top} y2={bottom} stroke="#e5484d" strokeWidth="1.5" strokeDasharray="5 4"/><path d={`M${x-4},${bottom+1} L${x+4},${bottom+1} L${x},${bottom-6} Z`} fill="#e5484d"/>
+        <line x1={x} x2={x} y1={top} y2={bottom} stroke="transparent" strokeWidth="10"/></g>;})}
       {cursor!==undefined&&<line x1={project(cursor,0)[0]} x2={project(cursor,0)[0]} y1={top} y2={bottom} stroke="currentColor" strokeDasharray="4 4"/>}
       {ticks.map(t=><text key={t} x={project(t,minimum)[0]} y={height-6}
         textAnchor={t===start?'start':t===end?'end':'middle'} fill="currentColor">{time(t)}</text>)}
@@ -69,12 +72,12 @@ export function Chart({metric,start,end,light=false,cursor,onCursor}:{metric:Met
   </>;
 }
 export function Monitor({project,branch,demo,saas=false}:{project:string;branch:string;demo:boolean;saas?:boolean}){
- const [hours,setHours]=useState(6),[open,setOpen]=useState(new Set(['System']));
+ const [hours,setHours]=useState(6),[open,setOpen]=useState(new Set(['System','HTTP']));
  const resource=useRemote((saas?'/api/saas-subscription-monitor?':'/api/project-monitor?')+new URLSearchParams({project,branch,hours:String(hours)}),parseMonitor,30000,demo,'',true,15000),data=resource.data;
  const partial=data?.sections.some(s=>s.metrics.some(p=>p.error));
  return <section className="monitor" aria-label="Odoo monitoring dashboard"><div className="monitor-controls"><select aria-label="Monitoring time range" value={hours} onChange={e=>setHours(Number(e.target.value))}>{ranges.map(([hours,label])=><option value={hours} key={hours}>{label}</option>)}</select><p className="monitor-status" role="status">{data?(partial?'Some metrics are unavailable · ':'')+'Updated '+new Date(data.updatedAt).toLocaleTimeString()+' · Refreshes every 30 seconds':resource.loading?'Loading monitoring data…':'Monitoring unavailable.'}</p></div>
  {resource.error&&<p className="monitor-note monitor-error" role="alert">{resource.error} {data?'Showing the last successful measurement. ':''}<button className="link" onClick={()=>void resource.refresh()}>Retry</button></p>}
  {!data&&resource.loading&&<div className="history-loading" role="status" aria-busy="true"><span className="history-loading-spinner" aria-hidden="true"/>Loading monitoring data…</div>}
- {data?.sections.map((section,index)=><details key={section.title+index} open={open.has(section.title)} onToggle={e=>{const expanded=e.currentTarget.open;setOpen(previous=>{if(previous.has(section.title)===expanded)return previous;const next=new Set(previous);if(expanded)next.add(section.title);else next.delete(section.title);return next;});}}><summary>{section.title}</summary><div className="monitor-grid">{section.metrics.map((metric,i)=><article className="monitor-card" key={metric.title+i}><h3>{metric.title}</h3>{metric.description&&<p className="monitor-note">{metric.description}</p>}{metric.error&&<p className="monitor-note monitor-error">Some metric queries are unavailable.</p>}{!metric.series.some(s=>s.points.some(p=>p[1]!==null))?<p className="monitor-note">{metric.error?'Metric unavailable.':'No samples in this time range.'}</p>:metric.type==='stat'?metric.series.map((s,i)=><div className="monitor-stat" key={i}><span>{s.name}</span><strong>{metricValue(s.points.at(-1)?.[1],metric.unit)}</strong></div>):<Chart metric={metric} start={data.start} end={data.end}/>}</article>)}</div></details>)}
+ {data?.sections.map((section,index)=><details key={section.title+index} open={open.has(section.title)} onToggle={e=>{const expanded=e.currentTarget.open;setOpen(previous=>{if(previous.has(section.title)===expanded)return previous;const next=new Set(previous);if(expanded)next.add(section.title);else next.delete(section.title);return next;});}}><summary>{section.title}</summary><div className={'monitor-grid'+(section.title==='HTTP'?' monitor-grid--http':'')}>{section.metrics.map((metric,i)=><article className={'monitor-card'+(metric.type==='stat'&&metric.series.length===1?' monitor-card--tile':'')} key={metric.title+i}><h3>{metric.title}</h3>{metric.description&&<p className="monitor-note">{metric.description}</p>}{metric.error&&<p className="monitor-note monitor-error">Some metric queries are unavailable.</p>}{!metric.series.some(s=>s.points.some(p=>p[1]!==null))?<p className="monitor-note">{metric.error?'Metric unavailable.':'No samples in this time range.'}</p>:metric.type==='stat'&&metric.series.length===1?<p className="monitor-tile">{metricValue(metric.series[0].points.at(-1)?.[1],metric.unit)}</p>:metric.type==='stat'?metric.series.map((s,i)=><div className="monitor-stat" key={i}><span>{s.name}</span><strong>{metricValue(s.points.at(-1)?.[1],metric.unit)}</strong></div>):<Chart metric={metric} start={data.start} end={data.end} markers={section.title==='HTTP'?data.markers:[]}/>}</article>)}</div></details>)}
  </section>;
 }

@@ -332,6 +332,7 @@
   <div class="step">
     <h3><span class="n">6.3</span>Monitor</h3>
     <p><strong>Monitor</strong> charts memory, CPU, disk operations and throughput for Odoo and PostgreSQL over the chosen period (for example the last 6 hours), refreshing every 30 seconds.</p>
+    <p><strong>HTTP</strong>, open by default as on Odoo.sh, shows the traffic Odoo answers through the platform gateway: <strong>Requests</strong> (Successes, Errors for 4xx and 5xx answers, and Rate limited for the 429 answers Odoo itself sends), <strong>Concurrent requests (max)</strong> (the highest number in progress at once in each interval; sampled every 30 seconds, so very short spikes can be missed) and <strong>Average response time</strong> with its p95. Three tiles give the <strong>Average Response Time</strong>, <strong>Average Request Rate</strong> and <strong>Total Successful Requests</strong> for the chosen period. Red dashed lines on the HTTP charts mark deploys, automatic rollbacks and restores; hover one to see which.</p>
     <figure><img src="images/portal/14-monitor.jpg" alt=""><figcaption>Monitor for Production.</figcaption></figure>
   </div>
 </section>

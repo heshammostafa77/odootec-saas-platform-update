@@ -3,7 +3,7 @@ import {prepareKitPromotion,saasUpdates} from './saas-updates.mjs';
 import {saasRetirement} from './saas-retirement.mjs';
 import {saasSteps} from './saas-steps.mjs';
 import {buildFailureKind,retryFields,retryState} from './saas-retry.mjs';
-import {adminUsagePanelTitles,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
+import {adminUsagePanelTitles,monitorMarkers,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
 import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
@@ -3151,7 +3151,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(400, { error: 'Choose a supported time range.' });
           return true;
         }
-        send(200, await projectMonitor({prometheusUrl: config.prometheusUrl, environment, hours}));
+        const monitor = await projectMonitor({prometheusUrl: config.prometheusUrl, environment, hours});
+        // Deploy, rollback and restore markers for the charts; monitoring still answers if the records cannot be read.
+        const [buildList, importList] = await Promise.all([builds ? builds.list(name, branch).catch(() => []) : [],
+          imports ? imports.list(name, branch).then(result => result.imports || []).catch(() => []) : []]);
+        send(200, {...monitor, markers: monitorMarkers({builds: buildList, imports: importList, environment, start: monitor.start, end: monitor.end})});
       } else if (path === '/api/project-logs' && req.method === 'GET') {
         res.setHeader('Cache-Control', 'no-store');
         if (!session || !role && !projectAdministrator) {
