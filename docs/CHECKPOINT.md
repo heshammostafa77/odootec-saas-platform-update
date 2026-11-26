@@ -23,6 +23,17 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Cosmetic fixes from the browser run: `platform-setup` 316, `platform-ui-preview` 136 (2026-11-26, deployed)
+
+- **PR #508 (`95d25b4`):** Mails no longer shows Odoo's hidden preview line (display:none block, invisible padding
+  characters); Mails From falls back to the author's email or name; Shell helpers renamed `odootec-storage` /
+  `odootec-help` (old `hmlab-*` names kept as unlisted aliases).
+- **Deploy (owner approved):** live 315/135 equalled renders of `ee04011`; diff only `project-shell.mjs`,
+  `staging-mails.mjs`, checksum and the UI bundle; smoke start passed; no build or import running. Guarded upgrade
+  **316** and **136** (20:28:34–20:29:26 UTC); values unchanged, manifests equal renders, portal 200/303/200.
+- **Checked in Chrome:** STG-1 Mails opens a digest with From "OdooBot <odoobot@example.com>" and no invisible
+  characters in the text.
+
 ## Browser test batch 2 and fixes: `platform-setup` 315 (2026-11-26, deployed)
 
 - **Run (owner-requested, Claude in Chrome):** test plan 5.9, 5.4, 5.10, 5.8, 7.5 (limit), 6.6, 6.4, 6.7, 2.3, 2.4,
@@ -39,8 +50,7 @@ rendered ConfigMap once (as above) — CI does not.
   neutralized). 9.1 Logs opens (short log after a pod restart; the long-log case is covered by a unit test).
 - **Test data left:** `odoo10-test` PRD has the 9.2/9.3 commits (head 9dfcbff, green). STG-1's 6.6 test contact was
   replaced by the 5.7 load.
-- **Open (not fixed):** Mails shows Odoo's hidden preview text as a duplicate first line and an empty From; the Shell
-  banner names `hmlab-storage`; STG-1 Connect as waits for its next deploy.
+- **Open:** STG-1 Connect as waits for its next deploy (the three cosmetic findings were fixed in 316/136).
 
 ## Code and data rollback tested live: `platform-setup` 314 (2026-11-26, deployed)
 
