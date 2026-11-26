@@ -23,6 +23,22 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Project Audit Logs: `platform-setup` 312, `platform-ui-preview` 134 (2026-11-26, deployed)
+
+- **Feature:** PR #500 (`764e608`): Project → Audit Logs (Odoo.sh style). Owner decisions: 90-day retention (30 on
+  screen, 90 in the Admin CSV), Developers see only their own entries, refused attempts recorded with the reason, no
+  backfill. Details and the action list: `docs/AUDIT-LOGS.md`.
+- **Table:** `scripts/audit-log.psql` applied on `platform-db-2` (primary, database `platform`) at 18:30 UTC;
+  `portal_catalog_app` has SELECT, INSERT, DELETE only (no UPDATE).
+- **Deploy (owner approved):** live 311/133 equalled renders of `main` before #500; the 312 render differed only in
+  `project-access.mjs`, `project-audit.mjs` (new), `project-catalog.mjs`, `project-shell.mjs`, `github.mjs.gz`,
+  `server.mjs.gz` and the checksum; UI only in the bundle. Smoke start passed; no build or import running. Guarded
+  upgrades: **312** (18:31:29–18:32:11 UTC) and **134** (18:33:02–18:33:12); values unchanged, manifests equal renders;
+  `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/project-audit` without a session 403; the served bundle
+  contains the Audit Logs page. No audit write errors in the portal log.
+- **Still to check:** a signed-in action appears in the log (none recorded yet: nobody used the portal after the
+  deploy).
+
 ## System monitoring like Odoo.sh: `platform-setup` 311, `platform-ui-preview` 133 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #497 (`e90417a`). Live 310/132 equalled renders of `9840b7f`; diff only
