@@ -137,3 +137,11 @@ test('a restore keeps the environment mail settings and checks the archive size'
  // The validation report states what happened: mail is switched off for foreign imports only.
  assert.match(readFileSync(new URL('../chart/app/import-worker.py',import.meta.url),'utf8'),/'mailServersDisabled':os\.environ\.get\('IMPORT_RESTORE_BACKUP'\)!='true'/);
 });
+
+test('the SQL replay skips per-statement flush waits, takes no per-table locks, and flushes once at the end',()=>{
+ const worker=readFileSync(new URL('../chart/app/import-worker.py',import.meta.url),'utf8');
+ const replay=worker.slice(worker.indexOf('def restore('),worker.indexOf('PREPARE=')).split('\n').filter(line=>!line.trim().startsWith('#')).join('\n');
+ assert.match(replay,/'PGOPTIONS':\(os\.environ\.get\('PGOPTIONS',''\)\+' -c synchronous_commit=off'\)\.strip\(\)/);
+ assert.doesNotMatch(replay,/--single-transaction|'-1'/,'one transaction would lock every created table until commit');
+ assert.ok(replay.indexOf('synchronous_commit=off')<replay.indexOf("CREATE TEMP TABLE hmlab_restore_flush(); DROP TABLE hmlab_restore_flush"),'a synchronous commit follows the replay');
+});
