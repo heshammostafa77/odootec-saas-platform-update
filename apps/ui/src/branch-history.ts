@@ -4,7 +4,7 @@ import {idleStoppedLabel} from './projects.ts';
 import {validHost} from './create-project.ts';
 export interface Branch {name:string;revision:string}
 export interface Commit {id:string;message:string;author:string;date:string;avatar:string|null;parents?:string[];mergedBy?:string;merged?:Commit[];mergedTotal?:number}
-export interface Build {id:string;sha:string;branch:string;phase:string;message:string;createdAt:string;updatedAt:string;version:string;environment:string;development:boolean;environmentType:string;commits:Commit[];commitMessage:string;author:string;warnings?:string[];codeOnly?:boolean;previousSha?:string}
+export interface Build {id:string;sha:string;branch:string;phase:string;message:string;createdAt:string;updatedAt:string;version:string;environment:string;development:boolean;environmentType:string;commits:Commit[];commitMessage:string;author:string;warnings?:string[];codeOnly?:boolean;previousSha?:string;checked?:boolean}
 export interface Diagnostic {date:string;level:string;type:string;message:string}
 export interface BuildLog {logs:string;truncated?:boolean;diagnostics:Diagnostic[]}
 export interface Selection {project:string;branch:string;page:number;tab?:'builds'|'status'|'logs'|'monitor'|'backups'|'mails'|'settings'|'branch-settings'|'shell'}
@@ -26,7 +26,7 @@ function parseCommit(value:unknown,nested=true):Commit{const c=object(value),id=
  if(nested&&Array.isArray(c.merged)){result.merged=c.merged.map(m=>parseCommit(m,false));result.mergedTotal=Math.max(result.merged.length,Number.isSafeInteger(c.mergedTotal)?c.mergedTotal as number:0);}
  return result;}
 export function parseHistory(value:unknown):{commits:Commit[];hasMore:boolean}{const d=object(value);if(!Array.isArray(d.commits))throw Error('Commit history is unavailable.');return {commits:d.commits.map(c=>parseCommit(c)),hasMore:d.hasMore===true};}
-export function parseBuilds(value:unknown):Build[]{const d=object(value);if(!Array.isArray(d.builds))throw Error('Build status is unavailable.');return d.builds.map(value=>{const b=object(value);return {id:/^build-[a-f0-9]{32}$/.test(str(b.id))?str(b.id):'',sha:sha(b.sha),branch:str(b.branch),phase:str(b.phase),message:str(b.message),commitMessage:str(b.commitMessage),author:str(b.author),createdAt:str(b.createdAt),updatedAt:str(b.updatedAt),version:str(b.version),environment:str(b.environment),development:b.development===true,environmentType:str(b.environmentType),commits:Array.isArray(b.commits)?b.commits.map(c=>parseCommit(c,false)):[],warnings:Array.isArray(b.warnings)?b.warnings.filter((w:unknown):w is string=>typeof w==='string').slice(0,5):[],codeOnly:b.codeOnly===true,previousSha:sha(b.previousSha)||undefined};}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));}
+export function parseBuilds(value:unknown):Build[]{const d=object(value);if(!Array.isArray(d.builds))throw Error('Build status is unavailable.');return d.builds.map(value=>{const b=object(value);return {id:/^build-[a-f0-9]{32}$/.test(str(b.id))?str(b.id):'',sha:sha(b.sha),branch:str(b.branch),phase:str(b.phase),message:str(b.message),commitMessage:str(b.commitMessage),author:str(b.author),createdAt:str(b.createdAt),updatedAt:str(b.updatedAt),version:str(b.version),environment:str(b.environment),development:b.development===true,environmentType:str(b.environmentType),commits:Array.isArray(b.commits)?b.commits.map(c=>parseCommit(c,false)):[],warnings:Array.isArray(b.warnings)?b.warnings.filter((w:unknown):w is string=>typeof w==='string').slice(0,5):[],codeOnly:b.codeOnly===true,previousSha:sha(b.previousSha)||undefined,...(Array.isArray(b.history)?{checked:b.history.some((h:unknown)=>['checked','succeeded'].includes(String(object(h).phase)))}:{})};}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));}
 export function parseBuildLog(value:unknown):BuildLog{const d=object(value);return {logs:str(d.logs),truncated:d.truncated===true,diagnostics:Array.isArray(d.diagnostics)?d.diagnostics.map(value=>{const e=object(value);return {date:str(e.date),level:str(e.level),type:str(e.type),message:str(e.message)};}):[]};}
 export const terminalPhases=new Set(['succeeded','failed','rolled_back','recovery_required','superseded','skipped']);
 export function buildStatus(build:Build){const failed=['failed','rolled_back','recovery_required'].includes(build.phase),active=!terminalPhases.has(build.phase);const labels:Record<string,string>={queued:'Build queued…',checking:'Running checks…',copying:'Copying Production data…',checked:'Preparing deployment…',refreshing:'Loading fresh Production data…',quiescing:'Preparing upgrade…',backing_up:'Taking backup…',upgrading:'Updating modules…',deploying:'Starting instance…',rollback_stopping:'Preparing recovery…',restoring:'Restoring database…',recovering:'Restarting previous revision…',failed:'Build failed',rolled_back:'Rolled back',recovery_required:'Recovery required',succeeded:'Checks passed',superseded:'Superseded',skipped:'Checks skipped'};return {failed,active,label:build.phase==='queued'&&/Waiting.*database readiness/i.test(build.message)?'Creating instance…':labels[build.phase]||build.phase.replaceAll('_',' '),tone:failed?'failed':build.phase==='succeeded'?(build.warnings?.length?'warning':'passed'):active?'pending':'idle'};}
@@ -63,6 +63,22 @@ export function historyBadge(build:Build|undefined,current:boolean,kind:Kind,rea
  if(!build||!outcome)return {label:'No build',tone:'idle',active:false,failed:false,title:'No retained build for this commit'};
  if(build.phase==='succeeded'&&kind!=='Development')return {label:'Replaced',tone:'idle',active:false,failed:false,title:'Checks passed; a newer deployment replaced it'};
  return {label:outcome.label,tone:outcome.tone,active:false,failed:false,title:build.message||outcome.label};
+}
+// Odoo.sh-style test result beside the status: the checks' own outcome, separate from whether the build is still
+// running or was replaced. Failed only when the checks failed; a later deploy problem keeps the checks' result.
+export function historyTest(build:Build|undefined):{label:string;tone:string;title:string}|null{
+ if(!build||build.phase==='skipped')return null;
+ if(['queued','copying','checking'].includes(build.phase))return {label:'Test: Running',tone:'pending',title:'Checks are running on a throwaway database'};
+ const passed=build.checked??(!/^Checks failed/i.test(build.message)&&build.phase!=='superseded');
+ if(!passed)return build.phase==='superseded'?null:{label:'Test: Failed',tone:'failed',title:build.message};
+ const warn=build.warnings?.length?build.warnings.join('\n'):'';
+ return warn?{label:'Test: Warning',tone:'warning',title:warn}:{label:'Test: Success',tone:'passed',title:'Checks and tests passed'};
+}
+// The picture beside a History card: the person who merged (their GitHub avatar by login), else the commit author's
+// GitHub avatar; null shows the initial instead.
+export function commitAvatar(commit:Commit):string|null{
+ if(commit.mergedBy)return 'https://avatars.githubusercontent.com/'+encodeURIComponent(commit.mergedBy)+'?s=64';
+ return commit.avatar;
 }
 export const dayLabel=(date:string)=>date?new Date(date).toLocaleDateString([],{year:'numeric',month:'long',day:'numeric'}):'Date unavailable';
 export function connectHref(project:Project,environment:Project,kind:Kind):string|null {if(kind==='Development'||project.expired||environment.expired||!environment.ready)return null;if(environment.connect)return '/github/connect?'+new URLSearchParams({project:project.name,...(kind==='Staging'?{environment:environment.branch}:{})});return validHost(environment.host)?'https://'+environment.host:null;}
