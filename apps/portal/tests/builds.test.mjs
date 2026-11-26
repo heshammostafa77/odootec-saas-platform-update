@@ -189,6 +189,18 @@ test('diagnostic rows retain warnings and standalone Python errors with their bu
  assert.equal(rows[1].level,'ERROR');assert.match(rows[1].message,/SyntaxError/);
 });
 
+test('listing tells the Production rollback what served before a build and whether it changed modules',async()=>{
+ const state=(id,extra)=>({data:{state:JSON.stringify({id,project:'sample',branch:'PRD',environment:'sample',development:false,createdAt:'2026-11-0'+id.slice(-1)+'T10:00:00Z',phase:'succeeded',
+  previous:{template:{metadata:{annotations:{'hmlab.io/git-revision':'a'.repeat(40)}}}},...extra})}});
+ const records=[state('build-1',{modulePlan:{install:[],upgrade:[]}}),state('build-2',{modulePlan:{install:[],upgrade:['sale']}}),state('build-3',{}),state('build-4',{fresh:true,modulePlan:{install:[],upgrade:[]}})];
+ const pipeline=buildPipeline({kubernetes:async()=>({status:200,data:{items:records}}),config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null});
+ const byId=Object.fromEntries((await pipeline.list('sample')).map(b=>[b.id,b]));
+ assert.equal(byId['build-1'].previousSha,'a'.repeat(40));assert.equal(byId['build-1'].codeOnly,true);
+ assert.equal(byId['build-2'].codeOnly,false,'upgraded a module');assert.equal(byId['build-3'].codeOnly,false,'no module plan recorded');
+ assert.equal(byId['build-4'].codeOnly,false,'first deployment');
+ assert.ok(!('previous' in byId['build-1'])&&!('modulePlan' in byId['build-1']),'the pod template and plan stay private');
+});
+
 test('project-wide listing includes production, staging and development records together',async()=>{
  const records=[['PRD','sample',false],['STG','sample-stg-abc',false],['main','sample',true]].map(([branch,environment,development],n)=>({data:{state:JSON.stringify({id:'build-'+n,project:'sample',branch,environment,development,createdAt:'2026-11-07T10:00:00Z',phase:'succeeded'})}}));
  const k=async()=>({status:200,data:{items:records}});

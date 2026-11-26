@@ -16,6 +16,7 @@ import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRep
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
+import { productionRollback } from './project-rollback.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
 import { connectUsers } from './connect-users.mjs';
@@ -2529,7 +2530,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const handler = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2890,6 +2891,35 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const [status,body] = req.method === 'POST' && source && source.length <= 255 && target.length <= 255 && source !== target
           ? await locked([envScope(pilot.project, target), envScope(pilot.project, source)],
             {by:session.login, label:'merging ' + source + ' into ' + target}, operation)
+          : await operation();
+        send(status,body);
+      } else if (path === '/api/project-rollback' && ['GET','POST'].includes(req.method)) {
+        // Production "Roll back this update" (code only): a Git commit restoring the previous revision's files.
+        if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
+            req.headers['x-hmlab-project'] !== '1' || req.headers['x-hmlab-confirm-project'] !== url.searchParams.get('project')))) {
+          send(403, {error:'Only project administrators can roll back Production.'}); return true;
+        }
+        const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        if (!pilot || !builds) { send(404, {error:'This project does not support automatic production builds.'}); return true; }
+        const operation = async () => {
+          try {
+            const result = await productionRollback({pilot,expired:subscriptionPaused,buildLock,kubernetes,apiRequest,installationToken,by:session.login,
+              listBuilds:(project,branch)=>builds.list(project,branch),
+              ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],from:url.searchParams.get('from'),to:url.searchParams.get('to')}})});
+            if (result.rolledBack) {
+              let queued = false;
+              try {
+                await deployPush({repository:{id:pilot.record.data.repositoryId,full_name:pilot.record.data.fullName},
+                  ref:'refs/heads/' + result.branch,after:result.sha,head_commit:{message:'Roll back ' + result.branch + ' to ' + result.to.slice(0,7) + ' via OdooTec'}},
+                  code => {queued=[200,202].includes(code);});
+              } catch (error) { console.error('Rollback committed; build enqueue will rely on GitHub webhook:',error.message); }
+              result.queued = queued;
+            }
+            return [200,result];
+          } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
+        };
+        const [status,body] = req.method === 'POST'
+          ? await locked([envScope(pilot.project, pilot.record.data.branch)], {by:session.login, label:'rolling back Production'}, operation)
           : await operation();
         send(status,body);
       } else if(path==='/api/project-branch'&&req.method==='DELETE'){

@@ -23,6 +23,30 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Production "Roll back this update" (code only): branch `feature/production-rollback` (2026-11-26, PR open, not deployed)
+
+Owner request, after comparing with Odoo.sh 20.0 (Branches/Builds docs): Odoo.sh reverts code and database only
+when a Production update fails; a successful update with a bug is left to a manual `git revert` or a backup
+restore. Odoo.sh takes its `Update` backup only when a module version or `requirements.txt` changes; here every
+Production update gets one. Built: the code-only choice. "Code and data" is recorded as a suggestion in the new
+`docs/FUTURE-ENHANCEMENTS.md` (linked from `docs/handover/00-index.md`).
+
+- **Server:** `project-rollback.mjs` (new, plain, in `setup.yaml`); route `GET/POST /api/project-rollback` in
+  `github.mjs` (project Admins only; POST needs the portal origin, `X-HMLAB-Project` and
+  `X-HMLAB-Confirm-Project`; the Production `envScope` lock). Preview: newest successful Production build, the
+  revision that served before it (`previousSha` from the build record's previous pod template), the changed files.
+  Confirm: one GitHub commit with the previous revision's tree on top of the branch head
+  (`Roll back PRD to <sha> via OdooTec`, `Rolled-back-by:` trailer), fast-forward only, then the build is queued
+  like a merge. Refused: a build running, first deployment, Production not running that update, newer commits on
+  the branch, a changed preview, a GitHub race (422) or protection (403), and an update that installed or upgraded
+  modules (`codeOnly` false: older module code must not run on an upgraded database).
+- **Builds list** (`builds.mjs`) now reports `previousSha` and `codeOnly`; the pod template and module plan stay private.
+- **UI:** **Roll back…** on the newest successful Production build (Admins); dialog with now-running / returns-to,
+  the files, "Data is kept", and the server's reason when refused. Guide 3.6.
+- **Checks:** `scripts/check.sh` passes (new tests: rollback module 5, builds listing, access, UI 5);
+  `scripts/portal-smoke-start.sh` passed. Release record 858,060 bytes. Not tried in a browser; a real rollback on
+  `build-e2e-test` PRD is the suggested live test after deploy.
+
 ## Portal outage 2026-11-26 08:27–08:32 UTC: deploy of #459 rolled back (`platform-setup` 295 failed, 296 = 294)
 
 **What happened:** #459 (`7ac13d9`) removed `projects.html.gz` from the release, but `server.mjs` still read it at
