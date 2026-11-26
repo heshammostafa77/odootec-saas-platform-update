@@ -34,5 +34,5 @@ test('Builds offers Roll back to administrators on that build and explains that 
  const source=readFileSync(new URL('../src/Builds.tsx',import.meta.url),'utf8');
  assert.match(source,/const rollback=administrator&&builds\?rollbackCandidate\(builds,project\.branch\):undefined;/);
  assert.match(source,/rollback\?\.id===build\.id&&build\.id&&<button/);
- assert.match(source,/<strong>Data is kept<\/strong>/);assert.match(source,/restore its pre-update backup from Backups instead/);
+ assert.match(source,/<strong>Data is kept<\/strong>/);assert.match(source,/download its <em>Before update<\/em> backup from Backups and bring it back with <strong>Import Database<\/strong>/);
 });

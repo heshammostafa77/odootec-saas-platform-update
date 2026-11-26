@@ -46,7 +46,7 @@ test('confirm adds one commit with the previous files on top of the branch, fast
 
 test('an update that installed or upgraded modules is refused: old code must not run on an upgraded database', async () => {
   const f = fixture({builds: [{id: 'b', sha: bad, branch: 'PRD', phase: 'succeeded', environmentType: 'production', previousSha: good, codeOnly: false}]});
-  await refused(f.run(), /installed or upgraded modules.*pre-update backup/);
+  await refused(f.run(), /installed or upgraded modules.*Before update backup.*Import Database/);
   assert.ok(!f.calls.some(c => c.method !== 'GET'));
 });
 

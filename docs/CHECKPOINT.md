@@ -23,6 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Odoo.sh workflow comparison; restore wording fixed: branch `fix/restore-wording-and-suggestions` (2026-11-26, PR open, not deployed)
+
+The owner shared an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) for comparison. Checked in the
+code: the Backups tab has **no Restore action** (Create Backup, Download, Import Database). The rollback refusal,
+its dialog and guide 3.6 said "restore its pre-update backup from Backups"; they now say to download the *Before
+update* backup and bring it back with **Import Database** (isolated validation and a safety backup first).
+`docs/FUTURE-ENHANCEMENTS.md` gained items 2-8 from the comparison: one-click Restore, restore a backup into
+Staging, running Development environments, a mail catcher, optional approval before Production, business smoke
+tests, manual Staging backups. Deploying the wording needs `platform-setup` and `platform-ui-preview`.
+
 ## Production "Roll back this update" (code only): branch `feature/production-rollback` (2026-11-26, PR open, not deployed)
 
 Owner request, after comparing with Odoo.sh 20.0 (Branches/Builds docs): Odoo.sh reverts code and database only
