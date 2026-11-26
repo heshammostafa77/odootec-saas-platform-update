@@ -10,7 +10,7 @@ function el(tag,children=[],attrs={}){const node={nodeType:1,tagName:tag,attrs,c
 const t=value=>({nodeType:3,textContent:value});
 function doc(body){const all=[];const visit=n=>{if(n.nodeType===1){all.push(n);n.childNodes.forEach(visit);}};
  return {body,querySelectorAll(selector){all.length=0;visit(body);const tags=selector.toUpperCase().split(',');
-  return {forEach:fn=>all.filter(n=>selector==='a[href]'?n.tagName==='A'&&n.attrs.href:tags.includes(n.tagName)).forEach(fn)};}};}
+  return {forEach:fn=>all.filter(n=>selector==='a[href]'?n.tagName==='A'&&n.attrs.href:selector==='[style]'?Boolean(n.attrs.style):tags.includes(n.tagName)).forEach(fn)};}};}
 
 test('mail bodies become plain text with their links; scripts and styles never appear',()=>{
  const body=el('BODY',[el('SCRIPT',[t('alert(1)')]),el('STYLE',[t('p{color:red}')]),el('P',[t('Hello   Ana,')]),el('P',[t('Please '),el('A',[t('accept the invitation')],{href:'https://stg.example/web/signup?token=x'}),t('.')]),
@@ -67,4 +67,9 @@ test('History shows commit messages without the platform trailer lines',async()=
  assert.equal(commitText('Fix totals\n\nDetails'),'Fix totals\n\nDetails');
  const workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
  assert.match(workspace,/title=\{commitText\(commit\.message\)\}/);
+});
+test('the hidden preview line and its invisible padding are not shown',()=>{
+ const pad='\u034f \u200b'.repeat(20);
+ const body=el('BODY',[el('DIV',[t('Test 6.6 preview'+pad)],{style:'display:none;font-size:1px;max-height:0'}),el('P',[t('Test 6.6 message'+'\u200b')])]);
+ assert.equal(mailText('<ignored>',()=>doc(body)).text,'Test 6.6 message');
 });

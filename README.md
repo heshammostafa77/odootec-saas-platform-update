@@ -448,7 +448,7 @@ is not recorded because it may contain credentials or business data. Shell comma
 can modify the project's database and Odoo container. Addon mounts remain read-only;
 push code through GitHub and use Builds for controlled module deployments.
 
-Helpers: `odoo-bin shell`, `psql`, `hmlab-storage`, `hmlab-help`, and
+Helpers: `odoo-bin shell`, `psql`, `odootec-storage`, `odootec-help`, and
 `odoo-restart` (confirmation required, restarts Odoo in the connected pod only).
 Live application logs remain available in the Logs tab. Terminal dependencies are
 vendored under `apps/portal/chart/terminal` with versions and licenses, so customer browsers

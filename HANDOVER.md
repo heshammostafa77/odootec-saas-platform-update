@@ -1580,7 +1580,7 @@ a clean-cloud bootstrap still needs an explicit inventory and migration plan.
   Administrator infrastructure monitoring has cluster-wide read-only metadata access.
 - Administrator Shell is enabled, with `pods/exec` scoped to `hmlab-projects`, portal
   owner checks and selected-container restrictions. Helpers include `odoo-bin shell`,
-  `psql`, `hmlab-storage`, `hmlab-help`, and confirmed `odoo-restart`. Limits: two
+  `psql`, `odootec-storage`, `odootec-help`, and confirmed `odoo-restart`. Limits: two
   sessions/project, four total, 15-minute idle / one-hour maximum. No automatic
   module upgrades through the helper.
 

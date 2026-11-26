@@ -14,7 +14,7 @@ export const MAIL_INSTALLED_QUERY = "SELECT to_regclass('public.mail_mail') IS N
 // (failure_reason) without failing when one is missing.
 export function mailListQuery() {
   return "SELECT jsonb_build_object('installed',true,'total',(SELECT count(*) FROM mail_mail),'mails',coalesce(jsonb_agg(r ORDER BY r.id DESC),'[]'::jsonb))::text FROM (" +
-    "SELECT mm.id, mm.state, coalesce(msg.date, mm.create_date) AS date, msg.email_from AS sender, msg.subject::text AS subject, " +
+    "SELECT mm.id, mm.state, coalesce(msg.date, mm.create_date) AS date, coalesce(nullif(msg.email_from,''), (SELECT coalesce(nullif(p.email,''), p.name) FROM res_partner p WHERE p.id=msg.author_id)) AS sender, msg.subject::text AS subject, " +
     "concat_ws(', ', nullif(mm.email_to,''), (SELECT string_agg(p.email, ', ') FROM mail_mail_res_partner_rel x JOIN res_partner p ON p.id=x.res_partner_id WHERE x.mail_mail_id=mm.id)) AS recipients, " +
     "nullif(mm.email_cc,'') AS cc, to_jsonb(mm)->>'failure_reason' AS failure, msg.model, msg.res_id, " +
     "(SELECT coalesce(jsonb_agg(a.name ORDER BY a.id),'[]'::jsonb) FROM message_attachment_rel x JOIN ir_attachment a ON a.id=x.attachment_id WHERE x.message_id=msg.id) AS attachments " +
