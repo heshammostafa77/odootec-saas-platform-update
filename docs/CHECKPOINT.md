@@ -23,7 +23,15 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## HTTP monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+## HTTP monitoring like Odoo.sh: `platform-setup` 309, `platform-ui-preview` 131 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #493 (`15895de`). Live 308/130 equalled renders of `00085bb`; diff only
+  `github.mjs.gz`, `project-monitor.json.gz`, `project-monitor.mjs`, checksum and the UI bundle; smoke start passed; no
+  build or import running. Guarded upgrade: **309** and **131** (15:51:09–15:52:00 UTC); values unchanged, manifests
+  equal renders, portal 200/303/200.
+- **Checked in Chrome:** `build-e2e-test` PRD Monitor (6 h): HTTP open; Requests, Concurrent requests (max), Average
+  response time with p95; tiles 21.76 ms / 0.04 req/s / 846 reqs; red dashed markers at the morning restore and the
+  PRD deploys of the e2e run; titles readable.
 
 - `project-monitor.json`: the HTTP row is now Requests (Successes / Errors 4xx+5xx minus 429 / Rate limited 429),
   Concurrent requests (max) (`max_over_time` of Envoy's active gauge per step, 30 s scrape), Average response time
@@ -35,8 +43,7 @@ rendered ConfigMap once (as above) — CI does not.
   restores of that environment; drawn as red dashed lines on the HTTP charts.
 - UI: HTTP open by default, Odoo.sh-style tiles, `reqs` unit (38.14k reqs); Monitor card titles were nearly
   invisible in the dark panel (`body.console :is(h1,h2,h3)` won) and are readable again.
-- Queries checked read-only against live Prometheus for `build-e2e-test` (6 h and 48 h). Deploy: `platform-setup`
-  and `platform-ui-preview`.
+- Queries checked read-only against live Prometheus for `build-e2e-test` (6 h and 48 h).
 
 ## History density closer to Odoo.sh: `platform-ui-preview` 130 (2026-11-26, deployed)
 
