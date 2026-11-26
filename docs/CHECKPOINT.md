@@ -23,6 +23,21 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Code-only pushes now run the changed modules' tests (2026-11-26, PR pending deploy)
+
+Found by the Chrome end-to-end run on `build-e2e-test` (scenario 7): a push to PRD that only broke a test
+(`e2e_probe/tests/test_probe.py`, no version bump) deployed, because the check ran `--test-tags` only for modules
+the plan installs or upgrades, and a code-only push has none. Odoo.sh runs the tests of changed modules too.
+
+- `builds.mjs`: for Staging and Production, the queued phase asks GitHub to compare the deployed revision
+  (`hmlab.io/git-revision`) with the new commit and passes the top-level module folders that changed (also under
+  `addons/`, and renamed-from paths) as `BUILD_TEST_MODULES`. 300+ files or a failed compare gives `["*"]` (every
+  repository module). Development is unchanged.
+- `build-runner.py` (check only, throwaway database): installed repository modules in that list that the plan does
+  not already install or upgrade are upgraded there too and added to `--test-tags`; the build log prints
+  `BUILD_TESTED_MODULES:[…]`. The live update still follows the module plan (code-only stays code-only).
+- Odoo 10 runner unchanged (it runs no repository tests).
+
 ## Browser test findings fixed: `platform-setup` 306, `platform-ui-preview` 127 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #481 (`358662e`). Live 305/126 equalled renders of `9fe4822`; no import or build
