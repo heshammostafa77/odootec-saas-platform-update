@@ -34,3 +34,28 @@ test('the Mails tab is shown for Staging only and bodies are never rendered as H
  assert.doesNotMatch(mails,/dangerouslySetInnerHTML|srcDoc|<iframe/);
  assert.match(mails,/<pre className="mail-body">\{content\.text/);
 });
+
+// Chrome hung on 2026-11-26: Mails passed useRemote an inline parse function, which restarted the request on every
+// render. useRemote now reads parse through a ref, and no screen passes an inline parse function.
+test('a new parse function on each render never restarts a useRemote request',()=>{
+ const hook=readFileSync(new URL('../src/useRemote.ts',import.meta.url),'utf8');
+ assert.match(hook,/parseRef=useRef\(parse\);\n parseRef\.current=parse;/);
+ assert.match(hook,/const data=parseRef\.current\(value\);/);
+ assert.match(hook,/\},\[url,demo,enabled,timeoutMs\]\);/,'parse is not a dependency');
+ const mails=readFileSync(new URL('../src/Mails.tsx',import.meta.url),'utf8');
+ assert.match(mails,/const parseBody=useCallback\(\(value:unknown\)=>parseMailBody\(value,mail\.id\),\[mail\.id\]\);/);
+ assert.match(mails,/const content=useMemo\(/);
+});
+test('no screen passes an inline parse function to useRemote',async()=>{
+ const {readdirSync}=await import('node:fs');
+ const files=[...readdirSync(new URL('../src/',import.meta.url)).map(f=>'../src/'+f),...readdirSync(new URL('../src/console/',import.meta.url)).map(f=>'../src/console/'+f)].filter(f=>/\.tsx?$/.test(f));
+ for(const file of files){
+  const source=readFileSync(new URL(file,import.meta.url),'utf8');
+  for(const call of source.matchAll(/useRemote\(/g)){
+   // second argument: skip the URL expression up to the first top-level comma
+   let depth=0,i=call.index+'useRemote('.length;for(;i<source.length;i++){const c=source[i];if('([{'.includes(c))depth++;else if(')]}'.includes(c))depth--;else if(c===','&&depth===0)break;}
+   const rest=source.slice(i+1,i+80);
+   assert.doesNotMatch(rest,/^\s*(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/,file+': inline parse function in useRemote');
+  }
+ }
+});

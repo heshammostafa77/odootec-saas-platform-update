@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useCallback,useMemo,useState} from 'react';
 import {useRemote} from './useRemote';
 import {mailStateLabel,mailText,parseMailBody,parseMails,type Mail} from './staging-mails';
 
@@ -21,16 +21,17 @@ export function Mails({project,branch,demo}:{project:string;branch:string;demo:b
 }
 
 function MailRow({mail,project,branch,demo,open,onToggle}:{mail:Mail;project:string;branch:string;demo:boolean;open:boolean;onToggle:()=>void}){
- const body=useRemote('/api/project-mails?'+new URLSearchParams({project,branch,id:String(mail.id)}),value=>parseMailBody(value,mail.id),0,demo,'',open,20000);
- const content=body.data!==undefined?mailText(body.data):null;
+ const parseBody=useCallback((value:unknown)=>parseMailBody(value,mail.id),[mail.id]);
+ const body=useRemote('/api/project-mails?'+new URLSearchParams({project,branch,id:String(mail.id)}),parseBody,0,demo,'',open,20000);
+ const content=useMemo(()=>body.data!==undefined?mailText(body.data):null,[body.data]);
  const when=Number.isFinite(Date.parse(mail.date+'Z'))?new Date(mail.date+'Z').toLocaleString():mail.date;
  return <li className={'mail-item'+(open?' is-open':'')}>
   <button type="button" className="mail-summary" aria-expanded={open} onClick={onToggle}>
-   <span className="mail-subject">{mail.subject||'(no subject)'}</span><span className="mail-to">To: {mail.to||'—'}</span>
+   <span className="mail-subject">{mail.subject||'(no subject)'}</span><span className="mail-to">To: {mail.to||'(no recipient)'}</span>
    <span className="mail-meta"><time>{when}</time> · <span className={'mail-state mail-state--'+(mail.state||'unknown')}>{mailStateLabel(mail.state)}</span>{mail.attachments.length>0&&<> · {mail.attachments.length} attachment{mail.attachments.length===1?'':'s'}</>}</span>
   </button>
   {open&&<div className="mail-detail">
-   <dl><dt>From</dt><dd>{mail.from||'—'}</dd><dt>To</dt><dd>{mail.to||'—'}</dd>{mail.cc&&<><dt>Cc</dt><dd>{mail.cc}</dd></>}{mail.model&&<><dt>Record</dt><dd>{mail.model}{mail.resId?' #'+mail.resId:''}</dd></>}{mail.attachments.length>0&&<><dt>Attachments</dt><dd>{mail.attachments.join(', ')}</dd></>}</dl>
+   <dl><dt>From</dt><dd>{mail.from||'—'}</dd><dt>To</dt><dd>{mail.to||'(no recipient: the message has no address)'}</dd>{mail.cc&&<><dt>Cc</dt><dd>{mail.cc}</dd></>}{mail.model&&<><dt>Record</dt><dd>{mail.model}{mail.resId?' #'+mail.resId:''}</dd></>}{mail.attachments.length>0&&<><dt>Attachments</dt><dd>{mail.attachments.join(', ')}</dd></>}</dl>
    {body.error&&<p role="alert" className="status error">{body.error}</p>}
    {!content&&!body.error&&<p role="status">Loading message…</p>}
    {content&&<><pre className="mail-body">{content.text||'(empty message)'}</pre>
