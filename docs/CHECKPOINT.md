@@ -23,6 +23,21 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## HTTP monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+
+- `project-monitor.json`: the HTTP row is now Requests (Successes / Errors 4xx+5xx minus 429 / Rate limited 429),
+  Concurrent requests (max) (`max_over_time` of Envoy's active gauge per step, 30 s scrape), Average response time
+  (mean and p95 over max(10 min, 2 steps)) and three range tiles (Average Response Time, Average Request Rate, Total
+  Successful Requests). New placeholders `$__interval`, `$__smooth_interval`, `$__range_seconds`.
+- The four old HTTP panels stay in `project-monitor.mjs` (`titledHttpPanels`) for callers that ask by title: the
+  store's SaaS monitoring (`apps/store/server/monitoring.mjs`) and the admin usage view are unchanged.
+- `/api/project-monitor` adds `markers` (`monitorMarkers`): deploys, automatic rollbacks and completed imports or
+  restores of that environment; drawn as red dashed lines on the HTTP charts.
+- UI: HTTP open by default, Odoo.sh-style tiles, `reqs` unit (38.14k reqs); Monitor card titles were nearly
+  invisible in the dark panel (`body.console :is(h1,h2,h3)` won) and are readable again.
+- Queries checked read-only against live Prometheus for `build-e2e-test` (6 h and 48 h). Deploy: `platform-setup`
+  and `platform-ui-preview`.
+
 ## History density closer to Odoo.sh: `platform-ui-preview` 130 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #491 (`e1d1c47`). Live 129 equalled the render of `18a7802`; diff only the UI

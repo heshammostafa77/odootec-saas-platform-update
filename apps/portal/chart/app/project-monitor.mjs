@@ -126,6 +126,31 @@ const adminPanels = [
     .replace('{ENV}','{environment="${environment}"}')
 }))}));
 
+// The store (apps/store/server/monitoring.mjs) and the admin usage view read these panels by title and series name.
+// The project Monitor shows the Odoo.sh-style HTTP panels from project-monitor.json instead; these stay available to
+// callers that ask for them by title.
+const titledHttpPanels = [{"title": "Request rate by response class", "description": "Envoy upstream responses. This excludes requests rejected before routing.", "type": "timeseries", "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []}, "targets": [{"expr": "sum by (envoy_response_code_class) (rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~\"httproute/hmlab-projects/${environment:regex}-odoo/rule/.+\"}[$__rate_interval]))", "legendFormat": "{{envoy_response_code_class}}xx", "instant": false}]}, {"title": "Active upstream requests", "description": "", "type": "timeseries", "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"expr": "sum(envoy_cluster_upstream_rq_active{envoy_cluster_name=~\"httproute/hmlab-projects/${environment:regex}-odoo/rule/.+\"})", "legendFormat": "Active", "instant": false}]}, {"title": "Average upstream response time", "description": "", "type": "timeseries", "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []}, "targets": [{"expr": "sum(rate(envoy_cluster_upstream_rq_time_sum{envoy_cluster_name=~\"httproute/hmlab-projects/${environment:regex}-odoo/rule/.+\"}[$__rate_interval])) / sum(rate(envoy_cluster_upstream_rq_time_count{envoy_cluster_name=~\"httproute/hmlab-projects/${environment:regex}-odoo/rule/.+\"}[$__rate_interval]))", "legendFormat": "Mean", "instant": false}]}, {"title": "Successful upstream responses", "description": "", "type": "stat", "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"expr": "sum(increase(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~\"httproute/hmlab-projects/${environment:regex}-odoo/rule/.+\",envoy_response_code_class=\"2\"}[$__range]))", "legendFormat": "2xx", "instant": true}]}];
+
+// Red dashed lines on the HTTP charts: deploys, automatic rollbacks and restores in the selected range.
+export function monitorMarkers({ builds = [], imports = [], environment, start, end }) {
+  const inRange = time => Number.isFinite(time) && time >= start && time <= end;
+  const markers = [];
+  for (const build of builds) {
+    if (build.development || build.environment !== environment) continue;
+    const time = Date.parse(build.updatedAt) / 1000;
+    if (!inRange(time)) continue;
+    const subject = String(build.commitMessage || '').split('\n')[0].slice(0, 80);
+    if (build.phase === 'succeeded') markers.push({ time, kind: 'deploy', label: 'Deployed ' + String(build.sha).slice(0, 7) + (subject ? ': ' + subject : '') });
+    else if (build.phase === 'rolled_back') markers.push({ time, kind: 'rollback', label: 'Update ' + String(build.sha).slice(0, 7) + ' rolled back' });
+  }
+  for (const item of imports) {
+    if (item.phase !== 'completed' || (item.environment && item.environment !== environment)) continue;
+    const time = Date.parse(item.updatedAt) / 1000;
+    if (inRange(time)) markers.push({ time, kind: 'restore', label: item.restoredFrom ? 'Backup restored' : 'Database imported' });
+  }
+  return markers.sort((a, b) => a.time - b.time).slice(-50);
+}
+
 export const adminUsagePanelTitles = ['CPU usage','Memory working set','Odoo database size','Filestore',
   'PostgreSQL volume usage','Pod disk operations','Pod disk throughput','Request rate by response class',
   'Active upstream requests','Average upstream response time',...adminPanels.map(panel=>panel.title)];
@@ -136,6 +161,7 @@ export async function projectMonitor({prometheusUrl, environment, hours, namespa
   const step = Math.max(30, Math.ceil(duration / 240));
   const definitions = JSON.parse(gunzipSync(readFileSync(new URL('./project-monitor.json.gz', import.meta.url))));
   if (adminUsage) definitions.push(...adminPanels);
+  if (panelTitles) definitions.push(...titledHttpPanels);
   const expression = value => namespace
     ? value.replaceAll('hmlab-projects', namespace)
       .replaceAll('${environment:regex}-odoo/', '${environment:regex}/')
@@ -149,7 +175,8 @@ export async function projectMonitor({prometheusUrl, environment, hours, namespa
     if (!targets.length) return null;
     const queries = await Promise.allSettled(targets.map(async target => {
       const query = expression(target.expr).replaceAll('${environment:regex}', environment).replaceAll('${environment}', environment)
-        .replaceAll('$__rate_interval', Math.max(120, step + 30) + 's').replaceAll('$__range', duration + 's');
+        .replaceAll('$__rate_interval', Math.max(120, step + 30) + 's').replaceAll('$__smooth_interval', Math.max(600, step * 2) + 's')
+        .replaceAll('$__interval', step + 's').replaceAll('$__range_seconds', String(duration)).replaceAll('$__range', duration + 's');
       const url = new URL(target.instant ? '/api/v1/query' : '/api/v1/query_range', prometheusUrl);
       url.search = new URLSearchParams(target.instant ? { query, time: end } :
         { query, start: end - duration, end, step });

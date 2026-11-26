@@ -601,3 +601,9 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .commit-line-author{font-size:11px}.commit-merged-label{font-size:10px;padding:3px 8px}.commit-compare{font-size:11px;padding:3px 8px}
 .history-test{font-size:11px}.history-badge{font-size:11px;padding:2px 9px}.history-log-link{font-size:11px}
 @media(max-width:760px){.commit-actions{padding-left:38px}}
+/* Monitor: readable titles on the dark surface; Odoo.sh-style HTTP tiles and deploy markers. */
+body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
+.monitor-card--tile{display:flex;flex-direction:column;min-height:150px}
+.monitor-tile{margin:auto 0;white-space:nowrap;font-size:clamp(20px,2.2vw,34px);line-height:1.1;font-weight:600;color:#8bd178;text-align:center;font-variant-numeric:tabular-nums}
+@media(min-width:900px){.monitor-grid--http{grid-template-columns:repeat(6,minmax(0,1fr))}.monitor-grid--http>.monitor-card{grid-column:span 3}.monitor-grid--http>.monitor-card--tile{grid-column:span 1}}
+.monitor-marker{cursor:help}
