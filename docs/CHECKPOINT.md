@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Mails body request loop fixed: branch `fix/mails-body-loop` (2026-11-26, PR open, not deployed)
+## Mails body request loop fixed: `platform-ui-preview` 126 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #479 (`7ac5cdd`). UI only: `platform-setup` render equals live 305 (no change).
+  Live UI 125 equalled a render of `37c1a51`. Guarded upgrade: **126** (12:34:03–12:34:10 UTC); manifest equals render;
+  values unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200.
+- **Retested in Chrome** (STG-1 → Mails): the message opens (plain text, "Links in this message (10)", "(no
+  recipient)"); over 5 s only the list's normal 15 s refresh request, no repeated body requests.
+- Noticed: that digest message was copied from Production with the Staging database, so its links point to the
+  Production host (`build-e2e-test.dev.odootec.com`). Messages Staging itself creates use the Staging URL.
+
 
 Found by the first Claude in Chrome test run on `build-e2e-test` (test plan `docs/testing/portal-browser-test-plan.md`):
 opening a message in **Mails** never finished ("Loading message…") and Chrome hung until the owner ended it. Cause:
