@@ -21,6 +21,7 @@ one at a time.
 | 2.1 | R | PRD History | One card per deploy; merge cards list merged commits and "merged via OdooTec"; relative times; one status per card |
 | 2.2 | R | Connect menu | Opens the Connect-as list of internal and portal users (no service users) |
 | 2.3 | R | Connect | Opens Odoo signed in (new tab), then closed |
+| 2.4 | R | Connect as a test user | Pick an internal test user; Odoo opens signed in as that user; tab closed afterwards |
 
 ## 3. Builds
 | # | Kind | Case | Expected |
@@ -40,6 +41,7 @@ one at a time.
 | 4.4 | R | Merge preview | Dev/Staging source into any other branch; Production never a source; commits, files, checks state; Cancel |
 | 4.5 | C | Merge STG/Dev into another branch | Merge commit "via OdooTec", target builds |
 | 4.6 | C | Delete branch | Exact-name confirmation; environment and its backups removed |
+| 4.7 | C | Staging lifecycle | 4.3 then 4.6 on the same new branch: builds from Production, then deleting it removes its environment, database and backups (checked on the cluster) |
 
 ## 5. Backups and restore
 | # | Kind | Case | Expected |
@@ -52,6 +54,8 @@ one at a time.
 | 5.6 | R | Load a Production backup… (Staging) | Lists PRD backups, warning about Production data; Cancel |
 | 5.7 | C | Load a Production backup into STG | Check, Review and import, Staging neutralized |
 | 5.8 | C | Create Backup on Staging | Appears in the Staging list, Download works |
+| 5.9 | C | Create Backup on PRD and download | Listed with the comment; the download is a ZIP with the database dump and filestore, named after the project and time |
+| 5.10 | C | Data after 5.4 / 5.7 | A record changed after the backup is back to its backed-up value; the safety backup is listed under system backups; Staging mail server and crons neutralized |
 
 ## 6. Logs, Monitor, Mails, Shell, Status
 | # | Kind | Case | Expected |
@@ -61,23 +65,31 @@ one at a time.
 | 6.3 | R | Mails (STG-1) | Lists the digest mail; opens as plain text; links listed; Production has no Mails tab |
 | 6.4 | R | Shell | Opens and shows the OdooTec banner; exit without commands |
 | 6.5 | R | Status page | Off-site backup storage and Production database wording; no internal IPs or "HMLAB" |
+| 6.6 | C | Real mail in Mails | Trigger a password reset or invitation in Staging's Odoo; it appears in Mails as "Not sent (Staging)" with readable text and its links |
+| 6.7 | C | Shell command | Run a harmless command (`ls`, `pwd`); output shown; exit closes the session |
 
 ## 7. Settings
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 7.1 | R | Project Settings | Name, collaborators, SSH, Production size, Odoo workers (worker limits shown), Development settings, delete section |
 | 7.2 | R | Branch Settings | Per-branch settings and Inactivity Stop; no save |
+| 7.3 | C | Production size and Odoo workers | Change, save, rollout runs, new size shown; then change back |
+| 7.4 | C | Inactivity Stop | Staging stops after the idle time; the next visit starts it again |
+| 7.5 | R | Subscription limits | Staging and Development branch limits shown; creating one beyond the limit is refused with a clear message |
 
 ## 8. Roles (needs a second GitHub account in another Chrome profile)
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 8.1 | R | Developer view | Only their Staging; no Production data, Backups, Settings; Mails and Logs for their Staging |
 | 8.2 | R | Developer direct URLs | Production API calls refused (403) |
+| 8.3 | C | Collaborator added and removed | Added in Project Settings: the second account sees the project with its role; removed: access ends on the next request |
 
 ## 9. Odoo 10 (`odoo10-test`)
 | # | Kind | Case | Expected |
 |---|---|---|---|
 | 9.1 | R | History, Logs, Connect | Work as on Odoo 20 |
+| 9.2 | C | Odoo 10 push | Push builds and deploys; the build log warns that repository tests do not run on Odoo 10 |
+| 9.3 | C | Odoo 10 failing push | A syntax error fails the checks with a readable reason; the environment keeps serving |
 
 ## 10. Push, merge and failure scenarios (Odoo.sh workflow)
 Pushes are commits in GitHub's web editor (owner's Chrome); merges and rollbacks in the portal. After every step the
@@ -134,3 +146,36 @@ Observations: the merge dialog defaulted the target to PRD even for a Developmen
 was reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeated "review again". All three
 fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging keeps Production's
 `database.uuid` (Odoo's neutralization does not change it).
+
+## 11. More failure cases
+| # | Kind | Case | Expected |
+|---|---|---|---|
+| 11.1 | C | Broken XML data file (Staging) | Checks fail naming the data file; Staging keeps serving |
+| 11.2 | C | Missing dependency in `__manifest__.py` | Checks fail naming the missing module |
+| 11.3 | C | Broken `ir.model.access.csv` | Checks fail naming the CSV and the bad row |
+| 11.4 | C | Two quick pushes to one branch | The older build is superseded; the newer one deploys |
+| 11.5 | C | Push while the same branch is building | Second build waits, then runs; no overlap |
+| 11.6 | C | Merge while the target is building | Merge allowed; the target builds once more after the running build |
+| 11.7 | — | Production upgrade that fails after checks pass | Hard to trigger on purpose: design the trigger first. Expected: database restored from the snapshot, previous code back |
+
+## 12. Interface quality (read-only)
+| # | Kind | Case | Expected |
+|---|---|---|---|
+| 12.1 | R | Console on every page and tab | No errors |
+| 12.2 | R | Phone width (about 390 px) | Every tab usable; no sideways scrolling; dialogs fit |
+| 12.3 | R | Dark mode | Every tab readable; charts and badges keep contrast |
+| 12.4 | R | Wording sweep | No "Kubernetes", "HMLAB", internal addresses or stack traces in any message |
+| 12.5 | R | Logs and build logs | Filters work; download file names; Monitor charts load |
+
+## 13. Next run
+Proposed order (about 1.5 hours on `build-e2e-test`, plus `odoo10-test`): 5.9, 5.4 and 5.10 (Production data is
+replaced and Odoo is offline for a few minutes while the restore applies), 5.7, 5.8, 4.7, 6.6, 6.4 and 6.7, 2.4,
+then 9.1–9.3. Section 8 (including 8.3) needs the owner to sign in a second GitHub account in another Chrome profile.
+Sections 11 and 12 can follow in a separate session.
+
+For the report: save screenshots during the run (not afterwards); take phase timings from the build or import
+records; probe Production every 2 s while it changes; record start and end times in UTC.
+
+Not covered by the browser: typing passwords or sign-in codes (the owner signs in), real customer projects, load
+and performance (many users, large databases), and node or database failure during an update (cluster tests).
+
