@@ -23,6 +23,24 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Manual backups for Staging: branch `feature/staging-manual-backups` (2026-11-26, PR open, not deployed)
+
+From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 5 items left). A configured Staging branch's Backups tab lists its
+own backups (manual and pre-import safety), with **Create Backup** and **Download**; no daily schedule, no Restore.
+
+- `project-backups.mjs`: `pilotFor` resolves configured, non-legacy Staging environments through a new `stages(parent)`
+  dependency (`github.mjs`: `stagingEnvironments` → `stagingPilot`). Jobs, storage prefix and listing use the
+  Staging environment (`<project>-stg-<hash>`, its own `-db-rw`); the list says "Staging: no daily backups; manual and
+  pre-import backups 7 days".
+- **Retention fixed:** the worker prunes only when a new backup of the same environment runs, so an idle Staging kept
+  old backups forever (already true for import safety backups). `reconcile()` (every 60 s) now removes Staging
+  backups older than 7 days (never `final`).
+- **Cleanup fixed:** deleting a Staging branch now also removes its stored backups (`removeExcept(stage, [])` after
+  `deleteEnvironment`); before, its import safety backups (Production-derived data) stayed in storage.
+- Decided: Admins only (route already requires it); storage quota: none beyond the 7-day expiry.
+- UI: list, Create Backup and the retention line for Staging; note that Staging backups hold Production-derived data.
+  Guide 5.1. Tests: server 3, UI 1 (and updated).
+
 ## Load a Production backup into Staging: `platform-setup` 303, `platform-ui-preview` 123 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #471 (`15b781e`, after #470). Live 302/122 equalled renders of `ac92e4c`; no import

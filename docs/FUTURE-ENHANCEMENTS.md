@@ -2,7 +2,7 @@
 
 A place for suggestions that are agreed in principle but not built yet. Each entry says what it is, why it
 matters, a sketch of the design and what must be decided before building it. When an entry is built, move it
-to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-6 came from comparing the platform with
+to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-5 came from comparing the platform with
 an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) on 2026-11-26.
 
 To add a suggestion, append a section with the same headings. Keep it short; link to the code it would touch.
@@ -87,14 +87,3 @@ to sign in. Run after the readiness check; a failure rolls back like a failed re
 updates) or marks the build "deployed with failing smoke tests" with the rollback action highlighted.
 
 **To decide:** where test credentials are stored (a Kubernetes Secret, never the record), and timeouts.
-
-## 6. Manual backups for Staging
-
-**Status:** suggested 2026-11-26 (gap 7).
-
-**Today:** the Backups tab, and Create Backup, are Production only. Odoo.sh allows manual Staging backups.
-
-**Sketch:** show Backups for Staging environments with Create Backup and Download only (no daily schedule),
-kept 7 days like other manual backups, labelled with the Staging branch.
-
-**To decide:** storage quota (Staging data is Production-derived), and whether Import Database is allowed on Staging.

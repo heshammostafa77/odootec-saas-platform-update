@@ -214,6 +214,7 @@
   <div class="step">
     <h3><span class="n">5.1</span>Backups tab</h3>
     <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>, taken before every Production update) backups are kept 7 days. Automatic, pre-update and pre-import backups are system backups: they are listed only after ticking <strong>Show system backups</strong>. When <strong>Create Backup</strong> and <strong>Import Database</strong> are unavailable, a note under them says why and what to do: a backup or import is running, an import needs recovery, a build or rollout is running (see Builds), or the backup status could not be read. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
+    <p><strong>Staging.</strong> A Staging branch has its own Backups list: no daily backups, but <strong>Create Backup</strong> and <strong>Download</strong> work as on Production, together with the safety backups taken before each Staging import. Staging backups are kept 7 days, then removed automatically, and all of them are removed when the Staging branch is deleted. They hold Production-derived data.</p>
     <figure><img src="images/portal/12-backups.jpg" alt=""><figcaption>Production backups with Download links.</figcaption></figure>
   </div>
 
