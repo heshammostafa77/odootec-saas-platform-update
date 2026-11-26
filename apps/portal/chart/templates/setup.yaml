@@ -119,6 +119,8 @@ data:
 {{ .Files.Get "app/project-history.mjs" | indent 4 }}
   project-merge.mjs: |
 {{ .Files.Get "app/project-merge.mjs" | indent 4 }}
+  project-rollback.mjs: |
+{{ .Files.Get "app/project-rollback.mjs" | indent 4 }}
   project-envoy.mjs: |
 {{ .Files.Get "app/project-envoy.mjs" | indent 4 }}
   staging-idle.mjs: |

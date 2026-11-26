@@ -8,6 +8,8 @@
 - **[cluster]** The live Helm inventory showed `platform-setup` revision **179**, `platform-ui-preview` **64**, `odootec-store` **41**, `hmlab-registry` **5**, `hmlab-sftp` **4**, `hmlab-monitor` **2**, and `hmlab-odoo-events` **2**. Envoy Gateway and cert-manager were at revision **1** with chart/app versions `v1.8.6` and `v1.20.4`, respectively. Evidence — on `k8s-cp01`, `sudo -n helm --kubeconfig /etc/kubernetes/admin.conf list -A`.
 - **[code]** The HMLAB checkpoint records portal backend revision 124 and React UI revision 33. **[cluster]** The live releases report revisions 179 and 64. Record both baselines and trace the installed workload to its source before using Git to explain live behavior. Evidence — `docs/CHECKPOINT.md` under “HMLAB Odoo domain cutover” and the `helm list -A` command above.
 
+- **[code]** Agreed but not yet built suggestions live in [`docs/FUTURE-ENHANCEMENTS.md`](../FUTURE-ENHANCEMENTS.md).
+
 ## Repositories
 
 | Repository | Purpose and evidence |

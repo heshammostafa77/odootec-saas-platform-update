@@ -184,9 +184,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings }) =>
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous }) =>
         ({ id, sha, branch, phase, message: publicText(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
-          environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging') }));
+          environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging'),
+          // Production rollback (project-rollback.mjs): what served before this build, and whether it changed modules.
+          previousSha: previous?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || undefined,
+          codeOnly: !fresh && Array.isArray(modulePlan?.install) && Array.isArray(modulePlan?.upgrade) && !modulePlan.install.length && !modulePlan.upgrade.length }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
     const sha = event.after;
