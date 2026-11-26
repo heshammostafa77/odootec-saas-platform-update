@@ -23,7 +23,15 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## System monitoring like Odoo.sh (2026-11-26, PR pending deploy)
+## System monitoring like Odoo.sh: `platform-setup` 311, `platform-ui-preview` 133 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #497 (`e90417a`). Live 310/132 equalled renders of `9840b7f`; diff only
+  `project-monitor.json.gz`, `project-monitor.mjs`, checksum and the UI bundle; smoke start passed; no build or import
+  running. Guarded upgrade: **311** and **133** (16:24:14–16:25:09 UTC); values unchanged, manifests equal renders,
+  portal 200/303/200.
+- **Checked in Chrome** (after the owner signed in again; portal sessions last 8 hours): `build-e2e-test` PRD Monitor,
+  last 2 days: stacked Memory/CPU/IOPS with deploy markers; tiles Read/Write 33.68/29.26 KiB/s, 1.34/0.48 ops/s,
+  25.1/60.67 KiB, 5.55/4.82 GiB.
 
 - `project-monitor.json` System row: stacked **Memory** (Odoo, PostgreSQL), **CPU** as % of the environment's CPU limit
   (`kube_pod_container_resource_limits`, Odoo + PostgreSQL), stacked **IOPS**, and four Read/Write tiles (`tile: true`):
@@ -33,7 +41,7 @@ rendered ConfigMap once (as above) — CI does not.
 - No CPU split by HTTP/cron worker: Kubernetes measures per container and all Odoo workers share one (same command
   line); a split needs per-worker counters inside Odoo (owner to decide).
 - UI: Read/Write tiles grouped 2×2 beside IOPS; deploy markers on System charts. Queries checked on live Prometheus
-  (48 h). Deploy: `platform-setup` and `platform-ui-preview`.
+  (48 h).
 
 ## Storage monitoring like Odoo.sh: `platform-setup` 310, `platform-ui-preview` 132 (2026-11-26, deployed)
 
