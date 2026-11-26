@@ -117,6 +117,7 @@ branch head is compared with the serving revision (`hmlab.io/git-revision`, scen
 | 10.16 | C | New Development branch from Staging, then merge it into Staging | Listed under Development, checks pass, merge builds the target |
 | 10.18 | C | Rebuild STG-1 with fresh data | Production copy, neutralized: dummy mail server, crons off |
 | 10.19 | R | Production as a merge source | Not offered |
+| 10.20 | C | Push a version bump to PRD, write a record, then Roll back… → Code and data | Backup checked against the previous code; maintenance, safety backup, restore; previous revision served; record gone; rollback commit and its build without downtime |
 
 ### Results 2026-11-26 (`build-e2e-test`, `platform-setup` 306, then 307 from 10.7 rerun on)
 Times are queue → finished from the build record; "maint." is the PRD probe's 503 window.
@@ -142,6 +143,7 @@ Times are queue → finished from the build record; "maint." is the PRD probe's 
 | 10.17 | Pass | — | Serving = head after every success; unchanged after every failure |
 | 10.18 | Pass | 122 s | Mail server `invalid:1025`; 1/21 crons (Auto-vacuum); `database.is_neutralized`; Staging base URL |
 | 10.19 | Pass | — | No merge button on PRD |
+| 10.20 | Gap found, fixed, pass | 96 s + 97 s + 77 s | First attempt (portal 313) stuck: previous revision's sources pruned; fixed by #504 (portal 314). Rerun 19:25–19:31 UTC: update 50191c6, rollback 19:27:34–19:29:11, maintenance ≈52 s, record gone, e2e_probe 0.9, d2c93d1 deployed without downtime |
 
 Observations: the merge dialog defaulted the target to PRD even for a Development source; a failing `post-migrate.py`
 was reported "while loading e2e_probe/data/probe.xml"; the merge-refused message repeated "review again". All three
