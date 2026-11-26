@@ -61,6 +61,7 @@
     <h3><span class="n">1.3</span>Existing repository</h3>
     <p>Choose <strong>Use existing repository</strong> and pick it under <strong>GitHub repository</strong>. Repositories already assigned to a project or not eligible are marked. If yours is missing, use <strong>Manage repository access on GitHub ↗</strong> to grant the OdooTec GitHub App access, then <strong>Refresh list</strong>. The <strong>Subscription code</strong> field is shown from the start: every new project needs a code, whether its repository is new or existing (only a pilot already configured on the platform connects without one). Enter the code, version and location as above and select <strong>Deploy</strong>.</p>
     <p><strong>Platform owner:</strong> when the platform works in more than one GitHub account (for example your personal account and the company organization), Create New shows a <strong>GitHub account</strong> list first. For an existing repository it filters the repository list to that account; for a new repository it is the account where the portal creates it.</p>
+    <p><strong>Odoo 10.</strong> Some Odoo releases are restricted to certain GitHub accounts. <em>10.0 Enterprise</em> appears in <strong>Odoo version</strong> only for the platform owner, and only after choosing an account it is allowed on (the OdooTec organization). Project creators, free trials, SaaS Kits, the Store and Demos never offer it.</p>
     <figure class="narrow"><img src="images/portal/32-owner-create.jpg" alt=""><figcaption>The owner chooses the GitHub account, then a repository on it (sample accounts).</figcaption></figure>
     <figure><img src="images/portal/03-create-existing-repo.jpg" alt=""><figcaption>Create a project from an existing repository: the subscription code is required here too.</figcaption></figure>
   </div>
@@ -109,7 +110,15 @@
     <p><strong>History</strong> lists the pushes to a branch by date, one card per push, with how long ago it happened (hover for the exact time). A merge is one card: the merge commit on top and, under <em>N commits merged</em>, the commits it brought in with their authors; those commits get no card of their own. A merge made from the portal names the person who clicked Merge, as <em>“name merged via HMLAB”</em> with a <em>bot</em> tag, because GitHub records the portal's GitHub App as the author (the name is kept in the commit message as <span class="mono">Merged-by:</span>). Merges made before this change show the App's name.</p>
     <p>Each card has one status on the right: <strong>Running</strong> with <strong>Connect ↗</strong> on the deployed commit, the build's progress or result (for example <strong>Build failed</strong> or <strong>Rolled back</strong>), <strong>Replaced</strong> for an older deployment whose checks passed, or <strong>No build</strong>. <strong>Logs</strong> opens that build's log. Drag a branch's ≡ handle to Production, or click it, to review a merge.</p>
     <p><strong>Connect as.</strong> <strong>Connect ↗</strong> opens Odoo as the administrator. Its <strong>▾</strong> menu (project Admins only) lists the environment’s active internal and portal users with a search box; choose one to open Odoo signed in as that user, the way Odoo.sh does. No password is used or changed: the portal signs a one-time, 30-second ticket for that user. Odoo’s own service accounts are never listed, and a user with two-factor sign-in cannot be opened this way. Each use is recorded in the portal log with the GitHub user, the environment and the Odoo user. Until an environment runs the updated platform module, the menu says Connect as arrives with its next deploy. On SaaS subscriptions only the platform owner has the menu.</p>
-    <figure><img src="images/portal/04-branches-staging.jpg" alt=""><figcaption>The STG-1 Staging branch History.</figcaption></figure>
+    <figure><img src="images/portal/33-history-merge-card.jpg" alt=""><figcaption>Production History: a merge card with the merged commit, a failed build, and the running deployment with Connect ↗ and its ▾ menu (sample data).</figcaption></figure>
+    <p class="howto-title">To open Odoo as another user (Connect as)</p>
+    <ol class="howto">
+      <li>Open the project and select the branch (for example <span class="mono">PRD</span>) in the left list. <strong>History</strong> opens.</li>
+      <li>On the card marked <strong>Running</strong>, select <strong>▾</strong> next to <strong>Connect ↗</strong>.</li>
+      <li>Type part of a name or login in <strong>Search name or login</strong>. Each user shows a tag: <em>Administrator</em>, <em>Internal</em> or <em>Portal</em>.</li>
+      <li>Select the user. Odoo opens in a new tab, already signed in as that user. Close the tab when you are done; nothing changes for the user.</li>
+    </ol>
+    <figure><img src="images/portal/34-connect-as.jpg" alt=""><figcaption>The Connect as menu with an administrator, an internal user and a portal user (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
@@ -157,7 +166,16 @@
   <div class="step">
     <h3><span class="n">3.4</span>Errors and warnings</h3>
     <p><strong>Build logs</strong> opens a window with two tabs. <strong>Full log</strong> shows every step of the build (up to 5,000 lines and 256 KB per step) with line numbers, errors in red and warnings in amber; search it, show only errors or errors and warnings, jump to the first error, wrap long lines, copy it or download it as a <span class="mono">.log</span> file. <strong>Errors &amp; warnings</strong> lists the WARNING-or-above lines with date, level, step and message; <strong>Errors / warnings</strong> on a card opens this tab first when there are any.</p>
-    <figure><img src="images/portal/06-errors-warnings.jpg" alt=""><figcaption>Errors and warnings of one build.</figcaption></figure>
+<p class="howto-title">To find why a build failed</p>
+    <ol class="howto">
+      <li>Open <strong>Builds</strong> in the top bar, or the branch's <strong>History</strong>.</li>
+      <li>On the failed card select <strong>Errors / warnings</strong> (or <strong>Logs</strong> in History). The <strong>Build logs</strong> window opens on <strong>Errors &amp; warnings</strong> when there are any.</li>
+      <li>Read the <em>Message</em> column. Use the list at the top left to show <em>Errors only</em> or <em>Errors and warnings</em>.</li>
+      <li>For the context around an error, open the <strong>Full log</strong> tab and select <strong>First error ↓</strong>. Use <strong>Search the log</strong>, <strong>Wrap</strong>, <strong>Copy</strong> or <strong>Download</strong> (a <span class="mono">.log</span> file to attach to a support request).</li>
+      <li>Fix the code and push again. A new card appears; the failed one stays as history.</li>
+    </ol>
+    <figure><img src="images/portal/36-buildlog-errors.jpg" alt=""><figcaption>Build logs, Errors &amp; warnings tab: one warning and one error (sample data).</figcaption></figure>
+    <figure><img src="images/portal/35-buildlog-full.jpg" alt=""><figcaption>Build logs, Full log tab: errors in red, warnings in amber, with search, filters, First error, Wrap, Copy and Download (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
@@ -178,6 +196,14 @@
     <p>If an update deployed successfully but has a problem, project Admins can select <strong>Roll back…</strong> on the newest successful Production build. The dialog shows the revision that is running, the one Production returns to, and the files that change back.</p>
     <p>Rolling back adds a new commit on the Production branch with the files of the previous revision, so GitHub always matches what runs. That commit goes through the normal pipeline: checks, a pre-update backup and a rollout without downtime. <strong>Data is kept</strong>: records created or changed since the update stay.</p>
     <p>It is offered only for code-only updates. If the update installed or upgraded modules, the dialog explains that older module code cannot run on the upgraded database. Push a fix instead, or bring the data back: in <strong>Backups</strong>, tick <strong>Show system backups</strong> and select <strong>Restore…</strong> on the update's <em>Before update</em> backup (step 5.2). Then roll back or fix the code so it matches the restored data.</p>
+    <p class="howto-title">To roll back the latest Production update</p>
+    <ol class="howto">
+      <li>Open <strong>Builds</strong> in the top bar.</li>
+      <li>Under <em>Production</em>, find the newest successful build (it shows <strong>Connect ↗</strong> and <em>Deployment ready</em>) and select <strong>Roll back…</strong>.</li>
+      <li>Check the dialog: <em>Now running</em> is the current revision and <em>Returns to</em> the previous one. Open <em>N files will return to …</em> to see which files change back.</li>
+      <li>Select <strong>Roll back Production</strong>, or <strong>Cancel</strong>. A new build card appears for the rollback commit; follow it like any update.</li>
+    </ol>
+    <figure><img src="images/portal/37-rollback.jpg" alt=""><figcaption>Roll back Production: the running revision, the revision it returns to and what happens to data (sample data).</figcaption></figure>
   </div>
 </section>
 
@@ -188,30 +214,61 @@
     <h3><span class="n">4.1</span>Create a Staging branch from Production</h3>
     <p>Select <strong>+</strong> next to <em>STAGING</em> (Create Staging branch). The dialog copies code and Production data from <span class="mono">PRD</span> into an isolated, neutralized Staging environment. Enter the new branch name under <strong>To</strong> and select <strong>Create branch</strong>. The project's Staging limit (step 2.2) and the cluster's free capacity apply.</p>
     <p>The name may have up to 48 letters, numbers and hyphens and must start with a letter or number. The line under the field says what to change, and <strong>Create branch</strong> stays off until the name is usable. A name that is already used by any branch (Production, Staging or Development, in any letter case) is refused: a Development branch is never turned into Staging.</p>
-    <figure><img src="images/portal/10-create-staging.jpg" alt=""><figcaption>Create Staging branch (cancelled in this example).</figcaption></figure>
+<p class="howto-title">To create a Staging branch</p>
+    <ol class="howto">
+      <li>Select <span class="mono">PRD</span>, then <strong>Fork</strong> in the toolbar, or <strong>+</strong> next to <em>STAGING</em> in the branch list.</li>
+      <li><strong>Fork</strong> shows <span class="mono">PRD</span>. Under <strong>To</strong> type the new name, for example <span class="mono">STG-invoices</span>.</li>
+      <li>If the line under the field turns red (for example <em>“A branch named main already exists. Choose another name.”</em>), change the name.</li>
+      <li>Select <strong>Create branch</strong>. The branch appears under <em>STAGING</em> and builds on a neutralized copy of Production; follow it in <strong>Builds</strong>.</li>
+    </ol>
+    <figure><img src="images/portal/40-create-staging-name.jpg" alt=""><figcaption>Create Staging branch refuses a name already used by a Development branch (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
     <h3><span class="n">4.2</span>Rebuild with fresh data</h3>
     <p>On a Staging build card, <strong>Rebuild with fresh data</strong> runs that commit again on a fresh, neutralized copy of Production. The current Staging data is replaced; its rollback snapshot is kept. The portal asks first: a dialog names the Staging branch and Production, says what is lost and what is kept, and only <strong>Replace … data and rebuild</strong> starts it. Use it when Staging data is stale or after a yellow older-code warning once you have merged Production into the branch (see step 3.3 screenshot).</p>
+    <p class="howto-title">To refresh Staging with today's Production data</p>
+    <ol class="howto">
+      <li>Open <strong>Builds</strong> and find the Staging branch's latest card.</li>
+      <li>Select <strong>Rebuild with fresh data</strong>.</li>
+      <li>Read the dialog: the Staging data is replaced, a rollback snapshot is kept and Production is not changed.</li>
+      <li>Select <strong>Replace … data and rebuild</strong>. The card shows the rebuild; Staging is back when it is <em>Ready</em>.</li>
+    </ol>
+    <figure><img src="images/portal/38-rebuild-fresh.jpg" alt=""><figcaption>The confirmation before Rebuild with fresh data (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
     <h3><span class="n">4.3</span>Merge into PRD</h3>
     <p>On a Staging or Development branch choose <strong>Merge</strong> (or drag its ≡ to Production). The dialog shows the commits and changed files that will reach <span class="mono">PRD</span>. Only code is merged: Production keeps its database, records, attachments and sessions, and Staging data is never copied back. Select <strong>Merge into PRD</strong>; the normal Production build then runs with its checks, backup, maintenance and rollback safeguards.</p>
     <p><strong>Merge into another branch.</strong> A Staging or Development branch can also be merged into another Staging or Development branch: drag its ≡ onto that branch, or choose <strong>Merge</strong> and pick the branch under <strong>Into</strong>. Only code is merged; each environment keeps its own database, and nothing is copied between them. The target then builds as after a push. Before merging, a Staging source must be Ready on its latest commit and a Development source must have passed its checks for that exact commit; the target must have no build running. Production is never merged into other branches. Merging is for project Admins.</p>
-    <figure><img src="images/portal/11-merge-dialog.jpg" alt=""><figcaption>Merge into Production review (no new code in this example; cancelled).</figcaption></figure>
+<p class="howto-title">To merge a branch</p>
+    <ol class="howto">
+      <li>Select the source branch (Staging or Development) in the left list, then <strong>Merge</strong> in the toolbar. Or drag its <strong>≡</strong> onto the target branch.</li>
+      <li>Under <strong>Into</strong> choose the target: <span class="mono">PRD</span>, or another Staging or Development branch. The box at the top shows <em>From</em> and <em>Into</em> with the target's type.</li>
+      <li>Check the numbers (incoming commits, changed files, commits behind) and open <strong>Commits to merge</strong> and <strong>Changed files</strong>.</li>
+      <li>Select <strong>Merge into …</strong>. The target builds with the merged code; follow it in <strong>Builds</strong>. The History of the target shows one merge card naming you.</li>
+    </ol>
+    <figure><img src="images/portal/39-merge-into.jpg" alt=""><figcaption>Merge STG-example into the Development branch main: only code is merged (sample data).</figcaption></figure>
   </div>
   <div class="step">
     <h3><span class="n">4.4</span>Several people at the same time</h3>
     <p>Changes wait only for other changes to the <strong>same branch</strong>, or to the whole project. Different projects, and different branches of one project, change at the same time: one developer can delete <span class="mono">STG-1</span> while another creates <span class="mono">STG-2</span> and a third merges <span class="mono">STG-3</span> into <span class="mono">PRD</span>. Pushes and builds were never held up.</p>
     <p>A branch that is being changed shows a yellow <strong>busy</strong> tag in the branch list. Hover over it to see who is doing what, for example <em>“sara is deleting Staging STG-2”</em>. The same line appears above the branch. An action that has to wait says <em>“Waiting for its turn: …”</em> and continues by itself when the other change finishes. If it waits more than a minute it stops with the same explanation. Nothing has changed then, so try again later. Renaming or deleting the project waits for every branch of that project.</p>
+    <figure class="narrow"><img src="images/portal/41-busy-tag.jpg" alt=""><figcaption>STG-example is busy: another person is creating a backup of it (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
     <h3><span class="n">4.5</span>Mails (Staging)</h3>
     <p>Staging cannot send mail: its database is neutralized. Odoo still keeps every message it would have sent, and the <strong>Mails</strong> tab of a Staging branch lists them, newest first: subject, recipients, date and attachment names. Open a message to read it as plain text, with its links listed separately (for example an invitation or password-reset link to try on Staging).</p>
     <p>Messages stay until the Staging data is replaced (<strong>Rebuild with fresh data</strong>, <strong>Load a Production backup</strong> or <strong>Import Database</strong>). Project Admins and the Developers who have that Staging branch can read them. Production mail is never shown here. If the Discuss/Mail app is not installed, the tab says so.</p>
+    <p class="howto-title">To read a mail that Staging would have sent</p>
+    <ol class="howto">
+      <li>Select the Staging branch, then the <strong>Mails</strong> tab.</li>
+      <li>Find the message by subject, recipient or date. The state says <em>Not sent (Staging)</em> or <em>Queued (Staging)</em>; attachments are counted.</li>
+      <li>Select the message. <em>From</em>, <em>To</em> and the Odoo record appear, then the text.</li>
+      <li>Open <strong>Links in this message</strong> to use a link on Staging, for example to accept an invitation. Select <strong>Refresh</strong> to see new messages.</li>
+    </ol>
+    <figure><img src="images/portal/42-staging-mails.jpg" alt=""><figcaption>Staging Mails with an invitation opened and its link listed (sample data).</figcaption></figure>
   </div>
 </section>
 
@@ -221,7 +278,15 @@
     <h3><span class="n">5.1</span>Backups tab</h3>
     <p>Production is backed up daily at 01:00 UTC and keeps <strong>7 daily, 4 weekly and 3 monthly</strong> backups. Manual (<strong>Create Backup</strong>) and pre-update (<em>Before update</em>, taken before every Production update) backups are kept 7 days. Automatic, pre-update and pre-import backups are system backups: they are listed only after ticking <strong>Show system backups</strong>. When <strong>Create Backup</strong> and <strong>Import Database</strong> are unavailable, a note under them says why and what to do: a backup or import is running, an import needs recovery, a build or rollout is running (see Builds), or the backup status could not be read. Each backup is an exact SQL ZIP including the database, attachments and sessions. Select <strong>↓ Download</strong> to save one. <strong>Import Database</strong> loads a ZIP backup from another Odoo into a branch.</p>
     <p><strong>Staging.</strong> A Staging branch has its own Backups list: no daily backups, but <strong>Create Backup</strong> and <strong>Download</strong> work as on Production, together with the safety backups taken before each Staging import. Staging backups are kept 7 days, then removed automatically, and all of them are removed when the Staging branch is deleted. They hold Production-derived data.</p>
-    <figure><img src="images/portal/12-backups.jpg" alt=""><figcaption>Production backups with Download links.</figcaption></figure>
+    <p>The list shows, for each backup, the time (UTC), its type (<em>Manual</em>, <em>Before update</em>, <em>Automatic daily</em>, <em>Before import</em> or <em>Import</em>), your comment, <strong>Taken by</strong> (the GitHub user, or <em>System</em>), the code revision, size and status. Imports appear in the same list.</p>
+    <p class="howto-title">To take and download a backup</p>
+    <ol class="howto">
+      <li>Select the branch, then <strong>Backups</strong>.</li>
+      <li>Select <strong>Create Backup</strong>, add a comment such as <em>Before month-end close</em>, and confirm. The new row shows <em>Running</em>, then <em>Ready</em>.</li>
+      <li>Select <strong>↓ Download</strong> on the row to save the ZIP.</li>
+      <li>To see the automatic and <em>Before update</em> backups too, tick <strong>Show system backups</strong>.</li>
+    </ol>
+    <figure><img src="images/portal/43-backups-list.jpg" alt=""><figcaption>Production backups with system backups shown: who took each, its type and Restore… (sample data).</figcaption></figure>
   </div>
 
   <div class="step">
@@ -230,6 +295,22 @@
     <p><strong>Check backup</strong> loads the backup into an isolated database and checks it against the code Production runs now. Nothing changes yet. When the check passes, select <strong>Review and import</strong> under Imports and type the environment name: Odoo stops briefly, a fresh safety backup of the current data is taken, the backup is applied, and Odoo must answer before it is back. A failed restore is rolled back to the safety backup automatically.</p>
     <p>Restoring this project's own backup keeps its outgoing and incoming mail servers. Everyone has to sign in again. The backup itself is never changed or deleted.</p>
     <p><strong>Into Staging.</strong> On a Staging branch, <strong>Backups</strong> → <strong>Load a Production backup…</strong> lists the Production backups. Pick one and select <strong>Check backup</strong>; after <strong>Review and import</strong> the Staging database is replaced with that backup, neutralized like a fresh copy (scheduled actions, mail and payment providers off). Use it to check a backup before restoring it on Production, or to reproduce a past state. <strong>Rebuild with fresh data</strong> (step 4.2) still copies Production as it is now.</p>
+    <p class="howto-title">To restore a Production backup</p>
+    <ol class="howto">
+      <li>Open <span class="mono">PRD</span> → <strong>Backups</strong>. Tick <strong>Show system backups</strong> if you need a <em>Before update</em> or daily backup.</li>
+      <li>Select <strong>Restore…</strong> on the backup. Read what is lost (everything written after that time) and select <strong>Check backup</strong>.</li>
+      <li>Wait until the check under <em>Import history</em> passes. Nothing has changed yet.</li>
+      <li>Select <strong>Review and import</strong>, type the environment name to confirm and start. Odoo stops briefly, a safety backup is taken, the backup is applied, and Odoo comes back.</li>
+      <li>Tell your users to sign in again.</li>
+    </ol>
+    <figure><img src="images/portal/44-restore-backup.jpg" alt=""><figcaption>Restore backup: the check comes first, and what will be lost (sample data).</figcaption></figure>
+    <p class="howto-title">To load a Production backup into Staging</p>
+    <ol class="howto">
+      <li>Select the Staging branch → <strong>Backups</strong> → <strong>Load a Production backup…</strong>.</li>
+      <li>Choose the backup under <strong>Production backup</strong> and select <strong>Check backup</strong>.</li>
+      <li>When the check passes, select <strong>Review and import</strong> and confirm. Staging now holds that backup, neutralized.</li>
+    </ol>
+    <figure><img src="images/portal/45-load-production-backup.jpg" alt=""><figcaption>Load a Production backup into Staging (sample data).</figcaption></figure>
   </div>
 </section>
 

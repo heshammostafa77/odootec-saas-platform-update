@@ -3167,6 +3167,16 @@ with Reset trial (`admin/60`). Customer: the "Show retired subscriptions" toggle
 the Odoo sign-in rate limit. Demos: the compact All demos table (new `demos/14`). Sample data only;
 the OpenEBS Infrastructure tab is not covered because no guide documents Infrastructure.
 
+2026-11-26 (docs only): the Portal Project Guide gains numbered how-to steps with new sample-data
+screenshots for Connect as, Build logs (Full log and Errors & warnings), Roll back Production,
+Create Staging name checks, Rebuild with fresh data, Merge into any branch, the busy tag, Staging
+Mails, the Backups list with Taken by, Restore… and Load a Production backup (images
+`portal/33`–`45`; `04`, `06`, `10`, `11`, `12` removed) and an Odoo 10 note. Admin: Connect as on
+tenants (8.2). Demos: the creation time from `creation-time.js` (new `demos/03`, `14`). Customer:
+unchanged content, PDF re-rendered. Found while capturing: the Staging Mails message body never
+loads and re-requests `/api/project-mails?id=` hundreds of times a second (`MailRow` passes an inline
+parse function to `useRemote`); the screenshot was taken with that fixed in a scratch copy only.
+
 ## DigitalOcean: cost report and one portal for both environments (repository only)
 
 2026-11-17. No DigitalOcean resource exists.

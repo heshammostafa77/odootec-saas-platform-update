@@ -57,3 +57,8 @@ pre .del { color: #a3242a; text-decoration: line-through; }
 pre .cm { color: #6b6670; }
 .step.long { page-break-inside: auto; break-inside: auto; }
 .note.video ul { margin: 1.5mm 0 0; padding-left: 5mm; } .note.video li { margin: 1mm 0; } .note.video a { word-break: break-all; }
+/* Numbered how-to steps inside a section. */
+.step ol.howto { counter-reset: howto; list-style: none; padding-left: 0; margin: 1mm 0 3mm; }
+.step ol.howto > li { counter-increment: howto; position: relative; padding-left: 8mm; margin: 0 0 1.4mm; }
+.step ol.howto > li::before { content: counter(howto); position: absolute; left: 0; top: .2mm; width: 5mm; height: 5mm; border-radius: 50%; background: var(--accent, #a3195b); color: #fff; font-size: 8pt; font-weight: bold; text-align: center; line-height: 5mm; }
+p.howto-title { font-weight: bold; margin-top: 2.5mm; }

@@ -426,6 +426,15 @@ def migrate(cr, version):
   <div class="step">
     <h3><span class="n">8.2</span>Tenant project in the portal</h3>
     <p>Each subscription is a portal project named <span class="mono">saas-&lt;id&gt;</span> with a Production branch <span class="mono">PRD</span>. Its History shows every Kit promotion with the checks result, and Builds, Monitor, Logs and Settings work as for any project (see the Portal Project Guide). Change tenant code only through Store Admin → Updates.</p>
+    <p><strong>Open Odoo as a tenant user (Connect as).</strong> On a tenant, only you, the platform owner, have the <strong>▾</strong> menu next to <strong>Open Odoo ↗</strong> (in Settings → SaaS Subscriptions) and next to <strong>Connect ↗</strong> (in the tenant's History). Use it to see exactly what a customer's user sees when they report a problem. No password is used or changed, users with two-factor sign-in cannot be opened, and every use is recorded in the portal log with your GitHub name, the tenant and the Odoo user.</p>
+    <p class="howto-title">To open a tenant's Odoo as one of its users</p>
+    <ol class="howto">
+      <li>In the portal open <strong>Settings → SaaS Subscriptions</strong> and select the subscription, or open the tenant project's <strong>History</strong>.</li>
+      <li>Select <strong>▾</strong> next to <strong>Open Odoo ↗</strong> (or <strong>Connect ↗</strong>).</li>
+      <li>Search for the user by name or login and select them. Odoo opens signed in as that user.</li>
+      <li>Look, but do not change the customer's data unless they asked you to. Close the tab when you are done.</li>
+    </ol>
+    <p>The menu looks the same as for portal projects (Portal Project Guide, step 2.1).</p>
     <figure><img src="images/admin/52-saas-project-history.jpg" alt=""><figcaption>A tenant project's History with Kit promotions.</figcaption></figure>
   </div>
 
