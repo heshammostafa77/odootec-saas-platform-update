@@ -23,7 +23,14 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Load a Production backup into Staging: branch `feature/backup-into-staging` (2026-11-26, PR open, not deployed)
+## Load a Production backup into Staging: `platform-setup` 303, `platform-ui-preview` 123 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #471 (`15b781e`, after #470). Live 302/122 equalled renders of `ac92e4c`; no import
+  or build running; smoke start passed. Guarded upgrade with automatic rollback: **303** and **123**
+  (11:25:57–11:26:53 UTC). Diff: `github`/`project-imports` `.mjs.gz`, checksum, UI bundle (`index-CGXhUo4P.js`).
+  Manifests equal renders; values unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200; the served
+  bundle has the action. No startup errors. Not tried on a Staging environment yet.
+
 
 From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 6 items left). On a Staging branch, Backups → **Load a Production
 backup…** lists the Production backups (Admins); **Check backup** then the existing **Review and import** replace the
