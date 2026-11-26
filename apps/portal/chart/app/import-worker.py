@@ -181,7 +181,7 @@ def finalize():
             cursor.execute('SELECT count(*),coalesce(sum(octet_length(db_datas)),0) FROM ir_attachment WHERE db_datas IS NOT NULL');count,size=cursor.fetchone()
             cursor.execute('SELECT count(*) FROM res_partner');partners=cursor.fetchone()[0]
             cursor.execute("SELECT md5(string_agg(id::text || '|' || coalesce(checksum,'') || '|' || md5(db_datas::text), ',' ORDER BY id)) FROM ir_attachment WHERE db_datas IS NOT NULL");attachment_hash=cursor.fetchone()[0]
-    report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':True}
+    report={'id':os.environ['IMPORT_ID'],'version':os.environ['ODOO_VERSION'],'attachmentCount':count,'attachmentBytes':size,'partnerCount':partners,'attachmentDigest':attachment_hash,'moduleCount':len(modules),'revision':os.environ['IMPORT_REVISION'],'mailServersDisabled':os.environ.get('IMPORT_RESTORE_BACKUP')!='true'}
     subprocess.run(['pg_dump','--no-owner','--no-acl','--file=/work/normalized.sql'],check=True)
     with zipfile.ZipFile(ROOT/'validated.zip','w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as archive:
         archive.write(ROOT/'normalized.sql','dump.sql');archive.writestr('manifest.json',json.dumps({'odoo_dump':'1','major_version':report['version'],'version':report['version'],'modules':modules,'hmlab':report}))
