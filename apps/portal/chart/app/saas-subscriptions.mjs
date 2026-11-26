@@ -1,5 +1,11 @@
 import {projectMonitor} from './project-monitor.mjs';
 import { smallJson } from './import-sftp.mjs';
+// Pod logs: keep only the newest `max` characters, starting at a whole line (server.mjs reads log tails with it).
+export function logTail(text, max = 300000) {
+  if (text.length <= max) return text;
+  const tail = text.slice(-max);
+  return tail.slice(tail.indexOf('\n') + 1);
+}
 export const logView=t=>t.split('\n').filter(l=>!l.includes('"GET /web/login?db=odoo HTTP/1.1" 200 ')).slice(-501).join('\n').replace(/\bS\/[\w-]+/g,'S/[redacted]');
 
 const githubLogin = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
