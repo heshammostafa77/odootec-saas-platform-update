@@ -23,6 +23,21 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Load a Production backup into Staging: branch `feature/backup-into-staging` (2026-11-26, PR open, not deployed)
+
+From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 6 items left). On a Staging branch, Backups → **Load a Production
+backup…** lists the Production backups (Admins); **Check backup** then the existing **Review and import** replace the
+Staging database with it.
+
+- `project-imports.mjs` `restoreBackup` accepts a Staging target: the source must be one of its Production's backups
+  (`resolve(project, null, 'production')`, a new scope in `github.mjs`, then `restoreSource` on that Production).
+  The record carries `restoreBackup.intoStaging`; `IMPORT_RESTORE_BACKUP` is false for Staging, so the Staging import
+  path neutralizes it (crons, mail servers off, payment providers in test mode) like a fresh copy.
+- Safety backup of the current Staging data first (the Staging `rollback` template), rollback on failure, as for any
+  Staging import. The dialog warns that the backup holds Production data visible to everyone with Staging access.
+- Decided: Admins only (the imports route already requires a project administrator); no download limit exists, so none
+  applies. Guide 5.2. Tests: server 2 (Staging target, `production` scope), UI 1.
+
 ## Faster restores and imports: `platform-setup` 302 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #469 (`ecfdac6`; its first CI run failed in "Build and scan image portal-catalog"

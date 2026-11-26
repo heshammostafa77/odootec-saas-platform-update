@@ -2313,7 +2313,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
-    if(branch===parent.record.data.branch)return parent;
+    if(scope==='production'||branch===parent.record.data.branch)return parent;
     const stage=stagingEnvironments(parent.record.data).find(s=>s.configured&&s.branch===branch);
     return stage?stagingPilot(parent,stage):null;
   }});
