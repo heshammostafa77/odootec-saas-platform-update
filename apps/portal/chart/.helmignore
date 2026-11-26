@@ -4,7 +4,9 @@
 app/__pycache__/
 *.pyc
 # The portal serves the byte-equivalent compressed copy.
+# projects.html(.gz): the old Projects page, kept for UI style tests; platform-ui-preview serves /projects.
 app/projects.html
+app/projects.html.gz
 app/github.mjs
 app/server.mjs
 app/infrastructure-ui.js

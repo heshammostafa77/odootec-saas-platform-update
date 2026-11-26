@@ -150,7 +150,7 @@ const projects = githubRoutes({
   },
   kubernetes,
   catalogRequest,
-  html: gunzipSync(asset('projects.html.gz'))
+  html: '<!doctype html><title>Projects</title><p>The Projects page is temporarily unavailable. Try again shortly.</p>'
 });
 
 const packages = saasPackageRoutes({

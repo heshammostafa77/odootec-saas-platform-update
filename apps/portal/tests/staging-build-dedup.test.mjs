@@ -42,10 +42,10 @@ function fixture(){
   Object.assign(req,{method:'POST',url:'/github/webhook',headers:{'x-github-event':'push','x-hub-signature-256':'sha256='+createHmac('sha256',credentials.webhookSecret).update(raw).digest('hex')}});
   let result;await handler(req,{},(status,body)=>{result={status,body};});return result;
  }
- async function fork(){
+ async function fork(branch='STG-test'){
   const value=Buffer.from(JSON.stringify({login:'owner',exp:Date.now()+60000})).toString('base64url');
   const cookie=value+'.'+createHmac('sha256',credentials.sessionKey).update('portal-session-v2:'+value).digest('base64url');
-  const req={method:'POST',url:'/api/staging-fork?project=sample&source=PRD&branch=STG-test',headers:{cookie:'hmlab_session='+cookie,origin:config.origin,'x-hmlab-project':'1'}};
+  const req={method:'POST',url:'/api/staging-fork?project=sample&source=PRD&branch='+encodeURIComponent(branch),headers:{cookie:'hmlab_session='+cookie,origin:config.origin,'x-hmlab-project':'1'}};
   let result;await handler(req,{},(status,body)=>{result={status,body};});return result;
  }
  const configure=(extra={})=>parent.data.stagingEnvironments=JSON.stringify([{...stage,configured:true,...extra}]);
@@ -182,4 +182,28 @@ test('a push to a new Development branch is refused once the project has its Dev
    url.includes('/access_tokens')?{ok:true,json:async()=>({token:'synthetic-installation'})}:{ok:true,json:async()=>({account:{login:'owner'}})};
   assert.equal((await f.webhook(f.event('feature','c'.repeat(40)))).body.refused,undefined);
  }finally{globalThis.fetch=original;}
+});
+
+test('an existing GitHub branch is refused before any Staging slot is reserved',async()=>{
+ const f=fixture();f.parent.data.stagingEnvironments='[]';const original=globalThis.fetch,asked=[];
+ globalThis.fetch=async url=>{
+  asked.push(url);
+  if(url.endsWith('/app/installations/1'))return {ok:true,json:async()=>({account:{login:'owner'}})};
+  if(url.includes('/access_tokens'))return {ok:true,json:async()=>({token:'synthetic-installation'})};
+  if(url.includes('/git/ref/heads/feature-x'))return {ok:true,status:200,json:async()=>({object:{sha:newer}})};
+  throw Error('Unexpected fetch '+url);
+ };
+ try{
+  const result=await f.fork('feature-x');
+  assert.deepEqual(result,{status:409,body:{error:'A branch named feature-x already exists. Choose another name.'}});
+  assert.equal(f.writes.some(w=>w.path.endsWith('/project-sample')),false,'nothing reserved');
+  assert.equal(f.parent.data.stagingEnvironments,'[]');
+  assert.ok(!asked.some(u=>u.includes('/git/refs')),'no branch created');
+ }finally{globalThis.fetch=original;}
+});
+test('a Staging name that differs only in letter case is refused',async()=>{
+ const f=fixture();f.configure();
+ const result=await f.fork('stg-TEST');
+ assert.equal(result.status,409);assert.match(result.body.error,/only in upper or lower case/);
+ assert.equal(f.writes.some(w=>w.path.endsWith('/project-sample')),false);
 });

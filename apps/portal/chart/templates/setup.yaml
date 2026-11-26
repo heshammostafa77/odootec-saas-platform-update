@@ -154,7 +154,6 @@ binaryData:
   index.html.gz: {{ .Files.Get "app/index.html.gz" | b64enc | quote }}
   infrastructure.html.gz: {{ .Files.Get "app/infrastructure.html.gz" | b64enc | quote }}
   infrastructure-ui.js.gz: {{ .Files.Get "app/infrastructure-ui.js.gz" | b64enc | quote }}
-  projects.html.gz: {{ .Files.Get "app/projects.html.gz" | b64enc | quote }}
 ---
 apiVersion: v1
 kind: ServiceAccount

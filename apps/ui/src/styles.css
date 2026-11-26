@@ -575,3 +575,7 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .build-log-level.is-error{background:var(--bad);color:#fff}.build-log-level.is-warning{background:var(--warn,#b7791f);color:#1b1b1b}
 .build-diagnostics pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 @media(max-width:700px){.build-log-actions{margin-left:0}.build-log-n{flex-basis:40px}}
+.branch-action-dialog .field-hint,.branch-action-dialog .field-error{margin:-8px 0 12px;font-size:13px}
+.branch-action-dialog .field-hint{color:var(--muted)}
+.branch-action-dialog .field-error{color:var(--bad);font-weight:600}
+.branch-action-dialog input[aria-invalid="true"]{border-color:var(--bad);outline-color:var(--bad)}

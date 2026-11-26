@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {BranchUncertain,parseMerge,validStagingName,forkStaging,mergeCode,deleteBranch} from '../src/branch-actions.ts';
+import {readFileSync} from 'node:fs';
+import {BranchUncertain,parseMerge,stagingNameProblem,validStagingName,forkStaging,mergeCode,deleteBranch} from '../src/branch-actions.ts';
 const baseSha='a'.repeat(40),headSha='b'.repeat(40),preview={project:'example',source:'STG-test',target:'PRD',sourceType:'staging',baseSha,headSha,ahead:1,behind:0,checksPassed:true,commits:[{id:headSha,message:'Example change'}],files:[],filesMayBeTruncated:false};
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
 test('merge preview rejects missing checks, malformed revisions and negative comparisons',()=>{assert.equal(parseMerge(preview).headSha,headSha);for(const patch of [{headSha:'bad'},{checksPassed:undefined},{ahead:-1},{source:'PRD'},{commits:[{id:'bad',message:'x'}]}])assert.throws(()=>parseMerge({...preview,...patch}));});
@@ -28,4 +29,23 @@ test('merge previews carry the target kind and the merge request names the targe
  const result=await mergeCodeAny('p','STG-1','STG-2',preview,async u=>{url=u;return new Response(JSON.stringify({project:'p',source:'STG-1',target:'STG-2',merged:true,queued:true}),{headers:{'content-type':'application/json'}});});
  assert.equal(new URL(url,'https://x.invalid').searchParams.get('target'),'STG-2');
  assert.equal(result.merged,true);
+});
+
+test('Create Staging explains an unusable name and blocks existing branches in any letter case',()=>{
+ const branches=['PRD','STG-1','feature-x'];
+ assert.equal(stagingNameProblem('','PRD',branches),'');
+ assert.equal(stagingNameProblem('STG-2','PRD',branches),'');
+ assert.match(stagingNameProblem('a'.repeat(49),'PRD',branches),/at most 48/);
+ assert.match(stagingNameProblem('-stg','PRD',branches),/Start with a letter or number/);
+ for(const name of ['my stg','with/slash','dot.name','under_score'])assert.match(stagingNameProblem(name,'PRD',branches),/only letters, numbers and hyphens/);
+ assert.match(stagingNameProblem('prd','PRD',branches),/PRD is the Production branch/);
+ assert.equal(stagingNameProblem('feature-x','PRD',branches),'A branch named feature-x already exists. Choose another name.');
+ assert.match(stagingNameProblem('stg-1','PRD',branches),/STG-1 already exists \(only the letter case differs\)/);
+});
+test('the Create Staging dialog shows the name problem and gets the branch list',()=>{
+ const dialog=readFileSync(new URL('../src/BranchActions.tsx',import.meta.url),'utf8'),workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
+ assert.match(dialog,/stagingNameProblem\(name\.trim\(\),project\.branch,\[\.\.\.branches,\.\.\.project\.staging\.map\(s=>s\.branch\)\]\)/);
+ assert.match(dialog,/!nameProblem&&validStagingName/);
+ assert.match(dialog,/role=\{nameProblem\?"alert":undefined\}>\{nameProblem\|\|/);
+ assert.match(workspace,/branches=\{\(branches\.data\|\|\[\]\)\.map\(b=>b\.name\)\}/);
 });

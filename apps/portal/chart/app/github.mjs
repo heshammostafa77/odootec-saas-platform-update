@@ -395,10 +395,18 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       ? 'This project has reached its limit of ' + stagingLimit + ' Staging environment' + (stagingLimit === 1 ? '' : 's') + '. Delete an unused environment before creating another.'
       : 'This project has no Staging environments in its subscription.'}];
     if (stage?.legacy) return [409, { error: 'This branch is already configured for Staging.' }];
+    if (!stage && stages.some(item => item.branch.toLowerCase() === branch.toLowerCase()))
+      return [409, { error: 'A Staging branch differs from ' + branch + ' only in upper or lower case. Choose another name.' }];
     const access = await installationToken(data.fullName);
     const repo = '/repos/' + data.fullName;
     const path = projectMaps + '/' + metadata.name;
     if (!stage) {
+      // An existing GitHub branch (Development or any other) is never turned into Staging, and nothing is
+      // reserved for it. A reserved, unfinished Staging environment (stage set) resumes below as before.
+      try {
+        await apiRequest(repo + '/git/ref/heads/' + encodeURIComponent(branch), access);
+        return [409, { error: 'A branch named ' + branch + ' already exists. Choose another name.' }];
+      } catch (error) { if (error.status !== 404) throw error; }
       const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access);
       const deployment = await kubernetes(workload(pilot));
       if (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
