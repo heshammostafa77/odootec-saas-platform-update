@@ -23,7 +23,27 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Fix: Code and data rollback lost the previous revision's code (2026-11-26, built; not deployed)
+## Code and data rollback tested live: `platform-setup` 314 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #504 (`16f7848`). Live 313/135 equalled renders of `d285f2a`; diff only
+  `builds.mjs.gz`, `github.mjs.gz`, `project-rollback.mjs` and the checksum (UI unchanged, so `platform-ui-preview`
+  stays 135). Smoke start passed; no build or import running. Guarded upgrade **314** (19:23:41–19:24:23 UTC);
+  values unchanged, manifest equals render, portal 200/303/200.
+- **Live test (owner-requested, Claude in Chrome, `build-e2e-test` PRD), test plan 10.20 / 3.4a: pass.**
+  Pushed e2e_probe 0.9 → 0.10 (50191c6; maintenance 19:26:04–19:26:48, Before update backup
+  `update-1a125f4e277dabdfb346a04bf673ffe1`); wrote `odootec.rollback_probe` at 19:27:03; Roll back… → Code and data
+  (Code only greyed: modules upgraded). Operation `import-build-e2e-test-mwxy2jnx-2c56f3`: 19:27:34 → completed
+  19:29:11 (check 33 s, maintenance 19:28:14–19:29:04, safety backup 12 s, restore 21 s, readiness 9 s, commit 6 s).
+  After: PRD served 94fe6e5, e2e_probe 20.0.1.0.9, the probe value back to its 19:06:39 value; GitHub PRD = d2c93d1
+  ("Roll back PRD to 94fe6e5 via OdooTec", tree equal to 94fe6e5) whose build rolled out with no module changes and
+  no maintenance (19:30:38). Audit Logs and Backups → Import history show it. Report: push and merge tests PDF,
+  scenario 20.
+- `build-e2e-test` PRD now serves d2c93d1 (branch head) with e2e_probe 0.9; the probe parameter
+  `odootec.rollback_probe` remains in its database (test data).
+- Audit Logs also shows a refused *Code only* rollback at 19:04:07 (no change); most likely a portal page loaded
+  before the 19:01 UI deploy (the old dialog sent no choice).
+
+## Fix: Code and data rollback lost the previous revision's code (2026-11-26, deployed as 314)
 
 - **Found by the first live test** (owner-requested, `build-e2e-test` PRD, 19:07 UTC): the rollback's isolated check
   waited in `Init` because the previous revision's sources (`build-7fc5ad…-src-*`, `-runner`) had been pruned: source
@@ -42,7 +62,7 @@ rendered ConfigMap once (as above) — CI does not.
   (19:00:36–19:01:28 UTC); values unchanged, manifests equal renders, portal 200/303/200, no errors in the log.
 - **Checked in Chrome (preview only, cancelled):** `build-e2e-test` PRD Roll back…: the latest update (94fe6e5, merge
   of STG-1) upgraded modules, so Code only is greyed with the reason; Code and data offers
-  `update-ca26ab8cc1d8254f80580923aedeaaea` (taken 16:09:13 UTC) returning to 51b366b; button disabled until the project
+  `update-ca26ab8cc1d8254f80580923aedeaaea` (taken 14:09:13 UTC) returning to 51b366b; button disabled until the project
   name is typed. Nothing was rolled back.
 
 From `docs/FUTURE-ENHANCEMENTS.md` (was item 1; removed there, 5 items left). Builds → **Roll back…** on the newest
