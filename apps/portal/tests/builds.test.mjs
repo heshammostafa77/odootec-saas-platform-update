@@ -380,7 +380,7 @@ function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
   const items = [];
   for (const b of builds) {
     if (b.record !== false) items.push({ metadata: { name: b.id, labels: { 'hmlab.io/build': 'true', 'hmlab.io/build-record': 'true' } },
-      data: { state: JSON.stringify({ id: b.id, environment: b.environment, phase: b.phase, createdAt: b.at, updatedAt: b.at }) } });
+      data: { state: JSON.stringify({ id: b.id, environment: b.environment, phase: b.phase, createdAt: b.at, updatedAt: b.at, ...b.state }) } });
     for (const name of [b.id + '-src-0', b.id + '-src-1', b.id + '-runner'])
       items.push({ metadata: { name, labels: { 'hmlab.io/build': 'true', 'hmlab.io/project': b.environment } } });
   }
@@ -398,6 +398,8 @@ function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
       assert.equal(options.metadataOnly, true);
       return { status: 200, data: { items: items.filter(item => !item.metadata.labels['hmlab.io/build-record']).map(({ metadata }) => ({ metadata })) } };
     }
+    const single = /\/configmaps\/([^/?]+)$/.exec(path);
+    if (single) { const item = items.find(i => i.metadata.name === single[1]); return item ? { status: 200, data: item } : { status: 404, data: {} }; }
     const deployment = /\/deployments\/(.+)-odoo$/.exec(path);
     if (deployment) return deployments[deployment[1]] ? { status: 200, data: { spec: { template: { spec: deployments[deployment[1]] } } } } : { status: 404, data: {} };
     if (path.endsWith('/pods')) return { status: 200, data: { items: pods } };
@@ -405,7 +407,7 @@ function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
   };
   const pipeline = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'test' } }, resolveEnvironment: async () => null,
     installationToken: async () => '', apiRequest: async () => ({}) });
-  return { pipeline, deletes, reads };
+  return { pipeline, deletes, reads, remove: name => items.splice(items.findIndex(item => item.metadata.name === name), 1) };
 }
 const buildId = c => 'build-' + c.repeat(32);
 const sourceMount = id => ({ volumes: [{ name: 'runner', configMap: { name: id + '-runner' } },
@@ -431,6 +433,31 @@ test('finished build sources are pruned unless a Deployment or running pod mount
   const reads = f.reads.length;
   assert.equal(await f.pipeline.pruneSources(), 0);
   assert.equal(f.reads.length, reads);
+});
+
+test('the code that served before the newest Production update is kept for a Code and data rollback', async () => {
+  const [before, update, older, staging] = ['a', 'b', 'c', 'd'].map(buildId);
+  const minutes = n => new Date(Date.now() - n * 60e3).toISOString();
+  const f = sourcePruneFixture([
+    { id: older, environment: 'shop', phase: 'succeeded', at: minutes(300) },
+    { id: before, environment: 'shop', phase: 'succeeded', at: minutes(200) },
+    { id: update, environment: 'shop', phase: 'succeeded', at: minutes(100), state: { project: 'shop', previous: { template: { spec: sourceMount(before) } } } },
+    { id: staging, environment: 'shop-stg', phase: 'succeeded', at: minutes(90), state: { project: 'shop', previous: { template: { spec: sourceMount(older) } } } }
+  ], { deployments: { shop: sourceMount(update) } });
+  await f.pipeline.pruneSources();
+  assert.ok(!f.deletes.some(name => name.startsWith(before)), 'rollback target kept');
+  assert.ok(!f.deletes.some(name => name.startsWith(update)), 'live kept');
+  assert.ok(f.deletes.some(name => name.startsWith(older)), 'Staging rollback targets are not kept for this');
+});
+
+test('the rollback template is offered only while its sources still exist', async () => {
+  const before = buildId('a'), update = buildId('b');
+  const f = sourcePruneFixture([
+    { id: before, environment: 'shop', phase: 'succeeded', at: hourAgo },
+    { id: update, environment: 'shop', phase: 'succeeded', at: hourAgo, state: { project: 'shop', previous: { template: { metadata: {}, spec: sourceMount(before) } } } }]);
+  assert.deepEqual((await f.pipeline.rollbackTemplate(update)).spec, sourceMount(before));
+  f.remove(before + '-runner');
+  assert.equal(await f.pipeline.rollbackTemplate(update), null);
 });
 
 test('build sources are not pruned while any build is active', async () => {

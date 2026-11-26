@@ -23,6 +23,17 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Fix: Code and data rollback lost the previous revision's code (2026-11-26, built; not deployed)
+
+- **Found by the first live test** (owner-requested, `build-e2e-test` PRD, 19:07 UTC): the rollback's isolated check
+  waited in `Init` because the previous revision's sources (`build-7fc5ad…-src-*`, `-runner`) had been pruned: source
+  pruning kept only what the live Deployment and running pods mount. Stopped at 19:17 by deleting its validate Job
+  (operation `failed`, nothing changed: PRD kept 94fe6e5 and the probe value written at 19:06:39; probe 0 non-200).
+- **Fix:** `pruneSources` also keeps the sources mounted by `previous.template` of each environment's newest
+  successful Production build; `rollbackTemplate` checks the sources exist, and the preview offers Code and data only
+  then ("The code of <rev> is no longer kept on the platform").
+- `build-e2e-test`'s current update keeps its old sources pruned, so its live test needs a new PRD update first.
+
 ## Production rollback "Code and data": `platform-setup` 313, `platform-ui-preview` 135 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #502 (`562127e`). Live 312/134 equalled renders of `dd12b32`; diff only

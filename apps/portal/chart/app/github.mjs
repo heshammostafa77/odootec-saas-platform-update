@@ -2956,6 +2956,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             const result = await productionRollback({pilot,expired:subscriptionPaused,buildLock,kubernetes,apiRequest,installationToken,by:session.login,
               listBuilds:(project,branch)=>builds.list(project,branch),
               ...(imports && backups && {listBackups:(project,branch)=>backups.list(project,branch),
+                previousCode:async update=>Boolean(await builds.rollbackTemplate(update.id)),
                 dataRollback:async ({update,backup,by}) => {
                   const template = await builds.rollbackTemplate(update.id);
                   if (!template) { const error = Error('The previous revision’s deployment is not recorded for this update.'); error.status = 409; throw error; }

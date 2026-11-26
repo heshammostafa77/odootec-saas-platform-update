@@ -9,7 +9,7 @@ const update = (fields = {}) => ({id: 'build-' + '2'.repeat(32), sha: bad, branc
   previousSha: good, codeOnly: false, updateBackup: 'update-' + '2'.repeat(32), commitMessage: 'Upgrade sale', updatedAt: '2026-11-26T09:00:00Z', ...fields});
 const backup = (fields = {}) => ({id: 'update-' + '2'.repeat(32), status: 'completed', revision: good, createdAt: '2026-11-26T08:55:00Z', size: 4096, ...fields});
 
-function rollback({builds = [update()], backups = [backup()], running = false, saas = false, dataRollback} = {}) {
+function rollback({builds = [update()], backups = [backup()], running = false, saas = false, dataRollback, previousCode = async () => true} = {}) {
   const calls = [], started = [];
   const pilot = {project: 'sample', workloadNamespace: 'ns', workloadDeployment: 'sample-odoo',
     record: {data: {name: 'sample', branch: 'PRD', fullName: 'owner/sample', provisioned: 'true', ...(saas && {saasOrderId: 'order-1'})}}};
@@ -24,7 +24,7 @@ function rollback({builds = [update()], backups = [backup()], running = false, s
   };
   const kubernetes = async () => ({status: 200, data: {metadata: {annotations: {}}, spec: {template: {metadata: {annotations: {'hmlab.io/git-revision': bad}}}}}});
   const run = confirm => productionRollback({pilot, expired: () => false, buildLock: lock, kubernetes, apiRequest, installationToken: async () => 'token', by: 'owner',
-    listBuilds: async () => builds, listBackups: async () => ({running, backups}),
+    listBuilds: async () => builds, listBackups: async () => ({running, backups}), previousCode,
     dataRollback: dataRollback || (async args => { started.push(args); return {id: 'import-sample-1'}; }), confirm});
   return {run, calls, started};
 }
@@ -56,7 +56,8 @@ test('Code and data is not offered without a usable Before update backup, for Sa
   for (const [options, reason] of [
     [{backups: []}, /not available.*retention/], [{backups: [backup({status: 'running'})]}, /not available/],
     [{backups: [backup({revision: 'd'.repeat(40)})]}, /not taken on aaaaaaa/], [{saas: true}, /SaaS subscription/],
-    [{running: true}, /backup is running/], [{builds: [update({updateBackup: undefined})]}, /no Before update backup/]]) {
+    [{running: true}, /backup is running/], [{builds: [update({updateBackup: undefined})]}, /no Before update backup/],
+    [{previousCode: async () => false}, /code of aaaaaaa is no longer kept/]]) {
     await refused(rollback(options).run(), new RegExp('installed or upgraded modules[\\s\\S]*Code and data is not available: [\\s\\S]*' + reason.source));
     const codeOnly = await rollback({...options, builds: [update({codeOnly: true, ...(options.builds && {updateBackup: undefined})})]}).run();
     assert.equal(codeOnly.codeOnly, true); assert.equal(codeOnly.data, undefined); assert.match(codeOnly.dataReason, reason);

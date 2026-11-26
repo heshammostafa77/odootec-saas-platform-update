@@ -50,7 +50,7 @@ export async function rollbackCommit({apiRequest, installationToken, fullName, b
 }
 
 // What Code and data would restore, or why it is not offered.
-async function dataOption({data, update, listBackups, dataRollback}) {
+async function dataOption({data, update, listBackups, dataRollback, previousCode}) {
   if (!dataRollback || !listBackups) return {reason: 'Database restore is not configured on this platform.'};
   if (data.saasOrderId) return {reason: 'This is a SaaS subscription: the platform owner restores its data.'};
   if (!update.updateBackup) return {reason: 'The update has no Before update backup.'};
@@ -59,10 +59,11 @@ async function dataOption({data, update, listBackups, dataRollback}) {
   const backup = (listed?.backups || []).find(b => b.id === update.updateBackup);
   if (!backup || backup.status !== 'completed') return {reason: 'The update’s Before update backup is not available (it may have expired after the backup retention).'};
   if (backup.revision !== update.previousSha) return {reason: 'The Before update backup was not taken on ' + short(update.previousSha) + '.'};
+  if (previousCode && !await previousCode(update)) return {reason: 'The code of ' + short(update.previousSha) + ' is no longer kept on the platform. Push a fix, or restore the backup by hand.'};
   return {backup: {id: backup.id, createdAt: backup.createdAt, size: backup.size}};
 }
 
-export async function productionRollback({pilot, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, listBackups, dataRollback, confirm, by}) {
+export async function productionRollback({pilot, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, listBackups, dataRollback, previousCode, confirm, by}) {
   const data = pilot.record.data, branch = data.branch;
   if (!data.provisioned || data.deleting || expired(data)) fail('This project is suspended, deleting, or not provisioned.');
   const builds = ((await listBuilds(data.name, branch)) || []).filter(b => b.branch === branch && b.environmentType === 'production');
@@ -77,7 +78,7 @@ export async function productionRollback({pilot, expired, buildLock, kubernetes,
     fail('Production is not running ' + short(update.sha) + ' any more. Refresh Builds and review again.');
   const codeOnlyReason = update.codeOnly ? '' : 'The update (' + short(update.sha) + ') installed or upgraded modules, so its code cannot be rolled back alone: ' +
     'older module code must not run on the upgraded database.';
-  const option = await dataOption({data, update, listBackups, dataRollback});
+  const option = await dataOption({data, update, listBackups, dataRollback, previousCode});
   if (codeOnlyReason && !option.backup) fail('The latest update (' + short(update.sha) + ') installed or upgraded modules, so its code cannot be rolled back alone: ' +
     'older module code must not run on the upgraded database. Push a fix, or restore its Before update backup: Backups, Show system backups, Restore…. ' +
     'Code and data is not available: ' + option.reason);

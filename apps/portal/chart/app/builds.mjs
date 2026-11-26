@@ -1032,6 +1032,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     for (const pod of (await checked(core + '/pods')).items)
       if (!['Succeeded', 'Failed'].includes(pod.status?.phase)) mountedBuilds(pod.spec, keep);
+    // Production rollback "Code and data" deploys the code that served before the newest successful Production
+    // update (project-rollback.mjs): keep that revision's sources while the update is the newest one.
+    const newest = new Map();
+    for (const state of records.values())
+      if (state.phase === 'succeeded' && !state.development && state.environment && state.environment === state.project &&
+          (!newest.has(state.environment) || newest.get(state.environment).createdAt < state.createdAt)) newest.set(state.environment, state);
+    for (const state of newest.values()) mountedBuilds(state.previous?.template?.spec, keep);
     let deleted = 0;
     for (const [id, names] of sources) {
       const state = records.get(id);
@@ -1192,7 +1199,16 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const record = await checked(maps + '/' + id);
     if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
     const state = JSON.parse(record.data.state);
-    return state.phase === 'succeeded' && state.environment === state.project && !state.development && state.previous?.template ? clone(state.previous.template) : null;
+    if (state.phase !== 'succeeded' || state.environment !== state.project || state.development || !state.previous?.template) return null;
+    // The template mounts the previous build's source ConfigMaps; without them that code cannot start.
+    for (const id of mountedBuilds(state.previous.template.spec, new Set())) {
+      for (const name of [id + '-runner', id + '-src-0']) {
+        const source = await k(maps + '/' + name);
+        if (source.status === 404) return null;
+        if (source.status !== 200) throw Error('Could not check the previous revision\'s sources (' + source.status + ')');
+      }
+    }
+    return clone(state.previous.template);
   }
   const hasActive = async project => {
     for (const record of await all()) {
