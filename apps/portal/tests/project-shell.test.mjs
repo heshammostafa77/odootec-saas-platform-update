@@ -16,3 +16,11 @@ test('branch and project text cannot inject commands through shell quoting',()=>
  const command=shellCommand({project:'test',branch:value,production:true,version:'20.0',addons:'/mnt/project-addons'});
  execFileSync('bash',['-n','-c',command[2]]);assert.ok(command[2].includes('timeout --foreground --signal=HUP 3600'));assert.ok(command[2].includes('readonly TMOUT'));assert.ok(command[2].includes('HISTFILE=/dev/null'));
 });
+
+test('the Shell helpers carry OdooTec names; the earlier hmlab names still work but are not listed',()=>{
+ const script=shellCommand({project:'test',branch:'PRD',production:true,version:'20.0',addons:'/mnt/project-addons'})[2];
+ assert.match(script,/odootec-storage\(\)\{/);assert.match(script,/odootec-help\(\)\{/);
+ assert.match(script,/hmlab-storage\(\)\{ odootec-storage/);
+ const banner=script.slice(script.indexOf('ODOOTEC CLOUD'),script.indexOf('Repository addons'));
+ assert.doesNotMatch(banner,/hmlab/i);assert.match(banner,/odootec-storage/);
+});

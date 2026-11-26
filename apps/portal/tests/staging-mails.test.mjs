@@ -46,3 +46,7 @@ test('Mails are Staging only, Admins and that Staging’s Developers',()=>{
   const setup = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8');
   assert.match(setup, /staging-mails\.mjs: \|\n\{\{ \.Files\.Get "app\/staging-mails\.mjs" \| indent 4 \}\}/);
 });
+
+test('the sender falls back to the author when the message has no From address', () => {
+  assert.match(mailListQuery(), /coalesce\(nullif\(msg\.email_from,''\), \(SELECT coalesce\(nullif\(p\.email,''\), p\.name\) FROM res_partner p WHERE p\.id=msg\.author_id\)\) AS sender/);
+});
