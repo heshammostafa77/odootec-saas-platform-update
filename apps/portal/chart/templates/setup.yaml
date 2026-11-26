@@ -65,6 +65,8 @@ data:
 {{ .Files.Get "app/tenant-users.mjs" | indent 4 }}
   tenant-password.mjs: |
 {{ .Files.Get "app/tenant-password.mjs" | indent 4 }}
+  project-audit.mjs: |
+{{ .Files.Get "app/project-audit.mjs" | indent 4 }}
   project-creators.mjs: |
 {{ .Files.Get "app/project-creators.mjs" | indent 4 }}
   customer-github.mjs: |

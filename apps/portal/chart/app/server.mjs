@@ -134,6 +134,7 @@ const projects = githubRoutes({
   canViewSaas: session => saasSubscriptions.canView(session).catch(() => false),
   projectCreators: postgresCatalog?.projectCreators,
   githubAccounts: postgresCatalog?.githubAccounts,
+  auditLog: postgresCatalog?.auditLog,
   projectSubscriptions,
   credentials: {
     clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,

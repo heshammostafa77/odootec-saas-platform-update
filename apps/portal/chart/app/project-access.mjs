@@ -14,6 +14,8 @@ export function projectRole(session,owner,data){
 export function stagingAccess(data,branch,stages){return Boolean(branch&&stages(data).some(s=>s.configured&&s.branch===branch));}
 export function developerRequest(path,method,branch,data,stages){
   if(method!=='GET')return false;
+  // Audit Logs: a Developer sees only their own entries (filtered by the route).
+  if(path==='/api/project-audit')return true;
   if(['/api/project-builds','/api/project-branches'].includes(path))return !branch||stagingAccess(data,branch,stages);
   return ['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-mails','/github/connect'].includes(path)&&stagingAccess(data,branch,stages);
 }
