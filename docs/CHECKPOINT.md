@@ -23,6 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Odoo.sh workflow comparison; restore wording fixed: branch `fix/restore-wording-and-suggestions` (2026-11-26, PR open, not deployed)
+
+The owner shared an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) for comparison. Checked in the
+code: the Backups tab has **no Restore action** (Create Backup, Download, Import Database). The rollback refusal,
+its dialog and guide 3.6 said "restore its pre-update backup from Backups"; they now say to download the *Before
+update* backup and bring it back with **Import Database** (isolated validation and a safety backup first).
+`docs/FUTURE-ENHANCEMENTS.md` gained items 2-8 from the comparison: one-click Restore, restore a backup into
+Staging, running Development environments, a mail catcher, optional approval before Production, business smoke
+tests, manual Staging backups. Deploying the wording needs `platform-setup` and `platform-ui-preview`.
+
 ## Production "Roll back this update" (code only): `platform-setup` 298, `platform-ui-preview` 120 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #462 (`0b21195`). Live 297/119 equalled renders of `d3b7ccd`; no build running;
@@ -72,7 +82,16 @@ renders the ConfigMap and starts the portal with dummy secrets, stubbed cluster 
 (`scripts/portal-smoke/mounts.mjs`) and pg 8.23.1, and passes only when `/healthz` answers. It fails on `7ac13d9`
 with the outage error and passes on the fix (`/healthz 503`: no database). **Run it before every portal deploy.**
 
-## Create Staging: name messages and duplicate names refused: merged as #459; deploy pending the CSP fix (2026-11-26)
+## Create Staging: name messages and duplicate names refused: `platform-setup` 297, `platform-ui-preview` 119 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** #459 + #460 (`d3b7ccd`). Live 296/118 equalled renders of `8e5606b` (294's and 118's
+  source); no build running. `scripts/portal-smoke-start.sh` with the live values passed (`/healthz 503`). Guarded
+  `--reset-then-reuse-values --wait --timeout 4m` with automatic rollback: **297** and **119** (08:41:33–08:42:34 UTC).
+  Render diff: `github`/`server` `.mjs.gz`, `projects.html.gz` removed, checksum; UI the new bundle
+  (`index-Xl0sVV1j.js`). Manifests equal renders; values unchanged. `/api/projects` 200, `/github/login` 303,
+  `/projects`, `/infrastructure`, `/login` 200; CSP still enforced (`/login`, `/`, `/infrastructure`). The served
+  bundle has the new name messages. No startup errors in the portal log. Not tried in a browser by the owner yet.
+
 
 Owner report: Create Staging gives no message for an invalid name, and a duplicate name is not blocked in the UI.
 Findings:
