@@ -244,6 +244,25 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       return false;
     }
   }
+  // Modules whose files changed since the deployed revision: their tests run in the check even without a version bump
+  // (a code-only push used to run no tests at all). ['*'] when the list cannot be trusted: test every repository module.
+  async function changedModules(state, base, access) {
+    if (!/^[a-f0-9]{40}$/.test(base || '') || base === state.sha) return [];
+    try {
+      const comparison = await apiRequest('/repos/' + state.fullName + '/compare/' + base + '...' + state.sha, access);
+      const files = Array.isArray(comparison.files) ? comparison.files : [];
+      if (files.length >= 300) return ['*'];
+      const names = new Set();
+      for (const file of files) for (const path of [file.filename, file.previous_filename].filter(Boolean)) {
+        const parts = String(path).split('/');
+        const name = parts[0] === 'addons' && parts.length > 2 ? parts[1] : parts.length > 1 ? parts[0] : null;
+        if (name && /^[A-Za-z0-9_]{1,128}$/.test(name)) names.add(name);
+      }
+      return [...names].sort();
+    } catch {
+      return ['*'];
+    }
+  }
   async function packageSource(state) {
     const access = await installationToken(state.fullName);
     const response = await fetch('https://api.github.com/repos/' + state.fullName + '/tarball/' + state.sha, {
@@ -451,6 +470,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
+        ...(mode === 'check' && !state.development ? [{ name: 'BUILD_TEST_MODULES', value: JSON.stringify(state.changedModules || []) }] : []),
         { name: 'BUILD_DEMO_DATA', value: state.development && state.fresh && state.developmentDemoData ? 'true' : 'false' },
         ...(mode === 'upgrade' && state.live ? [{ name: 'BUILD_REQUIRE_NO_CHANGES', value: 'true' }] : []),
         { name: 'BUILD_INSTALL_CHECK', value: installCheck ? 'true' : 'false' },
@@ -643,6 +663,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       if (await readmeOnly(state, access)) return save(record, state, 'skipped', readmeSkipMessage);
       const deployment = await checked(deployments + '/' + state.environment + '-odoo');
+      if (!state.development) state.changedModules = await changedModules(state, deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], access);
       // A push to a Staging stopped for inactivity starts it again before the checks; the rollout then
       // captures the running workload as its rollback target.
       if (!state.development && state.environment !== state.project && deployment.metadata.annotations?.[stoppedAnnotation]) {

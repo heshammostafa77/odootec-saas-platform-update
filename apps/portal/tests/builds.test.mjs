@@ -142,6 +142,32 @@ test('first Production build creates an isolated check with no platform volume m
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).phase,'checking');
 });
 
+test('Production checks test the modules whose files changed since the deployed revision', async t => {
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([1,2,3])));
+  const deployed='c'.repeat(40);
+  for (const [compare,expected] of [
+    [{files:[{filename:'e2e_probe/tests/test_probe.py'},{filename:'addons/other_mod/models/x.py'},{filename:'README.md'},{filename:'new_mod/a.py',previous_filename:'old_mod/a.py'}]},['e2e_probe','new_mod','old_mod','other_mod']],
+    [{files:Array.from({length:300},(_,i)=>({filename:'m'+i+'/a.py'}))},['*']],
+    [null,['*']]
+  ]) {
+    const f=fixture('queued');
+    const k=async(path,body)=>{
+      if(body){f.writes.push({path,body});return {status:path.endsWith(f.state.id)?200:201,data:body};}
+      if(path.includes('/deployments/')) return {status:200,data:{metadata:{},spec:{...previous,template:{...previous.template,metadata:{annotations:{'hmlab.io/git-revision':deployed}}}}}};
+      if(path.includes('/clusters/')) return {status:200,data:{spec:{imageName:'postgres'}}};
+      throw Error('Unexpected '+path);
+    };
+    const asked=[];
+    const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},
+      resolveEnvironment:async()=>({record:{data:{}}}),installationToken:async()=>'synthetic',
+      apiRequest:async path=>{asked.push(path);if(path.includes('/compare/')){if(!compare)throw Error('GitHub unavailable');return compare;}return {commit:{sha}};}});
+    await pipeline.step(f.record);
+    assert.ok(asked.some(path=>path.endsWith('/compare/'+deployed+'...'+sha)));
+    const env=f.writes.find(write=>write.path.endsWith('/jobs')).body.spec.template.spec.containers[0].env;
+    assert.deepEqual(JSON.parse(env.find(e=>e.name==='BUILD_TEST_MODULES').value),expected);
+  }
+});
+
 test('HTTP readiness connection failures trigger rollback rather than an endless wait',async t=>{
   const f=fixture('deploying',{state:{enteredAt:'2000-01-01T00:00:00Z'}});
   t.mock.method(globalThis,'fetch',async()=>{throw Error('connection refused');});

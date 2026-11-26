@@ -241,6 +241,14 @@ def install_trial(modules, addons):
         print('BUILD_INSTALL_CHECKED:' + json.dumps(sorted(modules)), flush=True)
 
 
+def retest_modules(changed, versions, installed, plan):
+    """Installed repository modules whose files changed and that the plan does not already install or upgrade."""
+    if '*' in changed:
+        changed = list(versions)
+    skip = set(plan['install']) | set(plan['upgrade'])
+    return sorted(name for name in set(changed) if name in versions and name in installed and name not in skip)
+
+
 def demo_option(fresh):
     """Odoo.sh-style demo data, only for a Development build's new database.
     Odoo decides demo data when base is installed, so it never reaches existing Production or Staging data."""
@@ -292,10 +300,16 @@ def _execute(check):
         install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]
     if install:
         command += ['-i', ','.join(sorted(set(install)))]
-    if plan['upgrade']:
-        command += ['-u', ','.join(plan['upgrade'])]
+    # Check only (a throwaway database): installed modules whose files changed are upgraded here too, so their tests run
+    # even without a version bump. The real upgrade still follows the module plan above.
+    retest = retest_modules(json.loads(os.environ.get('BUILD_TEST_MODULES', '[]')), versions, installed, plan) \
+        if check and os.environ.get('BUILD_DEVELOPMENT') != 'true' and not fresh else []
+    if retest:
+        print('BUILD_TESTED_MODULES:' + json.dumps(retest), flush=True)
+    if plan['upgrade'] or retest:
+        command += ['-u', ','.join(sorted(set(plan['upgrade'] + retest)))]
     if check:
-        command += ['--test-enable', '--test-tags=' + (','.join('/' + name for name in sorted(set(plan['install'] + plan['upgrade']))) or '/__hmlab_no_module_tests__'), '--http-interface=127.0.0.1']
+        command += ['--test-enable', '--test-tags=' + (','.join('/' + name for name in sorted(set(plan['install'] + plan['upgrade'] + retest))) or '/__hmlab_no_module_tests__'), '--http-interface=127.0.0.1']
     else:
         command += ['--no-http']
     subprocess.run(command, check=True)

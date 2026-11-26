@@ -134,7 +134,6 @@ class ModulePolicies(unittest.TestCase):
                 self.assertEqual(command[command.index('-u')+1],'one')
                 self.assertNotIn('two',command)
 
-if __name__ == '__main__': unittest.main()
 
 
 class LiveRolloutGuard(unittest.TestCase):
@@ -229,3 +228,16 @@ class DevelopmentDemoData(unittest.TestCase):
             with self.subTest(env=env, fresh=fresh), patch.dict(os.environ, env, clear=True):
                 with self.assertRaises(ValueError):
                     runner.demo_option(fresh)
+
+
+class RetestModules(unittest.TestCase):
+    def test_changed_installed_modules_are_retested_unless_already_planned(self):
+        versions = {'e2e_probe': '20.0.1.0.8', 'other': '20.0.1.0.0', 'fresh': '20.0.1.0.0', 'bumped': '20.0.1.0.1'}
+        installed = {'e2e_probe': '20.0.1.0.8', 'other': '20.0.1.0.0', 'bumped': '20.0.1.0.0', 'base': '20.0.1.3'}
+        plan = {'install': ['fresh'], 'upgrade': ['bumped']}
+        self.assertEqual(runner.retest_modules(['e2e_probe', 'fresh', 'bumped', 'gone', 'base'], versions, installed, plan), ['e2e_probe'])
+        self.assertEqual(runner.retest_modules(['*'], versions, installed, plan), ['e2e_probe', 'other'])
+        self.assertEqual(runner.retest_modules([], versions, installed, plan), [])
+
+
+if __name__ == '__main__': unittest.main()
