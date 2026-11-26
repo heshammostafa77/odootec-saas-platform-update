@@ -23,7 +23,16 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Mails tab for Staging: branch `feature/staging-mails` (2026-11-26, PR open, not deployed)
+## Mails tab for Staging: `platform-setup` 305, `platform-ui-preview` 125 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #475 (`3df37fe`). Live 304/124 equalled renders of `b9eef3c`; no import or build
+  running; smoke start passed. Guarded upgrade with automatic rollback: **305** and **125** (11:57:35–11:58:25 UTC).
+  Diff: `github.mjs.gz`, `project-access.mjs`, new `staging-mails.mjs`, checksum, UI bundle (`index-utkVks2Y.js`).
+  Manifests equal renders; values unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200,
+  `/api/project-mails` 403 without a session. **Run in the live portal pod** (its service account, `psqlRead`):
+  `build-e2e-test-stg-62c6021d77cd` → 200, 1 message ("My Company: Your Odoo Periodic Digest"), body 200 (27,971
+  chars); `odootec-platform-project-1-stg-532eaabd9574` → 200, Mail not installed. Not viewed in a browser yet.
+
 
 From `docs/FUTURE-ENHANCEMENTS.md` item 3 (Staging part; Development waits for running Development environments).
 Owner chose reading Odoo's own queue over an SMTP catcher. Checked live: neutralized Staging databases keep each
