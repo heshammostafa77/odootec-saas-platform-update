@@ -1,4 +1,4 @@
-import { publicText } from './public-text.mjs';
+import { publicMessage, publicText } from './public-text.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { setEnvironmentBackend, directHealthPath } from './project-envoy.mjs';
 import {randomBytes} from 'node:crypto';
@@ -132,7 +132,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup})=>({id,phase,message:publicText(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id}))};}
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
       record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
@@ -225,7 +225,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       template:{metadata:{labels},spec:pod}}},'POST',[201,409]);
   }
   async function jobState(id){const r=await checked(batch+'/jobs/'+id);return r.status?.succeeded?'passed':r.status?.conditions?.some(c=>c.type==='Failed'&&c.status==='True')?'failed':'running';}
-  async function jobError(id){const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('job-name='+id));const pod=pods.items[0];if(!pod)return 'Import job failed. Check Kubernetes events.';
+  async function jobError(id){const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('job-name='+id));const pod=pods.items[0];if(!pod)return 'The import stopped before reporting a result (it may have timed out). Try again; if it keeps happening, contact support.';
     const c=[...(pod.status.initContainerStatuses||[]),...(pod.status.containerStatuses||[])].find(c=>c.state?.terminated?.exitCode&&c.name!=='postgres');
     if(!c)return 'Import job failed or timed out.';
     const log=await k(core+'/pods/'+pod.metadata.name+'/log?container='+c.name+'&tailLines=10',undefined,'GET',{plainText:true});return String(log.data).slice(-2500);}

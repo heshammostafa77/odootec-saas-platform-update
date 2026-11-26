@@ -23,6 +23,23 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Browser test findings fixed: branch `fix/user-facing-wording` (2026-11-26, PR open, not deployed)
+
+Read-only Claude in Chrome run on `build-e2e-test` (plan `docs/testing/portal-browser-test-plan.md`): navigation,
+History, Connect as, Builds, Roll back preview, build logs, Create Staging name checks, merge preview, Backups
+(Production and Staging), Restore and Load-a-Production-backup dialogs, Logs (0 probe lines), Mails, Monitor,
+Status (no internal addresses/"HMLAB"), Project and Branch Settings all passed; no console errors. Not run: Connect
+into Odoo, Shell, Developer role, `odoo10-test`, and every data-changing case. Two findings, fixed here:
+
+1. **"Kubernetes" in user messages.** An old failed import showed "Import job failed. Check Kubernetes events."
+   Sources fixed: the import and build job fallbacks now say the job stopped before reporting a result; a build that
+   cannot be scheduled no longer shows the scheduler's node/resource text (logged instead). Stored messages: the
+   build and import lists pass through `publicMessage` (`internalError` plain wording, then `publicText`).
+2. **History trailer.** A merge card's tooltip carried "Merged-by: heshammostafa07"; `commitText` drops the
+   platform's `Merged-by:` / `Rolled-back-by:` lines (who merged is already shown as "merged via OdooTec").
+
+Deploy: `platform-setup` (builds, imports, public-text) and `platform-ui-preview`.
+
 ## Mails body request loop fixed: `platform-ui-preview` 126 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #479 (`7ac5cdd`). UI only: `platform-setup` render equals live 305 (no change).

@@ -1,4 +1,4 @@
-import { publicText } from './public-text.mjs';
+import { publicMessage, publicText } from './public-text.mjs';
 import { buildSnapshotPrefix } from './backup-s3.mjs';
 import { setEnvironmentBackend, directHealthPath, proxyMode } from './project-envoy.mjs';
 import { databaseInstances, growableProvisioning, operatorReady, quantity, stagingStorage, withGrowableStorage } from './staging-capacity.mjs';
@@ -185,7 +185,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
       .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous }) =>
-        ({ id, sha, branch, phase, message: publicText(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
+        ({ id, sha, branch, phase, message: publicMessage(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging'),
           // Production rollback (project-rollback.mjs): what served before this build, and whether it changed modules.
           previousSha: previous?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || undefined,
@@ -537,10 +537,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       return failure?.reason==='DeadlineExceeded' ? 'Build exceeded its time limit. Verify database readiness, eligible volumes and worker capacity before retrying.' : 'Build failed ('+(failure?.reason||'pod unavailable')+'). Retained pod logs are unavailable.';
     }
     if ([...(pod.status.initContainerStatuses||[]),...(pod.status.containerStatuses||[])].some(c=>c.state?.terminated?.reason==='OOMKilled')) return 'Build container exceeded its memory limit. Increase its memory budget before retrying.';
-    if (pod.status?.conditions?.some(c=>c.type==='PodScheduled'&&c.status==='False')) return 'Build could not be scheduled: '+pod.status.conditions.find(c=>c.type==='PodScheduled').message;
+    // The scheduler's own reason names nodes and resources; it goes to the portal log, not to users.
+    if (pod.status?.conditions?.some(c=>c.type==='PodScheduled'&&c.status==='False')) { console.error('Build not scheduled:',pod.metadata.name,pod.status.conditions.find(c=>c.type==='PodScheduled').message); return 'The build could not start: the platform has no room for it right now. Retry in a few minutes; if it keeps happening, contact support.'; }
     const statuses = [...(pod.status.initContainerStatuses || []), ...(pod.status.containerStatuses || [])];
     const failed = statuses.find(c => c.state?.terminated?.exitCode && c.name !== 'postgres');
-    if (!failed) return 'Build job failed or timed out. Check its Kubernetes events.';
+    if (!failed) return 'The build stopped before reporting a result (it may have timed out). Retry; if it keeps happening, contact support.';
     const log = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + failed.name + '&tailLines=400', undefined, 'GET', { plainText: true });
     const text = redactLog(log.data);
     const tail = text.split('\n').filter(Boolean).slice(-6).join('\n');

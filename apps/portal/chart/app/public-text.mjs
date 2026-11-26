@@ -25,6 +25,10 @@ export function internalError(message) {
   return null;
 }
 
+// A stored status message (builds, imports) as users see it: known internal wording becomes plain wording, and
+// addresses are removed. Older records may still hold messages written before the plain wording existed.
+export const publicMessage = message => internalError(message) || publicText(message);
+
 // The message a user sees for a failed request; `reference` ties it to the full error in the portal log.
 export function publicError(message, reference) {
   const plain = internalError(message);

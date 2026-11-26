@@ -59,3 +59,12 @@ test('no screen passes an inline parse function to useRemote',async()=>{
   }
  }
 });
+
+test('History shows commit messages without the platform trailer lines',async()=>{
+ const {commitText}=await import('../src/branch-history.ts');
+ assert.equal(commitText('Merge STG-1 into PRD via OdooTec\n\nMerged-by: heshammostafa07'),'Merge STG-1 into PRD via OdooTec');
+ assert.equal(commitText('Roll back PRD to aaaaaaa via OdooTec\n\nUndoes bbbbbbb: x\n\nRolled-back-by: owner'),'Roll back PRD to aaaaaaa via OdooTec\n\nUndoes bbbbbbb: x');
+ assert.equal(commitText('Fix totals\n\nDetails'),'Fix totals\n\nDetails');
+ const workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
+ assert.match(workspace,/title=\{commitText\(commit\.message\)\}/);
+});
