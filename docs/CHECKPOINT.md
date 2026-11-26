@@ -23,6 +23,25 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
+## Browser test batch 2 and fixes: `platform-setup` 315 (2026-11-26, deployed)
+
+- **Run (owner-requested, Claude in Chrome):** test plan 5.9, 5.4, 5.10, 5.8, 7.5 (limit), 6.6, 6.4, 6.7, 2.3, 2.4,
+  9.2, 9.3 pass; 4.7 blocked by the 2-Staging limit. Results table in `docs/testing/portal-browser-test-plan.md`.
+- **Found and fixed (PR #506, `7908d78`):** (1) Load a Production backup into Staging always failed: the safety
+  backup went to `portal-project-backups-import-rollback/`, not allowed by the scoped RustFS key (AccessDenied);
+  Staging safety backups now use the normal prefix; the failure text no longer shows a traceback; Import history
+  names a safety backup only when it exists. (2) Odoo 10 Logs failed ("Log response exceeded the size limit"): the
+  log tail is trimmed to the newest 300,000 characters (`logTail` in `saas-subscriptions.mjs`).
+- **Deploy (owner approved):** live 314/135 equalled renders of `57dfb59`; diff only `project-imports.mjs.gz`,
+  `server.mjs.gz`, `saas-subscriptions.mjs` and the checksum (UI unchanged); smoke start passed; no build or import
+  running. Guarded upgrade **315** (20:07:18–20:07:59 UTC); values unchanged, manifest equals render, portal 200/303/200.
+- **Retest on 315:** 5.7 pass (STG-1 loaded from `backup-build-e2e-test-mwxymmp1-c602b5`, 20:15:59–20:17:50,
+  neutralized). 9.1 Logs opens (short log after a pod restart; the long-log case is covered by a unit test).
+- **Test data left:** `odoo10-test` PRD has the 9.2/9.3 commits (head 9dfcbff, green). STG-1's 6.6 test contact was
+  replaced by the 5.7 load.
+- **Open (not fixed):** Mails shows Odoo's hidden preview text as a duplicate first line and an empty From; the Shell
+  banner names `hmlab-storage`; STG-1 Connect as waits for its next deploy.
+
 ## Code and data rollback tested live: `platform-setup` 314 (2026-11-26, deployed)
 
 - **Deploy (owner approved):** PR #504 (`16f7848`). Live 313/135 equalled renders of `d285f2a`; diff only
