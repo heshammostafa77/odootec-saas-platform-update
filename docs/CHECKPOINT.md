@@ -23,7 +23,17 @@ required`, as expected without secrets); `0b671ad` reproduces the outage error. 
 **Lesson:** a gzip-only module (`github.mjs`) is never a static import target; before a portal deploy, start the
 rendered ConfigMap once (as above) — CI does not.
 
-## Production "Roll back this update" (code only): branch `feature/production-rollback` (2026-11-26, PR open, not deployed)
+## Production "Roll back this update" (code only): `platform-setup` 298, `platform-ui-preview` 120 (2026-11-26, deployed)
+
+- **Deploy (owner approved):** PR #462 (`0b21195`). Live 297/119 equalled renders of `d3b7ccd`; no build running;
+  `scripts/portal-smoke-start.sh` passed. Guarded `--reset-then-reuse-values --wait --timeout 4m` with automatic
+  rollback: **298** and **120** (09:12:45–09:13:36 UTC). Render diff: `builds`/`github` `.mjs.gz`, new
+  `project-rollback.mjs`, checksum; UI the new bundle (`index-BZIVxN86.js`). Manifests equal renders; values
+  unchanged. `/api/projects` 200, `/github/login` 303, `/projects` 200, `/api/project-rollback` 403 without a
+  session; the served bundle has the dialog. No startup errors.
+- **Suggested first real rollback (owner, in the browser):** `build-e2e-test` PRD. Its newest successful build
+  `e8f9603` ("Pre-update backup check: code-only push to PRD", the leftover test commit) is code-only with
+  previous revision `b681b7e` (Merge STG-1), so the dialog offers to return to `b681b7e`.
 
 Owner request, after comparing with Odoo.sh 20.0 (Branches/Builds docs): Odoo.sh reverts code and database only
 when a Production update fails; a successful update with a bug is left to a manual `git revert` or a backup
