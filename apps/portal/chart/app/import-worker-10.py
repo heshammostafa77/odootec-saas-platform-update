@@ -131,9 +131,12 @@ if not base.startswith(os.environ['ODOO_VERSION'] + '.'):
 env['ir.attachment']._hmlab_move_to_database()
 p.set_param('web.base.url', 'https://' + os.environ['IMPORT_HOST'])
 p.set_param('report.url', 'http://127.0.0.1:8069')
-p.search([('key', 'in', ['mail.catchall.domain', 'hmlab.connect_initialized'])]).unlink()
-env['ir.mail_server'].sudo().search([]).write({'active': False})
-if 'fetchmail.server' in env:
+# Restoring this environment's own backup keeps its mail servers and catch-all domain.
+restore_own = os.environ.get('IMPORT_RESTORE_BACKUP') == 'true'
+p.search([('key', 'in', ['hmlab.connect_initialized'] if restore_own else ['mail.catchall.domain', 'hmlab.connect_initialized'])]).unlink()
+if not restore_own:
+    env['ir.mail_server'].sudo().search([]).write({'active': False})
+if not restore_own and 'fetchmail.server' in env:
     env['fetchmail.server'].sudo().search([]).write({'active': False})
 env.cr.execute('TRUNCATE hmlab_http_session, hmlab_connect_ticket')
 ''' + METRICS + '''

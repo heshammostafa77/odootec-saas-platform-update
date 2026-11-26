@@ -98,6 +98,17 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     }catch(error){await save(created,s,'failed',error.message);throw error;}
   }
   async function state(id){if(!/^import-[a-z0-9-]{1,55}$/.test(id||''))fail('Invalid import identifier.',400);return checked(maps+'/'+id);}
+  // Restore a listed Production backup: the stored archive becomes the import source (no upload). It then runs the
+  // same isolated validation against the current code, waits for confirmation, takes a fresh safety backup, applies
+  // and checks readiness, rolling back on failure. The backup itself is never modified or deleted.
+  async function restoreBackup(project,branch,backupId){
+    const pilot=await environment(project,branch);
+    if(pilot.parentStateName||branch!==pilot.record.data.branch)fail('Restore is available for Production backups only.',422);
+    const source=await backups.restoreSource(pilot,null,backupId);
+    const {s}=await reserve(project,branch,{phase:'queued',message:'Backup '+backupId+' queued for isolated validation',
+      restoreBackup:{id:backupId,revision:source.revision},sourceKey:source.key,sourceSha256:source.sha256,size:source.size});
+    return {id:s.id,phase:'queued'};
+  }
   async function restoreManaged(project,branch,source) {
     const id='import-restore-'+project.slice(5);
     const result=await k(maps+'/'+id);
@@ -119,7 +130,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size})=>({id,phase,message:publicText(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size}))};}
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoreBackup})=>({id,phase,message:publicText(message),createdAt,updatedAt,report,safetyBackupId,environment,version,revision,size,restoredFrom:restoreBackup?.id}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
       record.metadata.labels?.['hmlab.io/project'] === environment).map(record => JSON.parse(record.data.state))
@@ -156,8 +167,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
       ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
   function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
-    IMPORT_SOURCE_KEY:s.sourceKey,...(s.managedRestore && {IMPORT_SOURCE_SIZE:String(s.size)}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
-    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
+    IMPORT_SOURCE_KEY:s.sourceKey,...((s.managedRestore||s.restoreBackup) && {IMPORT_SOURCE_SIZE:String(s.size)}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
+    IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_RESTORE_BACKUP:s.restoreBackup?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
   // Odoo 10 (odoo-runtime.mjs): the steps that run in the Odoo image use the Python 2.7 runner.
@@ -287,5 +298,5 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       }
       if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged};
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup};
 }

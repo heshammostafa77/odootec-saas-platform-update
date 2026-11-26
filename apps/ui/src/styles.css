@@ -580,3 +580,4 @@ body.console .notice-panel .notice a:hover { background: none; text-decoration: 
 .branch-action-dialog .field-error{color:var(--bad);font-weight:600}
 .branch-action-dialog input[aria-invalid="true"]{border-color:var(--bad);outline-color:var(--bad)}
 .rollback-dialog details{margin:14px 0}.rollback-dialog ul{max-height:200px;overflow:auto;overflow-wrap:anywhere}
+.backup-restore{margin-left:10px}

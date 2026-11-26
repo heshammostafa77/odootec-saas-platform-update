@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {acceptedOperation,backupDownload,backupLabel,catalogRows,confirmImport,createBackup,importsActive,OperationUncertain,parseBackups,parseImports,uploadImport,validateUpload} from '../src/backup-data.ts';
 import {demoWorkspace} from '../src/demo-workspace.ts';import {previewHref,selection} from '../src/branch-history.ts';
 const json=(data,status=202)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
@@ -59,4 +60,23 @@ test('a blocked Create Backup always says why and what to do',()=>{
  assert.match(backupBlockedReason({...base,pending:true}),/accepted/);
  assert.equal(backupBlockedReason({...base,production:false,backups:undefined}),'','Staging has no backup list to wait for');
  assert.equal(parseBackups({schedule:'',retention:'',running:false,building:true,backups:[]}).building,true);
+});
+
+test('Restore posts once for a completed Production backup and expects a queued import',async()=>{
+ const {restoreBackup}=await import('../src/backup-data.ts');
+ const backup={id:'test-daily-1',createdAt:'2026-11-26T01:00:00Z',database:'odoo',branch:'PRD',version:'20.0',comment:'',type:'automatic',createdBy:'',revision:'',size:10,status:'completed'};
+ const calls=[];const ok=async(url,init)=>{calls.push({url,init});return new Response(JSON.stringify({id:'import-test-abc',phase:'queued'}),{status:202,headers:{'content-type':'application/json'}});};
+ assert.equal(await restoreBackup('sample','PRD','PRD',backup,ok),'import-test-abc');
+ assert.equal(calls.length,1);assert.match(calls[0].url,/^\/api\/project-imports\/restore\?project=sample&branch=PRD&backup=test-daily-1$/);assert.equal(calls[0].init.method,'POST');
+ assert.throws(()=>restoreBackup('sample','STG','PRD',backup,ok),/completed Production backup/);
+ assert.throws(()=>restoreBackup('sample','PRD','PRD',{...backup,status:'running'},ok),/completed Production backup/);
+ await assert.rejects(restoreBackup('sample','PRD','PRD',backup,async()=>new Response(JSON.stringify({error:'This backup is unavailable for restore.'}),{status:422,headers:{'content-type':'application/json'}})),/unavailable for restore/);
+});
+test('Backups offers Restore on completed rows and the dialog warns about lost data and a different revision',()=>{
+ const backups=readFileSync(new URL('../src/Backups.tsx',import.meta.url),'utf8'),dialog=readFileSync(new URL('../src/BackupDialog.tsx',import.meta.url),'utf8');
+ assert.match(backups,/production&&entry\.status==='completed'&&backupDownload\(project\.name,branch,entry\)&&<button[^>]*disabled=\{blocked\}[^>]*onClick=\{\(\)=>setAction\(\{restore:entry\}\)\}>Restore…<\/button>/);
+ assert.match(backups,/item\.restoredFrom\?'Database restored from backup '\+item\.restoredFrom/);
+ assert.match(dialog,/Replacing the database loses everything written after/);
+ assert.match(dialog,/This backup was taken while Production ran/);
+ assert.match(dialog,/step==='restore'\?'Check backup'/);
 });

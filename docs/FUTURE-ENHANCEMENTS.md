@@ -2,7 +2,7 @@
 
 A place for suggestions that are agreed in principle but not built yet. Each entry says what it is, why it
 matters, a sketch of the design and what must be decided before building it. When an entry is built, move it
-to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-8 came from comparing the platform with
+to the checkpoint (`docs/CHECKPOINT.md`) and delete it here. Items 2-7 came from comparing the platform with
 an Odoo.sh environment and workflow reference (Odoo 19.0 baseline) on 2026-11-26.
 
 To add a suggestion, append a section with the same headings. Keep it short; link to the code it would touch.
@@ -18,16 +18,15 @@ commit then runs the normal pipeline (checks, pre-update backup, zero-downtime r
 refused when the update installed or upgraded modules, because older module code must not run on an upgraded
 database (Odoo does not downgrade). Odoo.sh has no equivalent: it leaves this to a manual `git revert`.
 
-**The gap:** an update that installed or upgraded modules, or that damaged data, can only be undone today by
-downloading its *Before update* backup from Backups, bringing it back with **Import Database**, and pushing the
-old code separately. See also "One-click Restore of a listed backup" below.
+**The gap:** an update that installed or upgraded modules, or that damaged data, takes two separate steps
+today: **Restore…** its *Before update* backup in Backups (built 2026-11-26), then push or roll back the old code.
 
 **Suggested design:** a second choice in the same dialog, **Code and data**:
 
 1. Show what is lost: "Data written since <time> (<N> minutes) will be lost"; type the project name to confirm.
 2. Take a safety backup of the current state ("Before rollback") so the rollback itself can be undone.
-3. Maintenance page; restore the update's pre-update backup (today's Import Database path in `project-imports.mjs`:
-   isolated validation, safety backup, rollback on failure).
+3. Maintenance page; restore the update's pre-update backup (the Restore path in `project-imports.mjs` `restoreBackup`:
+   isolated check, safety backup, rollback on failure).
 4. Deploy the previous revision's saved pod template (`state.previous` in the build record) and add the same
    rollback commit on GitHub so Git matches what runs.
 5. HTTP readiness check; remove maintenance. On failure follow the build pipeline's recovery path: return to
@@ -40,22 +39,7 @@ backup must exist and have finished, recorded in History with who did it.
 after an update it is offered (pre-update backups follow the backup retention), and whether to notify project
 members when Production data is rolled back.
 
-## 2. One-click Restore of a listed backup
-
-**Status:** suggested 2026-11-26 (Odoo.sh comparison, gap 1).
-
-**Today:** the Backups tab offers Create Backup, Download and Import Database. Bringing a backup back means
-downloading the ZIP and uploading it again with Import Database (or Upload via SSH). Odoo.sh restores from its list.
-
-**Sketch:** a **Restore…** action on each completed Production backup row (Admins). It reuses the Import Database
-pipeline (`project-imports.mjs`: isolated validation, safety backup, apply, readiness, rollback on failure) with
-the archive read straight from backup storage instead of an upload. The dialog states the data-loss window
-("data written since <backup time> is lost") and asks for the project name.
-
-**To decide:** whether restoring also returns the code to the revision recorded in the backup, or keeps the
-current code and warns when the backup's module versions differ.
-
-## 3. Restore a Production backup into a Staging environment
+## 2. Restore a Production backup into a Staging environment
 
 **Status:** suggested 2026-11-26 (gap 2; Odoo.sh reference 9.2 step 4: "Restore the selected backup into staging first").
 
@@ -67,7 +51,7 @@ before touching Production, and lets Staging reproduce a past state.
 
 **To decide:** who may use it (backups hold Production data), and whether it counts against backup download limits.
 
-## 4. Running Development environments
+## 3. Running Development environments
 
 **Status:** suggested 2026-11-26 (gap 3).
 
@@ -80,7 +64,7 @@ or on the next push. It counts against cluster capacity like Staging (`staging-c
 
 **To decide:** limits per project, size, lifetime and whether it is part of the subscription.
 
-## 5. Mail catcher for Staging and Development
+## 4. Mail catcher for Staging and Development
 
 **Status:** suggested 2026-11-26 (gap 4).
 
@@ -91,7 +75,7 @@ outgoing server, and the portal shows a **Mails** tab for Staging/Development. N
 
 **To decide:** retention of caught mail (it may hold Production-derived personal data) and access rights.
 
-## 6. Optional approval before Production deploys
+## 5. Optional approval before Production deploys
 
 **Status:** suggested 2026-11-26 (gap 5; Odoo.sh reference 13 `awaiting_approval`).
 
@@ -104,7 +88,7 @@ commit supersedes a waiting one. Alternatively, document GitHub branch protectio
 
 **To decide:** default (off), whether approval expires, and how it interacts with the code-only rollback commit.
 
-## 7. Business smoke tests after a Production deploy
+## 6. Business smoke tests after a Production deploy
 
 **Status:** suggested 2026-11-26 (gap 6; Odoo.sh reference 5.3).
 
@@ -116,7 +100,7 @@ updates) or marks the build "deployed with failing smoke tests" with the rollbac
 
 **To decide:** where test credentials are stored (a Kubernetes Secret, never the record), and timeouts.
 
-## 8. Manual backups for Staging
+## 7. Manual backups for Staging
 
 **Status:** suggested 2026-11-26 (gap 7).
 
