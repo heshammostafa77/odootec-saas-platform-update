@@ -8,5 +8,5 @@ test('workspace grid columns can shrink below their content on phones', () => {
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const rules = [...css.matchAll(/\.workspace-body[^{]*\{[^}]*grid-template-columns:([^;}]+)/g)].map(m => m[1].trim());
   assert.ok(rules.length >= 3);
-  for (const columns of rules) assert.doesNotMatch(columns, /(^|\s)1fr\b/, 'use minmax(0,1fr), not 1fr: ' + columns);
+  for (const columns of rules) assert.doesNotMatch(columns.replace(/minmax\([^)]*\)/g, ''), /\b1fr\b/, 'use minmax(0,1fr), not 1fr: ' + columns);
 });
