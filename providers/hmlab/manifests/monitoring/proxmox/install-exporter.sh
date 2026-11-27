@@ -18,7 +18,15 @@ chmod 755 "$stage"
 )
 install -D -m 0755 "$stage/package/usr/bin/prometheus-node-exporter" /usr/local/lib/hmlab/proxmox-node-exporter
 install -m 0644 hmlab-proxmox-exporter.service /etc/systemd/system/hmlab-proxmox-exporter.service
+# NVMe SMART and ZFS health: a root timer writes a textfile that node_exporter (nobody) only reads.
+for tool in smartctl zpool zfs python3; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
+install -d -m 0755 /var/lib/hmlab-proxmox-exporter
+install -m 0755 disk-health-textfile.py /usr/local/lib/hmlab/disk-health-textfile.py
+install -m 0644 hmlab-disk-health.service hmlab-disk-health.timer /etc/systemd/system/
 printf 'LISTEN_ADDRESS=%s\n' "$address" > /etc/hmlab-proxmox-exporter
 systemctl daemon-reload
-systemctl enable --now hmlab-proxmox-exporter.service
-systemctl is-active hmlab-proxmox-exporter.service
+systemctl start hmlab-disk-health.service
+systemctl enable --now hmlab-disk-health.timer
+systemctl enable hmlab-proxmox-exporter.service
+systemctl restart hmlab-proxmox-exporter.service
+systemctl is-active hmlab-proxmox-exporter.service hmlab-disk-health.timer

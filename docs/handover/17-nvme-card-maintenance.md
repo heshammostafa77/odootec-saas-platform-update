@@ -8,6 +8,11 @@ plain stripe; see [Result](#result-2026-11-27) and [Protection work](#protection
 which records two outages caused by a backup attempt. The rest of this document is the original
 card-install plan, kept for the record.
 
+**Monitoring:** Portal → Infrastructure → Proxmox shows NVMe temperatures, SMART drive health and ZFS pool
+health (PR #513, deployed as `platform-setup` 317; disk-health timer on `hmlab2`). See the
+[monitoring README](../../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health).
+The boot disk (nvme0, PM981a, firmware 15305129) is healthy: spare 100%, 5% used, no media errors.
+
 The owner added a PCIe card that holds four M.2 NVMe SSDs (2 TB each) to the Proxmox host
 `hmlab2`. The goal is fast writes.
 

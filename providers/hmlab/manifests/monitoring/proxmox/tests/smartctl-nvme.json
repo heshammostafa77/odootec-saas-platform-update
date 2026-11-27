@@ -1,0 +1,42 @@
+{
+ "device": {
+  "name": "/dev/nvme3n1",
+  "info_name": "/dev/nvme3n1",
+  "type": "nvme",
+  "protocol": "NVMe"
+ },
+ "model_name": "Samsung SSD 980 PRO 2TB",
+ "serial_number": "TESTSERIAL0003",
+ "firmware_version": "3B2QGXA7",
+ "nvme_total_capacity": 2000398934016,
+ "smart_status": {
+  "passed": true,
+  "nvme": {
+   "value": 0
+  }
+ },
+ "nvme_smart_health_information_log": {
+  "nsid": 1,
+  "critical_warning": 0,
+  "temperature": 37,
+  "available_spare": 52,
+  "available_spare_threshold": 10,
+  "percentage_used": 1,
+  "data_units_read": 27669521,
+  "data_units_written": 25682523,
+  "host_reads": 159816185,
+  "host_writes": 586425032,
+  "controller_busy_time": 397,
+  "power_cycles": 85,
+  "power_on_hours": 14786,
+  "unsafe_shutdowns": 68,
+  "media_errors": 76,
+  "num_err_log_entries": 76,
+  "warning_temp_time": 0,
+  "critical_comp_time": 0,
+  "temperature_sensors": [
+   37,
+   41
+  ]
+ }
+}

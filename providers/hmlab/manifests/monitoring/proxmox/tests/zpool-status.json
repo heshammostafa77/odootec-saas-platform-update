@@ -1,0 +1,111 @@
+{
+ "output_version": {
+  "command": "zpool status",
+  "vers_major": 0,
+  "vers_minor": 1
+ },
+ "pools": {
+  "nvme-fast": {
+   "name": "nvme-fast",
+   "state": "ONLINE",
+   "pool_guid": 1,
+   "txg": 4,
+   "spa_version": 5000,
+   "zpl_version": 5,
+   "vdevs": {
+    "nvme-fast": {
+     "name": "nvme-fast",
+     "vdev_type": "root",
+     "guid": 1,
+     "class": "normal",
+     "state": "ONLINE",
+     "alloc_space": 80855707648,
+     "total_space": 7971459301376,
+     "def_space": 7971459301376,
+     "read_errors": 0,
+     "write_errors": 0,
+     "checksum_errors": 0,
+     "vdevs": {
+      "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0000": {
+       "name": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0000",
+       "vdev_type": "disk",
+       "guid": 1,
+       "path": "/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0000-part1",
+       "phys_path": "pci-0000:2d:00.0-nvme-1",
+       "devid": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0000-part1",
+       "class": "normal",
+       "state": "ONLINE",
+       "alloc_space": 20207947776,
+       "total_space": 1992864825344,
+       "def_space": 1992864825344,
+       "rep_dev_size": 1992869543936,
+       "phys_space": 2000389406720,
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "slow_ios": 0
+      },
+      "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0004": {
+       "name": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0004",
+       "vdev_type": "disk",
+       "guid": 1,
+       "path": "/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0004-part1",
+       "phys_path": "pci-0000:2e:00.0-nvme-1",
+       "devid": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0004-part1",
+       "class": "normal",
+       "state": "ONLINE",
+       "alloc_space": 20217122816,
+       "total_space": 1992864825344,
+       "def_space": 1992864825344,
+       "rep_dev_size": 1992869543936,
+       "phys_space": 2000389406720,
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "slow_ios": 0
+      },
+      "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0008": {
+       "name": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0008",
+       "vdev_type": "disk",
+       "guid": 1,
+       "path": "/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0008-part1",
+       "phys_path": "pci-0000:30:00.0-nvme-1",
+       "devid": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0008-part1",
+       "class": "normal",
+       "state": "ONLINE",
+       "alloc_space": 20220678144,
+       "total_space": 1992864825344,
+       "def_space": 1992864825344,
+       "rep_dev_size": 1992869543936,
+       "phys_space": 2000389406720,
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "slow_ios": 0
+      },
+      "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0012": {
+       "name": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0012",
+       "vdev_type": "disk",
+       "guid": 1,
+       "path": "/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0012-part1",
+       "phys_path": "pci-0000:2f:00.0-nvme-1",
+       "devid": "nvme-Samsung_SSD_980_PRO_2TB_TESTSERIAL0012-part1",
+       "class": "normal",
+       "state": "ONLINE",
+       "alloc_space": 20209958912,
+       "total_space": 1992864825344,
+       "def_space": 1992864825344,
+       "rep_dev_size": 1992869543936,
+       "phys_space": 2000389406720,
+       "read_errors": 0,
+       "write_errors": 0,
+       "checksum_errors": 0,
+       "slow_ios": 0
+      }
+     }
+    }
+   },
+   "error_count": 0
+  }
+ }
+}

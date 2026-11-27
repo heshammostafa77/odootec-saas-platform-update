@@ -426,6 +426,28 @@ main.sftp-admin-container {
 .proxmox-column-track span[data-tone=high]{background:#be700b}
 .proxmox-column-track span[data-tone=critical]{background:#a83342}
 .proxmox-history{margin-block:16px}
+.proxmox-column-detail{font-size:11px}
+.disk-drives{margin-top:16px}
+.disk-drives h3,.disk-pool header,.disk-card header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.disk-status{display:inline-flex;align-items:center;gap:4px;font-size:12px;border:1px solid currentColor}
+.disk-status>span{font-weight:800}
+body.console .disk-status::before{display:none}
+.disk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px;margin-top:12px}
+.disk-card,.disk-pool{border:1px solid var(--line);border-radius:5px;padding:12px 14px;background:var(--surface);min-width:0}
+.disk-pool+.disk-pool{margin-top:12px}
+.disk-card header,.disk-pool header{justify-content:space-between}
+.disk-card h4,.disk-pool h4{margin:0;font-size:15px}
+.disk-card header small{color:var(--muted);font-size:12px}
+.disk-card dl,.disk-pool dl{margin:10px 0 0;font-size:13px}
+.disk-card dl>div,.disk-pool dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.disk-card dl>div:last-child,.disk-pool dl>div:last-child{border-bottom:0}
+.disk-card dt,.disk-pool dt{color:var(--muted)}
+.disk-card dd,.disk-pool dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.disk-reasons{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:13px}
+.disk-reasons li{display:grid;grid-template-columns:18px 1fr;gap:6px;padding:6px 8px;border-radius:4px;background:var(--surface-2)}
+.disk-reasons li>span:first-child{font-weight:800;text-align:center}
+.disk-reasons li[data-level=warning]{background:var(--warn-bg);color:var(--warn)}
+.disk-reasons li[data-level=failing]{background:var(--bad-bg);color:var(--bad)}
 
 /* Settings → Subscriptions */
 .subscription-new {margin-bottom:20px}

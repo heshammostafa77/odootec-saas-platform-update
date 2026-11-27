@@ -119,3 +119,44 @@ If it fires:
 4. Plan a maintenance window (on `hmlab2` it stops the control plane, `k8s-w02` and RustFS): clean the
    heatsinks, fans and front intake, set the BIOS fan mode to increased cooling, and repaste if cleaning
    does not help.
+
+## Proxmox NVMe temperatures and health
+
+The Portal page Infrastructure → Proxmox shows, per host:
+
+- **Current NVMe temperatures**: one gauge per drive (Composite sensor), with the warning (`High`) and
+  `Critical` limits the drive reports. **NVMe temperatures** charts them over time with the same hover
+  crosshair as the other charts. Source: `node_hwmon_temp_celsius{chip=~"nvme_.+",sensor="temp1"}`,
+  already exported by `--collector.hwmon`; values are rounded to whole degrees like `smartctl`.
+- **NVMe drive health**: SMART self-assessment, critical warning, available spare against its threshold,
+  wear (percentage used), media and integrity errors, error log entries, unsafe shutdowns, power-on time,
+  data written and read, firmware and serial.
+- **ZFS pool health**: state, layout and redundancy, used space, read/write/checksum errors, data errors
+  and last scrub.
+
+Each drive and pool shows **Healthy**, **Warning** or **Failing** with an icon and the reasons
+(`proxmox-monitor.mjs`, `diskHealth`):
+
+| Status | Drive | Pool |
+|---|---|---|
+| Failing | SMART check failed; any critical-warning bit; spare at or below threshold; endurance used up; temperature at the critical limit | FAULTED, UNAVAIL or SUSPENDED; permanent data errors |
+| Warning | media errors; spare at or below halfway between threshold and 100 %; 80 % wear; temperature at the warning limit; Samsung 980 PRO firmware `3B2QGXA7` | not ONLINE; device or scrub errors; no redundancy; no scrub for 40 days |
+
+SMART and ZFS data come from `proxmox/disk-health-textfile.py`. A root systemd timer
+(`hmlab-disk-health.timer`, every 5 minutes) runs it, and it only reads: `smartctl -j -H -A -i` per
+NVMe namespace and `zpool status -j`. It never starts a self-test, scrub or trim. It writes
+`/var/lib/hmlab-proxmox-exporter/disk-health.prom`, which node_exporter (user `nobody`) reads with
+`--collector.textfile`. Metrics are `hmlab_nvme_*`, `hmlab_zpool_*` and
+`hmlab_disk_health_collected_timestamp_seconds`; the page flags readings older than 15 minutes.
+
+Install or update on a host (owner approval; it restarts the exporter, a 30 s scrape gap):
+
+```bash
+scp -r providers/hmlab/manifests/monitoring/proxmox root@10.0.0.70:/root/hmlab-proxmox
+ssh root@10.0.0.70 'sh /root/hmlab-proxmox/install-exporter.sh && cat /var/lib/hmlab-proxmox-exporter/disk-health.prom | head'
+```
+
+Read-only check by hand: `smartctl -H -A /dev/nvmeXn1`, `nvme list`, `zpool status -v`.
+
+![Current NVMe temperatures and ZFS pool health](../../../../docs/guides/images/admin/proxmox-nvme-current.jpg)
+![NVMe drive health](../../../../docs/guides/images/admin/proxmox-nvme-health.jpg)

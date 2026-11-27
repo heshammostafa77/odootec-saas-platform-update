@@ -27,6 +27,34 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
   and 211 on `local-lvm` (about 57 GB) were deleted. No VM has an `unused` disk left.
 - **Watch:** `S69ENX0RA03020N` (76 media errors, 52% spare) and `S69ENX0RA03061K` (18, 81%).
   After the firmware update, these should stop changing.
+## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
+
+Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
+the drives' own High/Critical limits), an **NVMe temperatures** chart, **NVMe drive health** (SMART per
+drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and reasons. Guide:
+[monitoring README](../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health).
+
+- **Temperatures need no host change:** `node_hwmon_temp_celsius{chip=~"nvme_.+"}` is already scraped.
+- **Host step done on `hmlab2` (owner approved, 2026-11-27 16:09 UTC):** installed
+  `/usr/local/lib/hmlab/disk-health-textfile.py`, `hmlab-disk-health.{service,timer}` (every 5 min) and
+  the exporter unit with `--collector.textfile` (old unit saved as
+  `/root/hmlab-proxmox-exporter.service.bak-20261127`). The node_exporter binary was not re-downloaded.
+  Prometheus has 105 `hmlab_nvme_*`/`hmlab_zpool_*` series; `up` is 1 for both hosts. Rollback: restore
+  the saved unit, `systemctl disable --now hmlab-disk-health.timer`, `daemon-reload`, restart the
+  exporter. **`hmlab` (10.0.0.50) is not done:** SSH from `k8s-cp01` failed host-key verification.
+- **Deploy (owner approved):** PR #513 merged as `c32ef2a`. Live 316/136 equalled renders of `713b55a`
+  (pre-merge `main`) with the installed values; no Job running. Render diff: only `proxmox-monitor.mjs` +
+  `checksum/app`, and the UI bundle. Smoke start passed. Guarded `--reset-then-reuse-values --wait
+  --rollback-on-failure` upgrades **317** (16:27:21–16:28:08 UTC) and **137** (16:28:27–16:28:37 UTC);
+  values unchanged, manifests equal renders, portal `/api/projects` 200, `/github/login` 303,
+  `/infrastructure` 200; the served bundle has the NVMe cards. UI package 277,580 of 286,720 bytes.
+  The backend, run against live Prometheus, reads all five drives and `nvme-fast`. Not yet checked
+  signed in, in a browser.
+- **Live health check (read-only, 2026-11-27):** `nvme-fast` was ONLINE with no errors but a **plain
+  stripe** (no redundancy) and never scrubbed. *Superseded the same evening: now two mirrors and scrubbed, see
+  the entry above.* All five drives pass SMART, critical warning 0. The four
+  980 PROs run firmware `3B2QGXA7` (known spare-loss fault) and show spare 81/82/52/89 %; nvme1 and nvme3
+  have 18 and 76 media errors. Details and recommendation: [doc 17](handover/17-nvme-card-maintenance.md).
 
 ## External-disk backup: third run on both disks (2026-11-26)
 
