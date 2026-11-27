@@ -2,8 +2,8 @@
 
 **Status (2026-11-27 evening):** the card is in, and `nvme-fast` is now **two mirrored pairs
 (RAID10)**, converted online. VMs 202 and 203 replicate every 15 minutes to a ZFS pool on
-`hmlab` with `pve-zsync`. A **firmware update is pending for the 01:00 EET window** (see
-[Firmware update window](#firmware-update-window-5b2qgxa7)). Earlier the same day the pool was a
+`hmlab` with `pve-zsync`. **All four drives run firmware 5B2QGXA7 since 20:01 EET** (owner ran
+the window early; see [Firmware update run](#firmware-update-run-2026-11-27)). Earlier the same day the pool was a
 plain stripe; see [Result](#result-2026-11-27) and [Protection work](#protection-work-2026-11-27-evening),
 which records two outages caused by a backup attempt. The rest of this document is the original
 card-install plan, kept for the record.
@@ -181,7 +181,8 @@ the newest version Samsung lists for the 980 PRO. The update stops further damag
 reset the media-error counters or give back used spare. Afterwards, compare `smartctl` daily: if
 spare or media errors still move, plan to replace that drive (`zpool replace`, online).
 
-**Prepared on hmpve (2026-11-27), not run:**
+**Prepared on hmpve (2026-11-27); run the same evening, see
+[Firmware update run](#firmware-update-run-2026-11-27):**
 - **ISO:** `/root/fw-980pro/Samsung_SSD_980_PRO_5B2QGXA7.iso` (28,311,552 bytes), from
   `https://semiconductor.samsung.com/resources/software-resources/Samsung_SSD_980_PRO_5B2QGXA7.iso`.
 - **ISO SHA-256** (`/root/fw-980pro/SHA256SUM`):
@@ -204,17 +205,28 @@ the laptop**, because rebooting hmpve stops `k8s-cp01` and any session on it.
 2. **Drain and stop:** steps 2 and 3 of this runbook (drain the workers with `--disable-eviction`,
    then shut down VMs 211, 210, 204, 203, 202 and 201 in order). Check that `qm list` shows all
    of them stopped.
-3. **Stage the firmware (as root on hmpve, from an SSH session with a terminal, `ssh -t`):**
+3. **Stage the firmware (as root on hmpve, from an SSH session with a terminal, `ssh -t`).**
+   Corrected after the 2026-11-27 run; the four fixes are marked:
    ```bash
    sha256sum -c /root/fw-980pro/SHA256SUM
-   zpool export nvme-fast            # nothing may use the pool while the drives are updated
-   cd /root/fw-980pro/rootfs/root/fumagician && ./fumagician   # answer the prompts; note each result
-   zpool import nvme-fast            # re-adds the pool to the cache file so it imports at boot
-   zpool status nvme-fast
-   reboot
+   (cd /root/fw-980pro/rootfs/root/fumagician && sha256sum -c /root/fw-980pro/fumagician-files.sha256)  # bare names
+   command -v unzip || apt-get install -y unzip      # FIX 1: without unzip it exits silently, flashing nothing
+   cp -a /etc/cron.d/pve-zsync /root/fw-980pro/pve-zsync.cron.bak
+   sed -i 's|^\*/15 |#FWPAUSE */15 |' /etc/cron.d/pve-zsync   # FIX 2: no zfs send during the window
+   pvesm set nvme-fast --disable 1                  # FIX 3: pvestatd re-imports an exported pool in seconds
+   zpool export nvme-fast; sleep 20; zpool list     # must say no pools
+   export TERM=xterm
+   cd /root/fw-980pro/rootfs/root/fumagician && ./fumagician 2> /root/fw-980pro/fumagician-run.log
+   #   FIX 4: run the binary, NOT fumagician.sh (it runs `reboot -f` when the updater exits).
+   #   Prompts per drive: Y (drive details), Y (backup warning), then Y for "next device".
+   nvme fw-log /dev/nvme1                           # frs1 5B2QGXA7, afi 0x11 = activates on reset
+   zpool import -d /dev/disk/by-id nvme-fast && zpool set cachefile=/etc/zfs/zpool.cache nvme-fast
+   pvesm set nvme-fast --delete disable
+   sed -i 's|^#FWPAUSE \*/15 |*/15 |' /etc/cron.d/pve-zsync && diff /etc/cron.d/pve-zsync /root/fw-980pro/pve-zsync.cron.bak
+   systemctl reboot
    ```
-   If `fumagician` fails or finds no drive, re-import the pool and reboot anyway. The drives keep
-   3B2QGXA7.
+   If `fumagician` fails or finds no drive, re-import the pool, re-enable the storage, restore
+   the cron and reboot anyway. The drives keep 3B2QGXA7. Check `fumagician-run.log` for the cause.
 4. **After boot:**
    - **Firmware:** `for d in 1 2 3 4; do smartctl -i /dev/nvme${d}n1 | grep Firmware; done`
      should show 5B2QGXA7 on all four.
@@ -229,6 +241,39 @@ the laptop**, because rebooting hmpve stops `k8s-cp01` and any session on it.
 5. **Rollback:** the firmware cannot be downgraded by these tools. If one drive does not come back,
    its mirror partner carries the data; replace the drive with `zpool replace`. If the pool does
    not import, the hmlab replica holds VMs 202 and 203 as of the last sync.
+
+### Firmware update run (2026-11-27)
+
+Run early at the owner's request, from a Claude session on the laptop (`ssh hmlab2`), well clear
+of the 00:00 UTC backups.
+
+- **Before:** 3 nodes Ready, 23/23 CNPG healthy, no active Job, CI runners idle, pool healthy.
+  All checksums OK. Manual `pve-zsync` sync of 202 (19:50:59) and 203 (19:51:07). Drain exit 0.
+  VMs stopped in order with `qm shutdown`.
+- **Problems met (now fixed in step 3):** `pvestatd` imported the exported pool again within
+  about 10 s, so the storage was disabled for the window. The first two `fumagician` runs flashed
+  nothing: the first exited after an N to the backup-warning prompt, the second failed with
+  `sh: 1: unzip: not found` in its log (only "Exiting…" on screen). `unzip` 6.0-29+deb13u1 was
+  installed from Debian and stays on hmpve.
+- **Flash:** the updater listed only the four 980 PROs (the PM981a boot disk is not offered). All
+  four printed "Firmware Update Completed". `nvme fw-log` then showed slot 1 = 5B2QGXA7, afi 0x11.
+  Pool imported, storage re-enabled, cron restored (identical to the backup), reboot at 20:01:32.
+  Host down for about 100 s.
+- **After boot:** all four drives report 5B2QGXA7 (boot disk unchanged, 15305129). Every `onboot`
+  VM started with no manual step and `hmlab-16tb` was mounted in time, **which proves the
+  `pve-guests` drop-in**. Scrub: 0 B repaired, 0 errors (1 m 49 s). Workers uncordoned; 23/23
+  CNPG healthy, no pod not Ready, every PVC Bound, portal, demos portal and Store 200. The 20:00
+  `pve-zsync` run was skipped while paused; cron resumes at 20:15.
+- **Baseline after the update (compare daily):**
+
+  | Drive | Spare | Media errors | Note |
+  |---|---|---|---|
+  | nvme1 `S69ENX0RA03061K` | 81% | 18 | unchanged since the card was installed |
+  | nvme2 `S69ENF0RA21598D` | 79% | 0 | was 80% at install (same day, old firmware) |
+  | nvme3 `S69ENX0RA03020N` | 52% | 76 | worst drive; replace first if it moves |
+  | nvme4 `S69ENF0RA21585D` | 88% | 0 | was 89% at install (same day, old firmware) |
+
+- **Not done:** the `vm-202-fleece-0/1` leftovers were not destroyed (needs owner approval).
 
 ## Why this runs from the laptop
 

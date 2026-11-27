@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## NVMe pool `nvme-fast` on hmlab2: mirrors, replication to hmlab, firmware window pending (2026-11-27)
+## NVMe pool `nvme-fast` on hmlab2: mirrors, replication to hmlab, firmware 5B2QGXA7 done (2026-11-27)
 
 Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-27-evening).
 
@@ -20,13 +20,18 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
   PVE 9.2).
 - **hmlab:** the stale copies of VMs 201–204 were destroyed. Template 9000 is saved in
   `/var/lib/vz/dump`.
-- **Pending, the 01:00 EET window (owner):** Samsung firmware 3B2QGXA7 → 5B2QGXA7 on all four
-  drives. The ISO is checked and the updater extracted on hmpve; run it from the laptop with the
-  runbook in doc 17. That reboot also first proves the `hmlab-16tb` boot-race drop-in.
+- **Firmware done 19:50–20:10 EET (owner ran it early):** all four drives 3B2QGXA7 → **5B2QGXA7**,
+  active since the 20:01 reboot ([run record](handover/17-nvme-card-maintenance.md#firmware-update-run-2026-11-27)).
+  Every `onboot` VM autostarted, which **proves the `hmlab-16tb` boot-race drop-in**. Scrub 0
+  errors; 23/23 CNPG healthy; portals and Store 200. Runbook step 3 corrected: install `unzip`,
+  disable the storage before export, pause the `pve-zsync` cron, run the `fumagician` binary (not
+  `fumagician.sh`). `unzip` stays installed on hmpve.
+- **Pending, owner:** approve `zfs destroy nvme-fast/vm-202-fleece-0` and `-1` (empty leftovers).
 - **Old copies removed:** the stale `unused` disks of VMs 202 and 203 on `hmlab-16tb` (81 GB) and of VMs 210
   and 211 on `local-lvm` (about 57 GB) were deleted. No VM has an `unused` disk left.
-- **Watch:** `S69ENX0RA03020N` (76 media errors, 52% spare) and `S69ENX0RA03061K` (18, 81%).
-  After the firmware update, these should stop changing.
+- **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
+  (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
+  5B2QGXA7, replace that drive with `zpool replace` (online).
 ## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
 Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
