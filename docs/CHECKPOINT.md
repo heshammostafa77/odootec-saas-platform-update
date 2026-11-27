@@ -40,7 +40,10 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
   at 390 px: Audit Logs (844 px) and Status (682 px)**. The live window could not be resized (maximized), so a 390 px
   popup was measured from the page and the screenshots come from demo mode. Your theme was set back to light.
 - Results table in `docs/testing/portal-browser-test-plan.md`; PDF addendum "sections 11 and 12".
-- **Open:** fix Audit Logs and Status layout at phone width.
+- **Fixed and deployed:** PR #523 (`ef577a1`): the project pages' grid column is `minmax(0,1fr)`, so wide tables scroll
+  inside their boxes. Live UI 138 equalled a render of `c498f23`; diff only the UI bundle. Guarded upgrade
+  `platform-ui-preview` **139** (20:13:36–20:13:47 UTC); values unchanged, manifest equals render, portal 200/303/200.
+  Checked live at 390 px (popup measured from the page): Audit Logs, Status and History are 390 px wide.
 
 ## Browser test section 11 (failure cases) and check-message fixes: `platform-setup` 319 (2026-11-27, deployed)
 
