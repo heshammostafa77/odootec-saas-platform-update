@@ -6,6 +6,17 @@ info = observation), the result, what was seen, the build records it refers to (
 an optional restore operation id, and screenshots. Numbers come from data/builds.json and data/imports.json.
 """
 
+# First browser run, 26 Nov morning: read-only (screens opened, dialogs cancelled). Recorded in docs/CHECKPOINT.md.
+PART0 = [
+ ('1.1–1.4', 'Navigation and branches', 'The branch list, the top menu and each branch\'s tabs show what they should, with no browser errors.', 'Pass'),
+ ('2.1, 2.2', 'History and Connect as list', 'Each deploy appears once in History with its commits; Connect as lists the right Odoo users.', 'Pass (a merge-card tooltip showed "Merged-by:": fixed, PR #481)'),
+ ('3.1–3.3, 3.5', 'Builds, build logs, Roll back and Rebuild dialogs', 'Builds can be filtered, logs open, and the Roll back and Rebuild dialogs explain what will happen before anything changes.', 'Pass'),
+ ('4.1, 4.2, 4.4', 'Create Staging names, merge preview', 'Bad or duplicate Staging names are refused with clear messages; the merge preview shows commits and files, and Production is never offered as a source.', 'Pass'),
+ ('5.1–5.3, 5.5, 5.6', 'Backups and restore dialogs', 'Production and Staging backups are listed, and the Create, Restore and Load-a-Production-backup dialogs explain the risks.', 'Pass ("Kubernetes" in an old import message: fixed, PR #481)'),
+ ('6.1–6.3, 6.5', 'Logs, Monitor, Mails, Status', 'Logs hide health checks, charts draw, Staging mails open, and the Status page shows no internal names.', 'Pass (opening a mail never finished loading: fixed, PR #479)'),
+ ('7.1, 7.2', 'Project and Branch Settings', 'Settings pages show sizes, workers and branch options without changing anything.', 'Pass'),
+]
+
 PART1 = [
  dict(id='1', title='Push to a Staging branch', where='STG-1', builds=[('STG-1', '99818ca')],
       plain='A developer sends a small code change to a test copy of the shop (Staging). The platform should test it on a throwaway database first, then switch the Staging site to the new code without taking it offline.',
@@ -178,6 +189,9 @@ PART4 = [
 ]
 
 FINDINGS = [
+ ('Opening a Staging mail never finished loading (the page kept re-requesting it).', '6.3', 'PR #479 (UI 126)'),
+ ('An old failed import showed "Check Kubernetes events" to users.', '5.x', 'PR #481 (portal 306)'),
+ ('A History merge card\'s tooltip showed an internal "Merged-by:" line.', '2.1', 'PR #481 (UI 127)'),
  ('A code-only push ran no tests, so a push that only broke a test reached Production.', '7', 'PR #483 (portal 307)'),
  ('The merge dialog preselected Production even for a Development branch.', '16', 'PR #485 (portal 308)'),
  ('A failing migration was reported as a data-file error.', '14', 'PR #485 (portal 308)'),
