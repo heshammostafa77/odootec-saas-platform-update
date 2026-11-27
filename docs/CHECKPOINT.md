@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Proxmox NVMe temperatures and health (2026-11-27, PR open, not deployed)
+## Proxmox NVMe temperatures and health (2026-11-27, PR #513 open; host timer installed on hmlab2; portal not deployed)
 
 Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
 the drives' own High/Critical limits), an **NVMe temperatures** chart, **NVMe drive health** (SMART per
@@ -11,10 +11,13 @@ drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and r
 [monitoring README](../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health).
 
 - **Temperatures need no host change:** `node_hwmon_temp_celsius{chip=~"nvme_.+"}` is already scraped.
-- **SMART and ZFS need the host step (owner approval, not done):** `install-exporter.sh` now installs the
-  read-only `disk-health-textfile.py` + `hmlab-disk-health.timer` and adds `--collector.textfile` to
-  `hmlab-proxmox-exporter`. A one-off run piped over SSH on `hmlab2` (nothing installed) produced the
-  expected metrics. Until it is installed, the page shows temperatures and "No SMART readings".
+- **Host step done on `hmlab2` (owner approved, 2026-11-27 16:09 UTC):** installed
+  `/usr/local/lib/hmlab/disk-health-textfile.py`, `hmlab-disk-health.{service,timer}` (every 5 min) and
+  the exporter unit with `--collector.textfile` (old unit saved as
+  `/root/hmlab-proxmox-exporter.service.bak-20261127`). The node_exporter binary was not re-downloaded.
+  Prometheus has 105 `hmlab_nvme_*`/`hmlab_zpool_*` series; `up` is 1 for both hosts. Rollback: restore
+  the saved unit, `systemctl disable --now hmlab-disk-health.timer`, `daemon-reload`, restart the
+  exporter. **`hmlab` (10.0.0.50) is not done:** SSH from `k8s-cp01` failed host-key verification.
 - **Deploy:** portal (`proxmox-monitor.mjs`, plain module already in `setup.yaml`) and UI preview. UI
   package 277,572 bytes against the 286,720-byte budget.
 - **Live health check (read-only, 2026-11-27):** `nvme-fast` is ONLINE with no errors but is a **plain

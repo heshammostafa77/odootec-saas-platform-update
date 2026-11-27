@@ -17,7 +17,8 @@ NVMe or ZFS errors in the kernel log for the last 7 days.
 update the 980 PRO firmware to `5B2QGXA7` or later (Samsung's ISO or `nvme fw-download`/`fw-commit`),
 then rebuild the pool as two mirrors (section 7; about 3.6 TiB usable). Rebuilding means moving the VM
 disks off `nvme-fast` first. Watch the Portal page
-Infrastructure → Proxmox → NVMe drive health once the disk-health timer is installed
+Infrastructure → Proxmox → NVMe drive health (disk-health timer installed on `hmlab2` 2026-11-27; the page
+shows it once PR #513 is deployed)
 ([monitoring README](../../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health)).
 
 The original plan follows.
