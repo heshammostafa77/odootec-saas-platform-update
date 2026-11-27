@@ -120,9 +120,9 @@ filesystems**:
 - **Removed (owner decision):** the `pbs-16tb` storage, the PBS datastore, prune/verify jobs,
   token user, the `proxmox-backup-server` package and its apt source. The preinstalled
   `proxmox-backup-client` packages remain; they were upgraded 4.2.10 → 4.2.14.
-- **Leftover:** `nvme-fast/vm-202-fleece-0` and `-1` (56 KB each, empty) are still held open by
-  VM 202's QEMU, but they are outside the disk path (`info block` shows no copy-before-write
-  filter). Delete them with `zfs destroy` after VM 202 next restarts.
+- **Leftover (removed after the firmware reboot):** `nvme-fast/vm-202-fleece-0` and `-1` (56 KB each,
+  empty) stayed held open by VM 202's QEMU, outside the disk path, until the host reboot. They were
+  destroyed afterwards; see [Firmware update run](#firmware-update-run-2026-11-27).
 
 ### Old VMs on hmlab removed
 
@@ -234,7 +234,7 @@ the laptop**, because rebooting hmpve stops `k8s-cp01` and any session on it.
      and expect 0 errors.
    - **VMs:** `qm list`, all `onboot` VMs running with no manual step. This also proves the
      `hmlab-16tb` boot-race fix.
-   - **Leftovers:** `zfs destroy nvme-fast/vm-202-fleece-0` and `…-1`.
+   - **Leftovers:** `zfs destroy nvme-fast/vm-202-fleece-0` and `…-1` (done 2026-11-27).
    - **Kubernetes:** uncordon `k8s-w01` and `k8s-w02` and check pods, CNPG and the portals
      (step 6 of this runbook). `pve-zsync list` should resume.
    - **Baseline:** record `smartctl -A` for all four drives to compare against later.
@@ -273,7 +273,12 @@ of the 00:00 UTC backups.
   | nvme3 `S69ENX0RA03020N` | 52% | 76 | worst drive; replace first if it moves |
   | nvme4 `S69ENF0RA21585D` | 88% | 0 | was 89% at install (same day, old firmware) |
 
-- **Not done:** the `vm-202-fleece-0/1` leftovers were not destroyed (needs owner approval).
+- **Cleanup (owner approved, about 18:20 UTC):** `nvme-fast/vm-202-fleece-0` and `-1` were destroyed. VM
+  202's config still carries vzdump's bookkeeping line `fleecing-images:
+  nvme-fast:vm-202-fleece-0,nvme-fast:vm-202-fleece-1`. `qm set --delete` does not accept that key,
+  and it was left alone rather than hand-editing `/etc/pve`. It is harmless: the disk path is
+  unaffected, and vzdump is not used on these VMs.
+- **Replication after the window:** both `pve-zsync` jobs synced at 20:15 EET (18:15 UTC) and show `ok`.
 
 ## Why this runs from the laptop
 

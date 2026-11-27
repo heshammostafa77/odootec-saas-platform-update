@@ -26,7 +26,8 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
   errors; 23/23 CNPG healthy; portals and Store 200. Runbook step 3 corrected: install `unzip`,
   disable the storage before export, pause the `pve-zsync` cron, run the `fumagician` binary (not
   `fumagician.sh`). `unzip` stays installed on hmpve.
-- **Pending, owner:** approve `zfs destroy nvme-fast/vm-202-fleece-0` and `-1` (empty leftovers).
+- **Fleecing leftovers removed** (owner approved): `vm-202-fleece-0/1` destroyed. Both `pve-zsync` jobs synced
+  again at 18:15 UTC.
 - **Old copies removed:** the stale `unused` disks of VMs 202 and 203 on `hmlab-16tb` (81 GB) and of VMs 210
   and 211 on `local-lvm` (about 57 GB) were deleted. No VM has an `unused` disk left.
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
