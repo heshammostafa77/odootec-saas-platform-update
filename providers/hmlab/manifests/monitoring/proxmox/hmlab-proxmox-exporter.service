@@ -7,7 +7,7 @@ After=network-online.target
 User=nobody
 Group=nogroup
 EnvironmentFile=/etc/hmlab-proxmox-exporter
-ExecStart=/usr/local/lib/hmlab/proxmox-node-exporter --web.listen-address=${LISTEN_ADDRESS}:9100 --collector.disable-defaults --collector.cpu --collector.meminfo --collector.loadavg --collector.diskstats --collector.netdev --collector.hwmon
+ExecStart=/usr/local/lib/hmlab/proxmox-node-exporter --web.listen-address=${LISTEN_ADDRESS}:9100 --collector.disable-defaults --collector.cpu --collector.meminfo --collector.loadavg --collector.diskstats --collector.netdev --collector.hwmon --collector.textfile --collector.textfile.directory=/var/lib/hmlab-proxmox-exporter
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict

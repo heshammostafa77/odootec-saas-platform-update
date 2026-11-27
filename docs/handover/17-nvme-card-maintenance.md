@@ -1,6 +1,28 @@
 # 17 — NVMe card install on hmlab2: shutdown and storage runbook
 
-**Status: plan, not yet run (written 2026-11-27).** The owner is adding a PCIe card that holds
+**Status (2026-11-27, read-only check from `k8s-cp01`): the card is installed and `nvme-fast` exists,
+but it was built as a plain stripe, not the striped mirrors below.** `zpool status`: four Samsung 980 PRO
+2 TB drives as four top-level disks, ONLINE, no errors, never scrubbed, 7.25 T, about 75 GB used by the
+disks of VMs 202, 203, 210 and 211. **One drive failure loses the whole pool.**
+
+**[live] Drive health (`smartctl`, 2026-11-27):** all five NVMe drives pass the SMART self-assessment with
+critical warning 0x00. The four 980 PROs are used drives (about 14,790 power-on hours, 85 power cycles) on
+firmware **`3B2QGXA7`**, the version with Samsung's known fault that uses up spare blocks and can make a
+drive fail without warning (fixed in `5B2QGXA7`). They already show it: available spare 81 %, 82 %, 52 %
+and 89 % at 0–1 % wear. nvme1 (serial ending 3061K) has 18 and nvme3 (ending 3020N) 76 media and data
+integrity errors. The boot disk (nvme0, PM981a) is healthy: spare 100 %, 5 % used, no media errors. No
+NVMe or ZFS errors in the kernel log for the last 7 days.
+
+**Recommended before relying on the pool (owner decision, maintenance window, after a backup):**
+update the 980 PRO firmware to `5B2QGXA7` or later (Samsung's ISO or `nvme fw-download`/`fw-commit`),
+then rebuild the pool as two mirrors (section 7; about 3.6 TiB usable). Rebuilding means moving the VM
+disks off `nvme-fast` first. Watch the Portal page
+Infrastructure → Proxmox → NVMe drive health once the disk-health timer is installed
+([monitoring README](../../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health)).
+
+The original plan follows.
+
+**Plan written 2026-11-27 (before the install).** The owner is adding a PCIe card that holds
 four M.2 NVMe SSDs (2 TB each) to the Proxmox host `hmlab2`. The goal is fast writes.
 
 ## Why this runs from the laptop

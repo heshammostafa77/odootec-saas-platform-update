@@ -3,6 +3,25 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Proxmox NVMe temperatures and health (2026-11-27, PR open, not deployed)
+
+Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
+the drives' own High/Critical limits), an **NVMe temperatures** chart, **NVMe drive health** (SMART per
+drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and reasons. Guide:
+[monitoring README](../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-temperatures-and-health).
+
+- **Temperatures need no host change:** `node_hwmon_temp_celsius{chip=~"nvme_.+"}` is already scraped.
+- **SMART and ZFS need the host step (owner approval, not done):** `install-exporter.sh` now installs the
+  read-only `disk-health-textfile.py` + `hmlab-disk-health.timer` and adds `--collector.textfile` to
+  `hmlab-proxmox-exporter`. A one-off run piped over SSH on `hmlab2` (nothing installed) produced the
+  expected metrics. Until it is installed, the page shows temperatures and "No SMART readings".
+- **Deploy:** portal (`proxmox-monitor.mjs`, plain module already in `setup.yaml`) and UI preview. UI
+  package 277,572 bytes against the 286,720-byte budget.
+- **Live health check (read-only, 2026-11-27):** `nvme-fast` is ONLINE with no errors but is a **plain
+  stripe** (no redundancy) and never scrubbed. All five drives pass SMART, critical warning 0. The four
+  980 PROs run firmware `3B2QGXA7` (known spare-loss fault) and show spare 81/82/52/89 %; nvme1 and nvme3
+  have 18 and 76 media errors. Details and recommendation: [doc 17](handover/17-nvme-card-maintenance.md).
+
 ## External-disk backup: third run on both disks (2026-11-26)
 
 `providers/hmlab/ext-backup/run.sh` (unchanged) ran onto **both external disks**. Each now
