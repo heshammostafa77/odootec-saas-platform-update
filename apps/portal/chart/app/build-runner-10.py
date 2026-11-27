@@ -107,7 +107,10 @@ def extract():
             if target.endswith('.py'):
                 ast.parse(content, filename=target)
             if target.endswith('.xml'):
-                ET.fromstring(content)
+                try:
+                    ET.fromstring(content)
+                except ET.ParseError as error:
+                    raise ValueError('Invalid XML in ' + '/'.join(addon_path) + ': ' + str(error))
             write_file(target, content)
     finally:
         source.close()

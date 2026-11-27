@@ -707,6 +707,13 @@ test('failure reasons name failed tests, the real exception and its file, not th
    "SyntaxError: expected ':'"].join('\n')), "SyntaxError: expected ':' in e2e_probe/models/probe.py line 11");
  assert.equal(failureReason(['Traceback (most recent call last):','  File "/work/addons/e2e_probe/migrations/20.0.1.0.2/pre-migrate.py", line 8, in migrate',
    'RuntimeError: drill',...runnerWrapper].join('\n')), 'RuntimeError: drill in e2e_probe/migrations/20.0.1.0.2/pre-migrate.py line 8');
+ // Browser test 11.3: Odoo raises a bare Exception whose cause is on the next line; it must win over the generic CRITICAL line.
+ assert.equal(failureReason([odooLog('INFO','odoo.modules.loading','loading e2e_probe/security/ir.access.csv'),
+   odooLog('CRITICAL','odoo.service.server','Failed to initialize database `odoo`.'),'Traceback (most recent call last):',
+   '  File "/usr/lib/python3/dist-packages/odoo/tools/convert.py", line 775, in convert_csv_import',
+   'Exception: Module loading e2e_probe failed: file e2e_probe/security/ir.access.csv could not be processed:',
+   "No matching record found for name 'e2e.missing.model' in field 'Model'",...runnerWrapper].join('\n')),
+   "Exception: Module loading e2e_probe failed: file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model' in field 'Model'");
  // A post-migration runs after the data files load: the migration is named, not the last data file (browser test 10.14).
  assert.equal(failureReason([odooLog('INFO','odoo.modules.loading','loading e2e_probe/data/probe.xml'),'Traceback (most recent call last):',
    '  File "/odoo/odoo/modules/migration.py", line 190, in migrate_module','  File "/work/addons/e2e_probe/migrations/20.0.1.0.9/post-migrate.py", line 2, in migrate',

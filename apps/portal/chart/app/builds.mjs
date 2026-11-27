@@ -85,10 +85,12 @@ export function failureReason(log) {
   const wrapper = /^(subprocess\.)?CalledProcessError\b|^SystemExit\b/;
   let exceptionAt = -1;
   for (let index = lines.length - 1; index >= 0; index--) {
-    if (/^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Warning)\b(:|$)/.test(lines[index]) && !wrapper.test(lines[index])) { exceptionAt = index; break; }
+    if (/^(?:[A-Za-z_][\w.]*)?(Error|Exception|Exit|Interrupt|Warning)\b(:|$)/.test(lines[index]) && !wrapper.test(lines[index])) { exceptionAt = index; break; }
   }
   if (exceptionAt >= 0) {
     let reason = lines[exceptionAt];
+    // Odoo ends some messages with a colon and puts the cause on the next line ("file … could not be processed:").
+    if (reason.endsWith(':') && lines[exceptionAt + 1]?.trim()) reason += ' ' + lines[exceptionAt + 1].trim();
     // Only this exception's own traceback: an earlier, unrelated traceback must not name the file.
     const before = lines.slice(Math.max(0, exceptionAt - 40), exceptionAt);
     const start = before.findLastIndex(line => /^Traceback \(most recent call last\)/.test(line));
@@ -97,7 +99,7 @@ export function failureReason(log) {
     // Repository code in the traceback (a migration, a model, a syntax error) is where to look; otherwise the data file
     // Odoo was loading (an XML or CSV error raised inside Odoo itself).
     if (file) reason += ' in ' + /"\/work\/addons\/([^"]+)", line (\d+)/.exec(file).slice(1).join(' line ');
-    else if (loading && /\//.test(loading)) reason += ' while loading ' + loading;
+    else if (loading && /\//.test(loading) && !reason.includes(loading)) reason += ' while loading ' + loading;
     return reason.slice(0, 600);
   }
   const error = [...lines].reverse().map(line => odooLine.exec(line)).find(entry => entry && ['ERROR', 'CRITICAL'].includes(entry[1]));
