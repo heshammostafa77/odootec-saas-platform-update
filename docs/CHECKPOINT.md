@@ -16,8 +16,10 @@ The 4×2 TB NVMe card is installed and the ZFS pool `nvme-fast` is registered in
   portal, Store and Demos portal answered 200.
 - **Drives are used:** about 14,800 power-on hours. `S69ENX0RA03020N` has 76 media errors and 52% spare;
   `S69ENX0RA03061K` has 18 media errors. Watch them.
-- **Open:** the old disk copies are still attached as `unused` (stale since the move; remove later);
-  `hmlab-16tb` did not mount at boot, so fix that before the next host reboot.
+- **Boot race fixed (not yet proven by a reboot):** `hmlab-16tb` mounted about 30 s after guest auto-start, so
+  VMs 201–204 failed to start. The drop-in `pve-guests.service.d/wait-hmlab-16tb.conf`
+  (`WantsMountsFor=/mnt/pve/hmlab-16tb`) is loaded. Confirm at the next host restart.
+- **Open:** the old disk copies are still attached as `unused` (stale since the move; remove later).
 
 ## External-disk backup: third run on both disks (2026-11-26)
 

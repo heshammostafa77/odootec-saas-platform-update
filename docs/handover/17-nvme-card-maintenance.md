@@ -67,11 +67,21 @@ to `local-lvm`), `zpool destroy nvme-fast`, recreate it as `mirror 3020N 21598D 
 - The old `unused` copies are frozen at about 17:20 UTC; going back to them loses later writes.
   Remove them (`qm disk unlink <vmid> --idlist unused0,unused1 --force`) only once the owner is
   satisfied. Until then they use about 110 GB on `hmlab-16tb` and space in `local-lvm`.
-- At the first boot after the card install, `hmlab-16tb` (`/dev/sdb1`) was **not mounted**, so
-  VMs 201–204 failed to start ("directory is expected to be a mount point") until it was
-  mounted by hand. It is mounted now. Fix the boot-time mount before the next host reboot.
-- VM 201 and 202–204 still have their cloud-init disks on `hmlab-16tb`, so they also need that
-  disk mounted to start.
+- **Fixed, not yet proven by a reboot: `hmlab-16tb` mounted too late at boot.** The fstab entry is
+  correct (`UUID=d5174cce-… /mnt/pve/hmlab-16tb ext4 defaults,nofail 0 2`). At the 17:13 EET
+  boot, Proxmox's guest auto-start (`pve-guests.service`) ran at 17:13:37. The HDD mount only
+  came up at 17:14:06, about 30 s later, because `nofail` stops boot waiting for it. VMs 201–204
+  failed to start ("directory is expected to be a mount point") and were started by hand. All
+  four need the disk: VM 204 lives on it, and 201–204 keep their cloud-init disks there.
+  The fix is a drop-in added at 17:39 EET:
+  `/etc/systemd/system/pve-guests.service.d/wait-hmlab-16tb.conf` containing
+  `[Unit]` / `WantsMountsFor=/mnt/pve/hmlab-16tb`. It makes guest auto-start wait for the mount
+  job. `WantsMountsFor` was chosen over `RequiresMountsFor` so that, if the HDD fails, the VMs
+  on NVMe still start, after the 90 s device timeout. **[live]** Checked 2026-11-27: the
+  drop-in is loaded (`DropInPaths`, `NeedDaemonReload=no`), and the mount is in
+  `pve-guests.service`'s `After=` list. It is not proven by a reboot yet; at the next planned
+  host restart, check that `qm list` shows all `onboot` VMs running with no manual step. The
+  drop-in is outside `/etc/pve`; if the host is rebuilt, recreate it.
 
 ## Why this runs from the laptop
 
