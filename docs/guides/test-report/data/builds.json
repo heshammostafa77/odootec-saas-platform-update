@@ -1,0 +1,1850 @@
+[
+{
+"sha": "99818ca270e8025c4b544a153acad4d78eddadbc",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:14:36.611Z",
+"updatedAt": "2026-11-26T13:15:48.333Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:14:36.611Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:14:43.130Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:15:16.490Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:15:20.976Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:15:39.196Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:15:48.333Z"
+}
+],
+"commitMessage": "E2E scenario 1: push to STG-1",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "2b23a38806327b8c537d03855d16a3f3819dee60",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:16:38.108Z",
+"updatedAt": "2026-11-26T13:18:10.066Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:16:38.108Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:16:43.422Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:17:19.862Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T13:17:24.312Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:17:36.636Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:17:45.746Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:18:03.934Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:18:10.066Z"
+}
+],
+"commitMessage": "Merge STG-1 into STG-2 via OdooTec",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "784744f8daae48b23cd2485f28090609ba496b7e",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-26T13:19:10.629Z",
+"updatedAt": "2026-11-26T13:19:20.987Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:19:10.629Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:19:14.909Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T13:19:20.987Z"
+}
+],
+"commitMessage": "E2E scenario 3: syntax error on STG-2",
+"message": "Checks failed: SyntaxError: invalid syntax in e2e_probe/models/probe.py line 18\n    return compile(source, filename, mode, flags,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/addons/e2e_probe/models/probe.py\", line 18\n    def e2e_scenario_3_broken(:\n                              ^\nSyntaxError: invalid syntax",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "SyntaxError: invalid syntax in e2e_probe/models/probe.py line 18"
+},
+{
+"sha": "c0bf4f7fe15267b5b44f0751693edf9e88efb191",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:21:20.379Z",
+"updatedAt": "2026-11-26T13:22:24.526Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:21:20.379Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:21:25.471Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:21:58.843Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:22:03.231Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:22:18.397Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:22:24.526Z"
+}
+],
+"commitMessage": "E2E scenario 9: STG-1 side of a conflict",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "9f1668866d7070f5fff550fe3de0f2948881904a",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:23:58.728Z",
+"updatedAt": "2026-11-26T13:25:07.532Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:23:58.728Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:24:05.378Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:24:38.732Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:24:43.236Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:25:01.437Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:25:07.532Z"
+}
+],
+"commitMessage": "E2E scenario 9: resolve conflict and fix the STG-2 syntax error",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "7b5bf02b63243b53af10df5009e90fa066aadbfd",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:26:28.403Z",
+"updatedAt": "2026-11-26T13:27:38.400Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:26:28.403Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:26:33.297Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:27:06.654Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:27:11.057Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:27:29.266Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:27:38.400Z"
+}
+],
+"commitMessage": "E2E scenario 11: concurrent push to STG-2",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "2805b6c136ee088c52d118a39347b2e6bbd38908",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:28:26.997Z",
+"updatedAt": "2026-11-26T13:29:41.770Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:28:26.997Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:28:33.515Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:29:06.891Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:29:11.319Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:29:20.486Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:29:32.631Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:29:41.770Z"
+}
+],
+"commitMessage": "Merge STG-1 into PRD via OdooTec",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "f4bd62cff3767caba536f072a8e8f16199d4208d",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:30:26.430Z",
+"updatedAt": "2026-11-26T13:31:42.218Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:30:26.430Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:30:30.763Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:31:07.187Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:31:11.794Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:31:20.939Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:31:33.082Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:31:42.218Z"
+}
+],
+"commitMessage": "Roll back PRD to e8f9603 via OdooTec",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "22bcd0575c3a167c96f565be2f8e831f85a87d92",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:32:45.772Z",
+"updatedAt": "2026-11-26T13:34:04.253Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:32:45.772Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:32:52.784Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:33:26.302Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:33:30.771Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:33:39.918Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:33:55.101Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:34:04.253Z"
+}
+],
+"commitMessage": "E2E scenario 7: failing unit test on PRD",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "ea80958dbf27c1562ca07efe6afbbf861f98ebf3",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "failed",
+"createdAt": "2026-11-26T13:46:30.568Z",
+"updatedAt": "2026-11-26T13:47:06.770Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:46:30.568Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:46:36.306Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T13:47:06.770Z"
+}
+],
+"commitMessage": "Scenario 7 rerun: push with a failing test to PRD",
+"message": "Checks failed: Tests failed (1 failed, 0 error(s) of 1 tests): TestProbe.test_release_record (e2e_probe): AssertionError: False is not true\n           ^^^^^^^^^^^^^^^\n  File \"/runner/runner.py\", line 315, in _execute\n    subprocess.run(command, check=True)\n  File \"/usr/lib/python3.12/subprocess.py\", line 571, in run\n    raise CalledProcessError(retcode, process.args,\nsubprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=/opt/hmlab/add",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "Tests failed (1 failed, 0 error(s) of 1 tests): TestProbe.test_release_record (e2e_probe): AssertionError: False is not true"
+},
+{
+"sha": "51b366b1558df94e5642ea4310a3408032b17639",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:48:23.115Z",
+"updatedAt": "2026-11-26T13:49:38.889Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:48:23.115Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:48:30.300Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:49:03.685Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:49:08.116Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:49:17.299Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:49:29.463Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:49:38.889Z"
+}
+],
+"commitMessage": "Restore the passing probe test on PRD",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "78f34f29bc71d39833eade24004cee5709aa9e92",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:50:34.066Z",
+"updatedAt": "2026-11-26T13:52:08.678Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:50:34.066Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:50:42.055Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:51:15.441Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T13:51:19.819Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:51:35.206Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:51:41.290Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:52:02.545Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:52:08.678Z"
+}
+],
+"commitMessage": "Scenario 12: bump e2e_probe to 20.0.1.0.9 on STG-1",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "c31b9ade8a41ea1f9be9473900c1e6184bee8314",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:52:55.869Z",
+"updatedAt": "2026-11-26T13:54:06.629Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:52:55.869Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:53:01.413Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:53:34.777Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:53:39.274Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:53:57.486Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:54:06.629Z"
+}
+],
+"commitMessage": "Scenario 13: change probe note to v1.0.2 without a version bump",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "c18e163953ccdb3ade72ce537b3b63a88586c80d",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "superseded",
+"createdAt": "2026-11-26T13:54:48.372Z",
+"updatedAt": "2026-11-26T13:55:31.497Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:54:48.372Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:54:53.690Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:55:27.080Z"
+},
+{
+"phase": "superseded",
+"at": "2026-11-26T13:55:31.497Z"
+}
+],
+"commitMessage": "Scenario 14: add a failing 20.0.1.0.9 migration",
+"message": "Newer commit arrived before production was changed",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "97065318faad63b35663d1616842bf20d7b9f2f7",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-26T13:55:15.277Z",
+"updatedAt": "2026-11-26T13:56:06.161Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:55:15.277Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:55:38.825Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T13:56:06.161Z"
+}
+],
+"commitMessage": "Scenario 14: bump e2e_probe to 20.0.1.0.9 on STG-2",
+"message": "Checks failed: RuntimeError: Scenario 14: deliberate migration failure while loading e2e_probe/data/probe.xml\n           ^^^^^^^^^^^^^^^\n  File \"/runner/runner.py\", line 315, in _execute\n    subprocess.run(command, check=True)\n  File \"/usr/lib/python3.12/subprocess.py\", line 571, in run\n    raise CalledProcessError(retcode, process.args,\nsubprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=/opt/hmlab/addons,/mnt/extra-addons,/work/ad",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "RuntimeError: Scenario 14: deliberate migration failure while loading e2e_probe/data/probe.xml"
+},
+{
+"sha": "6fd2f94dccb78ba696fba499283b18563cf481dd",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:57:00.906Z",
+"updatedAt": "2026-11-26T13:58:36.373Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:57:00.906Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:57:06.347Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T13:57:42.783Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T13:57:50.524Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T13:58:02.859Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T13:58:11.976Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T13:58:30.188Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T13:58:36.373Z"
+}
+],
+"commitMessage": "Scenario 14 fix-forward: remove the failing migration",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "7159ef01ebf53130e0fc60f72408d1dd3d5921e1",
+"branch": "dev-s16",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T13:59:29.172Z",
+"updatedAt": "2026-11-26T14:02:30.346Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T13:59:29.172Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T13:59:34.425Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T14:02:30.346Z"
+}
+],
+"commitMessage": "Scenario 16: change on Development branch dev-s16",
+"message": "Development checks passed; production was not changed",
+"modulePlan": null,
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "2676efc765e79abd1d98f757e360357e30f4d9b8",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-26T14:03:18.245Z",
+"updatedAt": "2026-11-26T14:04:25.854Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T14:03:18.245Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T14:03:23.513Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T14:03:59.947Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T14:04:04.497Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T14:04:19.712Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T14:04:25.854Z"
+}
+],
+"commitMessage": "Merge dev-s16 into STG-2 via OdooTec",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "c31b9ade8a41ea1f9be9473900c1e6184bee8314",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-26T14:05:06.476Z",
+"updatedAt": "2026-11-26T14:07:09.180Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T14:05:06.476Z"
+},
+{
+"phase": "copying",
+"at": "2026-11-26T14:05:12.149Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T14:05:21.281Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T14:05:54.688Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T14:05:59.007Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T14:06:14.418Z"
+},
+{
+"phase": "refreshing",
+"at": "2026-11-26T14:06:23.555Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T14:06:38.747Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T14:07:00.012Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T14:07:09.180Z"
+}
+],
+"commitMessage": "Scenario 13: change probe note to v1.0.2 without a version bump",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "94fe6e522c449d1f647bcfbe61c20764eb8a7fea",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T14:08:06.643Z",
+"updatedAt": "2026-11-26T14:09:43.424Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T14:08:06.643Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T14:08:13.370Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T14:08:49.867Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T14:08:53.988Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T14:09:09.549Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T14:09:18.690Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T14:09:33.891Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T14:09:43.424Z"
+}
+],
+"commitMessage": "Merge STG-1 into PRD via OdooTec",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "50191c68962a7b2cd9994785e88bb86638287a1f",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T19:25:14.170Z",
+"updatedAt": "2026-11-26T19:26:50.526Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:25:14.170Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T19:25:20.132Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T19:25:56.655Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T19:26:00.922Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:26:13.938Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T19:26:26.119Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T19:26:41.337Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T19:26:50.526Z"
+}
+],
+"commitMessage": "Scenario 20: bump e2e_probe to 20.0.1.0.10 on PRD",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "d2c93d158ede8e65dd837a7d2d74fd6e5c533fce",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T19:29:11.444Z",
+"updatedAt": "2026-11-26T19:30:28.095Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:29:11.444Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T19:29:17.233Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T19:29:50.625Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:29:54.559Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T19:30:03.712Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T19:30:15.892Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T19:30:28.095Z"
+}
+],
+"commitMessage": "Roll back PRD to 94fe6e5 via OdooTec",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "d730028c03030efbab6bcbd3e5eda4c56af82dee",
+"branch": "PRD",
+"project": "odoo10-test",
+"environment": "odoo10-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T19:55:26.536Z",
+"updatedAt": "2026-11-26T19:56:28.912Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:55:26.536Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T19:55:29.673Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T19:55:53.978Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:55:58.362Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T19:56:07.520Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T19:56:16.672Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T19:56:28.912Z"
+}
+],
+"commitMessage": "Test 9.2: README push to Odoo 10 PRD",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": [
+"Odoo 10: repository tests are not run by the platform checks."
+],
+"failureReason": null
+},
+{
+"sha": "84f29440df958c7eb66882af96c0c716a01348cd",
+"branch": "PRD",
+"project": "odoo10-test",
+"environment": "odoo10-test",
+"phase": "failed",
+"createdAt": "2026-11-26T19:57:13.932Z",
+"updatedAt": "2026-11-26T19:57:26.986Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:57:13.932Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T19:57:17.829Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T19:57:26.986Z"
+}
+],
+"commitMessage": "Test 9.3: Odoo 10 manifest with a syntax error",
+"message": "Checks failed: SyntaxError: invalid syntax in probe10/__manifest__.py line 1\n  File \"/usr/lib/python2.7/ast.py\", line 37, in parse\n    return compile(source, filename, mode, PyCF_ONLY_AST)\n  File \"/work/addons/probe10/__manifest__.py\", line 1\n    {'name': 'Probe 10', 'version': '10.0.1.0.0',, 'depends': ['base']}\n                                                 ^\nSyntaxError: invalid syntax",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "SyntaxError: invalid syntax in probe10/__manifest__.py line 1"
+},
+{
+"sha": "9dfcbff8b960b55456d7456533934a05fd944524",
+"branch": "PRD",
+"project": "odoo10-test",
+"environment": "odoo10-test",
+"phase": "succeeded",
+"createdAt": "2026-11-26T19:57:57.130Z",
+"updatedAt": "2026-11-26T19:59:05.759Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:57:57.130Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-26T19:58:00.769Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-26T19:58:28.122Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:58:32.176Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-26T19:58:41.330Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-26T19:58:53.494Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-26T19:59:05.759Z"
+}
+],
+"commitMessage": "Test 9.3 cleanup: remove the broken manifest",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": [
+"Odoo 10: repository tests are not run by the platform checks."
+],
+"failureReason": null
+},
+{
+"sha": "a6131542b03a1ed1db5ce88c31b274a97b6280e5",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-27T18:58:36.178Z",
+"updatedAt": "2026-11-27T18:58:49.222Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T18:58:36.178Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T18:58:43.137Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-27T18:58:49.222Z"
+}
+],
+"commitMessage": "Section 11: 11.1 broken XML data file",
+"message": "Checks failed: xml.etree.ElementTree.ParseError: mismatched tag: line 5, column 35",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "xml.etree.ElementTree.ParseError: mismatched tag: line 5, column 35"
+},
+{
+"sha": "b6218548a01876e585eb1883c97c31ac220793c8",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T18:59:39.289Z",
+"updatedAt": "2026-11-27T19:00:35.031Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T18:59:39.289Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T18:59:44.800Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:00:09.135Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:00:13.641Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:00:28.839Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:00:35.031Z"
+}
+],
+"commitMessage": "Section 11: revert 11.1",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "106cdeb368dd365c18261cc712fb8619da058b79",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-27T19:01:11.547Z",
+"updatedAt": "2026-11-27T19:01:40.910Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:01:11.547Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:01:19.634Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-27T19:01:40.910Z"
+}
+],
+"commitMessage": "Section 11: 11.2 missing dependency",
+"message": "Checks failed: odoo.exceptions.UserError: You try to upgrade the module e2e_probe that depends on the module: e2e_missing_dep.\n           ^^^^^^^^^^^^^^^\n  File \"/runner/runner.py\", line 315, in _execute\n    subprocess.run(command, check=True)\n  File \"/usr/lib/python3.12/subprocess.py\", line 571, in run\n    raise CalledProcessError(retcode, process.args,\nsubprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=/opt/hmlab/addons,/mnt/extr",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "odoo.exceptions.UserError: You try to upgrade the module e2e_probe that depends on the module: e2e_missing_dep."
+},
+{
+"sha": "d736fa5e95348b1a92c3e2cccb08b47dd6ab1dc4",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:02:04.708Z",
+"updatedAt": "2026-11-27T19:03:02.721Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:02:04.708Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:02:09.589Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:02:33.907Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:02:38.368Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:02:53.563Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:03:02.721Z"
+}
+],
+"commitMessage": "Section 11: revert 11.2",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "cfe49a006616d3b25e33f20fbf50cccb83fd5356",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-27T19:03:35.592Z",
+"updatedAt": "2026-11-27T19:03:59.879Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:03:35.592Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:03:41.638Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-27T19:03:59.879Z"
+}
+],
+"commitMessage": "Section 11: 11.3 broken access CSV row",
+"message": "Checks failed: Failed to initialize database `odoo`.\n           ^^^^^^^^^^^^^^^\n  File \"/runner/runner.py\", line 315, in _execute\n    subprocess.run(command, check=True)\n  File \"/usr/lib/python3.12/subprocess.py\", line 571, in run\n    raise CalledProcessError(retcode, process.args,\nsubprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init', '--without-demo=all', '--load=base,web,hmlab_shared_state', '--addons-path=/opt/hmlab/addons,/mnt/extra-addons,/work/addons', '-u', 'e2e_probe', '--test-enable', '--test-tags=/",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "Failed to initialize database `odoo`."
+},
+{
+"sha": "329726f4c730f5e95965725382582735a994aae9",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:04:54.325Z",
+"updatedAt": "2026-11-27T19:05:52.140Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:04:54.325Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:04:59.319Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:05:26.671Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:05:30.783Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:05:45.969Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:05:52.140Z"
+}
+],
+"commitMessage": "Section 11: revert 11.3",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "36b4e57a1ce9bef7348effd22378eca868f1fc0e",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "superseded",
+"createdAt": "2026-11-27T19:06:22.623Z",
+"updatedAt": "2026-11-27T19:06:58.988Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:06:22.623Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:06:30.248Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:06:54.574Z"
+},
+{
+"phase": "superseded",
+"at": "2026-11-27T19:06:58.988Z"
+}
+],
+"commitMessage": "Section 11: 11.4 push A",
+"message": "Newer commit arrived before production was changed",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "a8e70fd360b5b183dbca805301802c678eb5d8cb",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:06:32.890Z",
+"updatedAt": "2026-11-27T19:07:59.199Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:06:32.890Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:07:06.074Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:07:33.457Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:07:37.869Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:07:53.093Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:07:59.199Z"
+}
+],
+"commitMessage": "Section 11: 11.4 push B",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "703b781927f73fa4a47f11a62f7c465db9b0eccf",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:08:28.265Z",
+"updatedAt": "2026-11-27T19:09:26.837Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:08:28.265Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:08:33.685Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:09:01.073Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:09:05.523Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:09:20.725Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:09:26.837Z"
+}
+],
+"commitMessage": "Section 11: 11.5 push C",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "41f88ba27d16ad84cd01e3dd717be79f1407e550",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:12:08.593Z",
+"updatedAt": "2026-11-27T19:13:08.035Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:12:08.593Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:12:15.313Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:12:39.643Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:12:43.689Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:12:58.906Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:13:08.035Z"
+}
+],
+"commitMessage": "Section 11: 11.5 push D (first)",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "e4be0ccc7baccbc00508fc0aa6c6b44dc2c52c08",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:13:36.217Z",
+"updatedAt": "2026-11-27T19:14:32.796Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:13:36.217Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:13:42.662Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:14:07.004Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:14:11.413Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:14:26.647Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:14:32.796Z"
+}
+],
+"commitMessage": "Section 11: 11.5 push D2",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "ca9ba0a424d225eb8ccc08f33c54773514c77793",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:14:15.856Z",
+"updatedAt": "2026-11-27T19:15:30.301Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:14:15.856Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:14:40.177Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:15:04.654Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:15:08.994Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:15:24.185Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:15:30.301Z"
+}
+],
+"commitMessage": "Section 11: 11.5 push E during D2 rollout",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "a2caa8fa004309500886320b35d3b0b83e7ae4c3",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:16:00.369Z",
+"updatedAt": "2026-11-27T19:16:55.588Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:16:00.369Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:16:05.448Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:16:29.767Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:16:34.177Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:16:49.465Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:16:55.588Z"
+}
+],
+"commitMessage": "Section 11: 11.6 push F",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "3d0dacb4d3a5b76d6721df22cb3de186d32c8e12",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-27T19:39:21.941Z",
+"updatedAt": "2026-11-27T19:39:35.895Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:39:21.941Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:39:29.780Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-27T19:39:35.895Z"
+}
+],
+"commitMessage": "Section 11: 11.1 recheck broken XML (portal 319)",
+"message": "Checks failed: ValueError: Invalid XML in e2e_probe/data/probe.xml: mismatched tag: line 5, column 35",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "ValueError: Invalid XML in e2e_probe/data/probe.xml: mismatched tag: line 5, column 35"
+},
+{
+"sha": "5746c9dae5493557173cc6572027307b63bc29e4",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "failed",
+"createdAt": "2026-11-27T19:39:40.565Z",
+"updatedAt": "2026-11-27T19:40:07.964Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:39:40.565Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:39:46.673Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-27T19:40:07.964Z"
+}
+],
+"commitMessage": "Section 11: 11.3 recheck broken access CSV (portal 319)",
+"message": "Checks failed: Exception: Module loading e2e_probe failed: file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model' in field 'Model'\n           ^^^^^^^^^^^^^^^\n  File \"/runner/runner.py\", line 318, in _execute\n    subprocess.run(command, check=True)\n  File \"/usr/lib/python3.12/subprocess.py\", line 571, in run\n    raise CalledProcessError(retcode, process.args,\nsubprocess.CalledProcessError: Command '['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0', '--stop-after-init', '--without-demo=all', '--load=base,we",
+"modulePlan": null,
+"warnings": null,
+"failureReason": "Exception: Module loading e2e_probe failed: file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model' in field 'Model'"
+},
+{
+"sha": "fbb08e5e6ffab4df36eb546f88aca40951f9a5e4",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:40:15.689Z",
+"updatedAt": "2026-11-27T19:41:19.395Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:40:15.689Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:40:23.083Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:40:50.502Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:40:54.939Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:41:10.160Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:41:19.395Z"
+}
+],
+"commitMessage": "Section 11: revert 11.3 recheck",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "863e0e7d9317602994ff0347f1533b5113ff1cb0",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:42:51.495Z",
+"updatedAt": "2026-11-27T19:44:00.627Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:42:51.495Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:42:58.061Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:43:25.476Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-27T19:43:29.783Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:43:38.963Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:43:51.153Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:44:00.627Z"
+}
+],
+"commitMessage": "Implement migration check in post-migrate.pyTest 11.7: add a migration that fails only on the real Production database",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "60a77ed4a4774ab4c0f7df2b9b978bce4f77457f",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "rolled_back",
+"createdAt": "2026-11-27T19:44:33.393Z",
+"updatedAt": "2026-11-27T19:46:05.198Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:44:33.393Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:44:38.223Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:45:05.618Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-27T19:45:10.045Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-27T19:45:25.497Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:45:34.661Z"
+},
+{
+"phase": "restoring",
+"at": "2026-11-27T19:45:43.825Z"
+},
+{
+"phase": "recovering",
+"at": "2026-11-27T19:45:56.001Z"
+},
+{
+"phase": "rolled_back",
+"at": "2026-11-27T19:46:05.198Z"
+}
+],
+"commitMessage": "Bump version to 20.0.1.0.10Test 11.7: bump e2e_probe to 20.0.1.0.10 (upgrade fails on Production only)",
+"message": "Rolled back: RuntimeError: Test 11.7: this migration fails on the real Production database only in e2e_probe/migrations/20.0.1.0.10/post-migrate.py line 6\nPrevious database and code restored",
+"modulePlan": {
+"install": [],
+"upgrade": [
+"e2e_probe"
+]
+},
+"warnings": null,
+"failureReason": "RuntimeError: Test 11.7: this migration fails on the real Production database only in e2e_probe/migrations/20.0.1.0.10/post-migrate.py line 6"
+},
+{
+"sha": "f75c490bdcbccb968ed52c55668abab54690f612",
+"branch": "PRD",
+"project": "build-e2e-test",
+"environment": "build-e2e-test",
+"phase": "succeeded",
+"createdAt": "2026-11-27T19:46:44.232Z",
+"updatedAt": "2026-11-27T19:47:49.091Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-27T19:46:44.232Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-27T19:46:49.825Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-27T19:47:17.191Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-27T19:47:21.620Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-27T19:47:30.789Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-27T19:47:42.969Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-27T19:47:49.091Z"
+}
+],
+"commitMessage": "Test 11.7 cleanup: remove the drill migration and version bump",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+}
+]
