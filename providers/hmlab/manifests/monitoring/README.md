@@ -154,7 +154,8 @@ If one fires:
 4. Spare or media errors rising: plan a replacement of that drive; check its mirror partner first.
 
 Apply after review: `kubectl apply -f providers/hmlab/manifests/monitoring/alerts.yaml` (validate first with
-`--dry-run=server`). `hmlab` has no disk-health timer yet, so its `replica` pool is not covered.
+`--dry-run=server`). Both hosts run the disk-health timer. hmlab's `replica` pool is on a SATA SSD, whose
+SMART data the collector does not read (NVMe only); its pool state and errors are covered.
 
 ## Proxmox NVMe temperatures and health
 

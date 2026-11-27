@@ -54,8 +54,15 @@ route to `hmr@odootec.com`. The Proxmox page shows firing disk alerts in a banne
   200/303/200, bundle has the banner. Prometheus loaded all 10 rules (health ok).
 - **Firing after apply:** `HMLABNvmeSpareDropped` for serials 3020N, 21585D, 21598D, active in Alertmanager
   on receiver `owner-email` (no send errors in its log); the backend returns them for the page banner.
-- **Open:** install the disk-health timer on `hmlab` for the `replica` pool (owner approval; SSH from
-  `k8s-cp01` fails host-key verification).
+- **`hmlab` covered (owner approved, 2026-11-27 ~19:00 UTC):** the same files installed through hmpve
+  (`ssh root@10.0.0.70` then `ssh root@10.0.0.50`, the `pve-zsync` path; `k8s-cp01`'s key is not
+  authorized on hmlab and cp01 has no `known_hosts` entry for it). hmlab's host key (ed25519
+  `SHA256:cGKjChh9vf+dfgnKc3iUvLpSuHJEEKbRdeEOZ42lZl4`) matched hmpve's `known_hosts`. Old unit saved as
+  `/root/hmlab-proxmox-exporter.service.bak-20261127`. Prometheus has 33 health series from hmlab:
+  nvme0 (1 TB, 658 h) Healthy; pool `replica` ONLINE, Warning on the page for no redundancy (single-disk
+  `pve-zsync` target by design; no alert for that). No new alert fired.
+- **Gap:** `replica` sits on a SATA SSD (Crucial BX500, `sda`); the collector reads only NVMe SMART, so
+  that drive's own SMART health is not collected. Pool state, errors and scrubs are.
 
 ## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
