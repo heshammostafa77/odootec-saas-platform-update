@@ -33,7 +33,7 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
   (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
   5B2QGXA7, replace that drive with `zpool replace` (online).
-## Proxmox NVMe and ZFS alerts (2026-11-27, PR open, not applied or deployed)
+## Proxmox NVMe and ZFS alerts: rule applied, `platform-setup` 318, `platform-ui-preview` 138 (2026-11-27, deployed)
 
 Owner request (via the nvme-zfs-pool session): be told when a ZFS pool is degraded. Branch
 `feat/zfs-pool-alerts`: group `hmlab-proxmox-disks` in `providers/hmlab/manifests/monitoring/alerts.yaml`
@@ -47,8 +47,15 @@ route to `hmr@odootec.com`. The Proxmox page shows firing disk alerts in a banne
   the repo apart from the new group. `promtool` was not available locally.
 - **Will fire on apply:** `HMLABNvmeSpareDropped` for three 980 PROs on `hmlab2`: spare kept falling after
   the 5B2QGXA7 update (serials ending 21598D 82 → 78 %, 3020N 52 → 51 %, 21585D 89 → 87 % today).
-- **To do (owner approval):** `kubectl apply` the rule; deploy portal + UI for the banner; install the
-  disk-health timer on `hmlab` for the `replica` pool (SSH from `k8s-cp01` fails host-key verification).
+- **Deploy (owner approved):** PR #516 merged as `daf9fc0`. Live 317/137 equalled renders of `9df9e80`;
+  no Job running; smoke start passed. `kubectl apply` of `alerts.yaml` (from `main`) at 18:42:58 UTC:
+  `hmlab-capacity` generation 6 → 7, the other groups unchanged. Guarded upgrades **318**
+  (18:43:16–18:44:03) and **138** (–18:44:08); values unchanged, manifests equal renders, portal
+  200/303/200, bundle has the banner. Prometheus loaded all 10 rules (health ok).
+- **Firing after apply:** `HMLABNvmeSpareDropped` for serials 3020N, 21585D, 21598D, active in Alertmanager
+  on receiver `owner-email` (no send errors in its log); the backend returns them for the page banner.
+- **Open:** install the disk-health timer on `hmlab` for the `replica` pool (owner approval; SSH from
+  `k8s-cp01` fails host-key verification).
 
 ## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
