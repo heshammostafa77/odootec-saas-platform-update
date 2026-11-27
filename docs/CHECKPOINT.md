@@ -33,6 +33,18 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
   (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
   5B2QGXA7, replace that drive with `zpool replace` (online).
+## Browser test section 11 (failure cases) and check-message fixes (2026-11-27, fix built; not deployed)
+
+- **Run (owner-requested, Claude in Chrome, `build-e2e-test` STG-2, portal 318):** 11.2, 11.4, 11.5 pass; 11.6 is
+  refused by design (merge waits for the target's build; plan row updated); 11.1 and 11.3 were stopped by the checks
+  but named no file; 11.7 not run (needs a trigger). STG-2 ends green: serving = head `a2caa8f`. Results table in
+  `docs/testing/portal-browser-test-plan.md`.
+- **Fix (PR #519):** `build-runner.py` / `build-runner-10.py` raise "Invalid XML in <module>/<path>: …";
+  `failureReason` matches Odoo's bare `Exception:` lines and appends the cause from the next line (checked against
+  the real 11.3 log). Deploy changes `platform-setup` only.
+- **Note:** the scratchpad holding the push-and-merge PDF generator was cleared; section 11 is delivered as a separate
+  PDF addendum.
+
 ## Proxmox NVMe and ZFS alerts: rule applied, `platform-setup` 318, `platform-ui-preview` 138 (2026-11-27, deployed)
 
 Owner request (via the nvme-zfs-pool session): be told when a ZFS pool is degraded. Branch

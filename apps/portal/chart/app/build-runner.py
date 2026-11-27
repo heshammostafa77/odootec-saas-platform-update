@@ -75,7 +75,10 @@ def extract():
             if target.suffix == '.py':
                 ast.parse(content, filename=str(target))
             if target.suffix == '.xml':
-                ET.fromstring(content)
+                try:
+                    ET.fromstring(content)
+                except ET.ParseError as error:
+                    raise ValueError('Invalid XML in ' + '/'.join(addon_path) + ': ' + str(error)) from None
             target.write_bytes(content)
     print('HMLAB_REQUIREMENTS:empty' if requirements_seen else 'HMLAB_REQUIREMENTS:absent', flush=True)
     modules = []

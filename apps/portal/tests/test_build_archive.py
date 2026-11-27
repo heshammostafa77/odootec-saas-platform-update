@@ -79,6 +79,10 @@ class ArchiveChecks(unittest.TestCase):
         self.assertEqual(runner.module_plan({}, {}), {'install': [], 'upgrade': [], 'available': []})
     def test_bad_python(self):
         with self.assertRaises(SyntaxError): self.check_archive({'addons/demo/__init__.py':'def bad('})
+    def test_bad_xml_names_the_file(self):
+        # Browser test 11.1: the reason must say which data file is broken.
+        with self.assertRaisesRegex(ValueError, r'^Invalid XML in demo/data/probe.xml: mismatched tag: line 1'):
+            self.check_archive({'demo/__manifest__.py': "{'name': 'Demo'}", 'demo/data/probe.xml': '<odoo><record></recordd></odoo>'})
     def test_traversal(self):
         with self.assertRaisesRegex(ValueError, 'Unsafe'): self.check_archive({'addons/../escape':'bad'})
     def test_links(self):
