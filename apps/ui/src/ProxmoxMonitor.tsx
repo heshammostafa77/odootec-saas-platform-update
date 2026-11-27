@@ -2,14 +2,14 @@ import {useState} from 'react';
 import {Chart} from './Monitor';
 import {metricValue,parseMonitor,ranges,type Series} from './monitor-data';
 import {useRemote} from './useRemote';
-import {ago,decimalBytes,overall,parseHealth,powerOn,statusLabel,type DiskHealth,type Drive,type Pool,type Reason,type Status} from './disk-health';
+import {ago,decimalBytes,overall,parseAlerts,parseHealth,powerOn,statusLabel,type DiskHealth,type Drive,type Pool,type Reason,type Status} from './disk-health';
 
 type Readings = {temperatures:Series[]; high:Series[]; critical:Series[]};
 type Current = Readings & {fans:Series[]; nvme:Readings; error:boolean};
 function parseProxmox(value:unknown) {
- const data=parseMonitor(value),raw=value as {current:Current;health?:unknown};
+ const data=parseMonitor(value),raw=value as {current:Current;health?:unknown;alerts?:unknown};
  const nvme=raw.current?.nvme ?? {temperatures:[],high:[],critical:[]};
- return {...data,current:{...raw.current,nvme},health:parseHealth(raw.health)};
+ return {...data,current:{...raw.current,nvme},health:parseHealth(raw.health),alerts:parseAlerts(raw.alerts)};
 }
 const last=(sensor?:Series)=>sensor?.points.at(-1)?.[1] ?? null;
 const packageName=(name:string)=>name.replace(/^Package id /,'CPU ');
@@ -110,6 +110,12 @@ export function ProxmoxMonitor({demo,paused}:{demo:boolean;paused:boolean}) {
   {!data&&loading&&<p role="status">Loading Proxmox metrics…</p>}
   {error&&<p role="alert" className="infra-warning">{error} <button className="link" onClick={()=>void refresh()}>Retry</button></p>}
   {data&&<>
+   {data.alerts.firing.length>0&&<div className="disk-alerts" role="alert">
+    <h3>Disk alerts e-mailed to the owner</h3>
+    <ul className="disk-reasons">{data.alerts.firing.map(alert=><li key={alert.name+alert.text} data-level={alert.severity==='critical'?'failing':'warning'}>
+     <span aria-hidden="true">{alert.severity==='critical'?'✕':'!'}</span><span><strong>{alert.severity==='critical'?'Critical':'Warning'}:</strong> {alert.text}</span></li>)}</ul>
+   </div>}
+   {data.alerts.error&&<p className="infra-note" role="status">Firing disk alerts could not be read.</p>}
    {data.current.error&&<p className="infra-note" role="status">Some current sensor readings are unavailable.</p>}
    <div className="infra-history-grid">
     <SensorColumns title="Current CPU package temperatures" sensors={data.current.temperatures} high={data.current.high} critical={data.current.critical} unit="celsius"/>

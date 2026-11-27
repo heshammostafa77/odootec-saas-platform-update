@@ -70,12 +70,22 @@ export async function proxmoxMonitor({prometheusUrl, scope, fetcher = fetch, now
     if (!response.ok || result.status !== 'success' || result.data?.resultType !== 'vector') throw Error('Disk health query failed.');
     return result.data.result;
   };
-  const [history, current, health] = await Promise.all([
+  // Disk alerts Alertmanager is e-mailing now (providers/hmlab/manifests/monitoring/alerts.yaml, hmlab-proxmox-disks).
+  const alertQuery = async () => {
+    const url = new URL('/api/v1/query', prometheusUrl);
+    const response = await fetcher(url, {method:'POST', signal:AbortSignal.timeout(7000), body:new URLSearchParams({time:end,
+      query:'ALERTS{alertstate="firing",alertname=~"' + DISK_ALERTS + '",proxmox_host=' + JSON.stringify(scope.host) + '}'})});
+    const result = await response.json();
+    if (!response.ok || result.status !== 'success' || result.data?.resultType !== 'vector') throw Error('Alert query failed.');
+    return result.data.result;
+  };
+  const [history, current, health, alerts] = await Promise.all([
     Promise.all(panels.map(loadPanel)),
     Promise.allSettled([temps('celsius',true), temps('max_celsius',true), temps('crit_celsius',true), fans,
       nvmeTemps('celsius'), nvmeTemps('max_celsius'), nvmeTemps('crit_celsius')]
       .map(expr => query(fresh(expr),'',true))),
-    healthQuery().then(samples => ({samples}), () => ({samples:[], error:true}))
+    healthQuery().then(samples => ({samples}), () => ({samples:[], error:true})),
+    alertQuery().then(samples => samples, () => null)
   ]);
   const snapshot = current.map(result=>result.status==='fulfilled' ? result.value : []);
   // hwmon converts from Kelvin (32.85 °C); NVMe drives report whole degrees, as smartctl prints them.
@@ -84,7 +94,31 @@ export async function proxmoxMonitor({prometheusUrl, scope, fetcher = fetch, now
   return {start,end,panels:[{title:'Proxmox metrics',type:'row'},...history],
     current:{temperatures:snapshot[0],high:snapshot[1],critical:snapshot[2],fans:snapshot[3],nvme,
       error:current.some(result=>result.status==='rejected')},
-    health:{...diskHealth(health.samples, nvme, end), error:health.error === true}};
+    health:{...diskHealth(health.samples, nvme, end), error:health.error === true},
+    alerts:alerts === null ? {error:true, firing:[]} : {error:false, firing:diskAlerts(alerts)}};
+}
+
+const alertText = {
+  HMLABZpoolNotOnline: l => `Pool ${l.pool} is ${l.state}.`,
+  HMLABZpoolDataErrors: l => `Pool ${l.pool} has permanent data errors.`,
+  HMLABZpoolDeviceErrors: l => `Pool ${l.pool} reports read, write, checksum or scrub errors.`,
+  HMLABZpoolScrubOverdue: l => `Pool ${l.pool} has not been scrubbed for over 40 days.`,
+  HMLABNvmeFailing: l => `${l.device} (${l.model}, serial ${l.serial}) is failing.`,
+  HMLABNvmeSpareDropped: l => `${l.model} serial ${l.serial}: available spare fell in the last 24 hours.`,
+  HMLABNvmeMediaErrorsRising: l => `${l.model} serial ${l.serial}: new media errors in the last 24 hours.`,
+  HMLABNvmeHot: l => `${String(l.chip ?? '').replace(/^nvme_/, '')} is at its ${l.severity === 'critical' ? 'critical' : 'warning'} temperature.`,
+  HMLABDiskHealthStale: () => 'Disk health readings are not being collected.'
+};
+const DISK_ALERTS = Object.keys(alertText).join('|');
+// Firing alerts as page text, critical first. A critical alert hides the warning with the same name and subject,
+// as Alertmanager's inhibit rule does in the e-mail.
+export function diskAlerts(samples) {
+  const items = samples.flatMap(({metric}) => alertText[metric.alertname] ? [{name:metric.alertname,
+    severity:metric.severity === 'critical' ? 'critical' : 'warning', text:alertText[metric.alertname](metric)}] : []);
+  const critical = new Set(items.filter(item => item.severity === 'critical').map(item => item.name));
+  return items.filter(item => item.severity === 'critical' || !critical.has(item.name))
+    .filter((item, index, all) => all.findIndex(other => other.text === item.text) === index)
+    .sort((a, b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1) || a.text.localeCompare(b.text));
 }
 
 // NVMe SMART and ZFS pool health from the hmlab-disk-health textfile (providers/hmlab/manifests/monitoring/proxmox).

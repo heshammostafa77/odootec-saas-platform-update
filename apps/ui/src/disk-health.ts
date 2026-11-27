@@ -51,3 +51,12 @@ export function ago(seconds:number|null,now=Date.now()/1000):string{
  const days=Math.floor((now-seconds)/86400);
  return days<1?'today':days===1?'1 day ago':days+' days ago';
 }
+
+// Disk alerts Alertmanager is e-mailing for this host (proxmox-monitor.mjs diskAlerts).
+export interface DiskAlert {name:string;severity:'critical'|'warning';text:string}
+export function parseAlerts(value:unknown):{error:boolean;firing:DiskAlert[]}{
+ const d=record(value);
+ const firing=Array.isArray(d.firing)?d.firing.slice(0,30).flatMap(item=>{const r=record(item);
+  return typeof r.text==='string'&&typeof r.name==='string'?[{name:r.name.slice(0,60),severity:r.severity==='critical'?'critical' as const:'warning' as const,text:r.text.slice(0,240)}]:[];}):[];
+ return {error:d.error===true,firing};
+}

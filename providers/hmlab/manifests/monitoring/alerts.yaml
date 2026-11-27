@@ -201,3 +201,160 @@ spec:
               close to its 95 °C critical limit, where it slows down. Reduce load (stop CI runners or heavy VMs),
               check that every fan is spinning, and check the room temperature.
             runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cpu-temperature
+    # NVMe SMART and ZFS pool health from hmlab-disk-health (proxmox/disk-health-textfile.py, every 5 minutes).
+    # Drives are matched by serial, so a renumbered /dev/nvmeN after a reboot is not a change.
+    - name: hmlab-proxmox-disks
+      rules:
+        - alert: HMLABZpoolNotOnline
+          expr: |
+            max by (proxmox_host, pool, state) (hmlab_zpool_state{job="hmlab-proxmox", state!="ONLINE"}) == 1
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: A ZFS pool on a Proxmox host is not ONLINE.
+            description: >-
+              Pool {{ $labels.pool }} on {{ $labels.proxmox_host }} is {{ $labels.state }}. DEGRADED means a drive
+              failed or was removed and the pool has no spare copy left; FAULTED, UNAVAIL or SUSPENDED means VM
+              disks on it are not usable. Run `zpool status -v {{ $labels.pool }}` on the host, check the Proxmox
+              monitoring page, and replace the failed drive (autoreplace is off and there is no hot spare).
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABZpoolDataErrors
+          expr: |
+            max by (proxmox_host, pool) (hmlab_zpool_data_errors{job="hmlab-proxmox"}) > 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: A ZFS pool on a Proxmox host has permanent data errors.
+            description: >-
+              Pool {{ $labels.pool }} on {{ $labels.proxmox_host }} reports {{ $value }} files with permanent
+              errors that ZFS could not repair. `zpool status -v {{ $labels.pool }}` lists them; restore those VM
+              disks or files from backup.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABZpoolDeviceErrors
+          expr: |
+            sum by (proxmox_host, pool) (hmlab_zpool_device_errors{job="hmlab-proxmox"}) > 0
+              or max by (proxmox_host, pool) (hmlab_zpool_scrub_errors{job="hmlab-proxmox"}) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: A ZFS pool on a Proxmox host reports read, write or checksum errors.
+            description: >-
+              Pool {{ $labels.pool }} on {{ $labels.proxmox_host }} has {{ $value }} read, write, checksum or
+              scrub errors. ZFS repaired what it could from the mirror copy. Check `zpool status -v` for the
+              drive and the NVMe health on the Proxmox monitoring page; after fixing the cause, `zpool clear`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABZpoolScrubOverdue
+          expr: |
+            (time() - max by (proxmox_host, pool) (hmlab_zpool_last_scrub_timestamp_seconds{job="hmlab-proxmox"}) > 40 * 86400
+              or (time() - max by (proxmox_host, pool) (hmlab_zpool_created_timestamp_seconds{job="hmlab-proxmox"}) > 40 * 86400
+                unless on (proxmox_host, pool) hmlab_zpool_last_scrub_timestamp_seconds{job="hmlab-proxmox"}))
+              unless on (proxmox_host, pool) (hmlab_zpool_scrub_running{job="hmlab-proxmox"} == 1)
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: A ZFS pool on a Proxmox host has not been scrubbed for over 40 days.
+            description: >-
+              Pool {{ $labels.pool }} on {{ $labels.proxmox_host }} has no finished scrub in 40 days. The monthly
+              scrub (`/etc/cron.d/zfsutils-linux`, second Sunday) may be disabled. Start one with `zpool scrub`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABNvmeFailing
+          expr: |
+            (max by (proxmox_host, device) (
+                (hmlab_nvme_smart_passed{job="hmlab-proxmox"} == 0)
+                or (hmlab_nvme_critical_warning{job="hmlab-proxmox"} > 0)
+                or (hmlab_nvme_available_spare_percent{job="hmlab-proxmox"}
+                  <= on (proxmox_host, device) hmlab_nvme_available_spare_threshold_percent{job="hmlab-proxmox"})
+              ) * 0 + 1)
+              * on (proxmox_host, device) group_left (model, serial)
+                max by (proxmox_host, device, model, serial) (hmlab_nvme_info{job="hmlab-proxmox"})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: An NVMe drive on a Proxmox host is failing.
+            description: >-
+              {{ $labels.device }} ({{ $labels.model }}, serial {{ $labels.serial }}) on {{ $labels.proxmox_host }}
+              failed its SMART check, raised a critical warning, or used up its spare blocks. It may turn
+              read-only or stop. Make sure its mirror partner is healthy and replace it.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABNvmeSpareDropped
+          expr: |
+            max by (proxmox_host, serial, model) (hmlab_nvme_available_spare_percent{job="hmlab-proxmox"}
+                * on (proxmox_host, device) group_left (serial, model)
+                  max by (proxmox_host, device, serial, model) (hmlab_nvme_info{job="hmlab-proxmox"}))
+              < max by (proxmox_host, serial, model) (max_over_time((hmlab_nvme_available_spare_percent{job="hmlab-proxmox"}
+                * on (proxmox_host, device) group_left (serial, model)
+                  max by (proxmox_host, device, serial, model) (hmlab_nvme_info{job="hmlab-proxmox"}))[24h:5m]))
+          labels:
+            severity: warning
+          annotations:
+            summary: An NVMe drive's available spare fell in the last 24 hours.
+            description: >-
+              {{ $labels.model }} serial {{ $labels.serial }} on {{ $labels.proxmox_host }} is down to {{ $value }}%
+              available spare. The drive is remapping worn or failed blocks. Watch the Proxmox monitoring page; if
+              it keeps falling, plan a replacement before it reaches its threshold. Resolves after 24 hours
+              without a further drop.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABNvmeMediaErrorsRising
+          expr: |
+            max by (proxmox_host, serial, model) (hmlab_nvme_media_errors_total{job="hmlab-proxmox"}
+                * on (proxmox_host, device) group_left (serial, model)
+                  max by (proxmox_host, device, serial, model) (hmlab_nvme_info{job="hmlab-proxmox"}))
+              > max by (proxmox_host, serial, model) (min_over_time((hmlab_nvme_media_errors_total{job="hmlab-proxmox"}
+                * on (proxmox_host, device) group_left (serial, model)
+                  max by (proxmox_host, device, serial, model) (hmlab_nvme_info{job="hmlab-proxmox"}))[24h:5m]))
+          labels:
+            severity: warning
+          annotations:
+            summary: An NVMe drive recorded new media errors in the last 24 hours.
+            description: >-
+              {{ $labels.model }} serial {{ $labels.serial }} on {{ $labels.proxmox_host }} now has {{ $value }}
+              media and data integrity errors. ZFS repairs reads from the mirror copy; check `zpool status` for
+              checksum errors and plan a replacement if the count keeps rising. Resolves after 24 hours without
+              new errors.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABNvmeHot
+          expr: |
+            max by (proxmox_host, chip) (node_hwmon_temp_celsius{job="hmlab-proxmox", chip=~"nvme_.+", sensor="temp1"})
+              >= on (proxmox_host, chip) max by (proxmox_host, chip) (node_hwmon_temp_max_celsius{job="hmlab-proxmox", chip=~"nvme_.+", sensor="temp1"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: An NVMe drive on a Proxmox host is at its warning temperature.
+            description: >-
+              {{ $labels.chip }} on {{ $labels.proxmox_host }} has been at {{ $value }} °C for 10 minutes, at or
+              above the limit the drive reports. It will throttle. Check the card's airflow and heatsinks.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABNvmeHot
+          expr: |
+            max by (proxmox_host, chip) (node_hwmon_temp_celsius{job="hmlab-proxmox", chip=~"nvme_.+", sensor="temp1"})
+              >= on (proxmox_host, chip) max by (proxmox_host, chip) (node_hwmon_temp_crit_celsius{job="hmlab-proxmox", chip=~"nvme_.+", sensor="temp1"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: An NVMe drive on a Proxmox host is at its critical temperature.
+            description: >-
+              {{ $labels.chip }} on {{ $labels.proxmox_host }} is at {{ $value }} °C, at or above its critical
+              limit. It slows down hard and may shut itself off. Reduce I/O on that host and check the cooling.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+        - alert: HMLABDiskHealthStale
+          expr: |
+            time() - max by (proxmox_host) (hmlab_disk_health_collected_timestamp_seconds{job="hmlab-proxmox"}) > 1800
+              or max by (proxmox_host) (hmlab_nvme_collect_success{job="hmlab-proxmox"} == 0)
+              or max by (proxmox_host) (hmlab_zpool_collect_success{job="hmlab-proxmox"} == 0)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: NVMe and ZFS health on a Proxmox host is not being collected.
+            description: >-
+              The disk health readings from {{ $labels.proxmox_host }} are stale or a drive or pool could not be
+              read, so the disk alerts above cannot fire. On the host: `systemctl status hmlab-disk-health.service
+              hmlab-disk-health.timer` and `journalctl -u hmlab-disk-health`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts

@@ -448,6 +448,8 @@ body.console .disk-status::before{display:none}
 .disk-reasons li>span:first-child{font-weight:800;text-align:center}
 .disk-reasons li[data-level=warning]{background:var(--warn-bg);color:var(--warn)}
 .disk-reasons li[data-level=failing]{background:var(--bad-bg);color:var(--bad)}
+.disk-alerts{margin:0 0 16px;padding:12px 14px;border:1px solid var(--warn-line);border-radius:5px;background:var(--paper)}
+.disk-alerts h3{margin:0;font-size:15px}
 
 /* Settings → Subscriptions */
 .subscription-new {margin-bottom:20px}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diskHealth, proxmoxMonitor } from '../chart/app/proxmox-monitor.mjs';
+import { diskAlerts, diskHealth, proxmoxMonitor } from '../chart/app/proxmox-monitor.mjs';
 
 // hmlab-disk-health textfile output read from hmlab2 on 2026-11-27 (serials replaced).
 const NOW = 1795795125;
@@ -125,4 +125,32 @@ test('NVMe temperature chart and current gauges are named by drive', async () =>
   assert.equal(data.health.error, false);
   assert.ok(queries.some(q => q.includes('max_over_time') === false && q.includes('nvme_.+')));
   assert.ok(queries.every(q => !q.includes('nvme_.+') || q.includes('job="hmlab-proxmox",proxmox_host="hmlab2"')));
+});
+
+test('firing disk alerts become page text, critical first, warnings of the same alert hidden', () => {
+  const alert = labels => ({metric:{__name__:'ALERTS', alertstate:'firing', proxmox_host:'hmlab2', ...labels}, value:[NOW, '1']});
+  const firing = diskAlerts([
+    alert({alertname:'HMLABNvmeSpareDropped', severity:'warning', model:'Samsung SSD 980 PRO 2TB', serial:'TEST3'}),
+    alert({alertname:'HMLABZpoolNotOnline', severity:'critical', pool:'nvme-fast', state:'DEGRADED'}),
+    alert({alertname:'HMLABNvmeHot', severity:'warning', chip:'nvme_nvme1'}),
+    alert({alertname:'HMLABNvmeHot', severity:'critical', chip:'nvme_nvme1'}),
+    alert({alertname:'KubeJobFailed', severity:'warning'})]);
+  assert.deepEqual(firing, [
+    {name:'HMLABNvmeHot', severity:'critical', text:'nvme1 is at its critical temperature.'},
+    {name:'HMLABZpoolNotOnline', severity:'critical', text:'Pool nvme-fast is DEGRADED.'},
+    {name:'HMLABNvmeSpareDropped', severity:'warning', text:'Samsung SSD 980 PRO 2TB serial TEST3: available spare fell in the last 24 hours.'}]);
+});
+
+test('alerts query is scoped to the host and its failure does not hide the page', async () => {
+  let alertQuery = '';
+  const fetcher = async (url, {body}) => {
+    const query = body.get('query');
+    if (query.startsWith('ALERTS')) { alertQuery = query; return {ok:false, json:async () => ({status:'error'})}; }
+    const instant = String(url).endsWith('/api/v1/query');
+    return {ok:true, json:async () => ({status:'success', data:{resultType:instant ? 'vector' : 'matrix', result:[]}})};
+  };
+  const data = await proxmoxMonitor({prometheusUrl:'http://prometheus:9090', scope:{host:'hmlab', hours:1}, fetcher, now:NOW * 1000});
+  assert.match(alertQuery, /alertstate="firing",alertname=~"HMLABZpoolNotOnline\|.*HMLABDiskHealthStale",proxmox_host="hmlab"/);
+  assert.deepEqual(data.alerts, {error:true, firing:[]});
+  assert.equal(data.panels.length, 10);
 });
