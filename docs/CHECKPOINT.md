@@ -33,7 +33,7 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
   (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
   5B2QGXA7, replace that drive with `zpool replace` (online).
-## Browser test section 11 (failure cases) and check-message fixes (2026-11-27, fix built; not deployed)
+## Browser test section 11 (failure cases) and check-message fixes: `platform-setup` 319 (2026-11-27, deployed)
 
 - **Run (owner-requested, Claude in Chrome, `build-e2e-test` STG-2, portal 318):** 11.2, 11.4, 11.5 pass; 11.6 is
   refused by design (merge waits for the target's build; plan row updated); 11.1 and 11.3 were stopped by the checks
@@ -42,6 +42,10 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Fix (PR #519):** `build-runner.py` / `build-runner-10.py` raise "Invalid XML in <module>/<path>: …";
   `failureReason` matches Odoo's bare `Exception:` lines and appends the cause from the next line (checked against
   the real 11.3 log). Deploy changes `platform-setup` only.
+- **Deploy (owner approved):** PR #519 (`4be2556`). Live 318 equalled a render of `fceb9bb`; diff only `builds.mjs.gz`,
+  `build-runner.py`, `build-runner-10.py` and the checksum (UI unchanged, stays 138); smoke start passed; no build or
+  import running. Guarded upgrade **319** (19:34:06–19:34:54 UTC); values unchanged, manifest equals render, portal
+  200/303/200. The new messages are covered by tests and the real 11.3 log; not re-triggered live.
 - **Note:** the scratchpad holding the push-and-merge PDF generator was cleared; section 11 is delivered as a separate
   PDF addendum.
 
