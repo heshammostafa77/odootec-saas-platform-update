@@ -180,14 +180,14 @@ fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging k
 
 ### Results 2026-11-27 (`build-e2e-test` STG-2, `platform-setup` 318)
 Failure pushes and pushes A–C in GitHub's web editor (Claude in Chrome); the precise-timing push for 11.5 and the
-cleanup reverts with git. Each failure commit also bumped the module version where needed and was reverted afterwards.
+cleanup reverts with git. Times run from the push to the end of the build. Each failure commit also bumped the module version where needed and was reverted afterwards.
 
 | # | Result | Time | Notes |
 |---|---|---|---|
-| 11.1 | **Stopped; message fixed** | 6 s | STG-2 kept serving. Message lacked the file ("ParseError: mismatched tag: line 5, column 35"); #519 names it ("Invalid XML in e2e_probe/data/probe.xml: …") |
-| 11.2 | Pass | 21 s | "You try to upgrade the module e2e_probe that depends on the module: e2e_missing_dep" |
-| 11.3 | **Stopped; message fixed** | 21 s | Caught without a version bump. Card said "Failed to initialize database `odoo`"; #519 keeps "file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model'" |
-| 11.4 | Pass | A 42 s, B 90 s | Push A superseded ("Newer commit arrived before production was changed"); B, 10 s later, queued and deployed |
+| 11.1 | **Stopped; message fixed** | 13 s | STG-2 kept serving. Message lacked the file ("ParseError: mismatched tag: line 5, column 35"); #519 names it ("Invalid XML in e2e_probe/data/probe.xml: …") |
+| 11.2 | Pass | 29 s | "You try to upgrade the module e2e_probe that depends on the module: e2e_missing_dep" |
+| 11.3 | **Stopped; message fixed** | 24 s | Caught without a version bump. Card said "Failed to initialize database `odoo`"; #519 keeps "file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model'" |
+| 11.4 | Pass | A 36 s, B 86 s | Push A superseded ("Newer commit arrived before production was changed"); B, 10 s later, queued and deployed |
 | 11.5 | Pass | — | E pushed 19:14:14 during D2's upgrade; E queued, started 19:14:40 after D2 succeeded 19:14:32; no overlap |
 | 11.6 | Pass (refused by design) | — | Merge dialog: "Staging (STG-2) has a build in progress. Wait for it to finish"; button off. Expected result updated |
 | 11.7 | Not run | — | Needs a designed trigger |
