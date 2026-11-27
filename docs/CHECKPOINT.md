@@ -23,8 +23,8 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Pending, the 01:00 EET window (owner):** Samsung firmware 3B2QGXA7 → 5B2QGXA7 on all four
   drives. The ISO is checked and the updater extracted on hmpve; run it from the laptop with the
   runbook in doc 17. That reboot also first proves the `hmlab-16tb` boot-race drop-in.
-- **Old HDD copies removed:** the stale `unused` disks of VMs 202 and 203 on `hmlab-16tb` were deleted
-  (81 GB). The CI runners' old copies on `local-lvm` remain.
+- **Old copies removed:** the stale `unused` disks of VMs 202 and 203 on `hmlab-16tb` (81 GB) and of VMs 210
+  and 211 on `local-lvm` (about 57 GB) were deleted. No VM has an `unused` disk left.
 - **Watch:** `S69ENX0RA03020N` (76 media errors, 52% spare) and `S69ENX0RA03061K` (18, 81%).
   After the firmware update, these should stop changing.
 

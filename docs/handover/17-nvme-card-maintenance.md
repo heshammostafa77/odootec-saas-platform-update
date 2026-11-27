@@ -62,8 +62,9 @@ drive health and the risk of losing the pool, the owner chose mirrors and replic
 - **Done 2026-11-27 17:39 UTC (owner request):** the old HDD copies of VMs 202 and 203
   (`unused0/1` on `hmlab-16tb`) were removed with `qm disk unlink … --force`, which freed
   81 GB (`hmlab-16tb` went from 106 GB to 25 GB used). The hmlab replica is their recovery copy
-  now. Still present: `unused0` of VMs 210 and 211 on `local-lvm` (the CI runners' old copies,
-  stale since about 17:20 UTC).
+  now. The CI runners' old copies (`unused0` of VMs 210 and 211 on `local-lvm`) were removed
+  next (owner request). The `local-lvm` thin pool went from 29.7% to 14.5% used (about 57 GB
+  freed). No VM has an `unused` disk left.
 - **Fixed, not yet proven by a reboot: `hmlab-16tb` mounted too late at boot.** The fstab entry is
   correct (`UUID=d5174cce-… /mnt/pve/hmlab-16tb ext4 defaults,nofail 0 2`). At the 17:13 EET
   boot, Proxmox's guest auto-start (`pve-guests.service`) ran at 17:13:37. The HDD mount only
