@@ -3,23 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## NVMe pool `nvme-fast` on hmlab2: live, a stripe with no redundancy (2026-11-27)
+## NVMe pool `nvme-fast` on hmlab2: mirrors, replication to hmlab, firmware window pending (2026-11-27)
 
-The 4×2 TB NVMe card is installed and the ZFS pool `nvme-fast` is registered in Proxmox. Details:
-[doc 17, Result](handover/17-nvme-card-maintenance.md#result-2026-11-27).
+Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-27-evening).
 
-- **Layout:** a plain 4-drive stripe (7.25 TB), not the planned RAID10. **The owner chose to keep it**;
-  one failed drive loses the pool. `ashift=12`, lz4, ARC capped at 32 GiB.
-- **Moved onto it:** VMs 202 and 203 (both disks each, so all CNPG, Odoo and registry PVs), 210 and 211.
-  VM 201 stays on `local-lvm`, VM 204 (backup) on `hmlab-16tb`.
-- **Verified 18:10 UTC:** nodes Ready, no failing pods, 23/23 CNPG clusters healthy, no guest I/O errors,
-  portal, Store and Demos portal answered 200.
-- **Drives are used:** about 14,800 power-on hours. `S69ENX0RA03020N` has 76 media errors and 52% spare;
-  `S69ENX0RA03061K` has 18 media errors. Watch them.
-- **Boot race fixed (not yet proven by a reboot):** `hmlab-16tb` mounted about 30 s after guest auto-start, so
-  VMs 201–204 failed to start. The drop-in `pve-guests.service.d/wait-hmlab-16tb.conf`
-  (`WantsMountsFor=/mnt/pve/hmlab-16tb`) is loaded. Confirm at the next host restart.
-- **Open:** the old disk copies are still attached as `unused` (stale since the move; remove later).
+- **Pool:** the 4×2 TB Samsung 980 PRO card was installed and first built as a stripe, then
+  converted online to **two mirrors** (17:32–17:35 UTC); 3.43 TB usable. The resilver reported 7
+  errors; an immediate scrub found **0**, so the counters were cleared.
+- **On it:** VMs 202 and 203 (both disks each, so all CNPG, Odoo and registry PVs), 210 and 211.
+  VM 201 stays on `local-lvm`, VM 204 on `hmlab-16tb`.
+- **Replication:** `pve-zsync` sends VMs 202 and 203 every 15 minutes to `hmlab:replica/hmpve`
+  (BX500 ZFS pool, 24 hours of snapshots). No guest involvement.
+- **Two outages 16:52–17:07 and 17:08–17:17 UTC:** a Proxmox Backup Server attempt froze
+  `k8s-w01` through the guest agent's `fs-freeze`, and each was cleared by resetting VM 202. PBS is
+  removed. **Guest freeze is now off** (`agent: 1,freeze-fs=0`; `freeze-fs-on-backup` is ignored on
+  PVE 9.2).
+- **hmlab:** the stale copies of VMs 201–204 were destroyed. Template 9000 is saved in
+  `/var/lib/vz/dump`.
+- **Pending, the 01:00 EET window (owner):** Samsung firmware 3B2QGXA7 → 5B2QGXA7 on all four
+  drives. The ISO is checked and the updater extracted on hmpve; run it from the laptop with the
+  runbook in doc 17. That reboot also first proves the `hmlab-16tb` boot-race drop-in.
+- **Watch:** `S69ENX0RA03020N` (76 media errors, 52% spare) and `S69ENX0RA03061K` (18, 81%).
+  After the firmware update, these should stop changing.
 
 ## External-disk backup: third run on both disks (2026-11-26)
 

@@ -1,9 +1,12 @@
 # 17 — NVMe card install on hmlab2: shutdown and storage runbook
 
-**Status: done 2026-11-27, with a different pool layout from the plan below.** The card is in and
-the pool `nvme-fast` is live, but it is a **plain 4-drive stripe, not RAID10**. The owner chose to
-keep the stripe (2026-11-27). See [Result](#result-2026-11-27). The rest of this document is the
-original plan, kept for the record.
+**Status (2026-11-27 evening):** the card is in, and `nvme-fast` is now **two mirrored pairs
+(RAID10)**, converted online. VMs 202 and 203 replicate every 15 minutes to a ZFS pool on
+`hmlab` with `pve-zsync`. A **firmware update is pending for the 01:00 EET window** (see
+[Firmware update window](#firmware-update-window-5b2qgxa7)). Earlier the same day the pool was a
+plain stripe; see [Result](#result-2026-11-27) and [Protection work](#protection-work-2026-11-27-evening),
+which records two outages caused by a backup attempt. The rest of this document is the original
+card-install plan, kept for the record.
 
 The owner added a PCIe card that holds four M.2 NVMe SSDs (2 TB each) to the Proxmox host
 `hmlab2`. The goal is fast writes.
@@ -51,22 +54,15 @@ power-on hours, PCIe x4 links, about 35 °C). Temperature and health monitoring 
 The media errors look historical: the drives' recent error-log entries are empty and the kernel
 logged no NVMe or ZFS I/O errors this boot. `zpool status` shows no errors.
 
-**Owner decision (2026-11-27): keep the stripe.** Accepted risk: one failed drive destroys the
-whole pool, that is both worker VMs and every PostgreSQL, Odoo and registry volume on them.
-Recovery would then mean rebuilding the workers and restoring from RustFS (daily, up to about a
-day of loss) and the external-disk backup (which excludes the Odoo instances). Watch
-`S69ENX0RA03020N` most closely: if its available spare falls toward the 10% threshold or its
-media errors rise, move the disks off the pool before it fails.
-
-**If the owner later wants redundancy (not done):** with only 76 GB used, the pool can be
-rebuilt online. Move the disks off with `qm disk move` (202 and 203 to `hmlab-16tb`, 210 and 211
-to `local-lvm`), `zpool destroy nvme-fast`, recreate it as `mirror 3020N 21598D mirror 3061K
-21585D` (about 3.6 TiB), and move them back. No VM downtime.
+**Owner decision (2026-11-27, superseded the same evening): keep the stripe.** After seeing the
+drive health and the risk of losing the pool, the owner chose mirrors and replication instead. See
+[Protection work](#protection-work-2026-11-27-evening).
 
 **Open items:**
 - The old `unused` copies are frozen at about 17:20 UTC; going back to them loses later writes.
   Remove them (`qm disk unlink <vmid> --idlist unused0,unused1 --force`) only once the owner is
-  satisfied. Until then they use about 110 GB on `hmlab-16tb` and space in `local-lvm`.
+  satisfied. Until then they use about 110 GB on `hmlab-16tb` and space in `local-lvm`. The
+  hmlab replica is now the better recovery copy for VMs 202 and 203.
 - **Fixed, not yet proven by a reboot: `hmlab-16tb` mounted too late at boot.** The fstab entry is
   correct (`UUID=d5174cce-… /mnt/pve/hmlab-16tb ext4 defaults,nofail 0 2`). At the 17:13 EET
   boot, Proxmox's guest auto-start (`pve-guests.service`) ran at 17:13:37. The HDD mount only
@@ -82,6 +78,150 @@ to `local-lvm`), `zpool destroy nvme-fast`, recreate it as `mirror 3020N 21598D 
   `pve-guests.service`'s `After=` list. It is not proven by a reboot yet; at the next planned
   host restart, check that `qm list` shows all `onboot` VMs running with no manual step. The
   drop-in is outside `/etc/pve`; if the host is rebuilt, recreate it.
+
+## Protection work (2026-11-27 evening)
+
+All times UTC (host clocks show EET, UTC+2).
+
+### Failed attempt: Proxmox Backup Server (PBS) on the 16 TB HDD, removed
+
+PBS was installed on `hmpve` with a datastore on `hmlab-16tb`, to take hourly VM backups. The first
+full backup of VM 201 (`k8s-cp01`) worked (80 GiB read in 4 min 08 s, 16 GB stored). The backup of
+VM 202 (`k8s-w01`) then **hung in the guest agent's `fs-freeze` call and froze the worker's
+filesystems**:
+
+| | Frozen | VM 202 reset | Recovered (all pods Running, 23/23 CNPG healthy) |
+|---|---|---|---|
+| Outage 1 | 16:52:34 | 17:05:40 (owner approved) | 17:07:25 |
+| Outage 2 | about 17:08:50 | 17:15:57 (owner approved) | 17:17:46 |
+
+- **Impact:** pods on `k8s-w01` could not write: project Odoo instances and their CNPG databases,
+  the `odootec-store-db-1` primary, a `platform-db` replica, three portal UI pods and the Demos
+  web/worker. The portal and Store front pages kept answering 200. The Demos portal returned 503
+  for about a minute during the second restart.
+- **Cause of the hang:** the guest agent never returned from `guest-fsfreeze`. The agent log on
+  `k8s-w01` shows `guest-fsfreeze called` at 16:52:34 and nothing after. The same freeze worked on
+  `k8s-cp01`. `k8s-w01` has about 30 CSI LVM ext4 volumes, each also bind-mounted under kubelet,
+  with PostgreSQL calling fsync. The thaw could not be delivered because the agent was stuck, so
+  only a VM reset recovered it.
+- **Cause of outage 2:** the retry set `agent: 1,freeze-fs-on-backup=0`. **Proxmox VE 9.2 reads
+  `freeze-fs`; it silently ignores `freeze-fs-on-backup`**
+  (`PVE::QemuServer::Agent::should_fs_freeze`). A write watchdog caught the hang after about 45 s.
+- **Now:** VMs 201, 202, 203, 210 and 211 have `agent: 1,freeze-fs=0`. Proxmox's own check
+  reports freeze OFF, so no backup or snapshot freezes these guests. **Do not use guest-agent
+  freeze on the Kubernetes VMs.**
+- **Removed (owner decision):** the `pbs-16tb` storage, the PBS datastore, prune/verify jobs,
+  token user, the `proxmox-backup-server` package and its apt source. The preinstalled
+  `proxmox-backup-client` packages remain; they were upgraded 4.2.10 → 4.2.14.
+- **Leftover:** `nvme-fast/vm-202-fleece-0` and `-1` (56 KB each, empty) are still held open by
+  VM 202's QEMU, but they are outside the disk path (`info block` shows no copy-before-write
+  filter). Delete them with `zfs destroy` after VM 202 next restarts.
+
+### Old VMs on hmlab removed
+
+`hmlab` (10.0.0.50) still held stopped copies of VMs 201–204 from the 14 November cutover, with
+the same VMIDs and IPs as the live VMs (`onboot: 0`). They were destroyed with the owner's approval.
+Template 9000 was saved first to `hmlab:/var/lib/vz/dump/vzdump-qemu-9000-2026_11_27-19_19_34.vma.zst`
+(523 MB; restore it with `qmrestore`), then removed with the BX500 wipe.
+
+### Replication to hmlab with `pve-zsync`
+
+- **Target:** hmlab is a Xeon W-10885M with 16 threads and 62 GB RAM, Proxmox 9.2, not clustered.
+  Its 2 TB Crucial BX500 SATA SSD (580 h, 100% life) was wiped and is now ZFS pool `replica`
+  (`ashift=12`, lz4, `atime=off`), dataset `replica/hmpve`. ARC is capped at 4 GiB. The pool is
+  not registered as Proxmox storage.
+- **Source jobs on hmpve** (`/etc/cron.d/pve-zsync`, every 15 minutes, `--compressed`, 4
+  snapshots kept on the source, 96, that is 24 hours, on hmlab):
+  - `k8s-w01`: VM 202 to `10.0.0.50:replica/hmpve`. First sync 17:20:48–17:24:40 (20.6 GB).
+  - `k8s-w02`: VM 203 to the same target. First sync about 17:25–17:31 (about 32 GB).
+- **No guest involvement:** `pve-zsync` 2.4.0 only runs `zfs snapshot` and `zfs send`/`recv`
+  (source read). The copies are crash-consistent. A write watchdog during the first syncs saw no
+  stall: worst probe 1.3 s, mostly SSH time.
+- **Link:** hmlab has 1 Gb/s (`nic1`), about 105 MB/s. hmpve has 10 Gb/s.
+- **SSH:** hmpve's `known_hosts` has hmlab's ed25519 key under `10.0.0.50`, taken from hmlab
+  over the already-trusted `hmlab` alias.
+- **Not replicated:** VM 201 (`k8s-cp01`, on `local-lvm`, not ZFS; covered by the etcd snapshots
+  in the external-disk backup), VMs 210/211 (CI runners, rebuildable) and VM 204 (on the HDD).
+- **Check:** `pve-zsync list` on hmpve; on hmlab, `zfs list -t snapshot -r replica/hmpve`.
+- **Failover (not tested):** VM configs are copied to `hmlab:/var/lib/pve-zsync/`. Copy a config to
+  `/etc/pve/qemu-server/<vmid>.conf` on hmlab, point its disks at a `zfspool` storage for
+  `replica/hmpve`, cut RAM (the workers to about 20 GB each; 201 must be restored separately),
+  and start. Only do this if hmpve is down, never while the originals run (same IPs).
+
+### Pool converted to mirrors, online
+
+- **Steps (17:32–17:35):**
+  1. `zpool remove nvme-fast …3020N`: 21.7 GB moved off in 7 s.
+  2. `zpool remove nvme-fast …3061K`: 29.0 GB in a few seconds.
+  3. `zpool attach nvme-fast …21598D …3020N` and `zpool attach nvme-fast …21585D …3061K`.
+     Each drive with firmware damage is now paired with a cleaner one.
+- **Resilver:** 87.5 GB in 42 s, but it **reported 7 errors**: checksum counts on all four drives
+  (24/24 and 14/14) and "permanent errors" in pool metadata and in VM 211's zvol.
+- **Scrub:** an immediate `zpool scrub` read everything back with **0 errors, 0 B repaired, "No
+  known data errors"**, so these were transient reads during the resilver. There were no guest
+  I/O errors (both workers, and VM 211 via the guest agent) and no NVMe errors in the host kernel
+  log. The counters were reset with `zpool clear`.
+- **Watch:** if checksum errors come back on a later scrub, treat them as real.
+- **Result:** `mirror-1` (21598D + 3020N) and `mirror-3` (21585D + 3061K); 3.62 TB raw, 3.43 TB
+  usable, 86.7 GB used. Device-removal remap tables use 399 KB of RAM. Throughout, no write probe
+  failed, all pods stayed Running and the portals answered 200.
+
+## Firmware update window (5B2QGXA7)
+
+**Why:** all four drives run 3B2QGXA7, which has a known Samsung 980 PRO fault that wears out
+spare blocks. It is the likely cause of `3020N`'s 52% spare and of the media errors. 5B2QGXA7 is
+the newest version Samsung lists for the 980 PRO. The update stops further damage. It does not
+reset the media-error counters or give back used spare. Afterwards, compare `smartctl` daily: if
+spare or media errors still move, plan to replace that drive (`zpool replace`, online).
+
+**Prepared on hmpve (2026-11-27), not run:**
+- **ISO:** `/root/fw-980pro/Samsung_SSD_980_PRO_5B2QGXA7.iso` (28,311,552 bytes), from
+  `https://semiconductor.samsung.com/resources/software-resources/Samsung_SSD_980_PRO_5B2QGXA7.iso`.
+- **ISO SHA-256** (`/root/fw-980pro/SHA256SUM`):
+  `4c02f7b5641c2b6ab6f0b43686f80b303a50a33e0da1abc6465c1ba6d2dc6e1c`. Samsung publishes no checksum.
+- **Updater:** extracted from the ISO's initrd to `/root/fw-980pro/rootfs/root/fumagician/`, with
+  hashes in `/root/fw-980pro/fumagician-files.sha256`. `fumagician` is a static x86-64 binary
+  and `5B2QGXA7.enc` the encrypted firmware. It is interactive and updates every supported drive
+  it finds; the boot disk `nvme0n1` is a PM981a OEM drive and should be skipped. Activation needs
+  a reset, so a host reboot follows.
+
+**Window: 01:00 EET (23:00 UTC).** This is before the platform database backups (00:00 UTC) and
+the project backup jobs (01:00 UTC). Expected outage on hmpve: about 15–20 minutes. **Run it from
+the laptop**, because rebooting hmpve stops `k8s-cp01` and any session on it.
+
+1. **Before:**
+   - All nodes Ready, no failing pods, 23/23 CNPG healthy, no CI job running.
+   - `zpool status nvme-fast` healthy.
+   - `pve-zsync list` shows recent syncs. Run one more by hand for each job (copy the line from
+     `/etc/cron.d/pve-zsync`).
+2. **Drain and stop:** steps 2 and 3 of this runbook (drain the workers with `--disable-eviction`,
+   then shut down VMs 211, 210, 204, 203, 202 and 201 in order). Check that `qm list` shows all
+   of them stopped.
+3. **Stage the firmware (as root on hmpve, from an SSH session with a terminal, `ssh -t`):**
+   ```bash
+   sha256sum -c /root/fw-980pro/SHA256SUM
+   zpool export nvme-fast            # nothing may use the pool while the drives are updated
+   cd /root/fw-980pro/rootfs/root/fumagician && ./fumagician   # answer the prompts; note each result
+   zpool import nvme-fast            # re-adds the pool to the cache file so it imports at boot
+   zpool status nvme-fast
+   reboot
+   ```
+   If `fumagician` fails or finds no drive, re-import the pool and reboot anyway. The drives keep
+   3B2QGXA7.
+4. **After boot:**
+   - **Firmware:** `for d in 1 2 3 4; do smartctl -i /dev/nvme${d}n1 | grep Firmware; done`
+     should show 5B2QGXA7 on all four.
+   - **Pool:** `zpool status nvme-fast` shows both mirrors ONLINE. Then run `zpool scrub nvme-fast`
+     and expect 0 errors.
+   - **VMs:** `qm list`, all `onboot` VMs running with no manual step. This also proves the
+     `hmlab-16tb` boot-race fix.
+   - **Leftovers:** `zfs destroy nvme-fast/vm-202-fleece-0` and `…-1`.
+   - **Kubernetes:** uncordon `k8s-w01` and `k8s-w02` and check pods, CNPG and the portals
+     (step 6 of this runbook). `pve-zsync list` should resume.
+   - **Baseline:** record `smartctl -A` for all four drives to compare against later.
+5. **Rollback:** the firmware cannot be downgraded by these tools. If one drive does not come back,
+   its mirror partner carries the data; replace the drive with `zpool replace`. If the pool does
+   not import, the hmlab replica holds VMs 202 and 203 as of the last sync.
 
 ## Why this runs from the laptop
 
