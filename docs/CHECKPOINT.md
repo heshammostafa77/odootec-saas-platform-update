@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## NVMe pool `nvme-fast` on hmlab2: live, a stripe with no redundancy (2026-11-27)
+
+The 4×2 TB NVMe card is installed and the ZFS pool `nvme-fast` is registered in Proxmox. Details:
+[doc 17, Result](handover/17-nvme-card-maintenance.md#result-2026-11-27).
+
+- **Layout:** a plain 4-drive stripe (7.25 TB), not the planned RAID10. **The owner chose to keep it**;
+  one failed drive loses the pool. `ashift=12`, lz4, ARC capped at 32 GiB.
+- **Moved onto it:** VMs 202 and 203 (both disks each, so all CNPG, Odoo and registry PVs), 210 and 211.
+  VM 201 stays on `local-lvm`, VM 204 (backup) on `hmlab-16tb`.
+- **Verified 18:10 UTC:** nodes Ready, no failing pods, 23/23 CNPG clusters healthy, no guest I/O errors,
+  portal, Store and Demos portal answered 200.
+- **Drives are used:** about 14,800 power-on hours. `S69ENX0RA03020N` has 76 media errors and 52% spare;
+  `S69ENX0RA03061K` has 18 media errors. Watch them.
+- **Open:** the old disk copies are still attached as `unused` (stale since the move; remove later);
+  `hmlab-16tb` did not mount at boot, so fix that before the next host reboot.
+
 ## External-disk backup: third run on both disks (2026-11-26)
 
 `providers/hmlab/ext-backup/run.sh` (unchanged) ran onto **both external disks**. Each now
