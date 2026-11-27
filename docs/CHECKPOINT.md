@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Proxmox NVMe temperatures and health (2026-11-27, PR #513 open; host timer installed on hmlab2; portal not deployed)
+## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
 Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
 the drives' own High/Critical limits), an **NVMe temperatures** chart, **NVMe drive health** (SMART per
@@ -18,8 +18,14 @@ drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and r
   Prometheus has 105 `hmlab_nvme_*`/`hmlab_zpool_*` series; `up` is 1 for both hosts. Rollback: restore
   the saved unit, `systemctl disable --now hmlab-disk-health.timer`, `daemon-reload`, restart the
   exporter. **`hmlab` (10.0.0.50) is not done:** SSH from `k8s-cp01` failed host-key verification.
-- **Deploy:** portal (`proxmox-monitor.mjs`, plain module already in `setup.yaml`) and UI preview. UI
-  package 277,572 bytes against the 286,720-byte budget.
+- **Deploy (owner approved):** PR #513 merged as `c32ef2a`. Live 316/136 equalled renders of `713b55a`
+  (pre-merge `main`) with the installed values; no Job running. Render diff: only `proxmox-monitor.mjs` +
+  `checksum/app`, and the UI bundle. Smoke start passed. Guarded `--reset-then-reuse-values --wait
+  --rollback-on-failure` upgrades **317** (16:27:21–16:28:08 UTC) and **137** (16:28:27–16:28:37 UTC);
+  values unchanged, manifests equal renders, portal `/api/projects` 200, `/github/login` 303,
+  `/infrastructure` 200; the served bundle has the NVMe cards. UI package 277,580 of 286,720 bytes.
+  The backend, run against live Prometheus, reads all five drives and `nvme-fast`. Not yet checked
+  signed in, in a browser.
 - **Live health check (read-only, 2026-11-27):** `nvme-fast` is ONLINE with no errors but is a **plain
   stripe** (no redundancy) and never scrubbed. All five drives pass SMART, critical warning 0. The four
   980 PROs run firmware `3B2QGXA7` (known spare-loss fault) and show spare 81/82/52/89 %; nvme1 and nvme3
