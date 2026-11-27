@@ -1,0 +1,206 @@
+[
+{
+"id": "import-build-e2e-test-mwxxcigg-bf2edf",
+"environment": "build-e2e-test",
+"phase": "failed",
+"createdAt": "2026-11-26T19:07:19.793Z",
+"updatedAt": "2026-11-26T19:17:04.801Z",
+"events": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:07:19.793Z"
+},
+{
+"phase": "validating",
+"at": "2026-11-26T19:07:22.314Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T19:17:04.801Z"
+}
+],
+"rollback": {
+"from": "94fe6e522c449d1f647bcfbe61c20764eb8a7fea",
+"to": "51b366b1558df94e5642ea4310a3408032b17639",
+"commit": null
+},
+"restored": "update-ca26ab8cc1d8254f80580923aedeaaea",
+"message": "Import Kubernetes operation failed (404)"
+},
+{
+"id": "import-build-e2e-test-mwxy2jnx-2c56f3",
+"environment": "build-e2e-test",
+"phase": "completed",
+"createdAt": "2026-11-26T19:27:34.414Z",
+"updatedAt": "2026-11-26T19:29:11.450Z",
+"events": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:27:34.414Z"
+},
+{
+"phase": "validating",
+"at": "2026-11-26T19:27:36.000Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T19:28:09.490Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:28:22.017Z"
+},
+{
+"phase": "applying",
+"at": "2026-11-26T19:28:34.219Z"
+},
+{
+"phase": "starting",
+"at": "2026-11-26T19:28:55.576Z"
+},
+{
+"phase": "committing",
+"at": "2026-11-26T19:29:04.997Z"
+},
+{
+"phase": "completed",
+"at": "2026-11-26T19:29:11.450Z"
+}
+],
+"rollback": {
+"from": "50191c68962a7b2cd9994785e88bb86638287a1f",
+"to": "94fe6e522c449d1f647bcfbe61c20764eb8a7fea",
+"commit": "d2c93d158ede8e65dd837a7d2d74fd6e5c533fce"
+},
+"restored": "update-1a125f4e277dabdfb346a04bf673ffe1",
+"message": "Rolled back code and data to 94fe6e5. Rollback commit d2c93d1 added on GitHub."
+},
+{
+"id": "import-build-e2e-test-mwxynqim-2c5e2d",
+"environment": "build-e2e-test",
+"phase": "completed",
+"createdAt": "2026-11-26T19:44:03.070Z",
+"updatedAt": "2026-11-26T19:45:50.051Z",
+"events": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:44:03.070Z"
+},
+{
+"phase": "validating",
+"at": "2026-11-26T19:44:03.534Z"
+},
+{
+"phase": "ready",
+"at": "2026-11-26T19:44:36.677Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T19:44:56.428Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:45:07.077Z"
+},
+{
+"phase": "applying",
+"at": "2026-11-26T19:45:19.334Z"
+},
+{
+"phase": "starting",
+"at": "2026-11-26T19:45:40.648Z"
+},
+{
+"phase": "completed",
+"at": "2026-11-26T19:45:50.051Z"
+}
+],
+"rollback": null,
+"restored": "backup-build-e2e-test-mwxymmp1-c602b5",
+"message": "Database imported successfully. Odoo is Ready."
+},
+{
+"id": "import-build-e2e-test-mwxyqvg1-9a97d2",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "failed",
+"createdAt": "2026-11-26T19:46:29.426Z",
+"updatedAt": "2026-11-26T19:48:09.586Z",
+"events": [
+{
+"phase": "queued",
+"at": "2026-11-26T19:46:29.426Z"
+},
+{
+"phase": "validating",
+"at": "2026-11-26T19:46:32.218Z"
+},
+{
+"phase": "ready",
+"at": "2026-11-26T19:47:05.404Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T19:47:26.431Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T19:47:36.010Z"
+},
+{
+"phase": "recovering",
+"at": "2026-11-26T19:48:00.456Z"
+},
+{
+"phase": "failed",
+"at": "2026-11-26T19:48:09.586Z"
+}
+],
+"rollback": null,
+"restored": "backup-build-e2e-test-mwxymmp1-c602b5",
+"message": "    ...<3 lines>...\n        callback=Callback,\n        ^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/usr/local/lib/python3.13/dist-packages/boto3/s3/transfer.py\", line 458, in upload_file\n    raise S3UploadFailedError(\n        f\"Failed to upload {filename} to {bucket}/{key}: {e}\"\n    )\nboto3.exceptions.S3"
+},
+{
+"id": "import-build-e2e-test-mwxzssw1-695aee",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "completed",
+"createdAt": "2026-11-26T20:15:59.042Z",
+"updatedAt": "2026-11-26T20:17:50.438Z",
+"events": [
+{
+"phase": "queued",
+"at": "2026-11-26T20:15:59.042Z"
+},
+{
+"phase": "validating",
+"at": "2026-11-26T20:16:01.256Z"
+},
+{
+"phase": "ready",
+"at": "2026-11-26T20:16:34.398Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-26T20:16:54.871Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-26T20:17:04.829Z"
+},
+{
+"phase": "applying",
+"at": "2026-11-26T20:17:17.011Z"
+},
+{
+"phase": "starting",
+"at": "2026-11-26T20:17:41.333Z"
+},
+{
+"phase": "completed",
+"at": "2026-11-26T20:17:50.438Z"
+}
+],
+"rollback": null,
+"restored": "backup-build-e2e-test-mwxymmp1-c602b5",
+"message": "Database imported successfully. Odoo is Ready."
+}
+]
