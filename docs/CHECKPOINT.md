@@ -3,6 +3,36 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## NVMe pool `nvme-fast` on hmlab2: mirrors, replication to hmlab, firmware 5B2QGXA7 done (2026-11-27)
+
+Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-27-evening).
+
+- **Pool:** the 4×2 TB Samsung 980 PRO card was installed and first built as a stripe, then
+  converted online to **two mirrors** (17:32–17:35 UTC); 3.43 TB usable. The resilver reported 7
+  errors; an immediate scrub found **0**, so the counters were cleared.
+- **On it:** VMs 202 and 203 (both disks each, so all CNPG, Odoo and registry PVs), 210 and 211.
+  VM 201 stays on `local-lvm`, VM 204 on `hmlab-16tb`.
+- **Replication:** `pve-zsync` sends VMs 202 and 203 every 15 minutes to `hmlab:replica/hmpve`
+  (BX500 ZFS pool, 24 hours of snapshots). No guest involvement.
+- **Two outages 16:52–17:07 and 17:08–17:17 UTC:** a Proxmox Backup Server attempt froze
+  `k8s-w01` through the guest agent's `fs-freeze`, and each was cleared by resetting VM 202. PBS is
+  removed. **Guest freeze is now off** (`agent: 1,freeze-fs=0`; `freeze-fs-on-backup` is ignored on
+  PVE 9.2).
+- **hmlab:** the stale copies of VMs 201–204 were destroyed. Template 9000 is saved in
+  `/var/lib/vz/dump`.
+- **Firmware done 19:50–20:10 EET (owner ran it early):** all four drives 3B2QGXA7 → **5B2QGXA7**,
+  active since the 20:01 reboot ([run record](handover/17-nvme-card-maintenance.md#firmware-update-run-2026-11-27)).
+  Every `onboot` VM autostarted, which **proves the `hmlab-16tb` boot-race drop-in**. Scrub 0
+  errors; 23/23 CNPG healthy; portals and Store 200. Runbook step 3 corrected: install `unzip`,
+  disable the storage before export, pause the `pve-zsync` cron, run the `fumagician` binary (not
+  `fumagician.sh`). `unzip` stays installed on hmpve.
+- **Fleecing leftovers removed** (owner approved): `vm-202-fleece-0/1` destroyed. Both `pve-zsync` jobs synced
+  again at 18:15 UTC.
+- **Old copies removed:** the stale `unused` disks of VMs 202 and 203 on `hmlab-16tb` (81 GB) and of VMs 210
+  and 211 on `local-lvm` (about 57 GB) were deleted. No VM has an `unused` disk left.
+- **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
+  (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
+  5B2QGXA7, replace that drive with `zpool replace` (online).
 ## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
 Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
@@ -26,8 +56,9 @@ drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and r
   `/infrastructure` 200; the served bundle has the NVMe cards. UI package 277,580 of 286,720 bytes.
   The backend, run against live Prometheus, reads all five drives and `nvme-fast`. Not yet checked
   signed in, in a browser.
-- **Live health check (read-only, 2026-11-27):** `nvme-fast` is ONLINE with no errors but is a **plain
-  stripe** (no redundancy) and never scrubbed. All five drives pass SMART, critical warning 0. The four
+- **Live health check (read-only, 2026-11-27):** `nvme-fast` was ONLINE with no errors but a **plain
+  stripe** (no redundancy) and never scrubbed. *Superseded the same evening: now two mirrors and scrubbed, see
+  the entry above.* All five drives pass SMART, critical warning 0. The four
   980 PROs run firmware `3B2QGXA7` (known spare-loss fault) and show spare 81/82/52/89 %; nvme1 and nvme3
   have 18 and 76 media errors. Details and recommendation: [doc 17](handover/17-nvme-card-maintenance.md).
 
