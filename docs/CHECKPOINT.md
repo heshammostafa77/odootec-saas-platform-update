@@ -33,6 +33,15 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
   (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
   5B2QGXA7, replace that drive with `zpool replace` (online).
+## Browser test section 12 (interface quality) (2026-11-27, read-only)
+
+- **Run (owner-requested, Claude in Chrome, portal 319 / UI 138):** 12.1, 12.3, 12.5 pass; 12.4 pass with notes (only
+  content: old commit titles, Odoo's own log lines, odoo10-test's older startup line); **12.2 found two pages too wide
+  at 390 px: Audit Logs (844 px) and Status (682 px)**. The live window could not be resized (maximized), so a 390 px
+  popup was measured from the page and the screenshots come from demo mode. Your theme was set back to light.
+- Results table in `docs/testing/portal-browser-test-plan.md`; PDF addendum "sections 11 and 12".
+- **Open:** fix Audit Logs and Status layout at phone width.
+
 ## Browser test section 11 (failure cases) and check-message fixes: `platform-setup` 319 (2026-11-27, deployed)
 
 - **Run (owner-requested, Claude in Chrome, `build-e2e-test` STG-2, portal 318):** 11.2, 11.4, 11.5 pass; 11.6 is

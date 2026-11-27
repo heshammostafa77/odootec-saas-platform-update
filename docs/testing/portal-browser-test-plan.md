@@ -201,6 +201,15 @@ cleanup reverts with git. Times run from the push to the end of the build. Each 
 | 12.4 | R | Wording sweep | No "Kubernetes", "HMLAB", internal addresses or stack traces in any message |
 | 12.5 | R | Logs and build logs | Filters work; download file names; Monitor charts load |
 
+### Results 2026-11-27 (portal 319 / UI 138, Claude in Chrome, 19:55–20:02 UTC)
+| # | Result | Notes |
+|---|---|---|
+| 12.1 | Pass | No console errors on 17 pages (Projects; PRD History, Monitor, Logs, Backups, Branch Settings, Shell; Builds, Status, Audit Logs, Project Settings; STG-1 Mails, Backups; dev-s16; odoo10-test Logs) |
+| 12.2 | **Gap found** | At 390 px (a 390 px window measured live; screenshots from demo mode): 10 of 12 pages fit and the Create Backup dialog fits. **Audit Logs** is 844 px wide (header, filters, table) and **Status** 682 px (header illustration) |
+| 12.3 | Pass | History, Builds, Backups, Audit Logs, Monitor readable in dark mode; badges keep contrast |
+| 12.4 | Pass with notes | Portal text clean. "HMLAB" only in content: an old commit title ("via HMLAB"), Odoo's own log lines (`/opt/hmlab/addons`, `hmlab_shared_state`), and odoo10-test's older startup line "HMLAB: report.url was not synchronized" (current code has no prefix; replaced on its next workload update) |
+| 12.5 | Pass | Logs search "WARNING" 43 → 12; level "Warnings and errors" 12; build-log dialog: full log, errors & warnings, filters, First error, Copy, Download; Monitor 24 charts; Odoo 10 Logs opens on a full-day log (9.1 fix live) |
+
 ## 13. Next run
 Proposed order (about 1.5 hours on `build-e2e-test`, plus `odoo10-test`): 5.9, 5.4 and 5.10 (Production data is
 replaced and Odoo is offline for a few minutes while the restore applies), 5.7, 5.8, 4.7, 6.6, 6.4 and 6.7, 2.4,
