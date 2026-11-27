@@ -74,6 +74,8 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   only mounted during builds (`*-build-backups`) report no usage and are not covered.
 - Proxmox CPU temperature (`alerts.yaml`, group `hmlab-proxmox-thermal`): `HMLABProxmoxCPUHot`, see
   [Proxmox CPU temperature](#proxmox-cpu-temperature).
+- Proxmox NVMe and ZFS health (`alerts.yaml`, group `hmlab-proxmox-disks`), see
+  [Proxmox NVMe and ZFS alerts](#proxmox-nvme-and-zfs-alerts).
 - `KubeJobFailed` is the HMLAB version in `alerts.yaml` (group `hmlab-jobs`); the chart's own rule is
   disabled in `values.yaml` (`defaultRules.disabled`). It leaves out portal build steps
   `build-<id>-copy|check|backup|refresh|upgrade`: the portal keeps the serving environment unchanged or
@@ -119,6 +121,40 @@ If it fires:
 4. Plan a maintenance window (on `hmlab2` it stops the control plane, `k8s-w02` and RustFS): clean the
    heatsinks, fans and front intake, set the BIOS fan mode to increased cooling, and repaste if cleaning
    does not help.
+
+## Proxmox NVMe and ZFS alerts
+
+Group `hmlab-proxmox-disks` in `alerts.yaml` e-mails `hmr@odootec.com` from the disk-health metrics
+(next section). The Proxmox page shows the same firing alerts in a banner above the cards.
+
+![Disk alerts banner on the Proxmox page](../../../../docs/guides/images/admin/proxmox-disk-alerts.jpg)
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `HMLABZpoolNotOnline` | critical | a pool is DEGRADED, FAULTED, UNAVAIL, SUSPENDED, OFFLINE or REMOVED for 2 minutes |
+| `HMLABZpoolDataErrors` | critical | `zpool status` reports permanent data errors |
+| `HMLABZpoolDeviceErrors` | warning | any read, write or checksum error on a pool device, or scrub errors (5 minutes) |
+| `HMLABZpoolScrubOverdue` | warning | no finished scrub for 40 days (or never, for a pool older than 40 days) |
+| `HMLABNvmeFailing` | critical | SMART failed, a critical-warning bit is set, or spare is at its threshold |
+| `HMLABNvmeSpareDropped` | warning | a drive's available spare is lower than its highest value in the last 24 hours |
+| `HMLABNvmeMediaErrorsRising` | warning | a drive's media error count is higher than its lowest value in the last 24 hours |
+| `HMLABNvmeHot` | warning / critical | Composite temperature at the drive's warning limit for 10 minutes / critical limit for 2 |
+| `HMLABDiskHealthStale` | warning | the readings are over 30 minutes old, or a drive or pool could not be read |
+
+Spare and media-error alerts compare each drive (by serial) with itself, so the 980 PROs' existing
+baseline (spare 52-88 %, 18 and 76 media errors) does not alert; a further drop or new error does, and the
+alert resolves after 24 hours without another change. Alertmanager repeats a firing alert every 12 hours.
+A critical alert inhibits the warning with the same name.
+
+If one fires:
+1. `ssh root@<host> zpool status -v` and `smartctl -H -A /dev/nvmeXn1`; the Proxmox page shows the same.
+2. DEGRADED mirror: the pool still works on the other drive. Replace the failed drive soon (autoreplace is
+   off, no hot spare): `zpool replace <pool> <old-id> /dev/disk/by-id/<new-id>`, then watch the resilver.
+3. Errors on a drive: after fixing the cause (cable, seating, firmware), `zpool clear <pool>` and run a scrub.
+4. Spare or media errors rising: plan a replacement of that drive; check its mirror partner first.
+
+Apply after review: `kubectl apply -f providers/hmlab/manifests/monitoring/alerts.yaml` (validate first with
+`--dry-run=server`). `hmlab` has no disk-health timer yet, so its `replica` pool is not covered.
 
 ## Proxmox NVMe temperatures and health
 

@@ -26,6 +26,7 @@ export function demoProxmox(hours:number){
   current:{temperatures:[now('Package id 0',67),now('Package id 1',69)],high:[now('Package id 0',85),now('Package id 1',85)],critical:[now('Package id 0',95),now('Package id 1',95)],
    fans:[now('CPU0 Fan',912),now('CPU1 Fan',854),now('Front Chassis Fan0',539),now('Rear Chassis Fan0',994)],
    nvme:{temperatures:nvme.map(([d,v])=>now(d,v)),high:nvme.map(([d])=>now(d,d==='nvme0'?83:82)),critical:nvme.map(([d])=>now(d,85))},error:false},
+  alerts:{error:false,firing:[{name:'HMLABNvmeSpareDropped',severity:'warning',text:'Samsung SSD 980 PRO 2TB serial DEMO-NVME3: available spare fell in the last 24 hours.'}]},
   health:{collectedAt:end-120,stale:false,error:false,poolsError:false,drives:[
    drive('nvme0','PM981a NVMe Samsung 512GB','15305129',{high:83,availableSpare:100,spareThreshold:50,percentageUsed:5,errorLogEntries:608,unsafeShutdowns:938,powerOnHours:9041,dataWritten:32598611456000,dataRead:21884303872000,capacity:512110190592}),
    drive('nvme1','Samsung SSD 980 PRO 2TB','3B2QGXA7',{status:'warning',availableSpare:81,spareThreshold:10,mediaErrors:18,errorLogEntries:18,dataWritten:4671479808000,

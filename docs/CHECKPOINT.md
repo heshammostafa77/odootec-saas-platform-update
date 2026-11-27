@@ -33,6 +33,23 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
 - **Watch daily:** baseline after the update is spare 81/79/52/88 % and media errors 18/0/76/0
   (nvme1–4). `S69ENX0RA03020N` (nvme3) is the worst. If spare or media errors still move on
   5B2QGXA7, replace that drive with `zpool replace` (online).
+## Proxmox NVMe and ZFS alerts (2026-11-27, PR open, not applied or deployed)
+
+Owner request (via the nvme-zfs-pool session): be told when a ZFS pool is degraded. Branch
+`feat/zfs-pool-alerts`: group `hmlab-proxmox-disks` in `providers/hmlab/manifests/monitoring/alerts.yaml`
+(10 rules: pool not ONLINE, data errors, device/scrub errors, scrub overdue, NVMe failing, spare dropped,
+media errors rising, NVMe hot warning/critical, readings stale), e-mailed through the existing Alertmanager
+route to `hmr@odootec.com`. The Proxmox page shows firing disk alerts in a banner
+([README](../providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts)).
+
+- **Validated against live Prometheus:** every expression evaluates; with thresholds flipped each returns the
+  expected series and labels. `kubectl apply --dry-run=server` accepts the rule; live `hmlab-capacity` equals
+  the repo apart from the new group. `promtool` was not available locally.
+- **Will fire on apply:** `HMLABNvmeSpareDropped` for three 980 PROs on `hmlab2`: spare kept falling after
+  the 5B2QGXA7 update (serials ending 21598D 82 → 78 %, 3020N 52 → 51 %, 21585D 89 → 87 % today).
+- **To do (owner approval):** `kubectl apply` the rule; deploy portal + UI for the banner; install the
+  disk-health timer on `hmlab` for the `replica` pool (SSH from `k8s-cp01` fails host-key verification).
+
 ## Proxmox NVMe temperatures and health: `platform-setup` 317, `platform-ui-preview` 137 (2026-11-27, deployed)
 
 Branch `feat/nvme-health-monitoring`. The Proxmox page gains **Current NVMe temperatures** (gauges with
