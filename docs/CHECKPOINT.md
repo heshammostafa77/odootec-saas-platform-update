@@ -48,6 +48,12 @@ Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-2
   200/303/200. The new messages are covered by tests and the real 11.3 log; not re-triggered live.
 - **Note:** the scratchpad holding the push-and-merge PDF generator was cleared; section 11 is delivered as a separate
   PDF addendum.
+- **Completed on 319 (19:39–19:48 UTC):** 11.1 and 11.3 re-pushed on STG-2 show the new messages ("Invalid XML in
+  e2e_probe/data/probe.xml: …"; "file e2e_probe/security/ir.access.csv could not be processed: No matching record
+  found …"). 11.7 on PRD: a migration that raises unless the database is neutralized passed the checks and failed the
+  real upgrade; the build restored the pre-upgrade database and previous code ("Rolled back", about 50 s of
+  maintenance, data kept). Both test commits reverted (PRD serves its head f75c490, e2e_probe 20.0.1.0.9).
+  Section 11 is complete (7/7); the PDF addendum covers all of it.
 
 ## Proxmox NVMe and ZFS alerts: rule applied, `platform-setup` 318, `platform-ui-preview` 138 (2026-11-27, deployed)
 

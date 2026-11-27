@@ -176,7 +176,7 @@ fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging k
 | 11.4 | C | Two quick pushes to one branch | The older build is superseded; the newer one deploys |
 | 11.5 | C | Push while the same branch is building | Second build waits, then runs; no overlap |
 | 11.6 | C | Merge while the target is building | Merge refused until the target's build finishes ("has a build in progress. Wait for it to finish"); the merge button stays off |
-| 11.7 | — | Production upgrade that fails after checks pass | Hard to trigger on purpose: design the trigger first. Expected: database restored from the snapshot, previous code back |
+| 11.7 | C | Production upgrade that fails after checks pass | Trigger: a migration that raises unless `database.is_neutralized` is set (passes on the neutralized check copy, fails on Production). Expected: maintenance, snapshot + backup, upgrade fails, database restored from the snapshot, previous code back |
 
 ### Results 2026-11-27 (`build-e2e-test` STG-2, `platform-setup` 318)
 Failure pushes and pushes A–C in GitHub's web editor (Claude in Chrome); the precise-timing push for 11.5 and the
@@ -184,13 +184,13 @@ cleanup reverts with git. Times run from the push to the end of the build. Each 
 
 | # | Result | Time | Notes |
 |---|---|---|---|
-| 11.1 | **Stopped; message fixed** | 13 s | STG-2 kept serving. Message lacked the file ("ParseError: mismatched tag: line 5, column 35"); #519 names it ("Invalid XML in e2e_probe/data/probe.xml: …") |
+| 11.1 | Pass (message fixed) | 13 s | STG-2 kept serving. Message lacked the file ("ParseError: mismatched tag: line 5, column 35"); #519 names it ("Invalid XML in e2e_probe/data/probe.xml: …"). Re-pushed on 319: "ValueError: Invalid XML in e2e_probe/data/probe.xml: …" |
 | 11.2 | Pass | 29 s | "You try to upgrade the module e2e_probe that depends on the module: e2e_missing_dep" |
-| 11.3 | **Stopped; message fixed** | 24 s | Caught without a version bump. Card said "Failed to initialize database `odoo`"; #519 keeps "file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model'" |
+| 11.3 | Pass (message fixed) | 24 s | Caught without a version bump. Card said "Failed to initialize database `odoo`"; #519 keeps "file e2e_probe/security/ir.access.csv could not be processed: No matching record found for name 'e2e.missing.model'". Re-pushed on 319: card shows the CSV file and cause |
 | 11.4 | Pass | A 36 s, B 86 s | Push A superseded ("Newer commit arrived before production was changed"); B, 10 s later, queued and deployed |
 | 11.5 | Pass | — | E pushed 19:14:14 during D2's upgrade; E queued, started 19:14:40 after D2 succeeded 19:14:32; no overlap |
 | 11.6 | Pass (refused by design) | — | Merge dialog: "Staging (STG-2) has a build in progress. Wait for it to finish"; button off. Expected result updated |
-| 11.7 | Not run | — | Needs a designed trigger |
+| 11.7 | Pass | 92 s | Portal 319, PRD: migration added (code only, no downtime), then the version bump: checks passed 19:45:05; maintenance 19:45:14–19:46:04 (25 × 503); upgrade failed naming `post-migrate.py line 6`; pre-upgrade database and previous code restored ("Rolled back"); e2e_probe stayed 0.9, data kept. Cleanup reverted both commits (f75c490, no downtime) |
 
 ## 12. Interface quality (read-only)
 | # | Kind | Case | Expected |
