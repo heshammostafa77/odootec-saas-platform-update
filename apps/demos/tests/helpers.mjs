@@ -80,7 +80,7 @@ export async function consultant(db, portal, admin, email, { approve = true, ful
   const started = await person.post('/accounts', { fullName, email, password });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const { rows:[job] } = await db.query("SELECT payload->>'token' AS token FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [email]);
-  const verified = await person.post('/accounts/verify', { token:job.token });
+  const verified = await person.post('/accounts/verify', { token:job.token, password });
   assert.equal(verified.status, 201, JSON.stringify(verified.body));
   assert.equal(verified.body.status, 'pending');
   const { rows:[account] } = await db.query('SELECT id FROM accounts WHERE email=$1', [email]);

@@ -42,26 +42,35 @@ test('sign-up answers the same for new and existing emails and only the emailed 
   assert.equal((await db.query("SELECT 1 FROM jobs WHERE kind='exists' AND payload->>'email'=$1", [existing])).rowCount, 1);
   assert.equal((await post('/session', { email: existing, password })).status, 200);
 
-  // The link creates the account, signs in once, and cannot be reused.
+  // The link plus the chosen password creates the account, signs in once, and cannot be reused.
   const token = await tokenFor(fresh);
-  assert.equal((await post('/accounts/verify', { token: 'x' })).status, 422);
-  assert.equal((await post('/accounts/verify', { token: 'A'.repeat(43) })).status, 410);
-  const verified = await post('/accounts/verify', { token });
-  assert.equal(verified.status, 201);
+  assert.equal((await post('/accounts/verify', { token: 'x', password })).status, 422);
+  assert.equal((await post('/accounts/verify', { token: 'A'.repeat(43), password })).status, 410);
+  assert.equal((await post('/accounts/verify', { token })).status, 422, 'the password is required');
+  const wrong = await post('/accounts/verify', { token, password: other });
+  assert.equal(wrong.status, 401); assert.equal(wrong.cookie, null);
+  assert.equal((await db.query('SELECT 1 FROM accounts WHERE email=$1', [fresh])).rowCount, 0, 'a wrong password creates nothing');
+  const verified = await post('/accounts/verify', { token, password });
+  assert.equal(verified.status, 201, 'a wrong attempt leaves the link usable');
   assert.match(verified.cookie, /odootec-store=/);
   assert.deepEqual({ email: verified.body.account.email, company: verified.body.account.company, role: verified.body.account.role },
     { email: fresh, company: 'Fresh Co', role: 'customer' });
-  assert.equal((await post('/accounts/verify', { token })).status, 410);
+  assert.equal((await post('/accounts/verify', { token, password })).status, 410);
 
-  // Pre-claim: a stranger's pending sign-up for the victim's address cannot decide the password.
+  // Pre-hijack (audit run 5): a stranger signs up with the victim's address and a password the stranger chose. The
+  // victim opens the mailed link but does not know that password, so no account exists that the stranger can use.
   const victim = 'victim-' + randomUUID() + '@example.test';
   await post('/accounts', { email: victim, company: 'Attacker', password: other });
   const attackerToken = await tokenFor(victim);
+  assert.equal((await post('/accounts/verify', { token: attackerToken, password })).status, 401);
+  assert.equal((await db.query('SELECT 1 FROM accounts WHERE email=$1', [victim])).rowCount, 0);
+  assert.equal((await post('/session', { email: victim, password: other })).status, 401, 'the stranger cannot sign in');
+  // The victim's own request still works, and drops the stranger's pending request.
   await post('/accounts', { email: victim, company: 'Victim', password });
   const victimToken = await tokenFor(victim);
   assert.notEqual(attackerToken, victimToken);
-  assert.equal((await post('/accounts/verify', { token: victimToken })).status, 201);
-  assert.equal((await post('/accounts/verify', { token: attackerToken })).status, 410, 'other pending sign-ups for the address are dropped');
+  assert.equal((await post('/accounts/verify', { token: victimToken, password })).status, 201);
+  assert.equal((await post('/accounts/verify', { token: attackerToken, password: other })).status, 410, 'other pending sign-ups for the address are dropped');
   assert.equal((await post('/session', { email: victim, password })).status, 200);
   assert.equal((await post('/session', { email: victim, password: other })).status, 401);
 
@@ -70,7 +79,7 @@ test('sign-up answers the same for new and existing emails and only the emailed 
   await post('/accounts', { email: late, company: 'Late', password });
   const lateToken = await tokenFor(late);
   await db.query("UPDATE pending_signups SET expires_at=now()-interval '1 second' WHERE email=$1", [late]);
-  assert.equal((await post('/accounts/verify', { token: lateToken })).status, 410);
+  assert.equal((await post('/accounts/verify', { token: lateToken, password })).status, 410);
   const sent = [];
   const deliver = async (to, message) => sent.push({ to, subject: message.subject });
   while (await workOnce({ db, deliver, origin: env.STORE_ORIGIN, tenantAccessKey: 'local' })) {}

@@ -8,5 +8,5 @@ export async function verifiedAccount(db, post, body) {
     "SELECT payload->>'token' AS token FROM jobs WHERE kind='verify' AND payload->>'email'=$1 ORDER BY available_at DESC LIMIT 1",
     [String(body.email).trim().toLowerCase()]);
   assert.ok(job?.token, 'a verification email is queued');
-  return post('/accounts/verify', { token:job.token });
+  return post('/accounts/verify', { token:job.token, password:body.password });
 }

@@ -282,9 +282,19 @@ export function storeApp({ db, provider, env = process.env }) {
   app.post('/api/accounts/verify', openForRequests, limitAuth, async (req, res) => {
     const token = req.body?.token;
     if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) return error(res, 422, 'Open the verification link from your email.');
+    // The link alone only proves the mailbox. Whoever opens it must also know the password chosen at sign-up,
+    // so a stranger who signed up with someone else's address cannot have that person activate an account whose
+    // password the stranger knows (security audit run 5). A wrong password leaves the link usable.
+    const password = req.body?.password;
+    if (typeof password !== 'string' || !password) return error(res, 422, 'Enter the password you chose when you created the account.');
+    const { rows:[candidate] } = await db.query(
+      'SELECT password_hash FROM pending_signups WHERE token_hash=$1 AND expires_at>now()', [digest(token)]);
+    if (!candidate) return error(res, 410, 'This verification link is expired or has already been used. Create your account again.');
+    if (!await checkPassword(password, candidate.password_hash))
+      return error(res, 401, 'This is not the password chosen for this account request. Try again, or create your account again.');
     const created = await transaction(db, async client => {
       const { rows:[pending] } = await client.query(
-        'DELETE FROM pending_signups WHERE token_hash=$1 AND expires_at>now() RETURNING *', [digest(token)]);
+        'DELETE FROM pending_signups WHERE token_hash=$1 AND password_hash=$2 AND expires_at>now() RETURNING *', [digest(token), candidate.password_hash]);
       if (!pending) return 'expired';
       const { rows:[row] } = await client.query(
         "INSERT INTO accounts(email,company,password_hash,odoo_subdomain,full_name) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id,email,company,role",
