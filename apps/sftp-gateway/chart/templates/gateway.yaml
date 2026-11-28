@@ -1,7 +1,8 @@
 {{- $name := .Release.Name }}
 {{- $sources := default .Values.vpnCIDRs .Values.sourceCIDRs }}
 {{- if not $sources }}{{ fail "Set the approved SFTP client source CIDRs" }}{{ end }}
-{{- range $sources }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") }}{{ fail "SFTP requires restricted source networks" }}{{ end }}{{ end }}
+{{- /* Approved sources must be narrow: IPv4 /16 or longer, IPv6 /48 or longer (audit run 7). */}}
+{{- range $sources }}{{ $bits := int (last (splitList "/" .)) }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") (not (contains "/" .)) (and (contains "." .) (lt $bits 16)) (and (contains ":" .) (lt $bits 48)) }}{{ fail (printf "SFTP requires restricted source networks (IPv4 /16 or longer, IPv6 /48 or longer): %s" .) }}{{ end }}{{ end }}
 {{- if and .Values.loadBalancer.enabled (not .Values.requireClientIPs) }}{{ fail "The SFTP LoadBalancer requires per-upload client IP enforcement" }}{{ end }}
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -92,6 +92,9 @@ github:
     # organization here after installing the App on it.
     accounts: [heshammostafa07, OdooTec]
   provisioning:
+    # Build, backup and import jobs reach only their own environment's database, through the per-environment policy
+    # the portal creates for each job; the shared build-pod rule to every database is not rendered (audit run 7).
+    scopedJobDatabaseEgress: true
     proxy:
       mode: envoy-only
       trustedProxyCIDRs: [192.168.0.0/16]
