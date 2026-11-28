@@ -108,3 +108,19 @@ test('a line longer than the cap is marked approximate and truncated, never as a
   const u = createInputRecorder({ now: () => 0 }); echo(u)('z'.repeat(5000) + '\x15ls\r');
   assert.equal(u.take(), '+0s ~ ls', 'Ctrl-U clears the cut; the earlier overflow still marks the line approximate');
 });
+
+test('full() turns true only when the record reaches its cap, so the Shell can end the session', () => {
+  const r = createInputRecorder({ now: () => 0, maxLines: 2 });
+  echo(r)('one\r'); echo(r)('two\r');
+  assert.equal(r.full(), false);
+  echo(r)('three\r');
+  assert.equal(r.full(), true);
+});
+
+test('the Shell ends the session when the record is full or cannot be saved', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../chart/app/project-shell.mjs', import.meta.url), 'utf8');
+  assert.match(source, /recorder\.feed\(data\.data\);if\(recorder\.full\(\)\)return stop\(/, 'checked before the input reaches the shell');
+  assert.match(source, /Session audit record could not be saved/);
+  assert.match(source, /'Shell audit record','failed'/);
+});

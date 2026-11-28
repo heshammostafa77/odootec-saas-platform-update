@@ -33,11 +33,19 @@ deployed in `platform-setup` 321, were revalidated in source: both fixes hold, n
   **Done in code 2026-11-28** (lifecycle check before enqueue; full `busy()` is not re-run because the build for the promotion push itself can hold it).
 - Tenant password reset patches the Secret before the database; roll back or stage the value on failure. **Done in code 2026-11-28** (rollback).
 - Derive per-purpose keys from `PROJECT_CONNECT_KEY` (HKDF) for the repository marker, trial codes and webhook secrets.
+  **Assessed 2026-11-28, not changed:** each use already has its own HMAC message prefix (`repo-webhook:<id>`,
+  `trial:<id>:<name>`, `<name>:<code>`) whose formats cannot collide; GitHub tokens already use HKDF. Changing the
+  derivation would invalidate every installed customer webhook secret, issued trial code and existing repository
+  marker, so it needs a migration; revisit with a key rotation.
 - Add an explicit Admin check to `POST /api/staging-environment?action=resume` (safe today only through the route gate). **Done in code 2026-11-28.**
 - Add regression tests for webhook signature handling and repository binding. **Done 2026-11-28.**
 - Refuse Connect-as when the tenant module is the v1 verifier, or drop the v1 bundles. **Done in code 2026-11-28** (Connect as needs the v3 probe).
-- Shell record: consider ending the session at the 500-line/64 KB cap; surface audit-write failures.
+- Shell record: consider ending the session at the 500-line/64 KB cap; surface audit-write failures. **Done in code 2026-11-28.**
 - DigitalOcean readiness: no workload policy or database egress policies render yet (N7/N9).
+
+**Further hardening done in code 2026-11-28 (from the full report):** backups of a managed SaaS subscription (list,
+download, create) are refused for anyone but the platform owner; the Store's managed password reset runs under the
+subscription lock. Backup download during retirement stays allowed (read-only; the final backup must stay exportable).
 
 **Still deferred (14 units):** project lifecycle (delete, volume recycling, sizing, idle); read and monitoring APIs;
 workload pod construction; `.gz` drift (checked directly by the parent: all 16 twins byte-identical); build

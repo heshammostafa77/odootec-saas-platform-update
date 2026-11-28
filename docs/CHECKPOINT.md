@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit run 2 smaller hardening (2026-11-28, not deployed)
+
+- **SaaS backups:** list, download and create of a managed SaaS subscription's backups need the platform owner; a
+  project Admin grant no longer reaches them.
+- **Managed password reset** (Store) runs under the subscription lock.
+- **Shell:** the session ends when its record reaches 500 lines or 64 KB, or when a record save fails (logged and
+  written to the project Audit Logs).
+- **Per-purpose keys:** assessed, not changed (needs a migration of webhook secrets, trial codes and markers); see the
+  run 2 summary.
+- **Next:** deploy as a normal `platform-setup` upgrade (portal code only) when approved.
+
 ## Job database egress: already enforced on HMLAB (2026-11-28, read-only check, no change)
 
 - The run 2 note "enable `scopedJobDatabaseEgress`" is already done on HMLAB: `true` since revision 167 and still on 322.

@@ -60,7 +60,7 @@ test('the internal API accepts POST /retry with a mode only', async () => {
 });
 
 // retryManaged through the real handler, with Kubernetes in memory.
-function harness({ data, builds = [] }) {
+function harness({ data, builds = [], wrap = k => k }) {
   const id = '3c1f7a20-5d4e-4b8a-9f61-2a7e0c9b4d11';
   const ns = '/api/v1/namespaces/test/configmaps';
   const name = 'project-' + managedProjectSlug(id);
@@ -88,7 +88,7 @@ function harness({ data, builds = [] }) {
   };
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const handler = githubRoutes({ config: { owner: 'owner', origin: 'https://portal.example.test', provisioning: { namespace: 'test', baseDomain: 'example.test' } },
-    credentials: { appId: '1', privateKey }, kubernetes, managedSaasEnabled: true });
+    credentials: { appId: '1', privateKey }, kubernetes: wrap(kubernetes), managedSaasEnabled: true });
   return { id, handler, record: () => maps.get(name).data, builds: () => [...maps.values()].filter(item => item.metadata.labels?.['hmlab.io/build-record']).map(item => JSON.parse(item.data.state)) };
 }
 
@@ -134,4 +134,19 @@ test('the step being retried is timed from the latest retry', async () => {
   assert.equal(workload.status, 'running');
   assert.equal(workload.startedAt, at(20));
   assert.deepEqual(result.retries, [{ at: at(20), automatic: true, mode: 'same' }]);
+});
+
+test('a managed password reset holds the subscription lock, so two cannot interleave', async () => {
+  let release, reads = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const h = harness({ data: { saasPhase: 'ready', provisioned: 'true' },
+    wrap: k => async (path, ...rest) => { if (path.includes('/deployments/')) { reads++; await gate; } return k(path, ...rest); } });
+  const first = h.handler.resetManagedPassword(h.id), second = h.handler.resetManagedPassword(h.id);
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1, 'the second reset waits for the lock');
+  release();
+  assert.equal((await first).status, 409);
+  assert.equal((await second).status, 409);
+  assert.equal(reads, 2);
+  assert.equal((await h.handler.resetManagedPassword('00000000-0000-4000-8000-000000000009')).status, 404);
 });

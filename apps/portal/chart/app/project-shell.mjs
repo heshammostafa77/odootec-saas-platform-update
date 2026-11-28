@@ -92,7 +92,16 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    if(audit.status!==201)throw Error('Could not record shell session');
    const recorder=createInputRecorder();
    // Audit writes go out in order so a slow periodic save cannot overwrite the final one.
-   let writes=Promise.resolve();const record=data=>{writes=writes.then(()=>kubernetes(auditPath,{data},'PATCH')).catch(()=>{});};
+   // A save that fails ends the session (security audit 2026-11-28): commands must not go unrecorded. It is
+   // logged and written to the project Audit Logs once; the final save after stop only logs.
+   let writes=Promise.resolve(),saveFailed=false;const record=data=>{writes=writes.then(async()=>{
+    let status=0;try{status=(await kubernetes(auditPath,{data},'PATCH')).status;}catch{}
+    if(status===200||saveFailed)return;saveFailed=true;
+    console.error('Shell audit record:',id,'save failed',status||'error');
+    note(req,project,branch,scope,'Shell audit record','failed','The session record could not be saved; the session was ended');
+    stopRef('Session audit record could not be saved');
+   });};
+   let stopRef=()=>{};
    const flush=()=>{const input=recorder.take();if(input!==null)record({input});};
    if(upstream.readyState!==WebSocket.OPEN)throw Error('Remote shell exited before the browser connected');
    server.handleUpgrade(req,socket,head,ws=>{client=ws;});
@@ -108,6 +117,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
     record({state:'closed',endedAt:new Date().toISOString(),reason,...(input!==null&&{input})});
     note(req,project,branch,scope,'Close shell','done',reason+' after '+Math.max(1,Math.round((Date.now()-started)/60000))+' min');
    };
+   stopRef=stop;
    const output=buffer=>{if(ended||client.readyState!==WebSocket.OPEN)return;if(client.bufferedAmount>1048576)return stop('Terminal output exceeded the buffer limit');
     const channel=buffer[0];if(channel===1||channel===2){recorder.output(buffer.subarray(1));client.send(buffer.subarray(1));}else if(channel===3){client.send(JSON.stringify({type:'exit',message:'The remote shell has exited.'}));stop('Shell exited');}};
    upstream.off('message',early);upstream.on('message',output);for(const data of initial)output(data);
@@ -115,14 +125,14 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
     if(binary||raw.length>12000)throw Error('Invalid terminal input');
     if(Date.now()-trafficAt>1000){traffic=0;trafficAt=Date.now();}traffic+=raw.length;if(traffic>65536)throw Error('Input rate exceeded');
     const data=JSON.parse(raw.toString());if(upstream.readyState!==WebSocket.OPEN)return;
-    if(data.type==='input'&&typeof data.data==='string'&&data.data.length<=8192){lastInput=Date.now();recorder.feed(data.data);upstream.send(Buffer.concat([Buffer.from([0]),Buffer.from(data.data)]));}
+    if(data.type==='input'&&typeof data.data==='string'&&data.data.length<=8192){lastInput=Date.now();recorder.feed(data.data);if(recorder.full())return stop('Session audit record is full; reconnect to continue');upstream.send(Buffer.concat([Buffer.from([0]),Buffer.from(data.data)]));}
     else if(data.type==='resize'&&Number.isInteger(data.cols)&&Number.isInteger(data.rows)&&data.cols>=20&&data.cols<=500&&data.rows>=5&&data.rows<=200){upstream.send(Buffer.concat([Buffer.from([4]),Buffer.from(JSON.stringify({Width:data.cols,Height:data.rows}))]));}
     else throw Error('Invalid terminal message');
    }catch{stop('Invalid terminal input');}});
    client.on('close',()=>stop());client.on('error',()=>stop());upstream.on('close',()=>stop('Remote shell disconnected'));upstream.on('error',()=>stop('Remote shell connection failed'));
    let checking=false,pong=true;client.on('pong',()=>{pong=true;});
    if(ended)return;
-   timer=setInterval(async()=>{flush();if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
+   timer=setInterval(async()=>{flush();if(recorder.full())return stop('Session audit record is full; reconnect to continue');if(Date.now()-lastInput>900000||Date.now()-started>3600000||!isOwner(req))return stop('Session expired or inactive');
     if(!pong)return stop('Browser connection inactive');pong=false;if(client.readyState===WebSocket.OPEN)client.ping();
     if(checking)return;checking=true;try{if(!await authorize(req,project,branch,scope))return stop('Project access revoked');const current=await target(project,branch,scope);if(current.pod!==selected.pod)stop('Odoo pod changed; reconnect to continue');}catch{stop('Environment unavailable');}finally{checking=false;}
    },15000);timer.unref();

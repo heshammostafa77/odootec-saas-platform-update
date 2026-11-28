@@ -1458,7 +1458,16 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   // Store administrator: give the customer's Odoo login a new random password (tenant-password.mjs).
   const resetTenantPassword = tenantPassword({kubernetes});
+  // Under the subscription lock (security audit 2026-11-28), so a retirement, restore, resize or second reset cannot
+  // start between these checks and the Secret and database writes.
   async function resetManagedPassword(id) {
+    const [status, body] = await locked([managedScope(id)], {label:'resetting the Odoo password'}, async () => {
+      const result = await resetManagedPasswordNow(id);
+      return [result.status, result.body];
+    }, STORE_WAIT);
+    return {status, body};
+  }
+  async function resetManagedPasswordNow(id) {
     const record = await managedRecord(id);
     if (record?.data.saasOrderId !== id || record.data.saasPhase !== 'ready' || record.data.deleting || record.data.saasRetirement)
       return {status:404,body:{error:'Managed subscription unavailable.'}};
@@ -2675,6 +2684,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
       } else if (path === '/api/project-backups'  || path === '/api/project-backups/download') {
         if (!session || !projectAdministrator) send(403,{error:'Sign in as the project owner to access backups.'});
+        // A managed SaaS subscription's backups (list, download, create) are the platform owner's only, like
+        // Connect as and its runtime (security audit 2026-11-28); a project Admin grant does not extend to them.
+        else if (accessPilot?.record?.data.saasOrderId && !ownerSession(session)) send(403,{error:'Only the platform owner can access subscription backups.'});
         else if (!backups) send(503,{error:'Configure private backup storage to enable project backups.'});
         else {
           const project=url.searchParams.get('project'),branch=url.searchParams.get('branch');
