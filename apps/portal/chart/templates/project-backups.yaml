@@ -33,7 +33,7 @@ spec:
           podSelector:
             matchLabels: {k8s-app: kube-dns}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
-    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}{{ if and (not .backups.allowedCIDR) .backups.egressExcept }}, except: {{ toJson .backups.egressExcept }}{{ end }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
 {{- if eq (dig "buildBackups" "target" "volume" .) "objectStore" }}
 ---
@@ -54,7 +54,7 @@ spec:
           podSelector:
             matchLabels: {k8s-app: kube-dns}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
-    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}{{ if and (not .backups.allowedCIDR) .backups.egressExcept }}, except: {{ toJson .backups.egressExcept }}{{ end }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
 {{- end }}
 ---
@@ -86,7 +86,7 @@ spec:
           podSelector:
             matchLabels: {k8s-app: kube-dns}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
-    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}}}]
+    - to: [{ipBlock: {cidr: {{ default "0.0.0.0/0" .backups.allowedCIDR }}{{ if and (not .backups.allowedCIDR) .backups.egressExcept }}, except: {{ toJson .backups.egressExcept }}{{ end }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse .backups.endpoint).host)) }}, protocol: TCP}]
 {{- if not .scopedJobDatabaseEgress }}
 ---

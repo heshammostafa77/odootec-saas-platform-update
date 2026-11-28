@@ -106,6 +106,10 @@ github:
       enabled: true
       # DigitalOcean Spaces (S3-compatible). Region and bucket are chosen in Phase B.
       endpoint: https://fra1.digitaloceanspaces.com
+      # Spaces has no fixed address, so allowedCIDR stays unset; these ranges are excluded from the
+      # storage-port egress of backup, build-snapshot and import Jobs (security audit 2026-11-28): no
+      # private, cluster, VPC or link-local (metadata) address is reachable even from a malicious dump.
+      egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
       bucket: example-platform-backups
       prefix: portal-project-backups
       region: us-east-1

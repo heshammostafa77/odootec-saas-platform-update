@@ -21,9 +21,13 @@ pass; later runs add coverage.
 bearer API, database ZIP imports, backup download and restore.
 
 **Hardening notes worth a follow-up** (not findings):
-- Set `github.ownerId` on every deployment (known M1).
-- Import validation Job egress defaults to `0.0.0.0/0` on the storage port when `backups.allowedCIDR` is unset;
-  set it in every overlay.
+- Set `github.ownerId` on every deployment (known M1). **Checked 2026-11-28:** set on HMLAB (`platform-setup`) and
+  the demo engine; the DigitalOcean overlay's placeholder `"0"` is refused at startup until the installer's
+  private values supply the real id (fails closed).
+- Import validation Job egress defaults to `0.0.0.0/0` on the storage port when `backups.allowedCIDR` is unset.
+  **Done 2026-11-28:** HMLAB already pins `10.0.0.54/32`; the chart now takes `backups.egressExcept`, and the
+  DigitalOcean overlay (Spaces has no fixed address) excludes private, CGNAT and link-local ranges in the backup,
+  build-snapshot and import policies; `scripts/check.sh` asserts it.
 - Import, backup and portal share one bucket-wide S3 key; per-prefix credentials would contain a worker escape.
 - The internal API falls back to the public port when `internalApi.port` is unset; consider refusing to start.
 - CSRF checks are repeated by hand in about 30 routes; a central guard would make them structural.

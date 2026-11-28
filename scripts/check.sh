@@ -150,6 +150,11 @@ sys.exit("Images missing from github.provisioning.workloadPolicy: " + " ".join(b
   denies=$(helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
   [ "$denies" = 2 ] || { echo 'DigitalOcean profile must render the projects default-deny and placeholder policies'; exit 1; }
+  # Backup, build-snapshot and import Job egress (security audit 2026-11-28): with no fixed storage address,
+  # private, CGNAT and link-local ranges are excluded in all three policies.
+  excepts=$(helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
+    grep -c 'cidr: 0.0.0.0/0, except: \["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16"\]')
+  [ "$excepts" = 3 ] || { echo 'DigitalOcean backup, snapshot and import egress must exclude private ranges'; exit 1; }
   denies=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml | grep -c -E 'name: project-(default-deny-ingress|placeholder-pages)$')
   [ "$denies" = 2 ] || { echo 'HMLAB must render the projects default-deny and placeholder policies'; exit 1; }

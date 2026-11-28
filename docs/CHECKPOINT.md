@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit hardening: owner id checked, DigitalOcean Job egress excludes private ranges (2026-11-28, no deploy)
+
+- **`github.ownerId`:** already set on HMLAB `platform-setup` and `demos-engine` (`12446144`). The DigitalOcean overlay's
+  `"0"` is refused at startup until the installer's private values supply it.
+- **Job egress:** HMLAB pins `backups.allowedCIDR: 10.0.0.54/32`. New chart value `backups.egressExcept` (used only when
+  `allowedCIDR` is unset); the DigitalOcean overlay excludes `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+  `100.64.0.0/10` and `169.254.0.0/16` from backup, build-snapshot and import Job egress. `scripts/check.sh` asserts it.
+  HMLAB's render is unchanged (live 321 equals the new render), so no HMLAB deploy is needed.
+- **Demo engine:** still on the 2026-11-25 portal code (revision 29) with the Shell disabled, so the Shell recorder fix has
+  no effect there today. Bringing it to current `main` changes builds, gateways, catalog and RBAC too: a separate,
+  owner-approved deploy. If it is upgraded, apply `scripts/session-revocations.psql` to its catalog first or it logs
+  revocation-store errors every 15 s.
+
 ## Portal security audit (Cloudflare `security-audit` skill, quick scoped run) and two fixes (2026-11-28, deployed in 321)
 
 - **Audit (owner-approved, read-only, no code executed):** Cloudflare's `security-audit` skill (commit `c1c8a8c`),
