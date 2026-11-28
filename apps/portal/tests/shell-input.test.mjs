@@ -46,7 +46,7 @@ test('the log is bounded by lines and bytes and says when it was cut', () => {
   assert.ok(Buffer.byteLength(log) <= 1000 + 30);
   assert.ok(log.endsWith('[input log truncated]'));
   const long = createInputRecorder({ now: () => 0 }); echo(long)('y'.repeat(10000) + '\r');
-  assert.equal(long.take().length, '+0s $ '.length + 4096);
+  assert.equal(long.take(), '+0s ~ ' + 'y'.repeat(4096) + ' [line truncated]');
 });
 
 test('the Shell banner tells the user that commands are recorded', () => {
@@ -94,4 +94,17 @@ test('a line never echoed is dropped once the wait ends; output escapes and colo
 test('the Shell banner says hidden input such as passwords is not recorded', () => {
   const [, , script] = shellCommand({ project: 'p', branch: 'PRD', production: true, version: '20.0', addons: '/a' });
   assert.match(script, /Input not shown on screen, such as passwords, is not recorded/);
+});
+
+// Security audit 2026-11-28: a command hidden behind a long padding prefix must not look recorded.
+test('a line longer than the cap is marked approximate and truncated, never as a complete typed line', () => {
+  const r = createInputRecorder({ now: () => 0 }), line = 'echo ok' + ' '.repeat(5000) + '; id';
+  r.feed(line.slice(0, 8192)); r.feed(line.slice(8192) + '\r'); r.output(line + '\r\n');
+  r.feed('ls\r'); r.output('ls\r\n');
+  const log = r.take(true).split('\n');
+  assert.match(log[0], /^\+0s ~ echo ok {4089} \[line truncated\]$/);
+  assert.ok(!log[0].startsWith('+0s $'), 'not marked as a faithful typed line');
+  assert.equal(log[1], '+0s $ ls', 'the next line is recorded normally');
+  const u = createInputRecorder({ now: () => 0 }); echo(u)('z'.repeat(5000) + '\x15ls\r');
+  assert.equal(u.take(), '+0s ~ ls', 'Ctrl-U clears the cut; the earlier overflow still marks the line approximate');
 });

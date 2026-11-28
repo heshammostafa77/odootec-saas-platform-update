@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal security audit (Cloudflare `security-audit` skill, quick scoped run) and two fixes (2026-11-28, not deployed)
+
+- **Audit (owner-approved, read-only, no code executed):** Cloudflare's `security-audit` skill (commit `c1c8a8c`),
+  `quick` profile scoped to the Projects Portal at `a0f6285`; 15 of 16 agent runs (Sonnet hunters, Opus
+  verifiers). No confirmed vulnerability; 2 leads needing validation, 1 rejected; 13 units deferred to a later
+  run. Summary: [docs/security/AUDIT-2026-11-28-PORTAL-QUICK.md](security/AUDIT-2026-11-28-PORTAL-QUICK.md).
+  Full run files stay outside Git in `~/security-audit-skill/odootec-saas-platform/run-1/` on `k8s-cp01`.
+- **Fix 1 (`access.build-retry-rebuild-cross-project-id`):** `/api/project-builds` refuses a request with more
+  than one of `build`, `retry`, `rebuild` (400), so the authorized build id is the id acted on. Before, an Admin
+  of one project could pair their own build id with another project's id to retry it or rebuild its Staging.
+- **Fix 2 (`shell-input/line-cap-4096-silent-truncation-in-audit-record`):** a Shell line over 4,096
+  characters is recorded as `~ … [line truncated]` instead of looking complete.
+- **Checks:** `scripts/check.sh` 511 passed; smoke start passed on revision 320 values. Deploy is a separate,
+  owner-approved step (guarded platform-setup upgrade; no table or values change).
+
 ## Deployed: `platform-setup` 320 — server-side sign-out, `__Host-` cookies, Shell hidden input (2026-11-28)
 
 - **Deploy (owner approved):** PRs #527 + #528 (`03983c1`). Live 319 equalled a render of `86f794f` (semantic

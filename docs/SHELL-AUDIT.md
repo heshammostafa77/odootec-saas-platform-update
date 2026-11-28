@@ -15,7 +15,9 @@ because Kubernetes API audit logs do not record exec input:
 - `$` marks a line as typed. `~` marks a line edited with arrow keys, history or Tab
   completion, whose final text exists only in the remote shell, so the record is approximate.
 - `^C` and `^D` are kept; text not submitted when the session ends gets `[not submitted]`.
-- At most 500 lines or 64 KB per session, then `[input log truncated]`.
+- At most 500 lines or 64 KB per session, then `[input log truncated]`. A single line keeps its first
+  4,096 characters; a longer line is marked `~` and ends with `[line truncated]` (security audit,
+  2026-11-28), because the rest still reaches the shell.
 - Saved every 15 seconds and when the session ends; writes are applied in order.
 - **Input the terminal does not echo is never recorded** (HMLAB review, 2026-11-28). Answers at
   hidden prompts (psql, sudo or getpass passwords) appear as `? [input not shown on screen; not
