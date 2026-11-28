@@ -3,7 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 2 code hardening (2026-11-28, not deployed)
+## Deployed: `platform-setup` 322 — audit run 2 hardening (2026-11-28)
+
+- **From `main` `7021ee4` (PR #534)**, context `kubernetes-admin@kubernetes`. Before: live 321 equalled the render of
+  `0eaf88c`; portal smoke start passed; no active Jobs or open Shells. `--reset-then-reuse-values`; installed values
+  unchanged; live 322 equals the render of `main`; only `platform-setup-app` and the Deployment changed.
+- **After:** `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200; no errors in the portal log.
+- **Not yet checked in a browser:** Connect as on a v3 environment still opens the chosen user.
+
+## Audit run 2 code hardening (2026-11-28, deployed in 322)
 
 - **Staging resume:** `POST /api/staging-environment?action=resume` checks the session and project Admin itself, not only
   through the scoped gate (behaviour unchanged: Developers could never POST).
@@ -15,7 +23,6 @@ note and that action preserve deployment and verification history.
   ignores purpose and user and would have opened the administrator. Plain Connect is unchanged.
 - **Tests:** webhook signature rejection (before any read or write), installation and repository-ID binding, branch
   deletion; plus tests for each change above.
-- **Next:** deploy as a normal `platform-setup` upgrade (portal code only; no values or schema change) when approved.
 
 ## Portal security audit run 2 (Cloudflare skill, quick): nothing found (2026-11-28, no deploy)
 
