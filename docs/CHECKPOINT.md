@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Security audit run 8: CI, images, providers, scripts and fix revalidation (2026-11-28) — findings only
+
+- Quick, source-only, at `7272252`: 6 hunters and 1 critic. Summary: [run 8](security/AUDIT-2026-11-28-RUN8.md); run
+  files on `k8s-cp01` under `~/security-audit-skill/odootec-saas-platform/run-8`. Both validators pass.
+- **Hold:** every run 5–7 fix (re-hunted), CI and publishing, image builds, HMLAB manifests and storage tools, owner
+  scripts, the DigitalOcean installer.
+- **Lead (`needs_validation`, DigitalOcean only):** the installer sets no client-address preservation (PROXY protocol)
+  on the DigitalOcean load balancers. Validate on a throwaway test cluster before the move.
+- **Rejected:** taking over the publish runner with a branch workflow. It needs write access, and the owner is the
+  only collaborator (checked live). Hardening noted: a runner group limited to `main` plus a `main` guard.
+- **Deferred to a next run (critic):** the Odoo 10 shared-state addon in customer pods, `scripts/ci`, the CI runner
+  host install files, about 19 more HMLAB manifests, about 21 more scripts and SQL files, and 3 installer entry points.
+
 ## Deployed: audit hardening — `platform-setup` 333, `demos-engine` 31, `odootec-demos` 17 (2026-11-28)
 
 - **Code (owner approved merge and deploy):** PR #578 (`98e2bf9`), the optional hardening from audit run 7:
