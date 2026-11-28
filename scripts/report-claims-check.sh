@@ -141,6 +141,14 @@ object_lock() { local pod values out
     < "$(dirname "$0")/report-claims-objectlock.mjs" 2>&1)
   awk '$1!="COMPLIANCE" || $2<14 {bad=1} END{exit bad}' <<<"$out" && [ -n "$out" ] || { echo "newest archives: $(echo $out)"; return 1; }; }
 check 4.5 'Backups locked in compliance mode for at least 14 days (newest 3 archives)' object_lock
+# Database upload gateway (report 1.4): approved source addresses required, no egress, ingress only on its two ports.
+sftp_upload() { local ns=${SFTP_NS:-hmlab-transfer} name=${SFTP_RELEASE:-hmlab-sftp}
+  k get deploy -n "$ns" "$name" -o json | jq -e '[.spec.template.spec.containers[].env[]?|select(.name=="REQUIRE_CLIENT_IPS" and .value=="true")]|length==1' >/dev/null \
+    || { echo 'REQUIRE_CLIENT_IPS is not true'; return 1; }
+  k get networkpolicy -n "$ns" "$name" -o json | jq -e '(.spec.policyTypes|index("Egress")) and ((.spec.egress//[])|length==0)
+    and ([.spec.ingress[].ports[].port]|sort==[2222,9443]) and ([.spec.ingress[].from[]?.ipBlock.cidr|select(.!=null)]|all(.!="0.0.0.0/0"))' >/dev/null \
+    || { echo 'upload NetworkPolicy is not ingress 2222/9443 only with no egress'; return 1; }; }
+check 4.5 'Database upload gateway: approved addresses required, no egress' sftp_upload
 
 # ---------- 4.6 / 4.8 ----------
 audit_logging() { k get pod -n kube-system -l component=kube-apiserver -o json | jq -e '[.items[].spec.containers[].command[]]|any(startswith("--audit-log-path="))' >/dev/null || { echo 'kube-apiserver has no --audit-log-path'; return 1; }; }

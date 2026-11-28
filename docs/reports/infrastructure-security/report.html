@@ -83,7 +83,7 @@
   <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
     results and the hardening roadmap for the move to DigitalOcean</div>
   <table>
-    <tr><td>Document version</td><td>1.3</td></tr>
+    <tr><td>Document version</td><td>1.4</td></tr>
     <tr><td>Date</td><td>28 November 2026</td></tr>
     <tr><td>Assessment period</td><td>21–28 November 2026 (internal review of the live environment and source-code security audits)</td></tr>
     <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
@@ -112,8 +112,9 @@
     <tr><td>Method</td><td>Internal configuration review of the live environment on 21–22 November 2026, followed by
       remediation and re-testing of every finding. Each control in Section 4 was checked on the running system,
       through configuration inspection, negative tests (blocked traffic and rejected requests) or functional
-      tests (backup, restore path and failover). On 28 November 2026 the source code of the platform portal was audited in two
-      passes with a structured, open-source security-audit methodology; each issue was fixed, deployed and re-tested.</td></tr>
+      tests (backup, restore path and failover). On 28 November 2026 the source code of the platform portal, the OdooTec Store, the Demos portal
+      and the database upload gateway was audited in seven passes with a structured, open-source security-audit methodology;
+      each issue was fixed, deployed and re-tested.</td></tr>
     <tr><td>Limitations</td><td>This is a first-party assessment. It is not an independent penetration test or a
       certification audit. OdooTec will share the results of independent testing when available and supports
       reasonable customer-led assessments by prior agreement.</td></tr>
@@ -141,7 +142,7 @@
     Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.</p>
 
   <div class="tiles">
-    <div class="tile ok"><div class="n">46</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
+    <div class="tile ok"><div class="n">47</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
     <div class="tile mit"><div class="n">4</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
     <div class="tile plan"><div class="n">10</div><div class="l">roadmap items for the DigitalOcean environment (Section 7)</div></div>
   </div>
@@ -297,9 +298,11 @@
       gateway. That limit did not apply to environments on the current gateway design; on 28 November 2026 it was replaced by the
       per-environment cap, and a per-address limit at the edge is planned (Section 7). On the
       OdooTec Store, attempts are rate-limited per client, accounts lock for 15 minutes after repeated failures, and sign-up requires
-      email verification and reveals nothing about existing accounts.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Owner-only operations on managed subscriptions</td><td>For subscriptions that OdooTec manages, signing in as another Odoo user,
-      runtime access and backups are limited to OdooTec platform administration. Project-level grants do not extend to them.</td><td><span class="pill ok">Implemented</span></td></tr>
+      email verification and reveals nothing about existing accounts. An account is created only when the owner of the address
+      confirms it with the password chosen at sign-up. Removing a Store administrator also revokes the invitations they sent.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Owner-only operations on managed subscriptions</td><td>For subscriptions that OdooTec manages, every change, signing in to the
+      Odoo database (as its administrator or as another user), runtime access, backups and access grants are limited to OdooTec
+      platform administration. Project-level grants allow viewing only.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Least-privilege cluster access</td><td>Kubernetes role-based access control applies throughout. No application service account
       holds cluster-administrator rights. Anonymous access to the node agents is disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Administrative access</td><td>Node SSH uses keys only: password login is disabled, and no account has a usable password.
@@ -318,6 +321,11 @@
     <tr><td>Scoped backup credentials</td><td>Each platform component writes backups with its own credential, which can reach only its own backup
       location. The storage administrator credential is kept offline and is not stored in the cluster.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Encrypted transport to backup storage</td><td>Backups travel over TLS, verified against the storage service's certificate authority.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Secure database upload</td><td>Database files for import can be uploaded over SFTP. Each upload has its own key and an
+      approved list of source addresses, accepts a single file written in order up to the agreed size, and allows no other file
+      operation, command or forwarding. It is removed when cancelled or when its upload window (at most 24 hours) ends. Connections
+      that do not sign in within seconds are closed, and the upload service accepts no other inbound traffic and makes no outbound
+      connections.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Off-site and offline copies</td><td>An encrypted snapshot of the cluster control plane is taken regularly and stored off-host.
       Encrypted offline copies of platform data are kept on separate removable media, and their integrity is verified after each run.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>High availability and failover</td><td>The core platform databases run as replicated clusters with automatic failover. Failover was
@@ -550,7 +558,10 @@
       1.2, 22 November 2026: corrected the numbering of Section 7.<br>
       1.3, 28 November 2026: source-code security audits; server-side sign-out and host-only session cookies; support shell never
       records hidden input; owner-only operations on managed subscriptions; job database isolation; corrected description of Odoo
-      sign-in throttling, now a per-environment cap at the gateway.</td></tr>
+      sign-in throttling, now a per-environment cap at the gateway.<br>
+      1.4, 28 November 2026: source-code audits extended to the OdooTec Store, the Demos portal and the database upload gateway;
+      sign-up confirmation requires the chosen password; owner-only operations cover every change and sign-in on managed
+      subscriptions; secure database upload.</td></tr>
     <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
     <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
   </table>
