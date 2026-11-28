@@ -104,14 +104,20 @@ export function Waiting({ email }) {
 }
 
 export function VerifyEmail({ onPending }) {
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const token = fragment();
-    history.replaceState(null, '', '/verify-email');
-    api('/accounts/verify', { method:'POST', body:{ token } }).then(result => onPending(result.email), failure => setError(failure.message));
-  }, []);
-  return <AuthLayout title="Confirming your email." text="One moment while we confirm your account request.">
-    {error ? <><ErrorNotice message={error}/><Link to="/request-account">Request an account again</Link></> : <p className="muted">Confirming…</p>}
+  // The emailed link and the password chosen in the request together confirm it (security audit run 5).
+  const [token] = useState(fragment);
+  useEffect(() => { history.replaceState(null, '', '/verify-email'); }, []);
+  const [state, submit] = useSubmit(async form => {
+    const result = await api('/accounts/verify', { method:'POST', body:{ token, password:form.get('password') } });
+    onPending(result.email);
+  });
+  return <AuthLayout title="Confirm your email." text="Enter the password you chose when you requested the account.">
+    <form onSubmit={submit}>
+      <ErrorNotice message={state.error}/>
+      <Field label="Password" id="password"><input className="input" id="password" name="password" type="password" autoComplete="current-password" required autoFocus/></Field>
+      <button className="btn primary block" disabled={state.busy}>Confirm account request</button>
+    </form>
+    <p><Link to="/request-account">Request an account again</Link></p>
   </AuthLayout>;
 }
 

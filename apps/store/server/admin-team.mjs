@@ -110,6 +110,8 @@ export function registerAdminTeam(app, { db, account, admin, limitAuth, confirmC
       if (admins.length < 2) return fail(409, 'The Store must keep at least one administrator.');
       await client.query("UPDATE accounts SET role='customer' WHERE id=$1", [target.id]);
       await client.query('DELETE FROM sessions WHERE account_id=$1', [target.id]);
+      // Their pending invitations go too, so a removed administrator keeps no way back in (security audit run 5).
+      await client.query(`UPDATE admin_invitations SET revoked_at=now() WHERE invited_by=$1 AND ${pending}`, [target.id]);
       const { rows: [row] } = await event(client, req.account.email, 'removed', target.email);
       await alert(client, row.id, 'removed', { actorId: req.account.id, actorEmail: req.account.email, subjectEmail: target.email,
         extra: [{ email: target.email }] });
@@ -117,12 +119,13 @@ export function registerAdminTeam(app, { db, account, admin, limitAuth, confirmC
     }));
   });
 
-  // Public: the invitation link (token in the URL fragment) shows its email, then creates the account.
+  // Public: the invitation link (token in the URL fragment) shows its email, then creates the account. It works only
+  // while the person who sent it is still an administrator.
   app.post('/api/invitations/lookup', limitAuth, async (req, res) => {
     if (!validToken(req.body?.token)) return error(res, 422, 'Open the invitation link from your email.');
     const { rows: [row] } = await db.query(
       `SELECT i.email,i.full_name,b.email AS invited_by FROM admin_invitations i LEFT JOIN accounts b ON b.id=i.invited_by
-       WHERE i.token_hash=$1 AND ${pending.replace(/(accepted_at|revoked_at|expires_at)/g, 'i.$1')}`, [digest(req.body.token)]);
+       WHERE i.token_hash=$1 AND b.role='admin' AND ${pending.replace(/(accepted_at|revoked_at|expires_at)/g, 'i.$1')}`, [digest(req.body.token)]);
     if (!row) return error(res, 410, 'This invitation is expired, revoked or already used. Ask an administrator for a new one.');
     res.json({ invitation: { email: row.email, fullName: row.full_name, invitedBy: row.invited_by } });
   });
@@ -136,7 +139,7 @@ export function registerAdminTeam(app, { db, account, admin, limitAuth, confirmC
     const created = await transaction(db, async client => {
       const { rows: [invitation] } = await client.query(
         `SELECT i.id,i.email,b.email AS invited_by FROM admin_invitations i LEFT JOIN accounts b ON b.id=i.invited_by
-         WHERE i.token_hash=$1 AND ${pending.replace(/(accepted_at|revoked_at|expires_at)/g, 'i.$1')} FOR UPDATE OF i`, [digest(token)]);
+         WHERE i.token_hash=$1 AND b.role='admin' AND ${pending.replace(/(accepted_at|revoked_at|expires_at)/g, 'i.$1')} FOR UPDATE OF i`, [digest(token)]);
       if (!invitation) return 'expired';
       const { rows: [row] } = await client.query(
         "INSERT INTO accounts(email,company,password_hash,role,full_name) VALUES ($1,'OdooTec',$2,'admin',$3) ON CONFLICT(email) DO NOTHING RETURNING id,email,company,role",

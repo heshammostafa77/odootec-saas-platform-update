@@ -20,7 +20,7 @@ export function email(kind, data, origin) {
     },
     verify: {
       title:'Confirm your OdooTec Store account',
-      body:'Use this link within 24 hours to finish creating your account. If you did not sign up, ignore this email.',
+      body:'Use this link within 24 hours to finish creating your account with the password you chose. If you did not sign up, ignore this email: nobody can finish the account without both the link and that password.',
       link:new URL('/verify-email#'+encodeURIComponent(data.token || ''),origin).href, action:'Confirm email'
     },
     exists: {

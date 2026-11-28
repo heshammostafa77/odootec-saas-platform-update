@@ -527,6 +527,22 @@ test('on a managed SaaS subscription, imports, SSH access, size and runtime are 
  delete f.parent.data.saasOrderId;
  assert.notEqual((await f.call('/api/project-size?project=sample&branch=PRD',admin)).body?.error,'Only the platform owner can manage a subscription.','ordinary projects are unchanged');
 });
+test('on a managed SaaS subscription, a non-owner grant cannot change it, grant access or Connect (audit run 6)',async()=>{
+ const f=fixture();const admin={login:'admin',id:30};
+ f.parent.data.saasOrderId='00000000-0000-4000-8000-000000000001';
+ for(const [path,method] of [['/github/connect','GET'],['/api/project-collaborators','POST'],['/api/project-collaborators','PATCH'],['/api/project-collaborators','DELETE'],
+   ['/api/projects','PATCH'],['/api/project-rollback','POST'],['/api/project-merge','POST'],['/api/staging-fork','POST'],['/api/staging-environment','DELETE'],
+   ['/api/project-branch','DELETE'],['/api/project-builds','POST']]){
+  const r=await f.call(path+'?project=sample&branch=PRD',admin,method,method==='GET'?undefined:{});
+  assert.equal(r.status,403,path+' '+method);assert.match(r.body.error,/platform owner/,path+' '+method);
+ }
+ assert.deepEqual(f.writes,[],'nothing is written');
+ for(const path of ['/api/project-status','/api/project-logs','/api/project-collaborators'])
+  assert.notEqual((await f.call(path+'?project=sample&branch=PRD',admin)).body?.error,'Only the platform owner can manage a subscription.',path+' stays readable');
+ assert.notEqual((await f.call('/github/connect?project=sample',{login:'owner',id:1})).body?.error,'Only the platform owner can manage a subscription.','the owner keeps Connect');
+ delete f.parent.data.saasOrderId;
+ assert.notEqual((await f.call('/github/connect?project=sample',admin)).body?.error,'Only the platform owner can manage a subscription.','ordinary projects are unchanged');
+});
 test('a free trial keeps the default size: its Admin cannot grow disks (audit run 3)',async()=>{
  const f=fixture();const admin={login:'admin',id:30};f.parent.data.trial='true';
  const r=await f.call('/api/project-size?project=sample',admin,'POST',{preset:'large'},{'content-type':'application/json'});

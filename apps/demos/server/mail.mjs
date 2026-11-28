@@ -10,7 +10,7 @@ export function email(kind, data, origin) {
   const content = {
     verify: {
       title:'Confirm your OdooTec Demos account request',
-      body:'Use this link within 24 hours to confirm your email. The administrator then reviews your request. If you did not ask for an account, ignore this email.',
+      body:'Use this link within 24 hours to confirm your email with the password you chose. The administrator then reviews your request. If you did not ask for an account, ignore this email: nobody can confirm it without both the link and that password.',
       link:link('/verify-email#'+encodeURIComponent(data.token || '')), action:'Confirm email'
     },
     exists: {

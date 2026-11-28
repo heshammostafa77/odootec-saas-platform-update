@@ -120,18 +120,27 @@ function Auth({mode,domain}) {
   </AuthShell>;
 }
 function VerifyEmail() {
-  const [state,setState]=useState({error:''});
-  useEffect(()=>{
+  // The emailed link and the password chosen at sign-up together finish the account (security audit run 5).
+  const [token]=useState(()=>decodeURIComponent(location.hash.slice(1)));
+  const [state,setState]=useState({busy:false,error:''});
+  useEffect(()=>{ history.replaceState(null,'','/verify-email'); },[]);
+  async function submit(event) {
+    event.preventDefault();
+    setState({busy:true,error:''});
     let next=null;
     try { next=localStorage.getItem('store.signup.next'); } catch { /* optional */ }
-    api('/accounts/verify',{method:'POST',body:JSON.stringify({token:decodeURIComponent(location.hash.slice(1))})}).then(()=>{
+    try {
+      await api('/accounts/verify',{method:'POST',body:JSON.stringify({token,password:new FormData(event.currentTarget).get('password')})});
       try { localStorage.removeItem('store.signup.next'); } catch { /* optional */ }
       location.replace(next && /^\/request(?:\?|$)/.test(next) ? next : '/account');
-    }).catch(error=>setState({error:error.message}));
-  },[]);
-  return <AuthShell title="Confirm your email">
-    {state.error ? <><ErrorNotice message={state.error}/><a className="auth-alt" href="/create-account">Create account</a><a className="auth-alt" href="/sign-in">Sign in</a></> :
-      <p role="status">Finishing your account…</p>}
+    } catch (error) { setState({busy:false,error:error.message}); }
+  }
+  return <AuthShell title="Confirm your email" subtitle="Enter the password you chose when you created the account.">
+    <form className="form" onSubmit={submit}>
+      <label>Password<input name="password" type="password" autoComplete="current-password" maxLength="128" required autoFocus/></label>
+      <ErrorNotice message={state.error}/><button className="button primary" disabled={state.busy}>{state.busy?'Please wait…':'Finish creating account'}</button>
+    </form>
+    <p className="auth-links"><a href="/create-account">Create account again</a><a href="/sign-in">Sign in</a></p>
   </AuthShell>;
 }
 const termLabel = months => months + (months === 1 ? ' month' : ' months');

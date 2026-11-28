@@ -3,6 +3,26 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Security audit runs 5 (Store and Demos) and 6 (portal revalidation), 2026-11-28 — findings only, nothing changed
+
+- **Method:** Cloudflare `security-audit` skill, quick, source-only, at `main` `475cdfd`. Run 5: 12 hunters + 1
+  critic; run 6: 4 hunters + 1 critic. Summaries: [run 5](security/AUDIT-2026-11-28-STORE-RUN5.md),
+  [run 6](security/AUDIT-2026-11-28-PORTAL-RUN6.md). Run files on `k8s-cp01` under
+  `~/security-audit-skill/odootec-saas-platform/run-5` and `run-6`, both validators pass. No code, cluster or
+  storage was changed. A read-only Store database count was refused by the host's permission policy, so the live
+  facts are owner checks.
+- **Run 5 leads (`needs_validation`):** removed Store administrators' pending invitations still create
+  administrators. Store and Demos sign-up keep the requester's password, so a mailbox owner who opens an
+  unrequested verify mail gets an account whose password someone else knows (pre-hijack). Rejected: control
+  characters in the company name in the alert mail; Demos quota not counting `removing` demos.
+- **Run 6:** all run 4 fixes (330) hold. Leads: managed-SaaS owner-only is a 7-path allowlist that misses plain
+  Connect (it opens the tenant's Odoo administrator), collaborator writes, and the cron, code and Staging routes.
+  Settings > Delete Staging does not remove that Staging's backups.
+- **Fix plan (owner approval per step):** see each summary. In short: revoke a removed admin's invitations and
+  re-check the inviter on accept; take the password at verification instead of sign-up; one owner-only guard for
+  every mutating route and `/github/connect` on `saasOrderId` records, plus no collaborator writes there;
+  `removeExcept` on Delete Staging.
+
 ## Deployed: HSTS one year on the React UI releases (2026-11-28)
 
 - **Problem:** `platform-ui-preview`, `ui-cc`, `ui-pb` and `ui-ss` were installed with `gateway.hsts: max-age=300`, so
@@ -8987,6 +9007,11 @@ changing. To revert the Portal view, use the previously deployed backend
 DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
+
+**Pending, owner decision (added 2026-11-28): audit runs 5 and 6 fixes.** Six leads, nothing changed yet; fix plans in
+[run 5](security/AUDIT-2026-11-28-STORE-RUN5.md) and [run 6](security/AUDIT-2026-11-28-PORTAL-RUN6.md). Owner checks
+first: pending Store invitations whose inviter is no longer an admin; non-owner grants on managed SaaS records;
+orphaned `*-stg-<12 hex>/` backup folders.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
