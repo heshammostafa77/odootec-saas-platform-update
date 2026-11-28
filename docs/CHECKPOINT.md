@@ -47,6 +47,13 @@ note and that action preserve deployment and verification history.
 - The password hash check reads over stdin (hash stays out of the exec request and API audit log).
 - Infrastructure history pod and PVC patterns are anchored like Monitor's.
 - The 6 orphaned import folders found live are not touched by this change (owner decision).
+## Audit run 4 (2026-11-28, read-only)
+
+- Every change since run 3 holds. One live-confirmed lead: uploaded import archives outlive Delete Project and
+  Staging deletion (6 orphaned environment folders under the imports prefix, one a former customer project); not
+  reachable through the portal. Summary and hardening list:
+  [docs/security/AUDIT-2026-11-28-PORTAL-RUN4.md](security/AUDIT-2026-11-28-PORTAL-RUN4.md).
+- **Next:** fix the import sweep and the top hardening items; owner decides on the 6 import folders.
 
 ## Orphaned backups of 8 deleted projects deleted (2026-11-28, owner-approved)
 
