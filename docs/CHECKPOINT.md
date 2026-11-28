@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Security audit run 7: SFTP gateway and run 5's deferred units (2026-11-28) — findings only, nothing changed
+
+- Quick, source-only, at `6b7098b`: 5 hunters and 1 critic. Summary: [run 7](security/AUDIT-2026-11-28-SFTP-RUN7.md);
+  run files on `k8s-cp01` under `~/security-audit-skill/odootec-saas-platform/run-7`. Both validators pass.
+- **Hold:** the SFTP gateway (SSH auth, one-file append-only upload, internal API, portal client, chart exposure;
+  the FortiGate keeps the source address, so per-upload IP lists work), the portal's handling of Store-supplied
+  fields, Demos mail, limits and CSRF, and demo-instance network isolation.
+- **Lead (`needs_validation`, low on HMLAB):** silent unauthenticated SSH connections can hold all 32 gateway slots,
+  because the login deadline only half-closes the socket. Fix: `client.destroy()` plus a per-address cap (owner
+  approval).
+
 ## Deployed: audit runs 5 and 6 fixes — `platform-setup` 332, `odootec-store` 83, `odootec-demos` 16, `demos-engine` 30 (2026-11-28)
 
 - **Code (owner approved merge and deploy):** PRs #566 (managed SaaS owner-only for every change and plain Connect),
@@ -9048,7 +9059,8 @@ DigitalOcean is parked until the user picks a start date; see
 for the pending list. The items below are HMLAB work.
 
 **Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
-Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders. The Demos Engine is on current `main` (30) since 2026-11-28.
+Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders, and on the run 7 SFTP gateway fix
+([run 7](security/AUDIT-2026-11-28-SFTP-RUN7.md): `client.destroy()` on the login deadline). The Demos Engine is on current `main` (30) since 2026-11-28.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
