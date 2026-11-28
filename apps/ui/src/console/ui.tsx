@@ -76,7 +76,13 @@ const iconPaths: Record<string, string[]> = {
   play:['m6 3 14 9-14 9z'],
   check:['M20 6 9 17l-5-5'],
   cloud:['M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z'],
-  gauge:['m12 14 4-4','M3.34 19a10 10 0 1 1 17.32 0']
+  gauge:['m12 14 4-4','M3.34 19a10 10 0 1 1 17.32 0'],
+  lock:['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z','M7 11V7a5 5 0 0 1 10 0v4'],
+  key:['M7.5 13a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z','m10.7 14.3 9.8-9.8','m16 8 3 3','m19 5 2 2'],
+  terminal:['m4 17 6-6-6-6','M12 19h8'],
+  merge:['M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z','M18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z','M6 9v12','M6 9a9 9 0 0 0 9 9'],
+  mail:['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z','m22 6-10 7L2 6'],
+  box:['M21 8 12 3 3 8v8l9 5 9-5z','m3 8 9 5 9-5','M12 13v8']
 };
 export function Icon({name, label}: {name: string; label?: string}) {
   return <svg className="icon" viewBox="0 0 24 24" aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label}>
