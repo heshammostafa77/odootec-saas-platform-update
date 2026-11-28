@@ -47,6 +47,8 @@ export function signInRateLimit(settings){
   limit:{requests:perMinute,unit:'Minute'}}]}}:null;
 }
 // Brings existing Envoy-only policies to the current limit; returns how many changed.
+// The API server stores defaults (invert:false); ignore them so an unchanged policy is not patched again.
+const same=(a,b)=>{const j=v=>JSON.stringify(v??null,(k,x)=>k==='invert'&&x===false?undefined:x);return j(a)===j(b);};
 export async function syncSignInLimits(k,namespace,settings){
  const desired=signInRateLimit(settings);
  const list=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies?labelSelector='+encodeURIComponent(proxyModeKey+'=envoy-only'));
@@ -55,7 +57,7 @@ export async function syncSignInLimits(k,namespace,settings){
  for(const policy of list.data.items||[]){
   const project=policy.metadata.labels?.['hmlab.io/project'];
   if(!project||policy.metadata.name!==project+'-odoo')continue;
-  if(JSON.stringify(policy.spec.rateLimit??null)===JSON.stringify(desired))continue;
+  if(same(policy.spec.rateLimit,desired))continue;
   const result=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies/'+policy.metadata.name,
    {metadata:{resourceVersion:policy.metadata.resourceVersion},spec:{rateLimit:desired}},'PATCH');
   if(result.status===200)changed++;else console.error('Sign-in limit:',policy.metadata.name,'not updated',result.status);
