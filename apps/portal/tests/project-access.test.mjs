@@ -466,3 +466,18 @@ test('Session cookies use the __Host- prefix and the old names are ignored (CR2)
  assert.doesNotMatch(issued,/Domain=/i);assert.match(issued,/; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800$/);
  const data=JSON.parse(Buffer.from(issued.split('=')[1].split('.')[0],'base64url'));assert.ok(data.iat>=before&&data.iat<=Date.now());assert.equal(data.exp-data.iat,28800000);
 });
+
+// Security audit 2026-11-28 (access.build-retry-rebuild-cross-project-id): the build id that is
+// authorized is the build id that is acted on.
+test('build retry and rebuild cannot pair an own build id with another project\'s build id',async()=>{
+ const f=fixture(),admin={login:'admin',id:30},own='build-'+'a'.repeat(32),foreign='build-'+'c'.repeat(32);
+ for(const action of ['retry','rebuild']){
+  const before=f.writes.length;
+  const mixed=await f.call('/api/project-builds?project=sample&build='+own+'&'+action+'='+foreign,admin,'POST');
+  assert.equal(mixed.status,400,action);assert.match(mixed.body.error,/one build identifier/);
+  assert.equal(f.writes.length,before,action+': nothing written');
+  assert.equal((await f.call('/api/project-builds?project=sample&'+action+'='+foreign,admin,'POST')).status,403,action+': foreign id alone is refused');
+  assert.equal((await f.call('/api/project-builds?'+action+'='+foreign,admin,'POST')).status,403,action+': without project, the build\'s own project decides');
+ }
+ assert.equal((await f.call('/api/project-builds?project=sample&build='+own+'&build='+own,admin)).status,200,'a repeated build parameter is one identifier');
+});

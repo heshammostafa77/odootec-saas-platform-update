@@ -20,7 +20,7 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
   const started = now();
   const lines = [], pending = [];
   const decoder = new TextDecoder('utf-8');
-  let line = '', tail = '', from = 0, fresh = true, approximate = false, bytes = 0, truncated = false, dirty = false, escape = 0;
+  let line = '', tail = '', from = 0, fresh = true, approximate = false, cut = false, bytes = 0, truncated = false, dirty = false, escape = 0;
   let output = '', base = 0; // stripped output; output[0] is at absolute position base
 
   function write(at, text) {
@@ -44,8 +44,8 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
     }
   }
   function commit(text, mark = approximate ? '~' : '$') {
-    pending.push({ text, mark, tail, from, at: now() });
-    fresh = true;
+    pending.push({ text: cut ? text + ' [line truncated]' : text, mark, tail, from, at: now() });
+    fresh = true; cut = false;
     settle(false);
   }
 
@@ -58,11 +58,13 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
       if (char === '\x1b') { escape = 1; continue; }
       if (char === '\r' || char === '\n') { if (line || approximate) commit(line); else fresh = true; line = ''; approximate = false; continue; }
       if (char === '\x7f' || char === '\b') { line = [...line].slice(0, -1).join(''); continue; }
-      if (char === '\x15') { line = ''; fresh = true; continue; }
+      if (char === '\x15') { line = ''; cut = false; fresh = true; continue; }
       if (char === '\x03') { commit(line + '^C'); line = ''; approximate = false; continue; }
       if (char === '\x04') { if (!line) commit('^D'); continue; }
       if (char === '\t' || code < 0x20) { approximate = true; continue; }
-      if (line.length < 4096) line += char;
+      // Beyond the per-line cap the rest still reaches the shell, so the line is marked "~" and
+      // " [line truncated]" (security audit 2026-11-28): the record never looks complete when it is not.
+      if (line.length < 4096) line += char; else if (!cut) { cut = true; approximate = true; }
       tail = [...tail + char].slice(-TAIL).join('');
     }
   }
@@ -70,7 +72,7 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
   // Shell output (stdout and stderr bytes), used only to tell echoed input from hidden input.
   function shown(data) {
     output += strip(typeof data === 'string' ? data : decoder.decode(data, { stream: true }));
-    if (output.length > OUTPUT_KEPT) { const cut = output.length - OUTPUT_KEPT; output = output.slice(cut); base += cut; }
+    if (output.length > OUTPUT_KEPT) { const drop = output.length - OUTPUT_KEPT; output = output.slice(drop); base += drop; }
     settle(false);
   }
 

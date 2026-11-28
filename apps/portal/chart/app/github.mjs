@@ -2589,6 +2589,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       if(scoped){
         if(!session){send(403,{error:'Sign in with GitHub.'});return true;}
         let name=url.searchParams.get('project');
+        // One build identifier per request (security audit 2026-11-28): the id authorized here is the
+        // id the retry, rebuild or log action then uses, so a second id cannot select another project's build.
+        if(path==='/api/project-builds'&&['build','retry','rebuild'].filter(p=>url.searchParams.has(p)).length>1){send(400,{error:'Send one build identifier per request.'});return true;}
         const buildId=url.searchParams.get('build')||url.searchParams.get('retry')||url.searchParams.get('rebuild');
         if(path==='/api/project-builds'&&buildId){
           const identity=await builds.identity(buildId);
