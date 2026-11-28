@@ -3,21 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 9 hardening (2026-11-28) — source only, not deployed
+## Audit run 9 hardening (2026-11-28) — merged in #584 (`c4ac657`); Demos deployed (`odootec-demos` 19)
 
-Source changes from the run 9 hardening notes ([run 9](security/AUDIT-2026-11-28-RUN9.md)). Nothing is deployed yet.
+Source changes from the run 9 hardening notes ([run 9](security/AUDIT-2026-11-28-RUN9.md)).
+- **Deployed:** `odootec-demos` 19 with `odootec-demos@sha256:93238fd4…` from publish run 46173822051. Before: with the
+  new image only the container images differ, no active Jobs, upgrade guarded on revision 18. After: manifest equals
+  the render, values unchanged apart from `image`, pods on the new digest, `/` and `/api/session` return 200.
+- **Pending (owner's call):** the next Odoo image build (Odoo 10 and Odoo 20 addon changes, root-owned `odoo.conf`,
+  symlink check) and re-creating the CI runner VMs with their controllers.
 - **Images:** `refresh_sources.py` refuses a symlink whose target walks through another symlink (closes the chained-link
   gap in the run 8 check). `compose.py` makes `/etc/odoo/odoo.conf` root-owned. Both apply at the next image compose.
 - **Odoo 10 addon** (next Odoo 10 image): the session store refuses sessions older than 7 days on read; Connect also
   refuses archived users and the sign-up template user, as the newer copy does.
-- **Newer addon** (`apps/portal/chart/modules/hmlab_shared_state`): the same 7-day check on read. Needs a portal
-  deploy; tenant Odoo pods pick it up on restart.
+- **Newer addon** (`apps/portal/chart/modules/hmlab_shared_state`, Odoo 20): the same 7-day check on read. It is
+  baked into the Odoo images by `module_layer.py` (the portal only ships the frozen v1 and v2 copies; the portal
+  render equals the live manifest), so it applies at the next image build, not with a portal deploy. The Odoo 18/19
+  copy (`hmlab_shared_state_legacy`) does not have the check yet.
 - **CI runner** (applies when the VMs are re-rendered and the controllers reinstalled): the VM firewall also drops
   link-local and unique-local IPv6 except ICMPv6; the package cache keys on the raw request URI; the controller's
   GitHub token is an unredirected header. Dependabot now covers `pip`; `CODEOWNERS` names `.github/`, the runner and
   `scripts/ci` explicitly.
 - **Demos:** sign-up takes a per-address advisory lock, so concurrent requests cannot pass the 3-mail cap together.
-  Needs a Demos image and Helm upgrade.
 - **Not done:** an explicit Odoo 10 `admin_passwd` (a value in the image would be the same for every customer and
   readable from the image, and generating one per pod needs a writable config; the database manager stays disabled
   by `list_db` off and the `check_super` patch). Checksums for the runner's Python tool cache and GPG for Ubuntu's
