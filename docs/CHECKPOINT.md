@@ -12,9 +12,9 @@ note and that action preserve deployment and verification history.
 - **Not purged:** the bucket is versioned and object-locked, and the portal credential cannot list or delete object
   versions, so each delete left a delete marker; the old versions stay until purged with the storage admin key
   (offline) once their lock has expired, or by a bucket lifecycle rule.
-- **Left:** 16 retired `saas-*` folders (names creators cannot use; retirement keeps final backups by design) and 2
-  Staging folders of deleted projects (`hmlab-ee18-verify-stg-…`, `hmlab-project-test-stg-…`), which keep those two
-  names blocked by the name guard.
+- The 2 Staging folders of deleted projects (`hmlab-ee18-verify-stg-…`, `hmlab-project-test-stg-…`, 1 backup each)
+  were deleted the same way afterwards, also owner-approved (4 objects; no record or environment referred to them).
+- **Left:** only the 16 retired `saas-*` folders (names creators cannot use; retirement keeps final backups by design).
 
 ## Deployed: `hmlab-terminal-assets` 3 and `platform-setup` 329 — audit run 3 hardening (2026-11-28)
 
