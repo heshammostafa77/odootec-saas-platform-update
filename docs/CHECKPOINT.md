@@ -3,7 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 2 smaller hardening (2026-11-28, not deployed)
+## Deployed: `platform-setup` 323 — audit run 2 smaller hardening (2026-11-28)
+
+- **From `main` `fa4328d` (PR #537)**, context `kubernetes-admin@kubernetes`. Before: live 322 equalled the render of
+  `f80db19`; portal smoke start passed; no active Jobs. Two Shell records from 7 and 16 November were never marked
+  closed (sessions cut by earlier portal restarts; at most 1 h long), so no Shell was open. `--reset-then-reuse-values`;
+  values unchanged; live 323 equals the render of `main`; only `platform-setup-app` and the Deployment changed.
+- **After:** `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200; no errors in the portal log.
+
+## Audit run 2 smaller hardening (2026-11-28, deployed in 323)
 
 - **SaaS backups:** list, download and create of a managed SaaS subscription's backups need the platform owner; a
   project Admin grant no longer reaches them.
@@ -12,7 +20,6 @@ note and that action preserve deployment and verification history.
   written to the project Audit Logs).
 - **Per-purpose keys:** assessed, not changed (needs a migration of webhook secrets, trial codes and markers); see the
   run 2 summary.
-- **Next:** deploy as a normal `platform-setup` upgrade (portal code only) when approved.
 
 ## Job database egress: already enforced on HMLAB (2026-11-28, read-only check, no change)
 
