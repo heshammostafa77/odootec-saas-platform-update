@@ -1169,3 +1169,46 @@ test('only a pinned demo build renames the Odoo company to the prospect name',as
     assert.equal(env.some(e=>e.name==='SAAS_RENAME_COMPANY'&&e.value==='true'),expected);
   }
 });
+
+// Browser retest 2026-11-28 (R2): STG-1 kept the platform image it was created with, so Connect as never reached it;
+// rebuilds and pushes reused the Staging Deployment's image. Staging now follows Production's pinned image.
+test('a Staging build checks and rolls out on Production\'s newer platform image', async t => {
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  const newer='registry.test/odoo-platform@sha256:'+'c'.repeat(64);
+  const run=async productionImage=>{
+    const f=fixture('queued',{state:{...stagingState,freshData:undefined,previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+      if (path.endsWith('/deployments/sample-odoo')) return {status:200,data:{metadata:{annotations:{}},spec:{...previous,template:{...previous.template,spec:{...previous.template.spec,containers:[{...previous.template.spec.containers[0],image:productionImage}]}}}}};
+      if (path.endsWith('/deployments/sample-stg-1-odoo')) return {status:200,data:{metadata:{annotations:{}},spec:previous}};
+      if (path.includes('/clusters/')) return {status:200,data:{status:{image:'postgres'},spec:{}}};
+      throw Error('Unexpected read '+path);
+    }});
+    await f.pipeline.step(f.record);
+    const check=f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec;
+    return {state:JSON.parse(f.writes.at(-1).body.data.state),images:[...check.initContainers,...check.containers].filter(c=>['source','odoo'].includes(c.name)).map(c=>c.image),f};
+  };
+  const updated=await run(newer);
+  assert.equal(updated.state.image,newer);
+  assert.equal(updated.state.imageFrom,'pinned-image');
+  assert.deepEqual([...new Set(updated.images)],[newer]);
+  const candidate=updated.f.pipeline.candidate({...updated.state,previous});
+  assert.equal(candidate.spec.containers.find(c=>c.name==='odoo').image,newer);
+  assert.equal(previous.template.spec.containers[0].image,'pinned-image','the rollback template keeps the old image');
+  for (const same of ['pinned-image','not-a-digest:latest']) {
+    const kept=await run(same);
+    assert.equal(kept.state.image,'pinned-image');
+    assert.equal(kept.state.imageFrom,undefined);
+  }
+});
+test('Production builds keep their own image',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(new Uint8Array([31,139,8,0])));
+  const reads=[];
+  const f=fixture('queued',{state:{previous:undefined,parts:undefined,fullName:'owner/sample'},read:async path=>{
+    reads.push(path);
+    if (path.includes('/deployments/')) return {status:200,data:{metadata:{annotations:{}},spec:previous}};
+    if (path.includes('/clusters/')) return {status:200,data:{status:{image:'postgres'},spec:{}}};
+    throw Error('Unexpected read '+path);
+  }});
+  await f.pipeline.step(f.record);
+  assert.equal(JSON.parse(f.writes.at(-1).body.data.state).image,'pinned-image');
+  assert.equal(reads.filter(p=>p.includes('/deployments/')).length,1);
+});

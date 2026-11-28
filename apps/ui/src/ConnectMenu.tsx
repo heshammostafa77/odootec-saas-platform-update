@@ -17,7 +17,7 @@ export function ConnectMenu({href,project,branch,allowed,demo,label='Connect ↗
       <p className="connect-menu-title">Connect as…</p>
       {users.loading&&!users.data&&<p className="connect-menu-note" role="status">Loading Odoo users…</p>}
       {users.error&&<p className="connect-menu-note error" role="alert">{users.error}</p>}
-      {users.data&&!users.data.supported&&<p className="connect-menu-note">Connect as arrives with this environment's next deploy (it needs the updated platform module).</p>}
+      {users.data&&!users.data.supported&&<p className="connect-menu-note">Connect as needs a newer platform module in this environment. Staging gets it with its next build once Production has it; Production gets it with a platform image update.</p>}
       {users.data?.supported&&<>
         <input className="connect-menu-search" type="search" placeholder="Search name or login" aria-label="Search Odoo users" value={query} onChange={e=>setQuery(e.target.value)} autoFocus/>
         <ul>{list.map(u=><li key={u.id}><a role="menuitem" href={connectAsHref(href,u)} target="_blank" rel="noopener noreferrer" onClick={()=>setOpen(false)}>
