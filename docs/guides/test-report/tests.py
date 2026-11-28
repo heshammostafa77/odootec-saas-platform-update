@@ -119,9 +119,20 @@ PART2 = [
       result='Gap found, fixed, pass', seen='First run: the safety backup could not be stored (a storage location the platform\'s key did not allow); Staging restarted unchanged. Fixed by PR #506 (portal 315). Retest: data loaded in 56 s, neutralized.'),
  dict(id='5.8', title='Back up Staging and download it', where='STG-1', shots=[('b2-staging-backup.jpg', 'The Staging backup is listed with its comment and a Download link.')],
       plain='Test copies can also be backed up by hand, for example before a risky experiment.', steps=[('Create Backup', 'act'), ('Ready in 7 s', 'ok'), ('Download', 'ok')], result='Pass', seen=''),
- dict(id='4.7', title='Create a Staging branch, then delete it', where='Staging', shots=[('b2-staging-limit.jpg', 'Creating a third Staging branch is refused with the project limit.')],
-      plain='We create a new test copy and delete it again, checking that everything it used is removed.', steps=[('Create Staging', 'act'), ('Refused: limit of 2', 'keep')],
-      result='Blocked', seen='The project already has its 2 Staging environments. Needs a higher limit or one Staging deleted.'),
+ dict(id='4.7', title='Create a Staging branch, then delete it', where='STG-47 (new)', builds=[('STG-47', 'f75c490')],
+      shots=[('b2-staging-limit.jpg', 'First run (26 Nov): a third Staging branch was refused with the project limit.'),
+             ('b3-47-stg2-deleted.jpg', '28 Nov: STG-2 deleted (owner approved) to free a Staging slot.'),
+             ('b3-47-create.jpg', 'Create Staging branch: STG-47 from PRD.'),
+             ('b3-47-running.jpg', 'STG-47 built from Production and running.'),
+             ('b3-47-backup.jpg', 'A manual backup on STG-47, made so the delete could be checked to remove it.'),
+             ('b3-47-wrongname.jpg', 'Delete: a wrong-case name ("stg-47") keeps the Delete button off.'),
+             ('b3-47-after.jpg', 'After the delete: STG-47 is gone; Production and its backups are untouched.')],
+      plain='We create a new test copy and delete it again, checking that everything it used is removed.',
+      steps=[('Delete STG-2 (free a slot)', 'act'), ('Create STG-47 from PRD', 'act'), ('Built in 89 s', 'ok'), ('Data = Production, neutralized', 'ok'),
+             ('Back it up', 'act'), ('Delete STG-47', 'act'), ('All removed in 55 s', 'ok')],
+      result='Pass', seen='First run blocked by the limit of 2 Staging environments. Rerun 28 Nov after deleting STG-2 (removed in about 60 s: GitHub branch and 49 cluster objects). '
+           'STG-47 built 01:34:51–01:36:20 UTC; same e2e_probe version (0.9) and partners as Production, database.is_neutralized, its own web address, login page 200. '
+           'Delete: the exact name is required. 01:39:15–01:40:08: GitHub branch, 40 cluster objects, the database and 2 volumes, the backup files and build records all removed; address 404.'),
  dict(id='7.5', title='Staging limit message', where='Staging', plain='When a plan\'s limit is reached, the portal must say so clearly instead of failing later.',
       steps=[('Try a third Staging', 'act'), ('Clear message, button off', 'ok')], result='Pass', seen='"This project has reached its limit of 2 Staging environments."'),
  dict(id='6.6', title='A real e-mail appears in Staging Mails', where='STG-1', shots=[('b2-mails.jpg', 'The captured mail with its text and links.')],
@@ -208,6 +219,5 @@ FINDINGS = [
 OPEN = [
  ('The merge preview cannot predict GitHub conflicts; they show when merging.', '9', 'Known limitation'),
  ('A fresh Staging keeps Production\'s database.uuid (Odoo\'s neutralization keeps it).', '18', 'Noted'),
- ('Staging create-then-delete cannot run while the project has 2 Staging environments.', '4.7', 'Open: needs a higher limit'),
  ('odoo10-test still runs an older startup line ("HMLAB: …").', '12.4', 'Goes away with its next update'),
 ]

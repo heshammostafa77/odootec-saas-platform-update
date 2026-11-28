@@ -158,7 +158,7 @@ fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging k
 | 5.10 | Pass | — | Value changed after the backup restored; *Before import* safety backup listed |
 | 5.7 | **Failed on 314, pass on 315** | check 33 s; 56 s confirm → Ready | 314: safety backup *AccessDenied* (prefix `-import-rollback` not allowed by the scoped key), STG-1 unchanged; fixed by #506. 315: Production data loaded, STG-only value gone, mail `invalid:1025`, 1/21 crons, neutralized, Staging base URL |
 | 5.8 | Pass | 7 s | Staging backup listed with comment; ZIP download |
-| 4.7 | Blocked | — | Project limit of 2 Staging environments reached; needs a higher limit or STG-2 deleted |
+| 4.7 | Blocked, then **pass** (2026-11-28) | build 89 s; delete 55 s | First run: limit of 2 Staging reached. Rerun after deleting STG-2 (owner approved; branch and 49 cluster objects gone in ≈60 s). STG-47 from PRD: same `e2e_probe` 0.9 and partners as PRD, neutralized, own URL 200. A manual backup was added, then STG-47 deleted (wrong-case name keeps the button off): GitHub branch, 40 cluster objects, CNPG database, 2 PVs, backup ZIP+JSON, build records removed; URL 404 |
 | 7.5 | Pass (limit) | — | "This project has reached its limit of 2 Staging environments"; button stays off |
 | 6.6 | Pass | — | Chatter message to a test contact listed "Not sent (Staging)" with text and links. Odoo's invitation (immediate send) is refused and kept nowhere on neutralized Staging. Cosmetic: preview text shows as a duplicate first line; empty From |
 | 6.4, 6.7 | Pass | — | Banner, `pwd`, `ls`, `exit` (banner lists `hmlab-storage`: wording, see 12.4) |

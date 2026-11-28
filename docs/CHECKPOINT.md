@@ -3,6 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Browser test 4.7 (Staging lifecycle): pass; STG-2 deleted (2026-11-28, no deploy)
+
+- **Owner-approved:** STG-2 of `build-e2e-test` was deleted to free a Staging slot (the project limit is 2). The project
+  now has STG-1 only; recreate STG-2 from Production if a later test needs two Staging branches.
+- **Run (Claude in Chrome):** created `STG-47` from PRD (built 01:34:51–01:36:20 UTC, data equal to PRD, neutralized,
+  own URL), added a manual backup, then deleted it. In 55 s the GitHub branch, all 40 cluster objects, the CNPG
+  database, 2 PVs, the backup ZIP/JSON in `portal-project-backups/` and the build records were gone; URL 404.
+- Results in `docs/testing/portal-browser-test-plan.md` and the combined report `docs/guides/test-report/` (rebuild
+  with `python3 docs/guides/test-report/build_report.py out.pdf`). Remaining in the plan: section 8 (roles).
+
 ## NVMe pool `nvme-fast` on hmlab2: mirrors, replication to hmlab, firmware 5B2QGXA7 done (2026-11-27)
 
 Details: [doc 17](handover/17-nvme-card-maintenance.md#protection-work-2026-11-27-evening).
