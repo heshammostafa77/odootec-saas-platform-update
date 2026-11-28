@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Portal security audit (Cloudflare `security-audit` skill, quick scoped run) and two fixes (2026-11-28, not deployed)
+## Portal security audit (Cloudflare `security-audit` skill, quick scoped run) and two fixes (2026-11-28, deployed in 321)
 
 - **Audit (owner-approved, read-only, no code executed):** Cloudflare's `security-audit` skill (commit `c1c8a8c`),
   `quick` profile scoped to the Projects Portal at `a0f6285`; 15 of 16 agent runs (Sonnet hunters, Opus
@@ -15,8 +15,13 @@ note and that action preserve deployment and verification history.
   of one project could pair their own build id with another project's id to retry it or rebuild its Staging.
 - **Fix 2 (`shell-input/line-cap-4096-silent-truncation-in-audit-record`):** a Shell line over 4,096
   characters is recorded as `~ … [line truncated]` instead of looking complete.
-- **Checks:** `scripts/check.sh` 511 passed; smoke start passed on revision 320 values. Deploy is a separate,
-  owner-approved step (guarded platform-setup upgrade; no table or values change).
+- **Checks:** `scripts/check.sh` 511 passed; smoke start passed on revision 320 values.
+- **Deploy (owner approved):** PR #530 (`869b1e0`). Live 320 equalled a render of `a0f6285`; the 321 render differed
+  only in `shell-input.mjs`, `github.mjs.gz` and `checksum/app`. Smoke start passed; no active Job; no open Shell.
+  `helm upgrade platform-setup --reset-then-reuse-values --wait --timeout 4m --rollback-on-failure`, guarded on
+  320 → **321** (02:58:38–02:59:24 UTC). Values unchanged, manifest equals render; pod ready, 0 restarts, no log
+  errors; the pod's modules carry both fixes. `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects`
+  200; a signed-out POST with mixed build ids is refused (403). Sessions were kept (no sign-out this time).
 
 ## Deployed: `platform-setup` 320 — server-side sign-out, `__Host-` cookies, Shell hidden input (2026-11-28)
 

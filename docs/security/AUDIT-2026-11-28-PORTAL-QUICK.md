@@ -13,8 +13,8 @@ pass; later runs add coverage.
 
 | Fingerprint | Verdict | Status |
 | --- | --- | --- |
-| `access.build-retry-rebuild-cross-project-id` | needs validation | Fixed in code: one build id per request on `/api/project-builds` |
-| `shell-input/line-cap-4096-silent-truncation-in-audit-record` | needs validation | Fixed in code: over-long lines marked `~ … [line truncated]` |
+| `access.build-retry-rebuild-cross-project-id` | needs validation | Fixed and deployed (platform-setup 321): one build id per request on `/api/project-builds` |
+| `shell-input/line-cap-4096-silent-truncation-in-audit-record` | needs validation | Fixed and deployed (platform-setup 321): over-long lines marked `~ … [line truncated]` |
 | `project-shell/developer-staging-shell-contradicts-get-only-role` | rejected | Developer Staging Shell is the documented design (`docs/PROJECT-COLLABORATORS.md`) |
 
 **Covered and holding in source:** GitHub sign-in and sessions, CSRF on state-changing routes, the internal
