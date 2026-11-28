@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: `platform-setup` 326 and 327 — sign-in limit sync no longer re-patches (2026-11-28)
+
+- **326 (PR #550, `de6986a`)** ignored `invert:false`, but the portal still logged "Sign-in limit applied to 16
+  environment(s)": the API server also returns the policy with sorted keys. **327 (PR #551, `8a2f19b`)** compares a
+  canonical form (sorted keys, `invert:false` dropped); its test uses the live shape and fails on the 326 code.
+- Both deploys: live matched the previous `main` render, smoke start passed, no Jobs or Shell sessions, values
+  unchanged, live equals the render of `main`, portal checks 200/200/303/200. After 327 the sync ran with no patch,
+  and `scripts/report-claims-check.sh` passed 24/24.
+- **Release budget:** 943 684 of 943 718 bytes (34 left). The next portal change must first move assets out of the
+  release (see `apps/portal/terminal-chart`).
+
 ## Deployed: `platform-setup` 325 — deleted-name guard, backup record binding, audit purge (2026-11-28)
 
 - **From `main` `4d7c80a` (PR #548)**, context `kubernetes-admin@kubernetes`. Before: live 324 equalled the render of
@@ -10,8 +21,7 @@ note and that action preserve deployment and verification history.
   `main`; changed objects: `platform-setup-app`, `project-backup-worker` and the Deployment.
 - **After:** `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200; no errors. All 9 backup
   CronJobs carry `BACKUP_RECORD_UID`; the backup worker writes `recordUid`.
-- **Noticed:** the sign-in limit sync re-patched all 16 policies on start, because the stored spec gains
-  `invert:false` defaults. Harmless churn, hourly; fix by comparing meaningful fields (follow-up).
+- **Noticed:** the sign-in limit sync re-patched all 16 policies on start and hourly (fixed in 327, see above).
 - **Audit run 3 summary:** [docs/security/AUDIT-2026-11-28-PORTAL-RUN3.md](security/AUDIT-2026-11-28-PORTAL-RUN3.md).
 
 ## Audit run 3 finding: a deleted project's backups re-attached to a new project with the same name (2026-11-28, deployed in 325)
