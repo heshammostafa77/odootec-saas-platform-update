@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Shell records stored hidden-prompt input: fixed in code (2026-11-28, not deployed)
+
+- **Finding (read-only HMLAB review, confirmed):** the live Shell on platform-setup revision 319
+  (`shellEnabled: true`, code identical to `main`) recorded every keystroke into ConfigMaps
+  `hmlab-projects/shell-*`, including answers at hidden password prompts, and never deleted them. 16 records
+  (2026-11-07 to 2026-11-26), 6 with an `input` field (759 bytes); contents were not read. Readers: the
+  portal account, cluster admins and cluster-wide operators (not tenant Odoo or database accounts); copies
+  also sit in etcd snapshots and VM backups.
+- **Code fix:** `shell-input.mjs` records a line only after the terminal echoed it, otherwise
+  `? [input not shown on screen; not recorded]`; `project-shell.mjs` feeds it the shell output, deletes records
+  older than 90 days, and the banner says hidden input is not recorded. See `docs/SHELL-AUDIT.md`.
+- **Pending, owner:**
+  1. Approve the deploy (guarded platform-setup upgrade; `scripts/portal-smoke-start.sh` passed on the installed values).
+  2. Approve removing the `input` field from the 6 existing records, or deleting them. Older etcd snapshots and
+     backups keep copies until they expire.
+  3. Change any password ever typed into the Shell.
+
 ## Pentest CR1 and CR2 fixed in code: server-side sign-out, `__Host-` cookies (2026-11-28, not deployed)
 
 - **CR1:** sign-out now records a per-person revocation time and the Projects portal refuses every older
