@@ -14,6 +14,18 @@ note and that action preserve deployment and verification history.
   next build once Production has it, and Production with a platform image update. Tests in `builds.test.mjs`.
 - **Deploy:** `platform-setup` (builds.mjs) and `platform-ui-preview` (note). After it, a push or Rebuild on STG-1
   moves it to PRD's image and Connect as should open there.
+## Browser retest after the security fixes: pass, one finding (2026-11-28, no deploy)
+
+- **Run (owner-requested, Claude in Chrome, 17:59–18:21 UTC, portal 333 / UI 141):** pages and Monitor, landing page,
+  Connect as (PRD and a new Staging), Shell hidden input, old backups (list, download, load into STG-1), Rebuild with
+  fresh data, a push, Delete Staging from branch Settings with a backup and an uploaded import, STG-2 recreated, sign out
+  and sign in. All pass. Results: `docs/testing/portal-browser-test-plan.md` and Part 5 of `docs/guides/test-report/`.
+- **Finding (open):** a Staging keeps the `odoo-platform` image it was created with. STG-1 still runs the pre-25 Nov
+  image (no Connect module), and neither Rebuild with fresh data nor a new push changes it (`builds.mjs` takes the image
+  from the live Deployment). Its note "Connect as arrives with this environment's next deploy" is therefore wrong. New
+  Staging (STG-48, STG-2) start on PRD's current image. Fix options: refresh the image on Staging rebuild, or change the note.
+- **State left:** `build-e2e-test` has STG-1 (data = 28 Nov PRD daily, rebuilt) and STG-2 (recreated). STG-48 and its
+  GitHub branch are deleted. One README commit `87006d0` added to STG-1 in the test repo.
 
 ## Docs: code diagrams in `docs/diagrams/` (2026-11-28) — documentation only, nothing deployed
 
@@ -24,21 +36,27 @@ pinned at v3.3.2 (`a0199aa`). Every diagram has a Sources table, and the Archify
 `path:line` at `024b153`. See `docs/diagrams/README.md` for how to regenerate them. The active next
 action below is unchanged.
 
-## Audit run 9 hardening (2026-11-28) — source only, not deployed
+## Audit run 9 hardening (2026-11-28) — merged in #584 (`c4ac657`); Demos deployed (`odootec-demos` 19)
 
-Source changes from the run 9 hardening notes ([run 9](security/AUDIT-2026-11-28-RUN9.md)). Nothing is deployed yet.
+Source changes from the run 9 hardening notes ([run 9](security/AUDIT-2026-11-28-RUN9.md)).
+- **Deployed:** `odootec-demos` 19 with `odootec-demos@sha256:93238fd4…` from publish run 46173822051. Before: with the
+  new image only the container images differ, no active Jobs, upgrade guarded on revision 18. After: manifest equals
+  the render, values unchanged apart from `image`, pods on the new digest, `/` and `/api/session` return 200.
+- **Pending (owner's call):** the next Odoo image build (Odoo 10 and Odoo 20 addon changes, root-owned `odoo.conf`,
+  symlink check) and re-creating the CI runner VMs with their controllers.
 - **Images:** `refresh_sources.py` refuses a symlink whose target walks through another symlink (closes the chained-link
   gap in the run 8 check). `compose.py` makes `/etc/odoo/odoo.conf` root-owned. Both apply at the next image compose.
 - **Odoo 10 addon** (next Odoo 10 image): the session store refuses sessions older than 7 days on read; Connect also
   refuses archived users and the sign-up template user, as the newer copy does.
-- **Newer addon** (`apps/portal/chart/modules/hmlab_shared_state`): the same 7-day check on read. Needs a portal
-  deploy; tenant Odoo pods pick it up on restart.
+- **Newer addon** (`apps/portal/chart/modules/hmlab_shared_state`, Odoo 20): the same 7-day check on read. It is
+  baked into the Odoo images by `module_layer.py` (the portal only ships the frozen v1 and v2 copies; the portal
+  render equals the live manifest), so it applies at the next image build, not with a portal deploy. The Odoo 18/19
+  copy (`hmlab_shared_state_legacy`) does not have the check yet.
 - **CI runner** (applies when the VMs are re-rendered and the controllers reinstalled): the VM firewall also drops
   link-local and unique-local IPv6 except ICMPv6; the package cache keys on the raw request URI; the controller's
   GitHub token is an unredirected header. Dependabot now covers `pip`; `CODEOWNERS` names `.github/`, the runner and
   `scripts/ci` explicitly.
 - **Demos:** sign-up takes a per-address advisory lock, so concurrent requests cannot pass the 3-mail cap together.
-  Needs a Demos image and Helm upgrade.
 - **Not done:** an explicit Odoo 10 `admin_passwd` (a value in the image would be the same for every customer and
   readable from the image, and generating one per pod needs a writable config; the database manager stays disabled
   by `list_db` off and the `check_super` patch). Checksums for the runner's Python tool cache and GPG for Ubuntu's
@@ -9196,6 +9214,25 @@ for the pending list. The items below are HMLAB work.
 backup check (read-only, portal's own credential, 2026-11-28): the bucket holds one `*-stg-<12 hex>/` folder, and its
 Staging is live, so there is nothing to clean. The optional hardening from the audits is deployed too
 (portal 333, Demos Engine 31, Demos 17).
+
+**Pending (added 2026-11-28): roll out the audit run 9 hardening that is merged but not live** (#584, see
+[Audit run 9 hardening](#audit-run-9-hardening-2026-11-28--merged-in-584-c4ac657-demos-deployed-odootec-demos-19)).
+Each needs the owner's go-ahead for its own step.
+
+1. **Odoo image rebuild.** The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
+   7 days refused on read), the Odoo 10 Connect checks (archived and sign-up template users refused), the
+   root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
+   - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources
+     (`images/odoo-enterprise`; the `odoo-enterprise-images` session has done these builds before).
+   - Then each customer project's pods move to the new image, which restarts their Odoo. Pick a time when that
+     restart is acceptable.
+   - First, if wanted in the same build: add the 7-day check to the Odoo 18/19 copy
+     (`apps/portal/chart/modules/hmlab_shared_state_legacy/session_store.py`), which does not have it yet.
+2. **CI runner VMs.** Re-render the cloud-init for the CI VM and the publish VM, re-create both on Proxmox, and
+   reinstall the two controllers on the host (`providers/hmlab/ci-runner`, [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md)).
+   - CI is down while that happens, and it changes the Proxmox host, so it needs the owner's go-ahead.
+   - The changes are small: the IPv6 firewall rule, the package cache keys and the unredirected token header.
+     Nothing is at risk meanwhile, so it can wait for a convenient time.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
