@@ -10,6 +10,8 @@
 
 - **[code]** Agreed but not yet built suggestions live in [`docs/FUTURE-ENHANCEMENTS.md`](../FUTURE-ENHANCEMENTS.md).
 
+- **[code]** Code diagrams (architecture, per-app modules, provisioning, CI, project build and promotion flows) are in [`docs/diagrams/`](../diagrams/README.md): Mermaid that GitHub renders, plus offline interactive Archify views. Each diagram lists the source file behind every box and arrow. Drawn from `main` at `024b153`.
+
 ## Repositories
 
 | Repository | Purpose and evidence |
