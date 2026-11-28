@@ -28,6 +28,11 @@ change before the report is sent. Backup object lock is read per archive: `scrip
 own scoped credential (it may not read bucket settings) and HEADs the newest three customer backup archives. Add a check
 whenever the report gains a claim that can be tested.
 
+**Monthly run.** `scripts/report-claims-monthly.sh` runs from the owner's crontab on the control-plane host
+(`0 6 1 * *`, 06:00 UTC on the 1st). It checks out `origin/main` into `~/work/report-claims-main`, keeps the output in
+`~/report-claims/<date>.log`, and on any FAIL posts the warning alert `OdooTecReportClaimFailed` to Alertmanager,
+whose default route e-mails the owner. `ALERT_DRY_RUN=1` prints the alert instead.
+
 ## Rebuild
 
 ```sh
