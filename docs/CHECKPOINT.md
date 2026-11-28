@@ -17,8 +17,10 @@ note and that action preserve deployment and verification history.
   (`Path=/; Secure; HttpOnly; SameSite=Lax`), `/api/projects` 200. Everyone was signed out once.
 - **Not yet checked live (needs the owner signed in):** pentest P7 (copy the session cookie, sign out, replay:
   refused) and a Shell session showing `? [input not shown on screen; not recorded]` after a hidden prompt.
-- **Still pending, owner:** remove the `input` field from the 6 older Shell records, or delete them (etcd snapshots
-  and backups keep copies until they expire); change any password ever typed into the Shell.
+- **Old records cleaned (owner decision, 02:22 UTC):** the `input` field was removed from the 6 older Shell records
+  (`kubectl patch --type=json` remove, contents never read); each now carries `inputRemoved` with the date and
+  reason. All 16 records checked: 0 hold `input`. Copies remain in etcd snapshots and VM backups until those expire.
+- **Still pending, owner:** change any password ever typed into the Shell.
 
 ## Shell records stored hidden-prompt input: fixed in code (2026-11-28, deployed in 320)
 
