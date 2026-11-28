@@ -6,6 +6,7 @@ import { saasSubscriptionProjects, saasSubscriptionViewers } from './saas-subscr
 import { projectCreatorStore } from './project-creators.mjs';
 import { githubAccountStore } from './customer-github.mjs';
 import { auditStore } from './project-audit.mjs';
+import { sessionRevocationStore } from './session-revocations.mjs';
 
 const registry = 'subscription-activation-codes';
 const projectLabel = 'hmlab.io/project-record';
@@ -112,6 +113,7 @@ export function openPostgresCatalog(namespace) {
     projectCreators: projectCreatorStore(query),
     githubAccounts: githubAccountStore(query),
     auditLog: auditStore(query),
+    sessionRevocations: sessionRevocationStore(query),
     ready: async () => (await query(
       'SELECT 1 FROM ' + table + ' WHERE name = $1', [registry])).rows.length === 1
   };

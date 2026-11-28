@@ -89,7 +89,7 @@ function fixture(){
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',auditLog});
  async function call(path,user,method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
-  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
+  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
   let result;const out={};const res={statusCode:200,setHeader(k,v){out[k]=v;},writeHead(status,h){res.statusCode=status;result={status,headers:{...out,...h}};},end(b){if(result)result.body=b;}};
   await handler(req,res,(status,b)=>{result={status,body:b};});return result;
  }

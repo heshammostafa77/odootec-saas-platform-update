@@ -127,7 +127,7 @@ test('Create Project lists the owner\'s repositories on each account and names t
   const { Readable } = await import('node:stream');
   const session = Buffer.from(JSON.stringify({ login: 'owner', id: 1, exp: Date.now() + 60000 })).toString('base64url');
   const req = Object.assign(Readable.from([]), { url: '/api/project-repositories', method: 'GET',
-    headers: { cookie: 'hmlab_session=' + session + '.' + createHmac('sha256', key).update('portal-session-v2:' + session).digest('base64url') } });
+    headers: { cookie: '__Host-hmlab_session=' + session + '.' + createHmac('sha256', key).update('portal-session-v2:' + session).digest('base64url') } });
   let result;
   await handler(req, { setHeader() {}, writeHead() {}, end() {} }, (status, body) => { result = { status, body }; });
   assert.equal(result.status, 200, JSON.stringify(result.body));

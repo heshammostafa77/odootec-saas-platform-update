@@ -45,7 +45,7 @@ function fixture(){
  async function fork(branch='STG-test'){
   const value=Buffer.from(JSON.stringify({login:'owner',exp:Date.now()+60000})).toString('base64url');
   const cookie=value+'.'+createHmac('sha256',credentials.sessionKey).update('portal-session-v2:'+value).digest('base64url');
-  const req={method:'POST',url:'/api/staging-fork?project=sample&source=PRD&branch='+encodeURIComponent(branch),headers:{cookie:'hmlab_session='+cookie,origin:config.origin,'x-hmlab-project':'1'}};
+  const req={method:'POST',url:'/api/staging-fork?project=sample&source=PRD&branch='+encodeURIComponent(branch),headers:{cookie:'__Host-hmlab_session='+cookie,origin:config.origin,'x-hmlab-project':'1'}};
   let result;await handler(req,{},(status,body)=>{result={status,body};});return result;
  }
  const configure=(extra={})=>parent.data.stagingEnvironments=JSON.stringify([{...stage,configured:true,...extra}]);

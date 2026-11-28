@@ -78,7 +78,7 @@ function fixture({saas=false,args=['odoo'],allocatable='16Gi',otherRequest='1Gi'
  async function call(method,input){
   const session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
   const req=Readable.from(input?[Buffer.from(JSON.stringify(input))]:[]);
-  Object.assign(req,{url:'/api/project-size?project=shop'+(environment?'&environment='+environment:''),method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
+  Object.assign(req,{url:'/api/project-size?project=shop'+(environment?'&environment='+environment:''),method,headers:{cookie:'__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
    origin:config.origin,'x-hmlab-project':'1','content-type':'application/json'}});
   let result;const res={setHeader(){},writeHead(status){result={status};},end(){}};await handler(req,res,(status,body)=>{result={status,body};});return result;
  }

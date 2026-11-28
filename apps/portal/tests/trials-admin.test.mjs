@@ -36,7 +36,7 @@ function fixture(){
  async function call(method,user,body){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
   const req=Object.assign(Readable.from(body?[JSON.stringify(body)]:[]),{method,url:'/api/admin/trials',headers:{
-   cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
+   cookie:'__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),
    origin:config.origin,'x-hmlab-project':'1','content-type':'application/json'}});
   let result;await routes.route(req,new URL('https://portal.example.com/api/admin/trials'),(status,data)=>{result={status,body:data};});return result;
  }

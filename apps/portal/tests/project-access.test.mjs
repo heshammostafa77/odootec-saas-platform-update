@@ -30,7 +30,7 @@ function fixture(extra={},creators=null,services={}){
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',projectCreators:creators,...services});
  async function call(path,user={login:'developer',id:20},method='GET',body,headers={}){
   const session=Buffer.from(JSON.stringify({...user,exp:Date.now()+60000})).toString('base64url');
-  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
+  const req=Readable.from(body===undefined?[]:[JSON.stringify(body)]);Object.assign(req,{url:path,method,headers:{cookie:'__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1',...headers}});
   let result;const headersOut={};const res={setHeader(k,v){headersOut[k]=v;},writeHead(status,h){result={status,headers:{...headersOut,...h}};},end(body){if(result)result.body=body;}};await handler(req,res,(status,body)=>{result={status,body};});return result;
  }
  return {parent,other,writes,reads,call,handler,config};
@@ -82,7 +82,7 @@ test('search and grant creation verify GitHub account ID, role changes remain pr
  assert.equal((await f.call('/api/project-collaborators?project=sample',admin,'PATCH',{...body,version:'2',role:'admin'})).status,200);assert.equal((await f.call('/api/project-collaborators?project=sample',added)).status,200);
 });
 test('Developer Shell rejects Production and foreign projects before resolving any Pod',async()=>{
- const f=fixture(),s=Buffer.from(JSON.stringify({login:'developer',id:20,exp:Date.now()+60000})).toString('base64url'),cookie='hmlab_session='+s+'.'+createHmac('sha256',key).update('portal-session-v2:'+s).digest('base64url');
+ const f=fixture(),s=Buffer.from(JSON.stringify({login:'developer',id:20,exp:Date.now()+60000})).toString('base64url'),cookie='__Host-hmlab_session='+s+'.'+createHmac('sha256',key).update('portal-session-v2:'+s).digest('base64url');
  for(const [project,branch] of [['sample','PRD'],['other','STG-one']]){let response='';const socket={destroyed:false,end(v){response=v;}};const before=f.reads.filter(p=>p.includes('/pods')).length;await f.handler.upgrade({url:'/api/project-shell/socket?'+new URLSearchParams({project,branch}),headers:{origin:f.config.origin,cookie}},socket,Buffer.alloc(0));assert.match(response,/403/);assert.equal(f.reads.filter(p=>p.includes('/pods')).length,before);}
 });
 
@@ -90,9 +90,9 @@ test('OAuth accepts only owner or a granted immutable GitHub ID and includes ID 
  const f=fixture();let user={id:20,login:'new-developer-name'};
  t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
  const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
- const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
+ const cookie='__Host-hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
- const session=r.headers['Set-Cookie'].find(c=>c.startsWith('hmlab_session=')).split('=')[1].split('.')[0];assert.equal(JSON.parse(Buffer.from(session,'base64url')).id,20);
+ const session=r.headers['Set-Cookie'].find(c=>c.startsWith('__Host-hmlab_session=')).split('=')[1].split('.')[0];assert.equal(JSON.parse(Buffer.from(session,'base64url')).id,20);
  user={id:99,login:'developer'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403);
 });
 test('Developer Status reads only Staging readiness; does not query Production or backups',async()=>{
@@ -172,7 +172,7 @@ test('owner is matched by GitHub account id when ownerId is set, so a re-registe
 
 test('sessions signed the pre-M4 way (no purpose prefix) are rejected',async()=>{
  const f=fixture(),session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
- const legacy='hmlab_session='+session+'.'+createHmac('sha256',key).update(session).digest('base64url');
+ const legacy='__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update(session).digest('base64url');
  const path='/github/connect?project=sample&environment=STG-one';
  assert.equal((await f.call(path,{login:'owner',id:1})).status,200);
  assert.notEqual((await f.call(path,{login:'owner',id:1},'GET',undefined,{cookie:legacy})).status,200);
@@ -181,7 +181,7 @@ test('Sign out clears the session cookie for same-origin POST only',async()=>{
  const f=fixture();
  const out=await f.call('/github/logout',undefined,'POST');
  assert.equal(out.status,303);assert.equal(out.headers.Location,'/projects');assert.equal(out.headers['Cache-Control'],'no-store');
- const cookies=out.headers['Set-Cookie'];assert.ok(cookies.some(c=>/^hmlab_session=; .*Max-Age=0$/.test(c)));assert.ok(cookies.some(c=>c.startsWith('hmlab_oauth=;')));
+ const cookies=out.headers['Set-Cookie'];assert.ok(cookies.some(c=>/^__Host-hmlab_session=; .*Max-Age=0$/.test(c)));assert.ok(cookies.some(c=>c.startsWith('__Host-hmlab_oauth=;')));
  const foreign=await f.call('/github/logout',undefined,'POST',undefined,{origin:'https://attacker.example'});
  assert.equal(foreign.status,403);
  assert.notEqual((await f.call('/github/logout',undefined,'GET'))?.status,303);
@@ -210,7 +210,7 @@ test('OAuth accepts a project creator without any project grant',async t=>{
  const f=fixture({},creatorStore());let user={id:50,login:'creator'};
  t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
  const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
- const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
+ const cookie='__Host-hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
  user={id:51,login:'creator'};assert.equal((await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie})).status,403,'the grant binds the GitHub ID, not the login');
 });
@@ -274,13 +274,13 @@ test('OAuth accepts any GitHub account when self-service is on',async t=>{
  const f=fixture({selfService:{enabled:true}});const user={id:77,login:'stranger'};
  t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:user),{status:200}));
  const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000})).toString('base64url');
- const cookie='hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
+ const cookie='__Host-hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');
  const r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie});assert.equal(r.status,303);assert.equal(r.headers.Location,'/projects');
 });
 
 const accountStore=(rows={})=>({rows,get:async id=>rows[id]||null,save:async(p,sealed,scopes)=>{rows[p.id]={id:String(p.id),login:p.login,sealedToken:sealed,scopes:scopes.join(',')};},remove:async id=>{delete rows[id];}});
 const customerConfig={selfService:{enabled:true},customerRepositories:{enabled:true},provisioning:{namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20'}};
-const oauthCookie=extra=>{const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000,...extra})).toString('base64url');return 'hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');};
+const oauthCookie=extra=>{const raw=Buffer.from(JSON.stringify({state:'synthetic-state',verifier:'synthetic-verifier',exp:Date.now()+60000,...extra})).toString('base64url');return '__Host-hmlab_oauth='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');};
 const signedCookie=(name,value)=>{const raw=Buffer.from(JSON.stringify(value)).toString('base64url');return name+'='+raw+'.'+createHmac('sha256',key).update('portal-session-v2:'+raw).digest('base64url');};
 test('customer repositories: a creator connects their own GitHub with repo and webhook scopes, bound to their session',async t=>{
  const accounts=accountStore(),f=fixture(customerConfig,null,{githubAccounts:accounts}),stranger={login:'cust',id:77};
@@ -290,7 +290,7 @@ test('customer repositories: a creator connects their own GitHub with repo and w
  assert.equal((await f.call('/github/connect-repositories',{login:'owner',id:1})).status,403,'the owner keeps the App installation');
  let scope='repo,admin:repo_hook,read:org',user=stranger;
  t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'gho_customer',scope}:user),{status:200}));
- const session=signedCookie('hmlab_session',{...stranger,exp:Date.now()+60000});
+ const session=signedCookie('__Host-hmlab_session',{...stranger,exp:Date.now()+60000});
  const callback=extra=>f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie({purpose:'repositories',uid:77,...extra})+'; '+session});
  user={login:'someone-else',id:78};assert.equal((await callback()).status,403,'a different GitHub account cannot attach its token');assert.equal(accounts.rows[78],undefined);
  user=stranger;scope='repo';assert.equal((await callback()).status,403,'missing webhook scope');
@@ -428,4 +428,41 @@ test('the owner sees which GitHub user created a project; no one else receives c
   assert.doesNotMatch(JSON.stringify((await f.call('/api/projects',user)).body.projects),/createdBy/,user.login);
  f.parent.data.createdBy='not a login';
  assert.equal((await f.call('/api/projects',owner)).body.projects.find(p=>p.name==='sample').createdBy,undefined);
+});
+
+// Pentest findings CR1 and CR2 (2026-11-23): server-side sign-out and __Host- cookie names.
+const memoryRevocations=()=>{const rows=new Map(),calls=[];return {rows,calls,load:async since=>[...rows].filter(([,at])=>at>since).map(([subject,at])=>({subject,at:String(at)})),revoke:async(subject,at)=>{calls.push(subject);rows.set(subject,Math.max(rows.get(subject)||0,at));},prune:async before=>{for(const [s,at] of rows)if(at<=before)rows.delete(s);}};};
+const tick=()=>new Promise(r=>setImmediate(r));
+test('Sign out revokes a copied session cookie on the server, for that person only (CR1)',async()=>{
+ const store=memoryRevocations(),f=fixture({},null,{sessionRevocations:store});await tick();
+ const path='/github/connect?project=sample&environment=STG-one',owner={login:'owner',id:1,iat:Date.now()-5000};
+ assert.equal((await f.call(path,owner)).status,200);
+ assert.equal((await f.call('/github/logout',owner,'POST')).status,303);
+ assert.deepEqual(store.calls,['id:1']);
+ assert.notEqual((await f.call(path,owner)).status,200,'the copied cookie is refused after sign-out');
+ assert.notEqual((await f.call(path,{login:'owner',id:1})).status,200,'a session without iat counts as older');
+ assert.equal((await f.call(path,{login:'owner',id:1,iat:Date.now()+1})).status,200,'a new sign-in works');
+ assert.equal((await f.call(path,{login:'developer',id:20,iat:Date.now()-5000})).status,200,'other people stay signed in');
+ const restarted=fixture({},null,{sessionRevocations:store});await tick();
+ assert.notEqual((await restarted.call(path,owner)).status,200,'a restarted portal still refuses it');
+});
+test('Sign out without a session store still revokes in memory, and clears old cookie names',async()=>{
+ const f=fixture(),path='/github/connect?project=sample&environment=STG-one',owner={login:'owner',id:1,iat:Date.now()-5000};
+ const out=await f.call('/github/logout',owner,'POST');
+ for(const name of ['__Host-hmlab_session','__Host-hmlab_oauth','hmlab_session','hmlab_oauth'])assert.ok(out.headers['Set-Cookie'].some(c=>c.startsWith(name+'=;')&&/Max-Age=0$/.test(c)),name);
+ assert.notEqual((await f.call(path,owner)).status,200);
+});
+test('Session cookies use the __Host- prefix and the old names are ignored (CR2)',async t=>{
+ const f=fixture(),path='/github/connect?project=sample&environment=STG-one';
+ const value=Buffer.from(JSON.stringify({login:'owner',id:1,iat:Date.now(),exp:Date.now()+60000})).toString('base64url');
+ const signed=value+'.'+createHmac('sha256',key).update('portal-session-v2:'+value).digest('base64url');
+ assert.notEqual((await f.call(path,undefined,'GET',undefined,{cookie:'hmlab_session='+signed})).status,200,'old cookie name refused');
+ assert.equal((await f.call(path,undefined,'GET',undefined,{cookie:'__Host-hmlab_session='+signed})).status,200);
+ const login=await f.call('/github/login',undefined,'GET');
+ assert.match(String(login.headers['Set-Cookie']),/^__Host-hmlab_oauth=[^;]+; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600$/);
+ t.mock.method(globalThis,'fetch',async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'synthetic'}:{id:20,login:'developer'}),{status:200}));
+ const before=Date.now(),r=await f.call('/github/callback?code=synthetic&state=synthetic-state',undefined,'GET',undefined,{cookie:oauthCookie()});
+ const issued=r.headers['Set-Cookie'].find(c=>c.startsWith('__Host-hmlab_session='));
+ assert.doesNotMatch(issued,/Domain=/i);assert.match(issued,/; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800$/);
+ const data=JSON.parse(Buffer.from(issued.split('=')[1].split('.')[0],'base64url'));assert.ok(data.iat>=before&&data.iat<=Date.now());assert.equal(data.exp-data.iat,28800000);
 });

@@ -30,6 +30,7 @@ import { logView } from './saas-subscriptions.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
 import { releaseAllowed, releaseCatalog, restrictedRelease, selectedRelease } from './odoo-releases.mjs';
 import { request as httpsRequest } from 'node:https';
+import { SESSION_MS, sessionRevocations as revocationCache } from './session-revocations.mjs';
 import { deleteEnvironment } from './project-delete.mjs';
 import { expired, extendMonth, pausedAnnotation, projectLimits, stagingEnvironments, subscriptionPaused } from './subscriptions.mjs';
 import { deleteProjectDns, ensureProjectDns, projectDnsAvailable } from './project-dns.mjs';
@@ -47,6 +48,10 @@ import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node
 const github = 'https://github.com';
 const api = 'https://api.github.com';
 const cookie = (name, value, age) => name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
+// __Host- names (pentest finding CR2): the browser accepts them only from this exact host, Secure,
+// with Path=/ and no Domain, so a sibling subdomain cannot set a cookie that shadows them.
+const SESSION_COOKIE = '__Host-hmlab_session', OAUTH_COOKIE = '__Host-hmlab_oauth';
+const LEGACY_COOKIES = ['hmlab_session', 'hmlab_oauth'];
 const token = () => randomBytes(32).toString('base64url');
 
 import { managedOrderFingerprint, managedProjectSlug, seedManagedRepository, validSaasSubdomain } from './managed-saas.mjs';
@@ -59,7 +64,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, runtimeFacts }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, sessionRevocations = null, runtimeFacts }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -103,6 +108,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const value = Buffer.from(JSON.stringify(data)).toString('base64url');
     return value + '.' + signature(value);
   };
+  // Sign-out revokes every older session of that person on the server (CR1).
+  const revocations = revocationCache({ store: sessionRevocations });
+  revocations.start();
   const unpack = (req, name) => {
     const raw = req.headers.cookie?.split('; ').find(value => value.startsWith(name + '='))?.slice(name.length + 1);
     if (!raw) return null;
@@ -2230,8 +2238,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   const sessionFor = req => {
-    const session = configured && unpack(req, 'hmlab_session');
-    return session && typeof session.login==='string' && (Number.isSafeInteger(session.id) || config.allowedUsers.some(login=>login.toLowerCase()===session.login.toLowerCase())) ? session : null;
+    const session = configured && unpack(req, SESSION_COOKIE);
+    return session && typeof session.login==='string' && revocations.valid(session) && (Number.isSafeInteger(session.id) || config.allowedUsers.some(login=>login.toLowerCase()===session.login.toLowerCase())) ? session : null;
   };
   // The platform owner is matched by immutable GitHub account id when github.ownerId is set (finding M1):
   // GitHub logins can be renamed and re-registered by someone else. Without ownerId the login is used.
@@ -3312,7 +3320,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(403, { error: 'Connecting your own GitHub account is unavailable.' }); return true;
         }
         const state = token(), verifier = token();
-        res.setHeader('Set-Cookie', cookie('hmlab_oauth', pack({ state, verifier, purpose: 'repositories', uid: session.id, exp: Date.now() + 600000 }), 600));
+        res.setHeader('Set-Cookie', cookie(OAUTH_COOKIE, pack({ state, verifier, purpose: 'repositories', uid: session.id, exp: Date.now() + 600000 }), 600));
         redirect(github + '/login/oauth/authorize?' + new URLSearchParams({
           client_id: credentials.clientId, redirect_uri: callback, state, scope: customerScopes.join(' '), login: session.login,
           code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
@@ -3337,24 +3345,26 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } else if (path === '/github/login' && req.method === 'GET' && configured) {
         const state = token();
         const verifier = token();
-        res.setHeader('Set-Cookie', cookie('hmlab_oauth', pack({ state, verifier, exp: Date.now() + 600000 }), 600));
+        res.setHeader('Set-Cookie', cookie(OAUTH_COOKIE, pack({ state, verifier, exp: Date.now() + 600000 }), 600));
         redirect(github + '/login/oauth/authorize?' + new URLSearchParams({
           client_id: credentials.clientId, redirect_uri: callback, state,
           code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
         }));
       } else if (path === '/github/logout' && req.method === 'POST') {
-        // Sign out: the session is a signed cookie, so clearing it ends the session in this
-        // browser. Same-origin POST only, so another site cannot sign a user out.
+        // Sign out: clears the cookies here and revokes this person's sessions on the server, so a
+        // copied session cookie stops working too (CR1). Same-origin POST only, so another site
+        // cannot sign a user out.
         if (req.headers.origin !== config.origin) { send(403, { error: 'Invalid sign-out request.' }); return true; }
-        res.setHeader('Set-Cookie', [cookie('hmlab_session', '', 0), cookie('hmlab_oauth', '', 0)]);
+        if (session) await revocations.revoke(session);
+        res.setHeader('Set-Cookie', [SESSION_COOKIE, OAUTH_COOKIE, ...LEGACY_COOKIES].map(name => cookie(name, '', 0)));
         res.setHeader('Cache-Control', 'no-store');
         redirect('/projects');
       } else if (path === '/github/callback' && req.method === 'GET' && configured) {
-        const state = unpack(req, 'hmlab_oauth');
-        res.setHeader('Set-Cookie', cookie('hmlab_oauth', '', 0));
+        const state = unpack(req, OAUTH_COOKIE);
+        res.setHeader('Set-Cookie', cookie(OAUTH_COOKIE, '', 0));
         // Cancel on GitHub's repository screen: back to Projects, and no automatic prompt for 30 days.
         if (state?.purpose === 'repositories' && url.searchParams.get('error') && state.state === url.searchParams.get('state')) {
-          res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0), cookie('hmlab_connect_later', '1', 2592000)]);
+          res.setHeader('Set-Cookie', [cookie(OAUTH_COOKIE, '', 0), cookie('hmlab_connect_later', '1', 2592000)]);
           redirect('/projects');
           return true;
         }
@@ -3388,8 +3398,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(403, { error: 'This GitHub account has no access to OdooTec Projects.' });
           return true;
         }
-        res.setHeader('Set-Cookie', [cookie('hmlab_oauth', '', 0),
-          cookie('hmlab_session', pack({ login: user.login, id:user.id, exp: Date.now() + 28800000 }), 28800)]);
+        res.setHeader('Set-Cookie', [cookie(OAUTH_COOKIE, '', 0),
+          cookie(SESSION_COOKIE, pack({ login: user.login, id:user.id, iat: Date.now(), exp: Date.now() + SESSION_MS }), SESSION_MS / 1000)]);
         // Odoo.sh-style first sign-in: a new creator (no project, no SaaS access, GitHub not connected,
         // not postponed) goes straight on to Connect GitHub. Collaborators and viewers never do.
         const newCreator = customerRepos && creator && !member && !saasViewer && !/(?:^|;\s*)hmlab_connect_later=1(?:;|$)/.test(req.headers.cookie || '') &&

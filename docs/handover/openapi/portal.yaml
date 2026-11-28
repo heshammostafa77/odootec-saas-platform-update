@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info: {"title":"HMLAB Portal API","version":"backend-179"}
 servers: [{"url":"https://portal.dev.odootec.com"}]
-components: {"securitySchemes":{"PortalSession":{"type":"apiKey","in":"cookie","name":"hmlab_session"},"ServiceBearer":{"type":"http","scheme":"bearer"},"WebhookSignature":{"type":"apiKey","in":"header","name":"X-Hub-Signature-256"},"SetupBasic":{"type":"http","scheme":"basic","description":"Fallback only when GitHub sign-in is unconfigured"}},"schemas":{"Error":{"type":"object","properties":{"error":{"type":"string"}},"required":["error"]}}}
+components: {"securitySchemes":{"PortalSession":{"type":"apiKey","in":"cookie","name":"__Host-hmlab_session"},"ServiceBearer":{"type":"http","scheme":"bearer"},"WebhookSignature":{"type":"apiKey","in":"header","name":"X-Hub-Signature-256"},"SetupBasic":{"type":"http","scheme":"basic","description":"Fallback only when GitHub sign-in is unconfigured"}},"schemas":{"Error":{"type":"object","properties":{"error":{"type":"string"}},"required":["error"]}}}
 security: [{"PortalSession":[]}]
 paths:
   "/healthz":
