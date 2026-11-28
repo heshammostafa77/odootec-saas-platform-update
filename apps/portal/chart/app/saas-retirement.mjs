@@ -1,6 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {environmentRoutes} from './project-envoy.mjs';
 import {stagingEnvironments} from './subscriptions.mjs';
+import {updateInProgress} from './saas-updates.mjs';
 
 // Deleting a retired subscription keeps its final backup plus the newest `keepOthers` other backups,
 // removes every other stored backup, archives its GitHub repository and expires the kept backups after
@@ -55,6 +56,7 @@ export function saasRetirement({kubernetes:k, catalogRequest, projectMaps, manag
       if (command==='prepare') {
         if (stagingEnvironments(record.data).length) return conflict('Remove Staging environments before retiring this subscription.');
         if (state && state.phase!=='backup_failed') return [202,view(state)];
+        if (updateInProgress(record.data)) return conflict('Wait for the SaaS Kit update to finish.');
         if (record.data.deleting || await hasWork(pilot) || (await backups.running(pilot.project)))
           return conflict('Wait for builds, imports, backups and recovery to finish.');
         const live=await k(database(pilot));

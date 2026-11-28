@@ -32,7 +32,7 @@ function harness({ secret = 200, label = 'saas-x', primary = 'saas-x-db-1', patc
     if (path.endsWith('/secrets/saas-x-connect') && !method)
       return secret === 200 ? { status: 200, data: { metadata: { labels: { 'hmlab.io/project': label } }, data: { 'saas-password': 'b2xk' } } } : { status: secret };
     if (path.includes('/clusters/saas-x-db')) return { status: 200, data: { status: { currentPrimary: primary } } };
-    if (method === 'PATCH') return { status: patch };
+    if (method === 'PATCH') return { status: patch, data: { metadata: { resourceVersion: '41' } } };
     return { status: 404 };
   };
   const reset = tenantPassword({ kubernetes, credential: () => 'n'.repeat(43),
@@ -69,6 +69,16 @@ test('a failed Secret update leaves Odoo alone; a failed Odoo update says the ol
   const failed = await h.run();
   assert.equal(failed.status, 502);
   assert.match(failed.body.error, /current password still works/);
+  // The Secret is put back to the previous value, conditional on this reset's own write.
+  const patches = h.calls.filter(([method]) => method === 'PATCH');
+  assert.equal(patches.length, 2);
+  assert.deepEqual(patches[1][2], { metadata: { resourceVersion: '41' }, data: { 'saas-password': 'b2xk' } });
+});
+
+test('a successful reset does not touch the Secret again', async () => {
+  const h = harness();
+  await h.run();
+  assert.equal(h.calls.filter(([method]) => method === 'PATCH').length, 1);
 });
 
 test('the internal route is POST only and needs the integration token', async () => {

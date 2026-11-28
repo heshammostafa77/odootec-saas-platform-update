@@ -70,11 +70,20 @@ export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassw
     const primary = cluster.status === 200 && cluster.data?.status?.currentPrimary;
     if (!primary || !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(primary)) return { status: 409, body: { error: 'The subscription database is unavailable.' } };
     const password = credential();
-    // The Secret first: if Odoo is not updated, the old password keeps working and a retry applies a new one.
+    // The Secret first, so a later restore never applies an older password than Odoo has. If Odoo is
+    // not updated, the Secret goes back to the previous value (security audit 2026-11-28), so the
+    // Store's access link keeps showing the password that works. The rollback is conditional on the
+    // Secret being unchanged since this reset wrote it; a concurrent reset wins.
     const stored = await kubernetes(secretPath, { data: { 'saas-password': Buffer.from(password).toString('base64') } }, 'PATCH');
     if (stored.status !== 200) return { status: 502, body: { error: 'The new Odoo password could not be stored.' } };
     const login = await setPassword(pilot.workloadNamespace, primary, odooPasswordHash(password));
-    if (!login) return { status: 502, body: { error: 'Odoo was not updated; the current password still works. Try again.' } };
+    if (!login) {
+      const version = stored.data?.metadata?.resourceVersion;
+      const restored = version && await kubernetes(secretPath, { metadata: { resourceVersion: version },
+        data: { 'saas-password': secret.data.data['saas-password'] } }, 'PATCH');
+      if (restored?.status !== 200) console.error('Tenant password: the previous Secret value was not restored for ' + pilot.project);
+      return { status: 502, body: { error: 'Odoo was not updated; the current password still works. Try again.' } };
+    }
     return { status: 200, body: { login } };
   };
 }

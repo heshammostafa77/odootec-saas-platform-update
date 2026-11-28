@@ -481,3 +481,16 @@ test('build retry and rebuild cannot pair an own build id with another project\'
  }
  assert.equal((await f.call('/api/project-builds?project=sample&build='+own+'&build='+own,admin)).status,200,'a repeated build parameter is one identifier');
 });
+test('Connect as needs the v3 module; a v1 verifier would ignore the user, so it is refused',async()=>{
+ const owner={login:'owner',id:1},path='/github/connect?project=sample&environment=STG-one&as=7';
+ let supported=false;const probed=[];
+ const f=fixture({},null,{connectProbe:async host=>{probed.push(host);return supported;}});
+ const refused=await f.call(path,owner);
+ assert.equal(refused.status,409);assert.match(refused.body.error,/without Connect as/);assert.deepEqual(probed,['stage.example.com']);
+ assert.equal((await f.call(path.replace('&as=7',''),owner)).status,200,'plain Connect does not need the probe');
+ assert.equal(probed.length,1);
+ supported=true;
+ const opened=await f.call(path,owner);assert.equal(opened.status,200);
+ const payload=JSON.parse(Buffer.from(/name="ticket" value="([A-Za-z0-9_-]+)\./.exec(opened.body)[1],'base64url'));
+ assert.equal(payload.purpose,'odoo-connect-v3');assert.equal(payload.user,7);
+});

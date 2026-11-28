@@ -5,6 +5,11 @@ import {githubRepository} from './saas-packages.mjs';
 const sha = /^[a-f0-9]{40}$/;
 const terminal = new Set(['succeeded','failed','rolled_back','recovery_required','superseded','blocked']);
 const packageOf = record => record?.data.saasPackage || 'construction';
+// An update still in flight (or one that needs recovery) owns the tenant: retirement must not start.
+export const updateInProgress = data => {
+  const update=JSON.parse(data?.saasUpdate || 'null');
+  return Boolean(update) && (!terminal.has(update.phase) || update.phase==='recovery_required');
+};
 const invalid = message => Object.assign(new Error(message),{status:409});
 
 // Resolve only the bootstrap format generated for Construction. All other
@@ -201,6 +206,13 @@ export function saasUpdates({projects,readRecord,pilotFor,readRelease,readLive,h
             return;
           }
         }
+      }
+      // Also when Production already had the commit (portal restarted after the push): a subscription
+      // being deleted or retired gets no new build (security audit 2026-11-28).
+      if (record.data.deleting || record.data.saasRetirement) {
+        await save(record,{saasUpdate:JSON.stringify({...update,phase:'blocked',
+          message:'The subscription is being retired or deleted; the Kit build was not queued.'})});
+        return;
       }
       const build=await enqueue(pilotFor(record),update);
       await save(record,{saasUpdate:JSON.stringify({...update,build,phase:'queued'})});

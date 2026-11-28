@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit run 2 code hardening (2026-11-28, not deployed)
+
+- **Staging resume:** `POST /api/staging-environment?action=resume` checks the session and project Admin itself, not only
+  through the scoped gate (behaviour unchanged: Developers could never POST).
+- **SaaS Kit updates:** in `promoting`, a subscription being retired or deleted gets `blocked` instead of a queued build,
+  also when Production already had the commit. Retirement `prepare` refuses while an update is in flight or needs recovery.
+- **Tenant password reset:** if Odoo is not updated, the Secret goes back to the previous `saas-password` (conditional on
+  this reset's own `resourceVersion`), so the Store access link keeps the working password.
+- **Connect as:** refused (409) unless the environment's module answers `/hmlab/connect/version` with 3; the v1 verifier
+  ignores purpose and user and would have opened the administrator. Plain Connect is unchanged.
+- **Tests:** webhook signature rejection (before any read or write), installation and repository-ID binding, branch
+  deletion; plus tests for each change above.
+- **Next:** deploy as a normal `platform-setup` upgrade (portal code only; no values or schema change) when approved.
+
 ## Portal security audit run 2 (Cloudflare skill, quick): nothing found (2026-11-28, no deploy)
 
 - **Run (owner-approved, read-only):** 8 of run 1's deferred units at `58507b5`: operation-id endpoints, internal SaaS

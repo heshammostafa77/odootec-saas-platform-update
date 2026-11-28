@@ -27,6 +27,15 @@ test('retirement requires a quiesced tenant, a verified backup and separate dele
   assert.equal((await service.action('another-order','prepare',host)).status,404);
   assert.equal((await call('prepare','wrong-host')).status,409);
   assert.equal((await call('delete')).status,409);
+  // An active (or recovery-needing) SaaS Kit update blocks retirement; a finished one does not.
+  for (const phase of ['preparing','promoting','queued','recovery_required']) {
+    record.data.saasUpdate=JSON.stringify({phase});
+    const refused=await call('prepare');
+    assert.equal(refused.status,409);
+    assert.match(refused.body.error,/SaaS Kit update/);
+    assert.equal(record.data.saasRetirement,undefined);
+  }
+  record.data.saasUpdate=JSON.stringify({phase:'succeeded'});
   assert.equal((await call('prepare')).status,202);
   await service.reconcile(record);
   assert.equal(await phase(),'quiescing');

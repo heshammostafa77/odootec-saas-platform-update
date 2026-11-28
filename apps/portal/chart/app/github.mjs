@@ -24,7 +24,7 @@ import { stagingMails } from './staging-mails.mjs';
 import { storageBreakdown } from './storage-breakdown.mjs';
 import { CAPACITY, LockBusy, activityFor, envScope, keyScope, lockManager, projectScope } from './project-locks.mjs';
 import { historyCommits, mergeCache } from './project-history.mjs';
-import { connectUsers } from './connect-users.mjs';
+import { connectAsProbe, connectUsers } from './connect-users.mjs';
 import { publicError, publicText } from './public-text.mjs';
 import { logView } from './saas-subscriptions.mjs';
 import { buildPipeline, buildLock, redactLog } from './builds.mjs';
@@ -64,7 +64,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, sessionRevocations = null, runtimeFacts }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, sessionRevocations = null, runtimeFacts, connectProbe = connectAsProbe() }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -2125,7 +2125,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   // Dynamic projects sign with the key stored in their own Secret, which Odoo also reads.
-  const odooConnectUsers = connectUsers({ kubernetes });
+  const odooConnectUsers = connectUsers({ kubernetes, probe: connectProbe });
   const readStagingMails = stagingMails({ kubernetes });
   const readStorage = storageBreakdown({ kubernetes });
   const connectAvailable = pilot => pilot.dynamic ? true : Boolean(pilot.addon ? credentials.connectKey : credentials.pilotConnectKey);
@@ -2747,7 +2747,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(409, { error: 'The test deployment is unavailable.' });
           return true;
         }
-        // v3 names the Odoo user; a module that predates Connect as refuses it instead of opening the administrator.
+        // v3 names the Odoo user. The older v1 verifier ignores purpose and user and would open the
+        // administrator instead (security audit 2026-11-28), so Connect as needs the module to answer the
+        // version probe with 3; plain Connect (v2) is unchanged.
+        if (connectAs !== null && !await connectProbe(pilot.host)) {
+          send(409, { error: 'This environment runs an Odoo module without Connect as. Deploy it again and retry.' });
+          return true;
+        }
         const payload = Buffer.from(JSON.stringify({
           purpose: connectAs === null ? 'odoo-connect-v2' : 'odoo-connect-v3', db:'odoo', aud: pilot.host, sub: session.login.toLowerCase(),
           exp: Math.floor(Date.now() / 1000) + 30, nonce: token(), ...(connectAs !== null && { user: connectAs })
@@ -3002,7 +3008,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
         }
       } else if (path === '/api/staging-environment' && req.method === 'POST' && url.searchParams.get('action') === 'resume') {
-        if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+        // Explicit Admin check (security audit 2026-11-28): do not rely on the scoped gate alone.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid Resume request.' }); return true;
         }
         const parent = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
