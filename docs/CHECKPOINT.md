@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Staging follows Production's Odoo platform image (2026-11-28, in code, not deployed)
+
+- **Why:** the browser retest (R2) found STG-1 still on the pre-25 Nov `odoo-platform` image (no Connect module).
+  Builds take the image from the environment's own Deployment, so Rebuild with fresh data and new pushes never moved
+  it, and the Connect menu's "arrives with this environment's next deploy" was wrong. PRD was switched by hand on 25 Nov.
+- **Change:** a Staging build reads Production's Deployment; when Production runs a different `@sha256` image, the
+  checks and the rollout use it (`state.imageFrom` records the old one; `state.previous` keeps it for rollback).
+  Production and Development builds are unchanged. The Connect menu note now says Staging gets the module with its
+  next build once Production has it, and Production with a platform image update. Tests in `builds.test.mjs`.
+- **Deploy:** `platform-setup` (builds.mjs) and `platform-ui-preview` (note). After it, a push or Rebuild on STG-1
+  moves it to PRD's image and Connect as should open there.
 ## Browser retest after the security fixes: pass, one finding (2026-11-28, no deploy)
 
 - **Run (owner-requested, Claude in Chrome, 17:59–18:21 UTC, portal 333 / UI 141):** pages and Monitor, landing page,

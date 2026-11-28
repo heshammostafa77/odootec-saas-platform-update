@@ -617,6 +617,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     spec.initContainers = [extraction(state)];
     spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
     const app = spec.containers.find(c => c.name === 'odoo');
+    if (state.imageFrom && app.image === state.imageFrom) app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
@@ -710,6 +711,15 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       delete state.saasSeed;
       delete state.saasBootstrap;
       delete state.restoreBootstrap;
+      delete state.imageFrom;
+      // Staging mirrors Production: when Production runs another pinned Odoo platform image (for example one with a
+      // newer platform module), this build checks and rolls out on Production's image. The old image stays in
+      // state.previous, so a failed rollout restores it.
+      if (!state.development && state.environment !== state.project) {
+        const production = await k(deployments + '/' + state.project + '-odoo');
+        const image = production.status === 200 && production.data?.spec?.template?.spec?.containers?.find(c => c.name === 'odoo')?.image;
+        if (image && image !== app.image && /@sha256:[a-f0-9]{64}$/.test(image)) state = { ...state, image, imageFrom: app.image };
+      }
       const sizing = state.environment === state.project && environment.record.data.saasSizing;
       const storage = withGrowableStorage(state.environment !== state.project ? {...settings,...stagingStorage(settings)} : sizing
         ? {...settings,...saasProvisioningOverrides(JSON.parse(sizing),settings)} : settings);
