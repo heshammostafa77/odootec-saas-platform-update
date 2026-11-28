@@ -23,7 +23,8 @@ because Kubernetes API audit logs do not record exec input:
   output since the line started; it waits up to 2 seconds for that, because pasted text is
   echoed after its Enter. A line still not echoed by then, or when the session ends, is replaced.
   Before this fix (portal up to platform-setup revision 319) everything typed was recorded,
-  including hidden answers.
+  including hidden answers. On 2026-11-28 the `input` field was removed from those older records
+  (each carries `inputRemoved` instead).
 - The Shell banner says that commands are recorded and that hidden input such as passwords is not.
 
 Read a session:
