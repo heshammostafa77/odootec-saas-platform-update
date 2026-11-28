@@ -5,7 +5,7 @@ import {saasSteps} from './saas-steps.mjs';
 import {buildFailureKind,retryFields,retryState} from './saas-retry.mjs';
 import {adminUsagePanelTitles,monitorMarkers,projectMonitor,saasResourceSnapshot} from './project-monitor.mjs';
 import {grants,projectRole,stagingAccess,developerRequest,publicProfile,developerCatalog} from './project-access.mjs';
-import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute } from './project-envoy.mjs';
+import { proxyMode, environmentRoutes, setEnvironmentBackend, setEnvoyWorkerRoute, syncSignInLimits } from './project-envoy.mjs';
 import { branchDeletion, branchDeletions, branchDeleted } from './branch-delete.mjs';
 import { assertStorageSettings, growableProvisioning, podRequest, quantity, stagingAdmission, stagingStorage } from './staging-capacity.mjs';
 import { projectShell } from './project-shell.mjs';
@@ -1817,6 +1817,14 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const sweep = () => resumeDeletions().catch(error => console.error('Project deletion resume:', error.message))
       .finally(() => setTimeout(sweep, 120000).unref());
     setTimeout(sweep, 30000).unref();
+  }
+  // Existing Envoy-only environments get the current sign-in limit (project-envoy.mjs) shortly after start, then hourly.
+  if (projectMaps && config.provisioning?.namespace) {
+    const syncLimits = () => syncSignInLimits(kubernetes, config.provisioning.namespace, config.provisioning)
+      .then(changed => { if (changed) console.info('Sign-in limit applied to', changed, 'environment(s).'); })
+      .catch(error => console.error('Sign-in limit sync:', error.message))
+      .finally(() => setTimeout(syncLimits, 3600000).unref());
+    setTimeout(syncLimits, 20000).unref();
   }
 
   async function receivePush(req, send) {
