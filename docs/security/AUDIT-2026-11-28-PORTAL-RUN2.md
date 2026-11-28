@@ -1,0 +1,40 @@
+# Portal security audit, run 2, 2026-11-28 (quick, scoped)
+
+Internal record. Not for customers as written. Run 1: [AUDIT-2026-11-28-PORTAL-QUICK.md](AUDIT-2026-11-28-PORTAL-QUICK.md).
+
+**Method.** Cloudflare's [`security-audit`](https://github.com/cloudflare/security-audit-skill) skill (MIT, commit
+`c1c8a8c`), `quick` profile, scoped to the Projects Portal (`apps/portal` including the Odoo add-on modules,
+`apps/ui`, `scripts/*.psql`, `environments`) at `58507b5`. Source reading only (no OS-enforced sandbox on the host);
+no deployed endpoint, cluster or external service contacted. Budget 19 agent runs, 14 used: 4 reconnaissance,
+9 hunters (Sonnet), 1 coverage critic (Sonnet); no verifier was needed because no candidate survived hunting.
+Builds on run 1's ledger. Full run files stay outside Git (`~/security-audit-skill/odootec-saas-platform/run-2/`
+on `k8s-cp01`).
+
+**Result.** No confirmed vulnerability and no lead needing validation. Run 1's two leads, fixed in PR #530 and
+deployed in `platform-setup` 321, were revalidated in source: both fixes hold, no regression.
+
+**Covered this run and holding in source:**
+- Operation-id endpoints (rollback, merge, branch delete, import confirm, Staging resume/delete/fork): every second id is re-bound to the authorized project.
+- Internal SaaS handler bodies: each call is bound to its order id; retirement, purge and restore keep their lifecycle rules.
+- SaaS runtime Shell: owner-only, bound to one tenant pod, re-checked every 15 s.
+- Creator, SaaS viewer, packages and customer-GitHub routers: grants re-checked per request; tokens sealed per GitHub id.
+- Odoo Connect: per-project signing keys (independent for Staging and Production), 35 s expiry, single-use nonce; the weaker v1 verifier is used by no supported release.
+- GitHub webhooks: HMAC before any state change, repository-id binding, replays cannot deploy a stale commit.
+- Chart RBAC, admission and NetworkPolicies: match the documented N7 scope on HMLAB; N7 for DigitalOcean is planned.
+- Backup and restore workers: confined to their own prefix; a Staging restore always disables outgoing mail.
+
+**Hardening worth a follow-up** (not findings; 36 notes in the full report):
+- Enable `scopedJobDatabaseEgress`: build Jobs run customer code and can reach every CNPG pod on 5432 (each holds only its own password).
+- SaaS updates: re-check `busy()` before enqueue in the `promoting` phase, and make retirement `prepare` refuse while an update is active.
+- Tenant password reset patches the Secret before the database; roll back or stage the value on failure.
+- Derive per-purpose keys from `PROJECT_CONNECT_KEY` (HKDF) for the repository marker, trial codes and webhook secrets.
+- Add an explicit Admin check to `POST /api/staging-environment?action=resume` (safe today only through the route gate).
+- Add regression tests for webhook signature handling and repository binding.
+- Refuse Connect-as when the tenant module is the v1 verifier, or drop the v1 bundles.
+- Shell record: consider ending the session at the 500-line/64 KB cap; surface audit-write failures.
+- DigitalOcean readiness: no workload policy or database egress policies render yet (N7/N9).
+
+**Still deferred (14 units):** project lifecycle (delete, volume recycling, sizing, idle); read and monitoring APIs;
+workload pod construction; `.gz` drift (checked directly by the parent: all 16 twins byte-identical); build
+pipeline; React UI; owner setup pages; PostgreSQL catalog SQL; proxy, Envoy, DNS and staging mail; and five run 1
+units on unchanged source. Out of scope: Store, Demos, SFTP gateway.

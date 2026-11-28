@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal security audit run 2 (Cloudflare skill, quick): nothing found (2026-11-28, no deploy)
+
+- **Run (owner-approved, read-only):** 8 of run 1's deferred units at `58507b5`: operation-id endpoints, internal SaaS
+  handlers, SaaS runtime Shell, creator/viewer/customer-GitHub routers, Odoo Connect, webhooks, chart RBAC and policies,
+  backup/restore workers; plus revalidation of the PR #530 fixes. 14 of 19 agent runs. No confirmed finding and no
+  lead needing validation; both fixes hold. Summary and hardening list:
+  [docs/security/AUDIT-2026-11-28-PORTAL-RUN2.md](security/AUDIT-2026-11-28-PORTAL-RUN2.md).
+- **Next:** hardening items from that list; a run 3 for the 14 deferred units if wanted.
+
 ## Audit hardening: owner id checked, DigitalOcean Job egress excludes private ranges (2026-11-28, no deploy)
 
 - **`github.ownerId`:** already set on HMLAB `platform-setup` and `demos-engine` (`12446144`). The DigitalOcean overlay's
