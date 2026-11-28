@@ -50,7 +50,7 @@ listed.
 | M4 tenant and session keys | **Holds** | `platform-setup-session` exists. |
 | L1 CSP | **Holds** | Enforced CSP, `X-Frame-Options: DENY` and `nosniff` on portal, Store and demos. |
 | L2 tenant pod hardening | **Holds** for running Odoo and nginx pods | Build backup Job pods still lack `runAsNonRoot` (N8). |
-| L3 Shell audit | Holds (code) | Not re-tested. |
+| L3 Shell audit | Holds (code) | Not re-tested. 2026-11-28: the record also held answers at hidden prompts (passwords); fixed in code so non-echoed input is not recorded and records expire after 90 days (see `docs/SHELL-AUDIT.md`). |
 | L4 pilot retired | **Holds** | The `odootec-construction-pilot` namespace is gone. |
 | L5 sign-up verification | Holds (code) | Not re-tested. |
 | Post-audit 3.4 monitoring NetworkPolicies | **Holds** | 8 policies, default-deny ingress. |
