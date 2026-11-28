@@ -180,6 +180,11 @@ test('deleting a Staging branch removes its stored backups with the environment'
  assert.match(github,/cleanup:async pilot=>\{await deleteEnvironment\([^)]*\);if\(backups&&pilot\.parentStateName\)await backups\.removeExcept\(pilot\.project,\[\]\);\}/);
  assert.match(github,/stages:async parent=>stagingEnvironments\(parent\.record\.data\)\.filter\(s=>s\.configured&&!s\.deleting&&!s\.legacy\)\.map\(s=>stagingPilot\(parent,s\)\)/);
 });
+test('Settings > Delete Staging also removes that Staging\'s stored backups (audit run 6)',()=>{
+ const github=readFileSync(new URL('../chart/app/github.mjs',import.meta.url),'utf8');
+ const route=github.slice(github.indexOf("path === '/api/staging-environment' && req.method === 'DELETE'"));
+ assert.match(route.slice(0,route.indexOf('Staging deleted.')),/const stagePilot=stagingPilot\(parent,stage\);\s*await deleteEnvironment\([^)]*stagePilot\);[\s\S]*?if\(backups\)await backups\.removeExcept\(stagePilot\.project,\[\]\);/);
+});
 test('backups of a deleted project with the same name are never listed, downloaded or restored (audit run 3)',async()=>{
  const owned={...pilot,record:{...pilot.record,metadata:{uid:'uid-current'}}};
  const base={project:'sample',branch:'PRD',database:'odoo',format:'odoo-sql-zip',version:'20.0',revision:'a'.repeat(40),sha256:'b'.repeat(64),size:3,type:'manual',createdAt:'2026-11-07T10:00:00Z'};
