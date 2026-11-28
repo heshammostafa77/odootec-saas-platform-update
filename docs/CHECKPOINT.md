@@ -3,6 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Security audit run 9: run 8 deferred units and hardening revalidation (2026-11-28) — findings only
+
+- Quick, source-only, at `024b153`: 6 hunters and 1 critic. Summary: [run 9](security/AUDIT-2026-11-28-RUN9.md); run
+  files on `k8s-cp01` under `~/security-audit-skill/odootec-saas-platform/run-9`. Both validators pass.
+- **No findings.** The Odoo 10 shared-state addon, the CI runner host and VM image, `scripts/ci`, the remaining HMLAB
+  manifests, the owner-run tools and SQL files, and the DigitalOcean installer entry points hold. The run 8 hardening
+  holds on re-hunt.
+- **Hardening noted:** chained-symlink gap in the new `refresh_sources.py` check (owner-supplied source only),
+  Odoo 10 session lifetime and master password, Proxmox-level firewall for the CI VMs, split controller tokens.
+- **Deferred (critic):** Odoo 10 entrypoint packaging, about 23 HMLAB manifests and helpers, about 14 Envoy
+  migration scripts, the CI VM cache-refresh units.
+
 ## Deployed: audit run 8 hardening — `odootec-store` 84, `odootec-demos` 18, `hmlab-sftp` 7 (2026-11-28)
 
 Source changes from the run 8 hardening notes ([run 8](security/AUDIT-2026-11-28-RUN8.md)), merged in #581
