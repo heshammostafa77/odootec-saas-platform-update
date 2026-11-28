@@ -3,6 +3,13 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Monthly report claim check (2026-11-28)
+
+- `scripts/report-claims-monthly.sh` runs `scripts/report-claims-check.sh` from `origin/main` on the 1st of each
+  month at 06:00 UTC (owner's crontab on `k8s-cp01`), logs to `~/report-claims/`, and on any FAIL posts
+  `OdooTecReportClaimFailed` (warning) to Alertmanager, which e-mails the owner. Tested with a forced failure and
+  `ALERT_DRY_RUN=1` (correct alert text, nothing posted). The crontab entry is installed after this PR merges.
+
 ## Backup object lock confirmed; claim check now automatic for it (2026-11-28, read-only)
 
 - The portal's scoped backup credential is refused for bucket settings (`?object-lock`, `?versioning`: 403), as it
