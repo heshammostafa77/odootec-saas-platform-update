@@ -10,6 +10,9 @@ Sources of the facts: `docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, `docs
 checks on 2026-11-22 (TLS versions and response headers). Version 1.3 (2026-11-28) adds
 `docs/security/AUDIT-2026-11-28-PORTAL-QUICK.md`, `docs/security/AUDIT-2026-11-28-PORTAL-RUN2.md`, `docs/SHELL-AUDIT.md`
 and the `docs/CHECKPOINT.md` entries for `platform-setup` 320–324 (including the corrected sign-in throttling).
+Version 1.4 (2026-11-28) adds `docs/security/AUDIT-2026-11-28-PORTAL-RUN3.md`, `-RUN4.md`, `-STORE-RUN5.md`,
+`-PORTAL-RUN6.md`, `-SFTP-RUN7.md`, `docs/SFTP-BACKUP-UPLOAD.md` and the `docs/CHECKPOINT.md` entries for `platform-setup`
+330–332, `odootec-store` 83, `odootec-demos` 16, `demos-engine` 30 and `hmlab-sftp` 6.
 
 **Disclosure rules for this document.** It goes to customers' security teams, so it describes
 controls without internal detail: no IP addresses, node or host names, Secret, key, account or
