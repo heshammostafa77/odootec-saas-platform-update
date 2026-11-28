@@ -3,6 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: `platform-ui-preview` 140 — landing page features and Security section (2026-11-28)
+
+- **From `main` `8fe482c` (PR #558, owner approved merge and deploy).** The signed-out landing page now describes
+  the current features (Development branches are checked, not live; neutralised Staging with Mails; merge and roll
+  back; backups, restore and import; Logs, Monitor, Shell and Connect as; Admin/Developer roles and Audit Logs;
+  Production sizing; managed subscriptions). It also has a new **Security** menu item and section. Every security
+  statement maps to report v1.3; roadmap items appear only in a "Planned" note. The owner confirmed the extra line
+  "claims re-checked against the live platform every month" (backed by `scripts/report-claims-check.sh`).
+  `apps/ui/tests/landing.test.mjs` guards the claims and forbids internal names, addresses and versions.
+- **Deploy:** before, live 139 equalled the render of `ef577a1` (only Helm's blank lines differ) and no UI change had
+  reached `main` since. The upgrade used `--reset-then-reuse-values --wait --rollback-on-failure`, 139 → **140**
+  (11:46:53–11:47:02 UTC). Values are unchanged, live 140 equals the render of `8fe482c`, and only the UI bundle
+  changed (277,825 → 281,216 bytes, under the 280 KiB budget). Portal `/projects` 200, `/github/login` 303,
+  `/ui-preview/` 200. Checked live: the menu shows Features, How it works, Security and FAQ, and Security scrolls to
+  the section. Rollback: `helm rollback platform-ui-preview 139 -n hmlab-platform`.
+- **Open: HSTS on the React routes is 5 minutes, not one year.** `portal.dev.odootec.com/projects` and
+  `/ui-preview/` send `strict-transport-security: max-age=300`. Release `platform-ui-preview` sets its installed value
+  `gateway.hsts: max-age=300`. `/` and `/login` (served by `platform-setup`) send `max-age=31536000`. Report v1.3
+  (4.1) and the landing page say one year. `scripts/report-claims-check.sh` checks only `/login`, so it did not
+  catch this. Proposed fix: owner-approved values change `gateway.hsts=max-age=31536000` on `platform-ui-preview`,
+  and extend the claim check to `/projects`. Not changed in this deploy.
+
 ## Deployed: `hmlab-terminal-assets` 3 and `platform-setup` 329 — audit run 3 hardening (2026-11-28)
 
 - **From `main` `11bdb41` (PR #555).** `hmlab-terminal-assets` 2 → 3: only `hmlab-terminal-assets-pages` changed (new
