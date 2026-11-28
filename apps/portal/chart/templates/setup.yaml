@@ -159,11 +159,6 @@ binaryData:
   builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
   server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
   github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
-  project-monitor.json.gz: {{ .Files.Get "app/project-monitor.json.gz" | b64enc | quote }}
-  login.html.gz: {{ .Files.Get "app/login.html.gz" | b64enc | quote }}
-  index.html.gz: {{ .Files.Get "app/index.html.gz" | b64enc | quote }}
-  infrastructure.html.gz: {{ .Files.Get "app/infrastructure.html.gz" | b64enc | quote }}
-  infrastructure-ui.js.gz: {{ .Files.Get "app/infrastructure-ui.js.gz" | b64enc | quote }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -507,9 +502,15 @@ spec:
             # Installed by the separate apps/portal/terminal-chart release.
             name: {{ required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap | quote }}
 {{- end }}
+        # The static pages come from the terminal-assets release (apps/portal/terminal-chart, ConfigMap
+        # <terminal.configMap>-pages): this release must stay under the 1 MiB Helm record limit.
         - name: app
-          configMap:
-            name: {{ $name }}-app
+          projected:
+            sources:
+              - configMap:
+                  name: {{ $name }}-app
+              - configMap:
+                  name: {{ printf "%s-pages" (required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap) | quote }}
 {{- with (.Values.github.provisioning.backups | default dict).sftp }}
 {{- if .enabled }}
         - name: sftp-ca
