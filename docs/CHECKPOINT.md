@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Deployed: audit runs 5 and 6 fixes — `platform-setup` 332, `odootec-store` 83, `odootec-demos` 16 (2026-11-28)
+## Deployed: audit runs 5 and 6 fixes — `platform-setup` 332, `odootec-store` 83, `odootec-demos` 16, `demos-engine` 30 (2026-11-28)
 
 - **Code (owner approved merge and deploy):** PRs #566 (managed SaaS owner-only for every change and plain Connect),
   #567 (sign-up confirmation needs the chosen password, Store and Demos), #568 (removing a Store administrator
@@ -23,8 +23,18 @@ note and that action preserve deployment and verification history.
   equalled the render of `475cdfd`, and the diff was only the image on web and worker. 82 → **83**
   (13:43:17–13:43:30). `/`, `/sign-in`, `/account` 200, a clean log, and the live confirm call asks for the
   password. Rollback: `helm rollback odootec-store 82`.
-- **Not changed:** the Demos Engine (`demos-engine` 29, old portal code) does not get #566 or #569 until it is
-  upgraded, which is still a separate, owner-approved deploy.
+- **Demos Engine (same session, owner approved):** `demos-engine` 29 (2026-11-25 code) → **30** (`c6de0e1`,
+  13:47:25–13:48:10 UTC). The render diff against live: app modules (all changes since 11-25, including #566 and #569),
+  infrastructure-reader ClusterRole (+ read `local.openebs.io` lvmnodes/lvmvolumes), the demo gateway nginx conf
+  (+ `/xmlrpc/(2/)?db` 404), storage-metrics queries (sizes only), and the `/app` projected volume. Before:
+  `scripts/session-revocations.psql` and `scripts/audit-log.psql` applied on `demos-engine-catalog-2` (primary,
+  database `platform`) at 13:46 UTC, with the same grants as on the platform catalog. `demos-terminal-assets` 1 → **2**
+  (adds only `hmlab-terminal-assets-pages`). Smoke start passed with the engine values, and no Job was active. After:
+  values are unchanged and the manifest equals the render. The pod is ready with a clean log (no revocation-store
+  errors), the 8 demo pods kept running, and the Demos web and worker logs are clean. The live code carries both
+  fixes. Demos created before today keep their old gateway conf until they are recreated (defence in depth only;
+  Odoo 20 has no database RPC). Rollback: `helm rollback demos-engine 29` (the two new tables are harmless to old
+  code).
 - **Owner checks still open:** were there non-owner grants on managed SaaS records? Those accounts can now only read.
   Are there orphaned `*-stg-<12 hex>/` backup folders from earlier Delete Staging? They need a one-off cleanup
   decision. Are there pending Store invitations from removed administrators? They are refused now (inviter re-check).
@@ -9039,8 +9049,8 @@ DigitalOcean is parked until the user picks a start date; see
 for the pending list. The items below are HMLAB work.
 
 **Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
-Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders, and on upgrading the Demos Engine
-(`demos-engine` 29) to current `main`. Fix `scripts/portal-smoke-start.sh` leaving its test server running.
+Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders. Fix `scripts/portal-smoke-start.sh`
+leaving its test server running. The Demos Engine is on current `main` (30) since 2026-11-28.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
