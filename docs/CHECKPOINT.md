@@ -8,7 +8,9 @@ note and that action preserve deployment and verification history.
 - `scripts/report-claims-monthly.sh` runs `scripts/report-claims-check.sh` from `origin/main` on the 1st of each
   month at 06:00 UTC (owner's crontab on `k8s-cp01`), logs to `~/report-claims/`, and on any FAIL posts
   `OdooTecReportClaimFailed` (warning) to Alertmanager, which e-mails the owner. Tested with a forced failure and
-  `ALERT_DRY_RUN=1` (correct alert text, nothing posted). The crontab entry is installed after this PR merges.
+  `ALERT_DRY_RUN=1` (correct alert text, nothing posted). **Installed 2026-11-28:** owner's crontab on `k8s-cp01`
+  (`0 6 1 * *`, the only entry; checkout `~/work/report-claims-main`). A run with cron's bare environment passed
+  24/24 on `86bd338`. To stop it: `crontab -e` and delete the two `report-claims` lines.
 
 ## Backup object lock confirmed; claim check now automatic for it (2026-11-28, read-only)
 
