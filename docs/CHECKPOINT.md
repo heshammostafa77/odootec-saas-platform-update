@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Portal release room: static pages moved to the terminal-assets release (2026-11-28, not deployed)
+
+- The portal release record was 943 684 of 943 718 bytes. The 5 static pages (`index.html`, `login.html`,
+  `infrastructure.html`, `infrastructure-ui.js`, `project-monitor.json`, all precompressed) now ship in
+  `apps/portal/terminal-chart` as ConfigMap `<terminal.configMap>-pages`; the portal mounts its app ConfigMap and
+  that one through a projected volume at `/app`, so `server.mjs` is unchanged. Portal record 907 160 bytes (about
+  36 KB free); terminal-assets 410 204 bytes. Rendered pages are byte-identical to the source.
+- **Deploy order:** upgrade `hmlab-terminal-assets` first (adds the pages ConfigMap), then `platform-setup`.
+  The Demos Engine and the DigitalOcean installer use the same naming (`<terminal release>-pages`), so they
+  need only the same order. After a page-only change, restart the portal (it reads `index.html` at start).
+
 ## Deployed: `platform-setup` 326 and 327 — sign-in limit sync no longer re-patches (2026-11-28)
 
 - **326 (PR #550, `de6986a`)** ignored `invert:false`, but the portal still logged "Sign-in limit applied to 16

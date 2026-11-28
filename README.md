@@ -454,4 +454,7 @@ Live application logs remain available in the Logs tab. Terminal dependencies ar
 vendored under `apps/portal/chart/terminal` with versions and licenses, so customer browsers
 do not load terminal code from a public CDN. They are installed as their own Helm release
 (`helm upgrade --install hmlab-terminal-assets apps/portal/terminal-chart -n <portal namespace>`)
-before the portal, which mounts ConfigMap `hmlab-terminal-assets`.
+before the portal, which mounts ConfigMap `hmlab-terminal-assets`. The same release ships the static portal
+pages (`index`, `login`, `infrastructure` page and script, Monitor definitions) as ConfigMap
+`hmlab-terminal-assets-pages`, which the portal merges into `/app`; the files stay in `apps/portal/chart/app`
+(symlinked into `apps/portal/terminal-chart/pages`).

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 
 test('portal ConfigMap packages every relative JavaScript dependency',()=>{
@@ -36,6 +36,9 @@ test('no packaged module imports github.mjs statically', () => {
 test('every asset server.mjs reads is packaged', () => {
   const template = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8').split('\n---')[0];
   const packaged = new Set([...template.matchAll(/^  ([A-Za-z0-9._-]+):/gm)].map(([, name]) => name));
+  // The static pages ship in the terminal-assets release (pages/ symlinks), merged into /app by a projected volume.
+  for (const name of readdirSync(new URL('../terminal-chart/pages', import.meta.url))) packaged.add(name);
+  assert.match(readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8'), /projected:[\s\S]*?printf "%s-pages"/, 'the portal mounts the pages ConfigMap into /app');
   const server = readFileSync(new URL('../chart/app/server.mjs', import.meta.url), 'utf8');
   const names = [...server.matchAll(/asset\('([^']+)'\)/g)].map(([, name]) => name);
   for (const [, list, suffix] of server.matchAll(/\[((?:'[^']+',?\s*)+)\][\s\S]{0,80}?asset\(page \+ '([^']+)'\)/g))

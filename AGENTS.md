@@ -20,7 +20,9 @@ treat a documented pending fix as already deployed.
 - Preserve the compressed assets under `apps/portal/chart/terminal/`; they are required for the
   administrator Shell. Do not replace with CDN assets. They ship in their own Helm release
   (`apps/portal/terminal-chart`, ConfigMap `hmlab-terminal-assets`) because the portal release
-  record must stay under 1 MiB; `scripts/check.sh` checks both budgets.
+  record must stay under 1 MiB; `scripts/check.sh` checks both budgets. That release also ships the
+  static portal pages (`<name>-pages`, merged into the portal's `/app`): upgrade it before the portal,
+  and restart the portal after a page-only change.
 - Deployment is a separate intentional operation. Verify the cluster context and
   remote Helm revision first; preserve installed values and GitHub installation ID.
 - Do not reapply historical PV/restore manifests or register a replacement GitHub

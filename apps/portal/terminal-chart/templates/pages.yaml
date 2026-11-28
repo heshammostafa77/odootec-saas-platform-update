@@ -1,0 +1,11 @@
+# Static portal pages, kept out of the portal release (Helm release size limit). The portal mounts this
+# ConfigMap together with its own app ConfigMap at /app (a projected volume), so server.mjs finds them unchanged.
+# The files live in apps/portal/chart/app (symlinked into pages/) so the portal's tests keep working.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}-pages
+binaryData:
+{{- range $path, $_ := .Files.Glob "pages/*.gz" }}
+  {{ base $path }}: {{ $.Files.Get $path | b64enc | quote }}
+{{- end }}
