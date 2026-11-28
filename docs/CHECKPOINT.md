@@ -3,7 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 3 finding: a deleted project's backups re-attached to a new project with the same name (2026-11-28, fix not deployed)
+## Deployed: `platform-setup` 325 — deleted-name guard, backup record binding, audit purge (2026-11-28)
+
+- **From `main` `4d7c80a` (PR #548)**, context `kubernetes-admin@kubernetes`. Before: live 324 equalled the render of
+  `b1bc03a`; smoke start passed; no active Jobs or Shell sessions. Values unchanged; live 325 equals the render of
+  `main`; changed objects: `platform-setup-app`, `project-backup-worker` and the Deployment.
+- **After:** `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200; no errors. All 9 backup
+  CronJobs carry `BACKUP_RECORD_UID`; the backup worker writes `recordUid`.
+- **Noticed:** the sign-in limit sync re-patched all 16 policies on start, because the stored spec gains
+  `invert:false` defaults. Harmless churn, hourly; fix by comparing meaningful fields (follow-up).
+- **Audit run 3 summary:** [docs/security/AUDIT-2026-11-28-PORTAL-RUN3.md](security/AUDIT-2026-11-28-PORTAL-RUN3.md).
+
+## Audit run 3 finding: a deleted project's backups re-attached to a new project with the same name (2026-11-28, deployed in 325)
 
 - **Finding (audit run 3, confirmed in source and by read-only live checks, not exploited):** Delete Project removes
   the catalog record but keeps the project's backups (`<prefix>/<name>/`) and audit rows, which are keyed only by the
@@ -14,8 +25,7 @@ note and that action preserve deployment and verification history.
 - **Fix (PR):** project creation refuses a name that has stored backups (or Staging backups) but no record, before
   any trial or quota is used; Delete Project removes the project's audit rows; new backups carry the project's
   record uid (`recordUid`), and list, download and restore skip backups with another uid.
-- **Owner decision pending:** keep or delete the 8 orphaned backup folders (unreachable through the portal once the
-  fix is live). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
+- **Owner decision pending:** keep or delete the 8 orphaned backup folders (unreachable through the portal now). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
 
 ## Monthly report claim check (2026-11-28)
 
@@ -8860,6 +8870,12 @@ changing. To revert the Portal view, use the previously deployed backend
 DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
+
+**Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
+the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
+response, change management, vendor management. Source every answer from the customer report v1.3
+(`docs/reports/OdooTec-Infrastructure-Security-Overview.pdf`) or the repository, mark planned items as planned, and
+keep internal names out. Re-check it whenever the report changes (`scripts/report-claims-check.sh`).
 
 **Pending, owner (added 2026-11-22): delete the RustFS test bucket `hmlab-objectlock-test-compliance`.**
 Needs the admin key from the password manager, run from a terminal on cp01; commands in
