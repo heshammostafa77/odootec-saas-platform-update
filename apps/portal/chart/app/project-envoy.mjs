@@ -47,8 +47,9 @@ export function signInRateLimit(settings){
   limit:{requests:perMinute,unit:'Minute'}}]}}:null;
 }
 // Brings existing Envoy-only policies to the current limit; returns how many changed.
-// The API server stores defaults (invert:false); ignore them so an unchanged policy is not patched again.
-const same=(a,b)=>{const j=v=>JSON.stringify(v??null,(k,x)=>k==='invert'&&x===false?undefined:x);return j(a)===j(b);};
+// The API server sorts keys and adds invert:false; compare without both so an unchanged policy is not re-patched.
+const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().filter(k=>!(k==='invert'&&v[k]===false)).map(k=>[k,canon(v[k])])):v??null;
+const same=(a,b)=>JSON.stringify(canon(a))===JSON.stringify(canon(b));
 export async function syncSignInLimits(k,namespace,settings){
  const desired=signInRateLimit(settings);
  const list=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies?labelSelector='+encodeURIComponent(proxyModeKey+'=envoy-only'));

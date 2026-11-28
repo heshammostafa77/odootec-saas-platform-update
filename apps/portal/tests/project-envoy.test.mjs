@@ -49,9 +49,10 @@ test('existing environments get the current limit once, conditionally, and other
  assert.equal(await syncSignInLimits(k,'projects',{...settings,proxy:{envoySignInPerMinute:0}}),2,'turning it off removes it where present');
  assert.deepEqual(patches.map(p=>[p[0],p[1].spec.rateLimit]),[['b-odoo',null],['c-odoo',null]]);
 });
-test('a stored limit with the API server defaults (invert:false) is not patched again',async()=>{
- const stored=JSON.parse(JSON.stringify(signInRateLimit(settings)));
- const rule=stored.local.rules[0].clientSelectors[0];rule.methods[0].invert=false;rule.path.invert=false;
+test('a stored limit as the API server returns it (sorted keys, invert:false) is not patched again',async()=>{
+ // Exactly as read back from the live cluster on 2026-11-28.
+ const stored={local:{rules:[{clientSelectors:[{methods:[{invert:false,value:'POST'}],path:{invert:false,type:'RegularExpression',value:SIGN_IN_PATHS}}],limit:{requests:120,unit:'Minute'}}]},type:'Local'};
+ const rule=stored.local.rules[0].clientSelectors[0];
  const items=[{metadata:{name:'a-odoo',resourceVersion:'7',labels:{'hmlab.io/project':'a','hmlab.io/proxy-mode':'envoy-only'}},spec:{rateLimit:stored}}];
  const patches=[];const k=async(path,body,method)=>{if(!method)return {status:200,data:{items}};patches.push(path);return {status:200};};
  assert.equal(await syncSignInLimits(k,'projects',settings),0);assert.deepEqual(patches,[]);
