@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: SFTP gateway `hmlab-sftp` 6 — silent connections cannot hold the client slots (2026-11-28)
+
+- **Code (owner approved merge and deploy):** PR #573 (`cdb2770`) fixes the run 7 lead
+  `sftp-gateway:preauth-ssh-clients-slot-held-after-half-close`. The gateway accepts TCP itself, destroys a socket
+  that has not authenticated within 10 s, allows at most 4 pending logins per address (32 in total), destroys a
+  disconnected client after 5 s, and its sweep survives a damaged `lease.json`.
+- **Deploy:** image `sha256:def76130…` (publish run 46156562425). Live 5 equalled the render of the current chart with
+  the installed values; the new render differed only in the image. `/staging` was empty (no upload in progress).
+  `helm upgrade hmlab-sftp --reset-then-reuse-values --set image=… --wait --timeout 4m --rollback-on-failure`:
+  5 → **6** (14:52:43–14:52:47 UTC). Values are unchanged and the manifest equals the render. The pod is ready, the
+  SSH LoadBalancer kept its address, and the running `server.mjs` carries the fix. From the portal pod, with its pinned
+  CA, `/healthz` returns `200 {"ready":true}`. The gateway image now comes from the registry, no longer the k8s-w02
+  image cache. Rollback: `helm rollback hmlab-sftp 5`.
+
 ## Security audit run 7: SFTP gateway and run 5's deferred units (2026-11-28) — findings only, nothing changed
 
 - Quick, source-only, at `6b7098b`: 5 hunters and 1 critic. Summary: [run 7](security/AUDIT-2026-11-28-SFTP-RUN7.md);
@@ -9059,8 +9073,7 @@ DigitalOcean is parked until the user picks a start date; see
 for the pending list. The items below are HMLAB work.
 
 **Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
-Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders, and on the run 7 SFTP gateway fix
-([run 7](security/AUDIT-2026-11-28-SFTP-RUN7.md): `client.destroy()` on the login deadline). The Demos Engine is on current `main` (30) since 2026-11-28.
+Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders, (the run 7 SFTP gateway fix is deployed: `hmlab-sftp` 6). The Demos Engine is on current `main` (30) since 2026-11-28.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
