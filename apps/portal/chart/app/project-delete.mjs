@@ -196,5 +196,11 @@ export async function deleteEnvironment(kubernetes, settings, token, pilot, expe
     const snapshots = store || backupStore(settings.backups);
     for (const key of await snapshots.keys(buildSnapshotPrefix(settings.backups, name))) await snapshots.remove(key);
   }
+  // Uploaded import archives and their validated copies go too (audit run 4): only the per-import record, which this
+  // cleanup removes above, drove their removal, so they would otherwise stay in storage indefinitely.
+  if (settings.backups?.enabled && settings.backups.prefix) {
+    const imports = store || backupStore(settings.backups);
+    for (const key of await imports.keys(settings.backups.prefix.replace(/^\/+|\/+$/g, '') + '-imports/' + name + '/')) await imports.remove(key);
+  }
   await deleteProjectDns(settings.cloudflareDns, token, host);
 }

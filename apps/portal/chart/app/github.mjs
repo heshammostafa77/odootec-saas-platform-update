@@ -573,7 +573,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
 
   // creator: {id, login} when a project creator (not the owner) creates the project.
   const deletedName = async name => Boolean(backups?.nameHasBackups && await backups.nameHasBackups(name));
-  const deletedNameError = { error: 'This name belonged to a deleted project. Choose another name.' };
+  const deletedNameError = { error: 'This name belonged to a deleted project and is kept while its backups exist. Choose another name, or ask the platform owner to release it.' };
   async function createRepository(name, code, releaseId, creator = null, account = config.owner) {
     if (typeof account !== 'string' || !ownerAccount(account)) return { error: 'Choose one of the platform GitHub accounts.' };
     if (!slug.test(name) || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
@@ -1753,7 +1753,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       startDeletion(name);
       return [202, { deleting: name, message: 'This project is already being deleted. It disappears from Projects when it is removed.' }];
     }
-    if (builds && await builds.hasActive(name)) return [409, { error: 'Wait for active builds and rollouts to finish before deleting the project.' }];
+    if (builds && await builds.hasActive(name) || imports && await imports.hasActive(name)) return [409, { error: 'Wait for active builds, imports and rollouts to finish before deleting the project.' }];
     const environments = [dynamicPilot(record), ...stagingEnvironments(record.data).map(stage => stagingPilot(dynamicPilot(record), stage))];
     for (const environment of environments) {
       const current = await kubernetes(workload(environment));
@@ -1788,7 +1788,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const record = (await dynamicProjects()).find(pilot => pilot.project === name)?.record;
     if (!record) return [404, { error: 'Already removed.' }];
     if (record.data.deleting !== 'true' || record.data.saasOrderId || record.data.saasWorkspaceOrderId) return [409, { error: 'This project is not marked for deletion.' }];
-    if (builds && await builds.hasActive(name)) return [409, { error: 'Waiting for active builds and rollouts to finish.' }];
+    if (builds && await builds.hasActive(name) || imports && await imports.hasActive(name)) return [409, { error: 'Waiting for active builds, imports and rollouts to finish.' }];
     const path = projectMaps + '/' + record.metadata.name;
     const pilot = dynamicPilot(record);
     const stages = stagingEnvironments(record.data).map(stage => stagingPilot(pilot, stage));
@@ -1798,7 +1798,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     const cleanup = target => deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, target);
     // Serialize environment cleanup to bound API responses and scrub workloads.
-    for(const stage of stages) await cleanup(stage);
+    // Staging backups go with their Staging, as Delete Staging does (audit run 4); Production backups are kept.
+    for(const stage of stages){await cleanup(stage);if(backups)await backups.removeExcept(stage.project,[]);}
     await cleanup(pilot);
     // A customer's repository stays theirs; only the portal's webhook is taken off it (best effort).
     if (record.data.githubAccount === 'user') {

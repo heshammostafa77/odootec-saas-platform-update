@@ -197,12 +197,13 @@ test('backups of a deleted project with the same name are never listed, download
  assert.equal((await service.restoreSource(owned,null,'backup-mine')).id,'backup-mine');
 });
 test('a name with stored backups but no record is reported, including its Staging names',async()=>{
- const seen=[];const keys={'portal/kept/':['portal/kept/a.zip'],'portal/staged-stg-':['portal/staged-stg-0123456789ab/a.zip']};
+ const seen=[];const keys={'portal/kept/':['portal/kept/a.zip'],'portal/staged-stg-':['portal/staged-stg-0123456789ab/a.zip'],'portal/other-stg-':['portal/other-stg-live-project/a.zip']};
  const store={keys:async prefix=>{seen.push(prefix);return keys[prefix]||[];}};
  const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[],hasBuild:async()=>false,store});
  assert.equal(await service.nameHasBackups('kept'),true);
  assert.equal(await service.nameHasBackups('staged'),true);
  assert.equal(await service.nameHasBackups('fresh'),false);
+ assert.equal(await service.nameHasBackups('other'),false,'a live project named other-stg-live-project does not block other');
  assert.ok(seen.includes('portal/fresh/')&&seen.includes('portal/fresh-stg-'),'checks exact name and Staging prefixes only');
  assert.ok(!seen.some(p=>p==='portal/fresh'),'never a bare prefix that would match other names');
 });
