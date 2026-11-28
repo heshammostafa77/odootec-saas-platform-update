@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Orphaned backups of 8 deleted projects deleted (2026-11-28, owner-approved)
+
+- On the owner's decision ("delete them now"), the current objects under `portal-project-backups/<name>/` for the 8
+  deleted, claimable names were deleted with the portal's own credential from inside the portal pod: 92 objects (46
+  backup archives and their metadata). Checked first: no catalog record and no running environment for any of them.
+  Afterwards none of the 8 prefixes lists anything.
+- **Not purged:** the bucket is versioned and object-locked, and the portal credential cannot list or delete object
+  versions, so each delete left a delete marker; the old versions stay until purged with the storage admin key
+  (offline) once their lock has expired, or by a bucket lifecycle rule.
+- **Left:** 16 retired `saas-*` folders (names creators cannot use; retirement keeps final backups by design) and 2
+  Staging folders of deleted projects (`hmlab-ee18-verify-stg-…`, `hmlab-project-test-stg-…`), which keep those two
+  names blocked by the name guard.
+
 ## Deployed: `hmlab-terminal-assets` 3 and `platform-setup` 329 — audit run 3 hardening (2026-11-28)
 
 - **From `main` `11bdb41` (PR #555).** `hmlab-terminal-assets` 2 → 3: only `hmlab-terminal-assets-pages` changed (new
@@ -75,7 +88,7 @@ note and that action preserve deployment and verification history.
 - **Fix (PR):** project creation refuses a name that has stored backups (or Staging backups) but no record, before
   any trial or quota is used; Delete Project removes the project's audit rows; new backups carry the project's
   record uid (`recordUid`), and list, download and restore skip backups with another uid.
-- **Owner decision pending:** keep or delete the 8 orphaned backup folders (unreachable through the portal now). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
+- **Owner decision taken:** the 8 orphaned folders were deleted on 2026-11-28 (see above). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
 
 ## Monthly report claim check (2026-11-28)
 
