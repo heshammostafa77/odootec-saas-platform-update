@@ -7,6 +7,7 @@ import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
+import { psqlRead } from './tenant-users.mjs';
 
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
 // Odoo's CryptContext (res_users.py): passlib pbkdf2_sha512, at least 600 000 rounds.
@@ -18,6 +19,14 @@ export function odooPasswordHash(password, { salt = randomBytes(16), rounds = od
   const checksum = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, rounds, 64, 'sha512');
   return '$pbkdf2-sha512$' + rounds + '$' + ab64(salt) + '$' + ab64(checksum);
 }
+
+// Read-only: the admin login when its stored hash is exactly this one, '' when not, null when unknown.
+export function adminHashCheckSql(hash) {
+  if (!odooHashPattern.test(hash)) throw Error('Invalid Odoo password hash.');
+  return "SELECT coalesce((SELECT login FROM res_users WHERE password='" + hash + "' AND id=(SELECT res_id FROM ir_model_data " +
+    "WHERE model='res.users' AND module='base' AND name='user_admin')), '')";
+}
+export const postgresAdminHashApplied = (namespace, pod, hash) => psqlRead(namespace, pod, adminHashCheckSql(hash));
 
 export function adminPasswordSql(hash) {
   if (!odooHashPattern.test(hash)) throw Error('Invalid Odoo password hash.');
@@ -60,7 +69,7 @@ export function postgresSetAdminPassword(namespace, pod, hash) {
 }
 
 // pilot: {workloadNamespace, project}; secretNamespace holds `<project>-connect`.
-export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassword, credential = newTenantCredential }) {
+export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassword, hashApplied = postgresAdminHashApplied, credential = newTenantCredential }) {
   return async (pilot, secretNamespace) => {
     const secretPath = '/api/v1/namespaces/' + secretNamespace + '/secrets/' + tenantSecretName(pilot.project);
     const secret = await kubernetes(secretPath);
@@ -76,8 +85,13 @@ export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassw
     // Secret being unchanged since this reset wrote it; a concurrent reset wins.
     const stored = await kubernetes(secretPath, { data: { 'saas-password': Buffer.from(password).toString('base64') } }, 'PATCH');
     if (stored.status !== 200) return { status: 502, body: { error: 'The new Odoo password could not be stored.' } };
-    const login = await setPassword(pilot.workloadNamespace, primary, odooPasswordHash(password));
+    const hash = odooPasswordHash(password);
+    const login = await setPassword(pilot.workloadNamespace, primary, hash);
     if (!login) {
+      // The update may have committed with its confirmation lost (audit run 3): check before rolling back.
+      const applied = await hashApplied(pilot.workloadNamespace, primary, hash).catch(() => null);
+      if (applied) return { status: 200, body: { login: applied } };
+      if (applied === null) return { status: 502, body: { error: 'Odoo did not confirm the change and could not be checked. Reset the password again.' } };
       const version = stored.data?.metadata?.resourceVersion;
       const restored = version && await kubernetes(secretPath, { metadata: { resourceVersion: version },
         data: { 'saas-password': secret.data.data['saas-password'] } }, 'PATCH');

@@ -124,3 +124,14 @@ test('the Shell ends the session when the record is full or cannot be saved', as
   assert.match(source, /Session audit record could not be saved/);
   assert.match(source, /'Shell audit record','failed'/);
 });
+
+test('a burst of lines not yet echoed counts toward the cap, so it never reaches the shell beyond it (audit run 3)', () => {
+  const r = createInputRecorder({ now: () => 0, maxLines: 3 });
+  r.feed('a\rb\rc\r');
+  assert.equal(r.full(), false, 'exactly at the cap is still recordable');
+  r.feed('d\r');
+  assert.equal(r.full(), true, 'the fourth pending line would not fit');
+  const bytes = createInputRecorder({ now: () => 0, maxBytes: 100 });
+  bytes.feed('x'.repeat(200) + '\r');
+  assert.equal(bytes.full(), true);
+});

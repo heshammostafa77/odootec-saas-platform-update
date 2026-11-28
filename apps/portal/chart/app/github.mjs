@@ -2633,6 +2633,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
       }
       const projectAdministrator=ownerSession(session)||role==='admin';
+      // A managed SaaS subscription is the platform owner's alone (audit run 3), on every route that changes or reads its data.
+      if(accessPilot?.record?.data.saasOrderId&&!ownerSession(session)&&['/api/project-imports','/api/project-imports/confirm','/api/project-imports/restore','/api/project-imports/ssh','/api/project-ssh-access','/api/project-size','/api/project-runtime'].includes(path)){send(403,{error:'Only the platform owner can manage a subscription.'});return true;}
       if(path==='/api/project-audit'||path==='/api/project-audit/export'){
         // Audit Logs: Admins (and the platform owner) see the whole project; Developers only their own actions.
         res.setHeader('Cache-Control','no-store');
@@ -3110,6 +3112,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!production?.record.data.provisioned || production.record.data.deleting || subscriptionPaused(production.record.data)) {
           send(404, { error: 'The Production size is unavailable for this project.' }); return true;
         }
+        // A free trial keeps the default size (audit run 3): disks on shared storage must not grow without a plan.
+        if (req.method === 'POST' && production.record.data.trial === 'true' && !ownerSession(session)) {
+          send(409, { error: 'Free trials keep the default size. Apply a subscription code to change it.' }); return true;
+        }
         // environment=<Staging name>: that Staging environment's disks (Staging keeps its fixed size).
         const stagingName = url.searchParams.get('environment');
         const stage = stagingName && stagingEnvironments(production.record.data).find(item => item.name === stagingName);
@@ -3568,7 +3574,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const session=sessionFor(req);if(scope==='saas'||!session||!project)return;
     const parent=(await dynamicProjects()).find(p=>p.project===project);if(!parent)return;
     await recordAudit({project,...auditEnvironment(parent,branch),githubId:session.id,login:session.login,action,result,detail});
-  },isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
+  },isOwner:req=>Boolean(sessionFor(req)),actor:req=>sessionFor(req)?.login||'unknown',authorize:async(req,name,branch,scope)=>{if(scope==='saas')return Boolean(resolveSaasShell && ownerSession(sessionFor(req)));const {role,pilot}=await accessProject(sessionFor(req),name);if(pilot?.record?.data.saasOrderId)return ownerSession(sessionFor(req));return role==='admin'||role==='developer'&&stagingAccess(pilot.record.data,branch,stagingEnvironments);},resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent || parent.record.data.saasRetirement)return null;

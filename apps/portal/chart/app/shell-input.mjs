@@ -87,7 +87,9 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
 
   // True once the record reached its line or byte cap: the Shell ends the session then (security audit
   // 2026-11-28), so nothing is typed that the record cannot hold.
-  const full = () => truncated;
+  // Pending lines count too (audit run 3): one large paste must not reach the shell beyond the cap.
+  const full = () => truncated || lines.length + pending.length > maxLines ||
+    bytes + pending.reduce((n, e) => n + Buffer.byteLength(e.text) + 16, 0) > maxBytes;
 
   return { feed, output: shown, take, full };
 }

@@ -516,3 +516,20 @@ test('a name that belonged to a deleted project (backups kept, record gone) cann
  const fresh=await f.call('/api/projects?newRepository=fresh',stranger,'POST',{});
  assert.doesNotMatch(String(fresh.body?.error),/belonged to a deleted project/,'an unused name is not affected');
 });
+test('on a managed SaaS subscription, imports, SSH access, size and runtime are the platform owner\'s only (audit run 3)',async()=>{
+ const f=fixture();const admin={login:'admin',id:30};
+ f.parent.data.saasOrderId='00000000-0000-4000-8000-000000000001';
+ for(const [path,method] of [['/api/project-imports','GET'],['/api/project-imports/confirm','POST'],['/api/project-imports/restore','POST'],['/api/project-imports/ssh','POST'],['/api/project-ssh-access','GET'],['/api/project-size','GET'],['/api/project-runtime','GET']]){
+  const r=await f.call(path+'?project=sample&branch=PRD',admin,method);
+  assert.equal(r.status,403,path+method);assert.match(r.body.error,/platform owner/,path);
+ }
+ assert.notEqual((await f.call('/api/project-size?project=sample&branch=PRD',{login:'owner',id:1})).body?.error,'Only the platform owner can manage a subscription.');
+ delete f.parent.data.saasOrderId;
+ assert.notEqual((await f.call('/api/project-size?project=sample&branch=PRD',admin)).body?.error,'Only the platform owner can manage a subscription.','ordinary projects are unchanged');
+});
+test('a free trial keeps the default size: its Admin cannot grow disks (audit run 3)',async()=>{
+ const f=fixture();const admin={login:'admin',id:30};f.parent.data.trial='true';
+ const r=await f.call('/api/project-size?project=sample',admin,'POST',{preset:'large'},{'content-type':'application/json'});
+ assert.equal(r.status,409);assert.match(r.body.error,/Free trials keep the default size/);
+ assert.deepEqual(f.writes,[]);
+});

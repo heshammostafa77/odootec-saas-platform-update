@@ -3,6 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit run 3 hardening in code (2026-11-28, not deployed)
+
+- **Shell:** `full()` counts lines still waiting for their echo, so one large paste cannot run past the record cap.
+- **Tenant password reset:** when Odoo does not confirm, the stored hash is checked read-only first: applied, so keep
+  it (200); not applied, so roll the Secret back; unknown, so no rollback and ask for another reset.
+- **Monitor:** pod patterns are `<env>-odoo-[a-z0-9]+(-[a-z0-9]{5})?` (Deployment pod names, also truncated ones), so a
+  project named `A-odoo-X` no longer shows in project `A`'s charts; all 18 live Odoo pods match only their own project.
+- **Managed SaaS:** imports, SSH access, size, runtime and the project-scope Shell are owner-only, like backups.
+- **Trials:** a free trial's Admin cannot change its size (409); the owner can.
+
 ## Deployed: `hmlab-terminal-assets` 2 and `platform-setup` 328 — portal release room (2026-11-28)
 
 - **From `main` `0f5cb76` (PR #553).** `hmlab-terminal-assets` 1 → 2 first: no installed values; the only rendered
