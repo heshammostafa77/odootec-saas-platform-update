@@ -3,6 +3,13 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Job database egress: already enforced on HMLAB (2026-11-28, read-only check, no change)
+
+- The run 2 note "enable `scopedJobDatabaseEgress`" is already done on HMLAB: `true` since revision 167 and still on 322.
+  Live policies: build Jobs reach DNS only; backup and import Jobs reach only their own environment's CNPG cluster on
+  5432 (9 of 9 backup CronJob templates labelled, 14 `-job-db` policies, none missing). The DigitalOcean overlay does
+  not set it yet (N9).
+
 ## Deployed: `platform-setup` 322 — audit run 2 hardening (2026-11-28)
 
 - **From `main` `7021ee4` (PR #534)**, context `kubernetes-admin@kubernetes`. Before: live 321 equalled the render of
