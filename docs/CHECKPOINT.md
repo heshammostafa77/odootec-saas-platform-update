@@ -8861,6 +8861,12 @@ DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
 
+**Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
+the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
+response, change management, vendor management. Source every answer from the customer report v1.3
+(`docs/reports/OdooTec-Infrastructure-Security-Overview.pdf`) or the repository, mark planned items as planned, and
+keep internal names out. Re-check it whenever the report changes (`scripts/report-claims-check.sh`).
+
 **Pending, owner (added 2026-11-22): delete the RustFS test bucket `hmlab-objectlock-test-compliance`.**
 Needs the admin key from the password manager, run from a terminal on cp01; commands in
 [N2 leftovers](#n2-leftovers-secret-copies-deleted-test-bucket-pending-2026-11-22).
