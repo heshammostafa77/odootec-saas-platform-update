@@ -3,7 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Shell records stored hidden-prompt input: fixed in code (2026-11-28, not deployed)
+## Deployed: `platform-setup` 320 — server-side sign-out, `__Host-` cookies, Shell hidden input (2026-11-28)
+
+- **Deploy (owner approved):** PRs #527 + #528 (`03983c1`). Live 319 equalled a render of `86f794f` (semantic
+  compare); the 320 render differed only in `project-catalog.mjs`, `project-shell.mjs`, `session-revocations.mjs`
+  (new), `shell-input.mjs`, `github.mjs.gz`, `server.mjs.gz` and `checksum/app`. Smoke start passed; no active Job;
+  no open Shell (two `connected` records from 11-07 and 11-16 are stale).
+- **Table:** `scripts/session-revocations.psql` applied on `platform-db-2` (primary, database `platform`) at
+  02:19 UTC; `portal_catalog_app` has SELECT, INSERT, UPDATE, DELETE; 0 rows.
+- **Upgrade:** `helm upgrade platform-setup --reset-then-reuse-values --wait --timeout 4m --rollback-on-failure`,
+  guarded on 319 → **320** (02:19:48–02:20:25 UTC). Values unchanged, manifest equals render; pod ready, 0 restarts,
+  no errors in its log. `/healthz` 200, `/projects` 200, `/github/login` 303 setting `__Host-hmlab_oauth`
+  (`Path=/; Secure; HttpOnly; SameSite=Lax`), `/api/projects` 200. Everyone was signed out once.
+- **Not yet checked live (needs the owner signed in):** pentest P7 (copy the session cookie, sign out, replay:
+  refused) and a Shell session showing `? [input not shown on screen; not recorded]` after a hidden prompt.
+- **Still pending, owner:** remove the `input` field from the 6 older Shell records, or delete them (etcd snapshots
+  and backups keep copies until they expire); change any password ever typed into the Shell.
+
+## Shell records stored hidden-prompt input: fixed in code (2026-11-28, deployed in 320)
 
 - **Finding (read-only HMLAB review, confirmed):** the live Shell on platform-setup revision 319
   (`shellEnabled: true`, code identical to `main`) recorded every keystroke into ConfigMaps
@@ -20,7 +37,7 @@ note and that action preserve deployment and verification history.
      backups keep copies until they expire.
   3. Change any password ever typed into the Shell.
 
-## Pentest CR1 and CR2 fixed in code: server-side sign-out, `__Host-` cookies (2026-11-28, not deployed)
+## Pentest CR1 and CR2 fixed in code: server-side sign-out, `__Host-` cookies (2026-11-28, deployed in 320)
 
 - **CR1:** sign-out now records a per-person revocation time and the Projects portal refuses every older
   session of that person, so a copied cookie stops working (it also signs that person out in other
