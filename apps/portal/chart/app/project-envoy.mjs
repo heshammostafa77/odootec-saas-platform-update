@@ -37,6 +37,35 @@ export async function setEnvoyWorkerRoute(k,namespace,environment,workers){
  if(result.status!==200)throw Error('WebSocket route changed; retry worker settings');
  return async()=>{const r=await k(path);if(r.status!==200||r.data.metadata.uid!==ws.metadata.uid||JSON.stringify(r.data.spec.rules)!==JSON.stringify(rules))throw Error('Worker route rollback needs administrator review');const restored=await k(path,{metadata:{resourceVersion:r.data.metadata.resourceVersion,annotations:{'hmlab.io/websocket-port':ws.metadata.annotations['hmlab.io/websocket-port']}},spec:{rules:ws.spec.rules}},'PATCH');if(restored.status!==200)throw Error('Worker route rollback needs retry');};
 }
+// Sign-in throttling at the edge (security report v1.3; replaces the nginx gateway's limit, which Envoy-only
+// environments do not have). Envoy Gateway's local rate limit counts per environment and Envoy replica, not per
+// client address (that needs its global limit and Redis); Odoo's own cooldown still blocks one address after 5
+// failures. Only POSTs to the same paths the nginx gateway limited count, so opening the page and the API are
+// never limited. proxy.envoySignInPerMinute: 0 turns it off.
+export const SIGN_IN_PATHS='^/web/(login|session/authenticate|reset_password|signup)(/.*)?$';
+export function signInRateLimit(settings){
+ const perMinute=settings?.proxy?.envoySignInPerMinute??120;
+ if(!Number.isSafeInteger(perMinute)||perMinute<0)throw Error('github.provisioning.proxy.envoySignInPerMinute must be a whole number, 0 or more.');
+ return perMinute?{type:'Local',local:{rules:[{clientSelectors:[{path:{type:'RegularExpression',value:SIGN_IN_PATHS},methods:[{value:'POST'}]}],
+  limit:{requests:perMinute,unit:'Minute'}}]}}:null;
+}
+// Brings every existing Envoy-only environment's policy to the current limit (environments created earlier
+// keep their policy otherwise). Conditional on resourceVersion; returns how many it changed.
+export async function syncSignInLimits(k,namespace,settings){
+ const desired=signInRateLimit(settings);
+ const list=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies?labelSelector='+encodeURIComponent(proxyModeKey+'=envoy-only'));
+ if(list.status!==200)throw Error('Could not list environment traffic policies.');
+ let changed=0;
+ for(const policy of list.data.items||[]){
+  const project=policy.metadata.labels?.['hmlab.io/project'];
+  if(!project||policy.metadata.name!==project+'-odoo')continue;
+  if(JSON.stringify(policy.spec.rateLimit??null)===JSON.stringify(desired))continue;
+  const result=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies/'+policy.metadata.name,
+   {metadata:{resourceVersion:policy.metadata.resourceVersion},spec:{rateLimit:desired}},'PATCH');
+  if(result.status===200)changed++;else console.error('Sign-in limit:',policy.metadata.name,'not updated',result.status);
+ }
+ return changed;
+}
 export function envoyResources(settings,pilot,workerMode=false){
  const name=pilot.project,namespace=pilot.workloadNamespace,host=pilot.host,service=name+'-odoo',normal=service,ws=service+'-ws';
  const metadata=n=>({name:n,namespace,labels:{'hmlab.io/project':name,[proxyModeKey]:'envoy-only'}});
@@ -84,7 +113,7 @@ function envoy_on_response(h)
 end`;
   return [route(normal,[{matches:[{path:{type:'Exact',value:'/healthz'}}],filters:[{type:'RequestRedirect',requestRedirect:{path:{type:'ReplaceFullPath',replaceFullPath:'/'},statusCode:302}}]},{matches:[{path:{type:'PathPrefix',value:'/'}}],timeouts:{request:'900s',backendRequest:'900s'},backendRefs:[{name:service,port:80}]}]),
     {...route(ws,[{matches:[{path:{type:'PathPrefix',value:'/websocket'}}],timeouts:{request:'0s',backendRequest:'0s'},backendRefs:[{name:service,port:workerMode?8072:80}]}]),metadata:{...metadata(ws),annotations:{'hmlab.io/websocket-port':String(workerMode?8072:80)}}},
-    {apiVersion:'gateway.envoyproxy.io/v1alpha1',kind:'BackendTrafficPolicy',metadata:metadata(normal),spec:{targetRefs:[target(normal)],requestBuffer:{limit:(settings.proxy?.maxUploadMiB||128)+'Mi'},compression:[{type:'Gzip',minContentLength:1024}],timeout:{tcp:{connectTimeout:'60s'},http:{streamIdleTimeout:'720s'}}}},
+    {apiVersion:'gateway.envoyproxy.io/v1alpha1',kind:'BackendTrafficPolicy',metadata:metadata(normal),spec:{targetRefs:[target(normal)],requestBuffer:{limit:(settings.proxy?.maxUploadMiB||128)+'Mi'},compression:[{type:'Gzip',minContentLength:1024}],timeout:{tcp:{connectTimeout:'60s'},http:{streamIdleTimeout:'720s'}},...(signInRateLimit(settings)&&{rateLimit:signInRateLimit(settings)})}},
     {apiVersion:'gateway.envoyproxy.io/v1alpha1',kind:'BackendTrafficPolicy',metadata:metadata(ws),spec:{targetRefs:[target(ws)],timeout:{tcp:{connectTimeout:'60s'},http:{streamIdleTimeout:'720s'}}}},
     {apiVersion:'gateway.envoyproxy.io/v1alpha1',kind:'EnvoyExtensionPolicy',metadata:metadata(normal),spec:{targetRefs:[target(normal),target(ws)],lua:[{type:'Inline',inline:lua}]}}
   ];

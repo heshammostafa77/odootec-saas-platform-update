@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo sign-in throttling was missing on Envoy-only environments; Envoy limit added (2026-11-28, not deployed)
+
+- **Found while writing report v1.3:** report v1.2 says Odoo sign-ins are throttled per client address at each
+  environment's gateway. That limit lives in the nginx gateway sidecar, and all 18 live Odoo Deployments run
+  `envoy-only` (no sidecar, route straight to Odoo; no Envoy policy had a rate limit). Odoo's own per-address
+  cooldown (5 failures, then 60 s) still applied. The 2026-11-23 pentest throttling check covered Store and Demos only.
+- **Fix (owner's choice: per-environment cap):** each environment's `<project>-odoo` BackendTrafficPolicy gets an
+  Envoy local rate limit: POSTs to `/web/login`, `/web/session/authenticate`, `/web/reset_password`, `/web/signup`
+  (the nginx paths), 120 a minute per environment (`github.provisioning.proxy.envoySignInPerMinute`, 0 = off). Envoy
+  Gateway 1.8's local limit cannot count per client address; that needs its global limit with Redis (planned with
+  DigitalOcean). New environments get it at creation; the portal syncs existing ones 20 s after start, then hourly.
+- **Tried on `build-e2e-test` only (internal), then removed:** policy Accepted; limit 20: 20 POSTs passed, then 429;
+  page GETs and `/web/dataset/call_kw` not limited; `/web/session/authenticate` limited.
+- **Demos Engine** (revision 29, old code) does not run the sync; its environments get it when it is upgraded.
+
 ## Deployed: `platform-setup` 323 — audit run 2 smaller hardening (2026-11-28)
 
 - **From `main` `fa4328d` (PR #537)**, context `kubernetes-admin@kubernetes`. Before: live 322 equalled the render of

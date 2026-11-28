@@ -703,6 +703,7 @@
 | **[code]** `/github/provisioning/odooReleases/[]/version` | string |
 | **[code]** `/github/provisioning/postgresImage` | string |
 | **[code]** `/github/provisioning/proxy/envoyPolicy` | boolean |
+| **[code]** `/github/provisioning/proxy/envoySignInPerMinute` | integer |
 | **[code]** `/github/provisioning/proxy/maxUploadMiB` | integer |
 | **[code]** `/github/provisioning/proxy/mode` | string |
 | **[code]** `/github/provisioning/proxy/redirectHTTP` | boolean |
