@@ -129,7 +129,15 @@ backup_cronjobs() { local n; n=$(k get cronjob -n "$PROJECTS_NS" -l hmlab.io/bac
 check 4.5 'Core platform databases replicated (2 ready instances)' dbs_replicated
 check 4.5 'Continuous archiving healthy on every database that archives' archiving
 check 4.5 'Daily customer backup schedules active' backup_cronjobs
-na 4.5 'Backup object lock (14 days, compliance mode): needs storage credentials; check with the RustFS admin tool'
+# Object lock is read per archive (HEAD), because the scoped credential may not read bucket settings.
+object_lock() { local pod values out
+  values=$(helm get values platform-setup -n "$PLATFORM_NS" -o json | jq -r '.github.provisioning.backups|[.endpoint,.bucket,(.prefix//"")+"/"]|@tsv')
+  pod=$(k get pods -n "$PLATFORM_NS" -l app.kubernetes.io/instance=platform-setup -o name | head -1)
+  [ -n "$pod" ] && [ -n "$values" ] || { echo 'portal pod or backup settings not found'; return 1; }
+  out=$(k exec -i -n "$PLATFORM_NS" "${pod#pod/}" -- sh -c 'd=$(mktemp -d) || exit 1; cat > "$d/check.mjs"; node "$d/check.mjs" "$@"; r=$?; rm -rf "$d"; exit $r' sh $values \
+    < "$(dirname "$0")/report-claims-objectlock.mjs" 2>&1)
+  awk '$1!="COMPLIANCE" || $2<14 {bad=1} END{exit bad}' <<<"$out" && [ -n "$out" ] || { echo "newest archives: $(echo $out)"; return 1; }; }
+check 4.5 'Backups locked in compliance mode for at least 14 days (newest 3 archives)' object_lock
 
 # ---------- 4.6 / 4.8 ----------
 audit_logging() { k get pod -n kube-system -l component=kube-apiserver -o json | jq -e '[.items[].spec.containers[].command[]]|any(startswith("--audit-log-path="))' >/dev/null || { echo 'kube-apiserver has no --audit-log-path'; return 1; }; }

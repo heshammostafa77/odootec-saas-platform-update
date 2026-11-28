@@ -22,9 +22,10 @@ Update it after material changes, and issue a new version after the DigitalOcean
 `scripts/report-claims-check.sh` re-checks the report's claims against the live HMLAB platform (read-only: TLS,
 redirect and headers on the portals; NetworkPolicies, Pod Security, admission bindings and Odoo Deployment settings;
 the sign-in limit on every Envoy-only environment; session revocation store; database replication and archiving;
-backup schedules; API audit logging). It sends no traffic to customer environments. Run it before issuing a new
+backup schedules and their compliance-mode object lock; API audit logging). It sends no traffic to customer environments. Run it before issuing a new
 version and monthly, and record the result in `docs/CHECKPOINT.md`; a FAIL means the report or the platform must
-change before the report is sent. Backup object lock is a manual check (it needs storage credentials). Add a check
+change before the report is sent. Backup object lock is read per archive: `scripts/report-claims-objectlock.mjs` runs inside the portal pod with its
+own scoped credential (it may not read bucket settings) and HEADs the newest three customer backup archives. Add a check
 whenever the report gains a claim that can be tested.
 
 ## Rebuild
