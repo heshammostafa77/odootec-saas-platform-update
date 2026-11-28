@@ -9072,12 +9072,16 @@ DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
 
-**Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
-Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders, (the run 7 SFTP gateway fix is deployed: `hmlab-sftp` 6). The Demos Engine is on current `main` (30) since 2026-11-28.
+**Done (2026-11-28): audit runs 5–7 fixes deployed** (`platform-setup` 332, `odootec-store` 83, `odootec-demos` 16,
+`demos-engine` 30 on current `main`, `hmlab-sftp` 6) and customer report v1.4 issued in the repository. Orphaned Staging
+backup check (read-only, portal's own credential, 2026-11-28): the bucket holds one `*-stg-<12 hex>/` folder, and its
+Staging is live, so there is nothing to clean. Optional hardening from the audits (not scheduled): per-address cap on
+Demos verify mails, `scopedJobDatabaseEgress: true` for the Demos Engine, control characters refused in Store-supplied
+company names on the portal, broad-CIDR refusal in the SFTP chart.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
-response, change management, vendor management. Source every answer from the customer report v1.3
+response, change management, vendor management. Source every answer from the customer report v1.4
 (`docs/reports/OdooTec-Infrastructure-Security-Overview.pdf`) or the repository, mark planned items as planned, and
 keep internal names out. Re-check it whenever the report changes (`scripts/report-claims-check.sh`).
 
