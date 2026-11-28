@@ -3,6 +3,46 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: audit runs 5 and 6 fixes — `platform-setup` 332, `odootec-store` 83, `odootec-demos` 16, `demos-engine` 30 (2026-11-28)
+
+- **Code (owner approved merge and deploy):** PRs #566 (managed SaaS owner-only for every change and plain Connect),
+  #567 (sign-up confirmation needs the chosen password, Store and Demos), #568 (removing a Store administrator
+  revokes their pending invitations), #569 (Settings > Delete Staging removes that Staging's backups). All six
+  run 5 and 6 leads are closed in code.
+- **Portal:** live 330 equalled the render of `475cdfd`. 331 (`cb5587b`, #566) and 332 (`c6de0e1`, #569) each
+  differed only in `github.mjs.gz` and `checksum/app`. Smoke start passed for each, and no Job was active.
+  `helm upgrade platform-setup --reset-then-reuse-values --wait --timeout 4m --rollback-on-failure`: 330 → 331
+  (13:38:52–13:39:39 UTC), 331 → **332** (13:41:46–13:42:32). Values are unchanged and the manifest equals the
+  render. The pod is ready with 0 restarts and a clean log. `/healthz` 200, `/projects` 200, `/github/login` 303,
+  `/api/projects` 200. The live ConfigMap carries both changes. Rollback: `helm rollback platform-setup 330`.
+- **Demos:** image `sha256:1ce07d39…` (publish run 46150153343, `78572bb`). Live 15 equalled the render of
+  `475cdfd`, and the new render differed only in the image on web and worker. `--reset-then-reuse-values
+  --set image=…`: 15 → **16** (13:40:41–13:40:59). Pages 200, and the live confirm call without a password returns
+  "Enter the password you chose…". Rollback: `helm rollback odootec-demos 15`.
+- **Store:** image `sha256:53723899…` (publish run 46150160495, `cb5587b`, includes #567 and #568). Live 82
+  equalled the render of `475cdfd`, and the diff was only the image on web and worker. 82 → **83**
+  (13:43:17–13:43:30). `/`, `/sign-in`, `/account` 200, a clean log, and the live confirm call asks for the
+  password. Rollback: `helm rollback odootec-store 82`.
+- **Demos Engine (same session, owner approved):** `demos-engine` 29 (2026-11-25 code) → **30** (`c6de0e1`,
+  13:47:25–13:48:10 UTC). The render diff against live: app modules (all changes since 11-25, including #566 and #569),
+  infrastructure-reader ClusterRole (+ read `local.openebs.io` lvmnodes/lvmvolumes), the demo gateway nginx conf
+  (+ `/xmlrpc/(2/)?db` 404), storage-metrics queries (sizes only), and the `/app` projected volume. Before:
+  `scripts/session-revocations.psql` and `scripts/audit-log.psql` applied on `demos-engine-catalog-2` (primary,
+  database `platform`) at 13:46 UTC, with the same grants as on the platform catalog. `demos-terminal-assets` 1 → **2**
+  (adds only `hmlab-terminal-assets-pages`). Smoke start passed with the engine values, and no Job was active. After:
+  values are unchanged and the manifest equals the render. The pod is ready with a clean log (no revocation-store
+  errors), the 8 demo pods kept running, and the Demos web and worker logs are clean. The live code carries both
+  fixes. Demos created before today keep their old gateway conf until they are recreated (defence in depth only;
+  Odoo 20 has no database RPC). Rollback: `helm rollback demos-engine 29` (the two new tables are harmless to old
+  code).
+- **Owner checks still open:** were there non-owner grants on managed SaaS records? Those accounts can now only read.
+  Are there orphaned `*-stg-<12 hex>/` backup folders from earlier Delete Staging? They need a one-off cleanup
+  decision. Are there pending Store invitations from removed administrators? They are refused now (inviter re-check).
+- **Small bug found:** `scripts/portal-smoke-start.sh` leaves its test portal listening on 18090/18091 after it exits
+  (`$pid` is the `( … ) &` subshell, so the trap kills it but not its `node` child), so a second run fails with
+  `EADDRINUSE`. Stop the leftover `node
+  … portal-smoke/mounts.mjs server.mjs` before re-running.
+
 ## Security audit runs 5 (Store and Demos) and 6 (portal revalidation), 2026-11-28 — findings only, nothing changed
 
 - **Method:** Cloudflare `security-audit` skill, quick, source-only, at `main` `475cdfd`. Run 5: 12 hunters + 1
@@ -9008,10 +9048,9 @@ DigitalOcean is parked until the user picks a start date; see
 [DigitalOcean: cost report and one portal](#digitalocean-cost-report-and-one-portal-for-both-environments-repository-only)
 for the pending list. The items below are HMLAB work.
 
-**Pending, owner decision (added 2026-11-28): audit runs 5 and 6 fixes.** Six leads, nothing changed yet; fix plans in
-[run 5](security/AUDIT-2026-11-28-STORE-RUN5.md) and [run 6](security/AUDIT-2026-11-28-PORTAL-RUN6.md). Owner checks
-first: pending Store invitations whose inviter is no longer an admin; non-owner grants on managed SaaS records;
-orphaned `*-stg-<12 hex>/` backup folders.
+**Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
+Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders. Fix `scripts/portal-smoke-start.sh`
+leaving its test server running. The Demos Engine is on current `main` (30) since 2026-11-28.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
