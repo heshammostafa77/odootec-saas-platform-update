@@ -11,6 +11,8 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   const checked=async(path,body,method,allowed=[200,201])=>{const r=await k(path,body,method);if(!allowed.includes(r.status))throw Error('Backup Kubernetes operation failed ('+r.status+')');return r.data;};
   const labels=project=>({'hmlab.io/project':project,'hmlab.io/backup-job':'true'});
   // Production, or one of its configured Staging environments (manual backups only; `stages` lists their pilots).
+  // recordUid: the project record that took the backup (none before 2026-11-28); another uid is a deleted namesake's.
+  const mine=(entry,pilot)=>!entry?.recordUid||entry.recordUid===pilot.record.metadata?.uid;
   async function pilotFor(project,branch) {
     const pilot=(await projects()).find(p=>p.project===project);
     if(!pilot||pilot.parentStateName||pilot.record.data.deleting||!pilot.record.data.provisioned)fail('Production project is unavailable.',404);
@@ -33,7 +35,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
           command:['python3','/runner/backup.py'],securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}},
           env:[...Object.entries({PGHOST:project+'-db-rw',PGUSER:'odoo',PGDATABASE:'odoo',BACKUP_PROJECT:project,
             BACKUP_BRANCH:pilot.record.data.branch,ODOO_VERSION:pilot.record.data.odooVersion||'20.0',
-            BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,...(createdBy&&{BACKUP_CREATED_BY:createdBy}),
+            BACKUP_REVISION:deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'',BACKUP_TYPE:type,BACKUP_COMMENT:comment,...(createdBy&&{BACKUP_CREATED_BY:createdBy}),...(pilot.record.metadata?.uid&&{BACKUP_RECORD_UID:pilot.record.metadata.uid}),
             BACKUP_ENDPOINT:settings.endpoint,BACKUP_BUCKET:settings.bucket,BACKUP_REGION:settings.region||'us-east-1',BACKUP_PREFIX:settings.prefix,
             AWS_EC2_METADATA_DISABLED:'true',TMPDIR:'/work'}).map(([name,value])=>({name,value})),
             {name:'BACKUP_JOB_NAME',valueFrom:{fieldRef:{fieldPath:"metadata.labels['batch.kubernetes.io/job-name']"}}},
@@ -53,7 +55,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
       createdBy:j.spec.template.spec.containers[0].env.find(e=>e.name==='BACKUP_CREATED_BY')?.value||''}));
   }
   async function list(project,branch) {
-    const p=await pilotFor(project,branch),env=p.project,[entries,jobs,building]=await Promise.all([s3.list(env),jobRows(env),
+    const p=await pilotFor(project,branch),env=p.project,[entries,jobs,building]=await Promise.all([s3.list(env).then(all=>all.filter(e=>mine(e,p))),jobRows(env),
       // A running build or rollout also blocks Create Backup (create() refuses); the page says so up front.
       Promise.resolve(hasBuild(project)).then(Boolean,()=>false)]);
     const ids=new Set(entries.map(e=>e.id));
@@ -65,7 +67,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
   }
   function restorable(entry, pilot, retirement) {
-    if (!entry || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||
+    if (!entry || !mine(entry,pilot) || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||
         entry.branch!==pilot.record.data.branch || entry.database!=='odoo' ||
         entry.format!=='odoo-sql-zip' || entry.version!==pilot.record.data.odooVersion ||
         !/^[a-f0-9]{40}$/.test(entry.revision) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
@@ -93,7 +95,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     const retired=retirement?.phase==='retired';
     const receipt=retirement?.backup;
     const [entries,jobs]=await Promise.all([s3.list(project),retired ? [] : jobRows(project)]);
-    const matching=entries.filter(entry=>entry.project===project && entry.branch===record.data.branch);
+    const matching=entries.filter(entry=>entry.project===project && entry.branch===record.data.branch && mine(entry,pilot));
     if (receipt && !matching.some(entry=>entry.id===receipt.id)) {
       const prefix=settings.prefix.replace(/\/$/,'')+'/'+project+'/'+receipt.id;
       const entry=await s3.json(prefix+'.json').catch(()=>null);
@@ -197,9 +199,9 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     return removed.size;
   }
   async function download(project,branch,id,res) {
-    const env=(await pilotFor(project,branch)).project;
+    const p=await pilotFor(project,branch),env=p.project;
     if(!/^[a-z0-9-]{1,63}$/.test(id||''))fail('Invalid backup identifier.',400);
-    const entry=(await s3.list(env)).find(e=>e.id===id);
+    const entry=(await s3.list(env)).find(e=>e.id===id&&mine(e,p));
     if(!entry)fail('Completed backup not found.',404);
     const remote=await s3.get(entry.key);
     if(remote.statusCode!==200){remote.resume();fail('Backup archive is unavailable.',503);}
@@ -237,5 +239,11 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
       }
     } finally {running=false;}
   }
-  return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,entries,verifyEntry,removeExcept,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
+  // Backups stored under this name or its Staging names (a deleted project's name; audit run 3).
+  async function nameHasBackups(name) {
+    const base=settings.prefix.replace(/\/$/,'')+'/';
+    for(const prefix of [base+name+'/',base+name+'-stg-'])if((await s3.keys(prefix)).length)return true;
+    return false;
+  }
+  return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,entries,verifyEntry,removeExcept,nameHasBackups,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

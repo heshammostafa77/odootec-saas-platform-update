@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit run 3 finding: a deleted project's backups re-attached to a new project with the same name (2026-11-28, fix not deployed)
+
+- **Finding (audit run 3, confirmed in source and by read-only live checks, not exploited):** Delete Project removes
+  the catalog record but keeps the project's backups (`<prefix>/<name>/`) and audit rows, which are keyed only by the
+  name. With self-service and customer repositories on, any GitHub account could create a project with a freed
+  name and list, download or restore the old project's backups and read its audit rows. Live: 8 deleted
+  non-SaaS names (one an old customer project) still had backups and no record; 16 deleted `saas-*` names cannot
+  be chosen by creators.
+- **Fix (PR):** project creation refuses a name that has stored backups (or Staging backups) but no record, before
+  any trial or quota is used; Delete Project removes the project's audit rows; new backups carry the project's
+  record uid (`recordUid`), and list, download and restore skip backups with another uid.
+- **Owner decision pending:** keep or delete the 8 orphaned backup folders (unreachable through the portal once the
+  fix is live). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
+
 ## Monthly report claim check (2026-11-28)
 
 - `scripts/report-claims-monthly.sh` runs `scripts/report-claims-check.sh` from `origin/main` on the 1st of each

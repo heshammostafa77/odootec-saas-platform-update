@@ -37,11 +37,8 @@ export async function setEnvoyWorkerRoute(k,namespace,environment,workers){
  if(result.status!==200)throw Error('WebSocket route changed; retry worker settings');
  return async()=>{const r=await k(path);if(r.status!==200||r.data.metadata.uid!==ws.metadata.uid||JSON.stringify(r.data.spec.rules)!==JSON.stringify(rules))throw Error('Worker route rollback needs administrator review');const restored=await k(path,{metadata:{resourceVersion:r.data.metadata.resourceVersion,annotations:{'hmlab.io/websocket-port':ws.metadata.annotations['hmlab.io/websocket-port']}},spec:{rules:ws.spec.rules}},'PATCH');if(restored.status!==200)throw Error('Worker route rollback needs retry');};
 }
-// Sign-in throttling at the edge (security report v1.3; replaces the nginx gateway's limit, which Envoy-only
-// environments do not have). Envoy Gateway's local rate limit counts per environment and Envoy replica, not per
-// client address (that needs its global limit and Redis); Odoo's own cooldown still blocks one address after 5
-// failures. Only POSTs to the same paths the nginx gateway limited count, so opening the page and the API are
-// never limited. proxy.envoySignInPerMinute: 0 turns it off.
+// Sign-in POSTs (the nginx gateway's paths), per environment and Envoy replica; Odoo's cooldown is per address.
+// proxy.envoySignInPerMinute: 0 turns it off.
 export const SIGN_IN_PATHS='^/web/(login|session/authenticate|reset_password|signup)(/.*)?$';
 export function signInRateLimit(settings){
  const perMinute=settings?.proxy?.envoySignInPerMinute??120;
@@ -49,8 +46,7 @@ export function signInRateLimit(settings){
  return perMinute?{type:'Local',local:{rules:[{clientSelectors:[{path:{type:'RegularExpression',value:SIGN_IN_PATHS},methods:[{value:'POST'}]}],
   limit:{requests:perMinute,unit:'Minute'}}]}}:null;
 }
-// Brings every existing Envoy-only environment's policy to the current limit (environments created earlier
-// keep their policy otherwise). Conditional on resourceVersion; returns how many it changed.
+// Brings existing Envoy-only policies to the current limit; returns how many changed.
 export async function syncSignInLimits(k,namespace,settings){
  const desired=signInRateLimit(settings);
  const list=await k('/apis/gateway.envoyproxy.io/v1alpha1/namespaces/'+namespace+'/backendtrafficpolicies?labelSelector='+encodeURIComponent(proxyModeKey+'=envoy-only'));

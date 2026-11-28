@@ -94,6 +94,8 @@ def main():
                   'attachmentBytes': attachment_bytes, 'storage': 'postgresql', 'format': 'odoo-sql-zip'}
         if os.environ.get('BACKUP_CREATED_BY'):
             record['createdBy'] = os.environ['BACKUP_CREATED_BY']
+        if os.environ.get('BACKUP_RECORD_UID'):
+            record['recordUid'] = os.environ['BACKUP_RECORD_UID']
         if record['type'] == 'final':
             record['databaseUid'] = os.environ['BACKUP_DATABASE_UID']
         print('Exporting transaction-consistent database snapshot',flush=True)
