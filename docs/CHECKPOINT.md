@@ -3,7 +3,18 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo sign-in throttling was missing on Envoy-only environments; Envoy limit added (2026-11-28, not deployed)
+## Deployed: `platform-setup` 324 — Envoy sign-in limit (2026-11-28)
+
+- **From `main` `b1bc03a` (PR #539)**, context `kubernetes-admin@kubernetes`. Before: live 323 equalled the render of
+  `86f871e`; smoke start passed; no active Jobs, no Shell sessions. `--reset-then-reuse-values`; values unchanged; live
+  324 equals the render of `main`; only `platform-setup-app` and the Deployment changed.
+- **After:** `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200. The portal logged "Sign-in limit
+  applied to 16 environment(s)"; all 16 `-odoo` policies in the projects namespace carry 120/min and are Accepted.
+  The 2 Demos Engine environments do not (old code).
+- **Live check on `build-e2e-test`:** 125 sequential then 200 parallel sign-in POSTs: 160 of the parallel ones got 429
+  once the bucket was spent; `GET /web/login` stayed 200.
+
+## Odoo sign-in throttling was missing on Envoy-only environments; Envoy limit added (2026-11-28, deployed in 324)
 
 - **Found while writing report v1.3:** report v1.2 says Odoo sign-ins are throttled per client address at each
   environment's gateway. That limit lives in the nginx gateway sidecar, and all 18 live Odoo Deployments run
