@@ -26,11 +26,12 @@ deployed in `platform-setup` 321, were revalidated in source: both fixes hold, n
 **Hardening worth a follow-up** (not findings; 36 notes in the full report):
 - Enable `scopedJobDatabaseEgress`: build Jobs run customer code and can reach every CNPG pod on 5432 (each holds only its own password).
 - SaaS updates: re-check `busy()` before enqueue in the `promoting` phase, and make retirement `prepare` refuse while an update is active.
-- Tenant password reset patches the Secret before the database; roll back or stage the value on failure.
+  **Done in code 2026-11-28** (lifecycle check before enqueue; full `busy()` is not re-run because the build for the promotion push itself can hold it).
+- Tenant password reset patches the Secret before the database; roll back or stage the value on failure. **Done in code 2026-11-28** (rollback).
 - Derive per-purpose keys from `PROJECT_CONNECT_KEY` (HKDF) for the repository marker, trial codes and webhook secrets.
-- Add an explicit Admin check to `POST /api/staging-environment?action=resume` (safe today only through the route gate).
-- Add regression tests for webhook signature handling and repository binding.
-- Refuse Connect-as when the tenant module is the v1 verifier, or drop the v1 bundles.
+- Add an explicit Admin check to `POST /api/staging-environment?action=resume` (safe today only through the route gate). **Done in code 2026-11-28.**
+- Add regression tests for webhook signature handling and repository binding. **Done 2026-11-28.**
+- Refuse Connect-as when the tenant module is the v1 verifier, or drop the v1 bundles. **Done in code 2026-11-28** (Connect as needs the v3 probe).
 - Shell record: consider ending the session at the 500-line/64 KB cap; surface audit-write failures.
 - DigitalOcean readiness: no workload policy or database egress policies render yet (N7/N9).
 

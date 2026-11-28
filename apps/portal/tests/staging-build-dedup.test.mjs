@@ -207,3 +207,42 @@ test('a Staging name that differs only in letter case is refused',async()=>{
  assert.equal(result.status,409);assert.match(result.body.error,/only in upper or lower case/);
  assert.equal(f.writes.some(w=>w.path.endsWith('/project-sample')),false);
 });
+
+// Regression tests for the installation webhook (security audit 2026-11-28): the HMAC is checked on the raw
+// body before anything is parsed or written, and a push is bound by installation and repository ID.
+async function deliver(f,raw,headers){
+ const req=Readable.from([Buffer.from(raw)]);Object.assign(req,{method:'POST',url:'/github/webhook',headers:{'x-github-event':'push',...headers}});
+ let result;await f.handler(req,{},(status,body)=>{result={status,body};});return result;
+}
+const sign=(secret,raw)=>'sha256='+createHmac('sha256',secret).update(raw).digest('hex');
+test('the installation webhook refuses every malformed or wrong signature before any read or write',async()=>{
+ const f=fixture();await new Promise(r=>setImmediate(r));
+ const raw=JSON.stringify(f.event()),good=sign('synthetic-test',raw);
+ f.writes.length=0;f.reads.length=0;
+ for(const signature of [undefined,'',good.toUpperCase(),'sha1='+good.slice(7,47),good.slice(0,-1),good+'0',
+   sign('another-secret',raw),sign('synthetic-test',raw+' '),['sha256=',good.slice(7)].join(' ')]){
+  const r=await deliver(f,raw,signature===undefined?{}:{'x-hub-signature-256':signature});
+  assert.equal(r.status,401,String(signature));
+ }
+ assert.equal((await deliver(f,raw.replace('STG-test','PRD'),{'x-hub-signature-256':good})).status,401,'a body changed after signing');
+ assert.deepEqual(f.writes,[]);assert.deepEqual(f.reads,[]);assert.equal(f.records.size,0);
+});
+test('a signed webhook is bound to the installation and the repository ID, never to the repository name',async()=>{
+ const f=fixture();await new Promise(r=>setImmediate(r));f.writes.length=0;
+ const send=(event,headers={})=>{const raw=JSON.stringify(event);return deliver(f,raw,{'x-hub-signature-256':sign('synthetic-test',raw),...headers});};
+ assert.match((await send(f.event(),{'x-github-event':'ping'})).body.message,/Event ignored/);
+ assert.match((await send({...f.event(),installation:{id:2},repository:{id:123,full_name:'stranger/sample',owner:{login:'stranger'}}})).body.message,/Push ignored/,'another installation');
+ assert.match((await send({...f.event(),repository:{id:999,full_name:'owner/sample'}})).body.message,/Push ignored/,'the right name with another repository ID');
+ for(const bad of [{ref:'PRD'},{ref:'refs/tags/v1'},{after:'A'.repeat(40)},{after:'a'.repeat(39)}])
+  assert.match((await send({...f.event(),...bad})).body.message,/Push ignored/,JSON.stringify(bad));
+ assert.equal(f.records.size,0);assert.deepEqual(f.writes,[]);
+ assert.equal((await send({...f.event(),repository:{id:123,full_name:'someone/renamed'}})).status,202,'the repository ID decides, not the name');
+ assert.equal(f.records.size,1);
+});
+test('a signed branch deletion never removes Production, and an unlinked repository is ignored',async()=>{
+ const f=fixture();await new Promise(r=>setImmediate(r));f.writes.length=0;
+ const send=event=>{const raw=JSON.stringify(event);return deliver(f,raw,{'x-hub-signature-256':sign('synthetic-test',raw)});};
+ assert.match((await send({...f.event('PRD'),deleted:true})).body.message,/Protected or unlinked/);
+ assert.match((await send({...f.event('STG-test'),repository:{id:999,full_name:'owner/sample'},deleted:true})).body.message,/Protected or unlinked/);
+ assert.deepEqual(f.writes,[]);assert.equal(f.records.size,0);
+});

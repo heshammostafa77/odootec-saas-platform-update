@@ -34,6 +34,22 @@ test('Construction updates are confirmed, serialized, restartable and track roll
   assert.equal((await updates.request('one',input))[0],409);
 });
 
+test('a promoted update queues no build once the subscription is being retired or deleted',async()=>{
+  for (const flag of [{saasRetirement:'{"phase":"quiescing"}'},{deleting:'true'}]) {
+    const record={data:{name:'one',host,saasOrderId:'one',saasPhase:'ready',
+      saasUpdate:JSON.stringify({phase:'promoting',release:revision,previous,commit,source:release.repository}),...flag}};
+    let enqueued=0;
+    const updates=saasUpdates({
+      projects:async()=>[{record}],readRecord:async()=>record,readRelease:async()=>release,readLive:async()=>null,
+      head:async()=>({sha:commit}),busy:async()=>false,pilotFor:r=>r,enqueue:async()=>{enqueued++;return 'b';},
+      save:async(r,data)=>Object.assign(r.data,data),serialize:operation=>operation()
+    });
+    await updates.reconcile(record);
+    assert.equal(enqueued,0);
+    assert.equal(updates.history(record).phase,'blocked');
+  }
+});
+
 test('a divergent merge stops before any remote push',async()=>{
  const calls=[];
  const args={release,data:{saasRevision:seed,fullName:'owner/tenant'},previous,requestedAt:new Date().toISOString()};
