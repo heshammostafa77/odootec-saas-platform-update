@@ -103,17 +103,19 @@ revocation_table() { local primary
   [ -n "$primary" ] || { echo 'no platform-db primary'; return 1; }
   k exec -n "$PLATFORM_NS" "${primary#pod/}" -c postgres -- psql -qAt -d platform -c "select to_regclass('portal_catalog.session_revocations') is not null" 2>/dev/null | grep -qx t ||
     { echo 'portal_catalog.session_revocations not found'; return 1; }; }
-signin_limit() { local out
-  out=$(k get backendtrafficpolicy -n "$PROJECTS_NS" -o json | jq -r '.items[]|select(.metadata.name==((.metadata.labels["hmlab.io/project"]//"")+"-odoo"))
-    |select((.spec.rateLimit.local.rules[0].clientSelectors[0].methods[0].value!="POST") or ((.spec.rateLimit.local.rules[0].limit.requests//0)<1)
-      or ([.status.ancestors[]?.conditions[]?|select(.type=="Accepted" and .status=="True")]|length==0))|.metadata.name')
-  local envs; envs=$(jq -r --arg ns "$PROJECTS_NS" '[.[]|select(.metadata.namespace==$ns and .metadata.labels["hmlab.io/proxy-mode"]=="envoy-only")]|length' <<<"$ODOO_DEPLOYS")
-  local limited; limited=$(k get backendtrafficpolicy -n "$PROJECTS_NS" -o json | jq '[.items[]|select(.spec.rateLimit!=null)]|length')
-  [ -z "$out" ] && [ "$limited" -ge "$envs" ] || { echo "without an accepted POST limit:${out:+ $out} (limited $limited of $envs environments)"; return 1; }; }
+# Every Envoy-only Odoo Deployment, in any namespace (projects and Demos), needs its own <project>-odoo policy
+# with an accepted POST sign-in limit. The Demos Engine does not sync the limit itself, so new Demos environments show here.
+signin_limit() { local policies missing
+  policies=$(k get backendtrafficpolicy -A -o json | jq -c '[.items[]|select(.spec.rateLimit.local.rules[0].clientSelectors[0].methods[0].value=="POST"
+    and (.spec.rateLimit.local.rules[0].limit.requests//0)>0 and ([.status.ancestors[]?.conditions[]?|select(.type=="Accepted" and .status=="True")]|length>0))
+    |.metadata.namespace+"/"+.metadata.name]')
+  missing=$(jq -r --argjson ok "$policies" '[.[]|select(.metadata.labels["hmlab.io/proxy-mode"]=="envoy-only")
+    |(.metadata.namespace+"/"+(.metadata.labels["hmlab.io/project"]//.metadata.name)+"-odoo") as $want|select($ok|index($want)|not)|$want]|join(" ")' <<<"$ODOO_DEPLOYS")
+  [ -z "$missing" ] || { echo "no accepted sign-in limit: $missing"; return 1; }; }
 no_unthrottled_nginx() { jq -e '[.[]|select((.metadata.labels["hmlab.io/proxy-mode"]//"nginx")=="nginx" and ((.spec.template.spec.containers|any(.name=="gateway"))|not))|.metadata.name]|if length>0 then (join(" ")|halt_error) else true end' <<<"$ODOO_DEPLOYS" >/dev/null; }
 check 4.4 'Portal sign-in cookie is __Host-, Secure, HttpOnly, SameSite' host_cookie
 check 4.4 'Server-side session revocation store exists' revocation_table
-check 4.4 'Every Envoy-only environment has an accepted sign-in POST limit' signin_limit
+check 4.4 'Every Envoy-only environment (projects and Demos) has an accepted sign-in POST limit' signin_limit
 check 4.4 'No nginx-mode environment runs without its throttling gateway' no_unthrottled_nginx
 
 # ---------- 4.5 Data protection ----------

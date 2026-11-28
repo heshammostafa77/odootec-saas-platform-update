@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Demos Engine environments: sign-in limit added by hand (2026-11-28, owner-approved)
+
+- The Demos Engine (revision 29, old portal code) does not run the hourly sign-in limit sync, so its 2 Envoy-only
+  environments in `demos-projects` had no limit. With the owner's approval, `kubectl patch` (merge) added the same
+  `rateLimit` (POST sign-in paths, 120/min) to `saas-3ad9f98a…-odoo` and `saas-8fc72ff2…-odoo`; both Accepted. Undo:
+  patch `{"spec":{"rateLimit":null}}`.
+- New Demos environments will not get it until the Demos Engine is upgraded; `scripts/report-claims-check.sh` now
+  checks every Envoy-only Odoo Deployment in any namespace (18 of 18 pass), so a new one without it shows as FAIL.
+
 ## Pentest P7 passed: a copied session cookie is refused after sign-out (2026-11-28)
 
 - The owner signed in on their own browser, copied `__Host-hmlab_session`, and replayed it with `curl` against
