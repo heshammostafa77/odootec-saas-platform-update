@@ -504,3 +504,15 @@ test('backups of a managed SaaS subscription are the platform owner\'s only, eve
  }
  assert.notEqual((await f.call('/api/project-backups?project=sample&branch=PRD',{login:'owner',id:1})).body?.error,'Only the platform owner can access subscription backups.');
 });
+test('a name that belonged to a deleted project (backups kept, record gone) cannot be claimed again (audit run 3)',async()=>{
+ const seen=[];const backupObjectStore={keys:async prefix=>{seen.push(prefix);return prefix==='portal/taken/'?['portal/taken/backup-x.zip']:[];},list:async()=>[]};
+ const provisioning={namespace:'test',shellEnabled:true,buildsEnabled:false,baseDomain:'example.com',odooImage:'odoo:20',
+  backups:{enabled:true,endpoint:'https://s3.example.com',bucket:'backups',prefix:'portal',existingSecret:'backup-key'}};
+ const f=fixture({selfService:{enabled:true},provisioning},null,{backupObjectStore}),stranger={login:'stranger',id:77};
+ const refused=await f.call('/api/projects?newRepository=taken',stranger,'POST',{});
+ assert.equal(refused.status,409);assert.match(refused.body.error,/belonged to a deleted project/);
+ assert.ok(seen.includes('portal/taken/'));
+ assert.deepEqual(f.writes,[],'nothing is created for a deleted name');
+ const fresh=await f.call('/api/projects?newRepository=fresh',stranger,'POST',{});
+ assert.doesNotMatch(String(fresh.body?.error),/belonged to a deleted project/,'an unused name is not affected');
+});

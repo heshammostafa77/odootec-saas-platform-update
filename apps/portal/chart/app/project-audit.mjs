@@ -45,7 +45,12 @@ export function auditStore(query, { now = () => Date.now() } = {}) {
         throw error;
       }
     },
-    prune
+    prune,
+    // Delete Project: a later project with the same name must not inherit these rows.
+    async removeProject(project) {
+      try { await query('DELETE FROM ' + table + ' WHERE project = $1', [project]); }
+      catch (error) { if (!missingTable(error)) throw error; }
+    }
   };
 }
 

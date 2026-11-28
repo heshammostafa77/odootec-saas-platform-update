@@ -64,7 +64,7 @@ export const managedResult = (id, status, host, error) => ({id:'managed-' + id, 
 export const failureLine = text => redactLog(text).split('\n').map(line => line.trim()).find(Boolean)?.slice(0, 600) || '';
 
 let ownerIdWarned = false;
-export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, sessionRevocations = null, runtimeFacts, connectProbe = connectAsProbe() }) {
+export function githubRoutes({ config, credentials, kubernetes, catalogRequest = kubernetes, html, projectSubscriptions, saasRuntimeEnabled, managedSaasEnabled, resolveSaasShell, readKitRelease, canViewSaas = async () => false, projectCreators = null, githubAccounts = null, auditLog = null, sessionRevocations = null, runtimeFacts, connectProbe = connectAsProbe(), backupObjectStore = undefined }) {
   const ownerId = config.ownerId === undefined || config.ownerId === null || config.ownerId === '' ? null : Number(config.ownerId);
   if (ownerId !== null && (!Number.isSafeInteger(ownerId) || ownerId <= 0)) throw Error('github.ownerId must be the owner\'s numeric GitHub account id.');
   if (config.enabled && ownerId === null && !ownerIdWarned) { ownerIdWarned = true; console.warn('github.ownerId is not set; the platform owner is matched by GitHub login, which can be renamed.'); }
@@ -572,6 +572,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   // creator: {id, login} when a project creator (not the owner) creates the project.
+  const deletedName = async name => Boolean(backups?.nameHasBackups && await backups.nameHasBackups(name));
+  const deletedNameError = { error: 'This name belonged to a deleted project. Choose another name.' };
   async function createRepository(name, code, releaseId, creator = null, account = config.owner) {
     if (typeof account !== 'string' || !ownerAccount(account)) return { error: 'Choose one of the platform GitHub accounts.' };
     if (!slug.test(name) || name.startsWith('saas-') || stagingResourceName.test(name) || reservedNames.has(name)) {
@@ -588,6 +590,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     }
     if (![200, 404].includes(state.status)) throw new Error('Could not check the project reservation.');
     if (state.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (!state.data && await deletedName(name)) return deletedNameError;
     if (creator && state.data && state.data.data.createdById !== String(creator.id)) return { error: 'This project name is already reserved.' };
     if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) {
       return { error: 'This project is already active.' };
@@ -680,6 +683,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (state.data && (state.data.data.odooRelease || '20-community') !== release.id) return { error: 'Retry with the Odoo version originally selected for this project.' };
     if ((await dynamicProjects()).some(pilot => pilot.project !== name && pilot.host?.split('.')[0] === name)) return { error: 'This project name is already reserved.' };
     if (state.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (!state.data && await deletedName(name)) return deletedNameError;
     if (state.data && state.data.data.createdById !== String(creator.id)) return { error: 'This project name is already reserved.' };
     if (state.data?.data.provisioned && state.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
     if (!state.data && config.provisioning.projectCapacity?.enabled) await admitStaging({project:name,production:true,projects:await dynamicProjects()});
@@ -779,6 +783,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return { error: 'Retry with the Odoo version originally selected for this project.' };
     }
     if (existing.data?.data.deleting) return { error: 'This project is being deleted.' };
+    if (!existing.data && await deletedName(name)) return deletedNameError;
     if (existing.data?.data.provisioned) {
       if (existing.data.data.subscriptionCode !== code) return { error: 'This project is already active.' };
       return deployInitialBranch(repo, existing.data.data.branch, access);
@@ -1802,6 +1807,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       catch (error) { console.error('Customer webhook removal:', name, error.status || error.message); }
     }
     await projectSubscriptions.retire(name);
+    if (auditLog?.removeProject) await auditLog.removeProject(name);
     const removed = await catalogRequest(path, { preconditions: { uid: record.metadata.uid } }, 'DELETE');
     if (![200, 202, 404].includes(removed.status)) throw new Error('Could not remove the project record.');
     console.info('Project deleted:', name);
@@ -2341,7 +2347,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return stage ? {...stagingPilot(parent, stage),branchDeleted:deleted} : null;
   } });
   let imports;
-  const backups = projectBackups({kubernetes,config,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project)),
+  const backups = projectBackups({kubernetes,config,store:backupObjectStore,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project)),
     stages:async parent=>stagingEnvironments(parent.record.data).filter(s=>s.configured&&!s.deleting&&!s.legacy).map(s=>stagingPilot(parent,s))});
   // Code and data rollback: once Production is Ready on the restored data, add the rollback commit and queue its build
   // (the same files as what now runs, so it rolls out without module changes).
@@ -3028,7 +3034,6 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
         }
       } else if (path === '/api/staging-environment' && req.method === 'POST' && url.searchParams.get('action') === 'resume') {
-        // Explicit Admin check (security audit 2026-11-28): do not rely on the scoped gate alone.
         if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
           send(403, { error: 'Invalid Resume request.' }); return true;
         }
@@ -3477,6 +3482,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             const name = url.searchParams.has('newRepository') ? url.searchParams.get('newRepository')
               : String(url.searchParams.get('name') || '').split('/')[1]?.toLowerCase();
             const [status, body] = await locked([CAPACITY], {by:session.login, label:'creating project ' + String(name || '').slice(0, 60)}, async () => {
+              // Refused before any trial or quota is used.
+              if (typeof name === 'string' && slug.test(name) && await deletedName(name) &&
+                  (await catalogRequest(projectMaps + '/project-' + name)).status === 404) return [409, deletedNameError];
               // Counted under CAPACITY, so two requests cannot both take the last place.
               if (creator && await creatorUsage(session.id, name) >= creator.maxProjects)
                 return [409, { error: 'You have reached your limit of ' + creator.maxProjects + ' projects. Ask the platform owner for more.' }];

@@ -152,3 +152,14 @@ test('the shell records refused, opened and failed sessions without breaking whe
  await new Promise(r=>setImmediate(r));
  assert.match(answer,/503/);assert.deepEqual(notes.at(-1).slice(3),['Open shell','failed','Failed: the shell could not be opened']);
 });
+test('Delete Project removes the project audit rows, so a later project with the same name sees none (audit run 3)',async()=>{
+ const calls=[];const store=auditStore(async(sql,values)=>{calls.push([sql,values]);return {rows:[]};});
+ await store.removeProject('sample');
+ assert.equal(calls.length,1);
+ assert.match(calls[0][0],/^DELETE FROM portal_catalog\.audit_log WHERE project = \$1$/);
+ assert.deepEqual(calls[0][1],['sample']);
+ const missing=auditStore(async()=>{throw Object.assign(Error('relation does not exist'),{code:'42P01'});});
+ await missing.removeProject('sample');
+ const broken=auditStore(async()=>{throw Error('connection lost');});
+ await assert.rejects(broken.removeProject('sample'),/connection lost/);
+});

@@ -180,3 +180,39 @@ test('deleting a Staging branch removes its stored backups with the environment'
  assert.match(github,/cleanup:async pilot=>\{await deleteEnvironment\([^)]*\);if\(backups&&pilot\.parentStateName\)await backups\.removeExcept\(pilot\.project,\[\]\);\}/);
  assert.match(github,/stages:async parent=>stagingEnvironments\(parent\.record\.data\)\.filter\(s=>s\.configured&&!s\.deleting&&!s\.legacy\)\.map\(s=>stagingPilot\(parent,s\)\)/);
 });
+test('backups of a deleted project with the same name are never listed, downloaded or restored (audit run 3)',async()=>{
+ const owned={...pilot,record:{...pilot.record,metadata:{uid:'uid-current'}}};
+ const base={project:'sample',branch:'PRD',database:'odoo',format:'odoo-sql-zip',version:'20.0',revision:'a'.repeat(40),sha256:'b'.repeat(64),size:3,type:'manual',createdAt:'2026-11-07T10:00:00Z'};
+ const entries=[{...base,id:'backup-legacy',key:'portal/sample/backup-legacy.zip'},
+  {...base,id:'backup-mine',key:'portal/sample/backup-mine.zip',recordUid:'uid-current'},
+  {...base,id:'backup-old-tenant',key:'portal/sample/backup-old-tenant.zip',recordUid:'uid-deleted'}];
+ let gets=0;const store={list:async()=>entries,json:async key=>entries.find(e=>e.key.replace(/\.zip$/,'.json')===key)||null,
+  get:async()=>{gets++;const r=Readable.from(['ZIP']);r.statusCode=200;return r;}};
+ const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[owned],hasBuild:async()=>false,store});
+ const listed=(await service.list('sample','PRD')).backups.map(b=>b.id).sort();
+ assert.deepEqual(listed,['backup-legacy','backup-mine']);
+ await assert.rejects(service.download('sample','PRD','backup-old-tenant',{writeHead(){},on(){}}),/not found/);
+ assert.equal(gets,0);
+ await assert.rejects(service.restoreSource(owned,null,'backup-old-tenant'),/unavailable for restore/);
+ assert.equal((await service.restoreSource(owned,null,'backup-mine')).id,'backup-mine');
+});
+test('a name with stored backups but no record is reported, including its Staging names',async()=>{
+ const seen=[];const keys={'portal/kept/':['portal/kept/a.zip'],'portal/staged-stg-':['portal/staged-stg-0123456789ab/a.zip']};
+ const store={keys:async prefix=>{seen.push(prefix);return keys[prefix]||[];}};
+ const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[],hasBuild:async()=>false,store});
+ assert.equal(await service.nameHasBackups('kept'),true);
+ assert.equal(await service.nameHasBackups('staged'),true);
+ assert.equal(await service.nameHasBackups('fresh'),false);
+ assert.ok(seen.includes('portal/fresh/')&&seen.includes('portal/fresh-stg-'),'checks exact name and Staging prefixes only');
+ assert.ok(!seen.some(p=>p==='portal/fresh'),'never a bare prefix that would match other names');
+});
+test('new backup jobs carry the project record uid',async()=>{
+ const writes=[];const k=async(path,body,method)=>{if(body){writes.push(body);return {status:201,data:body};}
+  if(path.includes('/deployments/'))return {status:200,data:{spec:{template:{metadata:{annotations:{}}}}}};
+  if(path.includes('/clusters/'))return {status:200,data:{status:{image:'postgres18'}}};return {status:200,data:{items:[]}};};
+ const owned={...pilot,record:{...pilot.record,metadata:{uid:'uid-current'}}};
+ const service=projectBackups({kubernetes:k,config,projects:async()=>[owned],hasBuild:async()=>false,store:{list:async()=>[]}});
+ await service.create('sample','PRD');
+ const env=writes.find(w=>w.kind==='Job').spec.template.spec.containers[0].env;
+ assert.deepEqual(env.find(e=>e.name==='BACKUP_RECORD_UID'),{name:'BACKUP_RECORD_UID',value:'uid-current'});
+});
