@@ -2,3 +2,7 @@
 live:
   enabled: true
   serve: true
+# One year, as promised by the security report (4.1). Installed on platform-ui-preview and the
+# ui-cc/ui-pb/ui-ss previews on 2026-11-28; the chart refuses anything shorter.
+gateway:
+  hsts: max-age=31536000
