@@ -25,6 +25,10 @@ deployed in `platform-setup` 321, were revalidated in source: both fixes hold, n
 
 **Hardening worth a follow-up** (not findings; 36 notes in the full report):
 - Enable `scopedJobDatabaseEgress`: build Jobs run customer code and can reach every CNPG pod on 5432 (each holds only its own password).
+  **Checked 2026-11-28: already enabled on HMLAB** (since revision 167, 14 November; installed value `true` on 322; the
+  audit read the chart default). Live: no shared Job policy allows 5432; build isolation allows DNS only; all 9 backup
+  CronJob templates carry `hmlab.io/job-database` with a matching `<environment>-job-db` policy (14 such policies) that
+  allows 5432 only to that environment's CNPG cluster. The DigitalOcean overlay leaves it unset: part of its N9 work.
 - SaaS updates: re-check `busy()` before enqueue in the `promoting` phase, and make retirement `prepare` refuse while an update is active.
   **Done in code 2026-11-28** (lifecycle check before enqueue; full `busy()` is not re-run because the build for the promotion push itself can hold it).
 - Tenant password reset patches the Secret before the database; roll back or stage the value on failure. **Done in code 2026-11-28** (rollback).
