@@ -39,6 +39,15 @@ note and that action preserve deployment and verification history.
 - **Found after the deploy:** the React routes sent HSTS `max-age=300`, not one year. Fixed the same day; see the
   section above.
 
+## Orphaned import archives of 6 deleted environments deleted (2026-11-28, owner-approved)
+
+- On the owner's decision, the current objects under `portal-project-backups-imports/<env>/` for 6 environments that no
+  longer exist (5 retired `saas-*` subscriptions, whose restores use their final backups, and one deleted customer
+  project) were deleted with the portal's own credential from inside the portal pod: 34 objects (22 archives and
+  their reports). Checked first: no running environment and no import record for any of them. Afterwards only the
+  import folders of 6 live environments remain. As with the backups, the old object versions stay until purged with
+  the storage admin key. New deletions sweep these folders themselves (330).
+
 ## Deployed: `platform-setup` 330 — audit run 4 fixes (2026-11-28)
 
 - **From `main` `46a8e1b` (PR #562).** Before: live 329 equalled the render of `11bdb41`; terminal-assets unchanged
