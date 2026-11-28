@@ -7,7 +7,9 @@ and the console logo (`apps/ui/src/console/odootec-logo.png`) by `build.mjs` (he
 Sources of the facts: `docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, `docs/CHECKPOINT.md`
 (2026-11-21/22 entries), `docs/handover/07-security-and-access.md`, the DigitalOcean installer
 (`providers/digitalocean/installer/scripts/infrastructure.py`, `install_plan.py`) and live read-only
-checks on 2026-11-22 (TLS versions and response headers).
+checks on 2026-11-22 (TLS versions and response headers). Version 1.3 (2026-11-28) adds
+`docs/security/AUDIT-2026-11-28-PORTAL-QUICK.md`, `docs/security/AUDIT-2026-11-28-PORTAL-RUN2.md`, `docs/SHELL-AUDIT.md`
+and the `docs/CHECKPOINT.md` entries for `platform-setup` 320–324 (including the corrected sign-in throttling).
 
 **Disclosure rules for this document.** It goes to customers' security teams, so it describes
 controls without internal detail: no IP addresses, node or host names, Secret, key, account or
