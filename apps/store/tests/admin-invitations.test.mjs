@@ -150,6 +150,15 @@ test('administrators invite, accept, revoke and remove other administrators', { 
   assert.equal((await call('/admin/invitations/' + second.body.invitation.id, { method: 'DELETE', cookie: owner })).status, 204);
   assert.equal((await anonymous('/invitations/accept', { token: otherToken, fullName: 'Other', password })).status, 410);
 
+  // An invitation sent by an administrator who is later removed stops working (security audit run 5).
+  const staleEmail = 'stale-' + run + '@example.test';
+  await db.query('UPDATE admin_mfa SET last_step=0,failed_attempts=0 WHERE account_id=(SELECT id FROM accounts WHERE email=$1)', [inviteeEmail]);
+  const stale = await post('/admin/invitations', { email: staleEmail, code: codeFor(inviteeSecret) }, invitee);
+  assert.equal(stale.status, 201, JSON.stringify(stale.body));
+  await drain();
+  const staleToken = decodeURIComponent(sent.filter(mail => mail.to === staleEmail).at(-1).text.match(/accept-invitation#([^\s]+)/)[1]);
+  assert.equal((await anonymous('/invitations/lookup', { token: staleToken })).status, 200, 'valid while the inviter is an administrator');
+
   // Removing: never yourself, needs a code, ends the sessions, and alerts the others and the person removed.
   const inviteeId = team.body.administrators.find(row => row.email === inviteeEmail).id;
   const ownerId = team.body.administrators.find(row => row.email === ownerEmail).id;
@@ -161,6 +170,10 @@ test('administrators invite, accept, revoke and remove other administrators', { 
   assert.equal((await call('/session', { cookie: invitee })).body.account, null);
   assert.equal((await call('/admin/requests', { cookie: invitee })).status, 403);
   assert.equal((await db.query('SELECT role FROM accounts WHERE id=$1', [inviteeId])).rows[0].role, 'customer');
+  assert.equal((await anonymous('/invitations/lookup', { token: staleToken })).status, 410);
+  assert.equal((await anonymous('/invitations/accept', { token: staleToken, fullName: 'Stale', password })).status, 410);
+  assert.equal((await db.query('SELECT 1 FROM accounts WHERE email=$1', [staleEmail])).rowCount, 0);
+  assert.ok((await db.query('SELECT revoked_at FROM admin_invitations WHERE email=$1', [staleEmail])).rows[0].revoked_at, 'revoked on removal');
   await drain();
   const removedMail = sent.filter(mail => mail.subject === 'OdooTec Store administrator removed').map(mail => mail.to);
   assert.ok(removedMail.includes(inviteeEmail));
