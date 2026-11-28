@@ -39,7 +39,14 @@ note and that action preserve deployment and verification history.
 - **Found after the deploy:** the React routes sent HSTS `max-age=300`, not one year. Fixed the same day; see the
   section above.
 
-## Audit run 4 fixes in code (2026-11-28, not deployed)
+## Deployed: `platform-setup` 330 — audit run 4 fixes (2026-11-28)
+
+- **From `main` `46a8e1b` (PR #562).** Before: live 329 equalled the render of `11bdb41`; terminal-assets unchanged
+  (live equals render); smoke start passed; no active Jobs; the only Shell record since 11:00 was closed (14 s, internal
+  test project). Values unchanged; live 330 equals the render of `main`; only `platform-setup-app` and the Deployment
+  changed. After: all portal pages 200, `/github/login` 303; log clean; `scripts/report-claims-check.sh` 24/24.
+
+## Audit run 4 fixes in code (2026-11-28, deployed in 330)
 
 - Deleting an environment also removes its uploaded import archives (`<prefix>-imports/<env>/`); Delete Project
   waits for running imports and removes each Staging's backups, as Delete Staging does.
