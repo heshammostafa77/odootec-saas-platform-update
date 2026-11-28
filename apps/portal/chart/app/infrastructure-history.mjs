@@ -31,7 +31,7 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
   const start = end - duration;
   const ns = 'namespace=' + JSON.stringify(namespace);
   const resources = names => ns + ',' + selector('pod', names);
-  const runtime = scope.environments.length && resources('(?:' + scope.environments.join('|') + ')-(?:odoo-.+|db-[0-9]+)');
+  const runtime = scope.environments.length && resources('(?:' + scope.environments.join('|') + ')-(?:odoo-[a-z0-9]+(?:-[a-z0-9]{5})?|db-[0-9]+)');
   const builds = scope.builds.length && resources('(?:' + scope.builds.join('|') + ')-(?:copy|check|backup|refresh|upgrade|restore)-.+');
   const containers = ',container!="",container!="POD",image!=""';
   const runtimeTargets = runtime ? [['Project environments', runtime]] : [];
@@ -44,7 +44,7 @@ export async function infrastructureHistory({prometheusUrl, namespace, scope, fe
   const prefix = '(?:' + scope.environments.join('|') + ')';
   const storage = scope.environments.length ? [
     ['Odoo databases', 'sum(max by (cnpg_cluster) (cnpg_pg_database_size_bytes{' + ns + ',datname="odoo",' + selector('cnpg_cluster', prefix + '-db') + '}))'],
-    ['Project PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-db-[0-9]+(?:-.+)?') + '}))'],
+    ['Project PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-db-[0-9]+(?:-wal|-tbs-[a-z0-9-]+)?') + '}))'],
     ['Build backup PVC requests', 'sum(max by (persistentvolumeclaim) (kube_persistentvolumeclaim_resource_requests_storage_bytes{' + ns + ',' + selector('persistentvolumeclaim', prefix + '-build-backups') + '}))']
   ] : [];
   const disk = scope.environments.includes('construction-saas-kit') ? [

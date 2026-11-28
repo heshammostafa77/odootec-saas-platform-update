@@ -7,7 +7,6 @@ import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
-import { psqlRead } from './tenant-users.mjs';
 
 const account = '/var/run/secrets/kubernetes.io/serviceaccount/';
 // Odoo's CryptContext (res_users.py): passlib pbkdf2_sha512, at least 600 000 rounds.
@@ -26,7 +25,6 @@ export function adminHashCheckSql(hash) {
   return "SELECT coalesce((SELECT login FROM res_users WHERE password='" + hash + "' AND id=(SELECT res_id FROM ir_model_data " +
     "WHERE model='res.users' AND module='base' AND name='user_admin')), '')";
 }
-export const postgresAdminHashApplied = (namespace, pod, hash) => psqlRead(namespace, pod, adminHashCheckSql(hash));
 
 export function adminPasswordSql(hash) {
   if (!odooHashPattern.test(hash)) throw Error('Invalid Odoo password hash.');
@@ -36,8 +34,8 @@ export function adminPasswordSql(hash) {
 
 // psql in the tenant's PostgreSQL primary (the exec channel tenant-users.mjs uses). The SQL, which
 // holds the hash, goes over stdin so it is not part of the exec request or the API server audit log.
-export function postgresSetAdminPassword(namespace, pod, hash) {
-  const sql = adminPasswordSql(hash);
+// Resolves to psql's trimmed output on success, null on any failure.
+function psqlStdin(namespace, pod, sql) {
   const WebSocket = createRequire(import.meta.url)('/terminal/ws.cjs').WebSocket;
   const query = new URLSearchParams({ container: 'postgres', stdin: 'true', stdout: 'true', stderr: 'true' });
   for (const arg of ['timeout', '10', 'psql', '-U', 'postgres', '-d', 'odoo', '-qAt', '-v', 'ON_ERROR_STOP=1', '-1'])
@@ -60,13 +58,18 @@ export function postgresSetAdminPassword(namespace, pod, hash) {
       if (frame[0] === 3) { try { succeeded = JSON.parse(frame.subarray(1)).status === 'Success'; } catch { socket.terminate(); } }
       if (output.length > 1024) socket.terminate();
     });
-    socket.on('close', () => {
-      clearTimeout(timer);
-      const login = output.trim().split('\n')[0] ?? '';
-      resolve(succeeded && login && !/\s/.test(login) ? login : null);
-    });
+    socket.on('close', () => { clearTimeout(timer); resolve(succeeded ? output.trim() : null); });
   });
 }
+export async function postgresSetAdminPassword(namespace, pod, hash) {
+  const login = (await psqlStdin(namespace, pod, adminPasswordSql(hash)))?.split('\n')[0] ?? '';
+  return login && !/\s/.test(login) ? login : null;
+}
+// Read-only (audit run 4: over stdin too, so the hash stays out of the exec request).
+export const postgresAdminHashApplied = async (namespace, pod, hash) => {
+  const out = await psqlStdin(namespace, pod, 'SET TRANSACTION READ ONLY;\n' + adminHashCheckSql(hash) + ';\n');
+  return out === null ? null : out.split('\n').pop();
+};
 
 // pilot: {workloadNamespace, project}; secretNamespace holds `<project>-connect`.
 export function tenantPassword({ kubernetes, setPassword = postgresSetAdminPassword, hashApplied = postgresAdminHashApplied, credential = newTenantCredential }) {

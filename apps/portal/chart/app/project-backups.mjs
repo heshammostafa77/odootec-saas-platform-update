@@ -242,8 +242,10 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   // Backups stored under this name or its Staging names (a deleted project's name; audit run 3).
   async function nameHasBackups(name) {
     const base=settings.prefix.replace(/\/$/,'')+'/';
-    for(const prefix of [base+name+'/',base+name+'-stg-'])if((await s3.keys(prefix)).length)return true;
-    return false;
+    if((await s3.keys(base+name+'/')).length)return true;
+    // Only real Staging folders (<name>-stg-<12 hex>/), not another project whose name merely contains "-stg-".
+    const staging=new RegExp('^'+base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+name+'-stg-[0-9a-f]{12}/');
+    return (await s3.keys(base+name+'-stg-')).some(key=>staging.test(key));
   }
   return {list,subscriptionList,restoreSource,create,download,reconcile,template,finalJob,verifyFinal,entries,verifyEntry,removeExcept,nameHasBackups,running:async project=>(await jobRows(project)).some(job=>job.status==='running')};
 }

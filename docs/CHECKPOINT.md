@@ -39,6 +39,14 @@ note and that action preserve deployment and verification history.
 - **Found after the deploy:** the React routes sent HSTS `max-age=300`, not one year. Fixed the same day; see the
   section above.
 
+## Audit run 4 fixes in code (2026-11-28, not deployed)
+
+- Deleting an environment also removes its uploaded import archives (`<prefix>-imports/<env>/`); Delete Project
+  waits for running imports and removes each Staging's backups, as Delete Staging does.
+- The deleted-name guard matches only real Staging folders (`-stg-<12 hex>/`); its message says how to release a name.
+- The password hash check reads over stdin (hash stays out of the exec request and API audit log).
+- Infrastructure history pod and PVC patterns are anchored like Monitor's.
+- The 6 orphaned import folders found live are not touched by this change (owner decision).
 ## Audit run 4 (2026-11-28, read-only)
 
 - Every change since run 3 holds. One live-confirmed lead: uploaded import archives outlive Delete Project and
