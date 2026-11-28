@@ -156,14 +156,14 @@ def card(x, part):
     o.append('</div>')
     return ''.join(o)
 
-def all_tests(): return T.PART1 + T.PART2 + T.PART3 + T.PART4
+def all_tests(): return T.PART1 + T.PART2 + T.PART3 + T.PART4 + T.PART5
 
 def main(out_pdf):
     tests = all_tests(); passed = sum(1 for x in tests if cls(x['result']) in ('pass', 'fix')); blocked = sum(1 for x in tests if cls(x['result']) == 'block')
     h = [f'<!doctype html><html><head><meta charset="utf-8"><title>OdooTec Projects Portal Tests</title><style>{CSS}</style></head><body>']
     h.append('<h1>OdooTec Projects Portal Tests</h1><p class="sub">End-to-end tests of the OdooTec projects portal, run through Claude in Chrome on the live HMLAB platform with the test projects <b>build-e2e-test</b> (Odoo 20) and <b>odoo10-test</b> (Odoo 10). 26 and 27 November 2026. Times are UTC (the portal shows local time, UTC+2). No customer project was touched.</p>')
     h.append(f'<div class="kpis"><div class="kpi"><b>{len(tests)}</b><span>tests, plus a first read-only run of {len(T.PART0)} screen groups</span></div><div class="kpi"><b>{passed}</b><span>passed (some after a fix)</span></div><div class="kpi"><b>{len(T.FINDINGS)}</b><span>problems found and fixed during testing</span></div><div class="kpi"><b>{blocked}</b><span>blocked</span></div></div>')
-    h.append('<h2>Contents</h2><ol class="toc"><li>How to read this report</li><li>Part 0 · First read-only run (26 Nov morning)</li><li>Part 1 · Pushes, merges and roll backs (scenarios 1–20, 26 Nov)</li><li>Part 2 · Backups, restore, Staging mail, Shell and Odoo 10 (26 Nov evening)</li><li>Part 3 · More failure cases (27 Nov)</li><li>Part 4 · Interface quality (27 Nov)</li><li>Production availability</li><li>Problems found and how they were fixed</li><li>Review notes and what is not covered</li></ol>')
+    h.append('<h2>Contents</h2><ol class="toc"><li>How to read this report</li><li>Part 0 · First read-only run (26 Nov morning)</li><li>Part 1 · Pushes, merges and roll backs (scenarios 1–20, 26 Nov)</li><li>Part 2 · Backups, restore, Staging mail, Shell and Odoo 10 (26 Nov evening)</li><li>Part 3 · More failure cases (27 Nov)</li><li>Part 4 · Interface quality (27 Nov)</li><li>Part 5 · Retest after the security fixes (28 Nov)</li><li>Production availability</li><li>Problems found and how they were fixed</li><li>Review notes and what is not covered</li></ol>')
     h.append('<h2>1. How to read this report</h2><p>Every test starts with a short box, <b>What we checked</b>, that explains the scenario in plain words. Then a row of step boxes shows what happened: ▶ an action by the tester, <span style="color:#0ca30c">✓</span> it worked, <span style="color:#d03b3b">✕</span> it was stopped or refused (the expected result for failure tests), ■ nothing changed. Where the test started a build, a bar shows how long each phase took, taken from the platform\'s own build records.</p>')
     h.append('<table class="gloss"><tr><th>Word</th><th>Meaning</th></tr>' + ''.join(f'<tr><td>{a}</td><td>{b}</td></tr>' for a, b in [
         ('Production (PRD)', 'The live Odoo site that customers use.'), ('Staging (STG-1, STG-2)', 'A safe test copy of Production with real-looking data; it cannot send real e-mails.'),
@@ -181,8 +181,10 @@ def main(out_pdf):
     h += [card(x, 3) for x in T.PART3]
     h.append('<h2 class="pb">5. Part 4 · Interface quality</h2><p>Read-only checks on 27 November in Chrome; the phone-width pictures come from the same interface build in demo mode at 390 px.</p>')
     h += [card(x, 4) for x in T.PART4]
+    h.append('<h2 class="pb">6. Part 5 · Retest after the security fixes</h2><p>On 28 November the security audits changed the portal from release 319 to 333 and the interface from 139 to 141. The areas they touched were tested again in Chrome between 17:59 and 18:21 UTC.</p>')
+    h += [card(x, 5) for x in T.PART5]
     # availability
-    h.append('<h2 class="pb">6. Production availability</h2><p>While Production changed, a probe asked for its login page every 2 seconds. Green means the site answered; orange means the maintenance page was shown; red means no answer within 5 seconds.</p>')
+    h.append('<h2 class="pb">7. Production availability</h2><p>While Production changed, a probe asked for its login page every 2 seconds. Green means the site answered; orange means the maintenance page was shown; red means no answer within 5 seconds.</p>')
     day1 = probe('probe-day1-prd.json')
     pb = [(build('PRD', s)['createdAt'], build('PRD', s)['updatedAt'], lab) for s, lab in [('2805b6c', 'S5'), ('f4bd62c', 'S6'), ('22bcd05', 'S7'), ('ea80958', 'S7 rerun'), ('51b366b', 'S8'), ('94fe6e5', 'S15')]]
     for title, rows, a, b, bands, note in [
@@ -194,11 +196,11 @@ def main(out_pdf):
         svg, cnt = availability(rows, a, b, title, bands)
         h.append(f'<h3>{esc(title)}</h3>{svg}<p class="small">{cnt.get("200", 0)} answers 200, {cnt.get("503", 0)} maintenance answers{", " + str(cnt["000"]) + " timeouts" if cnt.get("000") else ""}. {esc(note)}</p>')
     # findings
-    h.append('<h2 class="pb">7. Problems found and how they were fixed</h2><p>Every problem below was found by these tests, fixed in a pull request, deployed and checked again.</p><table><tr><th>Problem</th><th>Test</th><th>Fixed in</th></tr>' +
+    h.append('<h2 class="pb">8. Problems found and how they were fixed</h2><p>Every problem below was found by these tests, fixed in a pull request, deployed and checked again.</p><table><tr><th>Problem</th><th>Test</th><th>Fixed in</th></tr>' +
              ''.join(f'<tr><td>{esc(a)}</td><td>{esc(b)}</td><td>{esc(c)}</td></tr>' for a, b, c in T.FINDINGS) + '</table>')
     h.append('<h3>Still open or known limits</h3><table><tr><th>Item</th><th>Test</th><th>Status</th></tr>' + ''.join(f'<tr><td>{esc(a)}</td><td>{esc(b)}</td><td>{esc(c)}</td></tr>' for a, b, c in T.OPEN) + '</table>')
     # review + timings
-    h.append('<h2 class="pb">8. Review notes and what is not covered</h2><p>This report was rebuilt from the platform\'s own records and compared with the three earlier PDFs (push and merge tests, section 11, sections 11 and 12). The earlier reports agreed with the records except for these small differences, corrected here:</p><ul>'
+    h.append('<h2 class="pb">9. Review notes and what is not covered</h2><p>This report was rebuilt from the platform\'s own records and compared with the three earlier PDFs (push and merge tests, section 11, sections 11 and 12). The earlier reports agreed with the records except for these small differences, corrected here:</p><ul>'
              '<li>Scenario 20\'s rollback commit build took 76 s (earlier: 77 s); 11.7\'s build took 91 s (earlier: 92 s): rounding.</li>'
              '<li>9.3: the build took 13 s including its queue; the earlier 10 s was the checks alone.</li>'
              '<li>The earlier push and merge report listed three PR #485 fixes as "pending deploy"; they were deployed (portal 308).</li><li>The earlier reports left out the first read-only run and its three fixes (PRs #479 and #481); they are Part 0 and in the findings here.</li></ul><p><b>Matched with the records:</b> all 45 tests here appear in the result tables of docs/testing/portal-browser-test-plan.md with the same results, and every fix listed was merged and deployed (PRs #479, #481, #483, #485, #504, #506, #508, #519, #523). Test-plan cases 3.4, 3.4a and 4.5 are covered by scenarios 6, 20 and 2/5.</p>'

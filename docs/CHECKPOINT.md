@@ -3,6 +3,19 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Browser retest after the security fixes: pass, one finding (2026-11-28, no deploy)
+
+- **Run (owner-requested, Claude in Chrome, 17:59–18:21 UTC, portal 333 / UI 141):** pages and Monitor, landing page,
+  Connect as (PRD and a new Staging), Shell hidden input, old backups (list, download, load into STG-1), Rebuild with
+  fresh data, a push, Delete Staging from branch Settings with a backup and an uploaded import, STG-2 recreated, sign out
+  and sign in. All pass. Results: `docs/testing/portal-browser-test-plan.md` and Part 5 of `docs/guides/test-report/`.
+- **Finding (open):** a Staging keeps the `odoo-platform` image it was created with. STG-1 still runs the pre-25 Nov
+  image (no Connect module), and neither Rebuild with fresh data nor a new push changes it (`builds.mjs` takes the image
+  from the live Deployment). Its note "Connect as arrives with this environment's next deploy" is therefore wrong. New
+  Staging (STG-48, STG-2) start on PRD's current image. Fix options: refresh the image on Staging rebuild, or change the note.
+- **State left:** `build-e2e-test` has STG-1 (data = 28 Nov PRD daily, rebuilt) and STG-2 (recreated). STG-48 and its
+  GitHub branch are deleted. One README commit `87006d0` added to STG-1 in the test repo.
+
 ## Docs: code diagrams in `docs/diagrams/` (2026-11-28) — documentation only, nothing deployed
 
 Mermaid diagrams for the overall architecture, the portal, UI, Store, Demos and SFTP modules, and four

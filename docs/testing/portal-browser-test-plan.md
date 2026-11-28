@@ -167,6 +167,23 @@ fixed in PR #485 (deployed as portal 308 / UI 128). Not fixed: a fresh Staging k
 | 9.2 | Pass | 62 s | README push; no downtime; warning "Odoo 10: repository tests are not run by the platform checks" |
 | 9.3 | Pass | 10 s | "SyntaxError: invalid syntax in probe10/__manifest__.py line 1"; PRD kept serving; cleanup push deployed (106/106 probes 200) |
 
+### Retest after the security fixes (2026-11-28, `platform-setup` 333, `platform-ui-preview` 141)
+The audit fixes deployed in 320–333 and UI 140–141 touched areas already tested on 319/139. Retested in Chrome
+17:59–18:21 UTC on `build-e2e-test`.
+
+| # | Result | Time | Notes |
+|---|---|---|---|
+| 12.1, 12.4, 12.5 | Pass | — | Projects, Infrastructure, Builds, Status, Audit Logs open with no console errors (static pages from `hmlab-terminal-assets` 3); Monitor draws with the 329 pod patterns; all pages HSTS one year; signed-out landing page has the Security menu and no internal words. Cosmetic: Audit Logs labels "Create Staging" with stage "Development · <name>" |
+| 2.4 | Pass | — | PRD Connect as an internal user: Odoo session uid 6, not admin (connect version 3) |
+| 2.3 | **Pass on new Staging; finding on STG-1** | — | STG-48 and recreated STG-2 run the current `odoo-platform` image and Connect as opens the chosen user. STG-1 keeps its pre-25 Nov image (no `/hmlab/connect/version`); neither Rebuild with fresh data nor a new push replaces it, so its "arrives with this environment's next deploy" note is wrong. Open |
+| 6.4, 6.7 + hidden input | Pass | — | New banner (`odootec-*`, "Input not shown on screen … not recorded"); `read -s` answer stored as `? [input not shown on screen; not recorded]` |
+| 5.8/5.9 old backups | Pass | — | PRD lists 24 system + 2 manual backups (26 stored, none with `recordUid` yet); a 26 Nov backup downloads (Audit Logs Done) |
+| 5.7 | Pass | check 27 s; apply 47 s | Today's PRD daily into STG-1; safety backup; neutralized, mail `invalid:1025`, 1/21 crons |
+| 10.18 | Pass | 96 s | Rebuild with fresh data on STG-1; a README push `87006d0` then deployed in 66 s without downtime |
+| 4.6/4.7 via Settings | Pass | delete 57 s | STG-48 from PRD (94 s), ZIP upload validated, manual backup; branch Settings › Delete Staging removed 40 objects, 2 PVs, backup (2 objects), import upload (3 objects) and the import record; URL 404. GitHub branch kept as the dialog says (shown under Development; deleted afterwards) |
+| 4.3 | Pass | 99 s | STG-2 recreated after its deletion; the deleted-name guard did not refuse it; connect version 3 |
+| 1.x | Pass | — | Sign out: `/api/projects` has no user and no projects; Sign in with GitHub used the owner's GitHub session (no password typed) |
+
 ## 11. More failure cases
 | # | Kind | Case | Expected |
 |---|---|---|---|

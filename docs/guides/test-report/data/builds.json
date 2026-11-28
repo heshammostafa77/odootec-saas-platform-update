@@ -1890,5 +1890,209 @@
 "modulePlan": null,
 "warnings": null,
 "failureReason": null
+},
+{
+"sha": "c31b9ade8a41ea1f9be9473900c1e6184bee8314",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-28T18:06:27.591Z",
+"updatedAt": "2026-11-28T18:08:04.148Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T18:06:27.591Z"
+},
+{
+"phase": "copying",
+"at": "2026-11-28T18:06:33.936Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T18:06:40.043Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T18:07:07.605Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-28T18:07:12.045Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-28T18:07:21.368Z"
+},
+{
+"phase": "refreshing",
+"at": "2026-11-28T18:07:27.481Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T18:07:39.664Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T18:07:57.974Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T18:08:04.148Z"
+}
+],
+"commitMessage": "Scenario 13: change probe note to v1.0.2 without a version bump",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "87006d084885722faf1f0fc29fffa53618dfd02a",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-28T18:09:18.176Z",
+"updatedAt": "2026-11-28T18:10:25.062Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T18:09:18.176Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T18:09:25.592Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T18:09:52.998Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T18:09:57.600Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T18:10:15.911Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T18:10:25.062Z"
+}
+],
+"commitMessage": "Retest: README note to redeploy STG-1 with the current platform image",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "f75c490bdcbccb968ed52c55668abab54690f612",
+"branch": "STG-48",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-d8214d5e0e8b",
+"phase": "succeeded",
+"createdAt": "2026-11-28T18:11:23.850Z",
+"updatedAt": "2026-11-28T18:12:57.404Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T18:11:23.850Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T18:11:57.650Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T18:12:22.035Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-28T18:12:26.717Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-28T18:12:29.832Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T18:12:35.952Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T18:12:51.192Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T18:12:57.404Z"
+}
+],
+"commitMessage": "Staging fork from PRD",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
+},
+{
+"sha": "f75c490bdcbccb968ed52c55668abab54690f612",
+"branch": "STG-2",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-ec12e1cc1a2e",
+"phase": "succeeded",
+"createdAt": "2026-11-28T18:18:08.875Z",
+"updatedAt": "2026-11-28T18:19:47.474Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T18:18:08.875Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T18:18:41.699Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T18:19:09.061Z"
+},
+{
+"phase": "quiescing",
+"at": "2026-11-28T18:19:13.744Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-28T18:19:16.922Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T18:19:23.046Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T18:19:38.276Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T18:19:47.474Z"
+}
+],
+"commitMessage": "Staging fork from PRD",
+"message": "Checks passed and revision deployed; rollback snapshot retained",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
 }
 ]
