@@ -217,7 +217,9 @@ export function demosApp({ db, engine, env = process.env }) {
       await client.query('DELETE FROM pending_signups WHERE expires_at<=now()');
       if ((await client.query('SELECT 1 FROM accounts WHERE email=$1', [email])).rowCount) {
         await enqueue(client, 'exists', 'exists:' + digest(email + ':' + new Date().toISOString().slice(0, 13)), { email });
-      } else {
+      } else if ((await client.query("SELECT count(*)::int AS n FROM pending_signups WHERE email=$1 AND expires_at>now()+interval '23 hours'", [email])).rows[0].n < 3) {
+        // At most 3 confirmation mails per address per hour (security audit run 7), so nobody can flood a colleague's
+        // inbox from this sender. The answer stays the same either way.
         await client.query('INSERT INTO pending_signups(token_hash,email,full_name,password_hash) VALUES ($1,$2,$3,$4)', [key, email, fullName, passwordHash]);
         await enqueue(client, 'verify', 'verify:' + key, { email, token });
       }

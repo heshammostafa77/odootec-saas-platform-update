@@ -44,6 +44,8 @@ function releaseReference(template, release) {
   return template + '@' + digest(JSON.stringify([name, repository, revision, seedSha256, seedSecrets, odooRelease, image])).toString('hex');
 }
 
+// A customer's company name is display text: 1–100 characters with no control characters or line breaks (audit run 7).
+const validCompany = value => typeof value === 'string' && Boolean(value.trim()) && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
 export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepository, reserve, status, access, password, addressAvailable, lifecycle, users, retirement, restore, operations, updates, rollout, resources, sizing, sizingDefaults, steps, retry, demo = null }) {
   const base = '/api/internal/managed-saas';
   async function repositoryRelease(name) {
@@ -119,7 +121,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
       } else if (url.pathname === base && req.method === 'POST') {
         const order = await smallJson(req);
         if (!order || order.restore !== undefined || typeof order.template !== 'string' || order.template.length > 120 || typeof order.id !== 'string' || !orderId.test(order.id) || req.headers['idempotency-key'] !== order.id ||
-            typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
+            !validCompany(order.company) ||
             typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
             ![1, 3, 6, 12, 24].includes(order.term) || !Number.isInteger(order.seats) || order.seats < 1 || order.seats > 1000 ||
             (order.odooSubdomain !== undefined && !validSaasSubdomain(order.odooSubdomain))) {
@@ -172,7 +174,7 @@ export function managedSaasRoutes({ token, releases, mappedTemplate, mappedRepos
               /^[a-z0-9-]{1,63}$/.test(input.backupId || '') && validSaasSubdomain(input.odooSubdomain) &&
               typeof input.customerEmail==='string' && input.customerEmail.length<=254 &&
               /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail) &&
-              typeof input.company==='string' && input.company.trim() && input.company.length<=100 &&
+              validCompany(input.company) &&
               [1,3,6,12,24].includes(input.term) && Number.isInteger(input.seats) && input.seats>=1 && input.seats<=1000;
             if (req.method==='POST' && !valid) send(422,{error:'Choose a backup and enter a valid Odoo address.'});
             else {
@@ -380,7 +382,7 @@ export async function demoTemplateRoute(demo, req, url, send, reserve) {
     const order = await smallJson(req);
     if (!order || typeof order.id !== 'string' || !demoUuid.test(order.id) || req.headers['idempotency-key'] !== order.id ||
         !demoTemplateId.test(order.package ?? '') || !demoSource(order.source) ||
-        typeof order.company !== 'string' || !order.company.trim() || order.company.length > 100 ||
+        !validCompany(order.company) ||
         typeof order.customerEmail !== 'string' || order.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.customerEmail) ||
         !validSaasSubdomain(order.odooSubdomain))
       return send(422, { error: 'Invalid template test request.' });

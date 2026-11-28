@@ -79,6 +79,8 @@ test('repository approvals pass a pinned bootstrap release to provisioning witho
   assert.equal(status, 200);
   assert.match(template, /^package:construction@[a-f0-9]{64}$/);
   const order = { id, template, company: 'Test', customerEmail: 'test@example.test', term: 1, seats: 2 };
+  // The company name is display text: control characters and line breaks are refused (audit run 7).
+  for (const company of ['Acme\r\nInjected line', 'Tab\tseparated', 'Bell\u0007']) assert.equal((await request(base, { ...order, company })).status, 422, JSON.stringify(company));
   assert.deepEqual(await request(base, order), { status: 202, result: { ...release, package: 'construction', bootstrapModule: 'initial_database' } });
   mapping = { source: { ...release, revision: 'c'.repeat(40) } };
   assert.equal((await request(base, order)).status, 409);

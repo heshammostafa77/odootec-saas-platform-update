@@ -28,3 +28,21 @@ test('confirming an account request needs the link and the password chosen in th
   assert.equal(confirmed.body.status, 'pending');
   assert.equal((await stranger.post('/accounts/verify', { token, password:strangerPassword })).status, 410);
 });
+
+// Security audit run 7: at most 3 confirmation mails per address per hour, with the same answer every time.
+test('sign-up sends at most 3 confirmation mails per address per hour', { skip:!databaseUrl }, async t => {
+  const db = await testDb('demos_signup_mail_cap');
+  t.after(() => db.end());
+  const portal = await startPortal({ db, engine:null });
+  t.after(portal.close);
+  const { rows:[{ allowed_domain:domain }] } = await db.query('SELECT allowed_domain FROM settings');
+  const target = 'flooded@' + domain, visitor = client(portal);
+  for (let i = 0; i < 5; i++)
+    assert.equal((await visitor.post('/accounts', { fullName:'Someone', email:target, password:'stranger-chosen-password' })).status, 202);
+  const { rows:[{ n }] } = await db.query("SELECT count(*)::int AS n FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [target]);
+  assert.equal(n, 3);
+  // An hour later the address can be asked again.
+  await db.query("UPDATE pending_signups SET expires_at=expires_at-interval '1 hour' WHERE email=$1", [target]);
+  assert.equal((await visitor.post('/accounts', { fullName:'Someone', email:target, password:'stranger-chosen-password' })).status, 202);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [target])).rows[0].n, 4);
+});
