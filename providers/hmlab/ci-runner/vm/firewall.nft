@@ -26,6 +26,9 @@ table inet hmlab_ci {
     ip daddr @dns tcp dport 53 accept
     ip daddr @lan udp dport 67 accept
     ip daddr @lan counter drop
+    # The LAN sets are IPv4; also keep jobs off link-local and unique-local IPv6 neighbours (security audit
+    # run 9). Neighbour discovery (ICMPv6) stays allowed so the VM's own IPv6, if any, keeps working.
+    ip6 daddr { fc00::/7, fe80::/10 } meta l4proto != ipv6-icmp counter drop
   }
 
   # The HMLAB internet link carries at most 1492-byte packets (the ISP router reports

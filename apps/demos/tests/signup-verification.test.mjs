@@ -68,3 +68,18 @@ test('a request over the cap takes over the waiting links for the address owner'
   const { rows:[account] } = await db.query('SELECT full_name FROM accounts WHERE email=$1', [target]);
   assert.equal(account.full_name, 'Owner');
 });
+
+// Security audit run 9: concurrent requests for one address cannot pass the 3-mail cap together.
+test('concurrent sign-up requests still send at most 3 mails', { skip:!databaseUrl }, async t => {
+  const db = await testDb('demos_signup_cap_concurrent');
+  t.after(() => db.end());
+  const portal = await startPortal({ db, engine:null });
+  t.after(portal.close);
+  const { rows:[{ allowed_domain:domain }] } = await db.query('SELECT allowed_domain FROM settings');
+  const target = 'burst@' + domain, visitor = client(portal);
+  const replies = await Promise.all(Array.from({ length:8 }, () =>
+    visitor.post('/accounts', { fullName:'Someone', email:target, password:'stranger-chosen-password' })));
+  assert.ok(replies.every(reply => reply.status === 202), JSON.stringify(replies.map(reply => reply.status)));
+  const { rows:[{ n }] } = await db.query("SELECT count(*)::int AS n FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [target]);
+  assert.equal(n, 3);
+});

@@ -11,6 +11,38 @@ and Staging → Production promotion. There are also four offline interactive vi
 pinned at v3.3.2 (`a0199aa`). Every diagram has a Sources table, and the Archify views cite
 `path:line` at `024b153`. See `docs/diagrams/README.md` for how to regenerate them. The active next
 action below is unchanged.
+## Audit run 9 hardening (2026-11-28) — source only, not deployed
+
+Source changes from the run 9 hardening notes ([run 9](security/AUDIT-2026-11-28-RUN9.md)). Nothing is deployed yet.
+- **Images:** `refresh_sources.py` refuses a symlink whose target walks through another symlink (closes the chained-link
+  gap in the run 8 check). `compose.py` makes `/etc/odoo/odoo.conf` root-owned. Both apply at the next image compose.
+- **Odoo 10 addon** (next Odoo 10 image): the session store refuses sessions older than 7 days on read; Connect also
+  refuses archived users and the sign-up template user, as the newer copy does.
+- **Newer addon** (`apps/portal/chart/modules/hmlab_shared_state`): the same 7-day check on read. Needs a portal
+  deploy; tenant Odoo pods pick it up on restart.
+- **CI runner** (applies when the VMs are re-rendered and the controllers reinstalled): the VM firewall also drops
+  link-local and unique-local IPv6 except ICMPv6; the package cache keys on the raw request URI; the controller's
+  GitHub token is an unredirected header. Dependabot now covers `pip`; `CODEOWNERS` names `.github/`, the runner and
+  `scripts/ci` explicitly.
+- **Demos:** sign-up takes a per-address advisory lock, so concurrent requests cannot pass the 3-mail cap together.
+  Needs a Demos image and Helm upgrade.
+- **Not done:** an explicit Odoo 10 `admin_passwd` (a value in the image would be the same for every customer and
+  readable from the image, and generating one per pod needs a writable config; the database manager stays disabled
+  by `list_db` off and the `check_super` patch). Checksums for the runner's Python tool cache and GPG for Ubuntu's
+  `SHA256SUMS` (no upstream checksum or keyring on the host). Proxmox-level firewall for the CI VMs, split
+  controller tokens, removing the first-restore volume and the pilot objects (host or cluster changes, owner's call).
+
+## Security audit run 9: run 8 deferred units and hardening revalidation (2026-11-28) — findings only
+
+- Quick, source-only, at `024b153`: 6 hunters and 1 critic. Summary: [run 9](security/AUDIT-2026-11-28-RUN9.md); run
+  files on `k8s-cp01` under `~/security-audit-skill/odootec-saas-platform/run-9`. Both validators pass.
+- **No findings.** The Odoo 10 shared-state addon, the CI runner host and VM image, `scripts/ci`, the remaining HMLAB
+  manifests, the owner-run tools and SQL files, and the DigitalOcean installer entry points hold. The run 8 hardening
+  holds on re-hunt.
+- **Hardening noted:** chained-symlink gap in the new `refresh_sources.py` check (owner-supplied source only),
+  Odoo 10 session lifetime and master password, Proxmox-level firewall for the CI VMs, split controller tokens.
+- **Deferred (critic):** Odoo 10 entrypoint packaging, about 23 HMLAB manifests and helpers, about 14 Envoy
+  migration scripts, the CI VM cache-refresh units.
 
 ## Deployed: audit run 8 hardening — `odootec-store` 84, `odootec-demos` 18, `hmlab-sftp` 7 (2026-11-28)
 
