@@ -2133,8 +2133,9 @@ file handles were far below their limits.
   backups all succeeded (4 CNPG daily backups, the 10 tenant daily Jobs at 01:00, the 02:30 etcd
   snapshot), no Job failed, and all 20 CNPG clusters report `ContinuousArchiving` True. Rolling back
   a scoped key now means issuing a new key with the admin key, not applying a saved file.
-- **Pending (owner, needs the admin key):** bucket `hmlab-objectlock-test-compliance` (one 1-byte
-  probe, lock expired 2026-11-22 11:03 UTC). The admin key is only in the password manager, so a
+- **Closed 2026-11-28 (owner decision): left in place.** Bucket `hmlab-objectlock-test-compliance` (one 1-byte
+  probe, lock expired 2026-11-22 11:03 UTC) is harmless, so it stays. The admin key was not at hand that day; if it is
+  needed later, see the recovery note under "RustFS admin key moved off the cluster". Previously pending: The admin key is only in the password manager, so a
   session cannot do this. From a terminal on cp01:
 
   ```
@@ -9084,10 +9085,6 @@ the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control,
 response, change management, vendor management. Source every answer from the customer report v1.4
 (`docs/reports/OdooTec-Infrastructure-Security-Overview.pdf`) or the repository, mark planned items as planned, and
 keep internal names out. Re-check it whenever the report changes (`scripts/report-claims-check.sh`).
-
-**Pending, owner (added 2026-11-22): delete the RustFS test bucket `hmlab-objectlock-test-compliance`.**
-Needs the admin key from the password manager, run from a terminal on cp01; commands in
-[N2 leftovers](#n2-leftovers-secret-copies-deleted-test-bucket-pending-2026-11-22).
 
 **Owner move to `heshammostafa07`: done 2026-11-22** (see
 [Portal owner moved to heshammostafa07](#portal-owner-moved-to-heshammostafa07-platform-setup-267-2026-11-22)).
