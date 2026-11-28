@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Backup object lock confirmed; claim check now automatic for it (2026-11-28, read-only)
+
+- The portal's scoped backup credential is refused for bucket settings (`?object-lock`, `?versioning`: 403), as it
+  should be. Read per archive instead (HEAD from inside the portal pod, nothing printed but lock headers): the three
+  newest customer backup archives (written 2026-11-28 01:00 UTC) are `COMPLIANCE`, retained until 2026-12-12, i.e.
+  14 days. Matches report v1.3.
+- `scripts/report-claims-check.sh` now checks this itself (`scripts/report-claims-objectlock.mjs`):
+  **24 passed, 0 failed, 0 manual**.
+
 ## Demos Engine environments: sign-in limit added by hand (2026-11-28, owner-approved)
 
 - The Demos Engine (revision 29, old portal code) does not run the hourly sign-in limit sync, so its 2 Envoy-only
