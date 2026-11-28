@@ -506,6 +506,7 @@ activates these defaults for new Production projects. See
 worker counts remain as established by the earlier resource review.
 
 Traffic-flow guide: [Internet to Odoo - architecture and proxy settings](docs/architecture/HMLAB-Odoo-Traffic-Flow.pdf).
+Code diagrams (architecture, modules, flows): [docs/diagrams/](docs/diagrams/README.md).
 The four-page PDF covers component roles, Envoy versus Nginx ownership and deployed
 proxy settings at portal revision 105 (2026-11-09).
 

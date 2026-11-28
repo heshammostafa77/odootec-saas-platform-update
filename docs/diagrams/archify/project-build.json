@@ -1,0 +1,199 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Project push to rollout",
+  "output": "docs/diagrams/interactive/project-build.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "git@github-odootec-saas:heshammostafa77/odootec-saas-platform.git",
+   "link_mode": "local-only",
+   "revision": "024b153fec2f191ee8ad8c2cb9603e2c0ff5fae8"
+  }
+ },
+ "participants": [
+  {
+   "id": "gh",
+   "type": "external",
+   "label": "GitHub",
+   "sublabel": "push"
+  },
+  {
+   "id": "git",
+   "type": "security",
+   "label": "github.mjs",
+   "sublabel": "webhook + deployPush",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/github.mjs",
+     "line": 1850,
+     "label": "HMAC check"
+    },
+    {
+     "path": "apps/portal/chart/app/github.mjs",
+     "line": 1928,
+     "label": "deployPush"
+    }
+   ]
+  },
+  {
+   "id": "b",
+   "type": "backend",
+   "label": "builds.mjs",
+   "sublabel": "build state machine",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/builds.mjs",
+     "line": 134,
+     "label": "pre-update backup"
+    },
+    {
+     "path": "apps/portal/chart/app/builds.mjs",
+     "line": 198,
+     "label": "codeOnly"
+    }
+   ]
+  },
+  {
+   "id": "job",
+   "type": "backend",
+   "label": "Build Job",
+   "sublabel": "build-runner.py",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/build-runner.py",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "bk",
+   "type": "database",
+   "label": "RustFS",
+   "sublabel": "pre-update backup",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/backup-worker.py",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "odoo",
+   "type": "backend",
+   "label": "Odoo",
+   "sublabel": "project-workload.mjs",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/project-workload.mjs",
+     "line": 1
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 164,
+   "to": 314,
+   "label": "Webhook and check"
+  },
+  {
+   "from": 318,
+   "to": 578,
+   "label": "Rollout"
+  }
+ ],
+ "messages": [
+  {
+   "from": "gh",
+   "to": "git",
+   "y": 174,
+   "label": "POST /github/repo-webhook",
+   "variant": "security",
+   "note": "per-repository HMAC secret"
+  },
+  {
+   "from": "git",
+   "to": "b",
+   "y": 230,
+   "label": "build queued",
+   "variant": "emphasis"
+  },
+  {
+   "from": "b",
+   "to": "job",
+   "y": 262,
+   "label": "checking: isolated copy",
+   "variant": "emphasis"
+  },
+  {
+   "from": "job",
+   "to": "b",
+   "y": 294,
+   "label": "checked: module plan",
+   "variant": "return"
+  },
+  {
+   "from": "b",
+   "to": "odoo",
+   "y": 326,
+   "label": "code-only: rolling update",
+   "variant": "dashed",
+   "note": "nothing to install or upgrade"
+  },
+  {
+   "from": "b",
+   "to": "odoo",
+   "y": 382,
+   "label": "quiescing: stop Odoo (PRD)",
+   "variant": "default"
+  },
+  {
+   "from": "b",
+   "to": "job",
+   "y": 414,
+   "label": "backing_up: local dump",
+   "variant": "default"
+  },
+  {
+   "from": "b",
+   "to": "bk",
+   "y": 446,
+   "label": "update backup off-node",
+   "variant": "security"
+  },
+  {
+   "from": "b",
+   "to": "job",
+   "y": 478,
+   "label": "upgrading modules",
+   "variant": "emphasis"
+  },
+  {
+   "from": "b",
+   "to": "odoo",
+   "y": 510,
+   "label": "deploying + readiness",
+   "variant": "emphasis"
+  },
+  {
+   "from": "odoo",
+   "to": "b",
+   "y": 542,
+   "label": "ready: succeeded",
+   "variant": "return",
+   "note": "else restore DB and previous revision"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Gates",
+   "items": [
+    "Upgrade starts only after the local dump and the update backup succeed",
+    "Failed readiness restores the database and restarts the previous revision"
+   ]
+  }
+ ]
+}

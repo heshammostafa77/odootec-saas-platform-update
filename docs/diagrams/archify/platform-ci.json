@@ -1,0 +1,221 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Platform push to deploy",
+  "output": "docs/diagrams/interactive/platform-ci.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "git@github-odootec-saas:heshammostafa77/odootec-saas-platform.git",
+   "link_mode": "local-only",
+   "revision": "024b153fec2f191ee8ad8c2cb9603e2c0ff5fae8"
+  }
+ },
+ "lanes": [
+  {
+   "id": "eng",
+   "label": "Engineer and owner"
+  },
+  {
+   "id": "ci",
+   "label": "ci.yml (CI_RUNS_ON runners)"
+  },
+  {
+   "id": "pub",
+   "label": "publish-images.yml (main only)"
+  },
+  {
+   "id": "ops",
+   "label": "Operator",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "dev",
+  "pr",
+  "guard",
+  "tests",
+  "images",
+  "merge",
+  "publish",
+  "reg",
+  "helm"
+ ],
+ "nodes": [
+  {
+   "id": "dev",
+   "lane": "eng",
+   "col": 0,
+   "type": "external",
+   "label": "Engineer",
+   "sublabel": "scripts/check.sh",
+   "sources": [
+    {
+     "path": "scripts/check.sh",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "pr",
+   "lane": "eng",
+   "col": 1,
+   "type": "frontend",
+   "label": "Pull request",
+   "sublabel": "to main"
+  },
+  {
+   "id": "guard",
+   "lane": "ci",
+   "col": 1,
+   "type": "security",
+   "label": "guard",
+   "sublabel": "repo guard + gitleaks",
+   "sources": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "line": 47
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "lane": "ci",
+   "col": 2,
+   "type": "backend",
+   "label": "App test jobs",
+   "sublabel": "portal, ui, store, demos, sftp",
+   "sources": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "line": 82
+    }
+   ]
+  },
+  {
+   "id": "images",
+   "lane": "ci",
+   "col": 3,
+   "type": "backend",
+   "label": "images",
+   "sublabel": "build + Trivy, no push",
+   "sources": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "line": 264
+    }
+   ]
+  },
+  {
+   "id": "merge",
+   "lane": "eng",
+   "col": 3,
+   "type": "security",
+   "label": "Owner merge",
+   "sublabel": "approval required",
+   "sources": [
+    {
+     "path": "AGENTS.md",
+     "line": 13
+    }
+   ]
+  },
+  {
+   "id": "publish",
+   "lane": "pub",
+   "col": 4,
+   "type": "backend",
+   "label": "publish-images",
+   "sublabel": "Trivy HIGH + CRITICAL",
+   "sources": [
+    {
+     "path": ".github/workflows/publish-images.yml",
+     "line": 28
+    }
+   ]
+  },
+  {
+   "id": "reg",
+   "lane": "pub",
+   "col": 5,
+   "type": "database",
+   "label": "registry",
+   "sublabel": "image@sha256 digest",
+   "sources": [
+    {
+     "path": ".github/workflows/publish-images.yml",
+     "line": 94,
+     "label": "record digest"
+    }
+   ]
+  },
+  {
+   "id": "helm",
+   "lane": "ops",
+   "col": 5,
+   "type": "security",
+   "label": "helm upgrade",
+   "sublabel": "pin digest, separate step",
+   "sources": [
+    {
+     "path": "docs/IMAGE-PUBLISHING.md",
+     "line": 23
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "dev",
+   "to": "pr",
+   "label": "push branch",
+   "variant": "emphasis"
+  },
+  {
+   "from": "pr",
+   "to": "guard",
+   "variant": "emphasis"
+  },
+  {
+   "from": "guard",
+   "to": "tests"
+  },
+  {
+   "from": "tests",
+   "to": "images"
+  },
+  {
+   "from": "images",
+   "to": "merge",
+   "label": "green",
+   "variant": "emphasis"
+  },
+  {
+   "from": "merge",
+   "to": "publish",
+   "label": "push to main"
+  },
+  {
+   "from": "publish",
+   "to": "reg",
+   "label": "push"
+  },
+  {
+   "from": "reg",
+   "to": "helm",
+   "label": "digest",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Never automatic",
+   "items": [
+    "CI and publishing never deploy",
+    "Portal and UI code ship in their Helm charts; deploy is a helm upgrade"
+   ]
+  }
+ ]
+}
