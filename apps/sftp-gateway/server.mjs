@@ -2,7 +2,7 @@ import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, openSync, closeSync, fstatSync, fsyncSync, readFileSync,
   readdirSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, writeFileSync, writeSync} from 'node:fs';
 import {createServer} from 'node:https';
-import {isIPv4} from 'node:net';
+import {createServer as createTcpServer, isIPv4} from 'node:net';
 import {join, resolve} from 'node:path';
 import ssh2 from 'ssh2';
 
@@ -10,6 +10,9 @@ const {Server, utils}=ssh2;
 const {STATUS_CODE:status, OPEN_MODE:mode}=utils.sftp;
 const validId=id=>/^import-[a-z0-9-]{1,55}$/.test(id);
 const fixedFile='/backup.zip';
+// Connection limits (security audit run 7): a socket that has not authenticated within the login deadline is
+// destroyed, not half-closed, so a silent peer cannot keep a slot; one address may hold only a few logins at once.
+const MAX_CLIENTS=32, MAX_LOGINS_PER_ADDRESS=4, LOGIN_MS=10000, CLOSE_GRACE_MS=5000;
 const fingerprint=key=>'SHA256:'+createHash('sha256').update(key.getPublicSSH()).digest('base64').replace(/=+$/,'');
 
 async function jsonBody(req) {
@@ -21,7 +24,7 @@ async function jsonBody(req) {
   return JSON.parse(content);
 }
 
-export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=false,now=Date.now}) {
+export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=false,now=Date.now,loginMs=LOGIN_MS}) {
   if(!/^[A-Za-z0-9_-]{43,128}$/.test(token||'') || !Number.isSafeInteger(capacityBytes) || capacityBytes<=0)
     throw Error('Set a random gateway token and a positive staging capacity');
   root=resolve(root);
@@ -34,7 +37,8 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
   const readers=new Set();
   const metadata=id=>join(root,id,'lease.json');
   const file=id=>join(root,id,'backup.zip');
-  const get=id=>existsSync(metadata(id))?JSON.parse(readFileSync(metadata(id),'utf8')):null;
+  // A lease that cannot be read (for example damaged on disk) counts as no lease: refused and swept, never a crash.
+  const get=id=>{try{return existsSync(metadata(id))?JSON.parse(readFileSync(metadata(id),'utf8')):null;}catch{return null;}};
   const bytes=id=>existsSync(file(id))?statSync(file(id)).size:0;
   function save(lease) {
     mkdirSync(join(root,lease.id),{mode:0o700,recursive:true});
@@ -51,22 +55,33 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
     return true;
   }
   function leases() { return readdirSync(root).filter(validId).map(get).filter(Boolean); }
+  // Upload folders without a readable lease (an interrupted remove, a damaged lease.json) are removed too.
+  const orphans=()=>readdirSync(root).filter(id=>validId(id)&&!get(id));
   const sweep=setInterval(()=>{
-    for(const lease of leases()) {
-      if(lease.cancelled||lease.resumeUntil<=now())remove(lease.id);
-      else if(lease.expiresAt<=now())disconnect(lease.id);
-    }
+    try {
+      for(const lease of leases()) {
+        try {
+          if(lease.cancelled||lease.resumeUntil<=now())remove(lease.id);
+          else if(lease.expiresAt<=now())disconnect(lease.id);
+        } catch {}
+      }
+      for(const id of orphans()) { try{remove(id);}catch{} }
+    } catch {}
   },1000);
   sweep.unref();
 
-  const ssh=new Server({hostKeys:[hostKey],ident:'HMLAB-SFTP'},(client,{ip})=>{
+  // Raw TCP sockets by peer address and port, so the SSH layer can mark its socket authenticated or destroy it.
+  const sockets=new Map(), logins=new Map();
+  const ssh=new Server({hostKeys:[hostKey],ident:'HMLAB-SFTP'},(client,{ip,port})=>{
     const sourceIP=ip?.replace(/^::ffff:/i,'');
-    if(clients.size>=32){client.end();return;}
+    const entry=sockets.get(ip+'|'+port);
+    if(!entry){client.end();return;}
     clients.add(client);
     let id,fd,handle,allowed=false,sftpOpen=false;
     const timer=setTimeout(()=>client.end(),10000);
     const closeFile=()=>{if(fd!==undefined){try{fsyncSync(fd);}finally{closeSync(fd);fd=undefined;handle=undefined;}}};
-    const disconnect=()=>{allowed=false;try{closeFile();}catch{}client.end();};
+    // end() is only a half-close in ssh2; destroy the socket if the peer does not close it promptly.
+    const disconnect=()=>{allowed=false;try{closeFile();}catch{}client.end();setTimeout(()=>entry.socket.destroy(),CLOSE_GRACE_MS).unref();};
     client.on('error',()=>{});
     client.on('close',()=>{
       clearTimeout(timer);
@@ -88,6 +103,7 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
       allowed=true;
       connections.set(id,{client,disconnect});
       clearTimeout(timer);
+      entry.authenticated();
       ctx.accept();
     });
     client.on('tcpip',(accept,reject)=>reject());
@@ -146,6 +162,25 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
           sftp.on(command,rid=>sftp.status(rid,status.PERMISSION_DENIED));
       });
     });
+  });
+
+  const listener=createTcpServer(socket=>{
+    const address=(socket.remoteAddress||'').replace(/^::ffff:/i,'');
+    if(sockets.size>=MAX_CLIENTS||(logins.get(address)||0)>=MAX_LOGINS_PER_ADDRESS){socket.destroy();return;}
+    const key=socket.remoteAddress+'|'+socket.remotePort;
+    let waiting=true;
+    const settle=()=>{
+      if(!waiting)return;
+      waiting=false;
+      const left=(logins.get(address)||1)-1;
+      if(left)logins.set(address,left);else logins.delete(address);
+    };
+    const deadline=setTimeout(()=>socket.destroy(),loginMs);
+    sockets.set(key,{socket,authenticated(){settle();clearTimeout(deadline);}});
+    logins.set(address,(logins.get(address)||0)+1);
+    socket.on('error',()=>{});
+    socket.once('close',()=>{settle();clearTimeout(deadline);sockets.delete(key);});
+    ssh.injectSocket(socket);
   });
 
   function reply(res,code,data) {res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(data));}
@@ -214,5 +249,5 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
   });
   api.requestTimeout=20000;
   api.headersTimeout=10000;
-  return {ssh,api,close(){clearInterval(sweep);for(const client of clients)client.end();ssh.close();api.close();}};
+  return {ssh:listener,api,close(){clearInterval(sweep);for(const client of clients)client.end();for(const {socket} of sockets.values())socket.destroy();listener.close();api.close();}};
 }

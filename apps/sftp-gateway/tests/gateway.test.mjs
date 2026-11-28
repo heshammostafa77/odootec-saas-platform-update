@@ -111,3 +111,45 @@ test('SFTP key isolation, append-only resume, sealing and revocation over the re
     rmSync(root,{recursive:true,force:true});
   }
 });
+
+// Security audit run 7: silent sockets cannot hold the client slots, and a damaged lease cannot crash the sweep.
+test('silent connections are destroyed at the login deadline and capped per address',{timeout:15000},async()=>{
+  const {connect:tcp}=await import('node:net');
+  const {mkdirSync,writeFileSync,existsSync}=await import('node:fs');
+  const root=mkdtempSync(join(tmpdir(),'hmlab-sftp-limits-'));
+  const host=keyPair();
+  const spool=join(root,'spool');
+  const service=gateway({root:spool,hostKey:host.private,tls:{},token:'x'.repeat(43),capacityBytes:1024,loginMs:400});
+  const sockets=[];
+  try {
+    service.ssh.listen(0,'127.0.0.1');
+    await once(service.ssh,'listening');
+    const open=()=>new Promise(resolve=>{
+      const socket=tcp(service.ssh.address().port,'127.0.0.1');sockets.push(socket);
+      // Read and discard the server banner, so the end of the stream (and 'close') is delivered.
+      socket.on('error',()=>{});socket.resume();
+      socket.once('connect',()=>resolve(socket));
+    });
+    const closed=socket=>new Promise(resolve=>{if(socket.destroyed)return resolve();socket.once('close',resolve);});
+    // Four silent logins from one address are held; the fifth is refused at once.
+    const held=[];for(let i=0;i<4;i++)held.push(await open());
+    const fifth=await open();
+    await Promise.race([closed(fifth),new Promise((_,reject)=>setTimeout(()=>reject(Error('fifth socket was not refused')),2000))]);
+    // The login deadline destroys the silent sockets even though the peer never closes its side.
+    await Promise.race([Promise.all(held.map(closed)),new Promise((_,reject)=>setTimeout(()=>reject(Error('silent sockets kept their slots')),3000))]);
+    // Their slots are free again.
+    const again=await open();
+    assert.equal(again.destroyed,false);
+    // A damaged lease and an orphan upload folder are swept without crashing the process.
+    mkdirSync(join(spool,'import-damaged'));writeFileSync(join(spool,'import-damaged','lease.json'),'{not json');
+    writeFileSync(join(spool,'import-damaged','backup.zip'),'x');
+    mkdirSync(join(spool,'import-orphan'));writeFileSync(join(spool,'import-orphan','backup.zip'),'x');
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    assert.equal(existsSync(join(spool,'import-damaged')),false);
+    assert.equal(existsSync(join(spool,'import-orphan')),false);
+  } finally {
+    for(const socket of sockets)socket.destroy();
+    service.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});
