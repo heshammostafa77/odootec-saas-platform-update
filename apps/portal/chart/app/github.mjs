@@ -3070,7 +3070,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           const saved=await catalogRequest(path,{metadata:{resourceVersion:parent.record.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stages.map(s=>s.name===stage.name?{...s,deleting:'true'}:s))}},'PATCH');
           if(saved.status===409&&attempt<4)continue;
           if(saved.status!==200)return [409,{error:'Project changed. Refresh and retry.'}];
-          await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,stagingPilot(parent,stage));
+          const stagePilot=stagingPilot(parent,stage);
+          await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,stagePilot);
+          // Its stored backups hold Production-derived data and go with it, as on branch cleanup and Delete Project
+          // (audit run 6). Nothing expires them once the Staging record is gone.
+          if(backups)await backups.removeExcept(stagePilot.project,[]);
           for(let removal=0;removal<5;removal++){
            const current=await catalogRequest(path);
            const result=await catalogRequest(path,{metadata:{resourceVersion:current.data.metadata.resourceVersion},data:{stagingEnvironments:JSON.stringify(stagingEnvironments(current.data.data).filter(s=>s.name!==stage.name))}},'PATCH');
