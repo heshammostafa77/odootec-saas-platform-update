@@ -2634,8 +2634,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
       }
       const projectAdministrator=ownerSession(session)||role==='admin';
-      // A managed SaaS subscription is the platform owner's alone (audit run 3), on every route that changes or reads its data.
-      if(accessPilot?.record?.data.saasOrderId&&!ownerSession(session)&&['/api/project-imports','/api/project-imports/confirm','/api/project-imports/restore','/api/project-imports/ssh','/api/project-ssh-access','/api/project-size','/api/project-runtime'].includes(path)){send(403,{error:'Only the platform owner can manage a subscription.'});return true;}
+      // A managed SaaS subscription is the platform owner's alone (audit runs 3 and 6). A grant on it may read status,
+      // logs and monitoring, but every change (including collaborator grants, workers and cron, rollback, merge, Staging
+      // and builds), Connect (it signs in as the Odoo administrator) and the data routes below are refused.
+      if(accessPilot?.record?.data.saasOrderId&&!ownerSession(session)&&(!['GET','HEAD'].includes(req.method)||path==='/github/connect'||['/api/project-imports','/api/project-imports/confirm','/api/project-imports/restore','/api/project-imports/ssh','/api/project-ssh-access','/api/project-size','/api/project-runtime'].includes(path))){send(403,{error:'Only the platform owner can manage a subscription.'});return true;}
       if(path==='/api/project-audit'||path==='/api/project-audit/export'){
         // Audit Logs: Admins (and the platform owner) see the whole project; Developers only their own actions.
         res.setHeader('Cache-Control','no-store');
