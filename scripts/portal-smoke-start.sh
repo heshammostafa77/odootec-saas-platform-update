@@ -22,7 +22,8 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 PY
 (cd "$work/pg" && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund pg@8.23.1 >/dev/null)
 openssl genrsa 2048 2>/dev/null > "$work/key.pem"; tok=$(printf 'x%.0s' $(seq 64))
-(cd "$work/app" && env -i PATH="$PATH" SMOKE_PG_DIR="$work/pg" PORT=18090 INTERNAL_PORT=18091 PORTAL_CSP=enforce \
+# exec: the background job becomes node itself, so $pid (and the EXIT trap) stop the server, not only a subshell.
+(cd "$work/app" && exec env -i PATH="$PATH" SMOKE_PG_DIR="$work/pg" PORT=18090 INTERNAL_PORT=18091 PORTAL_CSP=enforce \
   PORTAL_DEPLOYMENT=platform-setup PORTAL_CATALOG_HOST=catalog.invalid SAAS_STORE_REPORT_URL=https://store.invalid/report \
   MANAGED_SAAS_RELEASES='[]' SAAS_STORE_REPORT_TOKEN=$tok MANAGED_SAAS_TOKEN=$tok PORTAL_CATALOG_USER=smoke \
   PORTAL_CATALOG_PASSWORD=$tok SETUP_PASSWORD=$tok PORTAL_SESSION_KEY=$tok NAMESPACE=smoke GITHUB_APP_ID=1 \

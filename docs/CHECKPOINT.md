@@ -38,10 +38,9 @@ note and that action preserve deployment and verification history.
 - **Owner checks still open:** were there non-owner grants on managed SaaS records? Those accounts can now only read.
   Are there orphaned `*-stg-<12 hex>/` backup folders from earlier Delete Staging? They need a one-off cleanup
   decision. Are there pending Store invitations from removed administrators? They are refused now (inviter re-check).
-- **Small bug found:** `scripts/portal-smoke-start.sh` leaves its test portal listening on 18090/18091 after it exits
-  (`$pid` is the `( … ) &` subshell, so the trap kills it but not its `node` child), so a second run fails with
-  `EADDRINUSE`. Stop the leftover `node
-  … portal-smoke/mounts.mjs server.mjs` before re-running.
+- **Small bug found and fixed (PR #571):** `scripts/portal-smoke-start.sh` left its test portal listening on
+  18090/18091 after it exited (`$pid` was the `( … ) &` subshell, so the trap killed it but not its `node` child), so
+  a second run failed with `EADDRINUSE`. The subshell now `exec`s node.
 
 ## Security audit runs 5 (Store and Demos) and 6 (portal revalidation), 2026-11-28 — findings only, nothing changed
 
@@ -9049,8 +9048,7 @@ DigitalOcean is parked until the user picks a start date; see
 for the pending list. The items below are HMLAB work.
 
 **Pending, owner (added 2026-11-28): after the audit runs 5 and 6 fixes (deployed 332 / Store 83 / Demos 16).**
-Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders. Fix `scripts/portal-smoke-start.sh`
-leaving its test server running. The Demos Engine is on current `main` (30) since 2026-11-28.
+Decide on a one-off cleanup of orphaned `*-stg-<12 hex>/` backup folders. The Demos Engine is on current `main` (30) since 2026-11-28.
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
