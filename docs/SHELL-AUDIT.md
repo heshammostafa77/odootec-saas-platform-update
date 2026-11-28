@@ -18,7 +18,11 @@ because Kubernetes API audit logs do not record exec input:
 - At most 500 lines or 64 KB per session, then `[input log truncated]`. A single line keeps its first
   4,096 characters; a longer line is marked `~` and ends with `[line truncated]` (security audit,
   2026-11-28), because the rest still reaches the shell.
-- Saved every 15 seconds and when the session ends; writes are applied in order.
+- At the 500-line or 64 KB cap the session ends ("Session audit record is full; reconnect to continue"), so nothing
+  is typed that the record cannot hold; a new session starts a new record (security audit, 2026-11-28).
+- Saved every 15 seconds and when the session ends; writes are applied in order. If a save fails, the session
+  ends, the portal log shows `Shell audit record: <id> save failed`, and the project Audit Logs get a failed
+  "Shell audit record" entry.
 - **Input the terminal does not echo is never recorded** (HMLAB review, 2026-11-28). Answers at
   hidden prompts (psql, sudo or getpass passwords) appear as `? [input not shown on screen; not
   recorded]`. A line is kept only once its last 8 typed characters have appeared in the shell's

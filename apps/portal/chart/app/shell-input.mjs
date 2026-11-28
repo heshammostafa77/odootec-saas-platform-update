@@ -85,5 +85,9 @@ export function createInputRecorder({ maxLines = 500, maxBytes = 65536, now = Da
     return lines.join('\n');
   }
 
-  return { feed, output: shown, take };
+  // True once the record reached its line or byte cap: the Shell ends the session then (security audit
+  // 2026-11-28), so nothing is typed that the record cannot hold.
+  const full = () => truncated;
+
+  return { feed, output: shown, take, full };
 }

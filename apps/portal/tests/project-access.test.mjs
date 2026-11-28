@@ -494,3 +494,13 @@ test('Connect as needs the v3 module; a v1 verifier would ignore the user, so it
  const payload=JSON.parse(Buffer.from(/name="ticket" value="([A-Za-z0-9_-]+)\./.exec(opened.body)[1],'base64url'));
  assert.equal(payload.purpose,'odoo-connect-v3');assert.equal(payload.user,7);
 });
+test('backups of a managed SaaS subscription are the platform owner\'s only, even for a project Admin grant',async()=>{
+ const f=fixture({},null,{});const admin={login:'admin',id:30};
+ assert.notEqual((await f.call('/api/project-backups?project=sample&branch=PRD',admin)).body?.error,'Only the platform owner can access subscription backups.');
+ f.parent.data.saasOrderId='00000000-0000-4000-8000-000000000001';
+ for(const [path,method] of [['/api/project-backups','GET'],['/api/project-backups/download','GET'],['/api/project-backups','POST']]){
+  const r=await f.call(path+'?project=sample&branch=PRD&id=backup-x',admin,method);
+  assert.equal(r.status,403,path+method);assert.match(r.body.error,/platform owner/);
+ }
+ assert.notEqual((await f.call('/api/project-backups?project=sample&branch=PRD',{login:'owner',id:1})).body?.error,'Only the platform owner can access subscription backups.');
+});
