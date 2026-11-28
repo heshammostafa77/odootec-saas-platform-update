@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Customer security report v1.3 (2026-11-28)
+
+- `docs/reports/OdooTec-Infrastructure-Security-Overview.pdf` v1.3 (16 pages): 46 controls (adds server-side
+  sign-out, owner-only operations on managed subscriptions, isolated build and maintenance jobs, source-code security
+  review), 4 open items, 10 roadmap items (adds per-address sign-in throttling at the edge). Corrects the v1.2 sign-in
+  throttling claim in Section 4.4 and updates Sections 5 and 6. No internal names in the text.
+- The live browser check P7 (copied cookie refused after sign-out) is still the owner's to run; Section 6 cites
+  automated tests for it.
+
 ## Deployed: `platform-setup` 324 — Envoy sign-in limit (2026-11-28)
 
 - **From `main` `b1bc03a` (PR #539)**, context `kubernetes-admin@kubernetes`. Before: live 323 equalled the render of

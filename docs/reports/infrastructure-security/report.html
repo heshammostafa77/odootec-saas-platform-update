@@ -83,9 +83,9 @@
   <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
     results and the hardening roadmap for the move to DigitalOcean</div>
   <table>
-    <tr><td>Document version</td><td>1.2</td></tr>
-    <tr><td>Date</td><td>22 November 2026</td></tr>
-    <tr><td>Assessment period</td><td>21–22 November 2026 (internal review of the live environment)</td></tr>
+    <tr><td>Document version</td><td>1.3</td></tr>
+    <tr><td>Date</td><td>28 November 2026</td></tr>
+    <tr><td>Assessment period</td><td>21–28 November 2026 (internal review of the live environment and source-code security audits)</td></tr>
     <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
     <tr><td>Intended audience</td><td>Customer information security and IT risk teams</td></tr>
   </table>
@@ -112,7 +112,8 @@
     <tr><td>Method</td><td>Internal configuration review of the live environment on 21–22 November 2026, followed by
       remediation and re-testing of every finding. Each control in Section 4 was checked on the running system,
       through configuration inspection, negative tests (blocked traffic and rejected requests) or functional
-      tests (backup, restore path and failover).</td></tr>
+      tests (backup, restore path and failover). On 28 November 2026 the source code of the platform portal was audited in two
+      passes with a structured, open-source security-audit methodology; each issue was fixed, deployed and re-tested.</td></tr>
     <tr><td>Limitations</td><td>This is a first-party assessment. It is not an independent penetration test or a
       certification audit. OdooTec will share the results of independent testing when available and supports
       reasonable customer-led assessments by prior agreement.</td></tr>
@@ -140,9 +141,9 @@
     Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.</p>
 
   <div class="tiles">
-    <div class="tile ok"><div class="n">42</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
+    <div class="tile ok"><div class="n">46</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
     <div class="tile mit"><div class="n">4</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
-    <div class="tile plan"><div class="n">9</div><div class="l">roadmap items for the DigitalOcean environment (Section 7)</div></div>
+    <div class="tile plan"><div class="n">10</div><div class="l">roadmap items for the DigitalOcean environment (Section 7)</div></div>
   </div>
 
   <h3>Key strengths</h3>
@@ -161,6 +162,8 @@
       (customer backups are kept for up to three months). Backups are
       versioned and locked in compliance mode, so nobody can delete or overwrite them for 14 days, not even an administrator.
       Each component writes with its own scoped credential, and encrypted offline copies are kept on separate media.</li>
+    <li><b>Secure sessions and audited support access.</b> Portal sessions use host-only cookies and are revoked on the server at
+      sign-out. Support shell sessions are recorded, and input that the terminal does not show, such as passwords, is never recorded.</li>
     <li><b>Controlled change management.</b> Every change goes through peer-reviewed pull requests with automated
       security checks: secret scanning of the full history, dependency audit and container vulnerability scanning,
       which blocks images with fixable high or critical findings.</li>
@@ -254,6 +257,8 @@
       The session cookie is HttpOnly, Secure and SameSite.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Credential hygiene inside pods</td><td>Database passwords go to the application through the environment, not the
       command line, so they do not appear in process listings.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Isolated build and maintenance jobs</td><td>Build jobs, which run customer code, can reach no database. Backup and import
+      jobs can reach only their own environment's database.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Storage boundary</td><td>The platform cannot create storage volumes that point at arbitrary host paths, and the
       storage driver provisions only isolated, per-volume logical volumes.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
@@ -284,15 +289,22 @@
       recovery codes. Factor secrets are sealed with AES-256-GCM, and repeated failures trigger a lockout.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Credential storage and sessions</td><td>Passwords are hashed with salted scrypt, and session and reset tokens are stored only as hashes.
       Session cookies are HttpOnly, Secure and SameSite.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Brute-force protection</td><td>Odoo sign-in is throttled per client address at each environment's gateway (sign-in
-      requests only, so offices behind one address are not affected), on top of Odoo's own delay after repeated failures. Throttling
-      was introduced on 22 November 2026 and takes effect on each environment at its next restart. On the
+    <tr><td>Server-side sign-out</td><td>Portal session cookies are host-only (<i>__Host-</i> prefix). Signing out revokes the session on the
+      server, so a copy of the session cookie stops working, also after a restart.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Brute-force protection</td><td>Odoo itself blocks a client address for 60 seconds after 5 failed sign-ins. On top of that, each
+      environment's gateway caps sign-in, session authentication, password reset and sign-up submissions at 120 a minute; opening the
+      sign-in page and API traffic are not counted. <i>Correction:</i> version 1.2 described a per-address limit at each environment's
+      gateway. That limit did not apply to environments on the current gateway design; on 28 November 2026 it was replaced by the
+      per-environment cap, and a per-address limit at the edge is planned (Section 7). On the
       OdooTec Store, attempts are rate-limited per client, accounts lock for 15 minutes after repeated failures, and sign-up requires
       email verification and reveals nothing about existing accounts.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Owner-only operations on managed subscriptions</td><td>For subscriptions that OdooTec manages, signing in as another Odoo user,
+      runtime access and backups are limited to OdooTec platform administration. Project-level grants do not extend to them.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Least-privilege cluster access</td><td>Kubernetes role-based access control applies throughout. No application service account
       holds cluster-administrator rights. Anonymous access to the node agents is disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Administrative access</td><td>Node SSH uses keys only: password login is disabled, and no account has a usable password.
-      Interactive support access to environments is audited, including the commands typed.</td><td><span class="pill ok">Implemented</span></td></tr>
+      Interactive support access to environments is audited, including the commands typed. Input that the terminal does not show,
+      such as passwords, is never recorded, and a session ends if its record is full or cannot be saved.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
 
   <h3>4.5 Data protection, backup and recovery</h3>
@@ -331,6 +343,8 @@
     <tr><td>Vulnerability scanning</td><td>Every container image is scanned with Trivy. Publishing is blocked if a fixable high or critical
       vulnerability is found. Dependencies are audited for high and critical advisories on every change.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Pinned build inputs</td><td>Base images and CI actions are pinned to digests or commit hashes, and downloaded tools are checksum-verified.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Source-code security review</td><td>The platform portal's source code is audited with a structured security-audit methodology.
+      Every fix ships with regression tests that run on every change.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Private, authenticated registry</td><td>Platform images are published to a private registry. Reading requires authentication,
       and write access is limited to a separate build identity.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
@@ -391,7 +405,7 @@
     <tr><td>No demo data on production</td><td>Databases are created without demo data.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Database user is not a superuser</td><td>Each environment has its own non-superuser database owner.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Worker and resource limits</td><td>Worker memory, CPU, time and request limits are set, plus container memory limits.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Brute-force protection</td><td>Odoo's own login cooldown, plus per-address sign-in throttling at the gateway (taking effect on each environment at its next restart).</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Brute-force protection</td><td>Odoo's own per-address login cooldown, plus a per-environment sign-in cap at the gateway.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Restrict outbound traffic and isolate tenants</td><td>Odoo may reach only its own database and DNS. Each environment runs in its own container.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Separate staging from production</td><td>Staging environments have their own database, neutralised with Odoo's standard procedure: outgoing email,
       scheduled actions and external integrations are disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
@@ -421,10 +435,19 @@
     <tr><td>Database resilience</td><td>Primary failover was exercised in isolated test clusters. A replica took over within seconds and archiving continued on the new timeline.
       Full redundancy is restored within the configured bound (at most five minutes in production; 137 seconds in the test). Archiving was re-confirmed on every production
       platform database after each change.</td></tr>
-    <tr><td>Odoo hardening</td><td>With the production gateway configuration, the sign-in page stayed available under load (40 of 40), while
-      repeated sign-in submissions from one address were throttled after the allowed burst (21 of 40 accepted). API traffic was not affected,
-      and the database management pages returned 404. An Odoo deployment without the database-manager restriction was refused at admission,
+    <tr><td>Odoo hardening</td><td>On an internal test environment, sign-in submissions beyond the cap were refused (160 of 200 rapid
+      submissions), while the sign-in page and API traffic stayed available. The cap was confirmed on every managed environment's gateway
+      configuration. The database management pages returned 404. An Odoo deployment without the database-manager restriction was refused at admission,
       and every running Odoo environment was confirmed compliant. The session cookie was confirmed HttpOnly, Secure and SameSite.</td></tr>
+    <tr><td>Sessions</td><td>Automated tests confirm that a session cookie copied before sign-out is refused afterwards, also after a
+      restart, and that only the host-only cookie names are accepted.</td></tr>
+    <tr><td>Support shell</td><td>Automated tests confirm that input the terminal does not echo, such as answers at password prompts, is
+      not recorded. Existing session records were reviewed and their typed-input field removed.</td></tr>
+    <tr><td>Source-code audit</td><td>Two audit passes on 28 November 2026 covered sign-in and sessions, access control, isolation between
+      projects, webhooks, backup and restore, the support shell and internal service APIs. The first pass raised two low-impact issues,
+      which were fixed, deployed and re-tested the same day; the second pass found no issue. Further hardening from both passes was applied.</td></tr>
+    <tr><td>Job isolation</td><td>The live network policies were checked: build jobs reach no database, and every backup job reaches only
+      its own environment's database.</td></tr>
     <tr><td>Application resilience</td><td>Platform services were confirmed to recover automatically when a database connection is closed
       during maintenance or failover. This is covered by automated tests against a real PostgreSQL server.</td></tr>
   </table>
@@ -482,6 +505,9 @@
       <td>The portal manages all customer environments in a shared namespace. An admission policy restricts what it can deploy, but its
         operational permissions, for example support shell access, span customer environments.</td>
       <td>Per-customer permission boundaries, so that the control plane's access is scoped to one environment at a time. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Per-address sign-in throttling at the edge</td>
+      <td>Each environment's gateway caps sign-in submissions per environment, and Odoo blocks a client address after 5 failed sign-ins.</td>
+      <td>A per-address limit at the gateway, backed by a shared rate-limit service. <span class="pill plan">Planned</span></td></tr>
   </table>
 
   <div class="callout"><p><b>Already in the DigitalOcean design:</b> a private VPC; a control-plane firewall allowlist;
@@ -521,7 +547,10 @@
   <table class="grid kv">
     <tr><td>Version history</td><td>1.0, 22 November 2026: first issue, after the internal review of 21–22 November 2026.<br>
       1.1, 22 November 2026: Odoo application security and OWASP section; sign-in throttling for Odoo; database manager enforced off.<br>
-      1.2, 22 November 2026: corrected the numbering of Section 7.</td></tr>
+      1.2, 22 November 2026: corrected the numbering of Section 7.<br>
+      1.3, 28 November 2026: source-code security audits; server-side sign-out and host-only session cookies; support shell never
+      records hidden input; owner-only operations on managed subscriptions; job database isolation; corrected description of Odoo
+      sign-in throttling, now a per-environment cap at the gateway.</td></tr>
     <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
     <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
   </table>
