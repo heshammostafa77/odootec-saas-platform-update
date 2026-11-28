@@ -39,6 +39,14 @@ note and that action preserve deployment and verification history.
 - **Found after the deploy:** the React routes sent HSTS `max-age=300`, not one year. Fixed the same day; see the
   section above.
 
+## Audit run 4 (2026-11-28, read-only)
+
+- Every change since run 3 holds. One live-confirmed lead: uploaded import archives outlive Delete Project and
+  Staging deletion (6 orphaned environment folders under the imports prefix, one a former customer project); not
+  reachable through the portal. Summary and hardening list:
+  [docs/security/AUDIT-2026-11-28-PORTAL-RUN4.md](security/AUDIT-2026-11-28-PORTAL-RUN4.md).
+- **Next:** fix the import sweep and the top hardening items; owner decides on the 6 import folders.
+
 ## Orphaned backups of 8 deleted projects deleted (2026-11-28, owner-approved)
 
 - On the owner's decision ("delete them now"), the current objects under `portal-project-backups/<name>/` for the 8
