@@ -9182,6 +9182,25 @@ backup check (read-only, portal's own credential, 2026-11-28): the bucket holds 
 Staging is live, so there is nothing to clean. The optional hardening from the audits is deployed too
 (portal 333, Demos Engine 31, Demos 17).
 
+**Pending (added 2026-11-28): roll out the audit run 9 hardening that is merged but not live** (#584, see
+[Audit run 9 hardening](#audit-run-9-hardening-2026-11-28--merged-in-584-c4ac657-demos-deployed-odootec-demos-19)).
+Each needs the owner's go-ahead for its own step.
+
+1. **Odoo image rebuild.** The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
+   7 days refused on read), the Odoo 10 Connect checks (archived and sign-up template users refused), the
+   root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
+   - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources
+     (`images/odoo-enterprise`; the `odoo-enterprise-images` session has done these builds before).
+   - Then each customer project's pods move to the new image, which restarts their Odoo. Pick a time when that
+     restart is acceptable.
+   - First, if wanted in the same build: add the 7-day check to the Odoo 18/19 copy
+     (`apps/portal/chart/modules/hmlab_shared_state_legacy/session_store.py`), which does not have it yet.
+2. **CI runner VMs.** Re-render the cloud-init for the CI VM and the publish VM, re-create both on Proxmox, and
+   reinstall the two controllers on the host (`providers/hmlab/ci-runner`, [PROXMOX-CI-RUNNERS.md](PROXMOX-CI-RUNNERS.md)).
+   - CI is down while that happens, and it changes the Proxmox host, so it needs the owner's go-ahead.
+   - The changes are small: the IPv6 firewall rule, the package cache keys and the unredirected token header.
+     Nothing is at risk meanwhile, so it can wait for a convenient time.
+
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
 response, change management, vendor management. Source every answer from the customer report v1.4
