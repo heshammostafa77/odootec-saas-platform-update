@@ -1,6 +1,6 @@
 # Portal security audit, 2026-11-28 (quick, scoped)
 
-Internal record. Not for customers as written.
+Internal record. Not for customers as written. Run 2 (8 more areas, nothing found): [AUDIT-2026-11-28-PORTAL-RUN2.md](AUDIT-2026-11-28-PORTAL-RUN2.md).
 
 **Method.** Cloudflare's open-source [`security-audit`](https://github.com/cloudflare/security-audit-skill)
 skill (MIT, commit `c1c8a8c`). `quick` profile, scoped to the Projects Portal (`apps/portal`, `apps/ui`,
