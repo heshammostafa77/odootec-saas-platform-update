@@ -1846,5 +1846,49 @@
 },
 "warnings": null,
 "failureReason": null
+},
+{
+"sha": "f75c490bdcbccb968ed52c55668abab54690f612",
+"branch": "STG-47",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-2384cb7f3c45",
+"phase": "succeeded",
+"createdAt": "2026-11-28T01:34:51.211Z",
+"updatedAt": "2026-11-28T01:36:20.744Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T01:34:51.211Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T01:35:21.621Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T01:35:45.903Z"
+},
+{
+"phase": "backing_up",
+"at": "2026-11-28T01:35:56.291Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T01:36:02.411Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T01:36:14.574Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T01:36:20.744Z"
+}
+],
+"commitMessage": "Test 11.7 cleanup: remove the drill migration and version bump",
+"message": "Test 11.7 cleanup: remove the drill migration and version bump",
+"modulePlan": null,
+"warnings": null,
+"failureReason": null
 }
 ]
