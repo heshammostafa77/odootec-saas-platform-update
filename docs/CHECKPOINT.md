@@ -3,7 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Portal release room: static pages moved to the terminal-assets release (2026-11-28, not deployed)
+## Deployed: `hmlab-terminal-assets` 2 and `platform-setup` 328 — portal release room (2026-11-28)
+
+- **From `main` `0f5cb76` (PR #553).** `hmlab-terminal-assets` 1 → 2 first: no installed values; the only rendered
+  difference was the new `hmlab-terminal-assets-pages` ConfigMap (the Shell ConfigMap unchanged); 5 files present.
+- **`platform-setup` 327 → 328:** before, live equalled the render of `8a2f19b`, smoke start passed, no Jobs or
+  Shell sessions. Values unchanged; live 328 equals the render of `main`; only `platform-setup-app` and the
+  Deployment changed. After: `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200; `/`,
+  `/login` and `/infrastructure` byte-identical to before; the pod's `/app` holds both ConfigMaps' files; log clean.
+- **Demos Engine:** when it is upgraded, upgrade `demos-terminal-assets` (namespace `demos-engine`) first.
+
+## Portal release room: static pages moved to the terminal-assets release (2026-11-28, deployed in 328)
 
 - The portal release record was 943 684 of 943 718 bytes. The 5 static pages (`index.html`, `login.html`,
   `infrastructure.html`, `infrastructure-ui.js`, `project-monitor.json`, all precompressed) now ship in
@@ -22,8 +32,7 @@ note and that action preserve deployment and verification history.
 - Both deploys: live matched the previous `main` render, smoke start passed, no Jobs or Shell sessions, values
   unchanged, live equals the render of `main`, portal checks 200/200/303/200. After 327 the sync ran with no patch,
   and `scripts/report-claims-check.sh` passed 24/24.
-- **Release budget:** 943 684 of 943 718 bytes (34 left). The next portal change must first move assets out of the
-  release (see `apps/portal/terminal-chart`).
+- **Release budget:** was 943 684 of 943 718 bytes; room made in 328 (now 907 160, see above).
 
 ## Deployed: `platform-setup` 325 — deleted-name guard, backup record binding, audit purge (2026-11-28)
 
