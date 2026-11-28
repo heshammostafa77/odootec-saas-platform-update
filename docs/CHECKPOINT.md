@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Report claim check added; v1.3 claims pass (2026-11-28, read-only)
+
+- `scripts/report-claims-check.sh` re-checks the customer report's testable claims against live HMLAB (see
+  `docs/reports/infrastructure-security/README.md`). First run on `platform-setup` 324: **23 passed, 0 failed,
+  1 manual** (backup object lock). Run it before each report version and monthly.
+- Note: `demos-engine-catalog` and `odootec-demos-db` run 1 instance; the report's "core platform databases are
+  replicated" holds for `platform-db` and `odootec-store-db`, which the check covers.
+
 ## Customer security report v1.3 (2026-11-28)
 
 - `docs/reports/OdooTec-Infrastructure-Security-Overview.pdf` v1.3 (16 pages): 46 controls (adds server-side

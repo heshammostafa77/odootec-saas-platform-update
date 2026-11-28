@@ -17,6 +17,16 @@ namespace names, exact patch versions, and no other customer's name. Keep the co
 summary page (implemented controls, open items, roadmap items) in step with the tables.
 Update it after material changes, and issue a new version after the DigitalOcean migration.
 
+## Check the claims before each version
+
+`scripts/report-claims-check.sh` re-checks the report's claims against the live HMLAB platform (read-only: TLS,
+redirect and headers on the portals; NetworkPolicies, Pod Security, admission bindings and Odoo Deployment settings;
+the sign-in limit on every Envoy-only environment; session revocation store; database replication and archiving;
+backup schedules; API audit logging). It sends no traffic to customer environments. Run it before issuing a new
+version and monthly, and record the result in `docs/CHECKPOINT.md`; a FAIL means the report or the platform must
+change before the report is sent. Backup object lock is a manual check (it needs storage credentials). Add a check
+whenever the report gains a claim that can be tested.
+
 ## Rebuild
 
 ```sh
