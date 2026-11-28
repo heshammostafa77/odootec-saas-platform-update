@@ -90,7 +90,7 @@ function fixture(facts={overdueCrons:0,mailServers:1,queuedMail:0},smtpEgress=fa
  const handler=githubRoutes({config,credentials:{clientId:'id',clientSecret:'synthetic',appId:'1',privateKey,webhookSecret:'synthetic',sessionKey:key,projectKey:'synthetic'},kubernetes:k,html:'',runtimeFacts:async()=>facts});
  async function call(path,method='PATCH'){
   const session=Buffer.from(JSON.stringify({login:'owner',id:1,exp:Date.now()+60000})).toString('base64url');
-  const req=Readable.from([]);Object.assign(req,{url:path,method,headers:{cookie:'hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1'}});
+  const req=Readable.from([]);Object.assign(req,{url:path,method,headers:{cookie:'__Host-hmlab_session='+session+'.'+createHmac('sha256',key).update('portal-session-v2:'+session).digest('base64url'),origin:config.origin,'x-hmlab-project':'1'}});
   let result;const res={setHeader(){},writeHead(status){result={status};},end(){}};await handler(req,res,(status,body)=>{result={status,body};});return result;
  }
  return {call,writes};

@@ -138,6 +138,7 @@ const projects = githubRoutes({
   projectCreators: postgresCatalog?.projectCreators,
   githubAccounts: postgresCatalog?.githubAccounts,
   auditLog: postgresCatalog?.auditLog,
+  sessionRevocations: postgresCatalog?.sessionRevocations,
   projectSubscriptions,
   credentials: {
     clientId: process.env.GITHUB_LOGIN_CLIENT_ID || process.env.GITHUB_CLIENT_ID,

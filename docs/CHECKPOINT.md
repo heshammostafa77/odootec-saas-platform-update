@@ -3,6 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Pentest CR1 and CR2 fixed in code: server-side sign-out, `__Host-` cookies (2026-11-28, not deployed)
+
+- **CR1:** sign-out now records a per-person revocation time and the Projects portal refuses every older
+  session of that person, so a copied cookie stops working (it also signs that person out in other
+  browsers). Module `apps/portal/chart/app/session-revocations.mjs`; rows in
+  `portal_catalog.session_revocations`, refreshed every 15 s, kept 8 hours. Without the table, sign-out
+  revokes in memory only until the portal restarts.
+- **CR2:** cookies renamed to `__Host-hmlab_session` and `__Host-hmlab_oauth`; sign-out also clears the old names.
+- **Deploy (separate, owner-approved):** apply `scripts/session-revocations.psql` to the `platform`
+  database first, then the usual guarded platform-setup upgrade (`scripts/portal-smoke-start.sh` passed on
+  the installed values of revision 319). **Everyone is signed out once.** Afterwards rerun pentest checks
+  P7 and P8a in `docs/security/pentest/CHECKLIST.md`.
+- The old `scripts/envoy-*.mjs` helpers already build sessions the pre-M4 way (refused since M4) and were not changed.
+
 ## Browser test 4.7 (Staging lifecycle): pass; STG-2 deleted (2026-11-28, no deploy)
 
 - **Owner-approved:** STG-2 of `build-e2e-test` was deleted to free a Staging slot (the project limit is 2). The project
