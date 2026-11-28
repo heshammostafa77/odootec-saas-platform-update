@@ -2094,5 +2094,48 @@
 },
 "warnings": null,
 "failureReason": null
+},
+{
+"sha": "93b4c60ffecd4ca71e0b81af691ef2f32c4e7166",
+"branch": "STG-1",
+"project": "build-e2e-test",
+"environment": "build-e2e-test-stg-62c6021d77cd",
+"phase": "succeeded",
+"createdAt": "2026-11-28T18:34:25.844Z",
+"updatedAt": "2026-11-28T18:35:23.538Z",
+"history": [
+{
+"phase": "queued",
+"at": "2026-11-28T18:34:25.844Z"
+},
+{
+"phase": "checking",
+"at": "2026-11-28T18:34:30.477Z"
+},
+{
+"phase": "checked",
+"at": "2026-11-28T18:34:54.814Z"
+},
+{
+"phase": "upgrading",
+"at": "2026-11-28T18:34:59.160Z"
+},
+{
+"phase": "deploying",
+"at": "2026-11-28T18:35:14.379Z"
+},
+{
+"phase": "succeeded",
+"at": "2026-11-28T18:35:23.538Z"
+}
+],
+"commitMessage": "Retest: STG-1 picks up Production's platform image",
+"message": "Checks passed and revision deployed without downtime (no module changes, no maintenance)",
+"modulePlan": {
+"install": [],
+"upgrade": []
+},
+"warnings": null,
+"failureReason": null
 }
 ]

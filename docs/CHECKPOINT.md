@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Staging follows Production's Odoo platform image (2026-11-28, in code, not deployed)
+## Deployed: Staging follows Production's Odoo platform image — `platform-setup` 334, `platform-ui-preview` 142 (2026-11-28)
 
 - **Why:** the browser retest (R2) found STG-1 still on the pre-25 Nov `odoo-platform` image (no Connect module).
   Builds take the image from the environment's own Deployment, so Rebuild with fresh data and new pushes never moved
@@ -12,15 +12,22 @@ note and that action preserve deployment and verification history.
   checks and the rollout use it (`state.imageFrom` records the old one; `state.previous` keeps it for rollback).
   Production and Development builds are unchanged. The Connect menu note now says Staging gets the module with its
   next build once Production has it, and Production with a platform image update. Tests in `builds.test.mjs`.
-- **Deploy:** `platform-setup` (builds.mjs) and `platform-ui-preview` (note). After it, a push or Rebuild on STG-1
-  moves it to PRD's image and Connect as should open there.
+- **Deploy (owner approved, PR #594 `7d88538`):** live 333 and UI 141 equalled renders of `main`; the new renders
+  differed only in `builds.mjs.gz` + `checksum/app`, and in the UI bundle. Smoke start passed; no active build.
+  `--reset-then-reuse-values --wait --timeout 4m --rollback-on-failure`: `platform-setup` 333 → **334**
+  (18:32:51–18:33:38 UTC), `platform-ui-preview` 141 → **142** (18:33:56–18:34:04). Values unchanged; manifests equal
+  renders; pod ready, clean log; `/healthz`, `/projects`, `/api/projects` 200, `/github/login` 303.
+  Rollback: `helm rollback platform-setup 333`, `helm rollback platform-ui-preview 141`.
+- **Retest (Chrome):** push `93b4c60` to STG-1 (18:34:25–18:35:23) checked and deployed on PRD's image (`…e9445a337457`,
+  was `…2ba9c9e64a64`); `/hmlab/connect/version` 3; Connect as opened Samy Hanafy (uid 6, not admin) with the
+  neutralized banner. STG-2 was already on PRD's image. Report Part 5 R2 updated.
 ## Browser retest after the security fixes: pass, one finding (2026-11-28, no deploy)
 
 - **Run (owner-requested, Claude in Chrome, 17:59–18:21 UTC, portal 333 / UI 141):** pages and Monitor, landing page,
   Connect as (PRD and a new Staging), Shell hidden input, old backups (list, download, load into STG-1), Rebuild with
   fresh data, a push, Delete Staging from branch Settings with a backup and an uploaded import, STG-2 recreated, sign out
   and sign in. All pass. Results: `docs/testing/portal-browser-test-plan.md` and Part 5 of `docs/guides/test-report/`.
-- **Finding (open):** a Staging keeps the `odoo-platform` image it was created with. STG-1 still runs the pre-25 Nov
+- **Finding (fixed in 334, see above):** a Staging keeps the `odoo-platform` image it was created with. STG-1 still runs the pre-25 Nov
   image (no Connect module), and neither Rebuild with fresh data nor a new push changes it (`builds.mjs` takes the image
   from the live Deployment). Its note "Connect as arrives with this environment's next deploy" is therefore wrong. New
   Staging (STG-48, STG-2) start on PRD's current image. Fix options: refresh the image on Staging rebuild, or change the note.
