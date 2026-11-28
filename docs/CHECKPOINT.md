@@ -3,6 +3,13 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Pentest P7 passed: a copied session cookie is refused after sign-out (2026-11-28)
+
+- The owner signed in on their own browser, copied `__Host-hmlab_session`, and replayed it with `curl` against
+  `/api/projects` (value read with `read -s`, never shown): before sign-out `{"administrator":true,"projects":10}`,
+  after sign-out `{"administrator":false,"projects":0}`. CR1 holds live on `platform-setup` 324.
+- Report v1.3 Section 6 now cites this live check next to the automated tests.
+
 ## Report claim check added; v1.3 claims pass (2026-11-28, read-only)
 
 - `scripts/report-claims-check.sh` re-checks the customer report's testable claims against live HMLAB (see
