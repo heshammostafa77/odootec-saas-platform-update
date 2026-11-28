@@ -129,7 +129,9 @@ def build(args):
     path = args.work / f'{args.version}-config.tar.gz'
     added.append(('compose.py: /etc/odoo/odoo.conf (addons_path) and /entrypoint.sh (security review N3)',
                   files_layer([('etc', None, 0o755, 0, 0), ('etc/odoo', None, 0o755, 0, 0),
-                               ('etc/odoo/odoo.conf', args.conf.read_bytes(), 0o644, owner[0], 0),
+                               # Root-owned, like the module layer: code running as odoo cannot change its own
+                               # addons path or settings for the next start (security audit run 9).
+                               ('etc/odoo/odoo.conf', args.conf.read_bytes(), 0o644, 0, 0),
                                ('entrypoint.sh', args.entrypoint.read_bytes(), 0o755, 0, 0)], path), path))
     labels = {'org.opencontainers.image.title': 'HMLAB Odoo Enterprise', 'org.opencontainers.image.version': args.version,
               'io.hmlab.enterprise.commit': commits['enterprise'], 'io.hmlab.themes.commit': commits['themes'],

@@ -53,7 +53,9 @@ class GitHub:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(f'{self.api}/repos/{self.repository}{path}', data=data, method=method)
         req.add_header('Accept', 'application/vnd.github+json')
-        req.add_header('Authorization', f'Bearer {token}')
+        # Unredirected: urllib does not copy it to a redirect target, so the token goes only to the API host
+        # (security audit run 9).
+        req.add_unredirected_header('Authorization', f'Bearer {token}')
         req.add_header('X-GitHub-Api-Version', '2022-11-28')
         req.add_header('User-Agent', 'hmlab-ci-controller')
         if data is not None:

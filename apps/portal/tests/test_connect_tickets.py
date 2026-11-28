@@ -140,8 +140,8 @@ class ConnectTests(unittest.TestCase):
         self.assertIn('PURPOSES = ("odoo-connect-v2", "odoo-connect-v3")', ticket)
         self.assertIn('if claims["purpose"] == "odoo-connect-v3":', ticket)
         self.assertIn('elif "user" in claims:', ticket)
-        self.assertIn('if not connect_allowed(self.env, self.env.uid, ticket_user(claims)):', users)
-        self.assertIn('SERVICE_USERS = ("base.public_user", "base.default_user")', users)
+        self.assertIn('if not connect_allowed(self.env, self.env.uid, ticket_user(claims)) or not self.browse(self.env.uid).active:', users)
+        self.assertIn('SERVICE_USERS = ("base.public_user", "base.default_user", "auth_signup.default_template_user")', users)
         self.assertIn('if not uid or uid != user.id:', connect)
         self.assertIn('/hmlab/connect/version', connect)
 

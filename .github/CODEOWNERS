@@ -1,2 +1,6 @@
 # Every change needs the owner's review.
 * @heshammostafa77
+# Named explicitly as well, so they stay owner-reviewed if the default line ever changes (security audit run 9).
+/.github/ @heshammostafa77
+/providers/hmlab/ci-runner/ @heshammostafa77
+/scripts/ci/ @heshammostafa77

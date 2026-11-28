@@ -59,7 +59,7 @@ def check_checkout(checkout, version, marker):
     return git(checkout, 'rev-parse', 'HEAD')
 
 
-def normalize(member, prefix, owner=(ODOO_UID, ODOO_GID)):
+def normalize(member, prefix, owner=(ODOO_UID, ODOO_GID), links=None):
     """Rewrites one `git archive` member to the image's ownership and mode conventions."""
     relative = member.name.removeprefix('./').rstrip('/')
     member.name = prefix + relative
@@ -72,6 +72,17 @@ def normalize(member, prefix, owner=(ODOO_UID, ODOO_GID)):
         target = posixpath.normpath(posixpath.join(posixpath.dirname(relative), member.linkname))
         if posixpath.isabs(member.linkname) or target == '..' or target.startswith('../'):
             raise SystemExit(f'Symlink leaves the source tree: {member.name} -> {member.linkname}')
+        # The check above is lexical, so no link may be followed through another link: a chain could change
+        # what '..' means and point outside the tree (security audit run 9). `links` maps every link seen in
+        # this layer to the paths its target walks through, one component at a time.
+        if links is not None:
+            walk, current = [], posixpath.dirname(relative)
+            for part in member.linkname.split('/'):
+                current = posixpath.normpath(posixpath.join(current, part))
+                walk.append(current)
+            if any(step in links for step in walk) or any(relative in steps for steps in links.values()):
+                raise SystemExit(f'Symlink resolves through another symlink: {member.name} -> {member.linkname}')
+            links[relative] = walk
     else:
         raise SystemExit(f'Unsupported entry type in source: {member.name}')
     (member.uid, member.gid), member.uname, member.gname = owner, '', ''
@@ -104,6 +115,7 @@ def write_layer(checkout, prefix, destination, owner=(ODOO_UID, ODOO_GID)):
             root = tarfile.TarInfo(prefix.rstrip('/'))
             root.type, root.mode, root.mtime, (root.uid, root.gid) = tarfile.DIRTYPE, 0o755, mtime, owner
             out.addfile(root)
+            links = {}
             with tarfile.open(fileobj=archive.stdout, mode='r|') as source:
                 for member in source:
                     if member.name in ('pax_global_header', '.', './'):
@@ -113,7 +125,7 @@ def write_layer(checkout, prefix, destination, owner=(ODOO_UID, ODOO_GID)):
                         raise SystemExit('Unsafe path in source archive')
                     member.mtime = mtime
                     data = source.extractfile(member) if member.isreg() else None
-                    out.addfile(normalize(member, prefix, owner), data)
+                    out.addfile(normalize(member, prefix, owner, links), data)
     if archive.wait() != 0:
         raise SystemExit(f'git archive failed in {checkout}')
     digest = hashlib.sha256()

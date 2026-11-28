@@ -22,8 +22,9 @@ def _connect_request():
 
 
 # Odoo's own service records are never a Connect as target (internal and portal users are).
-# In Odoo 10 base.user_root (id 1) is the administrator.
-SERVICE_USERS = ("base.public_user", "base.default_user")
+# In Odoo 10 base.user_root (id 1) is the administrator. The sign-up template user matches the newer copy's
+# base.template_portal_user (security audit run 9).
+SERVICE_USERS = ("base.public_user", "base.default_user", "auth_signup.default_template_user")
 
 
 def connect_allowed(env, uid, target):
@@ -52,8 +53,9 @@ class HmlabConnectUsers(models.Model):
                                      os.environ.get("HMLAB_CONNECT_HOST"), self.env.cr.dbname, now)
         except ValueError:
             raise AccessDenied()
-        # Odoo 10 checks credentials as the user being signed in (env.uid).
-        if not connect_allowed(self.env, self.env.uid, ticket_user(claims)):
+        # Odoo 10 checks credentials as the user being signed in (env.uid). Archived users are refused here
+        # too, as in the newer copy, not only by the controller (security audit run 9).
+        if not connect_allowed(self.env, self.env.uid, ticket_user(claims)) or not self.browse(self.env.uid).active:
             raise AccessDenied()
         # Consume on the authentication cursor so a ticket works once across all workers.
         self.env.cr.execute("DELETE FROM hmlab_connect_ticket WHERE expires < %s", (now,))
