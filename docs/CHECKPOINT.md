@@ -3,7 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 3 hardening in code (2026-11-28, not deployed)
+## Deployed: `hmlab-terminal-assets` 3 and `platform-setup` 329 — audit run 3 hardening (2026-11-28)
+
+- **From `main` `11bdb41` (PR #555).** `hmlab-terminal-assets` 2 → 3: only `hmlab-terminal-assets-pages` changed (new
+  Monitor patterns). `platform-setup` 328 → 329: before, live equalled the render of `0f5cb76`, smoke start passed, no
+  Jobs or Shell sessions; values unchanged; live 329 equals the render of `main`; only `platform-setup-app` and the
+  Deployment changed.
+- **After:** `/healthz`, `/projects`, `/api/projects`, `/`, `/login`, `/infrastructure` 200, `/github/login` 303; the
+  pod serves the new Monitor patterns; log clean; `scripts/report-claims-check.sh` 24/24.
+- **CI note:** three jobs failed once at checkout (`shallow.lock` left on the self-hosted runner); a re-run passed.
+
+## Audit run 3 hardening in code (2026-11-28, deployed in 329)
 
 - **Shell:** `full()` counts lines still waiting for their echo, so one large paste cannot run past the record cap.
 - **Tenant password reset:** when Odoo does not confirm, the stored hash is checked read-only first: applied, so keep
