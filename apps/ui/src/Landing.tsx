@@ -4,25 +4,99 @@ import './landing.css';
 
 const flow = ['Development', 'Staging', 'Production'];
 
+// Product features as they work today. Development branches are checked on a fresh database; only Production
+// and Staging run as live environments.
 const features: Array<{icon: string; title: string; text: string}> = [
-  {icon: 'layers', title: 'Branches become environments', text: 'Connect a GitHub repository. Production, Staging and Development branches each get their own Odoo, database and address.'},
-  {icon: 'check', title: 'Checks on every push', text: 'Each commit is built and tested. Production and configured Staging branches deploy automatically once checks pass.'},
-  {icon: 'database', title: 'Daily backups', text: 'Production is backed up every night with daily, weekly and monthly retention. Download a backup or take one before an update.'},
-  {icon: 'activity', title: 'Logs, monitoring and shell', text: 'Follow Odoo logs live, watch CPU, memory and storage, and open a shell or SQL session from the browser.'},
-  {icon: 'shield', title: 'Isolated and secure', text: 'Every environment runs in its own Kubernetes workload with its own PostgreSQL, network policies and HTTPS.'},
-  {icon: 'grid', title: 'Community and Enterprise', text: 'Choose the Odoo version and edition per project. Bring your own addons; platform modules are installed for you.'},
+  {icon: 'layers', title: 'Branches become environments', text: 'Connect a GitHub repository. Production and Staging run as live Odoo environments, each with its own database and address. Development branches are built and tested on a fresh database with every push.'},
+  {icon: 'check', title: 'Checks on every push', text: 'Every commit is built and tested, with the full build log in Builds. Production and configured Staging branches update automatically once checks pass, with a fresh backup taken first.'},
+  {icon: 'mail', title: 'Staging with real data', text: 'Staging runs on a neutralised copy of your Production data: outgoing email, scheduled actions and integrations are switched off, and the emails Odoo would send appear in the Mails tab.'},
+  {icon: 'merge', title: 'Merge, promote and roll back', text: 'Drag a branch onto another to merge it, and promote tested work to Production. If a release misbehaves, roll Production back to the previous release.'},
+  {icon: 'database', title: 'Backups, restore and import', text: 'Daily backups kept as 7 daily, 4 weekly and 3 monthly copies, plus one before every update. Back up on demand, download, restore, or import your own database as a ZIP or over SFTP.'},
+  {icon: 'terminal', title: 'Logs, Monitor and Shell', text: 'Follow Odoo logs live, watch CPU, memory and storage, and open a browser Shell with the Odoo shell and psql. Connect as any Odoo user to reproduce what they see.'},
+  {icon: 'users', title: 'Your team, your roles', text: 'Invite collaborators by GitHub username as Admin or Developer. Developers work on Staging while Production stays hidden, and project activity is listed in Audit Logs.'},
+  {icon: 'gauge', title: 'Sized for Production', text: 'Choose the CPU and memory of Production, grow its disks as your data grows, and tune Odoo workers from Settings.'},
+  {icon: 'grid', title: 'Community, Enterprise or managed', text: 'Choose the Odoo version and edition per project; Enterprise uses your own Odoo licence. Or let OdooTec run a ready-made managed Odoo subscription for you.'},
 ];
 
 const steps: Array<[string, string]> = [
   ['Sign in with GitHub', 'Use your GitHub account; the platform only sees the repositories you allow.'],
-  ['Create a project', 'Pick an existing repository or start a new one, the Odoo version and where it runs.'],
-  ['Push and promote', 'Develop on branches, test on Staging, then merge to Production when it is ready.'],
+  ['Create a project', 'Pick an existing repository or start a new one, then choose the Odoo version and edition. Production is created and backed up for you.'],
+  ['Develop on branches', 'Every push to a Development branch is built and tested on a fresh database, with the results in Builds.'],
+  ['Test on Staging', 'Promote work to a Staging branch running on a neutralised copy of Production data. Invite your team to test it.'],
+  ['Release to Production', 'Merge to Production when it is ready. Checks run first, a backup is taken, and you can roll back if needed.'],
 ];
+
+// Customer-facing security summary. Every statement must match the Infrastructure Security Overview v1.3
+// (docs/reports/infrastructure-security/report.html). Never add internal names, addresses or versions here,
+// and never present a roadmap item (Section 7 of the report) as done.
+const security: Array<{icon: string; title: string; points: string[]}> = [
+  {icon: 'layers', title: 'Isolated environments', points: [
+    'Each Production and Staging environment has its own Odoo, its own PostgreSQL database and its own randomly generated credentials.',
+    'Network traffic is denied by default. An environment reaches only its own database; environments cannot reach one another.',
+    'The Odoo database manager is switched off and cannot be turned back on.',
+  ]},
+  {icon: 'lock', title: 'Encrypted in transit', points: [
+    'Only TLS 1.2 and TLS 1.3 are accepted, with publicly trusted certificates that renew automatically.',
+    'HTTP is redirected to HTTPS, and HSTS is set for one year.',
+    'Traffic to the database and to backup storage is encrypted too.',
+  ]},
+  {icon: 'database', title: 'Backups nobody can erase', points: [
+    'Every database is backed up daily and before every update, and customer backups are kept for up to three months.',
+    'Backups are versioned and locked for 14 days: nobody can delete or overwrite them, not even an administrator.',
+    'Encrypted offline copies are kept on separate media, and you can restore from the portal.',
+  ]},
+  {icon: 'key', title: 'Access you control', points: [
+    'Sign in with GitHub. Access is granted per project and role, bound to your GitHub account ID.',
+    'OdooTec administrator accounts require multi-factor authentication. Signing out ends the session on the server.',
+    'Odoo blocks an address for 60 seconds after 5 failed sign-ins, and each environment caps sign-in attempts.',
+    'On managed subscriptions, signing in as another Odoo user, runtime access and backups are reserved for OdooTec administrators.',
+  ]},
+  {icon: 'terminal', title: 'Audited support access', points: [
+    'Every Shell session is recorded, including the commands typed.',
+    'Input the terminal does not show, such as passwords, is never recorded.',
+    'A session ends if its record is full or cannot be saved.',
+  ]},
+  {icon: 'shield', title: 'Hardened workloads and supply chain', points: [
+    'Odoo runs as a non-root user with no extra privileges and no access to the cluster.',
+    'Only approved application images, pinned by cryptographic digest, may run in customer environments.',
+    'Every change is peer reviewed and scanned for leaked secrets and vulnerable dependencies; images with fixable high or critical vulnerabilities are blocked.',
+  ]},
+  {icon: 'activity', title: 'Verified, not just promised', points: [
+    'Each control was checked on the running platform, through configuration reviews and tests of blocked traffic, backups and failover.',
+    'The platform source code is audited with a structured security methodology, and every fix ships with regression tests.',
+    'The claims in our Security Overview are re-checked against the live platform every month.',
+  ]},
+];
+
+const securityGlance: Array<[string, string]> = [
+  ['TLS 1.2+', 'only, HSTS for one year'],
+  ['14 days', 'backup lock nobody can override'],
+  ['1 database', 'per environment, own credentials'],
+  ['Every Shell', 'session recorded, never passwords'],
+];
+
+const responsibility: Array<[string, string[]]> = [
+  ['OdooTec takes care of', [
+    'Hosting, network security and isolation between customers',
+    'Patching, monitoring, backups and recovery',
+    'Secure Odoo defaults and audited support access',
+  ]],
+  ['You manage', [
+    'Odoo users, roles and access rights, and removing leavers promptly',
+    'Two-factor authentication for your Odoo users, at least administrators and finance',
+    'The modules and custom code you install, tested on Staging first',
+  ]],
+];
+
+const planned = 'Planned with our next platform move: encryption at rest for data volumes, a managed, highly available control plane, and per-address sign-in limits at the edge.';
 
 const faq: Array<[string, string]> = [
   ['Which Odoo versions are supported?', 'Current Odoo releases in Community and Enterprise editions. Enterprise needs your own Odoo Enterprise licence.'],
-  ['Where does my Odoo run?', 'On OdooTec Cloud. Each environment has its own database and storage.'],
-  ['Do I keep control of my code?', 'Yes. Your code stays in your GitHub repository; the platform builds from it and never pushes to Production on its own.'],
+  ['Where does my Odoo run?', 'On OdooTec Cloud. Each Production and Staging environment has its own database and storage, isolated from other customers.'],
+  ['Do I keep control of my code?', 'Yes. Your code stays in your GitHub repository; the platform builds from it and changes your repository only when you ask, for example to merge a branch.'],
+  ['Can I bring my existing database?', 'Yes. Upload an Odoo backup ZIP from Backups, or send a large one over SFTP. It is validated first, and the current data is kept in a safety backup before anything is replaced.'],
+  ['What can a Developer see?', 'Developers work on Staging: history, builds, logs, monitoring, Shell and Connect. Production, Development branches and project settings stay with project Admins.'],
+  ['How is my data protected?', 'Isolated environments, TLS-only connections and daily backups that are locked for 14 days. See Security above, and ask your OdooTec contact for the full Security Overview.'],
   ['How do I get access?', 'Sign in with GitHub. New projects need an active OdooTec subscription; ask your administrator if you do not see your project.'],
 ];
 
@@ -72,13 +146,13 @@ export function Landing({configured, live, onRefresh}: {configured: boolean; liv
       <div className="landing-sky" aria-hidden="true"/>
       <header className="landing-top">
         <a className="landing-logo" href="/projects"><img src={logoUrl} alt="OdooTec" width="86" height="40"/><span>Platform</span></a>
-        <nav aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a></nav>
+        <nav aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a><a href="#security">Security</a><a href="#faq">FAQ</a></nav>
         <div className="landing-top-actions"><ThemeToggle/>{configured && <a className="landing-signin" href="/github/login" target={live ? undefined : '_blank'} rel="noopener noreferrer">Sign in</a>}</div>
       </header>
       <div className="landing-intro">
         <h1><span>The OdooTec</span> Cloud Platform</h1>
         <ol className="landing-flow" aria-label="Release flow">{flow.map((stage, index) => <li key={stage}>{index > 0 && <Icon name="arrow"/>}{stage}</li>)}</ol>
-        <p className="landing-lede">Git-driven hosting for Odoo: every branch is a live environment, every push is checked, and Production is backed up every night.</p>
+        <p className="landing-lede">Git-driven hosting for Odoo: every push is built and tested, Staging runs on a copy of your Production data, and Production is backed up every day.</p>
         <div className="landing-actions">{signIn}<button className="landing-refresh" type="button" onClick={onRefresh}>I’m signed in — refresh</button></div>
       </div>
     </section>
@@ -90,8 +164,23 @@ export function Landing({configured, live, onRefresh}: {configured: boolean; liv
     </section>
     <section id="how" className="landing-section landing-how">
       <p className="landing-eyebrow">How it works</p>
-      <h2>Three steps to a running platform</h2>
+      <h2>From first commit to Production in five steps</h2>
       <ol>{steps.map(([title, text], index) => <li key={title}><span>{index + 1}</span><h3>{title}</h3><p>{text}</p></li>)}</ol>
+    </section>
+    <section id="security" className="landing-section landing-security" aria-labelledby="security-title">
+      <p className="landing-eyebrow">Security</p>
+      <h2 id="security-title">How your Odoo and your data are protected</h2>
+      <p className="landing-sub">Every environment is isolated, every connection is encrypted and every backup is locked. Here is what that means, in plain words, for you and your IT and security team.</p>
+      <ul className="landing-glance" aria-label="Security at a glance">{securityGlance.map(([value, text]) => <li key={value}><strong>{value}</strong><span>{text}</span></li>)}</ul>
+      <div className="landing-features landing-security-grid">{security.map(block => <article key={block.title}><span className="landing-icon"><Icon name={block.icon}/></span><h3>{block.title}</h3><ul>{block.points.map(point => <li key={point}>{point}</li>)}</ul></article>)}</div>
+      <p className="landing-planned"><Icon name="cloud"/><span>{planned}</span></p>
+      <h3 className="landing-split-title">Security is shared</h3>
+      <div className="landing-split">{responsibility.map(([title, items]) => <div key={title}><h4>{title}</h4><ul>{items.map(item => <li key={item}><Icon name="check"/>{item}</li>)}</ul></div>)}</div>
+      <aside className="landing-report" aria-labelledby="security-report">
+        <span className="landing-icon"><Icon name="file"/></span>
+        <div><h3 id="security-report">Need the details for your security review?</h3><p>Ask your OdooTec contact for the full Infrastructure Security Overview (PDF): every control, how it was verified and what is planned next.</p></div>
+        <a className="landing-report-link" href="https://www.odootec.com" target="_blank" rel="noopener noreferrer">Contact OdooTec<span className="sr-only"> (opens odootec.com in a new tab)</span> ↗</a>
+      </aside>
     </section>
     <section id="faq" className="landing-section landing-faq">
       <p className="landing-eyebrow">FAQ</p>
