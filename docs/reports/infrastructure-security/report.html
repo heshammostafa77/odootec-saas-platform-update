@@ -439,8 +439,8 @@
       submissions), while the sign-in page and API traffic stayed available. The cap was confirmed on every managed environment's gateway
       configuration. The database management pages returned 404. An Odoo deployment without the database-manager restriction was refused at admission,
       and every running Odoo environment was confirmed compliant. The session cookie was confirmed HttpOnly, Secure and SameSite.</td></tr>
-    <tr><td>Sessions</td><td>Automated tests confirm that a session cookie copied before sign-out is refused afterwards, also after a
-      restart, and that only the host-only cookie names are accepted.</td></tr>
+    <tr><td>Sessions</td><td>A live test on the platform portal confirmed that a session cookie copied before sign-out was refused
+      afterwards. Automated tests confirm the same after a restart, and that only the host-only cookie names are accepted.</td></tr>
     <tr><td>Support shell</td><td>Automated tests confirm that input the terminal does not echo, such as answers at password prompts, is
       not recorded. Existing session records were reviewed and their typed-input field removed.</td></tr>
     <tr><td>Source-code audit</td><td>Two audit passes on 28 November 2026 covered sign-in and sessions, access control, isolation between
