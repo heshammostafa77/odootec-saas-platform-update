@@ -3,10 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Audit run 8 hardening (2026-11-28) — source only, not deployed
+## Deployed: audit run 8 hardening — `odootec-store` 84, `odootec-demos` 18, `hmlab-sftp` 7 (2026-11-28)
 
-Source changes from the run 8 hardening notes ([run 8](security/AUDIT-2026-11-28-RUN8.md)). Nothing is deployed yet:
-the Store, Demos and SFTP gateway changes need new images and Helm upgrades with owner approval.
+Source changes from the run 8 hardening notes ([run 8](security/AUDIT-2026-11-28-RUN8.md)), merged in #581
+(`1a9360a`). Images from publish run 46170832815 on `main` (the new digest check passed):
+`odootec-store@sha256:c7b2eafb…`, `odootec-demos@sha256:8e834097…`, `hmlab-sftp-import@sha256:db436741…`.
+- **Deploy checks:** with the old images, the new charts rendered the same as the live manifests; with the new images
+  only the container images differ. No active Jobs. Each upgrade used `--reset-then-reuse-values --set image=…`,
+  guarded on the previous revision (Store 83, Demos 17, SFTP 6). After: manifest equals the render, values unchanged
+  apart from `image`, pods ready on the new digests, Store and Demos pages and `/api/session` return 200, SFTP
+  endpoints on 2222 and 9443.
+- The CI, script and installer changes need no deploy; the monthly claims cron picks up its new version from `main`.
 - **CI:** the publish job has `if: github.ref == 'refs/heads/main'`, and fails when the pushed image has no digest from
   its own repository. A runner group is not available on a personal-account repository, so the run-id label and the
   main-only `registry-publish` environment remain the controls.
