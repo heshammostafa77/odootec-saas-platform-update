@@ -1,0 +1,458 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "OdooTec SaaS platform on HMLAB",
+  "output": "docs/diagrams/interactive/architecture.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "git@github-odootec-saas:heshammostafa77/odootec-saas-platform.git",
+   "link_mode": "local-only",
+   "revision": "024b153fec2f191ee8ad8c2cb9603e2c0ff5fae8"
+  }
+ },
+ "layout": {
+  "mode": "auto"
+ },
+ "components": [
+  {
+   "id": "browser",
+   "type": "external",
+   "label": "Browser",
+   "sublabel": "users and customers"
+  },
+  {
+   "id": "gateway",
+   "type": "security",
+   "label": "Envoy Gateway",
+   "sublabel": "hmlab-gateway",
+   "sources": [
+    {
+     "path": "providers/hmlab/manifests/gateway/gateway.yaml",
+     "line": 59
+    }
+   ]
+  },
+  {
+   "id": "ui",
+   "type": "frontend",
+   "label": "React portal",
+   "sublabel": "platform-ui-preview \u00b7 static",
+   "sources": [
+    {
+     "path": "apps/ui/server.mjs",
+     "line": 4
+    },
+    {
+     "path": "apps/ui/chart/templates/preview.yaml",
+     "line": 20
+    }
+   ]
+  },
+  {
+   "id": "portal",
+   "type": "backend",
+   "label": "Portal backend",
+   "sublabel": "platform-setup \u00b7 server.mjs",
+   "explanation": "Project control plane: GitHub sign-in and webhooks, project catalog, build, rollout, backup and import Jobs, managed SaaS provider API.",
+   "sources": [
+    {
+     "path": "apps/portal/chart/templates/setup.yaml",
+     "line": 259
+    },
+    {
+     "path": "apps/portal/chart/app/server.mjs",
+     "line": 20,
+     "end_line": 27,
+     "label": "github.mjs loader"
+    }
+   ]
+  },
+  {
+   "id": "pdb",
+   "type": "database",
+   "label": "platform-db",
+   "sublabel": "CNPG \u00b7 project catalog",
+   "sources": [
+    {
+     "path": "environments/hmlab/values-hmlab-catalog.yaml",
+     "line": 5
+    },
+    {
+     "path": "apps/portal/chart/app/project-catalog.mjs",
+     "line": 92
+    }
+   ]
+  },
+  {
+   "id": "github",
+   "type": "external",
+   "label": "GitHub App",
+   "sublabel": "repos, OAuth, webhooks",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/github.mjs",
+     "line": 168,
+     "end_line": 190,
+     "label": "installationToken"
+    },
+    {
+     "path": "apps/portal/chart/app/github.mjs",
+     "line": 1850,
+     "label": "webhook HMAC"
+    }
+   ]
+  },
+  {
+   "id": "odoo",
+   "type": "backend",
+   "label": "Odoo environments",
+   "sublabel": "PRD / STG / DEV",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/project-workload.mjs",
+     "line": 149
+    }
+   ]
+  },
+  {
+   "id": "jobs",
+   "type": "backend",
+   "label": "Build, backup, import Jobs",
+   "sublabel": "Python workers",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/builds.mjs",
+     "line": 836
+    },
+    {
+     "path": "apps/portal/chart/templates/project-backups.yaml",
+     "line": 10
+    }
+   ]
+  },
+  {
+   "id": "odb",
+   "type": "database",
+   "label": "Per-environment PostgreSQL",
+   "sublabel": "CNPG cluster each",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/project-workload.mjs",
+     "line": 149
+    }
+   ]
+  },
+  {
+   "id": "store",
+   "type": "backend",
+   "label": "Store web + worker",
+   "sublabel": "odootec-store",
+   "sources": [
+    {
+     "path": "apps/store/chart/templates/store.yaml",
+     "line": 8
+    },
+    {
+     "path": "apps/store/server/hmlab.mjs",
+     "line": 33
+    }
+   ]
+  },
+  {
+   "id": "sdb",
+   "type": "database",
+   "label": "odootec-store-db",
+   "sublabel": "CNPG",
+   "sources": [
+    {
+     "path": "apps/store/db/schema.psql",
+     "line": 3
+    }
+   ]
+  },
+  {
+   "id": "demos",
+   "type": "backend",
+   "label": "Demos portal",
+   "sublabel": "odootec-demos web + worker",
+   "sources": [
+    {
+     "path": "environments/hmlab-demos/portal.yaml",
+     "line": 1
+    },
+    {
+     "path": "apps/demos/server/engine.mjs",
+     "line": 34
+    }
+   ]
+  },
+  {
+   "id": "ddb",
+   "type": "database",
+   "label": "odootec-demos-db",
+   "sublabel": "CNPG",
+   "sources": [
+    {
+     "path": "apps/demos/db/schema.psql",
+     "line": 8
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "type": "backend",
+   "label": "Demo engine",
+   "sublabel": "demos-engine",
+   "sources": [
+    {
+     "path": "environments/hmlab-demos/engine.yaml",
+     "line": 1,
+     "end_line": 5
+    }
+   ]
+  },
+  {
+   "id": "demoproj",
+   "type": "backend",
+   "label": "Demo instances",
+   "sublabel": "demos-projects",
+   "sources": [
+    {
+     "path": "environments/hmlab-demos/engine.yaml",
+     "line": 4
+    }
+   ]
+  },
+  {
+   "id": "sftp",
+   "type": "backend",
+   "label": "SFTP gateway",
+   "sublabel": "hmlab-sftp",
+   "sources": [
+    {
+     "path": "apps/sftp-gateway/chart/templates/gateway.yaml",
+     "line": 20
+    },
+    {
+     "path": "apps/sftp-gateway/server.mjs",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "s3",
+   "type": "database",
+   "label": "RustFS backups",
+   "sublabel": "S3-compatible",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/backup-s3.mjs",
+     "line": 9
+    }
+   ]
+  },
+  {
+   "id": "registry",
+   "type": "cloud",
+   "label": "Private registry",
+   "sublabel": "hmlab-registry",
+   "sources": [
+    {
+     "path": "providers/hmlab/registry/chart/templates/registry.yaml",
+     "line": 24
+    }
+   ]
+  },
+  {
+   "id": "ci",
+   "type": "cloud",
+   "label": "GitHub Actions",
+   "sublabel": "CI + publish",
+   "sources": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "line": 47
+    },
+    {
+     "path": ".github/workflows/publish-images.yml",
+     "line": 94,
+     "label": "push digest"
+    }
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "hmlab-platform",
+   "wraps": [
+    "ui",
+    "portal",
+    "pdb"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "hmlab-projects",
+   "wraps": [
+    "odoo",
+    "jobs",
+    "odb"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "odootec-store",
+   "wraps": [
+    "store",
+    "sdb"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "odootec-demos",
+   "wraps": [
+    "demos",
+    "ddb"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "from": "browser",
+   "to": "gateway",
+   "label": "HTTPS",
+   "variant": "emphasis"
+  },
+  {
+   "from": "gateway",
+   "to": "ui",
+   "label": "pages"
+  },
+  {
+   "from": "gateway",
+   "to": "portal",
+   "label": "/api, webhooks",
+   "variant": "emphasis"
+  },
+  {
+   "from": "gateway",
+   "to": "store",
+   "label": "store host"
+  },
+  {
+   "from": "gateway",
+   "to": "demos",
+   "label": "demos host"
+  },
+  {
+   "from": "gateway",
+   "to": "odoo",
+   "label": "tenant hosts"
+  },
+  {
+   "from": "github",
+   "to": "portal",
+   "label": "push webhook",
+   "variant": "dashed"
+  },
+  {
+   "from": "portal",
+   "to": "github",
+   "label": "installation token"
+  },
+  {
+   "from": "portal",
+   "to": "pdb",
+   "label": "SQL"
+  },
+  {
+   "from": "portal",
+   "to": "jobs",
+   "label": "create Jobs",
+   "variant": "emphasis"
+  },
+  {
+   "from": "jobs",
+   "to": "odoo",
+   "label": "roll out"
+  },
+  {
+   "from": "odoo",
+   "to": "odb",
+   "label": "SQL"
+  },
+  {
+   "from": "jobs",
+   "to": "s3",
+   "label": "backups",
+   "variant": "dashed"
+  },
+  {
+   "from": "store",
+   "to": "sdb",
+   "label": "SQL"
+  },
+  {
+   "from": "store",
+   "to": "portal",
+   "label": "managed-saas API",
+   "variant": "security"
+  },
+  {
+   "from": "demos",
+   "to": "ddb",
+   "label": "SQL"
+  },
+  {
+   "from": "demos",
+   "to": "engine",
+   "label": "managed-saas API",
+   "variant": "security"
+  },
+  {
+   "from": "engine",
+   "to": "demoproj",
+   "label": "create"
+  },
+  {
+   "from": "sftp",
+   "to": "s3",
+   "label": "sealed uploads",
+   "variant": "dashed"
+  },
+  {
+   "from": "ci",
+   "to": "registry",
+   "label": "push by digest"
+  },
+  {
+   "from": "odoo",
+   "to": "registry",
+   "label": "pull images",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Helm releases",
+   "items": [
+    "platform-setup, platform-ui-preview, hmlab-terminal-assets (hmlab-platform)",
+    "odootec-store \u00b7 odootec-demos \u00b7 demos-engine \u00b7 hmlab-sftp \u00b7 hmlab-registry",
+    "Deploy is a separate helm upgrade; CI never deploys"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Trust crossings",
+   "items": [
+    "Store and Demos call only /api/internal/managed-saas",
+    "GitHub webhooks are HMAC-verified per repository",
+    "Registry push only from main (registry-publish environment)"
+   ]
+  }
+ ]
+}

@@ -3,6 +3,15 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Docs: code diagrams in `docs/diagrams/` (2026-11-28) — documentation only, nothing deployed
+
+Mermaid diagrams for the overall architecture, the portal, UI, Store, Demos and SFTP modules, and four
+flows: SaaS or demo provisioning, platform push → CI → image → deploy, project push → build → rollout,
+and Staging → Production promotion. There are also four offline interactive views made with Archify,
+pinned at v3.3.2 (`a0199aa`). Every diagram has a Sources table, and the Archify views cite
+`path:line` at `024b153`. See `docs/diagrams/README.md` for how to regenerate them. The active next
+action below is unchanged.
+
 ## Deployed: audit run 8 hardening — `odootec-store` 84, `odootec-demos` 18, `hmlab-sftp` 7 (2026-11-28)
 
 Source changes from the run 8 hardening notes ([run 8](security/AUDIT-2026-11-28-RUN8.md)), merged in #581

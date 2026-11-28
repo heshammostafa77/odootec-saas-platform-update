@@ -1,0 +1,210 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Managed SaaS provisioning",
+  "output": "docs/diagrams/interactive/saas-provisioning.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "git@github-odootec-saas:heshammostafa77/odootec-saas-platform.git",
+   "link_mode": "local-only",
+   "revision": "024b153fec2f191ee8ad8c2cb9603e2c0ff5fae8"
+  }
+ },
+ "participants": [
+  {
+   "id": "cust",
+   "type": "external",
+   "label": "Customer",
+   "sublabel": "Store site"
+  },
+  {
+   "id": "admin",
+   "type": "external",
+   "label": "Store admin",
+   "sublabel": "Requests"
+  },
+  {
+   "id": "web",
+   "type": "frontend",
+   "label": "Store web",
+   "sublabel": "server/app.mjs",
+   "sources": [
+    {
+     "path": "apps/store/server/app.mjs",
+     "line": 1
+    }
+   ]
+  },
+  {
+   "id": "sdb",
+   "type": "database",
+   "label": "odootec-store-db",
+   "sublabel": "jobs table",
+   "sources": [
+    {
+     "path": "apps/store/db/schema.psql",
+     "line": 47
+    }
+   ]
+  },
+  {
+   "id": "wk",
+   "type": "backend",
+   "label": "Store worker",
+   "sublabel": "jobs.mjs",
+   "sources": [
+    {
+     "path": "apps/store/server/jobs.mjs",
+     "line": 36,
+     "label": "claim job"
+    }
+   ]
+  },
+  {
+   "id": "portal",
+   "type": "backend",
+   "label": "Portal",
+   "sublabel": "managed-saas.mjs",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/managed-saas.mjs",
+     "line": 13
+    },
+    {
+     "path": "apps/store/server/hmlab.mjs",
+     "line": 33
+    }
+   ]
+  },
+  {
+   "id": "k8s",
+   "type": "cloud",
+   "label": "hmlab-projects",
+   "sublabel": "CNPG + build Jobs",
+   "sources": [
+    {
+     "path": "apps/portal/chart/app/project-workload.mjs",
+     "line": 149
+    },
+    {
+     "path": "apps/portal/chart/app/saas-steps.mjs",
+     "line": 19,
+     "label": "build phases"
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 164,
+   "to": 286,
+   "label": "Order and approval"
+  },
+  {
+   "from": 290,
+   "to": 554,
+   "label": "Provision and poll"
+  }
+ ],
+ "messages": [
+  {
+   "from": "cust",
+   "to": "web",
+   "y": 174,
+   "label": "order: package, term, seats",
+   "variant": "emphasis"
+  },
+  {
+   "from": "web",
+   "to": "sdb",
+   "y": 206,
+   "label": "subscription request",
+   "variant": "default"
+  },
+  {
+   "from": "admin",
+   "to": "web",
+   "y": 238,
+   "label": "approve",
+   "variant": "security"
+  },
+  {
+   "from": "web",
+   "to": "sdb",
+   "y": 270,
+   "label": "queue provision job",
+   "variant": "default"
+  },
+  {
+   "from": "wk",
+   "to": "sdb",
+   "y": 302,
+   "label": "claim job (SKIP LOCKED)",
+   "variant": "default"
+  },
+  {
+   "from": "wk",
+   "to": "portal",
+   "y": 334,
+   "label": "POST managed-saas",
+   "variant": "emphasis",
+   "note": "Idempotency-Key = request id"
+  },
+  {
+   "from": "portal",
+   "to": "k8s",
+   "y": 390,
+   "label": "repo, CNPG, first build",
+   "variant": "emphasis",
+   "note": "build: queued, checking, deploying"
+  },
+  {
+   "from": "wk",
+   "to": "portal",
+   "y": 446,
+   "label": "GET status (poll)",
+   "variant": "dashed"
+  },
+  {
+   "from": "portal",
+   "to": "wk",
+   "y": 478,
+   "label": "ready + instance URL",
+   "variant": "return"
+  },
+  {
+   "from": "wk",
+   "to": "sdb",
+   "y": 510,
+   "label": "subscription active",
+   "variant": "default"
+  },
+  {
+   "from": "wk",
+   "to": "cust",
+   "y": 542,
+   "label": "ready email",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Ownership",
+   "items": [
+    "Store keeps the request, approval and email queue",
+    "Portal owns repository, PRD workload, database, hostname and backups"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Recovery",
+   "items": [
+    "Store retry reaches saas-retry.mjs",
+    "A first PRD build may rerun after rollback"
+   ]
+  }
+ ]
+}
