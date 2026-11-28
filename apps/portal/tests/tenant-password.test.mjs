@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pbkdf2Sync } from 'node:crypto';
-import { adminPasswordSql, odooHashPattern, odooPasswordHash, tenantPassword } from '../chart/app/tenant-password.mjs';
+import { adminHashCheckSql, adminPasswordSql, odooHashPattern, odooPasswordHash, tenantPassword } from '../chart/app/tenant-password.mjs';
 import { managedSaasRoutes } from '../chart/app/managed-saas.mjs';
 
 test('the Odoo hash is passlib pbkdf2_sha512 with Odoo\'s 600 000 rounds', () => {
@@ -25,7 +25,7 @@ test('the SQL only targets base.user_admin and refuses anything but a hash', () 
   assert.throws(() => adminPasswordSql('plain-password'), /Invalid Odoo password hash/);
 });
 
-function harness({ secret = 200, label = 'saas-x', primary = 'saas-x-db-1', patch = 200, login = 'owner@example.test' } = {}) {
+function harness({ secret = 200, label = 'saas-x', primary = 'saas-x-db-1', patch = 200, login = 'owner@example.test', applied = '' } = {}) {
   const calls = [], set = [];
   const kubernetes = async (path, body, method) => {
     calls.push([method ?? 'GET', path, body]);
@@ -35,7 +35,7 @@ function harness({ secret = 200, label = 'saas-x', primary = 'saas-x-db-1', patc
     if (method === 'PATCH') return { status: patch, data: { metadata: { resourceVersion: '41' } } };
     return { status: 404 };
   };
-  const reset = tenantPassword({ kubernetes, credential: () => 'n'.repeat(43),
+  const reset = tenantPassword({ kubernetes, credential: () => 'n'.repeat(43), hashApplied: async () => applied,
     setPassword: async (namespace, pod, hash) => { set.push([namespace, pod, hash]); return login; } });
   return { run: () => reset({ project: 'saas-x', workloadNamespace: 'hmlab-projects' }, 'hmlab-projects'), calls, set };
 }
@@ -95,4 +95,17 @@ test('the internal route is POST only and needs the integration token', async ()
   assert.equal((await call('GET', 'Bearer integration-token')).status, 405);
   assert.deepEqual(await call('POST', 'Bearer integration-token'), { status: 200, body: { login: 'a@example.test' } });
   assert.deepEqual(seen, [id]);
+});
+
+test('a lost confirmation is checked in the database before any rollback (audit run 3)', async () => {
+  let h = harness({ login: null, applied: 'owner@example.test' });
+  assert.deepEqual(await h.run(), { status: 200, body: { login: 'owner@example.test' } });
+  assert.equal(h.calls.filter(([method]) => method === 'PATCH').length, 1, 'the new password stays: Odoo has it');
+  h = harness({ login: null, applied: null });
+  const unknown = await h.run();
+  assert.equal(unknown.status, 502);
+  assert.match(unknown.body.error, /could not be checked/);
+  assert.equal(h.calls.filter(([method]) => method === 'PATCH').length, 1, 'no rollback when the outcome is unknown');
+  assert.match(adminHashCheckSql(odooPasswordHash('example-only')), /^SELECT coalesce\(\(SELECT login FROM res_users WHERE password='\$pbkdf2-sha512\$/);
+  assert.throws(() => adminHashCheckSql("x' OR '1'='1"), /Invalid Odoo password hash/);
 });

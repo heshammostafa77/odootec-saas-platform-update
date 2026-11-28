@@ -63,3 +63,18 @@ test('System panels follow Odoo.sh; the old System panels stay available by titl
   assert.deepEqual(titled.panels.map(panel => panel.title), ['Memory working set', 'CPU usage', 'Pod disk operations', 'Pod disk throughput']);
   assert.deepEqual(titled.panels[0].series.map(series => series.name), ['Odoo', 'PostgreSQL']);
 });
+
+test('Monitor pod patterns match only the environment\'s own pods, never a project whose name extends it (audit run 3)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const definitions = JSON.parse(gunzipSync(readFileSync(new URL('../chart/app/project-monitor.json.gz', import.meta.url))));
+  const exprs = definitions.flatMap(p => (p.targets || []).map(t => t.expr));
+  const patterns = [...new Set(exprs.flatMap(e => [...e.matchAll(/(?:pod|persistentvolumeclaim)=~"([^"]+)"/g)].map(m => m[1])))];
+  assert.ok(patterns.length >= 3);
+  const own = ['a-odoo-6f4f449bbc-ss5sg', 'a-odoo-7d6c94zzvb', 'a-db-1'], others = ['a-odoo-x-odoo-6f4f449bbc-ss5sg', 'a-odoo-x-db-1', 'a-odoo-x-odoo-7d6c94zzvb'];
+  for (const pattern of patterns) {
+    const re = new RegExp('^(?:' + pattern.replaceAll('${environment:regex}', 'a') + ')$');
+    assert.ok(own.some(name => re.test(name)), pattern + ' matches an own pod');
+    for (const name of others) assert.equal(re.test(name), false, pattern + ' must not match ' + name);
+  }
+});
