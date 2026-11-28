@@ -214,6 +214,8 @@ export function demosApp({ db, engine, env = process.env }) {
     const passwordHash = await hashPassword(req.body.password);
     const token = newToken(), key = digest(token);
     await transaction(db, async client => {
+      // One request per address at a time, so concurrent requests cannot pass the cap together (security audit run 9).
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_demos.signup:' || $1))", [email]);
       await client.query('DELETE FROM pending_signups WHERE expires_at<=now()');
       if ((await client.query('SELECT 1 FROM accounts WHERE email=$1', [email])).rowCount) {
         await enqueue(client, 'exists', 'exists:' + digest(email + ':' + new Date().toISOString().slice(0, 13)), { email });

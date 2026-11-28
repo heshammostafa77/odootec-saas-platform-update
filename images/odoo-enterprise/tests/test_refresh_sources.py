@@ -49,6 +49,22 @@ class RefreshSourcesTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 refresh_sources.normalize(link('a/b', target), 'x/')
 
+    def test_symlinks_cannot_chain_out_of_the_source(self):
+        def link(name, target):
+            member = tarfile.TarInfo(name)
+            member.type, member.linkname = tarfile.SYMTYPE, target
+            return member
+        # p/q/y -> ../../r and p/q/w -> y/../.. each pass the lexical check, but w resolves through y to the
+        # parent of the tree. Either order is refused.
+        for first, second in ((('p/q/y', '../../r'), ('p/q/w', 'y/../..')), (('p/q/w', 'y/../..'), ('p/q/y', '../../r'))):
+            links = {}
+            refresh_sources.normalize(link(*first), 'x/', links=links)
+            with self.assertRaises(SystemExit):
+                refresh_sources.normalize(link(*second), 'x/', links=links)
+        links = {}
+        for name, target in (('a/one', 'b/file'), ('a/two', 'b/other'), ('c', 'a/b')):
+            refresh_sources.normalize(link(name, target), 'x/', links=links)
+
     def test_checkout_must_match_version_and_be_clean(self):
         checkout = make_checkout(self.dir / 'ee', '20.0')
         self.assertEqual(len(refresh_sources.check_checkout(checkout, '20.0', 'web_enterprise/__manifest__.py')), 40)
