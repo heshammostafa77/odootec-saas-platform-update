@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: audit hardening — `platform-setup` 333, `demos-engine` 31, `odootec-demos` 17 (2026-11-28)
+
+- **Code (owner approved merge and deploy):** PR #578 (`98e2bf9`), the optional hardening from audit run 7:
+  Demos sends at most 3 sign-up confirmation mails per address per hour; the portal refuses control characters and
+  line breaks in a managed subscription's company name; the SFTP chart refuses source networks wider than IPv4 /16 or
+  IPv6 /48 (the live `hmlab-sftp` values render unchanged, so no gateway deploy); the Demos Engine uses
+  `scopedJobDatabaseEgress: true`.
+- **Portal 332 → 333** (16:42:40–16:43:27 UTC): the render diff was `managed-saas.mjs.gz` and `checksum/app` only;
+  smoke start passed (and left nothing running); no active Job. Values are unchanged and the manifest equals the
+  render. `/healthz` 200, `/projects` 200, `/github/login` 303, `/api/projects` 200. Rollback: `helm rollback
+  platform-setup 332`.
+- **Demos Engine 30 → 31** (16:44:00–16:44:36 UTC): `--reset-then-reuse-values --set
+  github.provisioning.scopedJobDatabaseEgress=true`. No demo Job or build pod was running. The render diff was
+  `github.json`, `managed-saas.mjs.gz`, the checksum and `project-build-isolation`, which now allows build pods DNS only.
+  Each demo's own `-job-db` policy covers its database. The pod is ready with a clean log, and the 8 demo pods kept
+  running. The setting is also recorded in `environments/hmlab-demos/engine.yaml`. Rollback: `helm rollback
+  demos-engine 30`.
+- **Demos 16 → 17** (16:45:57–16:46:13 UTC): image `sha256:02f8527c…` (publish run 46166559187); the diff was the image
+  only. Pages 200, a clean log, and confirming a sign-up without the password is still refused. Rollback: `helm
+  rollback odootec-demos 16`.
+
 ## Deployed: SFTP gateway `hmlab-sftp` 6 — silent connections cannot hold the client slots (2026-11-28)
 
 - **Code (owner approved merge and deploy):** PR #573 (`cdb2770`) fixes the run 7 lead
@@ -9076,9 +9097,8 @@ for the pending list. The items below are HMLAB work.
 **Done (2026-11-28): audit runs 5–7 fixes deployed** (`platform-setup` 332, `odootec-store` 83, `odootec-demos` 16,
 `demos-engine` 30 on current `main`, `hmlab-sftp` 6) and customer report v1.4 issued in the repository. Orphaned Staging
 backup check (read-only, portal's own credential, 2026-11-28): the bucket holds one `*-stg-<12 hex>/` folder, and its
-Staging is live, so there is nothing to clean. Optional hardening from the audits (not scheduled): per-address cap on
-Demos verify mails, `scopedJobDatabaseEgress: true` for the Demos Engine, control characters refused in Store-supplied
-company names on the portal, broad-CIDR refusal in the SFTP chart.
+Staging is live, so there is nothing to clean. The optional hardening from the audits is deployed too
+(portal 333, Demos Engine 31, Demos 17).
 
 **Pending (added 2026-11-28): customer security questionnaire answer set.** Draft ready answers (about 60–80) for
 the standard questionnaires customers send (SIG Lite, CSA CAIQ): access control, encryption, backups, incident
