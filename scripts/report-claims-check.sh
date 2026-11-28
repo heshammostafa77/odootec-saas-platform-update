@@ -15,6 +15,9 @@ set -uo pipefail
 PLATFORM_NS=${PLATFORM_NS:-hmlab-platform}
 PROJECTS_NS=${PROJECTS_NS:-hmlab-projects}
 PORTALS=${PORTALS:-"portal.dev.odootec.com store.dev.odootec.com portal.demos.dev.odootec.com"}
+# Further pages whose headers must match (the React UI releases on the portal host). Browsers keep the latest
+# HSTS header for a host, so one short value on any route weakens the whole host.
+HEADER_PAGES=${HEADER_PAGES:-"portal.dev.odootec.com/projects portal.dev.odootec.com/ui-preview/ portal.dev.odootec.com/ui-cc/ portal.dev.odootec.com/ui-pb/ portal.dev.odootec.com/ui-ss/"}
 TEST_ODOO_HOST=${TEST_ODOO_HOST:-build-e2e-test.dev.odootec.com}
 REPLICATED_DBS=${REPLICATED_DBS:-"hmlab-platform/platform-db odootec-store/odootec-store-db"}
 CONTEXT=${KUBE_CONTEXT:-kubernetes-admin@kubernetes}
@@ -42,7 +45,7 @@ https_redirect() { local h code failed=''
   for h in $PORTALS; do code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://$h/"); [[ $code =~ ^30[18]$ ]] || failed+=" $h:$code"; done
   [ -z "$failed" ] || { echo "$failed"; return 1; }; }
 security_headers() { local h hdr failed=''
-  for h in $PORTALS; do hdr=$(curl -s -D - -o /dev/null -m 10 "https://$h/login" | tr -d '\r' | tr 'A-Z' 'a-z')
+  for h in $(printf '%s/login ' $PORTALS) $HEADER_PAGES; do hdr=$(curl -s -D - -o /dev/null -m 10 "https://$h" | tr -d '\r' | tr 'A-Z' 'a-z')
     grep -Eq '^strict-transport-security: max-age=(3153[6-9][0-9]{3}|[4-9][0-9]{7,})' <<<"$hdr" || failed+=" $h:hsts"
     grep -q '^content-security-policy: ' <<<"$hdr" || failed+=" $h:csp"
     grep -q '^x-frame-options: deny' <<<"$hdr" || failed+=" $h:x-frame-options"
@@ -55,7 +58,7 @@ default_deny_ingress() { local ns missing=''
 if [ -z "${REPORT_CHECK_SKIP_NETWORK:-}" ]; then
   check 4.1 'Only TLS 1.2 and 1.3 accepted on the portals' tls_only_12_13
   check 4.1 'HTTP permanently redirected to HTTPS' https_redirect
-  check 4.1 'HSTS (1 year), CSP, X-Frame-Options DENY, nosniff' security_headers
+  check 4.1 'HSTS (1 year), CSP, X-Frame-Options DENY, nosniff (sign-in and React pages)' security_headers
 else na 4.1 'TLS, redirect and header checks (REPORT_CHECK_SKIP_NETWORK set)'; fi
 check 4.1 'Default-deny ingress in platform, projects, Store and Demos namespaces' default_deny_ingress
 

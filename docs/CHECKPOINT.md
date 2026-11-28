@@ -3,6 +3,24 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: HSTS one year on the React UI releases (2026-11-28)
+
+- **Problem:** `platform-ui-preview`, `ui-cc`, `ui-pb` and `ui-ss` were installed with `gateway.hsts: max-age=300`, so
+  `/projects`, `/ui-preview/`, `/ui-cc/`, `/ui-pb/` and `/ui-ss/` sent a 5-minute HSTS header. Report v1.3 (4.1)
+  and the landing page promise one year. Browsers keep the latest header for a host, so this weakened the whole
+  portal host. The claim check looked only at `/login` (one year, from `platform-setup`).
+- **Code (PR #560, `992aa70`, owner approved):** the UI chart refuses `gateway.hsts` shorter than one year;
+  `apps/ui/environments/hmlab-live.yaml` records `max-age=31536000`; `scripts/report-claims-check.sh` 4.1 also checks
+  the five React pages. Before the fix it failed on all five (23/24).
+- **Deploy (values only):** each chart was packaged with the assets from its live ConfigMap. With the installed values
+  each render equalled `helm get manifest`; the new render changed only the HTTPRoute HSTS line. Upgraded with
+  `--reset-then-reuse-values --set gateway.hsts=max-age=31536000 --wait --rollback-on-failure` (11:56:14–11:56:23
+  UTC): `platform-ui-preview` 140 → **141**, `ui-cc`, `ui-pb`, `ui-ss` 3 → **4**. Each manifest equals its planned
+  render. All other values are unchanged, and no pod restarted.
+- **After:** all five React pages, `/login` and `/github/login` send `max-age=31536000`; `report-claims-check.sh` **24/24**.
+  Rollback (restores 300): `helm rollback platform-ui-preview 140`, `helm rollback ui-cc 3` (likewise `ui-pb`, `ui-ss`).
+  The chart now refuses the old value on a fresh render, so a rollback is only for an emergency.
+
 ## Deployed: `platform-ui-preview` 140 — landing page features and Security section (2026-11-28)
 
 - **From `main` `8fe482c` (PR #558, owner approved merge and deploy).** The signed-out landing page now describes
@@ -18,12 +36,21 @@ note and that action preserve deployment and verification history.
   changed (277,825 → 281,216 bytes, under the 280 KiB budget). Portal `/projects` 200, `/github/login` 303,
   `/ui-preview/` 200. Checked live: the menu shows Features, How it works, Security and FAQ, and Security scrolls to
   the section. Rollback: `helm rollback platform-ui-preview 139 -n hmlab-platform`.
-- **Open: HSTS on the React routes is 5 minutes, not one year.** `portal.dev.odootec.com/projects` and
-  `/ui-preview/` send `strict-transport-security: max-age=300`. Release `platform-ui-preview` sets its installed value
-  `gateway.hsts: max-age=300`. `/` and `/login` (served by `platform-setup`) send `max-age=31536000`. Report v1.3
-  (4.1) and the landing page say one year. `scripts/report-claims-check.sh` checks only `/login`, so it did not
-  catch this. Proposed fix: owner-approved values change `gateway.hsts=max-age=31536000` on `platform-ui-preview`,
-  and extend the claim check to `/projects`. Not changed in this deploy.
+- **Found after the deploy:** the React routes sent HSTS `max-age=300`, not one year. Fixed the same day; see the
+  section above.
+
+## Orphaned backups of 8 deleted projects deleted (2026-11-28, owner-approved)
+
+- On the owner's decision ("delete them now"), the current objects under `portal-project-backups/<name>/` for the 8
+  deleted, claimable names were deleted with the portal's own credential from inside the portal pod: 92 objects (46
+  backup archives and their metadata). Checked first: no catalog record and no running environment for any of them.
+  Afterwards none of the 8 prefixes lists anything.
+- **Not purged:** the bucket is versioned and object-locked, and the portal credential cannot list or delete object
+  versions, so each delete left a delete marker; the old versions stay until purged with the storage admin key
+  (offline) once their lock has expired, or by a bucket lifecycle rule.
+- The 2 Staging folders of deleted projects (`hmlab-ee18-verify-stg-…`, `hmlab-project-test-stg-…`, 1 backup each)
+  were deleted the same way afterwards, also owner-approved (4 objects; no record or environment referred to them).
+- **Left:** only the 16 retired `saas-*` folders (names creators cannot use; retirement keeps final backups by design).
 
 ## Deployed: `hmlab-terminal-assets` 3 and `platform-setup` 329 — audit run 3 hardening (2026-11-28)
 
@@ -97,7 +124,7 @@ note and that action preserve deployment and verification history.
 - **Fix (PR):** project creation refuses a name that has stored backups (or Staging backups) but no record, before
   any trial or quota is used; Delete Project removes the project's audit rows; new backups carry the project's
   record uid (`recordUid`), and list, download and restore skip backups with another uid.
-- **Owner decision pending:** keep or delete the 8 orphaned backup folders (unreachable through the portal now). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
+- **Owner decision taken:** the 8 orphaned folders were deleted on 2026-11-28 (see above). Release record budget: 943 288 of 943 718 bytes; the next portal feature needs room (split assets).
 
 ## Monthly report claim check (2026-11-28)
 
@@ -699,7 +726,6 @@ module installs or upgrades) or **Code and data**:
   (`BUILD_TESTED_MODULES:["e2e_probe"]`, "TestProbe.test_release_record … AssertionError") in 36 s; PRD kept serving.
 - Results of the full push/merge/failure run: `docs/testing/portal-browser-test-plan.md` section 10.
 
-
 Found by the Chrome end-to-end run on `build-e2e-test` (scenario 7): a push to PRD that only broke a test
 (`e2e_probe/tests/test_probe.py`, no version bump) deployed, because the check ran `--test-tags` only for modules
 the plan installs or upgrades, and a code-only push has none. Odoo.sh runs the tests of changed modules too.
@@ -722,7 +748,6 @@ the plan installs or upgrades, and a code-only push has none. Odoo.sh runs the t
 - **Checked in Chrome:** `build-e2e-test` PRD Backups has no "Kubernetes" text (the old import shows "The import
   service could not complete this step."); none of the 20 History commit lines has a `Merged-by:`/`Rolled-back-by:`
   tooltip.
-
 
 Read-only Claude in Chrome run on `build-e2e-test` (plan `docs/testing/portal-browser-test-plan.md`): navigation,
 History, Connect as, Builds, Roll back preview, build logs, Create Staging name checks, merge preview, Backups
@@ -749,7 +774,6 @@ Deploy: `platform-setup` (builds, imports, public-text) and `platform-ui-preview
 - Noticed: that digest message was copied from Production with the Staging database, so its links point to the
   Production host (`build-e2e-test.dev.odootec.com`). Messages Staging itself creates use the Staging URL.
 
-
 Found by the first Claude in Chrome test run on `build-e2e-test` (test plan `docs/testing/portal-browser-test-plan.md`):
 opening a message in **Mails** never finished ("Loading message…") and Chrome hung until the owner ended it. Cause:
 `MailRow` passed `useRemote` an inline parse function; `useRemote` listed `parse` as a dependency, so every render
@@ -771,7 +795,6 @@ portal was healthy, no session was left open on STG-1's database, and the portal
   `/api/project-mails` 403 without a session. **Run in the live portal pod** (its service account, `psqlRead`):
   `build-e2e-test-stg-62c6021d77cd` → 200, 1 message ("My Company: Your Odoo Periodic Digest"), body 200 (27,971
   chars); `odootec-platform-project-1-stg-532eaabd9574` → 200, Mail not installed. Not viewed in a browser yet.
-
 
 From `docs/FUTURE-ENHANCEMENTS.md` item 3 (Staging part; Development waits for running Development environments).
 Owner chose reading Odoo's own queue over an SMTP catcher. Checked live: neutralized Staging databases keep each
@@ -799,7 +822,6 @@ outgoing message in `mail_mail` (state `exception`, "Connection refused" to the 
   `/projects` 200; no backup-scheduler errors after a full reconcile; still 9 daily CronJobs (Production only).
   Not tried on a Staging environment yet.
 
-
 From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 5 items left). A configured Staging branch's Backups tab lists its
 own backups (manual and pre-import safety), with **Create Backup** and **Download**; no daily schedule, no Restore.
 
@@ -824,7 +846,6 @@ own backups (manual and pre-import safety), with **Create Backup** and **Downloa
   Manifests equal renders; values unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200; the served
   bundle has the action. No startup errors. Not tried on a Staging environment yet.
 
-
 From `docs/FUTURE-ENHANCEMENTS.md` (removed there; 6 items left). On a Staging branch, Backups → **Load a Production
 backup…** lists the Production backups (Admins); **Check backup** then the existing **Review and import** replace the
 Staging database with it.
@@ -846,7 +867,6 @@ Staging database with it.
   (10:55:19–10:56:01 UTC). Diff: `project-import-worker` `import.py`, checksum. Manifest equals render; values
   unchanged; `/api/projects` 200, `/github/login` 303, `/projects` 200; the live import worker has the change.
   The next restore or import shows the real timings.
-
 
 The owner's restore took 7 min 32 s with Odoo stopped about 4 min 10 s: validate 181 s, safety backup 8 s,
 apply 207 s, for a 4 MiB backup (34 MB SQL, about 8,500 statements). Cause: `import-worker.py` `restore()` replays the
@@ -872,7 +892,6 @@ per-relation lock limit for very large databases (not seen yet).
 - The restore itself (`build-e2e-test` PRD, "Test Backup" of 2026-11-25 12:29) completed at 10:27:41 UTC; Odoo 1/1,
   `/web/login` 200.
 
-
 The owner's first real restore (`build-e2e-test` PRD, manual backup "Test Backup" of 2026-11-25 12:29) passed
 validation in 3 minutes (10:20:09–10:23:14 UTC; 66 attachments, 54 modules) and waits at Review and import. Its
 report said `"mailServersDisabled": true`: `import-worker.py` wrote it as a constant for every import. It now follows
@@ -889,7 +908,6 @@ were kept; not provable on this project, which has no mail servers. Deploying ne
   `/api/projects` 200, `/github/login` 303, `/projects` 200, `/api/project-imports/restore` 403 without a session;
   the served bundle has the dialog; `hmlab-projects/project-import-worker` has the own-backup mail fix. No startup errors.
   Not tried live yet (suggested: `build-e2e-test` PRD, its latest daily backup).
-
 
 From `docs/FUTURE-ENHANCEMENTS.md` (was item 2; now removed there). **Restore…** on each completed Production backup
 row (project Admins). It reuses the Import Database pipeline with the stored archive as the source, no upload:
@@ -982,7 +1000,6 @@ with the outage error and passes on the fix (`/healthz 503`: no database). **Run
   `/projects`, `/infrastructure`, `/login` 200; CSP still enforced (`/login`, `/`, `/infrastructure`). The served
   bundle has the new name messages. No startup errors in the portal log. Not tried in a browser by the owner yet.
 
-
 Owner report: Create Staging gives no message for an invalid name, and a duplicate name is not blocked in the UI.
 Findings:
 
@@ -1022,7 +1039,6 @@ Fix:
 - **Real log:** `build-e2e-test`'s last 3000 lines (about 4 hours) held 34 non-probe lines; the view now shows those
   34 and no probe line. Before, the 500-line window was almost only probes.
 - **Existing environments** keep the `/web/login` readiness probe until their next build (by design; no restarts).
-
 
 Owner report: the health check spams `odoo.log` (`/web/login` every 5 s). Cause: environments behind Envoy (all 19
 live) had `readinessProbe` `httpGet /web/login?db=odoo` every 5 s for the pod's life: 720 of 729 log lines an hour
@@ -3443,7 +3459,6 @@ releases `platform-setup` 223, `platform-ui-preview` 81, `hmlab-terminal-assets`
 
 ### Build history
 
-
 **Install progress (2026-11-19, evening):** PRs #198–#201 and #204 are merged, and
 `odootec_hr_demo` #1 makes the HR repository a minimal Odoo 20 template.
 
@@ -5456,7 +5471,6 @@ workloads can restart on the surviving workers. Chrome verified all presets,
 custom targets, plans with zero capacity and manual mode. Portal UI **57**
 is the rollback point.
 
-
 On November 14, Portal UI **63** rolled out calculator commit `e079d22`.
 Helm lint passed, the rendered changes were limited to the static assets and
 Deployment asset mount, and installed values matched before and after. The
@@ -6593,7 +6607,6 @@ workspace; **Open Odoo** uses the existing pilot URL. No workload, route, Store
 order or customer data was changed. The Construction template stays in the
 normal Projects list. See `scripts/link-saas-workspace.psql` and the
 [managed provisioning runbook](MANAGED-SAAS-PROVISIONING.md) for the binding.
-
 
 
 ## Managed provisioning from SaaS approvals
@@ -9059,7 +9072,6 @@ lab verification is not a peak-load benchmark. Keep the existing branch limits.
 Do not blindly reapply one-time migrations, change Staging profiles or delete
 private recovery/backup files without reviewing their retention and restore needs.
 
-
 ## Managed SaaS clients retired (2026-11-22)
 
 The owner retired every managed SaaS client through Store Admin ahead of the owner move. Verified on
@@ -9828,7 +9840,6 @@ then deployed live in 64 s; the install check passed and the module appeared
 as available in Apps. The project was deleted through the portal (15 resources
 removed, no PersistentVolumes left); the GitHub repository is kept.
 
-
 ## Production runtime in Project Settings live (2026-11-17)
 
 PR #99 (merge `3543a10`) and fix PR #102 (merge `d94585b`): project owners switch
@@ -10133,7 +10144,6 @@ the mid-transfer hangs seen since CI moved to HMLAB. Owner approved: both VMs no
 to 1452 in the firewall (`chain clamp`, applied live, counter rising) and set
 `net.ipv4.tcp_mtu_probing=1`. Not proven to be the only cause; watch whether hangs stop. The
 FortiGate could clamp for the whole LAN.
-
 
 ## Store developer pilot banner and corner ribbon (2026-11-19)
 
