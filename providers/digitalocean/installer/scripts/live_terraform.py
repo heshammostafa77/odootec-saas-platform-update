@@ -46,7 +46,8 @@ def prepare_directory(config,state_backend,directory):
  path=Path(directory);data=load('infrastructure').terraform(config);data['terraform']['backend']=backend(state_backend)
  if path.exists():
   if not (path/'main.tf.json').is_file() or json.loads((path/'main.tf.json').read_text())!=data:raise Refused('Terraform working directory changed; do not overwrite installed state/configuration')
- else:path.mkdir(parents=True)
+ else:path.mkdir(parents=True,mode=0o700)
+ path.chmod(0o700)  # state, plans and provider credentials stay private to the operator (security audit run 8)
  private_write(path/'main.tf.json',data)
  lock=Path(__file__).resolve().parents[1]/'dependencies/terraform.lock.hcl'
  target=path/'.terraform.lock.hcl'

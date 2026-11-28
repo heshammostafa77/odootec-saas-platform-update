@@ -91,6 +91,9 @@ def source_revision():
     revision=subprocess.run(['git','-C',str(REPO),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip()
     dirty=subprocess.run(['git','-C',str(REPO),'status','--porcelain','--',*SOURCES],capture_output=True,text=True,check=True).stdout
     if dirty.strip():raise Refused('Portal sources have uncommitted changes; plan only from a committed revision')
+    # Only reviewed code: the revision must already be on main (security audit run 8).
+    if subprocess.run(['git','-C',str(REPO),'merge-base','--is-ancestor',revision,'origin/main'],capture_output=True).returncode:
+        raise Refused('Portal revision is not on origin/main; fetch, and plan only from a merged revision')
     return revision
 
 

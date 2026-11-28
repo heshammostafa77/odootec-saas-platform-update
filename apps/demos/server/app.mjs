@@ -222,6 +222,11 @@ export function demosApp({ db, engine, env = process.env }) {
         // inbox from this sender. The answer stays the same either way.
         await client.query('INSERT INTO pending_signups(token_hash,email,full_name,password_hash) VALUES ($1,$2,$3,$4)', [key, email, fullName, passwordHash]);
         await enqueue(client, 'verify', 'verify:' + key, { email, token });
+      } else {
+        // Capped: no new mail, but the latest request's name and password replace the waiting ones, so three requests
+        // from someone else cannot lock the address owner out for the hour. Each link still needs its mailbox, and now
+        // the newest requester's password (security audit run 8).
+        await client.query('UPDATE pending_signups SET full_name=$2,password_hash=$3 WHERE email=$1 AND expires_at>now()', [email, fullName, passwordHash]);
       }
     });
     res.status(202).json({ status:'verify' });

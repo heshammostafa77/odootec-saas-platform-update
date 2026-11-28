@@ -42,7 +42,8 @@ def safe_environment(*,terraform=False):
 
 def command(args,*,directory=None,input_data=None,terraform=False,timeout=120):
  # Capture and suppress tool output: even stderr can contain Secret/state values.
- try:r=subprocess.run(args,cwd=directory,input=input_data,capture_output=True,timeout=timeout,env=safe_environment(terraform=terraform))
+ # Files the tools write (Terraform plans, state copies) are private to the operator (security audit run 8).
+ try:r=subprocess.run(args,cwd=directory,input=input_data,capture_output=True,timeout=timeout,env=safe_environment(terraform=terraform),umask=0o077)
  except (OSError,subprocess.TimeoutExpired):raise Refused('Deployment tool unavailable or deadline exceeded; inspect private state') from None
  if r.returncode:raise Refused('Deployment tool refused the operation; raw output suppressed')
  if len(r.stdout)>64*1024*1024:raise Refused('Tool response exceeded the private response limit')

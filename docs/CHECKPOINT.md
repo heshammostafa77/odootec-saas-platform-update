@@ -3,6 +3,29 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Audit run 8 hardening (2026-11-28) — source only, not deployed
+
+Source changes from the run 8 hardening notes ([run 8](security/AUDIT-2026-11-28-RUN8.md)). Nothing is deployed yet:
+the Store, Demos and SFTP gateway changes need new images and Helm upgrades with owner approval.
+- **CI:** the publish job has `if: github.ref == 'refs/heads/main'`, and fails when the pushed image has no digest from
+  its own repository. A runner group is not available on a personal-account repository, so the run-id label and the
+  main-only `registry-publish` environment remain the controls.
+- **Images:** the Enterprise Dockerfile has no mutable `BASE_IMAGE` default (`build.py` passes a digest);
+  `refresh_sources.py` refuses symlinks that leave the source tree; the Odoo 17/18 entrypoint quotes `DB_ARGS`.
+- **Scripts:** more token shapes in `check-repository.py`; the monthly claims cron runs a private copy of the check and
+  alerts when `git fetch` fails; the claims backup check quotes its arguments; the Envoy pilot test streams the repo
+  copy of its ops script instead of a `/tmp` file.
+- **Store:** invitation accept takes the `admin_team` lock, so a removal in progress is seen.
+- **Demos:** a sign-up over the 3-mail cap updates the waiting requests' name and password instead of being dropped,
+  so someone else's requests cannot lock the address owner out for the hour.
+- **SFTP:** the chart accepts only well-formed IPv4 /16+ and global-unicast IPv6 /48+ sources (refuses
+  `::ffff:0:0/96`, `::/80`); `disconnect()` schedules its destroy timer once.
+- **DigitalOcean installer:** Terraform directory 0700 and tools run with umask 077; Helm rendering gets a scrubbed
+  environment; a portal revision must be an ancestor of `origin/main`.
+- **Not done (host or account settings, owner decisions):** pinning the runner and dind images (GitHub refuses
+  outdated runners, so `latest` stays and is rebuilt daily), rootless dind, per-controller tokens, a registry login
+  rate limit, per-project storage keys, removing the stale pilot manifests, and the remaining installer notes.
+
 ## Security audit run 8: CI, images, providers, scripts and fix revalidation (2026-11-28) — findings only
 
 - Quick, source-only, at `7272252`: 6 hunters and 1 critic. Summary: [run 8](security/AUDIT-2026-11-28-RUN8.md); run

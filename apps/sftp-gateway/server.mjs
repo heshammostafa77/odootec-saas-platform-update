@@ -81,7 +81,9 @@ export function gateway({root,hostKey,tls,token,capacityBytes,requireClientIPs=f
     const timer=setTimeout(()=>client.end(),10000);
     const closeFile=()=>{if(fd!==undefined){try{fsyncSync(fd);}finally{closeSync(fd);fd=undefined;handle=undefined;}}};
     // end() is only a half-close in ssh2; destroy the socket if the peer does not close it promptly.
-    const disconnect=()=>{allowed=false;try{closeFile();}catch{}client.end();setTimeout(()=>entry.socket.destroy(),CLOSE_GRACE_MS).unref();};
+    // Once per connection: the sweep calls this every second while an expired lease's client is still connected.
+    let closing=false;
+    const disconnect=()=>{allowed=false;try{closeFile();}catch{}if(closing)return;closing=true;client.end();setTimeout(()=>entry.socket.destroy(),CLOSE_GRACE_MS).unref();};
     client.on('error',()=>{});
     client.on('close',()=>{
       clearTimeout(timer);
