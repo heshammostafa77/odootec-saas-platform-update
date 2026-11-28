@@ -29,7 +29,8 @@ note and that action preserve deployment and verification history.
   Are there orphaned `*-stg-<12 hex>/` backup folders from earlier Delete Staging? They need a one-off cleanup
   decision. Are there pending Store invitations from removed administrators? They are refused now (inviter re-check).
 - **Small bug found:** `scripts/portal-smoke-start.sh` leaves its test portal listening on 18090/18091 after it exits
-  (the trap kills a variable that is never set), so a second run fails with `EADDRINUSE`. Stop the leftover `node
+  (`$pid` is the `( … ) &` subshell, so the trap kills it but not its `node` child), so a second run fails with
+  `EADDRINUSE`. Stop the leftover `node
   … portal-smoke/mounts.mjs server.mjs` before re-running.
 
 ## Security audit runs 5 (Store and Demos) and 6 (portal revalidation), 2026-11-28 — findings only, nothing changed
