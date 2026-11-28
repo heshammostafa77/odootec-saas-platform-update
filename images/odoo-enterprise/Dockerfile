@@ -1,4 +1,6 @@
-ARG BASE_IMAGE=docker.io/library/odoo:20.0-20261102
+# build.py passes the base by digest (docker.io/library/odoo@sha256:...). There is deliberately no default:
+# a direct build must name the base, so it cannot silently use a mutable tag.
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG ODOO_VERSION
 ARG ENTERPRISE_COMMIT

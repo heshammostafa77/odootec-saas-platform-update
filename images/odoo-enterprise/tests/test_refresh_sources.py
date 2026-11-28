@@ -39,6 +39,16 @@ class RefreshSourcesTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_symlinks_must_stay_inside_the_source(self):
+        def link(name, target):
+            member = tarfile.TarInfo(name)
+            member.type, member.linkname = tarfile.SYMTYPE, target
+            return member
+        self.assertEqual(refresh_sources.normalize(link('a/b/c', '../d'), 'x/').linkname, '../d')
+        for target in ('/etc/passwd', '../../d', 'e/../../../d'):
+            with self.assertRaises(SystemExit):
+                refresh_sources.normalize(link('a/b', target), 'x/')
+
     def test_checkout_must_match_version_and_be_clean(self):
         checkout = make_checkout(self.dir / 'ee', '20.0')
         self.assertEqual(len(refresh_sources.check_checkout(checkout, '20.0', 'web_enterprise/__manifest__.py')), 40)

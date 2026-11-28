@@ -1,8 +1,10 @@
 {{- $name := .Release.Name }}
 {{- $sources := default .Values.vpnCIDRs .Values.sourceCIDRs }}
 {{- if not $sources }}{{ fail "Set the approved SFTP client source CIDRs" }}{{ end }}
-{{- /* Approved sources must be narrow: IPv4 /16 or longer, IPv6 /48 or longer (audit run 7). */}}
-{{- range $sources }}{{ $bits := int (last (splitList "/" .)) }}{{ if or (eq . "0.0.0.0/0") (eq . "::/0") (not (contains "/" .)) (and (contains "." .) (lt $bits 16)) (and (contains ":" .) (lt $bits 48)) }}{{ fail (printf "SFTP requires restricted source networks (IPv4 /16 or longer, IPv6 /48 or longer): %s" .) }}{{ end }}{{ end }}
+{{- /* Approved sources must be narrow and well formed: IPv4 a.b.c.d/16 or longer (audit run 7), IPv6 only in global
+unicast 2000::/3 and /48 or longer, so IPv4-mapped or -compatible ranges such as ::ffff:0:0/96 cannot match all of
+IPv4 (audit run 8). */}}
+{{- range $sources }}{{ $ipv4 := regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$" . }}{{ $ipv6 := regexMatch "^[23][0-9a-fA-F]{3}:[0-9a-fA-F:]*/[0-9]{1,3}$" . }}{{ $bits := int (last (splitList "/" .)) }}{{ if or (not (or $ipv4 $ipv6)) (and $ipv4 (or (lt $bits 16) (gt $bits 32))) (and $ipv6 (or (lt $bits 48) (gt $bits 128))) }}{{ fail (printf "SFTP requires restricted source networks (IPv4 a.b.c.d/16 or longer, global IPv6 /48 or longer): %s" .) }}{{ end }}{{ end }}
 {{- if and .Values.loadBalancer.enabled (not .Values.requireClientIPs) }}{{ fail "The SFTP LoadBalancer requires per-upload client IP enforcement" }}{{ end }}
 apiVersion: v1
 kind: PersistentVolumeClaim

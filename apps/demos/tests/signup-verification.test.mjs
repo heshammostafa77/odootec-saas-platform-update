@@ -46,3 +46,25 @@ test('sign-up sends at most 3 confirmation mails per address per hour', { skip:!
   assert.equal((await visitor.post('/accounts', { fullName:'Someone', email:target, password:'stranger-chosen-password' })).status, 202);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [target])).rows[0].n, 4);
 });
+
+// Security audit run 8: someone who used up the cap for a colleague's address cannot lock that colleague out for the
+// hour. The colleague's own request takes over the waiting links, so a link already mailed works with their password.
+test('a request over the cap takes over the waiting links for the address owner', { skip:!databaseUrl }, async t => {
+  const db = await testDb('demos_signup_cap_takeover');
+  t.after(() => db.end());
+  const portal = await startPortal({ db, engine:null });
+  t.after(portal.close);
+  const { rows:[{ allowed_domain:domain }] } = await db.query('SELECT allowed_domain FROM settings');
+  const target = 'owner@' + domain, stranger = client(portal), owner = client(portal);
+  const strangerPassword = 'stranger-chosen-password', ownerPassword = 'owner-chosen-password';
+  for (let i = 0; i < 3; i++)
+    assert.equal((await stranger.post('/accounts', { fullName:'Someone', email:target, password:strangerPassword })).status, 202);
+  assert.equal((await owner.post('/accounts', { fullName:'Owner', email:target, password:ownerPassword })).status, 202);
+  const { rows:jobs } = await db.query("SELECT payload->>'token' AS token FROM jobs WHERE kind='verify' AND payload->>'email'=$1", [target]);
+  assert.equal(jobs.length, 3, 'no fourth mail');
+  assert.equal((await stranger.post('/accounts/verify', { token:jobs[0].token, password:strangerPassword })).status, 401);
+  const confirmed = await owner.post('/accounts/verify', { token:jobs[0].token, password:ownerPassword });
+  assert.equal(confirmed.status, 201, JSON.stringify(confirmed.body));
+  const { rows:[account] } = await db.query('SELECT full_name FROM accounts WHERE email=$1', [target]);
+  assert.equal(account.full_name, 'Owner');
+});

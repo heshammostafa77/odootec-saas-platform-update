@@ -18,9 +18,17 @@ else:
     names = git('ls-files', '-z')
 errors = []
 patterns = {
-    'private key': rb'-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----',
+    'private key': rb'-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----',
     'GitHub token': rb'(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})',
-    'AWS access key': rb'AKIA[0-9A-Z]{16}',
+    'AWS access key': rb'(?:AKIA|ASIA)[0-9A-Z]{16}',
+    'AWS secret key': rb'(?i)aws_secret_access_key\s*[=:]\s*["\']?[A-Za-z0-9/+]{40}',
+    # More token shapes (security audit run 8): DigitalOcean, Slack, Stripe live, npm, Anthropic, Google API.
+    'DigitalOcean token': rb'do[opr]_v1_[a-f0-9]{64}',
+    'Slack token': rb'xox[abposr]-[A-Za-z0-9-]{10,}',
+    'Stripe live key': rb'(?:sk|rk)_live_[A-Za-z0-9]{20,}',
+    'npm token': rb'npm_[A-Za-z0-9]{36}',
+    'Anthropic key': rb'sk-ant-[A-Za-z0-9_-]{20,}',
+    'Google API key': rb'AIza[0-9A-Za-z_-]{35}',
     'credential URL': rb'https?://[^\s/:]+:[^\s/@]+@',
     'kubeconfig credentials': rb'(?m)^\s*(?:client-key-data|client-certificate-data):\s*\S+',
 }

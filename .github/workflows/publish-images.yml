@@ -31,6 +31,9 @@ jobs:
     # only, so no other workflow can be scheduled onto the machine that receives the registry login
     # (docs/PROXMOX-CI-RUNNERS.md). Unset: GitHub-hosted.
     runs-on: ${{ vars.PUBLISH_RUNNER == 'hmlab' && format('hmlab-publish-{0}', github.run_id) || 'ubuntu-latest' }}
+    # Holds in source as well as in the registry-publish environment's main-only branch policy
+    # (security audit run 8).
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 30
     environment: registry-publish
     strategy:
@@ -93,7 +96,9 @@ jobs:
           IMAGE: ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
         run: |
           docker push "$IMAGE"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep -F "$REGISTRY/${{ matrix.name }}@sha256:" | head -1)
+          # Fail rather than report an empty digest or one from another repository (security audit run 8).
+          [ -n "$digest" ] || { echo "::error::no registry digest recorded for $IMAGE"; exit 1; }
           echo "### ${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
           echo "\`$digest\` (commit \`${GITHUB_SHA::7}\`)" >> "$GITHUB_STEP_SUMMARY"
           echo "Published $digest"

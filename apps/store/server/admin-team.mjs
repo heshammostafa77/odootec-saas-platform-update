@@ -137,6 +137,8 @@ export function registerAdminTeam(app, { db, account, admin, limitAuth, confirmC
     if (!validPassword(password)) return error(res, 422, 'Choose a password of 12–128 characters.');
     const passwordHash = await hashPassword(password);
     const created = await transaction(db, async client => {
+      // Wait for any administrator removal in progress, so its revocation is seen (security audit run 8).
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_store.admin_team'))");
       const { rows: [invitation] } = await client.query(
         `SELECT i.id,i.email,b.email AS invited_by FROM admin_invitations i LEFT JOIN accounts b ON b.id=i.invited_by
          WHERE i.token_hash=$1 AND b.role='admin' AND ${pending.replace(/(accepted_at|revoked_at|expires_at)/g, 'i.$1')} FOR UPDATE OF i`, [digest(token)]);

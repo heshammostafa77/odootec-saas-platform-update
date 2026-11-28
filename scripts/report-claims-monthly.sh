@@ -15,13 +15,23 @@ ALERTMANAGER=${ALERTMANAGER:-/api/v1/namespaces/hmlab-monitoring/services/http:h
 mkdir -p "$LOG_DIR"
 log="$LOG_DIR/$(date -u +%Y-%m-%d).log"
 
-git -C "$REPO" fetch -q origin main || { echo 'git fetch failed' >"$log"; }
-if [ -d "$CHECKOUT" ]; then git -C "$CHECKOUT" checkout -q --detach origin/main
-else git -C "$REPO" worktree add -q --detach "$CHECKOUT" origin/main; fi
-
-"$CHECKOUT/scripts/report-claims-check.sh" >>"$log" 2>&1
-status=$?
-echo "exit $status at $(date -u +%FT%TZ), main $(git -C "$CHECKOUT" rev-parse --short HEAD)" >>"$log"
+# A failed fetch is reported as a failed check rather than rerunning a stale checkout (security audit run 8).
+: >"$log"
+if git -C "$REPO" fetch -q origin main; then
+  if [ -d "$CHECKOUT" ]; then git -C "$CHECKOUT" checkout -q --detach origin/main
+  else git -C "$REPO" worktree add -q --detach "$CHECKOUT" origin/main; fi
+  # Run a private copy of the check, so updating the checkout (which may hold this script) cannot change a
+  # script that bash is still reading.
+  run=$(mktemp -d)
+  cp "$CHECKOUT/scripts/report-claims-check.sh" "$CHECKOUT/scripts/report-claims-objectlock.mjs" "$run/"
+  (cd "$CHECKOUT" && "$run/report-claims-check.sh") >>"$log" 2>&1
+  status=$?
+  rm -rf "${run:?}"
+  echo "exit $status at $(date -u +%FT%TZ), main $(git -C "$CHECKOUT" rev-parse --short HEAD)" >>"$log"
+else
+  status=2
+  echo "git fetch failed; the check did not run (exit $status at $(date -u +%FT%TZ))" >>"$log"
+fi
 [ "$status" -eq 0 ] && exit 0
 
 failed=$(grep -E '^FAIL ' "$log" | head -5 | cut -c1-300)

@@ -57,7 +57,7 @@ def main():
  if args.phase=='resume':
   state=json.loads(STATE.read_text());r=s.get(ORIGIN+'/hmlab/proxy-check',timeout=30);proof('session-after-pod-replacement',r.status_code==200 and r.json().get('uid')==state['uid']);r=s.get(ORIGIN+'/web/content/'+str(state['attachment'])+'?download=true',timeout=30);proof('attachment-after-pod-replacement',r.status_code==200 and hashlib.sha256(r.content).hexdigest()==state['sha256']);websocket(s,'websocket-after-pod-replacement');return
  r=s.get(ORIGIN+'/web/login',timeout=30);proof('public-https-and-login',r.status_code==200 and 'login' in r.text.lower(),status=r.status_code)
- html=run(['ssh','k8s-cp01','sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf exec -i -n hmlab-platform deployment/platform-setup -- node --input-type=module - connect --disposable-hmlab-only < /tmp/hmlab-envoy-only-ops.mjs'],text=True)
+ html=run(['ssh','k8s-cp01','sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf exec -i -n hmlab-platform deployment/platform-setup -- node --input-type=module - connect --disposable-hmlab-only'],input=(ROOT/'scripts/envoy-only-pilot-ops.mjs').read_text(),text=True)
  match=re.search(r'name="ticket" value="([A-Za-z0-9_.-]+)"',html)
  proof('actual-portal-connect-form',bool(match))
  r=s.post(ORIGIN+'/hmlab/connect',data={'ticket':match[1]},headers={'Origin':'https://portal.cloud.odootec.com'},allow_redirects=False,timeout=30)

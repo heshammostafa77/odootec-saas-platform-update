@@ -84,7 +84,10 @@ def render_documents(cache,namespace="odoo-platform",installation="odoo-platform
  # Kubernetes YAML accepts '=' as a literal; PyYAML's YAML 1.1 value tag does not.
  class Loader(yaml.SafeLoader):pass
  Loader.yaml_implicit_resolvers={k:[x for x in v if x[0]!='tag:yaml.org,2002:value'] for k,v in Loader.yaml_implicit_resolvers.items()}
- d=verify(cache);cache=Path(cache);docs=[];env={**os.environ,'KUBECONFIG':str(cache/'no-kubeconfig')}
+ d=verify(cache);cache=Path(cache);docs=[]
+ # Helm gets no provider or registry tokens (security audit run 8).
+ env={k:v for k,v in os.environ.items() if k in ['PATH','HOME','USERPROFILE','SYSTEMROOT','WINDIR','TEMP','TMP','TMPDIR','SSL_CERT_FILE']}
+ env['KUBECONFIG']=str(cache/'no-kubeconfig')
  for a in d['artifacts']:
   path=cache/a['filename']
   if a['kind']=='helm':

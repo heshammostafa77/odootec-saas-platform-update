@@ -23,6 +23,7 @@ import gzip
 import hashlib
 import json
 import pathlib
+import posixpath
 import subprocess
 import sys
 import tarfile
@@ -60,12 +61,18 @@ def check_checkout(checkout, version, marker):
 
 def normalize(member, prefix, owner=(ODOO_UID, ODOO_GID)):
     """Rewrites one `git archive` member to the image's ownership and mode conventions."""
-    member.name = (prefix + member.name.removeprefix('./')).rstrip('/')
+    relative = member.name.removeprefix('./').rstrip('/')
+    member.name = prefix + relative
     if member.type == tarfile.DIRTYPE:
         member.mode = 0o755
     elif member.type == tarfile.REGTYPE:
         member.mode = 0o755 if member.mode & 0o111 else 0o644
-    elif member.type != tarfile.SYMTYPE:
+    elif member.type == tarfile.SYMTYPE:
+        # A link may point only inside the source tree (security audit run 8).
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(relative), member.linkname))
+        if posixpath.isabs(member.linkname) or target == '..' or target.startswith('../'):
+            raise SystemExit(f'Symlink leaves the source tree: {member.name} -> {member.linkname}')
+    else:
         raise SystemExit(f'Unsupported entry type in source: {member.name}')
     (member.uid, member.gid), member.uname, member.gname = owner, '', ''
     member.pax_headers = {}
