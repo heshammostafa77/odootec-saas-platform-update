@@ -3,6 +3,17 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Security audit run 10 (2026-11-29) — no findings; documentation only
+
+- **Scope:** the four units the run 9 critic deferred, at `4b25ba7`: Odoo 10 pod entrypoint and addon packaging,
+  the remaining HMLAB manifests and owner helpers (32 files), the CI VM cache-refresh units and 14 owner-run Envoy
+  tools. Quick profile, source-only, 4 hunters and 1 critic; ledger (87 units) and findings validators pass.
+- **Result:** no findings, nothing deferred by the critic. Summary and 19 hardening notes:
+  [AUDIT-2026-11-29-RUN10.md](security/AUDIT-2026-11-29-RUN10.md). The most useful note: portal-created Odoo 10
+  pods set `PASSWORD` but not `PGPASSWORD`, so `--db_password` stays in the process arguments (same container only).
+- **Not reviewed:** `worker_metrics.py` and its NetworkPolicy (#596, built, not deployed); a candidate for a later run.
+- No code, cluster or storage change was made.
+
 ## Odoo images rebuilt with the audit run 9 module changes (2026-11-29) — pushed, tested; 4 test environments switched
 
 - **Change:** the Odoo 18/19 copy (`hmlab_shared_state_legacy/session_store.py`) now refuses sessions older than 7 days
