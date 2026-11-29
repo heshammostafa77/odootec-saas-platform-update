@@ -1,10 +1,10 @@
 #!/bin/sh
-# Isolated Connect as test of odoo-platform images (Odoo 10 and 17+). Creates one Pod per image in the
+# Isolated Connect as and worker counter test of odoo-platform images (Odoo 10 and 17+). Creates one Pod per image in the
 # throwaway namespace hmlab-connect-as-test (restricted Pod Security, a copy of hmlab-registry-pull);
 # delete the namespace afterwards.   usage: run.sh <name>=<image> ...
 T=$(dirname "$0"); K="sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf"; N=hmlab-connect-as-test
 $K -n $N delete pod --all --wait=true >/dev/null 2>&1
-$K -n $N create configmap connect-as --from-file=pg.sh=$T/../../odoo10/tests/pg.sh --from-file=odoo.sh=$T/odoo.sh --from-file=client.py=$T/client.py --dry-run=client -o yaml | $K apply -f - >/dev/null
+$K -n $N create configmap connect-as --from-file=pg.sh=$T/../../odoo10/tests/pg.sh --from-file=odoo.sh=$T/odoo.sh --from-file=client.py=$T/client.py --from-file=metrics.py=$T/metrics.py --dry-run=client -o yaml | $K apply -f - >/dev/null
 python3 - "$@" <<'PY' | $K -n $N create -f - >/dev/null
 import json, sys
 sc = lambda uid: {'runAsNonRoot': True, 'runAsUser': uid, 'allowPrivilegeEscalation': False, 'capabilities': {'drop': ['ALL']}, 'seccompProfile': {'type': 'RuntimeDefault'}}

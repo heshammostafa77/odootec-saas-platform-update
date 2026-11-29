@@ -37,7 +37,11 @@ grep "^IDS " /tmp/shell.log | cut -c5- > /tmp/ids.json || { echo "SHELL FAILED";
 cat /tmp/ids.json
 export HMLAB_SESSION_DSN="postgresql://odoo:test-db-password@127.0.0.1:5432/odoo" HMLAB_CONNECT_KEY=test-connect-key \
   HMLAB_CONNECT_ORIGIN=https://portal.example HMLAB_CONNECT_HOST=test.example HMLAB_CONNECT_USER=owner
-/entrypoint.sh odoo -d odoo --no-database-list --proxy-mode --addons-path=$A --load=base,web,hmlab_shared_state --log-level=warn > /tmp/server.log 2>&1 &
+# The --stop-after-init runs above must not have started the worker metrics process (port 9469).
+$PY -c "
+import socket; s = socket.socket(); s.bind(('127.0.0.1', 9469)); print('METRICS port free before serving')" || { echo "METRICS port busy after init"; exit 1; }
+# Prefork workers, as Production runs, so the worker counter (hmlab_shared_state/worker_metrics.py) is exercised.
+/entrypoint.sh odoo -d odoo --no-database-list --proxy-mode --workers=2 --max-cron-threads=1 --addons-path=$A --load=base,web,hmlab_shared_state --log-level=warn > /tmp/server.log 2>&1 &
 for i in $(seq 90); do c=$($PY -c "
 try:
     import urllib.request as u
@@ -46,5 +50,6 @@ except ImportError:
 print(u.urlopen('http://127.0.0.1:8069/web/login', timeout=5).getcode())" 2>/dev/null || true); [ "$c" = 200 ] && break; sleep 2; done
 [ "$c" = 200 ] || { echo "SERVER FAILED"; tail -40 /tmp/server.log; exit 1; }
 $PY /scripts/client.py /tmp/ids.json || { grep -v ofxparse /tmp/server.log | tail -30; exit 1; }
+$PY /scripts/metrics.py || { grep -v ofxparse /tmp/server.log | tail -30; exit 1; }
 grep -E "Traceback|CRITICAL" /tmp/server.log | head -5 || true
 echo ALL-PASSED

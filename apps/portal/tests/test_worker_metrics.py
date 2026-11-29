@@ -218,5 +218,65 @@ def _listening_port(fd):
         return None
 
 
+ODOO10 = pathlib.Path(__file__).resolve().parents[3] / 'images/odoo-enterprise/odoo10/hmlab_shared_state/worker_metrics.py'
+
+
+class Odoo10WorkerMetricsTests(WorkerMetricsTests):
+    """The Odoo 10 copy (Python 2.7 and 3): same reader, listener and install; the socket is the process's stdin."""
+
+    def setUp(self):
+        global wm
+        self._py3, wm = wm, _load(ODOO10, 'test_worker_metrics_odoo10')
+        super().setUp()
+
+    def tearDown(self):
+        global wm
+        wm = self._py3
+        super().tearDown()
+
+    def test_metrics_process_is_a_fresh_interpreter_that_ends_with_odoo(self):
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        with patch.object(wm.subprocess, 'Popen', wraps=wm.subprocess.Popen) as popen:
+            pid = wm.serve(False, port)
+        self.assertTrue(pid)
+        self.assertEqual(popen.call_args.args[0][1:4], ['-E', '-s', str(ODOO10)])
+        self.assertTrue(popen.call_args.kwargs['close_fds'])
+        child = wm._children.pop()
+        try:
+            body = _get_metrics(port)
+            self.assertIn('kind="master",pid="%d"' % os.getpid(), body)
+        finally:
+            child.kill()
+            child.wait(5)
+
+    def test_all_python3_modules_ship_the_same_counter_loaded_at_startup(self):
+        init = (ODOO10.parent / '__init__.py').read_text()
+        self.assertRegex(init, r'from \. import .*worker_metrics')
+        self.assertIn('worker_metrics.install()', init)
+        # Python 2.7 syntax the Odoo 10 image needs: no f-strings, keyword-only arguments or nonlocal.
+        text = ODOO10.read_text()
+        self.assertNotRegex(text, r'\bf"|\bf\'|nonlocal|\*, |create_server|pass_fds')
+
+
+def _load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _get_metrics(port):
+    for _ in range(50):
+        try:
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            connection.request('GET', '/metrics')
+            return connection.getresponse().read().decode()
+        except OSError:
+            time.sleep(0.1)
+    raise AssertionError('metrics process did not answer')
+
+
 if __name__ == '__main__':
     unittest.main()
