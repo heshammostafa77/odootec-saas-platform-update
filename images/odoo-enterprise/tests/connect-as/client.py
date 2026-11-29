@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # Connect as checks against a running Odoo (Python 2.7 or 3), with tickets signed like the portal.
-import base64, hashlib, hmac, json, os, sys, time
+import base64, hashlib, hmac, json, os, subprocess, sys, time
 try:
     import urllib.request as request, urllib.parse as parse, http.cookiejar as cookies
     from urllib.error import HTTPError
@@ -54,9 +54,14 @@ code, _, op = connect(sara); check('Connect as an internal user', code == 303 an
 code, _, _ = connect(sara); check('a Connect as ticket works once', code == 403)
 code, _, op = connect(ticket(ids['pat'])); check('Connect as a portal user', code == 303 and uid(op) == ids['pat'])
 code, _, op = connect(ticket(ids['admin'])); check('Connect as the administrator by id', code == 303 and uid(op) == ids['admin'])
-for name in ('public', 'gone'):
+for name in [n for n in ('public', 'gone', 'template') if n in ids]:
     code, _, op = connect(ticket(ids[name])); check('refused: %s user' % name, code == 403 and not uid(op))
 code, _, op = connect(ticket(999999)); check('refused: unknown user', code == 403 and not uid(op))
 code, _, op = connect(ticket(ids['sara'], purpose='odoo-connect-v2')); check('refused: v2 ticket naming a user', code == 403 and not uid(op))
 if 'tina' in ids:
     code, body, op = connect(ticket(ids['tina'])); check('two-factor user is not opened', code == 403 and not uid(op))
+# Sessions older than the 7-day lifetime are refused on read, not only by vacuum (security audit run 9).
+code, _, op = connect(ticket(ids['sara'])); check('a fresh session is kept', code == 303 and uid(op) == ids['sara'])
+subprocess.check_call(['psql', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'odoo', '-qAtc',
+                       "UPDATE hmlab_http_session SET updated_at = now() - interval '8 days'"])
+check('a session idle for 8 days is signed out', not uid(op))

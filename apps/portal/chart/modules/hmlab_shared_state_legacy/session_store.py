@@ -21,7 +21,9 @@ class PostgresSessionStore(http.FilesystemSessionStore):
         if not self.is_valid_key(sid):
             return self.new()
         with self.cursor() as cursor:
-            cursor.execute('SELECT payload FROM hmlab_http_session WHERE sid = %s', (sid,))
+            # Expired sessions are refused on read, not only by vacuum, as in the newer copy (security audit run 9).
+            cursor.execute('SELECT payload FROM hmlab_http_session WHERE sid = %s'
+                           ' AND updated_at > now() - make_interval(secs => %s)', (sid, http.SESSION_LIFETIME))
             row = cursor.fetchone()
         return self.session_class(row[0], sid, new=False) if row else self.new()
 

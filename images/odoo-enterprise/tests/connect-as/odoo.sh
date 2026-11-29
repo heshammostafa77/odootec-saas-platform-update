@@ -2,7 +2,7 @@
 set -eu
 export HOST=127.0.0.1 USER=odoo PASSWORD=test-db-password PGPASSWORD=test-db-password
 if [ -d /usr/lib/python2.7/dist-packages/odoo ]; then
-  PY=python; MAJOR=10; A=/opt/hmlab/addons,/opt/odoo/enterprise,/opt/odoo/themes,/usr/lib/python2.7/dist-packages/odoo/addons; M=web,hmlab_shared_state
+  PY=python; MAJOR=10; A=/opt/hmlab/addons,/opt/odoo/enterprise,/opt/odoo/themes,/usr/lib/python2.7/dist-packages/odoo/addons; M=web,auth_signup,hmlab_shared_state
 else
   PY=python3; MAJOR=$(odoo --version | sed -E 's/.* ([0-9]+)\..*/\1/'); A=/opt/hmlab/addons; [ -d /opt/odoo/enterprise ] && A=$A,/opt/odoo/enterprise,/opt/odoo/themes; M=web,hmlab_shared_state,auth_totp
 fi
@@ -23,6 +23,9 @@ sara, pat, gone = make("sara", "base.group_user"), make("pat", "base.group_porta
 gone.active = False
 admin = env.ref("base.user_admin", raise_if_not_found=False) or env.ref("base.user_root")
 ids = {"admin": admin.id, "sara": sara.id, "pat": pat.id, "gone": gone.id, "public": env.ref("base.public_user").id}
+template = env.ref("base.template_portal_user", raise_if_not_found=False) or env.ref("auth_signup.default_template_user", raise_if_not_found=False)
+if template:
+    ids["template"] = template.id
 if "totp_secret" in Users._fields:
     tina = make("tina", "base.group_user")
     tina.sudo().write({"totp_secret": "JBSWY3DPEHPK3PXP"})
