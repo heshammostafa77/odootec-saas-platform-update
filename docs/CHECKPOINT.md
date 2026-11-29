@@ -53,6 +53,33 @@ note and that action preserve deployment and verification history.
 - **Built before #596:** these images do not contain `worker_metrics.py` (CPU by Odoo worker type, merged later the same
   day). Its step (2) appends the next module layer on top of these digests, which then carries both changes.
 
+## CPU by Odoo worker type: Odoo 10 port and images for every release (2026-11-29)
+
+- **Enhancement item 5 done** and removed from `docs/FUTURE-ENHANCEMENTS.md`. Decisions: counters in the platform module
+  (not a separate cron container); threaded (non-prefork) environments show as one "Odoo" series (kind `server`);
+  Odoo 10 supported.
+- **Odoo 10:** `images/odoo-enterprise/odoo10/hmlab_shared_state/worker_metrics.py`, a Python 2.7/3 port (socket passed
+  as the metrics process's stdin, `python -E -s`); the same unit tests run on it. Checked under Python 2.7 in
+  `odoo10-test` (listener, 404, patches on Odoo 10's real server classes).
+- **Images** (`module_layer.py` on the audit run 9 pins, tags `<id>-workers-b348a08`), pinned in
+  `environments/hmlab/values-hmlab-platform-modules.yaml`:
+
+  | Release | Base (audit run 9) | New |
+  | --- | --- | --- |
+  | `20-community` | `32dbd23476d8…` | `sha256:b88cd2813106b431de7569dcda132c5f6a49dad24de1fff48dd93c22f6134357` |
+  | `18-enterprise` | `bbbb00cbd3cd…` | `sha256:87dabb9bba3e58bf7a1c11e700b3b5f1bcc651937505013051091af3cf66867a` |
+  | `19-enterprise` | `2676f245aff1…` | `sha256:6f6967a12e84754a8461196d393888ca01f15cf712a0b9354883872f3ccdd31f` |
+  | `20-enterprise` | `1bf368cb567f…` | `sha256:20868b29274f90ed0675d32373565e79373448202d5393481533814c5cf5ef55` |
+  | `10-enterprise` | `e4302fd8357a…` | `sha256:236b1a65480a9fe182673a89239377d877222eb421b5f86957755c391031f6f5` |
+
+- **Isolated test, all 5 ALL-PASSED** (`images/odoo-enterprise/tests/connect-as/run.sh`, now also `metrics.py` with
+  `--workers=2 --max-cron-threads=1`; throwaway namespace `hmlab-connect-as-test`, deleted): Connect as checks as
+  before; port 9469 free after the `--stop-after-init` runs; counter lists 2 HTTP, 1 cron, 1 master, 1 gevent;
+  numbers only; `/`, `/web/login` 404 and POST 501 on 9469.
+- **Not covered:** DigitalOcean has no project scrapes yet (no PostgreSQL or Envoy PodMonitors either); add an
+  `odoo-worker-metrics` NetworkPolicy and PodMonitor (namespace `odoo-projects`, Prometheus in `monitoring`) with them.
+  Customer projects (`1004c6dc…`) stay on their images until the owner decides to move them.
+
 ## Deployed on `build-e2e-test`: CPU by Odoo worker type — `hmlab-terminal-assets` 4 (2026-11-29, PR #596)
 
 - **Deploy (owner approved, test project only):** live 334 / 142 / terminal-assets 3 equalled renders of `0809bc7`;
