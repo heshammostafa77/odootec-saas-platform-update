@@ -53,7 +53,22 @@ note and that action preserve deployment and verification history.
 - **Built before #596:** these images do not contain `worker_metrics.py` (CPU by Odoo worker type, merged later the same
   day). Its step (2) appends the next module layer on top of these digests, which then carries both changes.
 
-## CPU by Odoo worker type: Odoo 10 port and images for every release (2026-11-29)
+## Deployed: worker CPU images for every release — `platform-setup` 336 (2026-11-29, PR #600)
+
+- **Deploy (owner approved):** live **335** (audit run 9 pins) equalled a render of `main` (`ef785f4`). After merging
+  #600 (`a222d0d`, 16/16 CI) the render differed only in `github.json` (the five `odooReleases` images; no other
+  release field) and `checksum/app`. Smoke start passed; no running Job. `--reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-platform-modules.yaml --wait --timeout 4m --rollback-on-failure`: 335 → **336**
+  (09:06:33–09:07:10 UTC). Manifest equals render; values unchanged apart from the five images; installation ID kept;
+  `/healthz` `/projects` `/api/projects` 200, `/github/login` 303, clean log. Rollback: `helm rollback platform-setup 335`.
+  New projects and SaaS subscriptions now start on the counter images.
+- **Test projects switched** (`kubectl set image … source=… odoo=…`, idle): `build-e2e-test-odoo` `363d3fba…` →
+  `b88cd2813106…` (09:07:20–09:07:35), `odoo10-test-odoo` `e4302fd8357a…` → `236b1a65480a…` (09:07:35–09:07:51).
+  Both `/web/login` 200 and `/hmlab/connect/version` 3, no errors. `build-e2e-test`: 2 HTTP, 1 cron, master, gevent;
+  Prometheus target up. `odoo10-test` runs threaded: one `server` process (shown as Odoo). Rollback: set both containers
+  back to the previous digest. `build-e2e-test`'s Staging environments follow on their next build.
+
+### Build and test
 
 - **Enhancement item 5 done** and removed from `docs/FUTURE-ENHANCEMENTS.md`. Decisions: counters in the platform module
   (not a separate cron container); threaded (non-prefork) environments show as one "Odoo" series (kind `server`);
