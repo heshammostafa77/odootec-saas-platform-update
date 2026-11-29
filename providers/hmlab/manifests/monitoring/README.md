@@ -13,6 +13,7 @@ helm upgrade --install hmlab-monitor kube-prometheus-stack \
   --version 92.18.0 -n hmlab-monitoring --create-namespace \
   -f providers/hmlab/manifests/monitoring/values.yaml
 kubectl apply -f providers/hmlab/manifests/monitoring/scrapes.yaml
+kubectl apply -f providers/hmlab/manifests/monitoring/odoo-worker-metrics.yaml   # CPU by Odoo worker type
 python3 providers/hmlab/manifests/monitoring/dashboard.py | kubectl apply -f -
 ```
 

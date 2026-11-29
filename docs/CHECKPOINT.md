@@ -3,6 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Built, not deployed: CPU by Odoo worker type (2026-11-29, branch `feat/odoo-worker-cpu`)
+
+- **Why:** Monitor → CPU showed Odoo as one series (owner decision of 26 Nov left open: "a split needs per-worker
+  counters inside Odoo"). Kubernetes measures the container; all workers share it and the same command line.
+- **Design (owner chose a separate metrics port for security):** `hmlab_shared_state/worker_metrics.py` (Odoo 20 and the
+  18/19 legacy module, byte-identical; Odoo 10 not yet). On import (server-wide `--load`) it names each worker process
+  (`/proc/<pid>/comm` `odoo-http` / `odoo-cron`) and, only in the serving process (prefork master or threaded server,
+  never `--stop-after-init`, shell or gevent), starts a fresh `python3 -I` process on port **9469** that answers only
+  `GET /metrics`: `hmlab_odoo_process_cpu_seconds_total{kind,pid}`, `..._resident_memory_bytes{kind,pid}`,
+  `hmlab_odoo_processes{kind}`. A worker's CPU includes its finished reports; the master's excludes its workers.
+- **Security:** port 9469 is not routed by nginx, Envoy or the Service; NetworkPolicy `odoo-worker-metrics`
+  (hmlab-projects) lets only Prometheus pods from hmlab-monitoring reach it. Output is numbers only: no database,
+  sessions or environment variables are read, and command lines (which can hold the database password) are only
+  checked for `gevent`, never output. Standard library only, no per-scrape log, 5 s client timeout, ~10 MB.
+  `HMLAB_WORKER_METRICS_PORT=0` turns it off.
+- **Monitor:** CPU targets are Odoo (the rest of the container, or all of Odoo without the counter), PostgreSQL,
+  Odoo HTTP workers, Odoo cron workers; Odoo and PostgreSQL keep their colours. Queries checked on live Prometheus:
+  without the counter they return the same Odoo value as today and empty worker series.
+- **Checked:** `apps/portal/tests/test_worker_metrics.py` (fake /proc, the listener, the fresh process, install
+  patches), `project-monitor.test.mjs`; the reader run read-only inside `build-e2e-test`'s Odoo 20 container found the
+  master and gevent processes; `prctl` naming works there. `scripts/check.sh` passes.
+- **To deploy (each step needs owner approval):** (1) `kubectl apply -f providers/hmlab/manifests/monitoring/odoo-worker-metrics.yaml`;
+  (2) publish new `odoo-platform` images with `images/odoo-enterprise/module_layer.py` (20 from `hmlab_shared_state`,
+  18/19 from `hmlab_shared_state_legacy`) and point the releases at them; Staging follows Production's image on its
+  next build, Production needs a platform image update; (3) `project-monitor.json.gz` ships in the pages release:
+  upgrade `hmlab-terminal-assets` then restart the portal; the UI demo change goes with `platform-ui-preview`.
+  Then check on `build-e2e-test`: targets `odoo-workers` up, Monitor → CPU shows HTTP and cron workers.
+
 ## Deployed: Staging follows Production's Odoo platform image — `platform-setup` 334, `platform-ui-preview` 142 (2026-11-28)
 
 - **Why:** the browser retest (R2) found STG-1 still on the pre-25 Nov `odoo-platform` image (no Connect module).
