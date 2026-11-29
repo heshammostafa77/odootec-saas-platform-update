@@ -3,7 +3,7 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Odoo images rebuilt with the audit run 9 module changes (2026-11-29) — pushed and tested, not deployed
+## Odoo images rebuilt with the audit run 9 module changes (2026-11-29) — pushed, tested; 4 test environments switched
 
 - **Change:** the Odoo 18/19 copy (`hmlab_shared_state_legacy/session_store.py`) now refuses sessions older than 7 days
   on read, like the Odoo 10 and 20 copies (#584). A source test in `test_connect_tickets.py` covers all three copies.
@@ -32,6 +32,13 @@ note and that action preserve deployment and verification history.
   and `odoo10-test` (`3c8526fab8d5`) run an image the new one directly replaces (module layer only, no module upgrade).
   The 10 environments on `odoo-platform@1004c6dce084` (older 20 Enterprise) never had the Connect module; moving them
   changes the Enterprise sources too. `odoo-enterprise` images (Demos, `hmlab-ee20-verify`) carry no module.
+- **Switched (owner approved, 08:40–08:42 UTC):** idle (no active Job), then `kubectl set image deployment/<name>
+  source=… odoo=…` (module layer only, no module upgrade): `build-e2e-test-odoo` and its Staging
+  `-stg-62c6021d77cd-odoo` and `-stg-ec12e1cc1a2e-odoo` from `38ebaf648336` to `32dbd23476d8…`; `odoo10-test-odoo`
+  from `3c8526fab8d5` to `e4302fd8357a…`. Each rolled out 1/1 with 0 restarts; `/web/login` 200,
+  `/hmlab/connect/version` `{"connect":3}`, the new session check is in each pod's module, and no errors in the log. No
+  stored session was older than 7 days, so nobody was signed out. Rollback: set both containers back to the old digest.
+  `odoo10-test` holds about 21,000 session rows, all younger than 7 days (not investigated).
 - **Built before #596:** these images do not contain `worker_metrics.py` (CPU by Odoo worker type, merged later the same
   day). Its step (2) appends the next module layer on top of these digests, which then carries both changes.
 
@@ -9286,8 +9293,8 @@ Staging is live, so there is nothing to clean. The optional hardening from the a
 [Audit run 9 hardening](#audit-run-9-hardening-2026-11-28--merged-in-584-c4ac657-demos-deployed-odootec-demos-19)).
 Each needs the owner's go-ahead for its own step.
 
-1. **Odoo image rebuild.** *Built, tested and pinned 2026-11-29 (see the entry at the top); the `platform-setup` deploy
-   and moving existing environments are still to do.* The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
+1. **Odoo image rebuild.** *Built, tested and pinned 2026-11-29; `build-e2e-test` (3) and `odoo10-test` switched (see the
+   entry at the top). Still to do: the `platform-setup` deploy for new projects.* The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
    7 days refused on read), the Odoo 10 Connect checks (archived and sign-up template users refused), the
    root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
    - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources
