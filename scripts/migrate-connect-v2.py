@@ -2,6 +2,7 @@
 """HMLAB-only, explicit one-environment Connect module rollout (no password reset)."""
 import argparse
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -36,8 +37,8 @@ def main():
     plan={'environment':a.environment,'from':old,'to':target,'passwordChange':False}
     if not a.apply:print(json.dumps(plan));return
     # Local rollback evidence excludes Secrets and database contents.
-    out=ROOT/'.local/connect-v2';out.mkdir(parents=True,exist_ok=True)
-    (out/(a.environment+'-deployment-before.json')).write_text(json.dumps(d))
+    out=ROOT/'.local/connect-v2';out.mkdir(mode=0o700,parents=True,exist_ok=True)
+    saved=out/(a.environment+'-deployment-before.json');saved.write_text(json.dumps(d));os.chmod(saved,0o600)
     patch=[{'op':'test','path':'/metadata/resourceVersion','value':d['metadata']['resourceVersion']},
         {'op':'test','path':f'/spec/template/spec/volumes/{index}/configMap/name','value':old},
         {'op':'replace','path':f'/spec/template/spec/volumes/{index}/configMap/name','value':target}]

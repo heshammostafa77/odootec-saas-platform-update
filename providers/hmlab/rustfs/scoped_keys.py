@@ -162,7 +162,8 @@ def apply(namespace, backup_dir):
     current = json.loads(kubectl('get', 'secret', '-n', namespace, SECRET, '-o', 'json'))
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     backup = pathlib.Path(backup_dir) / f'{namespace}-{SECRET}-{stamp}.json'
-    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(backup.parent, 0o700)  # the Secret copies are 0600; keep their names private too
     clean = {'apiVersion': 'v1', 'kind': 'Secret', 'type': current.get('type', 'Opaque'), 'data': current['data'],
              'metadata': {'name': SECRET, 'namespace': namespace, 'labels': current['metadata'].get('labels', {})}}
     fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
