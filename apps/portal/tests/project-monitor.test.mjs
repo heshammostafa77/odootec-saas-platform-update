@@ -78,3 +78,19 @@ test('Monitor pod patterns match only the environment\'s own pods, never a proje
     for (const name of others) assert.equal(re.test(name), false, pattern + ' must not match ' + name);
   }
 });
+
+test('CPU splits Odoo by worker type from the worker counter and falls back to one Odoo series without it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const definitions = JSON.parse(readFileSync(new URL('../chart/app/project-monitor.json', import.meta.url), 'utf8'));
+  const cpu = definitions.find(panel => panel.title === 'CPU');
+  // Odoo and PostgreSQL keep their positions, so their colours do not change when the split appears.
+  assert.deepEqual(cpu.targets.map(target => target.legendFormat), ['Odoo', 'PostgreSQL', 'Odoo HTTP workers', 'Odoo cron workers']);
+  const [rest, , http, cron] = cpu.targets.map(target => target.expr);
+  assert.match(http, /hmlab_odoo_process_cpu_seconds_total\{.*kind=~"http"\}/);
+  assert.match(cron, /hmlab_odoo_process_cpu_seconds_total\{.*kind=~"cron"\}/);
+  const total = 'sum(rate(container_cpu_usage_seconds_total{' + rest.split('container_cpu_usage_seconds_total{')[1].split('}[')[0] + '}[$__rate_interval]))';
+  const workers = rest.split(' - ')[1].split(', 0)')[0];
+  assert.equal(rest.split(' / ')[0], '100 * (clamp_min(' + total + ' - ' + workers + ', 0) or ' + total + ')');
+  assert.match(workers, /^sum\(rate\(hmlab_odoo_process_cpu_seconds_total\{.*kind=~"http\|cron"\}\[\$__rate_interval\]\)\)$/);
+  for (const expr of [rest, http, cron]) assert.match(expr, /\/ sum\(kube_pod_container_resource_limits\{.*resource="cpu"\}\)$/);
+});

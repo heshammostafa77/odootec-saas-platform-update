@@ -1,0 +1,57 @@
+# CPU by Odoo worker type (Monitor → CPU: HTTP workers, cron workers, the rest).
+# The platform module hmlab_shared_state (worker_metrics.py) serves the counters on port 9469 of each
+# Odoo container, in a small process of its own. Port 9469 is not Odoo's port and is never routed by
+# the gateway; this policy lets only Prometheus reach it. Odoo pods without the newer platform image
+# have nothing on 9469: their target is down and Monitor shows Odoo as one series, as before.
+# Apply: kubectl apply -f providers/hmlab/manifests/monitoring/odoo-worker-metrics.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: odoo-worker-metrics
+  namespace: hmlab-projects
+spec:
+  # Odoo Deployment pods only (database, build and backup pods do not carry hmlab.io/proxy-mode).
+  podSelector:
+    matchExpressions:
+      - {key: hmlab.io/project, operator: Exists}
+      - {key: hmlab.io/proxy-mode, operator: Exists}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: hmlab-monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports: [{port: 9469, protocol: TCP}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: odoo-workers
+  namespace: hmlab-monitoring
+spec:
+  namespaceSelector:
+    matchNames: [hmlab-projects]
+  selector:
+    matchExpressions:
+      - {key: hmlab.io/project, operator: Exists}
+      - {key: hmlab.io/proxy-mode, operator: Exists}
+  podMetricsEndpoints:
+    - path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_container_name]
+          regex: odoo
+          action: keep
+        # One target per pod: the odoo container declares the port "web" (Envoy-only) or no port (nginx).
+        - sourceLabels: [__meta_kubernetes_pod_container_port_name]
+          regex: (web)?
+          action: keep
+        - sourceLabels: [__meta_kubernetes_pod_ip]
+          regex: (.+)
+          replacement: ${1}:9469
+          targetLabel: __address__
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: hmlab_odoo_(process_cpu_seconds_total|process_resident_memory_bytes|processes)
+          action: keep
