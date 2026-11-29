@@ -3,6 +3,36 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Odoo images rebuilt with the audit run 9 module changes (2026-11-29) — pushed and tested, not deployed
+
+- **Change:** the Odoo 18/19 copy (`hmlab_shared_state_legacy/session_store.py`) now refuses sessions older than 7 days
+  on read, like the Odoo 10 and 20 copies (#584). A source test in `test_connect_tickets.py` covers all three copies.
+- **Build (owner approved):** `module_layer.py` appended one module layer to each pinned `odoo-platform` image (push
+  credential from `hmlab-platform/hmlab-registry-build` in a 0600 scratch file, shredded). Each old layer was diffed with
+  the repository first: only the session check changed (plus the two Odoo 10 Connect checks). Tags `<id>-audit-r9-20261129`:
+
+  | Release | Previous | New `odoo-platform` digest |
+  | --- | --- | --- |
+  | `20-community` | `sha256:38ebaf648336…` | `sha256:32dbd23476d8a53822df40304813931125fdbcdb7d844e1658cdbdaee3ac1a4f` |
+  | `18-enterprise` | `sha256:ff3bba9fe0c9…` | `sha256:bbbb00cbd3cd29509223e2b4d849200d2d41955646e6cc84090a3839be012967` |
+  | `19-enterprise` | `sha256:0328a413480f…` | `sha256:2676f245aff14eed30c1aa186a000e0e943696639d88f102239049136ada4036` |
+  | `20-enterprise` | `sha256:fb67e53f1d76…` | `sha256:1bf368cb567ff993be848184f2258e031e88704e2b1e0375cdddaf89ee6d1534` |
+  | `10-enterprise` | `sha256:3c8526fab8d5…` | `sha256:e4302fd8357abbd818a10c9f8bf0d448dffc16d404e50b975e319124e8750966` |
+
+- **Test (owner approved):** `images/odoo-enterprise/tests/connect-as/run.sh` in the throwaway namespace
+  `hmlab-connect-as-test` (restricted Pod Security; deleted afterwards). New checks: a fresh session is kept, a session
+  whose `updated_at` is 8 days old is signed out, and (Odoo 10, which now installs `auth_signup`) Connect as the sign-up
+  template user is refused. **All 5 new images ALL-PASSED**; the old 20 Community image, run as a control, failed the
+  8-day check as expected. On 18–20 the template user exists only with `portal`, which the harness does not install.
+- **Not in this build:** root-owned `/etc/odoo/odoo.conf` and the `refresh_sources.py` symlink-chain check apply at the
+  next full compose (Odoo 10) or Enterprise source refresh; a module layer does not rewrite those layers.
+- **Pinned in this PR:** `environments/hmlab/values-hmlab-platform-modules.yaml`. **Not deployed:** a `platform-setup`
+  upgrade with that file makes new projects and SaaS subscriptions use the new images.
+- **Existing environments (each a restart, owner's call):** only `build-e2e-test` (PRD and 2 Staging, on `38ebaf648336`)
+  and `odoo10-test` (`3c8526fab8d5`) run an image the new one directly replaces (module layer only, no module upgrade).
+  The 10 environments on `odoo-platform@1004c6dce084` (older 20 Enterprise) never had the Connect module; moving them
+  changes the Enterprise sources too. `odoo-enterprise` images (Demos, `hmlab-ee20-verify`) carry no module.
+
 ## Deployed: Staging follows Production's Odoo platform image — `platform-setup` 334, `platform-ui-preview` 142 (2026-11-28)
 
 - **Why:** the browser retest (R2) found STG-1 still on the pre-25 Nov `odoo-platform` image (no Connect module).
@@ -9226,7 +9256,8 @@ Staging is live, so there is nothing to clean. The optional hardening from the a
 [Audit run 9 hardening](#audit-run-9-hardening-2026-11-28--merged-in-584-c4ac657-demos-deployed-odootec-demos-19)).
 Each needs the owner's go-ahead for its own step.
 
-1. **Odoo image rebuild.** The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
+1. **Odoo image rebuild.** *Built, tested and pinned 2026-11-29 (see the entry at the top); the `platform-setup` deploy
+   and moving existing environments are still to do.* The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
    7 days refused on read), the Odoo 10 Connect checks (archived and sign-up template users refused), the
    root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
    - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources

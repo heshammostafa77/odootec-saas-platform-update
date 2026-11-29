@@ -1,12 +1,14 @@
 # Platform module source e150c92f5e06, plus a Connect as layer (hmlab_shared_state, PR #431) appended to each
 # image by images/odoo-enterprise/module_layer.py on 2026-11-25; label io.hmlab.platform-module.base = previous digest.
+# 2026-11-29: one more module layer (security audit run 9: sessions older than 7 days refused on read; Odoo 10
+# Connect also refuses archived and sign-up template users), tags <id>-audit-r9-20261129.
 github:
   provisioning:
     odooReleases:
       - id: 20-community
         version: "20.0"
         edition: Community
-        image: registry.dev.odootec.com/odoo-platform@sha256:38ebaf648336a344627a6d89a74ed6f131f019e1db29096706ace9445a337457
+        image: registry.dev.odootec.com/odoo-platform@sha256:32dbd23476d8a53822df40304813931125fdbcdb7d844e1658cdbdaee3ac1a4f
         imagePullSecret: hmlab-registry-pull
         addonsPath: /mnt/extra-addons
         platformModulesInImage: true
@@ -15,21 +17,21 @@ github:
         edition: Enterprise
         # Enterprise e7ac1edf3b16 / themes a1176418b72b (2026-11-25) on 956574471aed, plus /entrypoint.sh without --db_password when PGPASSWORD is set
         # (images/odoo-entrypoint, security review N3).
-        image: registry.dev.odootec.com/odoo-platform@sha256:ff3bba9fe0c9f0d3ee290df77873f1fffe28d4eda774215f4b178c417dc7d13b
+        image: registry.dev.odootec.com/odoo-platform@sha256:bbbb00cbd3cd29509223e2b4d849200d2d41955646e6cc84090a3839be012967
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
       - id: 19-enterprise
         version: "19.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:0328a413480fd1507331294ef0e5cde8eed92c0c6448072e46bb6a14d9ab9a25
+        image: registry.dev.odootec.com/odoo-platform@sha256:2676f245aff14eed30c1aa186a000e0e943696639d88f102239049136ada4036
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
       - id: 20-enterprise
         version: "20.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:fb67e53f1d76266a4f473a70c68d3bc4ab2d9219834289b8316774fdfb0f8a1b
+        image: registry.dev.odootec.com/odoo-platform@sha256:1bf368cb567ff993be848184f2258e031e88704e2b1e0375cdddaf89ee6d1534
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/mnt/extra-addons
         platformModulesInImage: true
@@ -40,7 +42,7 @@ github:
       - id: 10-enterprise
         version: "10.0"
         edition: Enterprise
-        image: registry.dev.odootec.com/odoo-platform@sha256:3c8526fab8d5a00941f1b321e614efd708c5028a3b469b90e364a67c53733997
+        image: registry.dev.odootec.com/odoo-platform@sha256:e4302fd8357abbd818a10c9f8bf0d448dffc16d404e50b975e319124e8750966
         imagePullSecret: hmlab-registry-pull
         addonsPath: /opt/odoo/enterprise,/opt/odoo/themes,/usr/lib/python2.7/dist-packages/odoo/addons
         platformModulesInImage: true

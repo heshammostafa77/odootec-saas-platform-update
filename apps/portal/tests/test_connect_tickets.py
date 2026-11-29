@@ -90,6 +90,16 @@ class ConnectTests(unittest.TestCase):
                     with self.assertRaises(Denied):user._check_credentials({'type':'password','password':'wrong'},{'interactive':True})
 
 
+    def test_session_stores_refuse_expired_sessions_on_read(self):
+        # Every copy baked into the Odoo images checks the lifetime on read, not only in vacuum (audit run 9).
+        for path in [ROOT / 'hmlab_shared_state/session_store.py', ROOT / 'hmlab_shared_state_legacy/session_store.py',
+                     ROOT.parents[3] / 'images/odoo-enterprise/odoo10/hmlab_shared_state/session_store.py']:
+            source = path.read_text()
+            read = source[source.index('def get('):source.index('def save(')]
+            with self.subTest(path=path.name if 'odoo10' not in str(path) else 'odoo10'):
+                self.assertIn('updated_at > now() - make_interval(secs => %s)', read)
+                self.assertIn('SESSION_LIFETIME', read)
+
     def test_connect_as_tickets_name_one_user_and_older_purposes_never_carry_one(self):
         for folder in ['hmlab_shared_state', 'hmlab_shared_state_legacy']:
             module = load(folder, 'ticket')
