@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: audit run 9 Odoo image pins — `platform-setup` 335 (2026-11-29)
+
+- **What:** the five `odoo-platform` digests from #597 (`environments/hmlab/values-hmlab-platform-modules.yaml`), so new
+  projects and SaaS subscriptions start on the images with the 7-day session check (and, on Odoo 10, the Connect checks).
+- **Before (owner approved):** live 334 equalled a render of `main` (`ef785f4`) with the installed values; the installed
+  `odooReleases` equalled the pin file before #597. The new render differed only in the five images in `github.json`
+  and `checksum/app`. `scripts/portal-smoke-start.sh` passed; no active Job in `hmlab-platform` or `hmlab-projects`.
+- **Deploy:** `helm upgrade platform-setup apps/portal/chart --reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-platform-modules.yaml --wait --timeout 5m --rollback-on-failure`, guarded on 334 →
+  **335** (09:03:42–09:04:19 UTC).
+- **After:** manifest equals the render; values differ only in the five images; installation ID kept; pod 1/1 with 0
+  restarts and a clean log; `/app/github.json` lists the new digests; `/healthz`, `/projects`, `/api/projects` 200,
+  `/github/login` 303. Rollback: `helm rollback platform-setup 334`.
+- Existing environments keep their images (only `build-e2e-test` and `odoo10-test` were switched, see below).
+  `demos-engine` and `platform-ui-preview` were not changed.
+
 ## Security audit run 10 (2026-11-29) — no findings; documentation only
 
 - **Scope:** the four units the run 9 critic deferred, at `4b25ba7`: Odoo 10 pod entrypoint and addon packaging,
@@ -9368,7 +9384,7 @@ Staging is live, so there is nothing to clean. The optional hardening from the a
 Each needs the owner's go-ahead for its own step.
 
 1. **Odoo image rebuild.** *Built, tested and pinned 2026-11-29; `build-e2e-test` (3) and `odoo10-test` switched (see the
-   entry at the top). Still to do: the `platform-setup` deploy for new projects.* The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
+   entry at the top). New projects get them since `platform-setup` 335.* The next build carries the Odoo 10 and Odoo 20 session checks (sessions older than
    7 days refused on read), the Odoo 10 Connect checks (archived and sign-up template users refused), the
    root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
    - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources
