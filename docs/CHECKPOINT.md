@@ -42,7 +42,28 @@ note and that action preserve deployment and verification history.
 - **Built before #596:** these images do not contain `worker_metrics.py` (CPU by Odoo worker type, merged later the same
   day). Its step (2) appends the next module layer on top of these digests, which then carries both changes.
 
-## Built, not deployed: CPU by Odoo worker type (2026-11-29, branch `feat/odoo-worker-cpu`)
+## Deployed on `build-e2e-test`: CPU by Odoo worker type — `hmlab-terminal-assets` 4 (2026-11-29, PR #596)
+
+- **Deploy (owner approved, test project only):** live 334 / 142 / terminal-assets 3 equalled renders of `0809bc7`;
+  after merging #596 (`4b25ba7`, 16/16 CI) only `hmlab-terminal-assets-pages` `project-monitor.json.gz` changed
+  (portal and UI renders unchanged, not upgraded). `hmlab-terminal-assets` 3 → **4** (08:39:17–08:39:19 UTC, guarded),
+  values unchanged, manifest equals render; portal restarted 08:39:26–08:40:08, `/healthz` `/projects` `/api/projects`
+  200, `/github/login` 303, clean log. Rollback: `helm rollback hmlab-terminal-assets 3` and restart the portal.
+- **Monitoring:** `kubectl apply -f providers/hmlab/manifests/monitoring/odoo-worker-metrics.yaml` (NetworkPolicy
+  `odoo-worker-metrics`, PodMonitor `odoo-workers`).
+- **Image:** `module_layer.py` on `odoo-platform@sha256:38ebaf64…` → tag `20-community-workers-4b25ba7`,
+  `odoo-platform@sha256:363d3fba4d21fc897efaf79df995ac972af234a10641f0bea4a095aaa3c40018` (module layer only).
+  `build-e2e-test` PRD switched 08:44:25–08:44:40 (`kubectl set image … source=… odoo=…`) from
+  `32dbd23476d8…3ac1a4f` (set by the owner at 08:40:56). Rollback: set both containers back to that digest.
+  Staging environments follow on their next build; customer projects (`1004c6dc…`) unchanged.
+- **Checked:** processes named `odoo-http` ×2, `odoo-cron`, `odoo-metrics`; `/metrics` lists http, cron, gevent and
+  master; Odoo `/web/login` 200. Port 9469 refused from the portal pod (timeout), unreachable from outside;
+  `/metrics` through the gateway 404. Prometheus target `odoo-workers` up for `build-e2e-test` (the other 16 Odoo pods
+  are down targets until their images have the counter; no alert uses them). Chrome, Monitor → CPU: Odoo 1.3%,
+  PostgreSQL 0.47%, Odoo HTTP workers 0.19%, Odoo cron workers 0%.
+- **Open:** images for 18/19 (legacy module), Odoo 10 and customer projects; DigitalOcean manifests.
+
+### Build notes
 
 - **Why:** Monitor → CPU showed Odoo as one series (owner decision of 26 Nov left open: "a split needs per-worker
   counters inside Odoo"). Kubernetes measures the container; all workers share it and the same command line.
