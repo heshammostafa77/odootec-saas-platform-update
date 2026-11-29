@@ -1,4 +1,6 @@
-from . import attachment, connect, connect_users, session_store
+from . import attachment, connect, connect_users, session_store, worker_metrics
+
+worker_metrics.install()
 
 
 def configure_database_attachments(env):
