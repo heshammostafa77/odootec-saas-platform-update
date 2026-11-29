@@ -3,6 +3,35 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Customer projects moved to the worker counter images (2026-11-29, owner approved)
+
+- **Image (customer base kept):** `module_layer.py` appended today's `hmlab_shared_state` (`07da11e`: Connect fixes, the
+  7-day session check, `worker_metrics.py`) to `odoo-platform@sha256:1004c6dce084…` → tag `20-ee-1004c6dc-workers-07da11e`,
+  `odoo-platform@sha256:f42cf7c78a00282ea68fec4ad63bf11d2291720936416a9df0ff68968dfbb3e1`. Enterprise sources stay
+  those of 2 November; the old module had the same manifest (`20.0.1.0.0`, no data files), so no database upgrade.
+  Push credential from `hmlab-platform/hmlab-registry-build` in a 0600 scratch file, shredded. Not pinned: new projects
+  keep the 25 November sources (`20868b29…`).
+- **Test:** `images/odoo-enterprise/tests/connect-as/run.sh` (throwaway `hmlab-connect-as-test`, deleted): the new image
+  ALL-PASSED (Connect as, refusals, 8-day sign-out, counter 2 HTTP / 1 cron / master / gevent); the old `1004c6dc`
+  as a control failed (no Connect version 3).
+- **Switched (10:46–10:49 UTC):** idle (no build lock, no active Job), then `kubectl set image deployment/<name>
+  source=… odoo=…`, one at a time, Staging first, stopping on any failed check. Each Recreate rollout took 12–14 s.
+  - `1004c6dc…` → `f42cf7c78a00…`: Staging `construction-saas-kit-stg-62c6021d77cd`,
+    `gh-heshamadminstrator-project1-stg-62c6021d77cd`, `odootec-platform-project-1-stg-532eaabd9574`,
+    `saas-42e63b8bfab7432e8c31c675f-stg-62c6021d77cd`; Production `construction-saas-kit`,
+    `gh-heshamadminstrator-project1`, `odootec-platform-project-1`, `saas-42e63b8bfab7432e8c31c675f` (kfc),
+    `saas-d3d213c289b6496297bd18dfc` (zara).
+  - `gh-heshamoscp-project1` (20 Community) `c33c0afe1f42…` → `b88cd2813106…` (module layers only).
+- **Checked:** each pod 1/1, 0 restarts, `/web/login` 200, `/hmlab/connect/version` `{"connect":3}`, session lifetime
+  check present, no ERROR/Traceback in the log; every public `/web/login` 200 (including kfc and zara). Prometheus
+  `odoo-workers` up for all 11; they run threaded, so each shows one `server` process (the Monitor's "Odoo" series).
+  Still down, as expected: `hmlab-ee20-verify` and its 2 Staging (`odoo-enterprise`, no module) and
+  `build-e2e-test`'s 2 Staging (next build).
+- **Sessions:** `construction-saas-kit` held 16 stored sessions (Staging 3), all idle for more than 7 days; the new check
+  signs those users out. Other environments had none that old.
+- **Rollback:** set both containers of a Deployment back to `1004c6dce084…` (or `c33c0afe1f42…` for
+  `gh-heshamoscp-project1`); the old images stay in the registry.
+
 ## Deployed: audit run 9 Odoo image pins — `platform-setup` 335 (2026-11-29)
 
 - **What:** the five `odoo-platform` digests from #597 (`environments/hmlab/values-hmlab-platform-modules.yaml`), so new
@@ -109,7 +138,7 @@ note and that action preserve deployment and verification history.
   numbers only; `/`, `/web/login` 404 and POST 501 on 9469.
 - **Not covered:** DigitalOcean has no project scrapes yet (no PostgreSQL or Envoy PodMonitors either); add an
   `odoo-worker-metrics` NetworkPolicy and PodMonitor (namespace `odoo-projects`, Prometheus in `monitoring`) with them.
-  Customer projects (`1004c6dc…`) stay on their images until the owner decides to move them.
+  Customer projects moved later the same day (see the entry at the top).
 
 ## Deployed on `build-e2e-test`: CPU by Odoo worker type — `hmlab-terminal-assets` 4 (2026-11-29, PR #596)
 
@@ -9389,8 +9418,7 @@ Each needs the owner's go-ahead for its own step.
    root-owned `/etc/odoo/odoo.conf` and the symlink-chain check in `refresh_sources.py`.
    - It is a bigger job than a Helm upgrade. Each image is built on the host from the owner's Enterprise sources
      (`images/odoo-enterprise`; the `odoo-enterprise-images` session has done these builds before).
-   - Then each customer project's pods move to the new image, which restarts their Odoo. Pick a time when that
-     restart is acceptable.
+   - *Done 2026-11-29:* customer projects moved to a module layer on their own base (see the entry at the top).
    - First, if wanted in the same build: add the 7-day check to the Odoo 18/19 copy
      (`apps/portal/chart/modules/hmlab_shared_state_legacy/session_store.py`), which does not have it yet.
 2. **CI runner VMs.** Re-render the cloud-init for the CI VM and the publish VM, re-create both on Proxmox, and
