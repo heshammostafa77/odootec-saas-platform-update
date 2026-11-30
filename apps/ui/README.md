@@ -267,15 +267,23 @@ segmented health filter and compact project rows (own projects, then Projects by
 GitHub users); the right pane shows the selected project's Production, each
 Staging and Development environment with status and address, the last deployment,
 Odoo, Staging count and subscription end, with GitHub and Open project. Phones
-stack the panes. Inside a project it keeps the branch rail with the shared project
-header. Create project is the 3-step wizard with a teal header.
+stack the panes. The project page repeats the split: a header card with a summary
+strip (Production and Staging status, Odoo, address, subscription end, creator)
+and segmented project tabs, then a branch list card with status in words beside the
+selected branch's card (status badge, Connect, GitHub, Clone, Fork, Merge, Delete,
+teal underline tabs). Builds, Status, Audit Logs and Settings sit in one card.
+Create project is the 3-step wizard with a teal header.
 
 Launchpad (`VITE_UI_DESIGN=lp`, `src/lp/`): a translucent top bar over a soft
 gradient. Projects home is search-first: a large centred search box (Enter opens
 the first match, matching Staging branches appear as chips), a ready / deploying /
 attention summary, quick-action tiles (New project, SaaS Subscriptions,
 Infrastructure, Subscriptions, Trials) and wide project rows with PRD/STG pills,
-the last deployment and a round Open button. Create project is the 3-step wizard
+the last deployment and a round Open button. The project page is centred: a large
+mark and name, the summary strip as pills and pill project tabs, then an
+Environments card with Production, Staging and Development side by side (the
+selected branch is a dark pill), then the selected branch as one large card with a
+status badge, round actions and pill tabs. Create project is the 3-step wizard
 with a dark header.
 
 All redesign homes show what the classic Projects page shows: Projects by GitHub

@@ -65,11 +65,53 @@
 :root[data-design="sd"] body.console .sd-facts dd { margin: 2px 0 0; font-weight: 600; }
 :root[data-design="sd"] body.console .sd-placeholder { place-content: center; justify-items: center; text-align: center; color: var(--fg-2); }
 
-/* Inside a project: teal accents on the shared project header */
-:root[data-design="sd"] body.console .pb-project-nav a[aria-current="page"] { color: var(--sd-teal); border-color: var(--sd-teal); }
+/* Project page: a header card with the summary strip and segmented tabs, then the same list/detail
+   split as the home: a branch list card on the left and the selected branch's card on the right. */
+:root[data-design="sd"] body.console main.workspace-container { max-width: 1440px; margin: 24px auto 72px; padding: 0 clamp(16px, 3vw, 40px); }
+:root[data-design="sd"] body.console main.workspace-container .workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); border: 0; background: transparent; }
+:root[data-design="sd"] body.console .pb-project-head { padding: var(--s5); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--sh-1); }
+:root[data-design="sd"] body.console .pb-project-id .pb-avatar { width: 52px; height: 52px; border-radius: 15px; font-size: 22px; background: var(--sd-teal-soft); color: var(--sd-teal); }
+:root[data-design="sd"] body.console .pb-project-text h1 { font: 600 34px/1.1 var(--display); }
+:root[data-design="sd"] body.console .pb-project-head .rd-summary-item { background: var(--surface-2); border-color: transparent; }
+:root[data-design="sd"] body.console .pb-project-nav { display: inline-flex; gap: 2px; margin: var(--s4) 0 0; padding: 3px; border: 0; border-radius: 10px; background: var(--surface-2); }
+:root[data-design="sd"] body.console .pb-project-nav .menu-item { padding: 7px 14px; border-radius: 8px; font-weight: 600; }
+:root[data-design="sd"] body.console .pb-project-nav .menu-item[aria-current="page"] { background: var(--surface); color: var(--sd-teal); box-shadow: var(--sh-1); }
+:root[data-design="sd"] body.console .pb-project-nav .menu-item[aria-current="page"]::after { display: none; }
+:root[data-design="sd"] body.console .workspace-body { border: 0; background: transparent; }
+:root[data-design="sd"] body.console .workspace-body:not(.project-build-view) { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--s4); align-items: start; background: transparent; }
+:root[data-design="sd"] body.console .workspace-body.project-build-view { padding: var(--s5); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+:root[data-design="sd"] body.console .workspace-body:not(.project-build-view) > .branches { position: sticky; top: 16px; padding: var(--s4); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--sh-1); color: var(--fg); }
+:root[data-design="sd"] body.console .branches .branch-filter { box-sizing: border-box; width: 100%; margin: 0 0 4px; border-radius: 10px; }
+:root[data-design="sd"] body.console .branches .branch-group > h2 { padding: 12px 8px 6px; font-size: var(--text-xs); letter-spacing: .12em; color: var(--fg-3); }
+:root[data-design="sd"] body.console .branches .branch-entry { margin: 0 0 2px; border: 1px solid transparent; border-radius: 12px; background: transparent; box-shadow: none; }
+:root[data-design="sd"] body.console .branches .branch-entry::before { display: none; }
+:root[data-design="sd"] body.console .branches .branch-entry:hover { background: var(--surface-2); }
+:root[data-design="sd"] body.console .branches .branch-entry:has([aria-current=page]) { background: var(--sd-teal-soft); border-color: var(--sd-teal-line); }
+:root[data-design="sd"] body.console .branches .branch-entry .branch-button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name version status" "label label label"; align-items: center; column-gap: 8px; row-gap: 2px; padding: 9px 10px; background: transparent; box-shadow: none; }
+:root[data-design="sd"] body.console .branches .branch-entry .branch-button[aria-current=page] { color: var(--fg); }
+:root[data-design="sd"] body.console .branches .branch-name { grid-area: name; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="sd"] body.console .branches .branch-version { grid-area: version; font-size: 11px; }
+:root[data-design="sd"] body.console .branches .branch-status { grid-area: status; }
+:root[data-design="sd"] body.console .branches .branch-label { grid-area: label; font-size: 11px; font-weight: 500; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="sd"] body.console .branches .branch-add { color: var(--sd-teal); }
+:root[data-design="sd"] body.console .workspace-body:not(.project-build-view) .branch-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: clamp(18px, 2.5vw, 28px); min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--sh-1); }
+:root[data-design="sd"] body.console .branch-main .branch-heading { flex-wrap: wrap; justify-content: flex-start; row-gap: var(--s3); column-gap: var(--s2); padding: 0; border: 0; background: transparent; }
+:root[data-design="sd"] body.console .pb-branch-title { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: 2px; min-width: 0; }
+:root[data-design="sd"] body.console .pb-branch-title .pb-eyebrow { flex-basis: 100%; color: var(--sd-teal); }
+:root[data-design="sd"] body.console .branch-main .branch-heading h2 { font: 600 32px/1.1 var(--display); }
+:root[data-design="sd"] body.console .branch-main .branch-tabs { gap: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; }
+:root[data-design="sd"] body.console .branch-main .branch-tabs .menu-item { padding: 10px 14px; font-weight: 600; }
+:root[data-design="sd"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"] { color: var(--sd-teal); }
+:root[data-design="sd"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"]::after { background: var(--sd-teal); }
+:root[data-design="sd"] body.console .branch-main .branch-tabs .menu-item.unavailable { opacity: .45; }
+:root[data-design="sd"] body.console .branch-main .history { border-radius: 14px; }
 
 @media (max-width: 900px) {
   :root[data-design="sd"] body.console .sd-home { grid-template-columns: 1fr; }
+  :root[data-design="sd"] body.console .workspace-body:not(.project-build-view) { grid-template-columns: 1fr; }
+  :root[data-design="sd"] body.console .workspace-body:not(.project-build-view) > .branches { position: static; max-height: 360px; overflow-y: auto; }
+  :root[data-design="sd"] body.console .pb-project-nav { display: flex; overflow-x: auto; }
+  :root[data-design="sd"] body.console .branch-main .branch-tabs { overflow-x: auto; flex-wrap: nowrap; }
   :root[data-design="sd"] body.console .sd-list { position: static; }
   :root[data-design="sd"] body.console .site-header .cc-jump { display: none; }
 }
