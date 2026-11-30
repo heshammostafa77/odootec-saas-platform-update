@@ -1,6 +1,6 @@
 # OdooTec Billing in HMLAB (docs/BILLING.md). Release odootec-billing in namespace odootec-billing;
 # database and backups in infra/. Token Secrets are created by hand and not stored in Git.
-image: registry.dev.odootec.com/odootec-billing@sha256:PENDING
+image: registry.dev.odootec.com/odootec-billing@sha256:84d541791d8e61ebea29dff6c4e7f68c3eaf9670972e8a1812af967fbb18a22a
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-billing-db
 initializeSchema: true
