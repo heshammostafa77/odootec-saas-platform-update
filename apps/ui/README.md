@@ -205,7 +205,7 @@ At cutover, UI revision 23 is live and revision 22 is the tested routing rollbac
 target; recheck current Helm history before later rollbacks. See HANDOVER.md.
 Live navigation stays on /projects; preview navigation stays on /ui-preview/.
 
-## Separate design previews (ui-pb, ui-cc, ui-ss)
+## Separate design previews (ui-pb, ui-cc, ui-ss, ui-sd, ui-lp)
 
 Redesign candidates are tested in their own Helm releases before any of them
 replaces the live `/projects` UI. Each is a build-time variant with its own path:
@@ -215,6 +215,8 @@ replaces the live `/projects` UI. Each is a build-time variant with its own path
 | `ui-pb` · `/ui-pb/` | Pipeline Board | `UI_BASE=/ui-pb/ VITE_UI_DESIGN=pb npm run package` |
 | `ui-cc` · `/ui-cc/` | Command Console | `UI_BASE=/ui-cc/ VITE_UI_DESIGN=cc npm run package` |
 | `ui-ss` · `/ui-ss/` | Sidebar Studio | `UI_BASE=/ui-ss/ VITE_UI_DESIGN=ss npm run package` |
+| `ui-sd` · `/ui-sd/` | Split Detail | `UI_BASE=/ui-sd/ VITE_UI_DESIGN=sd npm run package` |
+| `ui-lp` · `/ui-lp/` | Launchpad | `UI_BASE=/ui-lp/ VITE_UI_DESIGN=lp npm run package` |
 
 The default build (no variables) is the classic design at `/ui-preview/`, so
 `platform-ui-preview` renders the same Kubernetes resources as before; only its
@@ -258,3 +260,24 @@ status in words; the selected branch has a display title, status badge, GitHub,
 Clone, Fork, Merge, Delete and Connect, with pill tabs. Create project opens as a
 single-page side sheet with "What happens next"; Settings cards put the
 description beside the controls.
+
+Split Detail (`VITE_UI_DESIGN=sd`, `src/sd/`): a white top bar with a teal rule and
+the jump box. Projects home is list + detail: a sticky left pane with search,
+segmented health filter and compact project rows (own projects, then Projects by
+GitHub users); the right pane shows the selected project's Production, each
+Staging and Development environment with status and address, the last deployment,
+Odoo, Staging count and subscription end, with GitHub and Open project. Phones
+stack the panes. Inside a project it keeps the branch rail with the shared project
+header. Create project is the 3-step wizard with a teal header.
+
+Launchpad (`VITE_UI_DESIGN=lp`, `src/lp/`): a translucent top bar over a soft
+gradient. Projects home is search-first: a large centred search box (Enter opens
+the first match, matching Staging branches appear as chips), a ready / deploying /
+attention summary, quick-action tiles (New project, SaaS Subscriptions,
+Infrastructure, Subscriptions, Trials) and wide project rows with PRD/STG pills,
+the last deployment and a round Open button. Create project is the 3-step wizard
+with a dark header.
+
+All redesign homes show what the classic Projects page shows: Projects by GitHub
+users as a separate group, the creator and Trial badge, and the "GitHub
+disconnected" warning (`src/redesign-parts.tsx`).

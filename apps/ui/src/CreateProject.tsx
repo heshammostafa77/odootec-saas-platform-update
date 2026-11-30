@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Catalog} from './projects';
 import {projectHref} from './projects';
-import {pipeline,commandConsole,sidebarStudio,wizard} from './design';
+import {pipeline,commandConsole,sidebarStudio,splitDetail,launchpad,wizard} from './design';
 
 // Redesign wizards send the same draft and request as the classic form; only the layout is split into steps.
 type StepKey='source'|'code'|'odoo'|'options'|'review';
@@ -68,7 +68,7 @@ export function CreateProject({catalog,demo,onClose,onCreated}:{catalog:Catalog;
   <form onSubmit={submit} aria-busy={busy}>
    {commandConsole&&<aside className="cc-steps" aria-label="Steps"><strong>New project</strong><ol>{wizardSteps.map(([key,label],index)=><li key={key} className={index+1<step?'done':index+1===step?'on':undefined} aria-current={index+1===step?'step':undefined}><i aria-hidden="true">{index+1<step?'✓':index+1}</i>{label}</li>)}</ol>
     {(repository||newName)&&<dl className="cc-summary"><dt>Repository</dt><dd>{mode==='new'?newName||'—':repository?.name}</dd>{target.startsWith('https://')&&<><dt>Address</dt><dd>{target}</dd></>}</dl>}</aside>}
-   {pipeline?<header className="pb-wizard-head"><span>New project · Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2><div className="pb-progress" aria-hidden="true">{wizardSteps.map((_,index)=><i key={index} className={index<step?'on':undefined}/>)}</div></header>
+   {pipeline||splitDetail||launchpad?<header className="pb-wizard-head"><span>New project · Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2><div className="pb-progress" aria-hidden="true">{wizardSteps.map((_,index)=><i key={index} className={index<step?'on':undefined}/>)}</div></header>
    :sidebarStudio?<header className="ss-sheet-head"><span className="pb-eyebrow">New project</span><h2 id="create-title">Deploy your platform</h2><button type="button" className="icon-button ss-close" aria-label="Close" disabled={busy} onClick={onClose}>×</button></header>
    :commandConsole?<header className="cc-wizard-head"><span>Step {step} of {last}</span><h2 id="create-title">{wizardSteps[step-1][1]}</h2></header>:<h2 id="create-title">Deploy Your Platform</h2>}
    <p className="info" hidden={!show('source')}>Production deploys from PRD, created from main when needed. Main stays under Development. OdooTec installs its platform modules automatically. Your repository holds any custom addons.</p>
