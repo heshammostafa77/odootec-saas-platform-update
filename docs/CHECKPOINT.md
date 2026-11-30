@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Post-deploy Projects smoke test live (2026-11-30, owner approved)
+
+- **What:** every `platform-setup` deploy now runs a Helm post-upgrade hook Job (`platform-setup-smoke`) on the test
+  project `build-e2e-test`: branches, build history, commit history of PRD and STG-1, and STG-1 can start (stopped
+  first if running, then left as found). A failure fails the upgrade, so `--rollback-on-failure` rolls back, and
+  `PortalSmokeTestFailed` (critical) e-mails the owner. See [PORTAL-SMOKE-TESTS.md](PORTAL-SMOKE-TESTS.md). PR #620.
+- **Alert rule:** `providers/hmlab/manifests/monitoring/alerts.yaml` applied (PortalSmokeTestFailed added; KubeJobFailed
+  skips `platform-setup-smoke`).
+- **Deploy (owner approved):** `helm upgrade platform-setup apps/portal/chart --reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-smoke.yaml --wait --timeout 5m --rollback-on-failure`: 338 → **339**
+  (14:29:38–14:31:21 UTC). Also shipped #618 (demo template pins follow the release image), merged earlier, not yet
+  deployed until now. Later deploys keep the smoke test through `--reset-then-reuse-values`; use `--timeout 5m`.
+- **First run (14:30:15–14:31:18 UTC): pass, 6 of 6.** Branches PRD, STG-1, STG-2, dev-feature, dev-s16, main; 50 builds;
+  20 commits each on PRD and STG-1; STG-1 stopped, started in 56 s and left running as found (same image, revision
+  93b4c60f, route back on the Odoo Deployment, `/web/login` 200). Portal 1/1, 0 restarts, `/healthz` and `/login` 200.
+- **Rollback:** `helm rollback platform-setup 338 -n hmlab-platform`.
+
 ## Provisioning failure drill: three ordering bugs found and fixed (2026-11-30, owner approved)
 
 Drill: a test order for the Construction package, then delete its first build pod mid-run and watch the managed SaaS
