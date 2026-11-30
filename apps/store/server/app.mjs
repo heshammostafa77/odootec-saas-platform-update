@@ -11,6 +11,7 @@ import { customerMetrics } from './monitoring.mjs';
 import { createCspReportReceiver } from './csp-reports.mjs';
 import { registerMfa } from './account-mfa.mjs';
 import { registerAdminTeam } from './admin-team.mjs';
+import { billingClient, registerPricing } from './billing.mjs';
 import { registerProvisioningSteps } from './provisioning-steps.mjs';
 import { clearLicenceSuspension, extendGrace, licenceColumns } from './licence.mjs';
 
@@ -100,7 +101,7 @@ export function storeInternalApp({ db, env = process.env }) {
   return app;
 }
 
-export function storeApp({ db, provider, env = process.env }) {
+export function storeApp({ db, provider, env = process.env, billing = billingClient(env) }) {
   const preview = env.STORE_PREVIEW === 'true';
   const acceptingRequests = env.STORE_ACCEPT_REQUESTS === undefined
     ? !preview : env.STORE_ACCEPT_REQUESTS === 'true';
@@ -205,6 +206,7 @@ export function storeApp({ db, provider, env = process.env }) {
   });
   const { mfaStatus, confirmCode } = registerMfa(app, { db, env, account, sessionOnly, signedIn, limitAuth, sessionKey: sessionToken });
   registerAdminTeam(app, { db, account, admin, limitAuth, confirmCode, signIn });
+  registerPricing(app, { billing, account, admin });
   app.get('/api/session', account, async (req, res) => {
     const mfa = await mfaStatus(req);
     res.json({ account: req.account || null, preview, acceptingRequests, ...(mfa && {mfa}),

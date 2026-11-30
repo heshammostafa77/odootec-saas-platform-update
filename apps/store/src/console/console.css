@@ -394,3 +394,12 @@
 .console .admin-events { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s2); }
 .console .admin-events li { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; padding-block: var(--s2); border-bottom: 1px dashed var(--line); }
 .console .admin-events li:last-child { border-bottom: 0; }
+/* Pricing tab (Store Admin → Configure → Pricing) */
+.console .pricing-product { display: grid; gap: var(--s3); justify-items: start; }
+.console .pricing-product > * { justify-self: stretch; }
+.console .pricing-product > .link-button { justify-self: start; }
+.console .pricing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.console .pricing-head h2 { margin: 0; }
+.console .pricing-form { display: grid; gap: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: 12px; }
+.console .pricing-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+.console .pricing-start { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); border: 0; padding: 0; margin: 0; }

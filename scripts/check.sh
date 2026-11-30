@@ -31,6 +31,13 @@ if command -v helm >/dev/null 2>&1; then
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
   helm template platform-setup ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml |
     grep -q '"storageClass":"do-block-storage"' || { echo 'DigitalOcean profile must render CSI storage settings'; exit 1; }
+  # OdooTec Billing (docs/BILLING.md): internal API only; a network policy with no clients admits nothing.
+  billing="--set image=registry.example/odootec-billing:test --set cnpgCluster=odootec-billing-db --set storeTokenSecret=billing-store-token"
+  helm lint ./apps/billing/chart $billing >/dev/null
+  helm template odootec-billing ./apps/billing/chart -n odootec-billing $billing --set networkPolicy.enabled=true | grep -q '^  ingress: \[\]$' ||
+    { echo 'The billing network policy must admit nothing when no clients are listed'; exit 1; }
+  ! helm template odootec-billing ./apps/billing/chart -n odootec-billing $billing | grep -q 'kind: HTTPRoute' ||
+    { echo 'The billing API must not be routed through the Gateway'; exit 1; }
   # HMLAB registry (security review N8/N11): both containers declare runAsNonRoot; images are digest-pinned.
   helm lint ./providers/hmlab/registry/chart -f providers/hmlab/registry/values-hmlab.yaml >/dev/null
   reg=$(helm template hmlab-registry ./providers/hmlab/registry/chart -n hmlab-platform -f providers/hmlab/registry/values-hmlab.yaml)

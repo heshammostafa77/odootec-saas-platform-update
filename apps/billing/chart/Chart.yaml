@@ -1,0 +1,5 @@
+apiVersion: v2
+name: odootec-billing
+description: OdooTec Billing internal service (prices, and later invoices and payments)
+type: application
+version: 0.1.0

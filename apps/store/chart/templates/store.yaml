@@ -61,6 +61,14 @@ spec:
                   name: {{ $values.reportingSecret | quote }}
                   key: token
 {{- end }}
+{{- if and (eq $component "web") $values.billing.apiUrl }}
+            - {name: BILLING_API_URL, value: {{ $values.billing.apiUrl | quote }}}
+            - name: BILLING_STORE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set billing.tokenSecret with billing.apiUrl" $values.billing.tokenSecret | quote }}
+                  key: token
+{{- end }}
 {{- if and (eq $component "web") $values.internalApi.port }}
             - {name: STORE_INTERNAL_PORT, value: {{ $values.internalApi.port | toString | quote }}}
 {{- end }}
