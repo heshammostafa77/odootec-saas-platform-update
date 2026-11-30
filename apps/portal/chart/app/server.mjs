@@ -182,17 +182,20 @@ const saasSubscriptions = saasSubscriptionRoutes({
   token: process.env.SAAS_STORE_REPORT_TOKEN
 });
 
+// A pinned source ({ source }) with its release's current image (odoo-releases.mjs withCurrentImage).
+const followImage = mapping => mapping?.source ? { ...mapping, source: withCurrentImage(githubConfig.provisioning, mapping.source) } : mapping;
 const managedSaas = managedSaasRoutes({
   addressAvailable: projects.saasAddressAvailable,
   token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
   releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
   mappedTemplate: id => demoEngine ? null : postgresCatalog?.saasPackages.resolve(id),
-  mappedRepository: async id => {
-    const mapping = await postgresCatalog?.saasPackages.resolveRepository(id);
-    return mapping?.source ? { ...mapping, source: withCurrentImage(githubConfig.provisioning, mapping.source) } : mapping;
-  },
+  mappedRepository: async id => followImage(await postgresCatalog?.saasPackages.resolveRepository(id)),
   demo: demoEngine && {
-    templates: postgresCatalog.demoTemplates, remove: projects.removeDemo,
+    // Demo template pins follow the release image too (same 422 on 2026-11-30 after the image moved on).
+    templates: Object.assign(Object.create(postgresCatalog.demoTemplates), {
+      resolveRepository: async id => followImage(await postgresCatalog.demoTemplates.resolveRepository(id))
+    }),
+    remove: projects.removeDemo,
     resolveSource: projects.resolveSaasRepository, listCommits: projects.listSaasRepositoryCommits,
     odooReleases: projects.saasOdooReleases, repositories: projects.demoRepositories, branches: projects.demoBranches
   },
