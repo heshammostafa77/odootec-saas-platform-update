@@ -7,6 +7,11 @@ catalog:
   caSecret: platform-db-ca
 saasStoreReportSecret: saas-store-report
 saasStoreReportUrl: http://odootec-store-internal.odootec-store.svc:4174
+# Settings → Pricing: Projects resource prices in OdooTec Billing (docs/BILLING.md). The Secret holds
+# key "token", the same value as billing-portal-token in the odootec-billing namespace.
+billing:
+  apiUrl: http://odootec-billing.odootec-billing.svc
+  tokenSecret: billing-portal-token
 # Keep Store <-> portal traffic inside the cluster (security finding H1).
 internalApi:
   port: 8081

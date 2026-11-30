@@ -661,3 +661,34 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .cap-inputs{gap:12px;margin-bottom:12px}
 .cap-result p{margin:8px 0}
 .cap-ok{color:#175e55;font-weight:600}
+
+/* Settings → Pricing (Projects resource prices from OdooTec Billing). */
+.pricing-example { font-size: 14px; }
+.pricing-card { display: grid; gap: 0; padding-top: 6px; padding-bottom: 6px; }
+.pricing-row { padding: 14px 0; display: grid; gap: 8px; justify-items: start; }
+.pricing-row + .pricing-row { border-top: 1px solid var(--line); }
+.pricing-summary { width: 100%; display: grid; grid-template-columns: minmax(12rem, 1.4fr) minmax(8rem, 1fr) minmax(10rem, 1fr) auto; gap: 16px; align-items: center; }
+.pricing-name, .pricing-amount, .pricing-meta { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.pricing-amount { font-weight: 650; font-variant-numeric: tabular-nums; }
+.pricing-name small, .pricing-amount small, .pricing-meta small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.pricing-meta { font-size: 13px; }
+.sftp-admin p.pricing-scheduled { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--surface-2); color: var(--fg-2); }
+.pricing-form { width: 100%; display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.pricing-form label { display: grid; gap: 5px; font-weight: 600; font-size: 13px; }
+.pricing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 14rem)); gap: 12px; }
+.pricing-start { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.pricing-start legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.pricing-start label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
+.pricing-start input[type="radio"] { width: auto; display: inline; }
+.pricing-start input[type="datetime-local"] { width: auto; }
+.sftp-admin p.pricing-confirm { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--warn-bg, #fff4e5); color: var(--warn, #8a4b00); }
+.pricing-actions { display: flex; gap: 10px; }
+.pricing-history { width: 100%; overflow-x: auto; }
+.pricing-history table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pricing-history th, .pricing-history td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pricing-history th { color: var(--muted); font-weight: 600; }
+@media (max-width: 780px) {
+  .pricing-summary { grid-template-columns: 1fr auto; }
+  .pricing-meta { grid-column: 1 / -1; }
+  .pricing-fields { grid-template-columns: 1fr; }
+}
