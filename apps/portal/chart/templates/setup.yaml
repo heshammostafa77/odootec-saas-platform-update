@@ -71,6 +71,8 @@ data:
 {{ .Files.Get "app/session-revocations.mjs" | indent 4 }}
   project-creators.mjs: |
 {{ .Files.Get "app/project-creators.mjs" | indent 4 }}
+  project-pricing.mjs: |
+{{ .Files.Get "app/project-pricing.mjs" | indent 4 }}
   customer-github.mjs: |
 {{ .Files.Get "app/customer-github.mjs" | indent 4 }}
   csp.mjs: |
@@ -314,6 +316,15 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ . | quote }}
+                  key: token
+{{- end }}
+{{- with .Values.billing.apiUrl }}
+            - name: BILLING_API_URL
+              value: {{ . | quote }}
+            - name: BILLING_PORTAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "Set billing.tokenSecret with billing.apiUrl" $.Values.billing.tokenSecret | quote }}
                   key: token
 {{- end }}
 {{- with .Values.managedSaasSecret }}

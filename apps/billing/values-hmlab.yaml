@@ -5,12 +5,15 @@ imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-billing-db
 initializeSchema: true
 storeTokenSecret: billing-store-token
+portalTokenSecret: billing-portal-token
 networkPolicy:
   enabled: true
-  # Only the Store web pods call the API; the Projects portal is added with its Pricing tab.
+  # The Store web pods (SaaS prices) and the Projects portal (Settings → Pricing) call the API.
   clients:
     - namespace: odootec-store
       podLabels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: web}
+    - namespace: hmlab-platform
+      podLabels: {app.kubernetes.io/instance: platform-setup}
   database:
     enabled: true
     operatorNamespace: cnpg-system

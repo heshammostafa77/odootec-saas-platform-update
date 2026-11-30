@@ -31,8 +31,10 @@ and the refreshed Store home and Customers list come from locally built UIs with
 invitation was created on the live portals to take them.
 
 The Billing Guide screenshots come from the Store and OdooTec Billing run locally with the estimated
-prices and an example administrator (`admin@odootec.com`). No live price was changed to take them.
-Extend this guide as later billing phases ship (Projects prices, accounts, invoices, payments).
+prices and an example administrator (`admin@odootec.com`); the Projects portal Pricing screens come from
+the portal UI design preview (`?demo=1&screen=pricing`) with the same estimated prices. No live price was
+changed to take them.
+Extend this guide as later billing phases ship (accounts, invoices, payments).
 
 ## Training video
 

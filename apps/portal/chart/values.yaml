@@ -37,6 +37,10 @@ postgres:
   smartShutdownTimeout: 30
 managedSaasSecret: ""
 managedSaasReleases: {}
+# OdooTec Billing for Settings → Pricing (docs/BILLING.md): Service URL and token Secret (key "token").
+billing:
+  apiUrl: ""
+  tokenSecret: ""
 saasStoreReportSecret: ""
 saasStoreReportUrl: ""
 saasRuntimeNamespace: ""
