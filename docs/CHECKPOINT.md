@@ -3,6 +3,44 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Provisioning failure drill: three ordering bugs found and fixed (2026-11-30, owner approved)
+
+Drill: a test order for the Construction package, then delete its first build pod mid-run and watch the managed SaaS
+recovery (`saas-retry.mjs`: automatic retries after 5, 15 and 30 minutes). It found three bugs first; all are fixed
+and deployed.
+
+1. **Stale package pin (422).** The Construction pin stored image `1004c6dc…`; `platform-setup` 335/336 (2026-11-29)
+   moved `20-enterprise` to `20868b29…`, so every Construction order got 422 "approved SaaS template is unavailable"
+   from 2026-11-29 09:03 UTC. Owner re-pinned (same commit `dc82f991…`) at 08:49 UTC. **Fix #614** (owner decision):
+   a pin follows its release's current image (`withCurrentImage`, used for new orders and Kit updates).
+2. **The Store retried a refusal for hours.** `drill-1130` kept its old template and would have retried 60 times (about
+   4–5 hours) and could not be deleted. **Fix #613:** a 422 on a new order is terminal with an admin alert naming the fix;
+   failed requests without an instance can be deleted. Checked live: `drill-1130` failed on its next attempt after the
+   deploy (09:30:31 UTC, attempt 17) and the alert was sent.
+3. **An expired subscription blocked every new environment.** `gh-heshamadminstrator-project1` expired 2026-11-29
+   19:53 UTC; its paused Staging (replicas 0, `hmlab.io/subscription-paused`) made admission refuse every new Production,
+   Staging and SaaS order ("still starting or needs recovery"), and the managed tick logged only "provisioning will
+   retry". **Fix #611:** paused or idle-stopped Staging no longer blocks; the tick logs the error.
+
+Deploys (each owner approved, guarded on the previous revision, manifest equals render, health checks pass):
+`platform-setup` 337 (#611, 09:08–09:09 UTC), `odootec-store` 85 (#613, image `85e5b498…`, 09:28–09:29),
+`platform-setup` 338 (#614, 09:29–09:30). Rollback: `helm rollback platform-setup 337` / `336`, `helm rollback odootec-store 84`.
+
+**Drill result (`drill-1130b`, order `3f989f1a…`, project `saas-3f989f1a6df14e74b986ca6ba`): pass.**
+
+| UTC | Event |
+| --- | --- |
+| 08:51:46 | Order accepted by HMLAB; held in `queued` by bug 3 |
+| 09:06:48 | 15-minute attempt limit: `failed`, `retryable` |
+| 09:11:50 | Automatic retry 1 (on 337): capacity, repository and workload in 24 s |
+| 09:13:04 | Drill: first build pod deleted |
+| 09:13:42 | `failed`, `retryable` ("Build failed (BackoffLimitExceeded)"), no administrator needed |
+| 09:29:06 | Automatic retry 2 |
+| 09:33:12 | Portal `ready`; public `/web/login` 200 |
+| 09:33:27 | Store `ready` |
+
+Not checked: the customer page wording during the failure (the Store keeps the order in Provisioning while HMLAB
+reports `retrying`). Cleanup: owner retires and deletes `drill-1130b` and deletes the failed `drill-1130` in Store Admin.
 ## Store database restore drill: passed (2026-11-30, owner approved)
 
 - **Why:** the Store database has had WAL archiving and daily base backups since 2026-11-15, but no restore had been
