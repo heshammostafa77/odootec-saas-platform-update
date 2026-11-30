@@ -7,6 +7,7 @@ import logoUrl from './console/odootec-logo.png';
 import { MetricCharts, Monitoring } from './monitoring.jsx';
 import { api, Icon, useTheme } from './ui.jsx';
 import { KitPreview } from './kit-preview.jsx';
+import { loadPrices, usePrices } from './prices.js';
 import { ProvisioningLog } from './provisioning-log.jsx';
 import { splitSubscriptions } from './subscription-groups.js';
 import { AuthShell, Home, OdooAddress, RequestWizard, SiteHeader, SolutionPage, kits, planPrice, money, suggestAddress } from './site.jsx';
@@ -437,7 +438,7 @@ function TenantAccess({order}) {
 }
 const adminPages = {
   requests:['Requests','inbox','/admin'], customers:['Customers','users','/admin/customers'], resources:['Instances','activity','/admin/resources'],
-  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], administrators:['Administrators','shield','/admin/administrators'], profile:['Profile','user','/admin/profile']
+  updates:['Updates','refresh','/admin/updates'], defaults:['Defaults','sliders','/admin/defaults'], pricing:['Pricing','bag','/admin/pricing'], administrators:['Administrators','shield','/admin/administrators'], profile:['Profile','user','/admin/profile']
 };
 // Admin shell: grouped navigation with live counts of work waiting for an administrator.
 function AdminWorkspace({account, page, crumbs=[], children}) {
@@ -450,7 +451,7 @@ function AdminWorkspace({account, page, crumbs=[], children}) {
   return <Workspace account={account} crumbs={[{label:'Administration',href:'/admin'},{label:adminPages[page][0],href:crumbs.length?adminPages[page][2]:undefined},...crumbs]} nav={[
     {label:'Operate',items:[{...item('requests'),count:review+failed,tone:failed?'bad':undefined,countLabel:'need attention'},item('customers'),item('resources')]},
     {label:'Change',items:[item('updates')]},
-    {label:'Configure',items:[item('defaults'),item('administrators')]},
+    {label:'Configure',items:[item('defaults'),item('pricing'),item('administrators')]},
     {label:'Account',items:[item('profile')]}
   ]}>{mail?.retrying>0 || mail?.failed>0 ? <p className="notice" data-tone="bad" role="alert">
     <strong>Emails are not being delivered.</strong>{' '}
@@ -968,6 +969,97 @@ function AdminDefaults({account}) {
   return <AdminWorkspace account={account} page="defaults">
     <PageHead eyebrow="Configure" title="New subscription defaults" description="Compute limits and volume sizes used when a new subscription is provisioned."/>
     <section className="panel"><ResourceSizing/></section>
+  </AdminWorkspace>;
+}
+
+// Pricing tab (docs/BILLING.md): SaaS kit prices kept by the billing service. A change is a new price
+// version from a start date; subscriptions keep the version they were sold at until renewal.
+const pricingTerms=[3,6,12,24];
+const sar=value=>'SAR '+Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const usd=value=>'USD '+Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function pricingExample(sarPrice,discount) {
+  const perUser=Math.round(Number(sarPrice)*100*(100-discount)/100)/100, total=perUser*10*12;
+  return Number.isFinite(total) ? sar(total)+' + '+sar(total*.15)+' VAT = '+sar(total*1.15) : '—';
+}
+function PriceForm({product,onDone}) {
+  const current=product.current;
+  const [form,setForm]=useState({sar:current?.sar||'',usd:current?.usd||'',start:'now',at:'',note:'',
+    discounts:Object.fromEntries(pricingTerms.map(t=>[t,String(current?.termDiscounts?.[t]??0)]))});
+  const [state,setState]=useState({busy:false,error:'',confirm:null});
+  const set=(key,value)=>setForm(previous=>({...previous,[key]:value}));
+  async function save(event,confirmLargeChange=false) {
+    event?.preventDefault();
+    setState({busy:true,error:'',confirm:null});
+    const termDiscounts={1:0,...Object.fromEntries(pricingTerms.map(t=>[t,Number(form.discounts[t])]))};
+    const effectiveFrom=form.start==='later' && form.at ? new Date(form.at).toISOString() : undefined;
+    try {
+      await api('/admin/pricing/'+product.code+'/versions',{method:'POST',body:JSON.stringify({sar:form.sar,usd:form.usd,termDiscounts,effectiveFrom,note:form.note,confirmLargeChange})});
+      onDone(effectiveFrom ? 'New price scheduled from '+date(effectiveFrom)+'.' : 'New price saved. New requests use it now.');
+    } catch (failure) {
+      setState({busy:false,error:failure.needsConfirmation?'':failure.message,confirm:failure.needsConfirmation?failure.message:null});
+    }
+  }
+  return <form className="pricing-form" onSubmit={save}>
+    <div className="pricing-grid">
+      <label className="field"><span className="field-label">SAR per user / month</span><input inputMode="decimal" required value={form.sar} onChange={e=>set('sar',e.target.value)}/></label>
+      <label className="field"><span className="field-label">USD per user / month</span><input inputMode="decimal" required value={form.usd} onChange={e=>set('usd',e.target.value)}/></label>
+      {pricingTerms.map(t=><label key={t} className="field"><span className="field-label">{t}-month discount %</span>
+        <input type="number" min="0" max="90" step="1" required value={form.discounts[t]} onChange={e=>setForm(previous=>({...previous,discounts:{...previous.discounts,[t]:e.target.value}}))}/></label>)}
+    </div>
+    <fieldset className="pricing-start"><legend className="field-label">Starts</legend>
+      <label><input type="radio" name={'start-'+product.code} checked={form.start==='now'} onChange={()=>set('start','now')}/> Now</label>
+      <label><input type="radio" name={'start-'+product.code} checked={form.start==='later'} onChange={()=>set('start','later')}/> On</label>
+      {form.start==='later' && <input type="datetime-local" required value={form.at} onChange={e=>set('at',e.target.value)} aria-label="Start date and time"/>}
+    </fieldset>
+    <label className="field"><span className="field-label">Note (optional)</span><input maxLength="500" value={form.note} onChange={e=>set('note',e.target.value)}/></label>
+    <p className="muted">Example, 10 users for 12 months: {pricingExample(form.sar,Number(form.discounts[12])||0)}</p>
+    <ErrorNotice message={state.error}/>
+    {state.confirm && <p className="notice" data-tone="warn" role="alert">{state.confirm}{' '}
+      <button type="button" className="button secondary" disabled={state.busy} onClick={()=>save(null,true)}>Save anyway</button></p>}
+    <div className="actions"><button className="button primary" disabled={state.busy}>{state.busy?'Saving…':'Save new price'}</button>
+      <button type="button" className="button" onClick={()=>onDone('')}>Cancel</button></div>
+  </form>;
+}
+function PriceHistory({code}) {
+  const {data,error}=useData('/admin/pricing/'+code+'/versions');
+  if (error) return <ErrorNotice message={error}/>;
+  if (!data) return <p role="status">Loading…</p>;
+  return <div className="table-wrap" tabIndex="0" role="region" aria-label="Price history"><table>
+    <thead><tr><th>Starts</th><th>SAR</th><th>USD</th><th>Changed by</th><th>Note</th></tr></thead>
+    <tbody>{data.versions.map(v=><tr key={v.id}><td>{date(v.effectiveFrom)}</td><td>{sar(v.sar)}</td><td>{usd(v.usd)}</td><td>{v.createdBy}</td><td>{v.note||''}</td></tr>)}</tbody>
+  </table></div>;
+}
+function AdminPricing({account}) {
+  const {data,error,reload}=useData('/admin/pricing');
+  const [open,setOpen]=useState({edit:null,history:null});
+  const [notice,setNotice]=useState('');
+  const [cancelError,setCancelError]=useState('');
+  async function cancel(id) {
+    setCancelError('');
+    try { await api('/admin/pricing/versions/'+id,{method:'DELETE'}); setNotice('Scheduled price cancelled.'); reload(); }
+    catch (failure) { setCancelError(failure.message); }
+  }
+  return <AdminWorkspace account={account} page="pricing">
+    <PageHead eyebrow="Configure" title="Pricing" description="Prices for the SaaS kits, in SAR and USD, before 15% VAT. A change starts a new price; existing subscriptions keep their price until renewal."/>
+    {notice && <p className="notice" data-tone="ok" role="status">{notice}</p>}
+    <ErrorNotice message={error||cancelError}/>
+    {!data && !error && <p role="status">Loading…</p>}
+    {data?.products.map(product=><section key={product.code} className="panel pricing-product" aria-label={product.name}>
+      <div className="pricing-head"><h2>{product.name}</h2>
+        {open.edit!==product.code && <button className="button primary" onClick={()=>{setNotice('');setOpen({...open,edit:product.code});}}>Change price</button>}</div>
+      {product.current ? <Facts items={[
+        ['Per user / month',sar(product.current.sar)+' · '+usd(product.current.usd)],
+        ['Term discounts',pricingTerms.map(t=>t+' mo '+(product.current.termDiscounts?.[t]??0)+'%').join(' · ')],
+        ['In force since',date(product.current.effectiveFrom)],
+        ['Changed by',product.current.createdBy]
+      ]}/> : <p className="muted">No price yet.</p>}
+      {product.scheduled.map(v=><p key={v.id} className="notice" data-tone="info">Scheduled from {date(v.effectiveFrom)}: {sar(v.sar)} · {usd(v.usd)}{' '}
+        <button className="button secondary" onClick={()=>cancel(v.id)}>Cancel this change</button></p>)}
+      {open.edit===product.code && <PriceForm product={product} onDone={message=>{setOpen({...open,edit:null}); if (message) { setNotice(message); reload(); }}}/>}
+      <button className="link-button" aria-expanded={open.history===product.code} onClick={()=>setOpen({...open,history:open.history===product.code?null:product.code})}>
+        {open.history===product.code?'Hide price history':'Show price history'}</button>
+      {open.history===product.code && <PriceHistory code={product.code}/>}
+    </section>)}
   </AdminWorkspace>;
 }
 
@@ -1822,6 +1914,7 @@ function MfaGate({account,mfa}) {
 }
 
 function App() {
+  usePrices(); // re-render when prices load or the currency changes
   const {data,error}=useData('/session');
   const account=data?.account;
   const preview=data?.preview;
@@ -1829,7 +1922,7 @@ function App() {
   const path=location.pathname;
   const solution=path.match(/^\/solutions\/([a-z]+)$/)?.[1];
   const mode=path.slice(1);
-  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/profile','/admin/administrators'].includes(path);
+  const protectedRoute=['/request','/account','/profile','/admin','/admin/customers','/admin/updates','/admin/resources','/admin/defaults','/admin/pricing','/admin/profile','/admin/administrators'].includes(path);
   // Administrators always verify a sign-in code; customers only after turning codes on in their profile.
   const mfaPending=Boolean(account && data.mfa?.pending);
   let content;
@@ -1844,6 +1937,7 @@ function App() {
   else if (path==='/admin') content=account.role==='admin'?<Admin account={account} domain={data.odooDomain}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/updates') content=account.role==='admin'?<Updates account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/customers') content=account.role==='admin'?<Customers account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
+  else if (path==='/admin/pricing') content=account.role==='admin'?<AdminPricing account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/defaults') content=account.role==='admin'?<AdminDefaults account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/administrators') content=account.role==='admin'?<Administrators account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
   else if (path==='/admin/resources') content=account.role==='admin'?<AdminResources account={account}/>:<main className="shell page"><h1>Access denied</h1><a href="/account">My subscriptions</a></main>;
@@ -1858,4 +1952,5 @@ function App() {
   return <div className="console store-site"><SiteHeader account={account} acceptingRequests={acceptingRequests}/>{preview && <div className="pilot-ribbon" aria-hidden="true"><span>{acceptingRequests ? 'Dev pilot' : 'Preview'}</span></div>}{preview && <div className="preview-banner" role="note"><span className="preview-tag">{acceptingRequests ? 'Developer pilot' : 'Pilot preview'}</span><span>{acceptingRequests ? <>Requests are reviewed by OdooTec. Prices are demo prices; <strong>no payment is collected.</strong></> : 'Subscription requests are not open yet.'}</span></div>}{content}</div>;
 }
 
+loadPrices();
 createRoot(document.getElementById('root')).render(<App/>);

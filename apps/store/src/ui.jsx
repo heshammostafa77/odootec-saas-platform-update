@@ -5,7 +5,8 @@ export async function api(path, options = {}) {
   const response = await fetch('/api'+path,{...options,headers:{'X-Store-Request':'1',...(options.body && {'Content-Type':'application/json'}),...options.headers}});
   if (response.status === 204 || response.status === 202) return null;
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request unavailable.');
+  // Extra fields (such as needsConfirmation) stay on the error for the caller.
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Request unavailable.'), {...data, error: undefined});
   return data;
 }
 

@@ -36,6 +36,12 @@ licence:
 # can call in-cluster Services (http://<service>.<namespace>.svc[:port]) instead of public hosts.
 hmlabApi:
   managedUrl: ""
+# OdooTec Billing service (docs/BILLING.md): SaaS prices for the public pages and the admin Pricing tab.
+# apiUrl is the in-cluster Service, e.g. http://odootec-billing.odootec-billing.svc; tokenSecret holds
+# key "token" (the same value as the billing release's storeTokenSecret). Unset: estimated prices only.
+billing:
+  apiUrl: ""
+  tokenSecret: ""
 # Bearer-token report for the HMLAB portal, served on its own port and Service ({release}-internal).
 internalApi:
   port: 0

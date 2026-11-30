@@ -1,15 +1,18 @@
 // Public OdooTec Store: header, home, kit pages, pricing calculator, subscription wizard and the
 // sign-in/up layout. Brand colours come from the shared Console tokens (odootec.com palette).
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import logoUrl from './console/odootec-logo.png';
 import { api, Icon, useTheme } from './ui.jsx';
 import { KitPreview, KitStack } from './kit-preview.jsx';
 import './site.css';
+import { kitPrice, money, priceState, setCurrency, termDiscount, terms } from './prices.js';
 
-// Demo prices for the pilot: USD per user per month. No payment is collected.
+export { money };
+
+// Kit descriptions. Prices come from the billing service through /api/prices (prices.js).
 export const kits = {
   construction: {
-    name: 'Odoo Construction SaaS Kit', short: 'Construction', icon: 'building', price: 39,
+    name: 'Odoo Construction SaaS Kit', short: 'Construction', icon: 'building',
     tagline: 'Projects, budgets and site work in one Odoo.',
     summary: 'Plan projects, control job costs and keep site, purchasing and invoicing connected — from tender to handover.',
     modules: [['Projects & tasks', 'Phases, milestones and Gantt planning for every site.'], ['Job costing & budgets', 'Budget versus actual per project, phase and cost code.'],
@@ -18,7 +21,7 @@ export const kits = {
     audience: ['General contractors', 'Specialty subcontractors', 'Developers and project owners']
   },
   property: {
-    name: 'Odoo Property Management Kit', short: 'Property', icon: 'home', price: 29,
+    name: 'Odoo Property Management Kit', short: 'Property', icon: 'home',
     tagline: 'Units, leases and maintenance without spreadsheets.',
     summary: 'Manage buildings, units and tenants, automate rent invoicing and keep maintenance and owner reporting on track.',
     modules: [['Properties & units', 'Buildings, floors and units with status and availability.'], ['Leases & contracts', 'Terms, renewals and escalations with reminders.'],
@@ -27,7 +30,7 @@ export const kits = {
     audience: ['Property managers', 'Real estate owners', 'Facility management teams']
   },
   fund: {
-    name: 'Odoo Fund Management Kit', short: 'Fund', icon: 'chart', price: 49,
+    name: 'Odoo Fund Management Kit', short: 'Fund', icon: 'chart',
     tagline: 'Investors, capital and portfolio reporting together.',
     summary: 'Track investors and commitments, run capital calls and distributions, and report on portfolio performance from one ledger.',
     modules: [['Investors & commitments', 'Investor records, KYC documents and commitments.'], ['Capital calls & distributions', 'Calls, notices and distributions with allocations.'],
@@ -37,11 +40,9 @@ export const kits = {
   }
 };
 export const kitIds = Object.keys(kits);
-export const terms = [[1, 0], [3, .05], [6, .10], [12, .15], [24, .20]];
-const discountOf = term => terms.find(([months]) => months === term)?.[1] || 0;
-export const money = (value, digits = 0) => new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits}).format(value);
+export { terms };
 export function planPrice(kit, seats, term) {
-  const list = kits[kit]?.price || 0, discount = discountOf(term), users = Math.max(0, Number(seats) || 0);
+  const list = kitPrice(kit), discount = termDiscount(kit, term), users = Math.max(0, Number(seats) || 0);
   const perUser = list * (1 - discount), monthly = perUser * users;
   return {list, discount, perUser, monthly, total: monthly * term, saved: list * users * term - monthly * term};
 }
@@ -132,9 +133,9 @@ function Stepper({value, onChange, min = 1, max = 1000, label}) {
   </div>;
 }
 
-function TermPicker({value, onChange}) {
+function TermPicker({value, onChange, kit}) {
   return <div className="term-picker" role="radiogroup" aria-label="Subscription period">
-    {terms.map(([months, discount]) => <button type="button" role="radio" aria-checked={value === months} key={months} onClick={() => onChange(months)}>
+    {terms.map(months => [months, termDiscount(kit, months)]).map(([months, discount]) => <button type="button" role="radio" aria-checked={value === months} key={months} onClick={() => onChange(months)}>
       <strong>{months}</strong><span>{months === 1 ? 'month' : 'months'}</span>{discount > 0 && <em>−{Math.round(discount * 100)}%</em>}
     </button>)}
   </div>;
@@ -153,8 +154,15 @@ function PriceSummary({kit, seats, term, children}) {
     </dl>
     {price.saved > 0 && <p className="price-save"><Icon name="sparkle"/>You save {money(price.saved)} with a {monthsLabel(term)} plan</p>}
     {children}
-    <p className="price-note">Demo prices · No payment is collected during the pilot.</p>
+    <p className="price-note">Prices exclude {priceState().vatPercent}% VAT · No payment is collected during the pilot.</p>
   </div>;
+}
+
+function CurrencySwitch() {
+  const {currency} = priceState();
+  return <div className="field"><span className="field-label">Currency</span>
+    <div className="currency-switch" role="radiogroup" aria-label="Currency">{['SAR', 'USD'].map(code =>
+      <button type="button" role="radio" aria-checked={currency === code} key={code} onClick={() => setCurrency(code)}>{code}</button>)}</div></div>;
 }
 
 export function PricingCalculator({initialKit = 'construction', lockKit = false}) {
@@ -166,11 +174,12 @@ export function PricingCalculator({initialKit = 'construction', lockKit = false}
     <div className="calculator-controls">
       {!lockKit && <div className="field"><span className="field-label">Solution</span>
         <div className="kit-switch" role="radiogroup" aria-label="Solution">{kitIds.map(id => <button type="button" role="radio" aria-checked={kit === id} key={id} onClick={() => setKit(id)}>
-          <Icon name={kits[id].icon}/><span>{kits[id].short}</span><small>{money(kits[id].price)}/user</small></button>)}</div></div>}
+          <Icon name={kits[id].icon}/><span>{kits[id].short}</span><small>{money(kitPrice(id))}/user</small></button>)}</div></div>}
       <div className="field"><span className="field-label">Number of users</span>
         <div className="users-row"><Stepper value={seats} onChange={setSeats} label="Number of users"/>
           <input className="users-range" type="range" min="1" max="200" value={Math.min(200, Number(seats) || 1)} onChange={e => setSeats(e.target.value)} aria-label="Number of users"/></div></div>
-      <div className="field"><span className="field-label">Subscription period</span><TermPicker value={term} onChange={setTerm}/></div>
+      <div className="field"><span className="field-label">Subscription period</span><TermPicker value={term} onChange={setTerm} kit={kit}/></div>
+      <CurrencySwitch/>
     </div>
     <PriceSummary kit={kit} seats={seats} term={term}><a className="button primary block" href={href}>Continue <Icon name="arrowRight"/></a></PriceSummary>
   </div>;
@@ -199,7 +208,7 @@ function KitCard({id}) {
     <div className="kit-card-body">
       <h3>{kit.name}</h3><p>{kit.tagline}</p>
       <ul>{kit.modules.slice(0, 4).map(([name]) => <li key={name}><Icon name="check"/>{name}</li>)}</ul>
-      <div className="kit-card-foot"><span className="kit-price"><small>from</small> <strong>{money(kit.price * (1 - .2))}</strong><small>/user/month</small></span>
+      <div className="kit-card-foot"><span className="kit-price"><small>from</small> <strong>{money(kitPrice(id) * (1 - termDiscount(id, 24)))}</strong><small>/user/month</small></span>
         <div><a className="button" href={'/solutions/' + id}>Details</a><a className="button primary" href={'/request?solution=' + id}>Subscribe</a></div></div>
     </div>
   </article>;
@@ -268,7 +277,7 @@ export function SolutionPage({id}) {
         <h1>{kit.name}</h1>
         <p className="site-lede">{kit.summary}</p>
         <div className="site-hero-actions"><a className="button primary large" href={'/request?solution=' + id}>Subscribe <Icon name="arrowRight"/></a><a className="button large" href="#kit-pricing">Calculate price</a></div>
-        <p className="kit-from">From <strong>{money(kit.price * .8)}</strong> per user / month with a 24-month plan · {money(kit.price)} monthly</p>
+        <p className="kit-from">From <strong>{money(kitPrice(id) * (1 - termDiscount(id, 24)))}</strong> per user / month with a 24-month plan · {money(kitPrice(id))} monthly</p>
       </div>
       <div className="site-hero-visual"><div className="hero-frame"><KitPreview id={id}/></div></div>
     </div></section>
@@ -295,7 +304,7 @@ export function RequestWizard({account, domain}) {
   const query = new URLSearchParams(location.search);
   const startKit = query.get('solution'), startTerm = Number(query.get('term')), startSeats = Number(query.get('seats'));
   const [kit, setKit] = useState(Object.hasOwn(kits, startKit) ? startKit : 'construction');
-  const [term, setTerm] = useState(terms.some(([months]) => months === startTerm) ? startTerm : 12);
+  const [term, setTerm] = useState(terms.includes(startTerm) ? startTerm : 12);
   const [seats, setSeats] = useState(String(startSeats >= 1 && startSeats <= 1000 ? Math.floor(startSeats) : 10));
   const [companyName, setCompanyName] = useState(account.company || '');
   const [address, setAddress] = useState(account.odoo_subdomain || suggestAddress(account.company || ''));
@@ -321,12 +330,12 @@ export function RequestWizard({account, domain}) {
       <form className="wizard-card" onSubmit={next}>
         {step === 0 && <><h2>Which kit fits your business?</h2><p className="muted">You can subscribe to other kits later.</p>
           <div className="kit-options" role="radiogroup" aria-label="Solution">{kitIds.map(id => <button type="button" role="radio" aria-checked={kit === id} key={id} onClick={() => setKit(id)}>
-            <KitPreview id={id}/><div><strong>{kits[id].name}</strong><span>{kits[id].tagline}</span><small>{money(kits[id].price)} per user / month</small></div><i aria-hidden="true"><Icon name="check"/></i></button>)}</div></>}
+            <KitPreview id={id}/><div><strong>{kits[id].name}</strong><span>{kits[id].tagline}</span><small>{money(kitPrice(id))} per user / month</small></div><i aria-hidden="true"><Icon name="check"/></i></button>)}</div></>}
         {step === 1 && <><h2>How many users, for how long?</h2><p className="muted">Users are the people who sign in to Odoo. Longer periods lower the monthly price.</p>
           <div className="field"><span className="field-label">Number of users</span><div className="users-row"><Stepper value={seats} onChange={setSeats} label="Number of users"/>
             <input className="users-range" type="range" min="1" max="200" value={Math.min(200, Number(seats) || 1)} onChange={e => setSeats(e.target.value)} aria-label="Number of users"/></div>
             {!seatsValid && <small className="field-error">Choose between 1 and 1000 users.</small>}</div>
-          <div className="field"><span className="field-label">Subscription period</span><TermPicker value={term} onChange={setTerm}/></div></>}
+          <div className="field"><span className="field-label">Subscription period</span><TermPicker value={term} onChange={setTerm} kit={kit}/></div></>}
         {step === 2 && <><h2>Your company workspace</h2><p className="muted">This is the name and address your team uses to sign in to Odoo.</p>
           {domain ? <><label className="field"><span className="field-label">Company name</span><input dir="auto" value={companyName} onChange={e => setCompanyName(e.target.value)} minLength="2" maxLength="100" required/></label>
             <OdooAddress domain={domain} value={address} onChange={setAddress}/></> : <p className="note">Your Odoo address is assigned when your request is approved.</p>}</>}
@@ -358,12 +367,12 @@ export function AuthShell({title, subtitle, children}) {
   const query = new URLSearchParams(location.pathname === '/request' ? location.search : new URLSearchParams(location.search).get('next')?.split('?')[1] || '');
   const kit = Object.hasOwn(kits, query.get('solution') || '') ? query.get('solution') : null;
   const seats = Number(query.get('seats')) || 10, term = Number(query.get('term')) || 12;
-  const plan = useMemo(() => kit && planPrice(kit, seats, terms.some(([m]) => m === term) ? term : 12), [kit, seats, term]);
+  const plan = kit && planPrice(kit, seats, terms.includes(term) ? term : 12);
   return <main className="auth-split">
     <section className="auth-form">{title && <h1>{title}</h1>}{subtitle && <p className="site-lede">{subtitle}</p>}{children}</section>
     <aside className="auth-aside"><div className="auth-aside-inner">
       {kit ? <><p className="site-eyebrow">Your selection</p><h2>{kits[kit].name}</h2>
-        <p>{seats} users · {monthsLabel(terms.some(([m]) => m === term) ? term : 12)}</p>
+        <p>{seats} users · {monthsLabel(terms.includes(term) ? term : 12)}</p>
         <p className="auth-price"><strong>{money(plan.monthly)}</strong> / month <small>demo price</small></p>
         <p>Sign in or create your account to finish your request.</p></>
         : <><p className="site-eyebrow">OdooTec Store</p><h2>Odoo for your industry, ready when you are.</h2>

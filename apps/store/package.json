@@ -9,7 +9,7 @@
     "worker": "node server/worker.mjs",
     "db:init": "node server/migrate.mjs",
     "admin:create": "node server/create-admin.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "admin:reset-mfa": "node server/reset-admin-mfa.mjs"
   },
   "dependencies": {

@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - apps/store/**
+      - apps/billing/**
       - apps/demos/**
       - apps/sftp-gateway/**
       - images/portal-catalog/**
@@ -41,6 +42,7 @@ jobs:
       matrix:
         include:
           - { name: odootec-store, context: apps/store, file: apps/store/Dockerfile }
+          - { name: odootec-billing, context: apps/billing, file: apps/billing/Dockerfile }
           - { name: odootec-demos, context: apps/demos, file: apps/demos/Dockerfile }
           - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
           - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }

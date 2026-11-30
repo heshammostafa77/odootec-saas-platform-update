@@ -106,6 +106,9 @@
 .store-site .stepper input { width: 76px; height: 46px; border: 0 !important; border-radius: 0; text-align: center; font-weight: 750; font-size: 17px; background: transparent; box-shadow: none !important; -moz-appearance: textfield; padding: 0; min-height: 0; }
 .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; }
 .users-range { flex: 1; accent-color: var(--accent); min-width: 0; }
+.currency-switch { display: inline-flex; gap: 8px; }
+.currency-switch button { padding: 8px 16px; border-radius: 10px; border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--fg); cursor: pointer; font: inherit; font-weight: 600; }
+.currency-switch button[aria-checked=true] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--focus); }
 .term-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .term-picker button { justify-items: center; text-align: center; position: relative; padding: 14px 6px; }
 .term-picker strong { font-size: 22px; line-height: 1; } .term-picker span { color: var(--fg-3); font-size: 12.5px; }

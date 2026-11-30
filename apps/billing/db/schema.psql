@@ -1,0 +1,74 @@
+-- OdooTec Billing schema (docs/BILLING.md). Safe to run on every release: each step is idempotent.
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext('odootec_billing.schema'));
+
+-- What OdooTec sells. The SaaS catalog is managed from Store Admin, the Projects catalog from the
+-- Projects portal; each portal's token can only read and change its own catalog.
+CREATE TABLE IF NOT EXISTS products (
+  code text PRIMARY KEY CHECK (code ~ '^[a-z0-9][a-z0-9-]{1,47}$'),
+  catalog text NOT NULL CHECK (catalog IN ('saas','projects')),
+  name text NOT NULL,
+  unit text NOT NULL CHECK (unit IN ('user-month','project-month','environment-month','gib-month')),
+  sort integer NOT NULL DEFAULT 0,
+  active boolean NOT NULL DEFAULT true
+);
+
+-- Prices are never edited in place: every change is a new version that takes effect at
+-- effective_from, so orders keep the version they were sold at and history stays complete.
+-- Amounts are minor units (halalas, cents). term_discounts maps term months to a percentage.
+CREATE TABLE IF NOT EXISTS price_versions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_code text NOT NULL REFERENCES products,
+  sar_minor bigint NOT NULL CHECK (sar_minor BETWEEN 0 AND 100000000),
+  usd_minor bigint NOT NULL CHECK (usd_minor BETWEEN 0 AND 100000000),
+  term_discounts jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(term_discounts) = 'object'),
+  effective_from timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by text NOT NULL,
+  note text CHECK (length(note) <= 500),
+  UNIQUE (product_code, effective_from)
+);
+CREATE INDEX IF NOT EXISTS price_versions_current ON price_versions (product_code, effective_from DESC);
+
+-- Who changed what and when. Actors are kept as text so history outlives the accounts.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  actor text NOT NULL,
+  action text NOT NULL,
+  subject text NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (at DESC);
+
+-- Products and the first, estimated price versions from the billing plan (30 November 2026).
+-- SaaS: the Store's demo prices (USD 39, 29, 49 per user per month) at 3.75 SAR per USD, rounded.
+-- Projects: placeholders sized to the production presets. Real prices replace these on the
+-- Pricing screens as new versions; these rows are only inserted into an empty catalog.
+INSERT INTO products (code, catalog, name, unit, sort) VALUES
+  ('saas-construction', 'saas', 'Odoo Construction SaaS Kit', 'user-month', 10),
+  ('saas-property', 'saas', 'Odoo Property Management Kit', 'user-month', 20),
+  ('saas-fund', 'saas', 'Odoo Fund Management Kit', 'user-month', 30),
+  ('projects-small', 'projects', 'Hosting, Small (1 CPU, 1 GiB)', 'project-month', 10),
+  ('projects-medium', 'projects', 'Hosting, Medium (2 CPU, 2 GiB)', 'project-month', 20),
+  ('projects-large', 'projects', 'Hosting, Large (4 CPU, 4 GiB)', 'project-month', 30),
+  ('projects-staging', 'projects', 'Extra staging environment', 'environment-month', 40),
+  ('projects-development', 'projects', 'Extra development environment', 'environment-month', 50),
+  ('projects-disk', 'projects', 'Extra disk', 'gib-month', 60)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO price_versions (product_code, sar_minor, usd_minor, term_discounts, effective_from, created_by, note)
+SELECT seed.code, seed.sar, seed.usd, seed.discounts::jsonb, '2026-11-30T00:00:00Z', 'billing plan', 'Estimated price'
+FROM (VALUES
+  ('saas-construction', 14500, 3900, '{"1":0,"3":5,"6":10,"12":15,"24":20}'),
+  ('saas-property', 11000, 2900, '{"1":0,"3":5,"6":10,"12":15,"24":20}'),
+  ('saas-fund', 18500, 4900, '{"1":0,"3":5,"6":10,"12":15,"24":20}'),
+  ('projects-small', 30000, 8000, '{}'),
+  ('projects-medium', 55000, 14700, '{}'),
+  ('projects-large', 100000, 26700, '{}'),
+  ('projects-staging', 15000, 4000, '{}'),
+  ('projects-development', 7500, 2000, '{}'),
+  ('projects-disk', 200, 53, '{}')
+) AS seed(code, sar, usd, discounts)
+WHERE NOT EXISTS (SELECT 1 FROM price_versions v WHERE v.product_code = seed.code);
+COMMIT;

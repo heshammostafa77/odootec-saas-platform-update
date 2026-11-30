@@ -1,0 +1,14 @@
+image: ""
+imagePullSecret: ""
+# The billing PostgreSQL cluster (CloudNativePG): its -app and -ca Secrets are used.
+cnpgCluster: ""
+initializeSchema: true
+# Secret with key "token" (32+ random characters) for each portal. A token can use only its own
+# catalog: the Store token the SaaS prices, the Projects portal token the Projects prices.
+storeTokenSecret: ""
+portalTokenSecret: ""
+port: 4180
+networkPolicy:
+  enabled: false
+  # Pods allowed to call the API, e.g. {namespace: odootec-store, podLabels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: web}}
+  clients: []
