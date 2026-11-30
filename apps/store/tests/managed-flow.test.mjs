@@ -412,5 +412,26 @@ test('Store provisions a managed subscription and restores active and retired ba
   assert.equal((await post(localPath,{action:'purge',confirmation:localId},admin.cookie)).status,202);
   assert.ok((await db.query('SELECT deleted_at FROM subscriptions WHERE id=$1',[localId])).rows[0].deleted_at);
 
+  // HMLAB refuses an order whose approved template no longer matches the release (422): the Store fails it at once,
+  // alerts the administrators and lets them delete the request (provisioning drill, 2026-11-30).
+  const refusedOrder=await post('/subscriptions',{solution:'construction',term:1,seats:1,companyName:'Refused Co',odooSubdomain:'refused-order'},owner.cookie);
+  assert.equal(refusedOrder.status,201);
+  const refused=refusedOrder.body.subscription.id;
+  assert.equal((await post('/admin/requests/'+refused+'/decision',{decision:'approve'},admin.cookie)).body.subscription.status,'provisioning');
+  const pinnedImage=release.image;
+  release.image='registry.example.test/odoo@sha256:'+'d'.repeat(64);
+  await db.query("UPDATE jobs SET available_at=now()+interval '1 hour' WHERE completed_at IS NULL AND dedupe_key<>$1",['provision:'+refused]);
+  await db.query('UPDATE jobs SET available_at=now() WHERE dedupe_key=$1',['provision:'+refused]);
+  assert.equal(await workOnce(work),true);
+  release.image=pinnedImage;
+  assert.equal((await db.query('SELECT status FROM subscriptions WHERE id=$1',[refused])).rows[0].status,'failed');
+  assert.equal((await db.query('SELECT attempts,completed_at IS NOT NULL AS done FROM jobs WHERE dedupe_key=$1',['provision:'+refused])).rows[0].done,true);
+  assert.ok((await db.query("SELECT 1 FROM jobs WHERE kind='admin-alert' AND dedupe_key LIKE $1",['admin-alert:provisioning:'+refused+':%'])).rowCount>0);
+  const deleteRequest=cookie=>fetch(origin+'/api/admin/requests/'+refused,{method:'DELETE',headers:{'X-Store-Request':'1',Cookie:cookie}});
+  assert.equal((await deleteRequest(owner.cookie)).status,403);
+  assert.equal((await deleteRequest(admin.cookie)).status,204);
+  assert.equal((await db.query('SELECT 1 FROM subscriptions WHERE id=$1',[refused])).rowCount,0);
+  assert.equal((await db.query('SELECT 1 FROM jobs WHERE dedupe_key=$1',['provision:'+refused])).rowCount,0);
+
 
 });

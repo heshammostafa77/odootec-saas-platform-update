@@ -925,17 +925,18 @@ export function storeApp({ db, provider, env = process.env }) {
       const { rows:[request] } = await client.query(
         'SELECT status, instance_id FROM subscriptions WHERE id=$1 FOR UPDATE', [id]);
       if (!request) return 404;
-      if (!['review','declined'].includes(request.status) || request.instance_id) return 409;
+      // A failed order that HMLAB never accepted (no instance) can be deleted too.
+      if (!['review','declined','failed'].includes(request.status) || request.instance_id) return 409;
       const { rows:[receipt] } = await client.query(
         'SELECT completed_at IS NULL AND lease_until > now() AS sending FROM jobs WHERE dedupe_key=$1 FOR UPDATE',
         ['received:'+id]);
       if (receipt?.sending) return 423;
-      await client.query('DELETE FROM jobs WHERE dedupe_key=$1', ['received:'+id]);
+      await client.query('DELETE FROM jobs WHERE dedupe_key = ANY($1)', [['received:'+id,'provision:'+id]]);
       await client.query('DELETE FROM subscriptions WHERE id=$1', [id]);
       return 204;
     });
     if (result === 404) return error(res,404,'Subscription unavailable.');
-    if (result === 409) return error(res,409,'Only pending or declined requests without an instance can be deleted.');
+    if (result === 409) return error(res,409,'Only pending, declined or failed requests without an instance can be deleted.');
     if (result === 423) return error(res,423,'The receipt email is being sent. Try again shortly.');
     res.sendStatus(204);
   });
