@@ -1,0 +1,55 @@
+# Billing database backups in HMLAB: continuous WAL archiving plus a daily base
+# backup to RustFS (s3://hmlab-postgres/odootec-billing-db/), kept for 30 days.
+#
+# Prerequisite (not stored in Git): the hmlab-rustfs credentials Secret copied
+# into the odootec-billing namespace, as for the other namespaces that back up to RustFS:
+#   kubectl -n hmlab-platform get secret hmlab-rustfs -o json \
+#     | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"odootec-billing"}}' \
+#     | kubectl apply -f -
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: hmlab-rustfs
+  namespace: odootec-billing
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://hmlab-postgres/
+    endpointURL: https://10.0.0.54:9000
+    endpointCA:
+      name: hmlab-rustfs
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: hmlab-rustfs
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: hmlab-rustfs
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  # Barman sidecar in each instance pod (security review N12): the 7-day peak was 135 MiB.
+  # Takes effect when the pods are next recreated.
+  instanceSidecarConfiguration:
+    resources:
+      requests: {cpu: 10m, memory: 128Mi}
+      limits: {memory: 512Mi}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: odootec-billing-db-daily
+  namespace: odootec-billing
+spec:
+  # 00:45 UTC, after the Store database backup at 00:30.
+  schedule: "0 45 0 * * *"
+  immediate: true
+  backupOwnerReference: none
+  cluster:
+    name: odootec-billing-db
+  method: plugin
+  target: prefer-standby
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

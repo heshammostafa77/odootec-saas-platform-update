@@ -13,6 +13,10 @@ trustProxy: 1
 managedHmlabSecret: hmlab-managed-saas-provider
 csp: enforce
 initializeSchema: true
+# SaaS prices from OdooTec Billing (docs/BILLING.md); the Secret holds the Store's billing token.
+billing:
+  apiUrl: http://odootec-billing.odootec-billing.svc
+  tokenSecret: billing-store-token
 gateway:
   hsts: max-age=31536000
 # Keep HMLAB API traffic inside the cluster (security finding H1).

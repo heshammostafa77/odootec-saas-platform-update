@@ -1,0 +1,82 @@
+# OdooTec Billing database in HMLAB (docs/BILLING.md): its own namespace and CloudNativePG cluster
+# on retained local storage. Create /var/lib/hmlab-volumes/odootec-billing-db on both workers first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: odootec-billing
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hmlab-odootec-billing-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-odootec-billing-w01
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-odootec-billing-local
+  local: {path: /var/lib/hmlab-volumes/odootec-billing-db}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hmlab-odootec-billing-w02
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hmlab-odootec-billing-local
+  local: {path: /var/lib/hmlab-volumes/odootec-billing-db}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-w02]}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: odootec-billing-db
+  namespace: odootec-billing
+spec:
+  instances: 2
+  # Shutdown bounds: stopDelay is also the Pod grace period and caps the CNPG 1.30 old-primary
+  # shutdown hang after a failover (docs/security/CNPG-OLD-PRIMARY-SHUTDOWN-HANG.md).
+  stopDelay: 300
+  smartShutdownTimeout: 30
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  enableSuperuserAccess: false
+  affinity:
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  bootstrap:
+    initdb:
+      database: odootec_billing
+      owner: odootec_billing
+  storage:
+    storageClass: hmlab-odootec-billing-local
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  # WAL archiving and base backups go to RustFS through the Barman Cloud plugin
+  # (ObjectStore and schedule in hmlab-backup.yaml).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: hmlab-rustfs

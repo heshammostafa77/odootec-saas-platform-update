@@ -84,18 +84,42 @@ A change over 25% without `confirmLargeChange: true` answers 409 with
 The chart is `apps/billing/chart`. A pre-install and pre-upgrade Job applies the
 schema, which is safe to run on every release.
 
-1. Create the CNPG cluster for billing and set `cnpgCluster` (its `-app` Secret
-   provides `DATABASE_URL`).
+1. Create the CNPG cluster for billing and set `cnpgCluster` (its `-app` and
+   `-ca` Secrets provide the connection and its CA).
 2. Create two Secrets with a random `token` of at least 32 characters, and set
    `storeTokenSecret` and `portalTokenSecret`.
 3. List the Store web (and later the Projects portal) pods in
    `networkPolicy.clients`. With no clients listed the policy allows no traffic.
 4. In the Store chart, set `billing.apiUrl` to the in-cluster Service URL
-   (for example `http://odootec-billing.<namespace>.svc:4180`) and
+   (in HMLAB `http://odootec-billing.odootec-billing.svc`) and
    `billing.tokenSecret` to the Store token Secret.
 
 The Store accepts only an HTTPS URL or an in-cluster `.svc` URL for the billing
 service.
+
+### HMLAB
+
+Release `odootec-billing` in namespace `odootec-billing`, with
+[values-hmlab.yaml](../apps/billing/values-hmlab.yaml). The database is
+[infra/hmlab-database.yaml](../apps/billing/infra/hmlab-database.yaml) (two
+instances on retained local storage, 2 GiB each) and its backups are
+[infra/hmlab-backup.yaml](../apps/billing/infra/hmlab-backup.yaml) (WAL
+archiving and a daily base backup at 00:45 UTC to RustFS, kept 30 days).
+Network policies admit only the Store web pods to the API, the API and schema
+Job to the database, and deny everything else in the namespace.
+
+First install:
+
+1. On `k8s-w01` and `k8s-w02`: `mkdir -p /var/lib/hmlab-volumes/odootec-billing-db`.
+2. `kubectl apply -f apps/billing/infra/hmlab-database.yaml`, then copy the
+   `hmlab-rustfs` and `hmlab-registry-pull` Secrets into `odootec-billing` and
+   apply `infra/hmlab-backup.yaml`.
+3. Create the Store token once and store the same value in both namespaces as
+   Secret `billing-store-token`, key `token`:
+   `openssl rand -hex 32`.
+4. `helm install odootec-billing apps/billing/chart -n odootec-billing -f apps/billing/values-hmlab.yaml --wait`.
+5. Upgrade the Store with its new image and the `billing` values from
+   `apps/store/values-hmlab.yaml`. Admin → Pricing should list the three kits.
 
 ## Tests
 
