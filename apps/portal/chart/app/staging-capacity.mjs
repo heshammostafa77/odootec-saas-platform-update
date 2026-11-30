@@ -50,6 +50,11 @@ export function podRequest(pod,resource) {
   return Math.max(main,init)+quantity(pod.spec.overhead?.[resource]||0);
 }
 const ready = o => o.status?.conditions?.some(c=>c.type==='Ready'&&c.status==='True');
+// A Staging Odoo scaled to zero on purpose (subscription paused or expired, or the idle stop) is not
+// "starting or needing recovery"; counting it blocked every new environment and SaaS order (2026-11-30).
+// Annotation names: subscriptions.mjs pausedAnnotation, staging-idle.mjs stoppedAnnotation.
+export const intentionallyStopped = d => d?.spec?.replicas===0 &&
+  Boolean(d.metadata?.annotations?.['hmlab.io/subscription-paused']==='true'||d.metadata?.annotations?.['hmlab.io/staging-idle-stopped']);
 export async function operatorReady(k,settings={}) {
   const r=await k('/apis/apps/v1/namespaces/'+(settings.operatorNamespace||'cnpg-system')+'/deployments/'+(settings.operatorDeployment||'cnpg-controller-manager'));
   if(r.status!==200||r.data.status?.observedGeneration!==r.data.metadata.generation||!r.data.status?.availableReplicas)
@@ -207,7 +212,8 @@ export function stagingAdmission(k,config,metricFetch=fetch) {
     if(!production && (!source||!ready(source)))throw Error('Production database is not ready. Wait for it to recover before copying data to Staging.');
     if(allStages.some(s=>!clusters.some(c=>c.metadata.name===s.name+'-db'&&ready(c))))
       throw Error('Another Staging database is still provisioning or needs recovery. Finish or remove it before creating another.');
-    if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation)))
+    if(allStages.some(s=>!deployments.some(d=>d.metadata.name===s.name+'-odoo'&&(intentionallyStopped(d)||
+       d.status?.availableReplicas&&d.status.observedGeneration>=d.metadata.generation))))
       throw Error('Another Staging deployment is still starting or needs recovery. Finish or remove it before creating another.');
     if(csi) {
       // CSI: reserve on node allocatable and attach slots; the scheduler still places the pods.
