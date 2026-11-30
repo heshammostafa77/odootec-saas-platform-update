@@ -8,6 +8,7 @@ Step-by-step guides with real screenshots, written as HTML and rendered to A4 PD
 | SaaS Admin Guide | Store Admin and the platform owner | `saas-admin-guide.html` | `saas-admin-guide.pdf` |
 | Portal Project Guide | Project owners and developers (`portal.dev.odootec.com`) | `portal-project-guide.html` | `portal-project-guide.pdf` |
 | Demos Guide | Consultants and Demos administrators (`portal.demos.dev.odootec.com`) | `demos-guide.html` | `demos-guide.pdf` |
+| Billing Guide | Store administrators: SaaS prices (Pricing tab) and the price calculator | `billing-guide.html` | `billing-guide.pdf` |
 
 Screenshots live in `images/<guide>/` and were taken in November 2026 on the dev
 environment. They show only disposable test projects and tenants
@@ -28,6 +29,10 @@ The Demos Guide screenshots, the portal Project creators, notification and GitHu
 and the refreshed Store home and Customers list come from locally built UIs with fictional data
 ("Laila Fahmy", "Cairo Clinics", `odootec.example`, `sara-dev`, `omar-builds`). No demo, grant or
 invitation was created on the live portals to take them.
+
+The Billing Guide screenshots come from the Store and OdooTec Billing run locally with the estimated
+prices and an example administrator (`admin@odootec.com`). No live price was changed to take them.
+Extend this guide as later billing phases ship (Projects prices, accounts, invoices, payments).
 
 ## Training video
 

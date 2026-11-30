@@ -12,3 +12,10 @@ networkPolicy:
   enabled: false
   # Pods allowed to call the API, e.g. {namespace: odootec-store, podLabels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: web}}
   clients: []
+  # PostgreSQL ingress (API, schema Job, replicas, operator) and optional egress limits.
+  database:
+    enabled: false
+    operatorNamespace: cnpg-system
+    egress: {enabled: false, apiServerCIDRs: [], objectStore: {}}
+  # Pods in the namespace without their own policy accept no traffic.
+  defaultDenyIngress: false

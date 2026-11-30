@@ -38,6 +38,11 @@ if command -v helm >/dev/null 2>&1; then
     { echo 'The billing network policy must admit nothing when no clients are listed'; exit 1; }
   ! helm template odootec-billing ./apps/billing/chart -n odootec-billing $billing | grep -q 'kind: HTTPRoute' ||
     { echo 'The billing API must not be routed through the Gateway'; exit 1; }
+  helm lint ./apps/billing/chart -f apps/billing/values-hmlab.yaml >/dev/null
+  bh=$(helm template odootec-billing ./apps/billing/chart -n odootec-billing -f apps/billing/values-hmlab.yaml)
+  for policy in api-ingress database database-egress default-deny-ingress; do
+    printf '%s\n' "$bh" | grep -q "name: odootec-billing-$policy\$" || { echo "HMLAB billing is missing the $policy network policy"; exit 1; }
+  done
   # HMLAB registry (security review N8/N11): both containers declare runAsNonRoot; images are digest-pinned.
   helm lint ./providers/hmlab/registry/chart -f providers/hmlab/registry/values-hmlab.yaml >/dev/null
   reg=$(helm template hmlab-registry ./providers/hmlab/registry/chart -n hmlab-platform -f providers/hmlab/registry/values-hmlab.yaml)

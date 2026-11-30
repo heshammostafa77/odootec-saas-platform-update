@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OdooTec Billing Guide</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">OdooTec Billing · Store Admin</div>
+  <div>
+    <h1>Billing Guide</h1>
+    <p class="subtitle">Setting the SaaS kit prices, scheduling price changes, reading the price history, and what customers see in the price calculator.</p>
+  </div>
+  <div class="meta">
+    <div>Audience: OdooTec Store administrators and the platform owner</div>
+    <div>Store Admin: https://store.dev.odootec.com/admin/pricing</div>
+    <div>Edition: Phase 1, 30 November 2026. Later editions add Projects prices, billing accounts, invoices and payments.</div>
+    <div>Screenshots: the Store built locally with the estimated prices and an example administrator, admin@odootec.com. Times show UTC.</div>
+  </div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#overview">How billing works</a>
+      <ol><li>What OdooTec Billing does</li><li>Prices today</li><li>Rules every price follows</li></ol></li>
+    <li><a href="#pricing">The Pricing tab</a>
+      <ol><li>Open Pricing</li><li>Change a price now</li><li>Large changes need confirmation</li><li>Schedule a change for a later date</li><li>Cancel a scheduled change</li><li>Price history</li></ol></li>
+    <li><a href="#customers">What customers see</a>
+      <ol><li>The price calculator</li><li>SAR or USD</li><li>When prices cannot be loaded</li></ol></li>
+    <li><a href="#next">Coming next</a></li>
+  </ol>
+</nav>
+
+<section class="part" id="overview">
+  <h2>1. How billing works</h2>
+  <p class="intro">OdooTec Billing is a small service inside the HMLAB Kubernetes cluster, with its own database. It keeps the price lists for both OdooTec businesses. Later phases add billing accounts, invoices and payments.</p>
+
+  <div class="step">
+    <h3><span class="n">1.1</span>What OdooTec Billing does</h3>
+    <table class="ref">
+      <tr><th style="width:24%">Business</th><th style="width:30%">Prices managed from</th><th>Charged as</th></tr>
+      <tr><td><strong>OdooTec SaaS</strong> (Store kits)</td><td>Store Admin → <strong>Pricing</strong> (this guide)</td><td>Per user a month, with a discount for longer terms. The whole term is invoiced up front.</td></tr>
+      <tr><td><strong>OdooTec Projects</strong> (hosting)</td><td>Projects portal (next phase)</td><td>Pay as you go: per project, environment or GiB of disk a month, invoiced monthly.</td></tr>
+    </table>
+    <p>The Store's public pages and the calculator read their prices from OdooTec Billing. Nothing on the website needs a code change when a price changes.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.2</span>Prices today</h3>
+    <p>There are no final prices yet. OdooTec Billing started with these <strong>estimated prices</strong>, recorded as changed by "billing plan" with the note "Estimated price". Replace them on the Pricing tab when real prices are decided.</p>
+    <table class="ref">
+      <tr><th>Kit</th><th>SAR per user a month</th><th>USD per user a month</th></tr>
+      <tr><td>Odoo Construction SaaS Kit</td><td>145</td><td>39</td></tr>
+      <tr><td>Odoo Property Management Kit</td><td>110</td><td>29</td></tr>
+      <tr><td>Odoo Fund Management Kit</td><td>185</td><td>49</td></tr>
+    </table>
+    <p>Term discounts start at 0% for 1 month, then 5%, 10%, 15% and 20% for 3, 6, 12 and 24 months.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">1.3</span>Rules every price follows</h3>
+    <ul>
+      <li><strong>Prices exclude 15% VAT.</strong> VAT is added on top. OdooTec registers for Saudi VAT before going live.</li>
+      <li><strong>Every kit has a SAR price and a USD price.</strong> Set both; the USD price is for clients abroad.</li>
+      <li><strong>A change never edits a price.</strong> It adds a new price with a start time. The old price stays in the history, and subscriptions already sold keep the price they were sold at until renewal.</li>
+      <li><strong>A change can start now or on a later date</strong>, up to one year ahead. A scheduled change can be cancelled until it starts. A price that has started cannot be removed; add a new change instead.</li>
+      <li><strong>Changes of more than 25% need a second confirmation</strong>, so a typo such as an extra zero cannot reprice every new order.</li>
+      <li><strong>Every change is recorded</strong> with the administrator's email, the time and the note.</li>
+      <li>Amounts take at most two decimals, up to 1,000,000. Discounts are whole percentages from 0 to 90, and the 1-month term never has a discount.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="part" id="pricing">
+  <h2>2. The Pricing tab</h2>
+  <p class="intro">Only administrators who have signed in with their 6-digit sign-in code can open Pricing. Customers never see it.</p>
+
+  <div class="step">
+    <h3><span class="n">2.1</span>Open Pricing</h3>
+    <p>Sign in to Store Admin and choose <strong>Configure → Pricing</strong> in the menu. Each kit shows:</p>
+    <ul>
+      <li><strong>Per user / month</strong>: the price in force now, in SAR and USD.</li>
+      <li><strong>Term discounts</strong>: the discount for 3, 6, 12 and 24 months.</li>
+      <li><strong>In force since</strong> and <strong>Changed by</strong>: when the current price started and who set it.</li>
+    </ul>
+    <figure><img src="images/billing/01-pricing-tab.jpg" alt=""><figcaption>The Pricing tab with the three kits at their estimated prices.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.2</span>Change a price now</h3>
+    <ol class="howto">
+      <li>Select <strong>Change price</strong> on the kit. The form opens with the current values.</li>
+      <li>Enter the new <strong>SAR</strong> and <strong>USD</strong> prices per user a month, and change any term discount.</li>
+      <li>Leave <strong>Starts</strong> on <strong>Now</strong>.</li>
+      <li>Add a short <strong>Note</strong>, for example "First real price" or "2027 price list". It appears in the history.</li>
+      <li>Check the <strong>Example</strong> line: it shows what 10 users for 12 months would cost, with VAT.</li>
+      <li>Select <strong>Save new price</strong>.</li>
+    </ol>
+    <figure><img src="images/billing/02-change-form.jpg" alt=""><figcaption>Changing the Construction kit to SAR 150 / USD 40, starting now.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.2</span>After saving</h3>
+    <p>The page confirms <em>"New price saved. New requests use it now."</em> and the kit shows the new price, its start time and your email. The website and calculator show the new price within one minute.</p>
+    <figure><img src="images/billing/03-saved.jpg" alt=""><figcaption>The new Construction price is in force.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.3</span>Large changes need confirmation</h3>
+    <p>If the SAR or USD price moves by more than 25% from the price before it, the form stops and shows <em>"This changes the price by more than 25%. Confirm to save it."</em></p>
+    <ul>
+      <li>If it is a typo, correct the amount and select <strong>Save new price</strong> again.</li>
+      <li>If the large change is intended, select <strong>Save anyway</strong>.</li>
+    </ul>
+    <figure><img src="images/billing/04-large-change.jpg" alt=""><figcaption>SAR 1500 typed instead of 150: the change is held for confirmation.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.4</span>Schedule a change for a later date</h3>
+    <ol class="howto">
+      <li>Select <strong>Change price</strong> and enter the new prices.</li>
+      <li>Under <strong>Starts</strong>, choose <strong>On</strong> and pick the date and time. The time is in your browser's time zone.</li>
+      <li>Add a note and select <strong>Save new price</strong>.</li>
+    </ol>
+    <p>The page confirms <em>"New price scheduled from …"</em>. The current price stays in force until then, and the new one starts by itself at that time. No one needs to be signed in.</p>
+    <figure><img src="images/billing/05-schedule-form.jpg" alt=""><figcaption>Scheduling SAR 160 / USD 43 from 1 January 2027.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.5</span>Cancel a scheduled change</h3>
+    <p>A scheduled change appears under the kit as <em>"Scheduled from &lt;date&gt;: &lt;prices&gt;"</em>. Select <strong>Cancel this change</strong> to remove it before it starts. The cancellation is recorded with your email. After the start time the button is gone: the price is in force, and you change it by adding a new price.</p>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">2.6</span>Price history</h3>
+    <p>Select <strong>Show price history</strong> under a kit to see its last 50 prices, newest first: start time, SAR, USD, who made the change and the note. Scheduled prices are listed at the top.</p>
+    <figure><img src="images/billing/06-scheduled-and-history.jpg" alt=""><figcaption>A scheduled change with its Cancel button, and the history: estimated price, first real price and the scheduled price.</figcaption></figure>
+    <div class="note"><strong>Tip:</strong> Use the note to say why a price changed. It is the only explanation the history keeps.</div>
+  </div>
+</section>
+
+<section class="part" id="customers">
+  <h2>3. What customers see</h2>
+
+  <div class="step">
+    <h3><span class="n">3.1</span>The price calculator</h3>
+    <p>Each kit's page on the Store (for example <strong>Solutions → Construction</strong>) has a calculator. Customers choose the number of users and the subscription period. It shows the price per user after the term discount, the monthly amount and the total for the whole term, which is invoiced up front. Prices are shown before VAT: the note under <strong>Continue</strong> says <em>"Prices exclude 15% VAT"</em>.</p>
+    <figure><img src="images/billing/07-calculator-sar.jpg" alt=""><figcaption>10 users for 12 months at SAR 150: 15% off, SAR 1,275 a month and SAR 15,300 for the term.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.2</span>SAR or USD</h3>
+    <p>Under <strong>Currency</strong>, customers switch between <strong>SAR</strong> (the default) and <strong>USD</strong>. Their browser remembers the choice for their next visit.</p>
+    <figure><img src="images/billing/08-calculator-usd.jpg" alt=""><figcaption>The same plan in USD.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">3.3</span>When prices cannot be loaded</h3>
+    <p>The Store keeps the last prices it received from OdooTec Billing. If Billing stops answering for a while, customers keep seeing those prices, and the Pricing tab shows <em>"The billing service did not respond. Try again."</em> Only if the Store has never received a price since it started does the calculator fall back to the estimated prices from section 1.2.</p>
+  </div>
+</section>
+
+<section class="part" id="next">
+  <h2>4. Coming next</h2>
+  <p class="intro">This guide grows with each phase. Planned next:</p>
+  <table class="ref">
+    <tr><th style="width:8%">Phase</th><th>What it adds</th></tr>
+    <tr><td>1b</td><td>A Pricing tab in the Projects portal for hosting sizes, extra environments and disk.</td></tr>
+    <tr><td>2</td><td>Billing accounts: one per Projects client company and one per SaaS customer, with VAT number and address.</td></tr>
+    <tr><td>3</td><td>OdooTec invoices with the logo and VAT. SaaS invoices for the whole term when an administrator approves an order. Monthly Projects invoices from recorded resource usage.</td></tr>
+    <tr><td>4</td><td>Payments. Administrators record bank transfers and other manual payments against an invoice, and a card gateway comes later. ZATCA e-invoicing follows in a later phase.</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

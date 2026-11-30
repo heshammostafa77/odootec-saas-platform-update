@@ -1,0 +1,22 @@
+# OdooTec Billing in HMLAB (docs/BILLING.md). Release odootec-billing in namespace odootec-billing;
+# database and backups in infra/. Token Secrets are created by hand and not stored in Git.
+image: registry.dev.odootec.com/odootec-billing@sha256:84d541791d8e61ebea29dff6c4e7f68c3eaf9670972e8a1812af967fbb18a22a
+imagePullSecret: hmlab-registry-pull
+cnpgCluster: odootec-billing-db
+initializeSchema: true
+storeTokenSecret: billing-store-token
+networkPolicy:
+  enabled: true
+  # Only the Store web pods call the API; the Projects portal is added with its Pricing tab.
+  clients:
+    - namespace: odootec-store
+      podLabels: {app.kubernetes.io/name: odootec-store, app.kubernetes.io/component: web}
+  database:
+    enabled: true
+    operatorNamespace: cnpg-system
+    # Database pods reach only DNS, the API server, their replicas and RustFS (as the Store's).
+    egress:
+      enabled: true
+      apiServerCIDRs: [10.96.0.1/32, 10.0.0.51/32]
+      objectStore: {cidr: 10.0.0.54/32, port: 9000}
+  defaultDenyIngress: true

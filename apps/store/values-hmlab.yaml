@@ -1,5 +1,5 @@
 host: store.dev.odootec.com
-image: registry.dev.odootec.com/odootec-store@sha256:c3bde8c69781dd7b7bad12498ac6d968cd9d77d6d87d9c70a894fb6491f0d715
+image: registry.dev.odootec.com/odootec-store@sha256:9ec864874402e2f25afbda58cb616077259a808003a7358408c9b1e3981ee161
 imagePullSecret: hmlab-registry-pull
 cnpgCluster: odootec-store-db
 preview: true
@@ -13,6 +13,10 @@ trustProxy: 1
 managedHmlabSecret: hmlab-managed-saas-provider
 csp: enforce
 initializeSchema: true
+# SaaS prices from OdooTec Billing (docs/BILLING.md); the Secret holds the Store's billing token.
+billing:
+  apiUrl: http://odootec-billing.odootec-billing.svc
+  tokenSecret: billing-store-token
 gateway:
   hsts: max-age=31536000
 # Keep HMLAB API traffic inside the cluster (security finding H1).
