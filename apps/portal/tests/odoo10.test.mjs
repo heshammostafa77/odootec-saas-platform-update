@@ -71,6 +71,12 @@ test('Odoo 10 projects are provisioned for push builds with the Odoo 10 user and
     assert.ok(odoo.args.some(arg => arg.startsWith('--addons-path=/opt/hmlab/addons,')));
     assert.equal(odoo.args.includes('--xmlrpc-interface=0.0.0.0'), proxy === 'envoy-only');
     assert.equal(odoo.args.some(arg => arg.startsWith('--http-interface')), false);
+    // Security review N3 (audit run 10 note): the entrypoint leaves --db_password out only when PGPASSWORD is set.
+    const password = odoo.env.find(entry => entry.name === 'PASSWORD');
+    const pgpassword = odoo.env.find(entry => entry.name === 'PGPASSWORD');
+    assert.ok(password?.valueFrom?.secretKeyRef, 'PASSWORD comes from the database Secret');
+    assert.deepEqual(pgpassword?.valueFrom, password.valueFrom);
+    assert.equal(odoo.args.some(arg => arg.startsWith('--db_password') || arg === '-w'), false);
   }
   await assert.rejects(provisionProject(async () => ({ status: 201 }),
     { owner: 'admin', provisioning: { ...settings, buildsEnabled: false } },
