@@ -12,7 +12,7 @@ DAY=${DAY:-$(date -u +%F)}
 B="$MNT/HMLAB-backup/$DAY"
 SKIP_VM=${SKIP_VM:-0}
 SKIP_REGISTRY=${SKIP_REGISTRY:-0}
-EXCLUDED_NS='^(hmlab-projects|hmlab-failover-pilot|hmlab-odoov20-restore)$'
+EXCLUDED_NS='^(hmlab-projects|demos-projects|hmlab-failover-pilot|hmlab-odoov20-restore)$'
 K="sudo -n kubectl --kubeconfig /etc/kubernetes/admin.conf"
 H="sudo -n helm --kubeconfig /etc/kubernetes/admin.conf"
 KEY=/root/hmlab-etcd-snapshot.key
@@ -68,21 +68,25 @@ while read -r ns name rev; do
   $H get values --all -o yaml -n "$ns" "$name" > "$W/secret/helm/$ns--$name--r$rev.values.yaml"
   $H get manifest -n "$ns" "$name" > "$W/secret/helm/$ns--$name--r$rev.manifest.yaml"
 done < "$W/plain/helm-releases.txt"
-echo "excluded namespaces (Odoo instances): hmlab-projects hmlab-failover-pilot hmlab-odoov20-restore" > "$W/plain/README.txt"
+echo "excluded namespaces (Odoo instances): hmlab-projects demos-projects hmlab-failover-pilot hmlab-odoov20-restore" > "$W/plain/README.txt"
 tar -C "$W/secret" -czf - . | pve "$ENC -out $B/encrypted/k8s-secrets-and-helm.tar.gz.enc"
 tar -C "$W/plain" -czf - . | pve "cat > $B/plain/k8s-objects-no-secrets.tar.gz"
 rm -rf "$W/secret" "$W/plain"
 log "kubernetes objects and helm done"
 
 # 6. Platform databases: pg_dump from each primary (encrypted)
-for spec in hmlab-platform:platform-db:platform odootec-store:odootec-store-db:odootec_store; do
-  IFS=: read -r ns cl db <<< "$spec"
+# spec = namespace:cluster:database[:file label]; the label keeps file names unique.
+for spec in hmlab-platform:platform-db:platform odootec-store:odootec-store-db:odootec_store \
+            odootec-billing:odootec-billing-db:odootec_billing odootec-demos:odootec-demos-db:odootec_demos \
+            demos-engine:demos-engine-catalog:platform:demos_engine_catalog; do
+  IFS=: read -r ns cl db label <<< "$spec"
+  label=${label:-$db}
   pod=$($K -n "$ns" get cluster "$cl" -o jsonpath='{.status.currentPrimary}')
-  $K -n "$ns" exec "$pod" -c postgres -- pg_dump -Fc -d "$db" | pve "$ENC -out $B/encrypted/db-$db.pgdump.enc"
-  $K -n "$ns" exec "$pod" -c postgres -- pg_dumpall --globals-only | pve "$ENC -out $B/encrypted/db-$db-globals.sql.enc"
-  tables=$(pve "$DEC -in $B/encrypted/db-$db.pgdump.enc" | $K -n "$ns" exec -i "$pod" -c postgres -- pg_restore -l -f - | grep -c ' TABLE DATA ' || true)
-  [ "$tables" -gt 0 ] || { echo "dump of $db did not read back"; exit 1; }
-  log "db $db done ($tables table-data entries)"
+  $K -n "$ns" exec "$pod" -c postgres -- pg_dump -Fc -d "$db" | pve "$ENC -out $B/encrypted/db-$label.pgdump.enc"
+  $K -n "$ns" exec "$pod" -c postgres -- pg_dumpall --globals-only | pve "$ENC -out $B/encrypted/db-$label-globals.sql.enc"
+  tables=$(pve "$DEC -in $B/encrypted/db-$label.pgdump.enc" | $K -n "$ns" exec -i "$pod" -c postgres -- pg_restore -l -f - | grep -c ' TABLE DATA ' || true)
+  [ "$tables" -gt 0 ] || { echo "dump of $label did not read back"; exit 1; }
+  log "db $label done ($tables table-data entries)"
 done
 
 # 7. Git mirrors (plain)

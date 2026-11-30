@@ -20,6 +20,8 @@ encrypted/   contain passwords/keys/sessions -> AES-256, see below
   k8s-cp01-etcd-and-etc-kubernetes.tar.gz.enc etcd snapshot + /etc/kubernetes (PKI, kubeconfigs)
   k8s-secrets-and-helm.tar.gz.enc             Secrets YAML + helm values/manifests per release
   db-platform.pgdump.enc, db-odootec_store.pgdump.enc   pg_dump -Fc (portal, Store)
+  db-odootec_billing, db-odootec_demos, db-demos_engine_catalog (.pgdump.enc)   Billing, Demos, demos engine
+    (demos_engine_catalog restores into database "platform" of demos-engine-catalog)
   db-*-globals.sql.enc                        pg_dumpall --globals-only (roles)
 vm-images/
   vzdump-qemu-201-k8s-cp01-*.vma.zst.enc      control-plane VM (encrypted)
