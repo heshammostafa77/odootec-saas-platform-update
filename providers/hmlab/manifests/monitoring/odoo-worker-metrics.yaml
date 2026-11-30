@@ -2,7 +2,8 @@
 # The platform module hmlab_shared_state (worker_metrics.py) serves the counters on port 9469 of each
 # Odoo container, in a small process of its own. Port 9469 is not Odoo's port and is never routed by
 # the gateway; this policy lets only Prometheus reach it. Odoo pods without the newer platform image
-# have nothing on 9469: their target is down and Monitor shows Odoo as one series, as before.
+# have nothing on 9469: Monitor shows Odoo as one series, as before. odoo-enterprise images are not
+# scraped at all; an odoo-platform image older than the counter shows as a down target until it is replaced.
 # Apply: kubectl apply -f providers/hmlab/manifests/monitoring/odoo-worker-metrics.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -47,6 +48,11 @@ spec:
         - sourceLabels: [__meta_kubernetes_pod_container_port_name]
           regex: (web)?
           action: keep
+        # odoo-enterprise images (Demos, hmlab-ee20-verify) never carry the platform module, so nothing
+        # listens on 9469 there. Scraping them only kept TargetDown firing for the odoo-workers job.
+        - sourceLabels: [__meta_kubernetes_pod_container_image]
+          regex: .*/odoo-enterprise[@:].*
+          action: drop
         - sourceLabels: [__meta_kubernetes_pod_ip]
           regex: (.+)
           replacement: ${1}:9469
