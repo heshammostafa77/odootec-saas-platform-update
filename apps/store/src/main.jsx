@@ -1504,7 +1504,7 @@ function Admin({account,domain}) {
             <div className="detail-sub" dir="ltr"><span>{current.email}</span><span>{current.id}</span></div></div>
           <div className="actions">
             {current.status==='ready' && current.instance_url && <a className="button" href={current.instance_url} target="_blank" rel="noreferrer">Open Odoo<Icon name="external"/></a>}
-            {['review','declined'].includes(current.status) && <button className="button danger" disabled={state.busy} onClick={()=>updateRequest('delete')}><Icon name="trash"/>Delete</button>}
+            {(['review','declined'].includes(current.status) || current.status==='failed' && !current.instance_id) && <button className="button danger" disabled={state.busy} onClick={()=>updateRequest('delete')}><Icon name="trash"/>Delete</button>}
             {current.status==='review' && <>
               <button className="button" disabled={state.busy} onClick={()=>updateRequest('decline')}>Decline</button>
               <button className="button primary" disabled={state.busy || !current.approvalAvailable} onClick={()=>updateRequest('approve')}><Icon name="check"/>Approve request</button>

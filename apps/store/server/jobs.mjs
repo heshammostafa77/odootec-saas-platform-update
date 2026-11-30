@@ -141,7 +141,7 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
         const {rowCount:failed} = await client.query(
           "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
         if (failed) await alertAdmins(client,{id:job.payload.subscriptionId,company:job.payload.company},refused
-          ? 'HMLAB refused the order ('+failureSummary(failure)+'). Re-pin the package in SaaS Packages, then delete this request and ask the customer to order again.'
+          ? 'HMLAB refused the order ('+failureSummary(failure)+'). Check the package in Portal SaaS Packages, then delete this request in Store Admin and ask the customer to order again.'
           : 'HMLAB could not be reached ('+failureSummary(failure)+').');
       }
     });
