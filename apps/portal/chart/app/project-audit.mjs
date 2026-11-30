@@ -77,6 +77,7 @@ export function auditAction(method, path, p, input) {
   if (path === '/api/staging-fork' && method === 'POST') return { action: 'Create Staging', ...env('branch'), detail: 'From ' + (clip(get('source'), 120) || 'Production') };
   if (path === '/api/staging-environment' && method === 'DELETE') return { action: 'Delete Staging', ...env('branch'), detail: '' };
   if (path === '/api/staging-environment' && method === 'POST' && get('action') === 'resume') return { action: 'Resume Staging', ...env('branch'), detail: '' };
+  if (path === '/api/staging-environment' && method === 'POST' && get('action') === 'stop') return { action: 'Stop Staging', ...env('branch'), detail: '' };
   if (path === '/api/project-branch' && method === 'DELETE') return { action: 'Delete branch', ...env('branch'), detail: '' };
   if (path === '/api/project-backups' && method === 'POST') return { action: 'Create backup', ...env('branch'), detail: clip(get('comment'), 200) };
   if (path === '/api/project-imports' && method === 'POST') return { action: 'Import backup', ...env('branch'), detail: 'Upload' };

@@ -46,6 +46,21 @@ internalApi:
   port: 0
   # Transition only: also keep them on the public port until callers use the internal URL.
   publicFallback: false
+# Post-deploy business smoke test (docs/PORTAL-SMOKE-TESTS.md): a post-upgrade hook Job that checks, as the
+# platform owner, that a disposable test project lists its branches and history and that its Staging can start
+# (stopped first if running, then put back as found). A failure fails the upgrade: deploy with
+# --rollback-on-failure so Helm rolls back. Needs auth.sessionKeySecret, github.owner and github.ownerId.
+# Never point it at a customer project.
+smokeTest:
+  enabled: false
+  project: ""
+  # Empty: the project's first Staging.
+  stagingBranch: ""
+  # Time allowed for Staging to start and be routed again. The Job's deadline is this plus 90 s; keep the
+  # sum under the helm upgrade --timeout.
+  stagingStartSeconds: 150
+  # Default: this release's portal Service inside the cluster.
+  portalUrl: ""
 # Content-Security-Policy on the portal's HTML pages: enforce, report-only or off.
 # Violations are counted in the log as portal.csp.violation.
 contentSecurityPolicy: enforce

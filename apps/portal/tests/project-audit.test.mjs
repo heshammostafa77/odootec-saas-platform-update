@@ -25,6 +25,7 @@ test('audited actions carry only allow-listed details; reads and secrets are nev
  assert.equal(auditAction('POST','/api/project-size',params('project=p'),{disk:'database',sizeGiB:20}).detail,'database disk to 20 GiB');
  assert.equal(auditAction('GET','/api/project-logs',params('source=pip')).repeat,true);
  assert.equal(auditAction('POST','/api/project-backups',params('comment=before+go-live')).detail,'before go-live');
+ assert.deepEqual(auditAction('POST','/api/staging-environment',params('project=p&branch=STG-1&action=stop')),{action:'Stop Staging',branch:'STG-1',detail:''});
 });
 
 test('results: 2xx done, 4xx refused with the reason, 5xx failed; 401 and 405 are not recorded',()=>{

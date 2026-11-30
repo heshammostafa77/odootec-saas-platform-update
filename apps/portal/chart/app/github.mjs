@@ -3038,9 +3038,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           const pilot=(await dynamicProjects()).find(p=>p.project===url.searchParams.get('project'));
           try{send(202,await branchCleanup.request(pilot,branch));}catch(error){send(error.status||502,{error:error.message});}
         }
-      } else if (path === '/api/staging-environment' && req.method === 'POST' && url.searchParams.get('action') === 'resume') {
+      } else if (path === '/api/staging-environment' && req.method === 'POST' && ['resume', 'stop'].includes(url.searchParams.get('action'))) {
+        // stop: the post-deploy smoke test (docs/PORTAL-SMOKE-TESTS.md) returns its test Staging to the state it found.
+        const stop = url.searchParams.get('action') === 'stop';
         if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
-          send(403, { error: 'Invalid Resume request.' }); return true;
+          send(403, { error: stop ? 'Invalid Stop request.' : 'Invalid Resume request.' }); return true;
         }
         const parent = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
         const stage = parent && !parent.record.data.deleting &&
@@ -3049,8 +3051,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         else if (subscriptionPaused(parent.record.data)) send(409, { error: 'The project subscription is paused.' });
         else {
           try {
-            const resumed = await stagingStops.resume(stage.name);
-            send(200, { message: resumed ? 'Starting Staging…' : 'Staging is already running.' });
+            if (stop) send(200, { message: await stagingStops.stop(stage.name) ? 'Staging stopped.' : 'Staging is already stopped.' });
+            else {
+              const resumed = await stagingStops.resume(stage.name);
+              send(200, { message: resumed ? 'Starting Staging…' : 'Staging is already running.' });
+            }
           } catch (error) { send(409, { error: error.message }); }
         }
       } else if (path === '/api/staging-environment' && req.method === 'DELETE') {
