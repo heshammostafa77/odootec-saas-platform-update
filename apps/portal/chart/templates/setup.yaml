@@ -319,7 +319,6 @@ spec:
                   key: token
 {{- end }}
 {{- with .Values.billing.apiUrl }}
-            # Settings → Pricing: Projects resource prices in OdooTec Billing (docs/BILLING.md).
             - name: BILLING_API_URL
               value: {{ . | quote }}
             - name: BILLING_PORTAL_TOKEN

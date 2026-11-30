@@ -171,7 +171,6 @@ const packages = saasPackageRoutes({
   origin: githubConfig.origin
 });
 const creators = projectCreatorRoutes({ store: postgresCatalog?.projectCreators, projects, origin: githubConfig.origin });
-// Settings → Pricing: Projects resource prices in OdooTec Billing (docs/BILLING.md).
 const pricing = projectPricingRoutes({ projects, origin: githubConfig.origin, url: process.env.BILLING_API_URL, token: process.env.BILLING_PORTAL_TOKEN });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,

@@ -37,8 +37,7 @@ postgres:
   smartShutdownTimeout: 30
 managedSaasSecret: ""
 managedSaasReleases: {}
-# OdooTec Billing (docs/BILLING.md) for Settings → Pricing: the in-cluster Service URL and a Secret with
-# key "token" (the same value as the billing release's portalTokenSecret). Unset: Pricing says not connected.
+# OdooTec Billing for Settings → Pricing (docs/BILLING.md): Service URL and token Secret (key "token").
 billing:
   apiUrl: ""
   tokenSecret: ""
