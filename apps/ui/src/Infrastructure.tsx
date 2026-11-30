@@ -7,6 +7,7 @@ import {Chart} from './Monitor';
 import {DigitalOceanEstimate,Figure,monthlyVolumeCost} from './DigitalOceanEstimate';
 import {RunningResources} from './RunningResources';
 import {ProxmoxMonitor} from './ProxmoxMonitor';
+import {CapacityPlanner} from './CapacityPlanner';
 import {conditions,concerns,count,date,filterRows,infrastructureSelection,infrastructureViews,metric,parseInfrastructure,resourceMatches,resourceTotal,rows,splitResourceScope,text,type Row,type Snapshot} from './infrastructure-data';
 type Column=[string,(row:Row)=>ReactNode,((rows:Row[])=>ReactNode)?];
 const name:Column=['Name',r=>text(r.name)],ns:Column=['Namespace',r=>text(r.namespace)];
@@ -199,6 +200,7 @@ export function Infrastructure({demo}:{demo:boolean}){
  let content:ReactNode;
  if(s)switch(selection.view){
  case 'Overview':content=<><Databases main/><Table title="Resources needing attention" items={concerns(s)} columns={[ns,name,field('Reason','reason')]} note="Historical warnings and retained backup failures may refer to recovered problems. Node conditions remain available in Nodes regardless of namespace."/><section className="infra-section"><h2>Monitoring collection</h2><p className="infra-note">{s.metrics.scrapeTargets.length?'Unreachable Prometheus scrape targets:':'No failing Prometheus targets returned. Review collection warnings for unavailable metrics.'}</p>{s.metrics.scrapeTargets.map((m,i)=><p key={i}>{text((m.labels as Row)?.job)} — {text(m.value)} down</p>)}</section></>;break;
+ case 'Capacity':content=<CapacityPlanner plan={s.capacityPlan}/>;break;
  case 'Resource usage':content=<ProjectResources demo={demo} paused={paused}/>;break;
  case 'Running environments':content=<RunningResources demo={demo} paused={paused} namespace={selection.namespace} query={selection.query}/>;break;
  case 'Proxmox':content=<ProxmoxMonitor demo={demo} paused={paused}/>;break;

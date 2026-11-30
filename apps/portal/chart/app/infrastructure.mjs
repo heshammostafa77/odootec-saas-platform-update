@@ -1,4 +1,5 @@
-import { choosePlacement, placementBudget, podRequest, quantity, storageMode } from './staging-capacity.mjs';
+import { choosePlacement, databaseInstances, growableProvisioning, placementBudget, podRequest, quantity, resourceProfile, stagingStorage, storageMode } from './staging-capacity.mjs';
+import { saasSizingDefaults } from './saas-sizing.mjs';
 import { stagingEnvironments } from './subscriptions.mjs';
 import { projectResourceSnapshot } from './project-monitor.mjs';
 import { localPostgresDiskUsage } from './pvc-disk-usage.mjs';
@@ -117,6 +118,114 @@ export function projectResourceUsage(namespace, pods, claims, metrics) {
   };
 }
 
+// Capacity planner (Infrastructure > Capacity): what is booked and used per node and per area, and what
+// one more environment of each kind books, from this install's settings (Projects, Staging, SaaS) or from
+// the newest running demo (the Demos engine is a separate install with its own settings). The browser
+// simulates placements with these numbers; nothing here changes the cluster.
+const activePhase = pod => !['Succeeded', 'Failed'].includes(pod.phase) && !pod.deleting;
+const pressureTypes = ['DiskPressure', 'MemoryPressure', 'PIDPressure'];
+export function capacityPlanner({settings, projectNamespace, nodes, pods, pvcs, names, podCpu = [], podMemory = [],
+  alertCpu = [], alertMemory = [], memoryAvailable = [], openebs = null, complete = true}) {
+  const key = (namespace, name) => namespace + '/' + name;
+  const usage = series => new Map(series.filter(sample => Number.isFinite(sample.value))
+    .map(sample => [key(sample.labels.namespace, sample.labels.pod), sample.value]));
+  const cpuUsed = usage(podCpu), memoryUsed = usage(podMemory);
+  const demoNamespaces = new Set(pods.filter(pod => pod.namespace !== projectNamespace && pod.hmlabProject).map(pod => pod.namespace));
+  const area = pod => {
+    if (pod.namespace === projectNamespace && pod.environment) {
+      if (pod.buildJob) return 'builds';
+      const record = names.get(pod.environment);
+      return record?.subscription ? 'saas' : record?.staging ? 'staging' : 'projects';
+    }
+    if (demoNamespaces.has(pod.namespace) && pod.environment) return pod.buildJob ? 'builds' : 'demos';
+    return 'platform';
+  };
+  const labels = {projects: 'Projects (Production)', staging: 'Projects (Staging)', saas: 'SaaS clients', demos: 'Demo clients',
+    builds: 'Builds and jobs', platform: 'Platform and system'};
+  const areas = new Map(Object.entries(labels).map(([id, label]) => [id, {id, label, environments: new Set(),
+    cpu: {booked: 0, used: 0}, memory: {booked: 0, used: 0}}]));
+  const nodeRows = new Map(nodes.map(node => {
+    const allocatable = resource => measure(() => quantity(node.status?.allocatable?.[resource] ?? '0')) ?? 0;
+    const role = Object.hasOwn(node.metadata.labels || {}, 'node-role.kubernetes.io/control-plane') ? 'control-plane' : 'worker';
+    const ready = truth(node, 'Ready');
+    const usable = role === 'worker' && ready && !node.spec?.unschedulable && !node.metadata.deletionTimestamp &&
+      !node.spec?.taints?.some(taint => ['NoSchedule', 'NoExecute'].includes(taint.effect)) &&
+      !node.status?.conditions?.some(condition => pressureTypes.includes(condition.type) && condition.status === 'True');
+    const free = (openebs?.nodes || []).filter(group => group.node === node.metadata.name && Number.isFinite(group.freeBytes));
+    return [node.metadata.name, {name: node.metadata.name, role, ready, usable,
+      cpu: {allocatable: allocatable('cpu'), booked: 0, used: 0}, memory: {allocatable: allocatable('memory'), booked: 0, used: 0},
+      hostAvailableMemory: memoryAvailable.find(sample => sample.labels.nodename === node.metadata.name)?.value ?? null,
+      storageFree: free.length ? Math.max(...free.map(group => group.freeBytes)) : null}];
+  }));
+  for (const pod of pods) {
+    const id = key(pod.namespace, pod.name), row = areas.get(area(pod)), node = nodeRows.get(pod.node);
+    const used = {cpu: cpuUsed.get(id) ?? 0, memory: memoryUsed.get(id) ?? 0};
+    const booked = activePhase(pod) ? {cpu: pod.cpuRequest ?? 0, memory: pod.memoryRequest ?? 0} : {cpu: 0, memory: 0};
+    for (const target of [row, node].filter(Boolean)) for (const resource of ['cpu', 'memory']) {
+      target[resource].booked += booked[resource];
+      target[resource].used += used[resource];
+    }
+    if (activePhase(pod) && pod.environment && !pod.buildJob && !['builds', 'platform'].includes(area(pod))) row.environments.add(pod.environment);
+  }
+  // KubeCPUOvercommit / KubeMemoryOvercommit fire when booked > sum(allocatable) - max(allocatable) over all nodes.
+  const all = [...nodeRows.values()];
+  const alert = resource => {
+    const values = all.map(node => node[resource].allocatable);
+    const rule = (resource === 'cpu' ? alertCpu : alertMemory)[0]?.value;
+    return {allocatable: values.reduce((a, b) => a + b, 0), largest: values.length ? Math.max(...values) : 0,
+      booked: Number.isFinite(rule) ? rule : all.reduce((sum, node) => sum + node[resource].booked, 0),
+      source: Number.isFinite(rule) ? 'prometheus' : 'pods'};
+  };
+  // One more environment of each kind: the requests this install sets on new environments.
+  const growable = growableProvisioning(settings) && openebs !== null;
+  const gateway = (settings.proxy?.mode || 'nginx') !== 'envoy-only';
+  const booking = (production, instances) => {
+    const profile = resourceProfile(settings, production);
+    const sum = resource => quantity(profile.odoo.requests[resource]) + instances * quantity(profile.database.requests[resource]) +
+      (gateway ? quantity(profile.gateway.requests[resource]) : 0);
+    return {cpu: sum('cpu'), memory: sum('memory')};
+  };
+  const local = storageMode(settings) === 'local';
+  const headroom = production => (production ? settings.projectCapacity?.enabled : settings.stagingCapacity?.enabled) && local
+    ? (({cpu, memory}) => ({cpu, memory}))(placementBudget(settings, production)) : null;
+  const productionInstances = databaseInstances(settings, true), stagingInstances = databaseInstances(settings, false);
+  const stage = stagingStorage(settings), gib = 1024 ** 3;
+  const stagingCount = [...names.values()].filter(record => record.staging).length;
+  const kinds = [
+    {id: 'projects', label: 'Project (Production)', source: 'Portal settings', ...booking(true, productionInstances),
+      storage: growable ? quantity(settings.storageSize) * productionInstances + quantity(settings.buildBackupSize || '10Gi') : null,
+      databaseInstances: productionInstances, headroom: headroom(true), limit: null},
+    {id: 'staging', label: 'Staging copy', source: 'Portal settings', ...booking(false, stagingInstances),
+      storage: growable ? quantity(stage.storageSize) * stagingInstances + quantity(stage.buildBackupSize || '10Gi') : null,
+      databaseInstances: stagingInstances, headroom: headroom(false),
+      limit: Number.isInteger(settings.stagingCapacity?.maxTotal) ? {max: settings.stagingCapacity.maxTotal, current: stagingCount,
+        perProject: settings.stagingCapacity.maxPerProject ?? null} : null},
+    {id: 'saas', label: 'SaaS client', source: 'Portal settings · smallest package storage', ...booking(true, productionInstances),
+      storage: growable ? (saasSizingDefaults.databaseGiB * productionInstances + saasSizingDefaults.backupGiB) * gib : null,
+      databaseInstances: productionInstances, headroom: headroom(true), limit: null}
+  ];
+  // Demos: the newest running demo shows what the Demos engine books today.
+  const demoGroups = new Map();
+  for (const pod of pods) if (demoNamespaces.has(pod.namespace) && pod.environment && !pod.buildJob && activePhase(pod)) {
+    const id = key(pod.namespace, pod.environment);
+    if (!demoGroups.has(id)) demoGroups.set(id, []);
+    demoGroups.get(id).push(pod);
+  }
+  const newest = [...demoGroups.values()].sort((a, b) =>
+    Math.max(...b.map(pod => Date.parse(pod.createdAt) || 0)) - Math.max(...a.map(pod => Date.parse(pod.createdAt) || 0)))[0];
+  if (newest) {
+    const [{namespace, environment}] = newest;
+    const claims = pvcs.filter(claim => claim.namespace === namespace && claim.environment === environment && Number.isFinite(claim.requestBytes));
+    kinds.push({id: 'demos', label: 'Demo client', source: 'Newest running demo (' + environment + ')',
+      cpu: newest.reduce((sum, pod) => sum + (pod.cpuRequest ?? 0), 0), memory: newest.reduce((sum, pod) => sum + (pod.memoryRequest ?? 0), 0),
+      storage: openebs !== null && claims.length ? claims.reduce((sum, claim) => sum + claim.requestBytes, 0) : null,
+      databaseInstances: newest.filter(pod => pod.cluster).length || 1, headroom: null, limit: null});
+  }
+  return {complete, nodes: all, alert: {cpu: alert('cpu'), memory: alert('memory')}, kinds, demoNamespaces: [...demoNamespaces],
+    storage: growable ? settings.growableStorageClass : null,
+    areas: [...areas.values()].map(row => ({...row, environments: row.environments.size}))};
+}
+
 export function infrastructureMonitor(kubernetes, config, platformNamespace, platformDatabase, catalogRequest = kubernetes) {
   let cached;
   let pending;
@@ -194,7 +303,7 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
           };
           names.set(data.name, project);
           for (const stage of measure(() => stagingEnvironments(data)) || []) {
-            names.set(stage.name, {...project, branch: stage.branch, host: stage.host});
+            names.set(stage.name, {...project, branch: stage.branch, host: stage.host, staging: true});
           }
         }
         return names;
@@ -206,13 +315,14 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
     const [rawNodes, namespaces, pods, rawPvs, rawPvcs, deployments, statefulsets, daemonsets,
       databases, backups, schedules, stores, services, gateways, routes, certificates, events,
       cpu, memory, volumes, scrapeTargets, podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, scratchDisk, scratchPeak,
-      names, buildRecords, version, apiReady, diskAvailable, memoryAvailable, lvmNodes, lvmVolumes] = await Promise.all([
+      names, buildRecords, version, apiReady, diskAvailable, memoryAvailable, allPodCpu, allPodMemory, alertCpu, alertMemory, lvmNodes, lvmVolumes] = await Promise.all([
       list('nodes', '/api/v1/nodes', object => object),
       list('namespaces', '/api/v1/namespaces', object => ({ ...identity(object), phase: object.status.phase })),
       list('pods', '/api/v1/pods', object => ({
         ...identity(object), node: object.spec.nodeName || '', phase: object.status.phase,
         deleting: Boolean(object.metadata.deletionTimestamp), ready: truth(object, 'Ready'),
         createdAt: object.metadata.creationTimestamp, cluster: object.metadata.labels?.['cnpg.io/cluster'] || null,
+        hmlabProject: Boolean(labels(object)['hmlab.io/project']),
         environment: environment(object),
         buildJob: labels(object)['hmlab.io/build'] === 'true' ?
           object.metadata.ownerReferences?.find(owner => owner.kind === 'Job')?.name : undefined,
@@ -316,6 +426,11 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
         .then(result => result.status === 200 && result.data.trim() === 'ok').catch(() => null),
       metric('worker available disk',freshHost('node_filesystem_avail_bytes{mountpoint='+JSON.stringify(policy.diskMountpoint||'/')+'}')),
       metric('worker available memory',freshHost('node_memory_MemAvailable_bytes')),
+      metric('pod CPU (all namespaces)', 'sum by (namespace,pod) (rate(container_cpu_usage_seconds_total{container!="",image!=""}[5m]))'),
+      metric('pod memory (all namespaces)', 'sum by (namespace,pod) (container_memory_working_set_bytes{container!="",image!=""})'),
+      // The same recording rules KubeCPUOvercommit and KubeMemoryOvercommit sum (kube-prometheus).
+      metric('booked CPU (alert rule)', 'sum(namespace_cpu:kube_pod_container_resource_requests:sum)'),
+      metric('booked memory (alert rule)', 'sum(namespace_memory:kube_pod_container_resource_requests:sum)'),
       openebsList('OpenEBS LVM nodes', 'lvmnodes', object => (object.volumeGroups || []).map(group => ({
         name: object.metadata.name, node: object.metadata.name, volumeGroup: group.name,
         sizeBytes: measure(() => quantity(group.size)), freeBytes: measure(() => quantity(group.free)),
@@ -409,8 +524,13 @@ export function infrastructureMonitor(kubernetes, config, platformNamespace, pla
     }
     const usage = projectResourceUsage(projectNamespace, pods, pvcs, {podCpu, podMemory, buildCpu, buildMemory, databaseSize, volumeDisk, volumeUsage: volumes, scratchDisk, scratchPeak});
     const builds = new Map(buildRecords);
+    let plan = null;
+    try { plan = capacityPlanner({settings: settings || {}, projectNamespace, nodes: rawNodes, pods, pvcs, names,
+      podCpu: allPodCpu, podMemory: allPodMemory, alertCpu, alertMemory, memoryAvailable, openebs,
+      complete: !errors.some(error => ['nodes', 'pods'].includes(error.source))}); }
+    catch (error) { errors.push({source: 'capacity planner', message: error.message}); }
     return {
-      checkedAt: new Date().toISOString(), errors, version, apiReady, capacity,
+      checkedAt: new Date().toISOString(), errors, version, apiReady, capacity, capacityPlan: plan,
       nodes, namespaces, pods, pvs, pvcs, workloads: [...deployments, ...statefulsets, ...daemonsets],
       databases, backups, schedules, stores, services, gateways, routes, certificates, openebs,
       projectResources: {
