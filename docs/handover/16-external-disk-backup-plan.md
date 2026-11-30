@@ -2,7 +2,7 @@
 
 [Index](00-index.md) · [Infrastructure inventory](03-infrastructure-inventory.md) · [Operations runbook](11-operations-runbook.md)
 
-Status: **latest backup 2026-11-30 on the WD My Passport** (see [Fourth run](#fourth-run-2026-11-30)); 2026-11-26 on
+Status: **latest backup 2026-11-30 on both disks** (see [Fourth run](#fourth-run-2026-11-30)); 2026-11-26 on
 both disks (see [Third run](#third-run-2026-11-26)); earlier runs 2026-11-21 (see [Second run](#second-run-2026-11-21)); first
 backup 2026-11-19 (see [First run](#first-run-2026-11-19)). It went onto
 the owner's existing data disk in a plain folder; the rest of this document is the original plan.
@@ -98,7 +98,12 @@ etcd rev 28173415, 4,174 keys, 418 MB. Registry 345/345 tags. Dumps read back by
 table-data entries. VM 201 (2 min 31 s) and 9000 images decrypted and `zstd -t` tested, `SHA256SUMS`
 written. Disk unmounted, `/mnt/hmlab-ext` removed, no temporary files left on `k8s-cp01` or `hmlab2`.
 1.7 TB free afterwards. The RustFS bucket (Barman prefixes, including `odootec-billing-db/`) is still not
-mirrored; the direct dumps cover those databases. The Seagate disk's latest copy is still 2026-11-26.
+mirrored; the direct dumps cover those databases.
+
+**Seagate ST2000LM003 2 TB (`sdc2`, `Transcend`), same day:** 19:00:37–19:13 UTC, 23 GB, etcd rev 28189225
+(4,174 keys, 418 MB), registry 345/345 tags, same five dumps read back (12/12/3/11/4), VM 201 dump 2 min 33 s.
+The operator's SSH session to `k8s-cp01` dropped after the registry step, but `run.sh` kept running and wrote
+`README-RESTORE.txt` and `SHA256SUMS`. Afterwards `sha256sum -c` passed for all 2,530 files. Disk unmounted.
 
 **Next runs:** plug the disk into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
 `mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX<n> /mnt/hmlab-ext`). On
