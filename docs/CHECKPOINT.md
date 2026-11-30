@@ -23,6 +23,7 @@ note and that action preserve deployment and verification history.
   Staging 0.1 · 768 MiB · 4 GiB (7 of 12 exist), Demo 0.2 · 1.5 GiB · 2 GiB. Fit now / if the largest node fails:
   Production 30/19, Staging 5/38, SaaS 30/19, Demo 39/19.
 - **Rollback:** `helm rollback platform-setup 340 -n hmlab-platform`, `helm rollback platform-ui-preview 142 -n hmlab-platform`.
+- **Fix (PR #626, `00f1a0a`):** `platform-ui-preview` 143 → **144** (16:35:25–16:35:34 UTC; render differed only in the JS bundle, manifest equals render); the Staging "if the largest node fails" count is now capped at the remaining limit (5, "Configured limit reached"), checked live. Rollback: `helm rollback platform-ui-preview 143 -n hmlab-platform`.
 
 ## Post-deploy Projects smoke test live (2026-11-30, owner approved)
 
