@@ -8,6 +8,7 @@ import {projectsPath} from '../ui-location';
 import {infrastructureHref} from '../infrastructure-data';
 import {localClick,type Navigate} from '../Workspace';
 import {JumpTo} from '../cc/JumpTo';
+import {GithubWarning,ProjectOwner,ProjectSections} from '../redesign-parts';
 import {environmentStage,healthCounts,initial,projectHealth,repositoryPath,stagingStage,type Health,type Stage} from '../pb/pipeline';
 
 // Sidebar Studio (ui-ss): a persistent berry sidebar holds global navigation, administration and the
@@ -52,8 +53,9 @@ function Lane({label,stage,empty='—'}:{label:string;stage:Stage|null;empty?:st
 function StudioCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
  const open=previewHref(project.name,'',1,demo),go=(event:React.MouseEvent<HTMLAnchorElement>)=>localClick(event,()=>navigate(project.name)),production=environmentStage(project);
  return <article className="ss-card">
-  <header><span className="ss-mark" aria-hidden="true">{initial(project.displayName)}</span><div className="ss-card-title"><h2><a href={open} onClick={go}>{project.displayName}</a></h2><p>{repositoryPath(project.repository)}</p></div><span className={'cc-badge cc-'+production.tone}>{production.label}</span></header>
+  <header><span className="ss-mark" aria-hidden="true">{initial(project.displayName)}</span><div className="ss-card-title"><h2><a href={open} onClick={go}>{project.displayName}</a></h2><p>{repositoryPath(project.repository)}</p><ProjectOwner project={project}/></div><span className={'cc-badge cc-'+production.tone}>{production.label}</span></header>
   <ul className="ss-lanes" aria-label={'Environments of '+project.displayName}><Lane label="Production" stage={production}/><Lane label="Staging" stage={stagingStage(project)} empty="Not created"/><Lane label="Development" stage={{label:'On push',tone:'mute',busy:false}}/></ul>
+  <GithubWarning project={project}/>
   <footer><span className="ss-version">Odoo {project.odooVersion} {project.odooEdition}</span><span className="ss-last" title={project.message||undefined}>{project.message?project.message.split('\n')[0]:'No deployment yet'}</span><a href={open} onClick={go} aria-label={'Open '+project.displayName}>Open →</a></footer>
  </article>;
 }
@@ -69,8 +71,8 @@ export function StudioHome({catalog,projects,query,setQuery,refreshing,onRefresh
   <div className="ss-filters"><div role="group" aria-label="Filter projects by health" className="ss-segment">{segments.map(([key,label,count])=><button type="button" key={label} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}<span className="pb-count">{count}</span></button>)}</div>
    <span className="pb-spacer"/><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/>
    <button className="refresh" onClick={onRefresh} disabled={refreshing} aria-label="Refresh projects"><Icon name="refresh"/><span className="pb-hide-sm">{refreshing?'Refreshing…':'Refresh'}</span></button></div>
-  <div className="ss-cards">{onCreate&&!filter&&<button type="button" className="ss-new" onClick={onCreate}><span aria-hidden="true">+</span>Deploy a new project<small>Subscription code required</small></button>}
-   {shown.map(p=><StudioCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
+  <ProjectSections projects={shown} render={(list,group)=>(list.length>0||group==='own'&&onCreate&&!filter)&&<div className="ss-cards">{group==='own'&&onCreate&&!filter&&<button type="button" className="ss-new" onClick={onCreate}><span aria-hidden="true">+</span>Deploy a new project<small>Subscription code required</small></button>}
+   {list.map(p=><StudioCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>}/>
   {!shown.length&&<p className="empty">{query?'No projects match your search.':filter?'No projects in this group.':'No projects yet.'}{(query||filter)&&<> <button className="link" onClick={()=>{setQuery('');setFilter('');}}>Show all projects</button></>}</p>}
   {catalog.creator&&<p className="cc-allowance"><Icon name="users"/><span>{creatorNote(catalog.creator)}</span></p>}
   <p className="refresh-note">Live · updates every 15 seconds.</p>

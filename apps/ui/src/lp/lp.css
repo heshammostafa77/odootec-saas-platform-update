@@ -1,0 +1,83 @@
+/* Launchpad design (ui-lp). Applies only when the build sets VITE_UI_DESIGN=lp; every rule is scoped
+   to :root[data-design="lp"]. A soft dawn gradient, a slim translucent header, a centred search hero,
+   quick-action tiles and wide project rows. */
+:root[data-design="lp"] { --lp-glow-1: #fbe3f1; --lp-glow-2: #e5ecff; --lp-row: var(--surface); }
+@media (prefers-color-scheme: dark) { :root[data-design="lp"]:not([data-theme="light"]) { --lp-glow-1: #2a1424; --lp-glow-2: #141c33; } }
+:root[data-design="lp"][data-theme="dark"] { --lp-glow-1: #2a1424; --lp-glow-2: #141c33; }
+:root[data-design="lp"] body.console { background: radial-gradient(900px 420px at 15% -80px, var(--lp-glow-1), transparent 70%), radial-gradient(900px 420px at 90% -40px, var(--lp-glow-2), transparent 70%), var(--bg); background-repeat: no-repeat; }
+
+/* Header */
+:root[data-design="lp"] body.console .site-header { background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(12px); border-bottom-color: transparent; }
+:root[data-design="lp"] body.console .site-nav > a { border-radius: 999px; }
+:root[data-design="lp"] body.console .site-nav > a[aria-current="page"] { background: var(--fg); color: var(--bg); }
+:root[data-design="lp"] body.console .site-nav > a[aria-current="page"] .icon { color: inherit; }
+
+/* Home */
+:root[data-design="lp"] body.console main:not([class]) { max-width: 1080px; }
+:root[data-design="lp"] body.console .lp-home { display: grid; gap: var(--s6, 32px); }
+:root[data-design="lp"] body.console .lp-hero { display: grid; justify-items: center; gap: var(--s3); padding: clamp(16px, 5vw, 48px) 0 0; text-align: center; }
+:root[data-design="lp"] body.console .lp-hero h1 { margin: 0; font: 600 clamp(36px, 6vw, 56px)/1.05 var(--display); letter-spacing: -.01em; }
+:root[data-design="lp"] body.console .lp-search { display: flex; align-items: center; gap: 12px; width: min(680px, 100%); height: 62px; margin-top: var(--s3); padding: 0 20px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); box-shadow: var(--sh-2); transition: box-shadow .2s var(--ease), border-color .2s var(--ease); }
+:root[data-design="lp"] body.console .lp-search.is-focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--sh-2); }
+:root[data-design="lp"] body.console .lp-search .icon { width: 20px; height: 20px; color: var(--fg-3); }
+:root[data-design="lp"] body.console .lp-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--fg); font-size: 18px; outline: none; box-shadow: none; padding: 0; }
+:root[data-design="lp"] body.console .lp-search kbd { padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; font: 12px var(--mono); color: var(--fg-3); }
+:root[data-design="lp"] body.console .lp-branches { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; list-style: none; margin: 0; padding: 0; }
+:root[data-design="lp"] body.console .lp-branches a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--fg); font-size: var(--text-sm); text-decoration: none; }
+:root[data-design="lp"] body.console .lp-branches .icon { width: 14px; height: 14px; color: var(--accent); }
+:root[data-design="lp"] body.console .lp-summary { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s4); margin: var(--s2) 0 0; color: var(--fg-2); font-size: var(--text-sm); }
+:root[data-design="lp"] body.console .lp-summary > span { display: inline-flex; align-items: center; gap: 8px; }
+
+:root[data-design="lp"] body.console .lp-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s3); }
+:root[data-design="lp"] body.console .lp-action { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "icon title" "icon detail"; column-gap: 12px; align-items: center; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--fg); text-align: left; text-decoration: none; cursor: pointer; transition: transform .15s var(--ease), box-shadow .15s var(--ease); }
+:root[data-design="lp"] body.console .lp-action:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
+:root[data-design="lp"] body.console .lp-action .icon { grid-area: icon; width: 40px; height: 40px; padding: 10px; border-radius: 12px; background: var(--surface-2); color: var(--accent); }
+:root[data-design="lp"] body.console .lp-action strong { grid-area: title; }
+:root[data-design="lp"] body.console .lp-action small { grid-area: detail; color: var(--fg-3); font-size: var(--text-xs); }
+:root[data-design="lp"] body.console .lp-action-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+:root[data-design="lp"] body.console .lp-action-primary .icon { background: rgb(255 255 255 / .18); color: var(--accent-fg); }
+:root[data-design="lp"] body.console .lp-action-primary small { color: color-mix(in srgb, var(--accent-fg) 80%, transparent); }
+
+:root[data-design="lp"] body.console .lp-list { display: grid; gap: var(--s3); }
+:root[data-design="lp"] body.console .lp-list-title { margin: var(--s3) 0 0; font-size: var(--text-lg); font-weight: 700; }
+:root[data-design="lp"] body.console .lp-list-title small { color: var(--fg-3); font-weight: 500; }
+:root[data-design="lp"] body.console .lp-rows { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 20px; background: var(--lp-row); box-shadow: var(--sh-1); overflow: hidden; }
+:root[data-design="lp"] body.console .lp-row { display: grid; grid-template-columns: auto minmax(180px, 1.3fr) auto minmax(0, 1fr) auto; grid-template-areas: "mark main pills last actions" "mark warn warn warn warn"; align-items: center; column-gap: var(--s4); padding: 16px 20px; }
+:root[data-design="lp"] body.console .lp-row + .lp-row { border-top: 1px solid var(--line); }
+:root[data-design="lp"] body.console .lp-row:hover { background: var(--surface-2); }
+:root[data-design="lp"] body.console .lp-mark { grid-area: mark; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #c8559c); color: #fff; font-weight: 700; font-size: 18px; }
+:root[data-design="lp"] body.console .lp-row-main { grid-area: main; min-width: 0; }
+:root[data-design="lp"] body.console .lp-row-main h3 { margin: 0; font-size: var(--text-lg); }
+:root[data-design="lp"] body.console .lp-row-main h3 a { color: var(--fg); text-decoration: none; }
+:root[data-design="lp"] body.console .lp-row-main h3 a:hover { color: var(--accent); }
+:root[data-design="lp"] body.console .lp-row-main p { margin: 2px 0 0; color: var(--fg-3); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="lp"] body.console .lp-pills { grid-area: pills; display: flex; gap: 6px; }
+:root[data-design="lp"] body.console .lp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+:root[data-design="lp"] body.console .lp-pill-label { font-weight: 500; color: var(--fg-2); }
+:root[data-design="lp"] body.console .lp-pill-none { color: var(--fg-3); font-weight: 600; }
+:root[data-design="lp"] body.console .lp-pill-none em { font-style: normal; font-weight: 400; }
+:root[data-design="lp"] body.console .lp-last { grid-area: last; margin: 0; min-width: 0; color: var(--fg-3); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="lp"] body.console .lp-row-actions { grid-area: actions; display: flex; align-items: center; gap: 8px; }
+:root[data-design="lp"] body.console .lp-go { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--fg); color: var(--bg); }
+:root[data-design="lp"] body.console .lp-go .icon { width: 16px; height: 16px; }
+:root[data-design="lp"] body.console .lp-row .rd-github-warning { grid-area: warn; margin: 10px 0 0; }
+
+/* Inside a project */
+:root[data-design="lp"] body.console .pb-project-nav a[aria-current="page"] { color: var(--fg); border-color: var(--fg); }
+
+@media (max-width: 900px) {
+  :root[data-design="lp"] body.console .lp-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "mark main actions" "mark pills pills" "mark last last" "mark warn warn"; row-gap: 8px; }
+  :root[data-design="lp"] body.console .lp-row-actions .pb-button { display: none; }
+}
+@media (max-width: 560px) {
+  :root[data-design="lp"] body.console .lp-search { height: 52px; }
+  :root[data-design="lp"] body.console .lp-search input { font-size: 16px; }
+  :root[data-design="lp"] body.console .lp-search kbd { display: none; }
+  :root[data-design="lp"] body.console .lp-row { padding: 14px; column-gap: 12px; }
+  :root[data-design="lp"] body.console .lp-mark { width: 36px; height: 36px; font-size: 15px; }
+}
+
+/* Create project wizard: night header */
+:root[data-design="lp"] body.console .pb-wizard-head { background: linear-gradient(120deg, #1d171b, #4a2140 60%, #8f2a6c); }
+:root[data-design="lp"] body.console dialog.create-project { border-radius: 26px; }
+@media (max-width: 560px) { :root[data-design="lp"] body.console .lp-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main actions" "pills pills" "last last" "warn warn"; } :root[data-design="lp"] body.console .lp-mark { display: none; } }

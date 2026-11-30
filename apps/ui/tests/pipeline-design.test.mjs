@@ -7,13 +7,14 @@ import {gzipSync} from 'node:zlib';
 import {parseDesign} from '../src/design.ts';
 import {environmentStage,stagingStage,healthCounts,projectHealth,repositoryPath,initial} from '../src/pb/pipeline.ts';
 import {previewServer} from '../server.mjs';
+import {projectGroups} from '../src/projects.ts';
 
 const env=(over={})=>({ready:false,expired:false,building:false,provisioning:false,deleting:false,idleStopped:false,...over});
 const project=(over={})=>({...env(),staging:[],...over});
 
-test('only an explicit pb, cc or ss build selects a redesign',()=>{
- for(const value of ['pb','cc','ss'])assert.equal(parseDesign(value),value);
- for(const value of [undefined,'','classic','PB','CC','SS','xx'])assert.equal(parseDesign(value),'classic');
+test('only an explicit pb, cc, ss, sd or lp build selects a redesign',()=>{
+ for(const value of ['pb','cc','ss','sd','lp'])assert.equal(parseDesign(value),value);
+ for(const value of [undefined,'','classic','PB','CC','SS','SD','LP','xx'])assert.equal(parseDesign(value),'classic');
 });
 
 test('environment stages keep suspension, deletion and idle states ahead of readiness',()=>{
@@ -68,4 +69,22 @@ test('chart keeps the live release unchanged and refuses live routes on a separa
  assert.match(chart,/if ne \$base "\/ui-preview"/,'UI_BASE is only added for separate previews');
  assert.match(chart,/Only the \/ui-preview release may serve live routes/);
  assert.match(chart,/PathPrefix, value: \{\{ \$base \}\}/);
+});
+
+test('redesign homes split own projects from projects by GitHub users, as classic does',()=>{
+ const own=project({name:'a'}),theirs=project({name:'b',createdBy:'someone',trial:true});
+ assert.deepEqual(projectGroups([own,theirs]),{own:[own],users:[theirs]});
+ for(const file of ['../src/pb/PipelineHome.tsx','../src/cc/ConsoleHome.tsx','../src/ss/Studio.tsx','../src/sd/SplitHome.tsx','../src/lp/Launchpad.tsx']){
+  const source=readFileSync(new URL(file,import.meta.url),'utf8');
+  assert.match(source,/ProjectSections|projectGroups/,file+' groups projects');
+  assert.match(source,/ProjectOwner/,file+' shows the creator and Trial');
+  assert.match(source,/GithubWarning|githubDisconnected/,file+' shows a disconnected GitHub creator');
+ }
+});
+
+test('new design styles stay scoped to their own build',()=>{
+ for(const [file,name] of [['../src/sd/sd.css','sd'],['../src/lp/lp.css','lp']]){
+  const css=readFileSync(new URL(file,import.meta.url),'utf8').replace(/\/\*[\s\S]*?\*\//g,'');
+  for(const rule of css.split('}').map(r=>r.trim()).filter(r=>r&&!r.startsWith('@media')&&r.includes('{'))){const selector=rule.slice(0,rule.indexOf('{'));assert.ok(selector.includes('data-design="'+name+'"')||selector.trim()==='',file+': '+selector);}
+ }
 });

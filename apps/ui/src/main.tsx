@@ -20,15 +20,23 @@ import {Landing} from './Landing';
 import {ProjectDeployment} from './ProjectDeployment';
 import {Workspace,localClick,type Navigate} from './Workspace';
 import {previewHref,selection} from './branch-history';
-import {pipeline,commandConsole,redesign,sidebarStudio} from './design';
+import {pipeline,commandConsole,redesign,sidebarStudio,splitDetail,launchpad} from './design';
 import {StudioBar,StudioHome,StudioSidebar} from './ss/Studio';
 import {ConsoleHome} from './cc/ConsoleHome';
 import {JumpTo} from './cc/JumpTo';
-import './redesign.css';
-import './cc/cc.css';
-import './ss/ss.css';
 import {PipelineHome} from './pb/PipelineHome';
-import './pb/pb.css';
+import {SplitHome} from './sd/SplitHome';
+import {Launchpad} from './lp/Launchpad';
+
+// Each design's styles ship only in its own build: VITE_UI_DESIGN is replaced at build time, so the
+// other branches (and their CSS files) are dropped. The classic build loads none of them.
+const designEnv=import.meta.env.VITE_UI_DESIGN;
+if(designEnv==='pb'||designEnv==='cc'||designEnv==='ss'||designEnv==='sd'||designEnv==='lp')await import('./redesign.css');
+if(designEnv==='pb'||designEnv==='sd'||designEnv==='lp')await import('./pb/pb.css');
+if(designEnv==='cc')await import('./cc/cc.css');
+if(designEnv==='ss')await import('./ss/ss.css');
+if(designEnv==='sd')await import('./sd/sd.css');
+if(designEnv==='lp')await import('./lp/lp.css');
 
 function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
  const status=projectStatus(project);
@@ -97,10 +105,10 @@ function App(){
   <a href={projectsPath()+'?screen=trials'+(demo?'&demo=1':'')}><Icon name="users"/>Trials</a>
  </div></details></>}
  </nav>
- {commandConsole&&catalog?.user&&<JumpTo projects={catalog.projects.filter(p=>p.repository&&!p.saasManaged)} demo={demo} navigate={navigate}/>}<span className="site-account"><ThemeToggle/>{catalog?.administrator&&!demo&&<Notifications/>}{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
+ {(commandConsole||splitDetail)&&catalog?.user&&<JumpTo projects={catalog.projects.filter(p=>p.repository&&!p.saasManaged)} demo={demo} navigate={navigate}/>}<span className="site-account"><ThemeToggle/>{catalog?.administrator&&!demo&&<Notifications/>}{catalog?.user&&<AccountMenu user={catalog.user}/>}</span>
  </header>}
  
- <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators||trialsScreen?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':pipeline?'Pipeline Board design preview (ui-pb)':commandConsole?'Command Console design preview (ui-cc)':sidebarStudio?'Sidebar Studio design preview (ui-ss)':'UI preview · Projects'}<span className="preview-detail">{redesign&&!demo?' · Your live projects and actions; changes made here are real.':' · Projects, Create Project and branch History preview.'}</span></span><a href="/projects">Current portal ↗</a></aside>}
+ <main className={route.project||saasId&&catalog?.saasSubscriptions?'workspace-container':infrastructure?'infrastructure-container':productionSftp||saasPackages||projectSubscriptions||projectCreators||trialsScreen?'sftp-admin-container':undefined}>{!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&!live&&<aside className="preview-note"><span>{demo?'Sample data · Local design preview':pipeline?'Pipeline Board design preview (ui-pb)':commandConsole?'Command Console design preview (ui-cc)':sidebarStudio?'Sidebar Studio design preview (ui-ss)':splitDetail?'Split Detail design preview (ui-sd)':launchpad?'Launchpad design preview (ui-lp)':'UI preview · Projects'}<span className="preview-detail">{redesign&&!demo?' · Your live projects and actions; changes made here are real.':' · Projects, Create Project and branch History preview.'}</span></span><a href="/projects">Current portal ↗</a></aside>}
  <div className="feedback" aria-live="polite">{loading&&<p className="status">Checking GitHub connection…</p>}{error&&<p className="status error" role="alert">{error} <button className="link" onClick={()=>void refresh()} disabled={refreshing}>Retry</button></p>}</div>
  {catalog?.user&&route.project&&(trackingDeployment?<ProjectDeployment
   key={route.project} name={route.project} project={activeProject} demo={demo} onReady={finishDeployment}
@@ -115,6 +123,8 @@ function App(){
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&pipeline&&<PipelineHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&commandConsole&&<ConsoleHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&sidebarStudio&&<StudioHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
+ {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&splitDetail&&<SplitHome catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate}/>}
+{catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&launchpad&&<Launchpad catalog={catalog} projects={projects} query={query} setQuery={setQuery} refreshing={refreshing} onRefresh={()=>void refresh()} onCreate={catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository)?()=>setCreateCatalog(catalog):null} demo={demo} navigate={navigate} onInfrastructure={()=>{history.pushState(null,'',infrastructureHref(demo));setRoute(selection(location.search));}}/>}
  {catalog?.user&&!route.project&&!infrastructure&&!productionSftp&&!saasPackages&&!projectSubscriptions&&!projectCreators&&!trialsScreen&&!saasSubscriptions&&!redesign&&<section aria-label="Projects"><div className="toolbar"><h1>Your Projects</h1><div className="catalog-controls"><input className="search" type="search" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/><button className="refresh" onClick={()=>void refresh()} disabled={refreshing} aria-label="Refresh projects">{refreshing?'Refreshing…':'Refresh'}</button></div></div>
  <div className="grid">{(catalog.createEnabled||catalog.creator||catalog.projects.some(p=>!p.repository))&&<button className="new" type="button" onClick={()=>setCreateCatalog(catalog)}><strong aria-hidden="true">+</strong><span>Create New</span></button>}{projectGroups(projects).own.map(p=><ProjectCard key={p.name} project={p} demo={demo} navigate={navigate}/>)}</div>
  {projectGroups(projects).users.length>0&&<><h2 className="project-group-title">Projects by GitHub users <small>({projectGroups(projects).users.length})</small></h2>
