@@ -51,7 +51,7 @@ export function CapacityPlanner({plan}:{plan:CapacityPlan|null|undefined}){
      kind.databaseInstances>1?kind.databaseInstances+' database instances on separate workers':''].filter(Boolean);
     return <tr key={kind.id}><th scope="row">{kind.label}</th><td>{footprint(kind)}</td><td>{kind.source}</td>
      <td><strong>{fit.placed[kind.id]??0}</strong></td>
-     <td><strong>{fail.count??'—'}</strong>{fail.count!==null&&<small className="infra-resource-detail">{fail.limiting} runs out first</small>}</td>
+     <td><strong>{fail.count??'—'}</strong>{fail.count!==null&&<small className="infra-resource-detail">{fail.limiting==="The configured limit"?"Configured limit reached":fail.limiting+" runs out first"}</small>}</td>
      <td>{notes.map(n=><small key={n} className="infra-resource-detail">{n}</small>)}</td></tr>;
    })}</tbody></table></div>
    {!plan.kinds.some(k=>k.id==='demos')&&<p className="infra-note">Demo clients are not listed: no demo is running to measure. The Demos engine has its own settings.</p>}

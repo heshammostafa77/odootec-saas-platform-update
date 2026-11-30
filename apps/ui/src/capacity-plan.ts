@@ -84,6 +84,7 @@ export function maxIfLargestFails(plan:CapacityPlan,kind:Kind){
  const room=failureHeadroom(plan);
  const by=(free:number,need:number)=>need>0?Math.max(0,Math.floor(free/need+1e-9)):Infinity;
  const cpu=by(room.cpu,kind.cpu),memory=by(room.memory,kind.memory);
- const count=Math.min(cpu,memory);
- return {count:Number.isFinite(count)?count:null,limiting:cpu<memory?'CPU':memory<cpu?'Memory':'CPU and memory'};
+ const limit=kind.limit?Math.max(0,kind.limit.max-kind.limit.current):Infinity;
+ const count=Math.min(cpu,memory,limit);
+ return {count:Number.isFinite(count)?count:null,limiting:limit<=Math.min(cpu,memory)?'The configured limit':cpu<memory?'CPU':memory<cpu?'Memory':'CPU and memory'};
 }
