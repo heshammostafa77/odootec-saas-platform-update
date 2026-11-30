@@ -587,6 +587,47 @@ export function demosApp({ db, engine, env = process.env }) {
     }
   });
   app.post('/api/admin/demos/:id/extend', account, admin, (req, res) => extend(req, res, true));
+  // Retry a demo the engine refused before accepting it (for example "The approved SaaS template is
+  // unavailable" after an image update): same demo, address and expiry, with the template's current
+  // reference. A demo the engine accepted has an engine record of its own and is deleted instead.
+  app.post('/api/admin/demos/:id/retry', account, admin, limitActions, needsEngine, async (req, res) => {
+    const demo = await ownDemo(req, res);
+    if (!demo) return;
+    if (demo.kind !== 'demo' || demo.status !== 'failed') return error(res, 409, 'Only a failed demo can be retried.');
+    if (new Date(demo.expires_at) <= new Date()) return error(res, 409, 'This demo has expired. Delete it and create a new one.');
+    const picked = await viaEngine(res, async () => {
+      try { await engine.status(demo.id); return 'accepted'; }
+      catch (failure) { if (failure.status !== 404) throw failure; }
+      const { packages } = await engineTemplates();
+      const item = packages.find(entry => entry.id === demo.template_id);
+      if (!item || !templateView(item).available) return null;
+      const reference = await engine.source(demo.template_id);
+      if (!reference) return null;
+      if (!await engine.addressAvailable(demo.label)) return 'taken';
+      return { item, reference };
+    });
+    if (picked === undefined) return;
+    if (picked === 'accepted') return error(res, 409, 'The demo engine already started this demo. Delete it and create a new one.');
+    if (picked === null) return error(res, 422, 'This template is not available yet.');
+    if (picked === 'taken') return error(res, 409, 'This address is taken. Delete the demo and create it with another address.');
+    const result = await transaction(db, async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('odootec_demos.quota'))");
+      const limits = await quota(client, demo.owner_id);
+      if (limits.running >= limits.cap) return 'cap';
+      const { rows:[updated] } = await client.query(`UPDATE demos SET status='requested',last_error=NULL,template_ref=$2,
+          template_commit=$3,odoo_release=$4 WHERE id=$1 AND status='failed' RETURNING id`,
+        [demo.id, picked.reference, picked.item.source.revision, picked.item.source.odooRelease ?? null]);
+      if (!updated) return 'changed';
+      await enqueue(client, 'provision', 'provision:' + demo.id + ':retry:' + randomUUID(), { demoId:demo.id });
+      await event(client, 'demo.retried', { actor:req.account, demoId:demo.id, subject:demo.label,
+        detail:{ template:demo.template_id, commit:picked.item.source.revision } });
+      return 'ok';
+    });
+    if (result === 'cap') return error(res, 409, 'The demo capacity is full. Try again later.', { reason:'cap' });
+    if (result === 'changed') return error(res, 409, 'This demo changed meanwhile. Refresh and try again.');
+    const { rows:[fresh] } = await db.query(`SELECT ${demoColumns} FROM demos d WHERE d.id=$1`, [demo.id]);
+    res.json({ demo:fresh });
+  });
   app.post('/api/admin/demos/:id/access', account, admin, limitActions, needsEngine, access);
   app.post('/api/admin/demos/:id/password', account, admin, limitActions, needsEngine, newPassword);
   app.delete('/api/admin/demos/:id', account, admin, removeDemo);

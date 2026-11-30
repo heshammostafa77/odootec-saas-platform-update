@@ -212,6 +212,15 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     assert.equal(failed.status, 'failed');
     assert.match(failed.last_error, /capacity is full/);
     fake.state.maxRunning = 20;
+    // The administrator retries a demo the engine refused: the same demo, with the template's current reference.
+    assert.equal((await sara.person.post('/admin/demos/' + refused.body.demo.id + '/retry')).status, 403);
+    const retried = await admin.post('/admin/demos/' + refused.body.demo.id + '/retry');
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(retried.body.demo.status, 'requested');
+    assert.equal(retried.body.demo.last_error, null);
+    await work();
+    assert.ok(['provisioning','ready'].includes((await db.query('SELECT status FROM demos WHERE id=$1', [refused.body.demo.id])).rows[0].status));
+    assert.equal((await admin.post('/admin/demos/' + refused.body.demo.id + '/retry')).status, 409);
     assert.equal((await sara.person.del('/demos/' + refused.body.demo.id)).status, 202);
     await work();
     // A failed first build: the engine's reason (the Odoo module error) reaches the demo.
@@ -224,6 +233,10 @@ test('Demos portal runs a consultant demo through its whole life', { skip:!datab
     const { rows:[build] } = await db.query('SELECT status,last_error FROM demos WHERE id=$1', [broken.body.demo.id]);
     assert.equal(build.status, 'failed');
     assert.equal(build.last_error, 'The demo engine could not create this demo: Initial deployment failed: ParseError: Invalid field hr.employee.x_grade (odootec_hr_demo)');
+    // The engine accepted this one, so it has its own record: retry is refused, delete and recreate instead.
+    const acceptedRetry = await admin.post('/admin/demos/' + broken.body.demo.id + '/retry');
+    assert.equal(acceptedRetry.status, 409);
+    assert.match(acceptedRetry.body.error, /already started/);
     fake.state.failStatus.delete(broken.body.demo.id);
     fake.state.failReason = '';
     assert.equal((await sara.person.del('/demos/' + broken.body.demo.id)).status, 202);

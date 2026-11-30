@@ -112,7 +112,8 @@ async function resume({ db, engine }, job, lease, demo) {
 async function remove({ db, engine }, job, lease, demo) {
   if (demo.status === 'deleted') return settle(db, job, lease, { done:true });
   const { rowCount:creating } = await db.query(
-    "SELECT 1 FROM jobs WHERE dedupe_key=$1 AND completed_at IS NULL AND lease_until>now()", ['provision:' + demo.id]);
+    "SELECT 1 FROM jobs WHERE (dedupe_key=$1 OR dedupe_key LIKE $2) AND completed_at IS NULL AND lease_until>now()",
+    ['provision:' + demo.id, 'provision:' + demo.id + ':retry:%']);
   if (creating) return settle(db, job, lease, { done:false, delaySeconds:30 });
   let host = demo.host;
   try {
