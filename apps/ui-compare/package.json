@@ -3,7 +3,31 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": {"dev": "vite --host 127.0.0.1", "build": "vite build"},
-  "dependencies": {"react": "19.2.0", "react-dom": "19.2.0", "antd": "5.27.4", "@ant-design/icons": "5.6.1", "lucide-react": "0.544.0", "clsx": "2.1.1", "tailwind-merge": "3.3.1", "class-variance-authority": "0.7.1", "@radix-ui/react-slot": "1.2.3"},
-  "devDependencies": {"vite": "7.1.7", "@vitejs/plugin-react": "5.0.4", "tailwindcss": "4.1.14", "@tailwindcss/vite": "4.1.14", "typescript": "5.9.3", "@types/react": "19.2.0", "@types/react-dom": "19.2.0"}
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@ant-design/icons": "5.6.1",
+    "@carbon/icons-react": "^11.92.0",
+    "@carbon/react": "^1.121.0",
+    "@radix-ui/react-slot": "1.2.3",
+    "antd": "5.27.4",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "0.544.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "tailwind-merge": "3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.1.14",
+    "@types/react": "19.2.0",
+    "@types/react-dom": "19.2.0",
+    "@vitejs/plugin-react": "5.0.4",
+    "sass": "^1.93.2",
+    "tailwindcss": "4.1.14",
+    "typescript": "5.9.3",
+    "vite": "7.1.7"
+  }
 }

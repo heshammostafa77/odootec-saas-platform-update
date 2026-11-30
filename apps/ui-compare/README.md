@@ -22,3 +22,8 @@ Screenshots are in the project files folder `design-system-compare/`.
 ## Project detail screen (English only)
 `detail-antd.html` and `detail-shadcn.html` show the Branches tab of a project: header, summary tiles,
 tabs, branch list, PRD actions and the commit history. Add `?theme=dark` for dark mode.
+
+`detail-carbon.html` is the same screen in IBM Carbon (`@carbon/react`, Sass). Size, unoptimised:
+about 195 KB React chunk + 152 KB Carbon JS (about 108 KB gzip together) and 1.2 MB CSS (114 KB gzip)
+because the whole stylesheet is imported; per-component style imports would shrink it. IBM Plex fonts
+are extra. Carbon keeps its own blue and square look unless heavily themed.
