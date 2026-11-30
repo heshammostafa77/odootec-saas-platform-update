@@ -127,8 +127,11 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
     const summary = (mail ? 'Email delivery failed: ' : 'Delivery or provisioning attempt failed: ') + failureSummary(failure);
     console.error('Store job failed', job.kind, 'attempt', job.attempts, summary);
     await transaction(db, async client => {
+      // HMLAB refusing a new order (422: invalid, or its approved template no longer matches the release) is permanent:
+      // retrying for hours only delays the administrator alert (provisioning drill, 2026-11-30).
+      const refused = job.kind==='provision' && !job.payload.restore && failure?.status===422;
       const terminal = job.kind!=='retirement' && ((!job.payload.restore || awaitingRestoreReservation) && job.attempts >= maxAttempts ||
-        job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status));
+        job.kind==='provision' && job.payload.restore && [404,422].includes(failure?.status) || refused);
       const { rowCount } = await client.query(`UPDATE jobs SET lease_token=NULL,lease_until=NULL,
         available_at=now()+($3 * interval '1 second'),completed_at=CASE WHEN $4 THEN now() END,
         payload=CASE WHEN $4 AND kind IN ('reset','verify','exists','invite','admin-alert') THEN '{}' ELSE payload END,error=$5
@@ -137,7 +140,9 @@ export async function workOnce({ db, provider, deliver, origin, tenantAccessKey 
       if (rowCount && terminal && job.kind==='provision') {
         const {rowCount:failed} = await client.query(
           "UPDATE subscriptions SET status='failed' WHERE id=$1 AND status='provisioning'",[job.payload.subscriptionId]);
-        if (failed) await alertAdmins(client,{id:job.payload.subscriptionId,company:job.payload.company},'HMLAB could not be reached ('+failureSummary(failure)+').');
+        if (failed) await alertAdmins(client,{id:job.payload.subscriptionId,company:job.payload.company},refused
+          ? 'HMLAB refused the order ('+failureSummary(failure)+'). Re-pin the package in SaaS Packages, then delete this request and ask the customer to order again.'
+          : 'HMLAB could not be reached ('+failureSummary(failure)+').');
       }
     });
   }
