@@ -3,6 +3,27 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: Capacity view — `platform-setup` 341, `platform-ui-preview` 143 (2026-11-30, owner approved)
+
+- **What:** PR #624 (`0d7eb1e`): Infrastructure → Capacity (booked vs used per node and area, how many more of each
+  environment kind fit now and if the largest node fails, and a calculator). `/api/infrastructure` gains `capacityPlan`.
+- **Before:** live `platform-setup` 340 (#623) and `platform-ui-preview` 142; no active Job. The new render (installed
+  values) differed from the live manifest only in `infrastructure.mjs.gz` and `checksum/app`; the UI render only in the
+  asset bundle. UI packaged on a case-sensitive disk image (`npm ci --ignore-scripts && npm run package`: 200/200 tests,
+  280,406 bytes).
+- **Deploy:** `--reset-then-reuse-values`, guarded on the previous revision: `platform-setup` 340 → **341**
+  (`--wait --timeout 5m --rollback-on-failure`, 16:25:49–16:27:31 UTC; post-upgrade smoke test Job completed),
+  `platform-ui-preview` 142 → **143** (`--timeout 4m`, 16:28:22–16:28:31). `ui-cc/ui-pb/ui-ss/ui-sd/ui-lp` not touched.
+- **After:** both manifests equal their renders (`--no-hooks`); portal pod 1/1, 0 restarts, clean log; `/healthz`,
+  `/projects`, `/login`, `/infrastructure` 200. `/api/infrastructure` (owner session) 200, `errors: []`,
+  `capacityPlan.complete: true` with nodes, kinds (projects, staging, saas, demos) and areas.
+- **First live figures:** workers k8s-w01 / k8s-w02 each 20 cores and 46.9 GiB allocatable; booked 3.34 / 2.92 cores and
+  19.6 / 14.5 GiB, used 0.29 / 0.38 cores and 4.2 / 6.6 GiB (k8s-cp01 not usable for environments). Alert totals:
+  7.06 of 42 cores and 33.55 GiB booked. Per environment: Production and SaaS 0.25 cores · 1.5 GiB · 4 GiB disk,
+  Staging 0.1 · 768 MiB · 4 GiB (7 of 12 exist), Demo 0.2 · 1.5 GiB · 2 GiB. Fit now / if the largest node fails:
+  Production 30/19, Staging 5/38, SaaS 30/19, Demo 39/19.
+- **Rollback:** `helm rollback platform-setup 340 -n hmlab-platform`, `helm rollback platform-ui-preview 142 -n hmlab-platform`.
+
 ## Post-deploy Projects smoke test live (2026-11-30, owner approved)
 
 - **What:** every `platform-setup` deploy now runs a Helm post-upgrade hook Job (`platform-setup-smoke`) on the test
