@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+:root{
+  --background:#faf8f5;--foreground:#241f24;--card:#ffffff;--card-foreground:#241f24;
+  --primary:#8a1a6a;--primary-foreground:#ffffff;--muted:#f1ece9;--muted-foreground:#6b6570;
+  --accent:#f5e8f1;--border:#e6dfdc;--input:#d9d1ce;--ring:#8a1a6a;
+}
+.dark{
+  --background:#17131a;--foreground:#f2ecf1;--card:#201a24;--card-foreground:#f2ecf1;
+  --primary:#d66bb5;--primary-foreground:#1a0f17;--muted:#2a2330;--muted-foreground:#a79eae;
+  --accent:#33283a;--border:#372e3d;--input:#453a4c;--ring:#d66bb5;
+}
+@theme inline{
+  --color-background:var(--background);--color-foreground:var(--foreground);--color-card:var(--card);--color-card-foreground:var(--card-foreground);
+  --color-primary:var(--primary);--color-primary-foreground:var(--primary-foreground);--color-muted:var(--muted);--color-muted-foreground:var(--muted-foreground);
+  --color-accent:var(--accent);--color-border:var(--border);--color-input:var(--input);--color-ring:var(--ring);
+  --font-sans:system-ui,'Segoe UI',sans-serif;
+}
+html[lang=ar] body{font-family:'Noto Sans Arabic','Segoe UI',Tahoma,sans-serif}
+body{background:var(--background);color:var(--foreground);font-family:var(--font-sans)}
+* {border-color:var(--border)}

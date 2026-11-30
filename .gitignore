@@ -56,3 +56,4 @@ id_ed25519*
 # Load-test output (scripts/loadtest)
 scripts/loadtest/results/
 scripts/loadtest/.venv/
+/apps/ui-compare/dist/
