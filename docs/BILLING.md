@@ -108,17 +108,32 @@ archiving and a daily base backup at 00:45 UTC to RustFS, kept 30 days).
 Network policies admit only the Store web pods to the API, the API and schema
 Job to the database, and deny everything else in the namespace.
 
-First install:
+First install (run on `k8s-cp01`):
 
-1. On `k8s-w01` and `k8s-w02`: `mkdir -p /var/lib/hmlab-volumes/odootec-billing-db`.
-2. `kubectl apply -f apps/billing/infra/hmlab-database.yaml`, then copy the
-   `hmlab-rustfs` and `hmlab-registry-pull` Secrets into `odootec-billing` and
-   apply `infra/hmlab-backup.yaml`.
-3. Create the Store token once and store the same value in both namespaces as
-   Secret `billing-store-token`, key `token`:
+1. On `k8s-w01` and `k8s-w02`:
+   `sudo install -d -o root -g 26 -m 2770 /var/lib/hmlab-volumes/odootec-billing-db`
+   (same owner and mode as `odootec-store-db`).
+2. Create the namespace with the label from `infra/hmlab-database.yaml`:
+   `kubectl create namespace odootec-billing && kubectl label namespace odootec-billing pod-security.kubernetes.io/enforce=restricted`.
+3. Give the namespace its own RustFS key, which can only reach `odootec-billing-db/`.
+   Do not copy `hmlab-rustfs` from another namespace: each key only reaches its own prefix
+   ([RustFS scoped keys](../providers/hmlab/rustfs/scoped_keys.py)). With the admin key from the
+   password manager entry "HMLAB RustFS admin" in `RUSTFS_ADMIN_ACCESS_KEY_ID` and
+   `RUSTFS_ADMIN_SECRET_ACCESS_KEY` (read with `read -rs`, then export):
+   `python3 providers/hmlab/rustfs/scoped_keys.py apply odootec-billing`, then
+   `python3 providers/hmlab/rustfs/scoped_keys.py check odootec-billing`.
+   Copy `hmlab-registry-pull` from `odootec-store` (name and namespace only in its metadata).
+4. `kubectl apply -f apps/billing/infra/hmlab-backup.yaml`, **then**
+   `kubectl apply -f apps/billing/infra/hmlab-database.yaml`. The order matters: if the
+   Cluster comes first, the Barman Cloud plugin stops its first reconcile because the
+   ObjectStore is missing and does not retry, leaving the Cluster in `BootstrapPending`
+   (any annotation on the Cluster restarts it). Wait for `Cluster in healthy state` with 2
+   instances and the `ContinuousArchiving` condition `True`.
+5. Create the Store token once and store the same value in both namespaces as
+   Secret `billing-store-token`, key `token`, without printing it:
    `openssl rand -hex 32`.
-4. `helm install odootec-billing apps/billing/chart -n odootec-billing -f apps/billing/values-hmlab.yaml --wait`.
-5. Upgrade the Store with its new image and the `billing` values from
+6. `helm install odootec-billing apps/billing/chart -n odootec-billing -f apps/billing/values-hmlab.yaml --wait`.
+7. Upgrade the Store with its new image and the `billing` values from
    `apps/store/values-hmlab.yaml`. Admin → Pricing should list the three kits.
 
 ## Tests

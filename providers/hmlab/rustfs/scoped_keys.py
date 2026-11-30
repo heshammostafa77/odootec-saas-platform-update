@@ -11,6 +11,7 @@ keys, so no chart or ObjectStore change). The admin key is not kept in the clust
   python3 providers/hmlab/rustfs/scoped_keys.py check <namespace>    # what the namespace key can reach
 
 `apply` saves the namespace's current Secret to --backup-dir first (0600) and never prints keys.
+In a new namespace without the Secret, `apply` creates it with only the public CA and the new key.
 Rollback: `kubectl apply -f <backup-dir>/<namespace>-hmlab-rustfs-<time>.json`.
 
 The admin key lives only in the password manager (entry "HMLAB RustFS admin"). `apply` and `check`
@@ -51,6 +52,7 @@ SCOPES = {
     'demos-engine': ('hmlab-demos-engine', ['demos-engine/']),
     'odootec-demos': ('hmlab-odootec-demos', ['odootec-demos/']),
     'odootec-store': ('hmlab-odootec-store', ['odootec-store-db/']),
+    'odootec-billing': ('hmlab-odootec-billing', ['odootec-billing-db/']),
     'kube-system': ('hmlab-etcd-snapshot', ['hmlab-etcd/']),
     # Tenant backup, update, restore and import Jobs. All tenants share these prefixes until the
     # portal issues per-project keys (follow-up); the key no longer reaches platform, Store or etcd.
@@ -76,6 +78,16 @@ def policy(prefixes):
 
 def kubectl(*args, data=None):
     return subprocess.run(['kubectl', *args], input=data, capture_output=True, text=True, check=True).stdout
+
+
+def existing_secret(namespace):
+    """The namespace's hmlab-rustfs Secret, or None when it does not exist yet (a new namespace)."""
+    result = subprocess.run(['kubectl', 'get', 'secret', '-n', namespace, SECRET, '-o', 'json'], capture_output=True, text=True)
+    if result.returncode == 0:
+        return json.loads(result.stdout)
+    if 'NotFound' in result.stderr:
+        return None
+    raise SystemExit(f'kubectl get secret {namespace}/{SECRET} failed: {result.stderr.strip()[:200]}')
 
 
 def secret_data(namespace, name):
@@ -159,17 +171,24 @@ def run_checks(client, prefixes):
 def apply(namespace, backup_dir):
     user, prefixes = SCOPES[namespace]
     admin, ca = admin_client()
-    current = json.loads(kubectl('get', 'secret', '-n', namespace, SECRET, '-o', 'json'))
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    backup = pathlib.Path(backup_dir) / f'{namespace}-{SECRET}-{stamp}.json'
-    backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(backup.parent, 0o700)  # the Secret copies are 0600; keep their names private too
+    current = existing_secret(namespace)
+    if current is None:
+        # New namespace: start from the public CA only, never from another namespace's key.
+        ca_pem = json.loads(kubectl('get', 'secret', '-n', CA_SECRET[0], CA_SECRET[1], '-o', 'json'))['data']['ca.crt']
+        current = {'type': 'Opaque', 'data': {'ca.crt': ca_pem}, 'metadata': {}}
     clean = {'apiVersion': 'v1', 'kind': 'Secret', 'type': current.get('type', 'Opaque'), 'data': current['data'],
              'metadata': {'name': SECRET, 'namespace': namespace, 'labels': current['metadata'].get('labels', {})}}
-    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, 'w') as handle:
-        json.dump(clean, handle)
-    print(f'Saved the current Secret to {backup}')
+    if 'ACCESS_KEY_ID' in current['data']:
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+        backup = pathlib.Path(backup_dir) / f'{namespace}-{SECRET}-{stamp}.json'
+        backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(backup.parent, 0o700)  # the Secret copies are 0600; keep their names private too
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as handle:
+            json.dump(clean, handle)
+        print(f'Saved the current Secret to {backup}')
+    else:
+        print(f'{namespace}/{SECRET} has no key yet; it will be created with the CA from {"/".join(CA_SECRET)}')
     key = secrets.token_urlsafe(30)
     for step, (method, path, query, body) in {
             'policy': ('PUT', '/rustfs/admin/v3/add-canned-policy', 'name=' + user, json.dumps(policy(prefixes)).encode()),
