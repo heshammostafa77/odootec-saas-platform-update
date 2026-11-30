@@ -116,3 +116,56 @@ test('OpenEBS view is absent without the OpenEBS API, and denied access is repor
   assert.deepEqual(denied.errors.filter(error=>error.source.startsWith('OpenEBS')).map(error=>error.message),
     ['Kubernetes returned HTTP 403','Kubernetes returned HTTP 403']);
 });
+
+test('capacity planner splits booked and used by area and books new environments from settings', async () => {
+  const {capacityPlanner} = await import('../chart/app/infrastructure.mjs');
+  const gi = 1024 ** 3;
+  const node = (name, cpu, memory, role) => ({metadata:{name, labels:role ? {['node-role.kubernetes.io/' + role]:''} : {}},
+    spec:role ? {taints:[{effect:'NoSchedule'}]} : {}, status:{allocatable:{cpu, memory}, conditions:[{type:'Ready', status:'True'}]}});
+  const pod = (namespace, name, nodeName, environment, cpu, memory, extra = {}) => ({namespace, name, node:nodeName, environment,
+    phase:'Running', cpuRequest:cpu, memoryRequest:memory, createdAt:'2026-11-30T00:00:00Z', ...extra});
+  const pods = [
+    pod('projects', 'kit-odoo', 'w1', 'kit', 0.1, 0.5 * gi, {hmlabProject:true}),
+    pod('projects', 'shop-odoo', 'w1', 'shop', 0.1, 0.5 * gi, {hmlabProject:true}),
+    pod('projects', 'build-x-check', 'w2', 'kit', 1, gi, {buildJob:'build-x-check'}),
+    pod('demos', 'hr-odoo', 'w2', 'hr', 0.1, 0.5 * gi, {hmlabProject:true, createdAt:'2026-11-29T00:00:00Z'}),
+    pod('demos', 'new-odoo', 'w2', 'new', 0.1, 0.5 * gi, {hmlabProject:true}),
+    pod('demos', 'new-db-1', 'w2', 'new', 0.1, gi, {cluster:'new-db'}),
+    pod('platform', 'portal', 'cp', 'platform', 0.05, 0.25 * gi, {cluster:'platform-db'}),
+    pod('projects', 'old', 'w1', 'kit', 5, 5 * gi, {phase:'Succeeded'})
+  ];
+  const names = new Map([['kit', {project:'kit'}], ['shop', {project:'shop', subscription:'order-1'}], ['kit-stage', {project:'kit', staging:true}]]);
+  const settings = {projectCapacity:{enabled:true}, stagingCapacity:{enabled:true, maxTotal:12, maxPerProject:2}, databaseInstances:1,
+    storageSize:'2Gi', buildBackupSize:'2Gi', growableStorageClass:'lvm', growableNewEnvironments:true, proxy:{mode:'envoy-only'},
+    cpuRequests:{production:{odoo:'100m', database:'150m'}}};
+  const plan = capacityPlanner({settings, projectNamespace:'projects', pods, names,
+    nodes:[node('cp', '4', '15Gi', 'control-plane'), node('w1', '20', '47Gi'), node('w2', '16', '39Gi')],
+    pvcs:[{namespace:'demos', environment:'new', requestBytes:gi}, {namespace:'demos', environment:'new', requestBytes:2 * gi}],
+    podCpu:[{labels:{namespace:'projects', pod:'kit-odoo'}, value:0.02}], podMemory:[{labels:{namespace:'demos', pod:'new-db-1'}, value:300}],
+    alertCpu:[{labels:{}, value:7.3}], alertMemory:[], openebs:{nodes:[{node:'w1', freeBytes:100 * gi}]}});
+  const area = id => plan.areas.find(row => row.id === id);
+  assert.equal(area('projects').environments, 1);
+  assert.equal(area('saas').environments, 1);
+  assert.equal(area('demos').environments, 2);
+  assert.equal(area('builds').cpu.booked, 1);
+  assert.equal(area('platform').cpu.booked, 0.05);
+  assert.equal(area('projects').cpu.used, 0.02);
+  assert.equal(area('demos').memory.used, 300);
+  assert.deepEqual(plan.demoNamespaces, ['demos']);
+  assert.equal(plan.nodes.find(n => n.name === 'cp').usable, false);
+  assert.equal(plan.nodes.find(n => n.name === 'w1').cpu.booked, 0.2);
+  assert.equal(plan.nodes.find(n => n.name === 'w1').storageFree, 100 * gi);
+  // The alert view: CPU from the Prometheus rule, memory summed from pod requests when the rule is absent.
+  assert.deepEqual(plan.alert.cpu, {allocatable:40, largest:20, booked:7.3, source:'prometheus'});
+  assert.equal(plan.alert.memory.source, 'pods');
+  const kind = id => plan.kinds.find(row => row.id === id);
+  assert.ok(Math.abs(kind('projects').cpu - 0.25) < 1e-9);
+  assert.equal(kind('projects').memory, 1.5 * gi);
+  assert.equal(kind('projects').storage, 4 * gi);
+  assert.deepEqual(kind('projects').headroom, {cpu:1.5, memory:8 * gi});
+  assert.deepEqual(kind('staging').limit, {max:12, current:1, perProject:2});
+  assert.equal(kind('saas').storage, 4 * gi);
+  assert.equal(kind('demos').source, 'Newest running demo (new)');
+  assert.ok(Math.abs(kind('demos').cpu - 0.2) < 1e-9);
+  assert.equal(kind('demos').storage, 3 * gi);
+});

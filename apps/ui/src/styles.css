@@ -653,3 +653,11 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .rollback-dialog .rollback-choice label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin:0;text-align:left}.rollback-dialog .rollback-choice input[type=radio]{width:auto;flex:none;margin:3px 0 0}.rollback-dialog .rollback-choice label span{display:block;flex:1}.rollback-choice small{display:block;margin-top:2px}.rollback-choice small{color:var(--fg-3,#667085);font-size:12px}
 .rollback-dialog .rollback-choice label.is-unavailable{cursor:not-allowed;opacity:.75}.rollback-steps{margin:10px 0 12px;padding-left:20px;display:grid;gap:4px}
 .rollback-dialog input[aria-label="Confirm project name"]{width:100%;max-width:320px}
+/* Infrastructure > Capacity */
+.cap-meter{position:relative;display:block;height:6px;margin-top:6px;min-width:80px;border-radius:3px;background:#e7eaee;overflow:hidden}
+.cap-meter span{position:absolute;inset:0 auto 0 0;border-radius:3px}
+.cap-meter-booked{background:#7a5d70}
+.cap-meter-used{background:#7fc5c8;height:3px;top:auto!important}
+.cap-inputs{gap:12px;margin-bottom:12px}
+.cap-result p{margin:8px 0}
+.cap-ok{color:#175e55;font-weight:600}
