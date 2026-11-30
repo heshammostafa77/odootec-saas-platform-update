@@ -24,6 +24,24 @@ export const productionResources = {
   ...stagingResources,
   database: {requests:{cpu:'500m',memory:'1Gi'},limits:{cpu:'2',memory:'1Gi'}}
 };
+
+// Optional per-install CPU reservations (github.provisioning.cpuRequests), for example on a small lab:
+//   cpuRequests: {production: {odoo: 100m, database: 150m}, staging: {odoo: 50m, database: 50m}}
+// Only requests change (what the scheduler and the capacity checks book); limits stay, so a busy tenant can
+// still burst. Without the setting the profiles above apply unchanged (DigitalOcean/OCI defaults).
+export function resourceProfile(settings, production) {
+  const base = production ? productionResources : stagingResources;
+  const wanted = settings?.cpuRequests?.[production ? 'production' : 'staging'];
+  if (!wanted) return base;
+  const profile = {...base};
+  for (const key of ['odoo', 'database']) {
+    if (wanted[key] === undefined) continue;
+    if (typeof wanted[key] !== 'string' || !/^[1-9][0-9]{0,4}m$/.test(wanted[key]) || quantity(wanted[key]) > quantity(base[key].limits.cpu))
+      throw Error('cpuRequests.' + (production ? 'production' : 'staging') + '.' + key + ' must be a millicore value such as 100m, no higher than the CPU limit.');
+    profile[key] = {...base[key], requests:{...base[key].requests, cpu:wanted[key]}};
+  }
+  return profile;
+}
 // Tenant PostgreSQL waits at most this long for clients (Odoo keeps connections open) before a
 // fast shutdown. CloudNativePG's default of 180 s made every resize, upgrade or drain take ~3.5 min;
 // with 15 s a restart takes ~30 s. Changing it on a running cluster does not restart PostgreSQL.
@@ -74,7 +92,7 @@ export function growableFree(capacities, storageClass, node) {
 }
 export function placementBudget(settings, production) {
   const policy={...settings.stagingCapacity,...(production ? settings.projectCapacity : {})};
-  const profile=production ? productionResources : stagingResources;
+  const profile=resourceProfile(settings,production);
   const db=quantity(settings.storageSize),backup=quantity(settings.buildBackupSize||'10Gi');
   const scratch=quantity(settings.buildTestDatabaseSize||'4Gi');
   const onRoot = growableProvisioning(settings) ? 0 : db*settings.databaseInstances+backup;
@@ -147,7 +165,7 @@ export function assertStorageSettings(settings) {
 const terminalPhases=new Set(['Succeeded','Failed']);
 const pressure=['DiskPressure','MemoryPressure','PIDPressure'];
 export function csiDemands(settings,production) {
-  const profile=production ? productionResources : stagingResources;
+  const profile=resourceProfile(settings,production);
   const instances=databaseInstances(settings,production);
   const need=r=>({cpu:quantity(r.requests.cpu),memory:quantity(r.requests.memory),pods:1});
   return [{id:'odoo',...need(profile.odoo),volumes:0},

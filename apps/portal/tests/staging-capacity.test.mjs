@@ -366,3 +366,20 @@ test('a paused or idle-stopped Staging does not block new environments; a starti
  deployments=[deployment('paused-stg',{})];
  await assert.rejects(admit({project:'new-project',production:true,projects}),/still starting or needs recovery/);
 });
+test('cpuRequests lowers only the booked CPU per environment type and is validated', async () => {
+ const {resourceProfile,productionResources,stagingResources}=await import('../chart/app/staging-capacity.mjs');
+ const {saasWorkloadResources,saasSizingDefaults}=await import('../chart/app/saas-sizing.mjs');
+ assert.equal(resourceProfile({},true),productionResources);
+ assert.equal(resourceProfile(undefined,false),stagingResources);
+ const settings={cpuRequests:{production:{odoo:'100m',database:'150m'},staging:{odoo:'50m',database:'50m'}}};
+ const prod=resourceProfile(settings,true),stage=resourceProfile(settings,false);
+ assert.deepEqual([prod.odoo.requests.cpu,prod.database.requests.cpu,stage.odoo.requests.cpu,stage.database.requests.cpu],['100m','150m','50m','50m']);
+ assert.deepEqual(prod.database.limits,productionResources.database.limits);
+ assert.deepEqual(prod.odoo.requests.memory,productionResources.odoo.requests.memory);
+ assert.equal(productionResources.database.requests.cpu,'500m');
+ const saas=saasWorkloadResources(saasSizingDefaults,settings);
+ assert.equal(saas.database.requests.cpu,'150m');assert.equal(saas.database.limits.cpu,'2000m');
+ assert.equal(saasWorkloadResources(saasSizingDefaults).database.requests.cpu,'500m');
+ for(const bad of ['0m','1.5','100','abc','3000m'])
+  assert.throws(()=>resourceProfile({cpuRequests:{production:{database:bad}}},true),/millicore/);
+});

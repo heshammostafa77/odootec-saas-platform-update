@@ -1,6 +1,6 @@
 import { envoyResources, proxyModeKey } from './project-envoy.mjs';
 import { projectProxyRules } from './project-proxy.mjs';
-import { databaseInstances, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
+import { databaseInstances, resourceProfile, stagingResources, stagingStorage, productionResources, productionPostgresParameters, tenantSmartShutdownSeconds, quantity, withGrowableStorage } from './staging-capacity.mjs';
 import { newTenantCredential, tenantSecretName } from './tenant-secrets.mjs';
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
@@ -50,7 +50,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning);
   // Validated before any resource exists. Staging forks never run crons or send mail.
   const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);
-  const budgets = sizing ? saasWorkloadResources(sizing) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? (sourceProject ? stagingResources : productionResources) : null;
+  const budgets = sizing ? saasWorkloadResources(sizing, settings) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? resourceProfile(settings, !sourceProject) : null;
   const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   // Production uses databaseInstances (2+ = primary and standbys on distinct workers); Staging copies default to one.
   const instances = databaseInstances(settings, !sourceProject);

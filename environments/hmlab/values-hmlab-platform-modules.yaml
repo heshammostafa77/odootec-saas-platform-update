@@ -6,6 +6,12 @@
 # port), tags <id>-workers-b348a08.
 github:
   provisioning:
+    # CPU booked per environment on HMLAB (2026-11-30, owner request after KubeCPUOvercommit). Measured over 7 days:
+    # Odoo averages 0.01-0.08 cores and peaks near 0.32; PostgreSQL averages 0.02-0.04 and peaks near 0.14.
+    # Limits are unchanged, so a busy environment can still burst. Not for OCI production sizing.
+    cpuRequests:
+      production: {odoo: 100m, database: 150m}
+      staging: {odoo: 50m, database: 50m}
     odooReleases:
       - id: 20-community
         version: "20.0"
