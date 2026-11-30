@@ -88,3 +88,12 @@ test('new design styles stay scoped to their own build',()=>{
   for(const rule of css.split('}').map(r=>r.trim()).filter(r=>r&&!r.startsWith('@media')&&r.includes('{'))){const selector=rule.slice(0,rule.indexOf('{'));assert.ok(selector.includes('data-design="'+name+'"')||selector.trim()==='',file+': '+selector);}
  }
 });
+
+test('Split Detail and Launchpad have their own project page',()=>{
+ const workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
+ assert.match(workspace,/\(splitDetail\|\|launchpad\)&&<ProjectSummary project=\{project\}\/>/);
+ for(const [file,name] of [['../src/sd/sd.css','sd'],['../src/lp/lp.css','lp']]){
+  const css=readFileSync(new URL(file,import.meta.url),'utf8');
+  for(const part of ['.pb-project-head','.workspace-body:not(.project-build-view) > .branches','.branch-main .branch-tabs','.workspace-body.project-build-view'])assert.ok(css.includes(':root[data-design="'+name+'"] body.console '+part),file+' styles '+part);
+ }
+});

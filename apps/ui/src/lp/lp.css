@@ -62,10 +62,61 @@
 :root[data-design="lp"] body.console .lp-go .icon { width: 16px; height: 16px; }
 :root[data-design="lp"] body.console .lp-row .rd-github-warning { grid-area: warn; margin: 10px 0 0; }
 
-/* Inside a project */
-:root[data-design="lp"] body.console .pb-project-nav a[aria-current="page"] { color: var(--fg); border-color: var(--fg); }
+/* Project page: a centred hero (mark, name, summary, pill tabs), an Environments strip with
+   Production, Staging and Development side by side, then the selected branch as one large card. */
+:root[data-design="lp"] body.console main.workspace-container { max-width: 1180px; margin: 28px auto 80px; padding: 0 clamp(16px, 3vw, 40px); }
+:root[data-design="lp"] body.console main.workspace-container .workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); border: 0; background: transparent; }
+:root[data-design="lp"] body.console .pb-project-head { display: grid; justify-items: center; gap: 0; padding: var(--s4) 0 0; border: 0; background: transparent; text-align: center; }
+:root[data-design="lp"] body.console .pb-project-id { display: grid; justify-items: center; gap: var(--s2); }
+:root[data-design="lp"] body.console .pb-project-id .pb-back { justify-self: center; }
+:root[data-design="lp"] body.console .pb-project-id .pb-avatar { width: 64px; height: 64px; border-radius: 50%; font-size: 26px; background: linear-gradient(135deg, var(--accent), #c8559c); color: #fff; }
+:root[data-design="lp"] body.console .pb-project-text h1 { font: 600 clamp(34px, 5vw, 48px)/1.05 var(--display); }
+:root[data-design="lp"] body.console .pb-project-text p { color: var(--fg-3); }
+:root[data-design="lp"] body.console .pb-project-head .rd-summary { justify-content: center; }
+:root[data-design="lp"] body.console .pb-project-head .rd-summary-item { border-radius: 999px; padding: 8px 16px; text-align: left; }
+:root[data-design="lp"] body.console .pb-project-nav { display: inline-flex; gap: 4px; margin: var(--s4) 0 0; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--sh-1); }
+:root[data-design="lp"] body.console .pb-project-nav .menu-item { padding: 8px 16px; border-radius: 999px; font-weight: 600; }
+:root[data-design="lp"] body.console .pb-project-nav .menu-item[aria-current="page"] { background: var(--fg); color: var(--bg); }
+:root[data-design="lp"] body.console .pb-project-nav .menu-item[aria-current="page"]::after { display: none; }
+:root[data-design="lp"] body.console .workspace-body { display: grid; gap: var(--s4); border: 0; background: transparent; }
+:root[data-design="lp"] body.console .workspace-body.project-build-view { padding: var(--s5); border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--sh-1); }
+:root[data-design="lp"] body.console .workspace-body:not(.project-build-view) { grid-template-columns: minmax(0, 1fr); }
+:root[data-design="lp"] body.console .workspace-body:not(.project-build-view) > .branches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); padding: var(--s4); border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--sh-1); color: var(--fg); }
+:root[data-design="lp"] body.console .branches > :not(.branch-group) { grid-column: 1 / -1; }
+:root[data-design="lp"] body.console .branches .branch-filter { box-sizing: border-box; justify-self: end; width: min(280px, 100%); margin: 0; border-radius: 999px; }
+:root[data-design="lp"] body.console .branches .branch-group { display: grid; gap: 6px; align-content: start; margin: 0; padding: var(--s3); border-radius: 18px; background: var(--surface-2); }
+:root[data-design="lp"] body.console .branches .branch-group > h2 { display: flex; align-items: center; margin: 0; padding: 0 4px 4px; font-size: var(--text-xs); letter-spacing: .12em; color: var(--fg-3); }
+:root[data-design="lp"] body.console .branches .branch-group > h2 .branch-add { margin-left: auto; float: none; }
+:root[data-design="lp"] body.console .branches .branch-group > p { margin: 0; padding: 4px; color: var(--fg-3); font-size: var(--text-sm); }
+:root[data-design="lp"] body.console .branches .branch-entry { margin: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: none; }
+:root[data-design="lp"] body.console .branches .branch-entry::before { display: none; }
+:root[data-design="lp"] body.console .branches .branch-entry:hover { border-color: var(--line-strong); }
+:root[data-design="lp"] body.console .branches .branch-entry:has([aria-current=page]) { background: var(--fg); border-color: var(--fg); }
+:root[data-design="lp"] body.console .branches .branch-entry:has([aria-current=page]) :is(.branch-name, .branch-version, .branch-label, .branch-grip) { color: var(--bg); }
+:root[data-design="lp"] body.console .branches .branch-entry .branch-button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name version status" "label label label"; align-items: center; column-gap: 8px; row-gap: 0; padding: 8px 16px; background: transparent; box-shadow: none; }
+:root[data-design="lp"] body.console .branches .branch-name { grid-area: name; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="lp"] body.console .branches .branch-version { grid-area: version; font-size: 11px; }
+:root[data-design="lp"] body.console .branches .branch-status { grid-area: status; }
+:root[data-design="lp"] body.console .branches .branch-label { grid-area: label; font-size: 11px; font-weight: 500; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-design="lp"] body.console .branches .branch-manage { margin: 0; text-align: center; color: var(--fg-3); font-size: var(--text-xs); }
+:root[data-design="lp"] body.console .workspace-body:not(.project-build-view) .branch-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: clamp(18px, 3vw, 36px); min-width: 0; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--sh-2); }
+:root[data-design="lp"] body.console .branch-main .branch-heading { flex-wrap: wrap; justify-content: flex-start; row-gap: var(--s3); column-gap: var(--s2); padding: 0; border: 0; background: transparent; }
+:root[data-design="lp"] body.console .pb-branch-title { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: 2px; min-width: 0; }
+:root[data-design="lp"] body.console .pb-branch-title .pb-eyebrow { flex-basis: 100%; }
+:root[data-design="lp"] body.console .branch-main .branch-heading h2 { font: 600 38px/1.1 var(--display); }
+:root[data-design="lp"] body.console .branch-main .branch-heading :is(.pb-button, .connect) { border-radius: 999px; }
+:root[data-design="lp"] body.console .branch-main .branch-tabs { justify-self: start; gap: 4px; max-width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); }
+:root[data-design="lp"] body.console .branch-main .branch-tabs .menu-item { padding: 7px 15px; border-radius: 999px; font-weight: 600; }
+:root[data-design="lp"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"] { background: var(--fg); color: var(--bg); }
+:root[data-design="lp"] body.console .branch-main .branch-tabs .menu-item[aria-current="page"]::after { display: none; }
+:root[data-design="lp"] body.console .branch-main .branch-tabs .menu-item.unavailable { opacity: .45; }
+:root[data-design="lp"] body.console .branch-main .history { border-radius: 18px; }
 
 @media (max-width: 900px) {
+  :root[data-design="lp"] body.console .workspace-body:not(.project-build-view) > .branches { grid-template-columns: 1fr; }
+  :root[data-design="lp"] body.console .branches .branch-filter { justify-self: stretch; width: 100%; }
+  :root[data-design="lp"] body.console .pb-project-nav { display: flex; max-width: 100%; overflow-x: auto; }
+  :root[data-design="lp"] body.console .branch-main .branch-tabs { justify-self: stretch; overflow-x: auto; flex-wrap: nowrap; }
   :root[data-design="lp"] body.console .lp-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "mark main actions" "mark pills pills" "mark last last" "mark warn warn"; row-gap: 8px; }
   :root[data-design="lp"] body.console .lp-row-actions .pb-button { display: none; }
 }

@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react';
-import {projectGroups,type Project} from './projects';
+import {idleDate,projectGroups,type Project} from './projects';
+import {environmentStage,stagingStage,type Stage} from './pb/pipeline';
 import {Icon} from './console/ui';
 
 // Shared by the redesign homes: the project facts the classic Projects page shows that the first
@@ -17,4 +18,20 @@ export function GithubWarning({project}:{project:Project}){
 export function ProjectSections({projects,render,title=(label,count)=><h2 className="rd-group-title">{label} <small>({count})</small></h2>}:{projects:Project[];render:(list:Project[],group:'own'|'users')=>ReactNode;title?:(label:string,count:number)=>ReactNode}){
  const {own,users}=projectGroups(projects);
  return <>{render(own,'own')}{users.length>0&&<>{title('Projects by GitHub users',users.length)}{render(users,'users')}</>}</>;
+}
+
+function SummaryItem({label,stage,value}:{label:string;stage?:Stage|null;value?:ReactNode}){
+ return <div className="rd-summary-item"><dt>{label}</dt><dd>{stage?<><span aria-hidden="true" className={'pb-dot pb-'+stage.tone+(stage.busy?' pb-busy':'')}/>{stage.label}</>:value}</dd></div>;
+}
+// Split Detail and Launchpad project pages: the project's state at a glance, above its tabs.
+export function ProjectSummary({project}:{project:Project}){
+ const staging=stagingStage(project);
+ return <dl className="rd-summary" aria-label="Project summary">
+  <SummaryItem label="Production" stage={environmentStage(project)}/>
+  <SummaryItem label="Staging" stage={staging} value={staging?undefined:'Not created'}/>
+  <SummaryItem label="Odoo" value={project.odooVersion+' '+project.odooEdition}/>
+  {project.host&&<SummaryItem label="Address" value={<a href={'https://'+project.host} target="_blank" rel="noopener noreferrer">{project.host}</a>}/>}
+  {project.expiresAt&&<SummaryItem label={project.trial?'Trial ends':'Subscription ends'} value={idleDate(project.expiresAt)}/>}
+  {(project.createdBy||project.trial)&&<SummaryItem label={project.createdBy?'Created by':'Plan'} value={<ProjectOwner project={project} compact/>}/>}
+ </dl>;
 }

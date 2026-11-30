@@ -119,3 +119,11 @@
 :root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-github-warning .icon { flex: none; width: 15px; height: 15px; }
 :root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-group-title { margin: var(--s3) 0 0; font-size: var(--text-lg); font-weight: 700; }
 :root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-group-title small { color: var(--fg-3); font-weight: 500; }
+
+/* Project summary strip (rendered only on the Split Detail and Launchpad project pages) */
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s4) 0 0; }
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary-item { display: grid; gap: 2px; min-width: 120px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary-item dt { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-3); }
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary-item dd { display: flex; align-items: center; gap: 7px; margin: 0; font-weight: 600; font-size: var(--text-sm); min-width: 0; }
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary-item dd a { color: var(--fg); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+:root:is([data-design="pb"], [data-design="cc"], [data-design="ss"], [data-design="sd"], [data-design="lp"]) body.console .rd-summary-item .rd-owner { margin: 0; font-size: var(--text-sm); }
