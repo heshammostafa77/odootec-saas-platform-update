@@ -7,6 +7,7 @@
 //   npx --prefix ~/.cache/hmlab-report playwright-core install chromium   # if no Chromium is cached
 //   REPORT_TOOLS=~/.cache/hmlab-report node docs/reports/infrastructure-security/build.mjs
 // CHROMIUM_PATH may point at an existing Chromium or Chrome binary instead.
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,6 +18,10 @@ if (!tools) throw Error('Set REPORT_TOOLS to the folder holding playwright-core.
 const require = createRequire(join(resolve(tools), 'package.json'));
 const { chromium } = require('playwright-core');
 
+// The footer version comes from the cover page, so the two cannot drift apart.
+const version = readFileSync(join(here, 'report.html'), 'utf8').match(/Document version<\/td><td>([^<]+)</)?.[1];
+if (!version) throw Error('No "Document version" row found in report.html.');
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const page = await browser.newPage();
 await page.goto(pathToFileURL(join(here, 'report.html')).href, { waitUntil: 'load' });
@@ -25,7 +30,7 @@ await page.pdf({
   path: pdf, format: 'A4', printBackground: true, preferCSSPageSize: true, tagged: true, outline: true,
   displayHeaderFooter: true, headerTemplate: '<span></span>',
   footerTemplate: '<div style="font:7.5px DejaVu Sans,Helvetica,Arial,sans-serif;color:#7b8794;width:100%;padding:0 17mm;' +
-    'display:flex;justify-content:space-between"><span>OdooTec · Infrastructure Security Overview · v1.2 · Confidential</span>' +
+    'display:flex;justify-content:space-between"><span>OdooTec · Infrastructure Security Overview · v' + version + ' · Confidential</span>' +
     '<span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>'
 });
 await browser.close();

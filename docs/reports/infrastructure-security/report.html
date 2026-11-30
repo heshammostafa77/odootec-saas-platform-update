@@ -18,6 +18,8 @@
   p { margin:0 0 2.6mm; }
   ul { margin:0 0 3mm; padding-left:5mm; } li { margin-bottom:1.2mm; }
   section.chapter { break-before:page; }
+  section.follow { margin-top:9mm; }
+  h3.newpage { break-before:page; }
   .lead { font-size:10pt; color:#2b3442; }
   .muted { color:var(--muted); }
   .small { font-size:8.2pt; }
@@ -67,7 +69,7 @@
   .caption { font-size:8pt; color:var(--muted); margin-bottom:4mm; }
 
   .toc { margin:2mm 0 0; padding-left:0; list-style:none; }
-  .toc li { display:flex; border-bottom:0.6pt dotted #c6ccd6; padding:1.5mm 0; margin:0; }
+  .toc li { display:flex; border-bottom:0.6pt dotted #c6ccd6; padding:0.8mm 0; margin:0; }
   .toc li span:first-child { width:9mm; color:var(--brand); font-weight:bold; }
   .sig td { padding:6mm 0 1.5mm; border-bottom:0.8pt solid #9aa3b0; }
 </style>
@@ -81,11 +83,12 @@
   <div class="kicker">Security documentation</div>
   <h1>Infrastructure Security Overview</h1>
   <div class="subtitle">OdooTec SaaS platform for hosted Odoo: applied security controls, verification
-    results and the hardening roadmap for the move to DigitalOcean</div>
+    results and the roadmap for production on Oracle Cloud Infrastructure (OCI) in Saudi Arabia</div>
   <table>
-    <tr><td>Document version</td><td>1.4</td></tr>
-    <tr><td>Date</td><td>28 November 2026</td></tr>
-    <tr><td>Assessment period</td><td>21–28 November 2026 (internal review of the live environment and source-code security audits)</td></tr>
+    <tr><td>Document version</td><td>1.5</td></tr>
+    <tr><td>Date</td><td>30 November 2026</td></tr>
+    <tr><td>Assessment period</td><td>21–30 November 2026 (configuration review, source-code security audits, penetration tests and recovery drills)</td></tr>
+    <tr><td>Environment assessed</td><td>OdooTec pre-production platform (development, testing and customer trials)</td></tr>
     <tr><td>Prepared by</td><td>OdooTec platform engineering</td></tr>
     <tr><td>Intended audience</td><td>Customer information security and IT risk teams</td></tr>
   </table>
@@ -99,6 +102,10 @@
   <p class="lead">This document describes how the OdooTec SaaS platform protects the Odoo environments
     and the business data that our customers host with us. It covers the hosting infrastructure,
     the Kubernetes platform, tenant isolation, data protection and operational security.</p>
+  <div class="callout"><p><b>Which environment this document describes.</b> The controls and tests in this document apply to
+    OdooTec's current pre-production platform, which we use for development, testing and customer trials. Production will run on
+    Oracle Cloud Infrastructure (OCI) in Saudi Arabia, so that customer data stays in the Kingdom. The controls in Section 4 carry
+    over to OCI, and Section 7 lists what the OCI design adds. A new version of this document will be issued for the OCI environment.</p></div>
 
   <h3>Scope</h3>
   <table class="grid kv">
@@ -109,15 +116,18 @@
     <tr><td>Out of scope</td><td>Configuration inside each customer's Odoo database (users, access rights, modules
       the customer installs); the customer's own devices, networks and identity providers; Odoo application code
       maintained by Odoo S.A.</td></tr>
-    <tr><td>Method</td><td>Internal configuration review of the live environment on 21–22 November 2026, followed by
+    <tr><td>Method</td><td>Internal configuration review of the running environment on 21–22 November 2026, followed by
       remediation and re-testing of every finding. Each control in Section 4 was checked on the running system,
       through configuration inspection, negative tests (blocked traffic and rejected requests) or functional
-      tests (backup, restore path and failover). On 28 November 2026 the source code of the platform portal, the OdooTec Store, the Demos portal
-      and the database upload gateway was audited in seven passes with a structured, open-source security-audit methodology;
-      each issue was fixed, deployed and re-tested.</td></tr>
-    <tr><td>Limitations</td><td>This is a first-party assessment. It is not an independent penetration test or a
-      certification audit. OdooTec will share the results of independent testing when available and supports
-      reasonable customer-led assessments by prior agreement.</td></tr>
+      tests (backup, restore and failover). On 28–29 November 2026 the source code of the platform portal, the OdooTec Store,
+      the Demos portal, the database upload gateway, the build pipeline and the infrastructure tooling was audited in ten passes with a
+      structured, open-source security-audit methodology; each issue was fixed, deployed and re-tested. Penetration tests of the three
+      web portals were run without an account on 23 November and with customer, consultant, developer and administrator accounts on
+      30 November 2026. A database restore drill and a provisioning failure drill were run on 30 November 2026 (Section 6).</td></tr>
+    <tr><td>Limitations</td><td>This is a first-party assessment: the reviews, audits and penetration tests were performed by OdooTec.
+      It is not an independent third-party penetration test or a certification audit. Areas not yet tested are listed in Section 7.3.
+      OdooTec will share the results of independent testing when available and supports reasonable customer-led assessments by prior
+      agreement.</td></tr>
   </table>
 
   <h3>Contents</h3>
@@ -127,8 +137,8 @@
     <li><span>3</span><span>Platform architecture</span></li>
     <li><span>4</span><span>Applied security controls</span></li>
     <li><span>5</span><span>Odoo application security and the OWASP Top risks</span></li>
-    <li><span>6</span><span>Verification performed</span></li>
-    <li><span>7</span><span>Pending items and the DigitalOcean roadmap</span></li>
+    <li><span>6</span><span>Security testing and verification</span></li>
+    <li><span>7</span><span>Pending items and the Oracle Cloud (OCI) roadmap</span></li>
     <li><span>8</span><span>Shared responsibility and customer recommendations</span></li>
     <li><span>9</span><span>Contact and document control</span></li>
   </ol>
@@ -139,19 +149,21 @@
   <h2><span class="num">2</span>Executive summary</h2>
   <p class="lead">Every customer environment runs in isolation: its own Odoo application, its own dedicated
     PostgreSQL database cluster and its own credentials. Network policy denies traffic by default.
-    Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.</p>
+    Encrypted connections are mandatory, and backups are continuous, versioned and immutable for a retention window.
+    Two penetration tests of the customer-facing portals, without and with signed-in accounts, found no security issue.</p>
 
   <div class="tiles">
-    <div class="tile ok"><div class="n">47</div><div class="l">controls implemented and verified on the live platform (Section 4)</div></div>
-    <div class="tile mit"><div class="n">4</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
-    <div class="tile plan"><div class="n">10</div><div class="l">roadmap items for the DigitalOcean environment (Section 7)</div></div>
+    <div class="tile ok"><div class="n">52</div><div class="l">controls implemented and verified on the current platform (Section 4)</div></div>
+    <div class="tile mit"><div class="n">5</div><div class="l">open items in the current environment, each with compensating controls in place</div></div>
+    <div class="tile plan"><div class="n">17</div><div class="l">planned items for the OCI production environment and further testing (Section 7)</div></div>
   </div>
 
   <h3>Key strengths</h3>
   <ul>
     <li><b>Strong tenant isolation.</b> Each environment has a dedicated database cluster and credentials. Network
       policy lets an environment reach only its own database and DNS. Customer environments cannot reach one another,
-      the platform's databases or the Kubernetes control API.</li>
+      the platform's databases or the Kubernetes control API. In the signed-in penetration test, no account could see or
+      change another customer's data, and no customer or developer account could reach administrator functions.</li>
     <li><b>Encryption in transit.</b> Only TLS 1.2 and TLS 1.3 are accepted. HTTP is redirected to HTTPS, and HSTS is set for one year.
       Application-to-database and backup traffic is also encrypted with TLS.</li>
     <li><b>Default-deny networking</b> covers customer environments, platform services, databases and infrastructure
@@ -162,19 +174,22 @@
     <li><b>Ransomware-resistant backups.</b> Platform databases are archived continuously, and every database is backed up daily
       (customer backups are kept for up to three months). Backups are
       versioned and locked in compliance mode, so nobody can delete or overwrite them for 14 days, not even an administrator.
-      Each component writes with its own scoped credential, and encrypted offline copies are kept on separate media.</li>
+      Each component writes with its own scoped credential, and encrypted offline copies of platform data are kept on separate media.
+      A restore from backup was tested on 30 November 2026.</li>
     <li><b>Secure sessions and audited support access.</b> Portal sessions use host-only cookies and are revoked on the server at
       sign-out. Support shell sessions are recorded, and input that the terminal does not show, such as passwords, is never recorded.</li>
     <li><b>Controlled change management.</b> Every change goes through peer-reviewed pull requests with automated
       security checks: secret scanning of the full history, dependency audit and container vulnerability scanning,
-      which blocks images with fixable high or critical findings.</li>
+      which blocks images with fixable high or critical findings. After each portal update an automated smoke test runs, and a
+      failed test rolls the update back automatically.</li>
   </ul>
 
   <h3>Open items</h3>
-  <p>The open items are listed in Section 7. Most concern the self-managed infrastructure layer, such as
-    at-rest encryption of the cluster's key store and of data volumes. They are resolved by design in the DigitalOcean
-    environment, which uses a managed, highly available control plane and provider-encrypted storage. Until then,
-    compensating controls apply: restricted administrative access, encrypted off-host snapshots and immutable backups.</p>
+  <p>The open items are listed in Section 7. Most concern the self-managed infrastructure layer of the pre-production
+    platform, such as at-rest encryption of the cluster's key store and of data volumes, and a backup copy at a second location.
+    They are requirements of the OCI production design: a managed, highly available control plane, provider-encrypted storage and
+    backups in a second location, with data kept in Saudi Arabia. Until then, compensating controls apply: restricted administrative
+    access, encrypted control-plane snapshots, immutable backups and encrypted offline copies.</p>
 </section>
 
 <!-- ============================ 3. ARCHITECTURE ============================ -->
@@ -218,7 +233,7 @@
 <!-- ============================ 4. CONTROLS ============================ -->
 <section class="chapter">
   <h2><span class="num">4</span>Applied security controls</h2>
-  <p>Every control below is in place on the live platform and was verified during the assessment period.
+  <p>Every control below is in place on the current platform and was verified during the assessment period.
     <span class="pill ok">Implemented</span> means in place and verified.</p>
 
   <h3>4.1 Network and perimeter security</h3>
@@ -294,9 +309,7 @@
       server, so a copy of the session cookie stops working, also after a restart.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Brute-force protection</td><td>Odoo itself blocks a client address for 60 seconds after 5 failed sign-ins. On top of that, each
       environment's gateway caps sign-in, session authentication, password reset and sign-up submissions at 120 a minute; opening the
-      sign-in page and API traffic are not counted. <i>Correction:</i> version 1.2 described a per-address limit at each environment's
-      gateway. That limit did not apply to environments on the current gateway design; on 28 November 2026 it was replaced by the
-      per-environment cap, and a per-address limit at the edge is planned (Section 7). On the
+      sign-in page and API traffic are not counted. A per-address limit at the edge is planned (Section 7). On the
       OdooTec Store, attempts are rate-limited per client, accounts lock for 15 minutes after repeated failures, and sign-up requires
       email verification and reveals nothing about existing accounts. An account is created only when the owner of the address
       confirms it with the password chosen at sign-up. Removing a Store administrator also revokes the invitations they sent.</td><td><span class="pill ok">Implemented</span></td></tr>
@@ -326,8 +339,12 @@
       operation, command or forwarding. It is removed when cancelled or when its upload window (at most 24 hours) ends. Connections
       that do not sign in within seconds are closed, and the upload service accepts no other inbound traffic and makes no outbound
       connections.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Off-site and offline copies</td><td>An encrypted snapshot of the cluster control plane is taken regularly and stored off-host.
-      Encrypted offline copies of platform data are kept on separate removable media, and their integrity is verified after each run.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Separate and offline backup copies</td><td>Backups are kept on dedicated backup storage, separate from the cluster nodes.
+      An encrypted snapshot of the cluster control plane is taken regularly and stored there. Encrypted offline copies of platform data
+      are kept on separate removable media, and their integrity is verified after each run. A copy at a second location is planned
+      (Section 7).</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Tested restore</td><td>Restore from backup has been tested: a platform database was restored from its backup into an isolated
+      environment and checked against the live database (Section 6).</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>High availability and failover</td><td>The core platform databases run as replicated clusters with automatic failover. Failover was
       tested: a replica takes over within seconds.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
@@ -351,8 +368,12 @@
     <tr><td>Vulnerability scanning</td><td>Every container image is scanned with Trivy. Publishing is blocked if a fixable high or critical
       vulnerability is found. Dependencies are audited for high and critical advisories on every change.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Pinned build inputs</td><td>Base images and CI actions are pinned to digests or commit hashes, and downloaded tools are checksum-verified.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Source-code security review</td><td>The platform portal's source code is audited with a structured security-audit methodology.
+    <tr><td>Source-code security review</td><td>The source code of the platform portal, the OdooTec Store, the Demos portal, the database
+      upload gateway, the build pipeline and the infrastructure tooling is audited with a structured security-audit methodology.
       Every fix ships with regression tests that run on every change.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Isolated build pipeline</td><td>Code proposed in a pull request never runs with publishing credentials, and only reviewed code on
+      the protected main branch can publish images. Image publishing logs in to the registry only after the image is built and
+      scanned.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Private, authenticated registry</td><td>Platform images are published to a private registry. Reading requires authentication,
       and write access is limited to a separate build identity.</td><td><span class="pill ok">Implemented</span></td></tr>
   </table>
@@ -363,7 +384,11 @@
     <tr><td>Audit logging</td><td>Kubernetes API audit logging is enabled and retained for 7 days. Administrative shell sessions keep an audit
       record. Content Security Policy violations are collected.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Monitoring and alerting</td><td>Platform, database and capacity metrics are collected centrally. Alertmanager raises alerts, including for
-      failed backup and off-site backup jobs.</td><td><span class="pill ok">Implemented</span></td></tr>
+      failed backup and backup-copy jobs. The Odoo metrics endpoint has no public route and accepts connections only from the monitoring system.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Hardware health alerts</td><td>Storage drive health (wear, media errors and temperature) and storage pool health are monitored, and
+      a degraded drive or pool raises an alert.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Safe deployments</td><td>After each update of the platform portal, an automated smoke test checks its key functions on a test
+      project. A failed test rolls the update back automatically and alerts the operations team.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Patch management</td><td>Operating-system security updates install automatically. At assessment time no security updates were pending.
       Platform components are upgraded through the reviewed change process.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Time and integrity</td><td>Nodes are time-synchronised and run AppArmor mandatory access control.</td><td><span class="pill ok">Implemented</span></td></tr>
@@ -372,7 +397,7 @@
 
 
 <!-- ============================ 5. ODOO / OWASP ============================ -->
-<section class="chapter">
+<section class="follow">
   <h2><span class="num">5</span>Odoo application security and the OWASP Top risks</h2>
   <p>Odoo S.A. documents how the Odoo framework addresses the OWASP Top web application risks
     (<i>odoo.com/security</i>). Those protections are part of Odoo itself, so every environment we host has them. The table
@@ -402,7 +427,8 @@
   </table>
 
   <h3>Alignment with Odoo's deployment security checklist</h3>
-  <p>Odoo publishes a security checklist for self-hosted deployments. Every item that applies to a hosting provider is in place:</p>
+  <p>Odoo publishes a security checklist for self-hosted deployments. Every item that applies to a hosting provider is in place,
+    except a backup copy at a second location, which is part of the OCI design (Section 7):</p>
   <table class="grid status">
     <tr><th>Odoo recommendation</th><th>OdooTec implementation</th><th>Status</th></tr>
     <tr><td>Disable the database manager</td><td>Database listing is off, the management pages return 404, the management API is refused,
@@ -417,7 +443,9 @@
     <tr><td>Restrict outbound traffic and isolate tenants</td><td>Odoo may reach only its own database and DNS. Each environment runs in its own container.</td><td><span class="pill ok">Implemented</span></td></tr>
     <tr><td>Separate staging from production</td><td>Staging environments have their own database, neutralised with Odoo's standard procedure: outgoing email,
       scheduled actions and external integrations are disabled.</td><td><span class="pill ok">Implemented</span></td></tr>
-    <tr><td>Regular off-server backups</td><td>Daily backups, immutable for 14 days, plus encrypted offline copies.</td><td><span class="pill ok">Implemented</span></td></tr>
+    <tr><td>Regular off-server backups</td><td>Daily backups to dedicated backup storage, separate from the servers that run Odoo and
+      immutable for 14 days, plus encrypted offline copies of platform data. The backup storage is at the same site; a copy at a second
+      location comes with OCI.</td><td><span class="pill mit">Open, mitigated</span></td></tr>
   </table>
   <p class="small muted">Settings inside each Odoo database, such as two-factor authentication for users and the minimum password length,
     are managed by the customer's Odoo administrators (Section 8).</p>
@@ -425,8 +453,29 @@
 
 <!-- ============================ 6. VERIFICATION ============================ -->
 <section class="chapter">
-  <h2><span class="num">6</span>Verification performed</h2>
-  <p>Each finding raised during the assessment was fixed and then re-tested on the live platform. Representative tests:</p>
+  <h2><span class="num">6</span>Security testing and verification</h2>
+  <h3>6.1 Security testing summary</h3>
+  <table class="grid">
+    <tr><th>Date (2026)</th><th>Activity and scope</th><th>Result</th></tr>
+    <tr><td>21–22 November</td><td>Configuration review of the running environment: network, isolation, workloads, access,
+      backups, secrets, supply chain and monitoring.</td><td>Every finding fixed and re-tested.</td></tr>
+    <tr><td>23 November</td><td>Penetration test without an account of the platform portal, the OdooTec Store and the Demos portal:
+      TLS, security headers, cookies, access to 47 pages and APIs, cross-site requests, forged sessions, webhooks, content discovery
+      and more than 1,500 automated exposure checks.</td><td>No issue found; four informational hardening suggestions.</td></tr>
+    <tr><td>28–29 November</td><td>Ten source-code security audit passes: platform portal, OdooTec Store, Demos portal, database
+      upload gateway, build pipeline and images, infrastructure code and operational tools, plus a re-check of every earlier fix.</td>
+      <td>All issues fixed, deployed and re-tested; the last two passes found none.</td></tr>
+    <tr><td>30 November</td><td>Penetration test with signed-in customer, consultant, developer and administrator accounts on the
+      same three portals: isolation between customers, role separation, administrator functions, multi-factor sign-in, tampered
+      requests, cross-site request forgery, stored cross-site scripting and security headers.</td><td>No issue found.</td></tr>
+    <tr><td>30 November</td><td>Database restore drill: a platform database restored from its backup into an isolated environment.</td>
+      <td>Passed.</td></tr>
+    <tr><td>30 November</td><td>Provisioning failure drill: a new subscription order with a build failure forced part-way through.</td>
+      <td>Passed; three issues found beforehand were fixed.</td></tr>
+  </table>
+
+  <h3>6.2 Test details</h3>
+  <p>Each finding raised during the assessment was fixed and then re-tested on the running platform. Representative tests:</p>
   <table class="grid">
     <tr><th>Area</th><th>Test and result</th></tr>
     <tr><td>Transport security</td><td>TLS 1.1 handshakes were refused, and TLS 1.2 and 1.3 accepted. Plain HTTP returned a permanent redirect.
@@ -446,15 +495,38 @@
     <tr><td>Odoo hardening</td><td>On an internal test environment, sign-in submissions beyond the cap were refused (160 of 200 rapid
       submissions), while the sign-in page and API traffic stayed available. The cap was confirmed on every managed environment's gateway
       configuration. The database management pages returned 404. An Odoo deployment without the database-manager restriction was refused at admission,
-      and every running Odoo environment was confirmed compliant. The session cookie was confirmed HttpOnly, Secure and SameSite.</td></tr>
-    <tr><td>Sessions</td><td>A live test on the platform portal confirmed that a session cookie copied before sign-out was refused
+      and every running Odoo environment was confirmed compliant. The session cookie was confirmed HttpOnly, Secure and SameSite.
+      Automated tests confirm that the database password never appears in an Odoo process's command line, for every supported Odoo version.</td></tr>
+    <tr><td>Sessions</td><td>A test on the running platform portal confirmed that a session cookie copied before sign-out was refused
       afterwards. Automated tests confirm the same after a restart, and that only the host-only cookie names are accepted.</td></tr>
     <tr><td>Support shell</td><td>Automated tests confirm that input the terminal does not echo, such as answers at password prompts, is
       not recorded. Existing session records were reviewed and their typed-input field removed.</td></tr>
-    <tr><td>Source-code audit</td><td>Two audit passes on 28 November 2026 covered sign-in and sessions, access control, isolation between
-      projects, webhooks, backup and restore, the support shell and internal service APIs. The first pass raised two low-impact issues,
-      which were fixed, deployed and re-tested the same day; the second pass found no issue. Further hardening from both passes was applied.</td></tr>
-    <tr><td>Job isolation</td><td>The live network policies were checked: build jobs reach no database, and every backup job reaches only
+    <tr><td>Penetration test without an account</td><td>All three portals send HSTS for one year, an enforced Content Security Policy,
+      <i>X-Frame-Options: DENY</i> and <i>nosniff</i>, and reveal no server software versions. Only TLS 1.2 and 1.3 are offered, with no
+      known TLS weakness. Every protected page and API refused anonymous access, internal APIs were not reachable, cross-site
+      requests and forged or unsigned session cookies were refused, and webhooks without a valid signature were rejected. Content
+      discovery found no exposed source, configuration or backup files, and automated exposure checks found nothing. Sign-in
+      attempts on the Store and Demos portals were throttled per client address.</td></tr>
+    <tr><td>Penetration test with signed-in accounts</td><td>A customer could not open another customer's subscriptions, even with
+      altered identifiers, and a consultant could not open another consultant's demos. Customer, consultant and developer accounts were
+      refused every administrator function. On the platform portal, a project creator was refused access to other customers' projects,
+      and a developer was limited to Staging and refused every Production function. Administrator accounts that had entered only a password were refused until the
+      sign-in code was verified. Attempts to change one's own role or limits were ignored, requests without the anti-forgery header
+      were refused, a script planted in a customer name was shown to administrators as plain text, and administrator APIs returned no
+      password, token or key.</td></tr>
+    <tr><td>Source-code audit</td><td>Ten audit passes on 28–29 November 2026 covered sign-in and sessions, access control, isolation between
+      projects, webhooks, backup and restore, the support shell, internal service APIs, the OdooTec Store, the Demos portal, the database
+      upload gateway, the build pipeline, image builds, infrastructure code and operational tools. Every issue raised was fixed, deployed
+      and re-tested, and every earlier fix was re-checked. The last two passes found no issue.</td></tr>
+    <tr><td>Database restore drill</td><td>A platform database was restored from its latest daily backup and archived transaction logs
+      into a separate, locked-down environment. It was ready in about a minute, and every table held the same number of rows as the live database. The live
+      database was not touched, and the drill environment and its storage were deleted afterwards.</td></tr>
+    <tr><td>Provisioning failure drill</td><td>A new subscription was ordered and its build was made to fail part-way through. The
+      platform retried on its own and delivered a working environment, with no manual repair. Three issues the drill exposed
+      beforehand, which could delay or block new orders, were fixed and deployed first.</td></tr>
+    <tr><td>Deployment safety</td><td>The automated smoke test ran after a real portal update and passed all of its checks. A failed check
+      fails the update, which the deployment process then rolls back automatically.</td></tr>
+    <tr><td>Job isolation</td><td>The running network policies were checked: build jobs reach no database, and every backup job reaches only
       its own environment's database.</td></tr>
     <tr><td>Application resilience</td><td>Platform services were confirmed to recover automatically when a database connection is closed
       during maintenance or failover. This is covered by automated tests against a real PostgreSQL server.</td></tr>
@@ -464,39 +536,44 @@
     component at a time and checked immediately afterwards, with a documented rollback ready.</p></div>
 </section>
 
-<!-- ============================ 6. PENDING / ROADMAP ============================ -->
+<!-- ============================ 7. PENDING / ROADMAP ============================ -->
 <section class="chapter">
-  <h2><span class="num">7</span>Pending items and the DigitalOcean roadmap</h2>
-  <p>OdooTec is moving the platform to DigitalOcean Kubernetes (DOKS). The items below are known and tracked.
-    <span class="pill mit">Open, mitigated</span> items exist in the current environment and have compensating controls.
-    <span class="pill plan">Planned</span> items will be delivered in the DigitalOcean environment.</p>
+  <h2><span class="num">7</span>Pending items and the Oracle Cloud (OCI) roadmap</h2>
+  <p>OdooTec's production platform will run on Oracle Cloud Infrastructure (OCI) in Saudi Arabia, so that customer data is hosted
+    in the Kingdom. The OCI design is in progress; the targets below are requirements for that design and will be confirmed before
+    production starts. The items below are known and tracked.
+    <span class="pill mit">Open, mitigated</span> items exist in the current pre-production environment and have compensating controls.
+    <span class="pill plan">Planned</span> items will be delivered in the OCI environment, or, in Section 7.3, in a coming test window.</p>
 
-  <h3>7.1 Items resolved by the DigitalOcean platform design</h3>
+  <h3>7.1 Items resolved by the OCI platform design</h3>
   <table class="grid">
-    <tr><th>Item</th><th>Current state and compensating controls</th><th>DigitalOcean target</th></tr>
+    <tr><th>Item</th><th>Current state and compensating controls</th><th>OCI target</th></tr>
     <tr><td>Encryption at rest for data volumes <br><span class="pill mit">Open, mitigated</span></td>
-      <td>Database volumes are not encrypted at the disk level. Mitigations: dedicated private virtualisation hosts, no public
-        node access, encrypted off-host and offline backups.</td>
-      <td>DigitalOcean block storage volumes, which the provider encrypts at rest. <span class="pill plan">Planned</span></td></tr>
+      <td>Database volumes are not encrypted at the disk level. Mitigations: private virtualisation infrastructure, no public
+        node access, immutable backups and encrypted offline copies.</td>
+      <td>OCI block volumes, which the provider encrypts at rest by default, with the option of keys managed in OCI Vault. <span class="pill plan">Planned</span></td></tr>
     <tr><td>Encryption at rest for the cluster key store <br><span class="pill mit">Open, mitigated</span></td>
       <td>Kubernetes Secrets are not encrypted at rest in the control-plane database. Mitigations: control-plane access limited to
-        administrators with SSH keys, encrypted off-host snapshots, strict RBAC on Secrets.</td>
-      <td>Managed DOKS control plane operated by DigitalOcean. Encryption at rest of the control-plane store will be confirmed with
-        the provider before migration. <span class="pill plan">Planned</span></td></tr>
+        administrators with SSH keys, encrypted control-plane snapshots, strict RBAC on Secrets.</td>
+      <td>Kubernetes Secrets encrypted at rest with a key held in a key management service (OCI Vault). <span class="pill plan">Planned</span></td></tr>
     <tr><td>Control-plane availability and exposure <br><span class="pill mit">Open, mitigated</span></td>
       <td>Single self-managed control-plane node, reachable only from the private network. Encrypted snapshots allow recovery.</td>
-      <td>Highly available managed control plane, with a firewall that admits only an allowlist of administrative networks. <span class="pill plan">Planned</span></td></tr>
+      <td>Highly available managed control plane, with its API reachable only from an allowlist of administrative networks. <span class="pill plan">Planned</span></td></tr>
     <tr><td>Node host hardening <br><span class="pill mit">Open, mitigated</span></td>
       <td>Self-managed nodes: SSH keys only and automatic security updates, but no host-level firewall allowlist yet. Nodes sit on a
         private network behind a perimeter firewall.</td>
-      <td>Provider-managed worker node images in a private VPC, with no administrative SSH access. Upgrades are controlled with surge replacement. <span class="pill plan">Planned</span></td></tr>
+      <td>Hardened worker node images in private subnets with no administrative access from the Internet, and upgrades by controlled node replacement. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Backup copy at a second location <br><span class="pill mit">Open, mitigated</span></td>
+      <td>Backups are on dedicated backup storage, separate from the cluster nodes but at the same site. Mitigations: backups are
+        immutable for 14 days, and encrypted offline copies of platform data are kept on removable media.</td>
+      <td>Backups in OCI Object Storage with retention lock, plus a copy at a second, separate location, with all copies kept in Saudi Arabia. <span class="pill plan">Planned</span></td></tr>
     <tr><td>Database image pinning</td>
       <td>Application and platform images are digest-pinned. The PostgreSQL server image is referenced by a version tag, so as not
         to restart every database just to pin it.</td>
       <td>All images, including PostgreSQL, are pinned by digest from a locked artifact list. <span class="pill plan">Planned</span></td></tr>
   </table>
 
-  <h3>7.2 Enhancements scheduled with the migration</h3>
+  <h3 class="newpage">7.2 Enhancements scheduled with the move to OCI</h3>
   <table class="grid">
     <tr><th>Item</th><th>Current state</th><th>Target</th></tr>
     <tr><td>Per-customer backup credentials</td>
@@ -507,8 +584,8 @@
       <td>Backups are encrypted in transit and protected by access controls and immutability. They are not encrypted before upload.</td>
       <td>Backups encrypted before upload, with keys held separately from the storage provider. <span class="pill plan">Planned</span></td></tr>
     <tr><td>Backup storage name visibility</td>
-      <td>Scoped backup credentials can list object names, not contents, across the backup bucket, because of a storage-engine limitation.</td>
-      <td>Separate buckets or provider-enforced prefix listing per credential in DigitalOcean Spaces. <span class="pill plan">Planned</span></td></tr>
+      <td>Scoped backup credentials can list object names, not contents, across the backup storage, because of a storage-engine limitation.</td>
+      <td>Separate buckets or per-credential access policies in OCI Object Storage. <span class="pill plan">Planned</span></td></tr>
     <tr><td>Least privilege for the platform control plane</td>
       <td>The portal manages all customer environments in a shared namespace. An admission policy restricts what it can deploy, but its
         operational permissions, for example support shell access, span customer environments.</td>
@@ -516,15 +593,30 @@
     <tr><td>Per-address sign-in throttling at the edge</td>
       <td>Each environment's gateway caps sign-in submissions per environment, and Odoo blocks a client address after 5 failed sign-ins.</td>
       <td>A per-address limit at the gateway, backed by a shared rate-limit service. <span class="pill plan">Planned</span></td></tr>
+    <tr><td>Build runner hardening</td>
+      <td>Build runners are isolated, and code proposed in a pull request never runs with publishing credentials.</td>
+      <td>Rebuilt runner hosts with tighter service sandboxing and pinned runner images, and a runner reserved for publishing from the main branch. <span class="pill plan">Planned</span></td></tr>
   </table>
 
-  <div class="callout"><p><b>Already in the DigitalOcean design:</b> a private VPC; a control-plane firewall allowlist;
-    default-deny inbound and outbound network policy, with outbound HTTPS only to approved destinations; a private container registry;
-    and a private, versioned backup bucket with deletion protection.</p></div>
+  <h3>7.3 Further testing and minor hardening</h3>
+  <table class="grid">
+    <tr><th>Item</th><th>Scope</th></tr>
+    <tr><td>File uploads <span class="pill plan">Planned</span></td><td>Database and file import uploads: archive path tricks, links and size limits.</td></tr>
+    <tr><td>Support shell <span class="pill plan">Planned</span></td><td>Shell access attempted by roles that are not allowed to use it.</td></tr>
+    <tr><td>One-time links and codes <span class="pill plan">Planned</span></td><td>Re-use of password-reset and invitation links, and of sign-in codes and recovery codes.</td></tr>
+    <tr><td>External scan <span class="pill plan">Planned</span></td><td>A scan of the platform's public network exposure from the Internet.</td></tr>
+    <tr><td>Response headers <span class="pill plan">Planned</span></td><td>The informational suggestions from the penetration test: a Referrer-Policy
+      header on the platform portal, HSTS for subdomains, and a Permissions-Policy header.</td></tr>
+  </table>
+
+  <div class="callout"><p><b>Requirements for the OCI design:</b> hosting in Saudi Arabia; a private network with private subnets;
+    a control-plane allowlist; default-deny inbound and outbound network policy, with outbound HTTPS only to approved destinations;
+    a private container registry; and private, versioned backup storage with retention lock. Every control in Section 4 carries over,
+    and the penetration tests and recovery drills in Section 6 will be repeated on OCI before production starts.</p></div>
 </section>
 
 <!-- ============================ 7. SHARED RESPONSIBILITY ============================ -->
-<section class="chapter">
+<section class="follow">
   <h2><span class="num">8</span>Shared responsibility and customer recommendations</h2>
   <table class="grid">
     <tr><th>Area</th><th>OdooTec is responsible for</th><th>The customer is responsible for</th></tr>
@@ -561,8 +653,13 @@
       sign-in throttling, now a per-environment cap at the gateway.<br>
       1.4, 28 November 2026: source-code audits extended to the OdooTec Store, the Demos portal and the database upload gateway;
       sign-up confirmation requires the chosen password; owner-only operations cover every change and sign-in on managed
-      subscriptions; secure database upload.</td></tr>
-    <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the DigitalOcean migration.</td></tr>
+      subscriptions; secure database upload.<br>
+      1.5, 30 November 2026: production roadmap moved from DigitalOcean to Oracle Cloud Infrastructure (OCI) in Saudi Arabia; the
+      assessed environment is stated as pre-production; security testing summary with both penetration tests, ten source-code audit
+      passes, a database restore drill and a provisioning failure drill; safe deployments with automatic rollback and hardware health
+      alerts; backup wording corrected to separate storage at the same site, with a second location planned; areas not yet tested
+      listed in Section 7.3.</td></tr>
+    <tr><td>Review cycle</td><td>Updated after each material infrastructure change, and at least every six months. A new version will follow the move to OCI.</td></tr>
     <tr><td>Classification</td><td>Confidential: for customer security due diligence.</td></tr>
   </table>
 </section>

@@ -1,7 +1,7 @@
 # Customer infrastructure security overview
 
 `../OdooTec-Infrastructure-Security-Overview.pdf` is the customer-facing security document: applied
-controls, verification and the DigitalOcean roadmap. It is built from `report.html` (text and layout)
+controls, verification and the roadmap for production on Oracle Cloud Infrastructure (OCI) in Saudi Arabia. It is built from `report.html` (text and layout)
 and the console logo (`apps/ui/src/console/odootec-logo.png`) by `build.mjs` (headless Chromium).
 
 Sources of the facts: `docs/security/HMLAB-SECURITY-REVIEW-2026-11-21.md`, `docs/CHECKPOINT.md`
@@ -13,12 +13,19 @@ and the `docs/CHECKPOINT.md` entries for `platform-setup` 320–324 (including t
 Version 1.4 (2026-11-28) adds `docs/security/AUDIT-2026-11-28-PORTAL-RUN3.md`, `-RUN4.md`, `-STORE-RUN5.md`,
 `-PORTAL-RUN6.md`, `-SFTP-RUN7.md`, `docs/SFTP-BACKUP-UPLOAD.md` and the `docs/CHECKPOINT.md` entries for `platform-setup`
 330–332, `odootec-store` 83, `odootec-demos` 16, `demos-engine` 30 and `hmlab-sftp` 6.
+Version 1.5 (2026-11-30) replaces the DigitalOcean roadmap with OCI, states that HMLAB is the pre-production environment,
+and adds `docs/security/pentest/RESULTS-2026-11-23-signed-out.md`, `RESULTS-2026-11-30-signed-in.md`, audit runs 8–10
+(`docs/security/AUDIT-2026-11-28-RUN8.md`, `-RUN9.md`, `AUDIT-2026-11-29-RUN10.md`), and the `docs/CHECKPOINT.md` entries for the
+Store restore drill, the provisioning failure drill, the post-deploy smoke test (`platform-setup` 339) and the Proxmox NVMe and
+ZFS alerts. The OCI targets in Section 7 are design requirements, not a built environment: re-check them when the OCI design is settled.
 
 **Disclosure rules for this document.** It goes to customers' security teams, so it describes
 controls without internal detail: no IP addresses, node or host names, Secret, key, account or
-namespace names, exact patch versions, and no other customer's name. Keep the counts on the
+namespace names, exact patch versions, and no other customer's name. Call HMLAB "the pre-production platform" and keep
+backup claims to what is true (same-site backup storage until OCI). The PDF footer takes its version from the cover's
+"Document version" row. Keep the counts on the
 summary page (implemented controls, open items, roadmap items) in step with the tables.
-Update it after material changes, and issue a new version after the DigitalOcean migration.
+Update it after material changes, and issue a new version for the OCI environment.
 
 ## Check the claims before each version
 
