@@ -4,6 +4,7 @@ import { projectCreatorRoutes, selfServiceSettings, trialRemovalDate } from './p
 import { logTail, saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
+import { withCurrentImage } from './odoo-releases.mjs';
 import { registerHooks } from 'node:module';
 import { infrastructureMonitor, runningProjectResources } from './infrastructure.mjs';
 import { historyScope, infrastructureHistory } from './infrastructure-history.mjs';
@@ -130,7 +131,8 @@ const demoEngine = managedSaasEnabled && githubConfig.demos?.enabled === true;
 const projects = githubRoutes({
   managedSaasEnabled,
   // Running demos never receive template updates (new demos use the newly pinned commit).
-  readKitRelease: postgresCatalog && !demoEngine && (async solution=> (await postgresCatalog.saasPackages.resolveRepository(solution))?.source),
+  readKitRelease: postgresCatalog && !demoEngine && (async solution=>
+    withCurrentImage(githubConfig.provisioning, (await postgresCatalog.saasPackages.resolveRepository(solution))?.source)),
   config: githubConfig,
   saasRuntimeEnabled: Boolean(process.env.SAAS_RUNTIME_NAMESPACE),
   resolveSaasShell: process.env.SAAS_RUNTIME_SHELL === 'true' ? (id, branch) => saasSubscriptions.resolveRuntime(id, branch) : undefined,
@@ -185,7 +187,10 @@ const managedSaas = managedSaasRoutes({
   token: managedSaasEnabled ? process.env.MANAGED_SAAS_TOKEN : null,
   releases: JSON.parse(process.env.MANAGED_SAAS_RELEASES || '{}'),
   mappedTemplate: id => demoEngine ? null : postgresCatalog?.saasPackages.resolve(id),
-  mappedRepository: id => postgresCatalog?.saasPackages.resolveRepository(id),
+  mappedRepository: async id => {
+    const mapping = await postgresCatalog?.saasPackages.resolveRepository(id);
+    return mapping?.source ? { ...mapping, source: withCurrentImage(githubConfig.provisioning, mapping.source) } : mapping;
+  },
   demo: demoEngine && {
     templates: postgresCatalog.demoTemplates, remove: projects.removeDemo,
     resolveSource: projects.resolveSaasRepository, listCommits: projects.listSaasRepositoryCommits,

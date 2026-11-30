@@ -37,6 +37,15 @@ export function selectedRelease(settings, id = '20-community') {
   return release;
 }
 
+// A SaaS package pin follows its Odoo release's current image (owner decision, 2026-11-30). The pin stores the
+// image of the day it was saved; a later platform-setup image update would otherwise refuse every order (422)
+// until someone re-pinned. Unknown or restricted releases keep the stored image, so checks still refuse them.
+export function withCurrentImage(settings, source) {
+  if (!source?.odooRelease) return source;
+  const current = releaseCatalog(settings).find(item => item.id === source.odooRelease && !restrictedRelease(item));
+  return current?.image && current.image !== source.image ? { ...source, image: current.image } : source;
+}
+
 // A release with `accounts` (for example Odoo 10, OdooTec projects only) is offered only to the platform
 // owner for repositories on those GitHub accounts: never to project creators, trials, SaaS packages,
 // the Store or Demos.
