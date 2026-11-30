@@ -124,11 +124,20 @@ export function AllDemos() {
   const [filter, setFilter] = useState('live');
   const { data, error, reload } = useData('/admin/demos?status=' + filter, 20000);
   const [dialog, setDialog] = useState(null);
+  const [retrying, setRetrying] = useState(null);
+  const [retryError, setRetryError] = useState('');
   const close = changed => { setDialog(null); if (changed) reload(); };
+  async function retry(demo) {
+    setRetrying(demo.id); setRetryError('');
+    try { await api('/admin/demos/' + demo.id + '/retry', { method:'POST' }); reload(); }
+    catch (failure) { setRetryError(demo.label + ': ' + failure.message); }
+    finally { setRetrying(null); }
+  }
   return <div className="page">
     <Head title="All demos"><select className="input" style={{ width:200 }} value={filter} onChange={event => setFilter(event.target.value)} aria-label="Status filter">
       <option value="live">Current</option><option value="failed">Failed</option><option value="stopped">Stopped</option><option value="deleted">Deleted</option><option value="all">All</option></select></Head>
     <ErrorNotice message={error}/>
+    <ErrorNotice message={retryError}/>
     <div className="card table-wrap"><table className="compact">
       <thead><tr><th>Demo</th><th>Consultant</th><th>Status</th><th>Expires</th><th/></tr></thead>
       <tbody>{(data?.demos || []).map(demo => { const state = demoState(demo); return <tr key={demo.id}>
@@ -143,6 +152,7 @@ export function AllDemos() {
         <td>{demo.status !== 'deleted' && <div className="row-actions">
           <button className="btn sm" onClick={() => setDialog({ kind:'logs', demo })}>Errors</button>
           {demo.status === 'ready' && <button className="btn sm" onClick={() => setDialog({ kind:'access', demo })}>Login</button>}
+          {demo.kind === 'demo' && demo.status === 'failed' && <button className="btn sm" disabled={retrying === demo.id} onClick={() => retry(demo)}>{retrying === demo.id ? 'Retrying…' : 'Retry'}</button>}
           {demo.kind === 'demo' && !['removing','failed'].includes(demo.status) && <button className="btn sm" onClick={() => setDialog({ kind:'extend', demo })}>Extend</button>}
           {demo.status !== 'removing' && <button className="btn sm danger" onClick={() => setDialog({ kind:'delete', demo })}>Delete</button>}</div>}</td>
       </tr>; })}
