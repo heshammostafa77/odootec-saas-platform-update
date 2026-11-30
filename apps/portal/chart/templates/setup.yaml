@@ -575,6 +575,16 @@ spec:
               kubernetes.io/metadata.name: {{ required "Set networkPolicy.gatewayNamespace" .Values.networkPolicy.gatewayNamespace | quote }}
       ports:
         - {port: 8080, protocol: TCP}
+{{- if .Values.smokeTest.enabled }}
+    # Post-deploy smoke test (templates/smoke-test.yaml).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: smoke-test
+              app.kubernetes.io/instance: {{ $name }}-smoke
+      ports:
+        - {port: 8080, protocol: TCP}
+{{- end }}
 {{- if .Values.internalApi.port }}
     - from:
 {{- range required "Set networkPolicy.internalClients for the internal API" .Values.networkPolicy.internalClients }}

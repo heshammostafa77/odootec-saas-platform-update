@@ -105,9 +105,26 @@ spec:
     # environment stays in maintenance: recovery required), off-site backups and every other Job still alert.
     - name: hmlab-jobs
       rules:
+        # Post-deploy smoke test of the Projects portal (docs/PORTAL-SMOKE-TESTS.md). The failed hook Job is
+        # kept until the next deploy deletes it, so this resolves when a later deploy passes. Left out of
+        # KubeJobFailed above so it e-mails once, at once, with what to do.
+        - alert: PortalSmokeTestFailed
+          expr: |
+            kube_job_failed{job="kube-state-metrics", namespace="hmlab-platform", job_name="platform-setup-smoke"} > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: Portal deploy failed its smoke test and was rolled back.
+            description: >-
+              After a platform-setup deploy, the Projects smoke test on build-e2e-test failed (branches, history
+              or Staging start), so Helm rolled the portal back to the previous revision. Read which check
+              failed with: kubectl -n hmlab-platform logs job/platform-setup-smoke. Confirm the rollback with
+              helm history platform-setup -n hmlab-platform. The next deploy that passes clears this alert.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/docs/PORTAL-SMOKE-TESTS.md
         - alert: KubeJobFailed
           expr: |
-            kube_job_failed{job="kube-state-metrics", job_name!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)"} > 0
+            kube_job_failed{job="kube-state-metrics", job_name!~"build-[a-f0-9]{32}-(copy|check|backup|refresh|upgrade)|platform-setup-smoke"} > 0
           for: 15m
           labels:
             severity: warning

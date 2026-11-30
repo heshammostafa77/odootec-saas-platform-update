@@ -1,0 +1,7 @@
+# Post-deploy smoke test on the disposable test project build-e2e-test (docs/PORTAL-SMOKE-TESTS.md).
+# Pass with -f on the deploy that turns it on; --reset-then-reuse-values keeps it afterwards.
+smokeTest:
+  enabled: true
+  project: build-e2e-test
+  stagingBranch: STG-1
+  stagingStartSeconds: 150

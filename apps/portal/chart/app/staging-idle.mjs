@@ -51,6 +51,33 @@ export async function resumeStaging(kubernetes, namespace, environment, now = Da
   return true;
 }
 
+// Stop on request (the post-deploy smoke test puts its test Staging back the way it found it). Same end
+// state as the idle stop: routed to the stopped page first, then scaled to zero, keeping the database and
+// volumes. Refused while a build, a subscription pause or a Resume owns the workload.
+export async function stopStaging(kubernetes, namespace, environment, now = Date.now) {
+  const path = '/apis/apps/v1/namespaces/' + namespace + '/deployments/' + environment + '-odoo';
+  const live = await kubernetes(path);
+  if (live.status !== 200) throw Error('Staging workload unavailable.');
+  const annotations = live.data.metadata.annotations || {};
+  if (annotations[stoppedAnnotation]) return false;
+  if (annotations[buildLock]) throw Error('A build is running on this Staging. Try again when it finishes.');
+  if (annotations[pausedAnnotation] === 'true') throw Error('The project subscription is paused.');
+  if (annotations[resumingAnnotation] === 'true') throw Error('Staging is still starting. Try again when it is ready.');
+  if (!live.data.spec?.replicas) throw Error('Staging is not running.');
+  await setEnvironmentBackend(kubernetes, namespace, environment, 'staging-stopped');
+  const result = await kubernetes(path, {
+    metadata: { resourceVersion: live.data.metadata.resourceVersion, annotations: {
+      [stoppedAnnotation]: new Date(now()).toISOString(), [replicasAnnotation]: String(live.data.spec.replicas) } },
+    spec: { replicas: 0 }
+  }, 'PATCH');
+  if (result.status !== 200) {
+    // Put the route back so a refused stop never leaves a running Staging behind the stopped page.
+    await setEnvironmentBackend(kubernetes, namespace, environment, environment + '-odoo').catch(() => {});
+    throw Error('Staging changed while stopping. Retry.');
+  }
+  return true;
+}
+
 export function stagingIdle({ kubernetes, catalogRequest = kubernetes, namespace, days = 90, latestBuilds = async () => new Map(), now = Date.now }) {
   if (!namespace) return null;
   const deployments = '/apis/apps/v1/namespaces/' + namespace + '/deployments';
@@ -101,5 +128,6 @@ export function stagingIdle({ kubernetes, catalogRequest = kubernetes, namespace
     }
   }
 
-  return { refresh, resume: environment => resumeStaging(kubernetes, namespace, environment, now), days };
+  return { refresh, resume: environment => resumeStaging(kubernetes, namespace, environment, now),
+    stop: environment => stopStaging(kubernetes, namespace, environment, now), days };
 }

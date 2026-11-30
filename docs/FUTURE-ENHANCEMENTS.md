@@ -54,3 +54,7 @@ to sign in. Run after the readiness check; a failure rolls back like a failed re
 updates) or marks the build "deployed with failing smoke tests" with the rollback action highlighted.
 
 **To decide:** where test credentials are stored (a Kubernetes Secret, never the record), and timeouts.
+
+**Platform side started 2026-11-30:** every `platform-setup` deploy now runs a smoke test on the test project
+`build-e2e-test` (branches, history, Staging start) and rolls back on failure ([PORTAL-SMOKE-TESTS.md](PORTAL-SMOKE-TESTS.md)).
+The customer-facing list in Branch Settings above is still open.

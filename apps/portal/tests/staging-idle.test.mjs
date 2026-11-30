@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { idleStatus, lastActivity, resumeStaging, stagingIdle, stoppedAnnotation } from '../chart/app/staging-idle.mjs';
+import { idleStatus, lastActivity, resumeStaging, stagingIdle, stopStaging, stoppedAnnotation } from '../chart/app/staging-idle.mjs';
 
 const day = 86400000;
 const now = Date.parse('2027-02-15T12:00:00Z');
@@ -101,4 +101,39 @@ test('Resume on a running Staging changes nothing', async () => {
   const c = cluster();
   assert.equal(await resumeStaging(c.kubernetes, 'ns', 'shop-stg', () => now), false);
   assert.deepEqual(c.writes, []);
+});
+
+test('Stop on request routes to the stopped page, then scales to zero keeping data; Resume undoes it', async () => {
+  const c = cluster({ replicas: 2 });
+  assert.equal(await stopStaging(c.kubernetes, 'ns', 'shop-stg', () => now), true);
+  assert.equal(c.routeTarget.value, 'staging-stopped');
+  const [stop] = deploymentPatches(c.writes);
+  assert.equal(stop.body.spec.replicas, 0);
+  assert.equal(stop.body.metadata.resourceVersion, '7');
+  assert.equal(stop.body.metadata.annotations[stoppedAnnotation], iso(now));
+  assert.equal(stop.body.metadata.annotations['hmlab.io/staging-resume-replicas'], '2');
+  assert.ok(c.writes.findIndex(w => w.path.includes('/httproutes/')) < c.writes.indexOf(stop), 'route moves before the scale-down');
+  assert.ok(!c.writes.some(w => w.method === 'DELETE'), 'nothing is deleted');
+  const stopped = cluster({ annotations: { [stoppedAnnotation]: iso(now - day), 'hmlab.io/staging-resume-replicas': '2' }, replicas: 0 });
+  assert.equal(await resumeStaging(stopped.kubernetes, 'ns', 'shop-stg', () => now), true);
+  assert.equal(deploymentPatches(stopped.writes)[0].body.spec.replicas, 2);
+});
+
+test('Stop on request leaves a stopped Staging alone and refuses while a build, pause or start owns it', async () => {
+  const already = cluster({ annotations: { [stoppedAnnotation]: iso(now - day) }, replicas: 0 });
+  assert.equal(await stopStaging(already.kubernetes, 'ns', 'shop-stg', () => now), false);
+  assert.deepEqual(already.writes, []);
+  for (const [annotations, message] of [[{ 'hmlab.io/build-lock': 'build-x' }, /build is running/],
+    [{ 'hmlab.io/subscription-paused': 'true' }, /paused/], [{ 'hmlab.io/staging-resuming': 'true' }, /still starting/]]) {
+    const c = cluster({ annotations });
+    await assert.rejects(stopStaging(c.kubernetes, 'ns', 'shop-stg', () => now), message);
+    assert.deepEqual(c.writes, [], JSON.stringify(annotations));
+  }
+});
+
+test('a Stop that loses a race puts the route back on the running Staging', async () => {
+  const c = cluster();
+  const kubernetes = async (path, body, method) => path.endsWith('/deployments/shop-stg-odoo') && body ? { status: 409 } : c.kubernetes(path, body, method);
+  await assert.rejects(stopStaging(kubernetes, 'ns', 'shop-stg', () => now), /changed while stopping/);
+  assert.equal(c.routeTarget.value, 'shop-stg-odoo');
 });

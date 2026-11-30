@@ -19,7 +19,13 @@ if command -v helm >/dev/null 2>&1; then
   helm lint ./apps/portal/chart -f environments/hmlab/values-hmlab.yaml -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml
   # Helm stores each revision in a 1 MiB Secret; keep the portal and its Shell assets under budget.
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
-    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml
+    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml -f environments/hmlab/values-hmlab-catalog.yaml \
+    -f environments/hmlab/values-hmlab-smoke.yaml
+  # Post-deploy smoke test (docs/PORTAL-SMOKE-TESTS.md): a post-upgrade hook Job that the portal's ingress policy admits.
+  smoke=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-catalog.yaml -f environments/hmlab/values-hmlab-smoke.yaml)
+  printf '%s\n' "$smoke" | grep -q 'helm.sh/hook: post-upgrade' && printf '%s\n' "$smoke" | grep -q 'app.kubernetes.io/instance: platform-setup-smoke' &&
+    printf '%s\n' "$smoke" | grep -q 'value: "build-e2e-test"' || { echo 'HMLAB must render the platform-setup smoke test hook'; exit 1; }
   # The DigitalOcean profile installs the same chart (docs/PORTAL-PROVIDERS.md); keep it renderable.
   helm lint ./apps/portal/chart -f environments/digitalocean/values-digitalocean.yaml
   sh scripts/python.sh scripts/helm-release-size.py ./apps/portal/chart -n odoo-platform -f environments/digitalocean/values-digitalocean.yaml
