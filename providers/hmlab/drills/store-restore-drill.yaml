@@ -1,0 +1,72 @@
+# Store database restore drill (throwaway). Run 2026-11-30, see docs/CHECKPOINT.md "Store database restore drill".
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hmlab-store-restore-drill
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: hmlab-store-restore-drill}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # CNPG operator status/instance manager calls
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+      ports: [{port: 8000, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.54/32}
+      ports: [{port: 9000, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.51/32}
+      ports: [{port: 6443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+    - to:
+        - podSelector: {}
+---
+# No retentionPolicy: this ObjectStore only reads; it must never prune the Store's backups.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: hmlab-rustfs, namespace: hmlab-store-restore-drill}
+spec:
+  configuration:
+    destinationPath: s3://hmlab-postgres/
+    endpointURL: https://10.0.0.54:9000
+    endpointCA: {name: hmlab-rustfs, key: ca.crt}
+    s3Credentials:
+      accessKeyId: {name: hmlab-rustfs, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: hmlab-rustfs, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}
+    data: {compression: gzip}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: store-restore, namespace: hmlab-store-restore-drill}
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  storage: {size: 5Gi, storageClass: hmlab-lvm}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  # No plugins section: the restored instance does not archive WAL anywhere.
+  bootstrap:
+    recovery:
+      source: odootec-store-db
+  externalClusters:
+    - name: odootec-store-db
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: hmlab-rustfs
+          serverName: odootec-store-db

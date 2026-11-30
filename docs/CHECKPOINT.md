@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Store database restore drill: passed (2026-11-30, owner approved)
+
+- **Why:** the Store database has had WAL archiving and daily base backups since 2026-11-15, but no restore had been
+  tried ([doc 15](handover/15-live-verification-2026-11-15.md)). The same CNPG and Barman procedure carries over to OCI.
+- **Setup (08:30:56 UTC):** throwaway namespace `hmlab-store-restore-drill` (Pod Security `restricted`, default deny;
+  egress only to DNS, the API server, RustFS `10.0.0.54:9000` and CNPG), a copy of the Store's own scoped RustFS key
+  (`hmlab-odootec-store`), an ObjectStore **without** `retentionPolicy`, and a one-instance Cluster with
+  `bootstrap.recovery` from `odootec-store-db` (base backup `20261130003000` plus WAL), 5 GiB on `hmlab-lvm`, no
+  plugin, so it archived nothing. Manifest: `providers/hmlab/drills/store-restore-drill.yaml`.
+- **Result:** healthy at **08:32:02 UTC, about 66 s** after the Cluster was created. Promoted to timeline 8. Row counts of
+  all **12 tables equal** the live Store primary (counts only, no data read out). The live Store was not touched.
+- **Cleanup (08:32:48–08:32:56):** namespace deleted with the key copy; the retained PV
+  `pvc-9ffd1757-5e94-4199-b09b-a7644e061723` was set to `Delete`, and its logical volume is gone from both workers.
+  As with any deleted `hmlab-lvm` volume, the freed extents are not zeroed (N15, deferred to OCI).
+
 ## Customer projects moved to the worker counter images (2026-11-29, owner approved)
 
 - **Image (customer base kept):** `module_layer.py` appended today's `hmlab_shared_state` (`07da11e`: Connect fixes, the
