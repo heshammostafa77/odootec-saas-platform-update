@@ -85,3 +85,22 @@ test('Staging forks keep the running Production runtime when catalog defaults ch
   assert.equal(pod.volumes.find(volume => volume.name === 'module').configMap.name, 'project-shared-state-v2');
   assert.deepEqual(pod.imagePullSecrets, sourcePod.imagePullSecrets);
 });
+
+test('a SaaS package pin follows its release image; unknown and restricted releases keep the stored one', async () => {
+  const { withCurrentImage } = await import('../chart/app/odoo-releases.mjs');
+  const image = c => 'registry.example/odoo-platform@sha256:' + c.repeat(64);
+  const settings = { odooImage: image('a'), odooReleases: [
+    { id: '20-enterprise', version: '20.0', edition: 'Enterprise', image: image('b') },
+    { id: '10-enterprise', version: '10.0', edition: 'Enterprise', image: image('e'), platformModulesInImage: true, accounts: ['OdooTec'] }] };
+  const pin = { repository: 'owner/kit', revision: 'f'.repeat(40), odooRelease: '20-enterprise', image: image('c') };
+  assert.deepEqual(withCurrentImage(settings, pin), { ...pin, image: image('b') });
+  assert.equal(pin.image, image('c'));
+  const current = { ...pin, image: image('b') };
+  assert.equal(withCurrentImage(settings, current), current);
+  for (const odooRelease of ['18-enterprise', '10-enterprise']) {
+    const other = { ...pin, odooRelease };
+    assert.equal(withCurrentImage(settings, other), other);
+  }
+  assert.equal(withCurrentImage(settings, undefined), undefined);
+  assert.equal(withCurrentImage(settings, null), null);
+});
