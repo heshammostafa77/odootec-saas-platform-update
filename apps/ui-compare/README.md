@@ -18,3 +18,7 @@ Screenshots are in the project files folder `design-system-compare/`.
 - shadcn/ui + Tailwind: about 240 KB JS (75 KB gzip) including React plus 17 KB CSS, fits the budget.
   Components are copied into the repo, so they can be adopted one screen at a time next to the
   existing CSS. RTL uses logical utilities (ms-, ps-, start-); dark mode is a token swap.
+
+## Project detail screen (English only)
+`detail-antd.html` and `detail-shadcn.html` show the Branches tab of a project: header, summary tiles,
+tabs, branch list, PRD actions and the commit history. Add `?theme=dark` for dark mode.
