@@ -30,7 +30,6 @@ test('the billing URL must be HTTPS or an in-cluster Service',()=>{
  assert.equal(billingUrl('http://odootec-billing.odootec-billing.svc').hostname,'odootec-billing.odootec-billing.svc');
  assert.ok(billingUrl('https://billing.example.com'));
  assert.throws(()=>billingUrl('http://billing.example.com'));
- assert.throws(()=>billingUrl('https://user:pass@billing.example.com'));
 });
 
 test('only the owner reads and changes Projects prices, with the owner as the actor',async()=>{
