@@ -7,6 +7,7 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -43,6 +44,9 @@ def main():
         return subprocess.check_output(base + list(cmd), input=data, text=True)
     def get(kind, name=None):
         return json.loads(run('get', kind, *([name] if name else []), '-o', 'json'))
+    if subprocess.check_output(['kubectl', '--kubeconfig', args.kubeconfig, 'config', 'current-context'],
+                               text=True).strip() != 'kubernetes-admin@kubernetes':
+        raise RuntimeError('Unexpected cluster')
     configs = {name: get('configmap', name)['data']['default.conf'] for name in
                ['project-odoo-gateway', 'project-odoo-worker-gateway']}
     for conf in configs.values():
@@ -85,7 +89,7 @@ def main():
     if not args.apply:
         return
     backup = Path(args.backup_dir)
-    backup.mkdir(parents=True, exist_ok=True)
+    backup.mkdir(mode=0o700, parents=True, exist_ok=True)
     for dep, route, desired, config, pods in plans:
         name = dep['metadata']['name']
         current = get('deployment', name)
@@ -95,6 +99,7 @@ def main():
         saved = backup / (name + '.json')
         if not saved.exists():
             saved.write_text(json.dumps(route))
+            os.chmod(saved, 0o600)
         for pod in pods:
             podname = pod['metadata']['name']
             deadline = time.monotonic() + 180
