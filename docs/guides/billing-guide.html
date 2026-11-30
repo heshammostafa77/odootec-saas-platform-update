@@ -8,16 +8,16 @@
 <body>
 
 <section class="cover">
-  <div class="brand">OdooTec Billing · Store Admin</div>
+  <div class="brand">OdooTec Billing · Store Admin · Projects portal</div>
   <div>
     <h1>Billing Guide</h1>
-    <p class="subtitle">Setting the SaaS kit prices, scheduling price changes, reading the price history, and what customers see in the price calculator.</p>
+    <p class="subtitle">Setting the SaaS kit prices and the Projects hosting prices, scheduling price changes, reading the price history, and what customers see in the price calculator.</p>
   </div>
   <div class="meta">
-    <div>Audience: OdooTec Store administrators and the platform owner</div>
-    <div>Store Admin: https://store.dev.odootec.com/admin/pricing</div>
-    <div>Edition: Phase 1, 30 November 2026. Later editions add Projects prices, billing accounts, invoices and payments.</div>
-    <div>Screenshots: the Store built locally with the estimated prices and an example administrator, admin@odootec.com. Times show UTC.</div>
+    <div>Audience: OdooTec Store administrators and the platform owner (Projects prices)</div>
+    <div>Store Admin: https://store.dev.odootec.com/admin/pricing · Projects portal: https://portal.dev.odootec.com/projects?screen=pricing</div>
+    <div>Edition: Phase 1, 30 November 2026: SaaS and Projects prices. Later editions add billing accounts, invoices and payments.</div>
+    <div>Screenshots: the Store built locally with the estimated prices and an example administrator, admin@odootec.com. Projects portal screens (section 4) come from the portal's local design preview with the same estimated prices. Times show UTC.</div>
   </div>
 </section>
 
@@ -30,6 +30,8 @@
       <ol><li>Open Pricing</li><li>Change a price now</li><li>Large changes need confirmation</li><li>Schedule a change for a later date</li><li>Cancel a scheduled change</li><li>Price history</li></ol></li>
     <li><a href="#customers">What customers see</a>
       <ol><li>The price calculator</li><li>SAR or USD</li><li>When prices cannot be loaded</li></ol></li>
+    <li><a href="#projects">Projects hosting prices</a>
+      <ol><li>Open Settings → Pricing</li><li>Change or schedule a price</li><li>History and cancelling</li></ol></li>
     <li><a href="#next">Coming next</a></li>
   </ol>
 </nav>
@@ -43,7 +45,7 @@
     <table class="ref">
       <tr><th style="width:24%">Business</th><th style="width:30%">Prices managed from</th><th>Charged as</th></tr>
       <tr><td><strong>OdooTec SaaS</strong> (Store kits)</td><td>Store Admin → <strong>Pricing</strong> (this guide)</td><td>Per user a month, with a discount for longer terms. The whole term is invoiced up front.</td></tr>
-      <tr><td><strong>OdooTec Projects</strong> (hosting)</td><td>Projects portal (next phase)</td><td>Pay as you go: per project, environment or GiB of disk a month, invoiced monthly.</td></tr>
+      <tr><td><strong>OdooTec Projects</strong> (hosting)</td><td>Projects portal → Settings → <strong>Pricing</strong> (section 4)</td><td>Pay as you go: per project, environment or GiB of disk a month, invoiced monthly.</td></tr>
     </table>
     <p>The Store's public pages and the calculator read their prices from OdooTec Billing. Nothing on the website needs a code change when a price changes.</p>
   </div>
@@ -163,12 +165,52 @@
   </div>
 </section>
 
+<section class="part" id="projects">
+  <h2>4. Projects hosting prices</h2>
+  <p class="intro">OdooTec Projects clients pay as they go: each month they pay for the project size they run, any extra staging or development environments, and extra disk. The platform owner sets these prices in the Projects portal. They follow the same rules as the SaaS prices (section 1.3), without term discounts.</p>
+
+  <div class="step">
+    <h3><span class="n">4.1</span>Open Settings → Pricing</h3>
+    <p>Sign in to the Projects portal with the owner's GitHub account and choose <strong>Settings → Pricing</strong>. Each product shows its price in SAR and USD, its unit and when the price started. The line above the list prices an example month: a Medium project with one staging environment and 20 GiB extra disk, with VAT.</p>
+    <table class="ref">
+      <tr><th>Product</th><th>Charged</th><th>Estimated price</th></tr>
+      <tr><td>Hosting, Small / Medium / Large</td><td>per project a month</td><td>SAR 300 / 550 / 1,000 (USD 80 / 147 / 267)</td></tr>
+      <tr><td>Extra staging environment</td><td>per environment a month</td><td>SAR 150 (USD 40)</td></tr>
+      <tr><td>Extra development environment</td><td>per environment a month</td><td>SAR 75 (USD 20)</td></tr>
+      <tr><td>Extra disk</td><td>per GiB a month</td><td>SAR 2 (USD 0.53)</td></tr>
+    </table>
+    <figure><img src="images/billing/p01-projects-pricing.jpg" alt=""><figcaption>Settings → Pricing in the Projects portal with the estimated prices.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.2</span>Change or schedule a price</h3>
+    <ol class="howto">
+      <li>Select <strong>Change price</strong> on the product and enter the new SAR and USD prices.</li>
+      <li>Under <strong>Starts</strong>, keep <strong>Now</strong> or choose <strong>On</strong> and pick a date and time.</li>
+      <li>Add a note and select <strong>Save new price</strong>.</li>
+    </ol>
+    <p>A change of more than 25% asks for <strong>Save anyway</strong>, exactly as in Store Admin.</p>
+    <figure><img src="images/billing/p02-projects-confirm.jpg" alt=""><figcaption>SAR 5500 typed instead of 550: the change is held for confirmation.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.2</span>Scheduling example</h3>
+    <figure><img src="images/billing/p03-projects-schedule.jpg" alt=""><figcaption>Scheduling SAR 600 / USD 160 for the Medium size from 1 January 2027.</figcaption></figure>
+  </div>
+
+  <div class="step">
+    <h3><span class="n">4.3</span>History and cancelling</h3>
+    <p>A scheduled change shows under the product with <strong>Cancel this change</strong> until it starts. <strong>Show price history</strong> lists the product's prices, newest first. Changes made in the portal are recorded as <span class="mono">github:&lt;login&gt;</span>, the owner's GitHub account.</p>
+    <figure><img src="images/billing/p04-projects-history.jpg" alt=""><figcaption>The scheduled Medium price and its history.</figcaption></figure>
+    <div class="note"><strong>Note:</strong> No invoices are issued yet. Monthly Projects invoices from recorded usage come in Phase 3 (section 5).</div>
+  </div>
+</section>
+
 <section class="part" id="next">
-  <h2>4. Coming next</h2>
+  <h2>5. Coming next</h2>
   <p class="intro">This guide grows with each phase. Planned next:</p>
   <table class="ref">
     <tr><th style="width:8%">Phase</th><th>What it adds</th></tr>
-    <tr><td>1b</td><td>A Pricing tab in the Projects portal for hosting sizes, extra environments and disk.</td></tr>
     <tr><td>2</td><td>Billing accounts: one per Projects client company and one per SaaS customer, with VAT number and address.</td></tr>
     <tr><td>3</td><td>OdooTec invoices with the logo and VAT. SaaS invoices for the whole term when an administrator approves an order. Monthly Projects invoices from recorded resource usage.</td></tr>
     <tr><td>4</td><td>Payments. Administrators record bank transfers and other manual payments against an invoice, and a card gateway comes later. ZATCA e-invoicing follows in a later phase.</td></tr>

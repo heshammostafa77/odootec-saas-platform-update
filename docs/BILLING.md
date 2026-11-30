@@ -8,7 +8,7 @@ only: its Service is never attached to a Gateway route.
 | Business | Managed from | Catalog | Token |
 |---|---|---|---|
 | OdooTec SaaS (Store kits) | Store Admin, **Configure → Pricing** | `saas` | `BILLING_STORE_TOKEN` |
-| OdooTec Projects (hosting) | Projects portal (next phase) | `projects` | `BILLING_PORTAL_TOKEN` |
+| OdooTec Projects (hosting) | Projects portal, **Settings → Pricing** | `projects` | `BILLING_PORTAL_TOKEN` |
 
 Each portal has its own bearer token, and a token can read and change only its
 own catalog. The portal signs the administrator in (with two-factor sign-in) and
@@ -61,6 +61,19 @@ SaaS term discounts start at 0, 5, 10, 15 and 20% for 1, 3, 6, 12 and 24 months.
   the browser.
 - The **Pricing** tab lists each kit's current price, scheduled changes and the
   last 50 versions. Saving a change clears the Store's price cache.
+
+## How the Projects portal uses it
+
+- **Settings → Pricing** (platform owner only) lists the hosting sizes, extra
+  environments and extra disk with their current price, scheduled changes and
+  history, and shows an example month with VAT. Changes work as in the Store:
+  now or from a later date, cancel before it starts, confirm a change over 25%.
+- The portal passes the owner's GitHub login as the actor (`github:<login>`).
+  Its routes are `/api/admin/pricing` (in `apps/portal/chart/app/project-pricing.mjs`)
+  and accept only `projects-*` products.
+- Portal values: `billing.apiUrl` and `billing.tokenSecret` (key `token`, the
+  same value as the billing release's `portalTokenSecret`). Unset, the screen
+  says the billing service is not connected.
 
 ## API
 
@@ -115,11 +128,15 @@ First install:
    `hmlab-rustfs` and `hmlab-registry-pull` Secrets into `odootec-billing` and
    apply `infra/hmlab-backup.yaml`.
 3. Create the Store token once and store the same value in both namespaces as
-   Secret `billing-store-token`, key `token`:
-   `openssl rand -hex 32`.
+   Secret `billing-store-token`, key `token`: `openssl rand -hex 32`. Do the
+   same for the portal: Secret `billing-portal-token` in `odootec-billing` and
+   `hmlab-platform`.
 4. `helm install odootec-billing apps/billing/chart -n odootec-billing -f apps/billing/values-hmlab.yaml --wait`.
 5. Upgrade the Store with its new image and the `billing` values from
    `apps/store/values-hmlab.yaml`. Admin → Pricing should list the three kits.
+6. Upgrade the portal with the `billing` values from
+   `environments/hmlab/values-hmlab-catalog.yaml` and the UI release with the
+   new bundle. Settings → Pricing should list the six Projects products.
 
 ## Tests
 
@@ -130,10 +147,9 @@ First install:
 
 ## Next phases
 
-1. Pricing tab in the Projects portal.
-2. Billing accounts: one per Projects client company, one per SaaS customer.
-3. SaaS invoices when an administrator approves an order, for the whole term.
-4. Monthly Projects invoices from recorded resource usage.
-5. Bank transfer and manual payments recorded by an administrator; a card
+1. Billing accounts: one per Projects client company, one per SaaS customer.
+2. SaaS invoices when an administrator approves an order, for the whole term.
+3. Monthly Projects invoices from recorded resource usage.
+4. Bank transfer and manual payments recorded by an administrator; a card
    gateway later.
-6. OdooTec-branded PDF invoices with VAT. ZATCA e-invoicing comes later.
+5. OdooTec-branded PDF invoices with VAT. ZATCA e-invoicing comes later.

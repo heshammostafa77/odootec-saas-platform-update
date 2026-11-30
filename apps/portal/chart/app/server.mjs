@@ -1,6 +1,7 @@
 import { openPostgresCatalog } from './project-catalog.mjs';
 import { saasPackageRoutes } from './saas-packages.mjs';
 import { projectCreatorRoutes, selfServiceSettings, trialRemovalDate } from './project-creators.mjs';
+import { projectPricingRoutes } from './project-pricing.mjs';
 import { logTail, saasSubscriptionRoutes } from './saas-subscriptions.mjs';
 import { projectLimits, stagingEnvironments, subscriptionDefaults, subscriptions, termBounds } from './subscriptions.mjs';
 import { managedSaasRoutes } from './managed-saas.mjs';
@@ -170,6 +171,8 @@ const packages = saasPackageRoutes({
   origin: githubConfig.origin
 });
 const creators = projectCreatorRoutes({ store: postgresCatalog?.projectCreators, projects, origin: githubConfig.origin });
+// Settings → Pricing: Projects resource prices in OdooTec Billing (docs/BILLING.md).
+const pricing = projectPricingRoutes({ projects, origin: githubConfig.origin, url: process.env.BILLING_API_URL, token: process.env.BILLING_PORTAL_TOKEN });
 const saasSubscriptions = saasSubscriptionRoutes({
   viewers: postgresCatalog?.saasViewers,
   managedProjects: postgresCatalog?.saasProjects,
@@ -258,6 +261,7 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   if (await packages(req, url, send)) return;
   if (await saasSubscriptions.route(req, url, send)) return;
   if (await creators.route(req, url, send)) return;
+  if (await pricing.route(req, url, send)) return;
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
     if (projects.isSignedIn(req)) {
       res.writeHead(303, { Location: '/projects' });
