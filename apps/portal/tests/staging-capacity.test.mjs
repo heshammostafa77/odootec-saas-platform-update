@@ -342,3 +342,27 @@ test('2 GiB Production databases keep the 512 MB WAL cap with growable storage a
   assert.equal(objects.find(o=>o.kind==='Cluster').spec.postgresql?.parameters?.max_wal_size,want,JSON.stringify(extra));
  }
 });
+test('a paused or idle-stopped Staging does not block new environments; a starting one still does',async()=>{
+ const f=fixture();
+ const stage=name=>({metadata:{name:'other-project',uid:'u'},data:{name:'other-project',stagingEnvironments:JSON.stringify([{name}])}});
+ const cluster=name=>({metadata:{name:name+'-db'},status:{conditions:[{type:'Ready',status:'True'}]}});
+ const deployment=(name,annotations,replicas=0)=>({metadata:{name:name+'-odoo',generation:2,annotations},spec:{replicas},status:{observedGeneration:2}});
+ let deployments=[];
+ const k=async path=>{
+  if(path.endsWith('/cnpg-controller-manager'))return{status:200,data:{metadata:{generation:1},status:{observedGeneration:1,availableReplicas:1}}};
+  const items=path.endsWith('/nodes')?f.nodes:path.endsWith('/pods')?f.pods:path.endsWith('/persistentvolumes')?f.volumes:
+   path.endsWith('/clusters')?[cluster('paused-stg')]:path.endsWith('/deployments')?deployments:[];
+  return{status:200,data:{items}};
+ };
+ const metric=async url=>({ok:true,json:async()=>({status:'success',data:{resultType:'vector',result:url.searchParams.get('query').includes('filesystem')?f.disk:f.memory}})});
+ const admit=stagingAdmission(k,{prometheusUrl:'http://metrics',provisioning:{...f.settings,namespace:'test',stagingCapacity:{enabled:true},projectCapacity:{enabled:true}}},metric);
+ const projects=[{record:stage('paused-stg')}];
+ for(const annotations of [{'hmlab.io/subscription-paused':'true'},{'hmlab.io/staging-idle-stopped':'2026-11-29T00:00:00Z'}]) {
+  deployments=[deployment('paused-stg',annotations)];
+  assert.equal((await admit({project:'new-project',production:true,projects})).node,'worker');
+ }
+ deployments=[deployment('paused-stg',{},1)];
+ await assert.rejects(admit({project:'new-project',production:true,projects}),/still starting or needs recovery/);
+ deployments=[deployment('paused-stg',{})];
+ await assert.rejects(admit({project:'new-project',production:true,projects}),/still starting or needs recovery/);
+});

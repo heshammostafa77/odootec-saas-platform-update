@@ -2434,7 +2434,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           if (record && !record.data.deleting && !record.data.saasRetirement && retryState(record.data)?.due)
             await retryManagedNow(record.data.saasOrderId,{mode:'same',automatic:true});
         }, {label:'retrying the subscription setup'});
-      } catch { console.error('Managed SaaS: provisioning will retry.'); }
+      } catch (error) { console.error('Managed SaaS: provisioning will retry:', String(error?.message || error).slice(0, 300)); }
       finally { setTimeout(tick,5000).unref(); }
     };
     let cursor = 0;
