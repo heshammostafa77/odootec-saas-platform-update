@@ -92,6 +92,11 @@ github:
     # organization here after installing the App on it.
     accounts: [heshammostafa07, OdooTec]
   provisioning:
+    # CPU booked per demo (2026-11-30, see environments/hmlab/values-hmlab-platform-modules.yaml). Demos
+    # averaged 0.08 cores for Odoo and 0.04 for PostgreSQL over 7 days; limits are unchanged.
+    cpuRequests:
+      production: {odoo: 100m, database: 100m}
+      staging: {odoo: 50m, database: 50m}
     # Build, backup and import jobs reach only their own environment's database, through the per-environment policy
     # the portal creates for each job; the shared build-pod rule to every database is not rendered (audit run 7).
     scopedJobDatabaseEgress: true

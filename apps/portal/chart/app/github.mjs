@@ -1084,7 +1084,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           {workers, cronThreads:cronThreadsOf(app.args), podMemoryMiB:desired.odooMemoryMiB});
         if (problem) return [409,{error:'The subscription\'s Odoo Workers limits do not fit '+desired.odooMemoryMiB+' MiB: '+problem+' Lower the worker limits in the portal first.'}];
       }
-      const resources = saasWorkloadResources(desired);
+      const resources = saasWorkloadResources(desired, config.provisioning);
       const compute = [
         {path:workload(pilot), value:deployment.data, body:{spec:{template:{spec:{containers:
           deployment.data.spec.template.spec.containers.map(c=>c.name==='odoo'?{...c,resources:{...c.resources,limits:{...c.resources?.limits,...resources.odoo.limits}}}:c)

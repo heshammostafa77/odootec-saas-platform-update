@@ -1,4 +1,4 @@
-import {productionResources} from './staging-capacity.mjs';
+import {resourceProfile} from './staging-capacity.mjs';
 
 export const saasSizingDefaults = {
   databaseGiB: 2, backupGiB: 2,
@@ -37,11 +37,12 @@ export function demoSaasSizing(input) {
   return Object.fromEntries(entries.map(([key]) => [key,values[key]]));
 }
 
-export function saasWorkloadResources(sizing) {
+export function saasWorkloadResources(sizing, settings) {
+  const profile = resourceProfile(settings, true);
   return {
-    ...productionResources,
-    odoo: {...productionResources.odoo, limits:{cpu:sizing.odooCpuMillis+'m', memory:sizing.odooMemoryMiB+'Mi'}},
-    database: {...productionResources.database, limits:{cpu:sizing.postgresCpuMillis+'m', memory:sizing.postgresMemoryMiB+'Mi'}}
+    ...profile,
+    odoo: {...profile.odoo, limits:{cpu:sizing.odooCpuMillis+'m', memory:sizing.odooMemoryMiB+'Mi'}},
+    database: {...profile.database, limits:{cpu:sizing.postgresCpuMillis+'m', memory:sizing.postgresMemoryMiB+'Mi'}}
   };
 }
 
