@@ -414,9 +414,9 @@ test('Store provisions a managed subscription and restores active and retired ba
 
   // HMLAB refuses an order whose approved template no longer matches the release (422): the Store fails it at once,
   // alerts the administrators and lets them delete the request (provisioning drill, 2026-11-30).
-  const refusedOrder=await post('/subscriptions',{solution:'construction',term:1,seats:1,companyName:'Refused Co',odooSubdomain:'refused-order'},owner.cookie);
-  assert.equal(refusedOrder.status,201);
-  const refused=refusedOrder.body.subscription.id;
+  // Inserted directly: the order endpoint's per-account rate limit is already used up by this test.
+  const refused=(await db.query(`INSERT INTO subscriptions(account_id,solution,term,seats,odoo_subdomain,company_name)
+    SELECT id,'construction',1,1,'refused-order','Refused Co' FROM accounts WHERE email='managed@example.test' RETURNING id`)).rows[0].id;
   assert.equal((await post('/admin/requests/'+refused+'/decision',{decision:'approve'},admin.cookie)).body.subscription.status,'provisioning');
   const pinnedImage=release.image;
   release.image='registry.example.test/odoo@sha256:'+'d'.repeat(64);
