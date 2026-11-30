@@ -1011,6 +1011,14 @@ drive) and **ZFS pool health**, each Healthy / Warning / Failing with icon and r
   980 PROs run firmware `3B2QGXA7` (known spare-loss fault) and show spare 81/82/52/89 %; nvme1 and nvme3
   have 18 and 76 media errors. Details and recommendation: [doc 17](handover/17-nvme-card-maintenance.md).
 
+## External-disk backup: fourth run on the WD My Passport (2026-11-30)
+
+`providers/hmlab/ext-backup/run.sh` now also dumps the Billing, Demos and demos-engine databases and
+excludes `demos-projects` (demo Odoo instances). Ran onto the **WD My Passport** only, 18:46–18:57 UTC,
+**24 GB**, etcd rev 28173415 (418 MB), registry **345/345 tags**, all five dumps read back, VM images
+verified, disk unmounted. The Seagate disk still holds 2026-11-26 as its latest. Details:
+[doc 16, Fourth run](handover/16-external-disk-backup-plan.md#fourth-run-2026-11-30).
+
 ## External-disk backup: third run on both disks (2026-11-26)
 
 `providers/hmlab/ext-backup/run.sh` (unchanged) ran onto **both external disks**. Each now

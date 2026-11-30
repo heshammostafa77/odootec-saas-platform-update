@@ -2,8 +2,8 @@
 
 [Index](00-index.md) · [Infrastructure inventory](03-infrastructure-inventory.md) · [Operations runbook](11-operations-runbook.md)
 
-Status: **latest backup 2026-11-26 on both disks** (see [Third run](#third-run-2026-11-26)); earlier
-runs 2026-11-21 (see [Second run](#second-run-2026-11-21)); first
+Status: **latest backup 2026-11-30 on the WD My Passport** (see [Fourth run](#fourth-run-2026-11-30)); 2026-11-26 on
+both disks (see [Third run](#third-run-2026-11-26)); earlier runs 2026-11-21 (see [Second run](#second-run-2026-11-21)); first
 backup 2026-11-19 (see [First run](#first-run-2026-11-19)). It went onto
 the owner's existing data disk in a plain folder; the rest of this document is the original plan.
 Repeat runs and the second disk use `providers/hmlab/ext-backup/run.sh`.
@@ -84,6 +84,21 @@ table-data entries), VM 201 and 9000 images decrypted and `zstd -t` tested, `SHA
 Both disks were unmounted, `/mnt/hmlab-ext` removed, and no temporary files were left on `k8s-cp01` or
 `hmlab2`. Odoo instances still excluded. Free space afterwards: 1.7 TB (My Passport) and 1.8 TB (Seagate). The run grew about 10 GB
 in five days, mostly registry images (215 → 282 tags).
+
+## Fourth run (2026-11-30)
+
+Onto the **WD My Passport 4 TB** (`sdc1`) only, 18:46:04–18:57:22 UTC (11 min 18 s), 24 GB. `run.sh`
+now also dumps the Billing (`odootec-billing/odootec-billing-db`, `odootec_billing`), Demos
+(`odootec-demos/odootec-demos-db`, `odootec_demos`) and demos engine
+(`demos-engine/demos-engine-catalog`, database `platform`, file `db-demos_engine_catalog`) databases, and
+excludes `demos-projects` (demo Odoo instances) like the other Odoo namespaces.
+
+etcd rev 28173415, 4,174 keys, 418 MB. Registry 345/345 tags. Dumps read back by `pg_restore -l`:
+`platform` 12, `odootec_store` 12, `odootec_billing` 3, `odootec_demos` 11, `demos_engine_catalog` 4
+table-data entries. VM 201 (2 min 31 s) and 9000 images decrypted and `zstd -t` tested, `SHA256SUMS`
+written. Disk unmounted, `/mnt/hmlab-ext` removed, no temporary files left on `k8s-cp01` or `hmlab2`.
+1.7 TB free afterwards. The RustFS bucket (Barman prefixes, including `odootec-billing-db/`) is still not
+mirrored; the direct dumps cover those databases. The Seagate disk's latest copy is still 2026-11-26.
 
 **Next runs:** plug the disk into `hmlab2` and mount it at `/mnt/hmlab-ext` (exFAT:
 `mount -t exfat -o noatime,uid=0,gid=0,fmask=0077,dmask=0077 /dev/sdX<n> /mnt/hmlab-ext`). On
