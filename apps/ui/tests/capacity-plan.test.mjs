@@ -42,3 +42,7 @@ test('the largest-node-failure view matches the overcommit rule', () => {
   assert.equal(mix.blocked, null);
   assert.deepEqual(mix.placed, {projects:4, staging:1});
 });
+
+test('the largest-node-failure count also respects a configured limit', () => {
+  assert.deepEqual(maxIfLargestFails(plan, plan.kinds[1]), {count:2, limiting:'The configured limit'});
+});
