@@ -3,6 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: shadcn/ui on Create project, Infrastructure and Settings, wider content — `platform-ui-preview` 147 (2026-12-01, owner approved)
+
+- **What:** PR #638 (`103f0e4`, only `apps/ui/src/sh/sh.css`) styles the Create project wizard, Infrastructure and Settings
+  screens with shadcn/ui and widens the content area (cap 2200px, 12-24px side padding) in the shadcn build only.
+  Package 308,976 bytes (cap 320 KiB).
+- **Deploy:** `platform-ui-preview` 146 → **147** with `--reuse-values --rollback-on-failure`; no other release changed.
+- **Checked signed out:** `/projects`, `/infrastructure`, `/ui-preview/` return 200 with the new bundle; `/ui-classic/` unchanged; `/login` 303.
+  Signed-in screens are for the owner to confirm.
+- **Rollback:** `helm rollback platform-ui-preview 146 -n hmlab-platform` (shadcn build of #635); 145 is the old classic design.
+
 ## Deployed: shadcn/ui is the live portal UI; old sign-in page retired — `platform-ui-preview` 146, `platform-setup` 348, `hmlab-terminal-assets` 7, new `ui-classic` 1 (2026-12-01, owner approved per step)
 
 - **What:** PR #635 (`14f2149`, shadcn/ui build `VITE_UI_DESIGN=sh`) now serves `/projects` and `/infrastructure`;
