@@ -22,3 +22,29 @@
   --color-mute: var(--mute); --color-mute-bg: var(--mute-bg);
   --radius-lg: 12px; --radius-xl: 16px;
 }
+
+/* Branch list, branch tabs and commit history: the existing markup (and its drag-to-merge handlers)
+   is kept, restyled with shadcn/ui utilities. Selectors are one step more specific than sd.css. */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .branches { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:p-4 tw:shadow-sm; }
+  .branches .branch-filter { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .branches .branch-group > h2 { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .branches .branch-entry { @apply tw:rounded-lg tw:border tw:border-transparent; }
+  .branches .branch-entry:hover { @apply tw:bg-muted; }
+  .branches .branch-entry:has([aria-current=page]) { @apply tw:border-primary tw:bg-accent; }
+  .branches .branch-name { @apply tw:text-sm tw:font-semibold; }
+  .branches .branch-label, .branches .branch-version { @apply tw:text-muted-foreground; }
+  .branch-main .branch-heading h2 { @apply tw:text-3xl tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .branch-main .pb-eyebrow { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .branch-main .branch-tabs { @apply tw:border-b tw:border-border; }
+  .branch-main .branch-tabs .menu-item { @apply tw:text-sm tw:text-muted-foreground; }
+  .branch-main .branch-tabs .menu-item[aria-current="page"] { @apply tw:font-semibold tw:text-primary; }
+  .branch-main .branch-tabs .menu-item[aria-current="page"]::after { @apply tw:bg-primary; }
+  .history-day h2 { @apply tw:text-base tw:font-semibold; }
+  .history-rows { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .commit-row + .commit-row { @apply tw:border-t tw:border-border; }
+  .commit-avatar { @apply tw:rounded-full tw:bg-primary tw:font-semibold tw:text-primary-foreground; }
+  .commit-line { @apply tw:rounded-md tw:border-0 tw:bg-muted; }
+  .history-pagination { @apply tw:flex tw:items-center tw:justify-center tw:gap-2; }
+  .history-pagination .sh-page { @apply tw:px-3 tw:py-1.5; }
+}

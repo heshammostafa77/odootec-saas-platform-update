@@ -19,3 +19,4 @@ export const launchpad=design==='lp';
 // Create project as a step-by-step wizard (Sidebar Studio keeps one page, in a side sheet).
 export const wizard=pipeline||commandConsole||splitDetail||launchpad;
 if(typeof document!=='undefined')document.documentElement.dataset.design=shadcn?'sd':design;
+if(typeof document!=='undefined'&&shadcn)document.documentElement.dataset.ui='shadcn';
