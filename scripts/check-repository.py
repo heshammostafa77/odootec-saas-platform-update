@@ -72,7 +72,7 @@ for raw in names.split(b'\0'):
     portal_assets = {'projects.html', 'infrastructure.html', 'infrastructure-ui.js', 'index.html',
                      'project-monitor.json', 'github.mjs', 'server.mjs',
                      'builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs',
-                     'saas-updates.mjs', 'managed-saas.mjs', 'development-instances.mjs', 'project-shell.mjs', 'proxmox-monitor.mjs'}
+                     'saas-updates.mjs', 'managed-saas.mjs', 'development-instances.mjs'}
     portal_asset = path.parent == pathlib.PurePosixPath('apps/portal/chart/app') and path.stem in portal_assets
     terminal_dirs = {pathlib.PurePosixPath('apps/portal/chart/terminal')}
     if path.suffix == '.gz' and (portal_asset or path.parent in terminal_dirs):
