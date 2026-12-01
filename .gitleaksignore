@@ -1,0 +1,2 @@
+# False positive: a fake request token in a test fixture of PR 657 (replaced in the next commit; the commit stays in the PR history).
+9489a44975717401efba94b4059002017885ae59:apps/portal/tests/test_upgrade_runner.py:generic-api-key:20
