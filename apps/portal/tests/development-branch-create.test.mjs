@@ -7,7 +7,7 @@ const builds = readFileSync(new URL('../chart/app/builds.mjs', import.meta.url),
 
 test('Development branches stop counting toward the limit after the retention window (Odoo.sh style, 3 days)', () => {
   assert.match(github, /developmentRetentionDays \?\? 3\) \* 86400000/);
-  assert.match(github, /builtDevelopmentBranches\(data\.name, developmentRetentionMs\)/);
+  assert.match(github, /builtDevelopmentBranches\(data\.name, developmentRetentionMs\(\)\)/);
   assert.match(builds, /builtDevelopmentBranches=async\(project,sinceMs=0,now=Date\.now\(\)\)/);
   assert.match(builds, /!sinceMs\|\|now-at<=sinceMs/);
 });

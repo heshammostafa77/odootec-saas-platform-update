@@ -372,7 +372,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // Development branches: branches that still exist on GitHub and have Development builds.
   // Production and Staging branches never count; a branch already counted keeps building.
   // Development builds older than this stop counting toward the limit (Odoo.sh keeps development builds about 3 days).
-  const developmentRetentionMs = (config.provisioning.developmentRetentionDays ?? 3) * 86400000;
+  const developmentRetentionMs = () => (config.provisioning?.developmentRetentionDays ?? 3) * 86400000;
   async function developmentLimitReached(pilot, event) {
     if (pilot.parentStateName || /^0+$/.test(event.after || '')) return null;
     return developmentLimitMessage(pilot, event.ref.slice('refs/heads/'.length));
@@ -381,7 +381,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const data = pilot.record.data;
     const limit = projectLimits(data).development;
     const staging = new Set(stagingEnvironments(data).map(stage => stage.branch));
-    const built = new Set(await builds.builtDevelopmentBranches(data.name, developmentRetentionMs));
+    const built = new Set(await builds.builtDevelopmentBranches(data.name, developmentRetentionMs()));
     if (built.has(branch)) return null;
     const candidates = [...built].filter(name => name !== data.branch && !staging.has(name));
     if (candidates.length < limit) return null;
