@@ -4,6 +4,7 @@
 // so every push, Rebuild or pod restart starts again from a new database. An instance is removed lifetimeDays
 // (3) after its last build, and starts only when the platform has room for it (developmentAdmission).
 import { createHash } from 'node:crypto';
+import { developmentRelease } from './branch-releases.mjs';
 
 export const DEVELOPMENT_OF = 'hmlab.io/development-of';
 export const DEVELOPMENT_BRANCH = 'hmlab.io/development-branch';
@@ -48,11 +49,14 @@ export const developmentEligible = data => Boolean(data?.provisioned && !data.de
 // Shell and cleanup work on it. `development: true` tells it apart from Staging, which also has parentStateName.
 export function developmentPilot(parent, branch, provisioning = {}) {
   const name = developmentName(parent.project, branch);
+  // A branch that chose its own Odoo version (branch-releases.mjs) carries that release, so provisioning, Connect
+  // and the runtime follow it; a branch that follows Production keeps Production's data unchanged.
+  const { release, own } = developmentRelease(provisioning, parent.record.data, branch);
   return {
     ...parent, project: name, stateName: parent.stateName + '-' + name, parentStateName: parent.stateName,
-    development: true, developmentBranch: branch, stagingPending: false,
+    development: true, developmentBranch: branch, stagingPending: false, ...(own && { developmentRelease: release.id }),
     host: name + '.' + provisioning.baseDomain, workloadDeployment: name + '-odoo',
-    record: { ...parent.record, data: { ...parent.record.data, branch, proxyMode: provisioning.proxy?.mode || 'nginx', provisioned: 'true' } }
+    record: { ...parent.record, data: { ...parent.record.data, ...(own && { odooRelease: release.id, odooVersion: release.version }), branch, proxyMode: provisioning.proxy?.mode || 'nginx', provisioned: 'true' } }
   };
 }
 

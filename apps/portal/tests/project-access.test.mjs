@@ -12,8 +12,8 @@ function fixture(extra={},creators=null,services={}){
  const parent={metadata:{name:'project-sample',resourceVersion:'1',labels:{'hmlab.io/project-record':'true'}},data:{name:'sample',host:'production.example.com',repository:'https://github.com/owner/sample',fullName:'owner/sample',repositoryId:'1',branch:'PRD',provisioned:'true',stagingEnvironments:JSON.stringify([stage]),collaborators:JSON.stringify([{id:20,login:'developer',role:'developer'},{id:30,login:'admin',role:'admin'}])}};
  const other={...clone(parent),metadata:{...parent.metadata,name:'project-other'},data:{...parent.data,name:'other',collaborators:'[]'}};
  const records=[parent,other],writes=[],reads=[];
- const build=(id,branch,environment,project='sample')=>({metadata:{name:'build-'+id.repeat(32),labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id:'build-'+id.repeat(32),project,branch,environment,phase:'failed',createdAt:'2026-11-10T00:00:00Z'})}});
- const builds=[build('a','PRD','sample'),build('b','STG-one',stage.name),build('c','STG-other','other-stg','other')];
+ const build=(id,branch,environment,project='sample',development=false)=>({metadata:{name:'build-'+id.repeat(32),labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id:'build-'+id.repeat(32),project,branch,environment,phase:'failed',createdAt:'2026-11-10T00:00:00Z',...(development&&{development:true})})}});
+ const builds=[build('a','PRD','sample'),build('b','STG-one',stage.name),build('c','STG-other','other-stg','other'),build('d','dev-one','sample','sample',true),build('e','dev-one','other','other',true)];
  const k=async(path,body,method=body?'POST':'GET')=>{
   reads.push(path);
   if(body){writes.push({path,body,method});const r=records.find(r=>path.endsWith('/'+r.metadata.name));if(r&&method==='PATCH'){if(body.metadata.resourceVersion!==r.metadata.resourceVersion)return {status:409};Object.assign(r.data,body.data);r.metadata.resourceVersion=String(Number(r.metadata.resourceVersion)+1);return {status:200,data:clone(r)};}return {status:201,data:clone(body)};}
@@ -125,6 +125,16 @@ test('branch log source selection preserves Staging access and restricts import 
  assert.equal((await f.call(base+'STG-one&source=import')).status,403);
  assert.equal((await f.call(base+'STG-one&source=import',{login:'admin',id:30})).status,200);
  assert.equal((await f.call(base+'STG-one&source=unrecognized')).status,400);
+ // A Development branch: the pip log of its own builds, with or without a running instance; never another project's.
+ const admin={login:'admin',id:30};
+ assert.equal((await f.call(base+'dev-one&source=pip')).status,403);
+ const development=await f.call(base+'dev-one&source=pip',admin);
+ assert.equal(development.status,200);
+ assert.equal(development.body.context,'Build build-'+'d'.repeat(32));
+ const none=await f.call(base+'dev-none&source=pip',admin);
+ assert.equal(none.status,200);
+ assert.match(none.body.message,/No dependency checks/);
+ assert.equal((await f.call(base+'dev-one&source=import',admin)).status,404);
  assert.equal(f.writes.length,0);
 });
 

@@ -13,6 +13,7 @@ import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
 import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentFailure, developmentResources, developmentSettings } from './development-instances.mjs';
 import { effectiveDevelopmentSettings } from './development-settings.mjs';
+import { branchVersion, developmentRelease } from './branch-releases.mjs';
 import { cacheName, checkRequirements, dependencyJob, dependencyKey, dependencySettings, pipFailure, publishedResult, rootRequirements, unsupportedReason, validImage } from './python-deps.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
@@ -233,11 +234,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
       commits: (event.commits || []).slice(-100).map(c => ({ id: c.id, message: String(c.message || '').slice(0, 300), date: c.timestamp, author: String(c.author?.username || c.author?.name || '').slice(0, 100) })),
-      version: pilot.record.data.odooVersion || '20.0',
+      version: branchVersion(settings, pilot.record.data, branch, development ? 'development' : 'production'),
       // Demo engine: the exact pinned template commit is built; the template branch may move on.
       ...(pilot.record.data.saasDemo === 'true' && !development && !pilot.parentStateName && { pinned: true }),
       environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production',
-      ...(!development && pilot.parentStateName && !pilot.stagingPending && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
+      ...(!development && pilot.parentStateName && !pilot.stagingPending && !pilot.stagingRehearsal && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
     const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
       name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
     }, data: { state: JSON.stringify(state) } });
@@ -255,7 +256,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       phase: 'failed', message: String(message).slice(0, 300), createdAt: now, updatedAt: now, development: true, refused: true,
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
       author: String(event.head_commit?.author?.username || event.head_commit?.author?.name || event.pusher?.name || '').slice(0, 100),
-      commits: [], version: pilot.record.data.odooVersion || '20.0', environmentType: 'development' };
+      commits: [], version: branchVersion(settings, pilot.record.data, branch, 'development'), environmentType: 'development' };
     const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
       name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
     }, data: { state: JSON.stringify(state) } });
@@ -970,11 +971,25 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       // Staging mirrors Production: when Production runs another pinned Odoo platform image (for example one with a
       // newer platform module), this build checks and rolls out on Production's image. The old image stays in
       // state.previous, so a failed rollout restores it.
-      if (!state.development && state.environment !== state.project) {
+      // An upgrade rehearsal Staging (stage.release) runs a newer release than Production and keeps its own image.
+      if (!state.development && state.environment !== state.project && !environment.stagingRehearsal) {
         const production = await k(deployments + '/' + state.project + '-odoo');
         const template = production.status === 200 && production.data?.spec?.template;
         const image = template && (template.metadata?.annotations?.[baseImageAnnotation] || template.spec?.containers?.find(c => c.name === 'odoo')?.image);
         if (image && image !== baseImage && /@sha256:[a-f0-9]{64}$/.test(image)) state = { ...state, image, baseImage: image };
+      }
+      // A Development branch with its own Odoo version (branch-releases.mjs) builds on that catalog release: its
+      // image, addons path, shared-state module and pull secret replace Production's in this build's template.
+      if (state.development) {
+        const { release, own } = developmentRelease(settings, environment.record.data, state.branch);
+        if (own) {
+          const spec = state.previous.template.spec;
+          const module = spec.volumes?.find(v => v.name === 'module');
+          if (release.sharedStateConfigMap && module?.configMap) module.configMap.name = release.sharedStateConfigMap;
+          spec.imagePullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
+          state = { ...state, image: release.image, baseImage: release.image, version: release.version,
+            addonsPath: (release.addonsPath || '/mnt/extra-addons').split(',').filter(p => p !== '/mnt/project-addons').join(',') };
+        }
       }
       const sizing = state.environment === state.project && environment.record.data.saasSizing;
       const storage = withGrowableStorage(state.environment !== state.project ? {...settings,...stagingStorage(settings)} : sizing
@@ -1013,7 +1028,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         if (ownClaim.status === 200) await checkWorkerDisk(state, true);
       }
       // A first Staging build already runs on the fork's fresh import.
-      if (state.freshData && (state.fresh || state.environment === state.project)) delete state.freshData;
+      // Never copy Production's data into an upgrade rehearsal: it runs a newer Odoo version.
+      if (state.freshData && (state.fresh || state.environment === state.project || environment.stagingRehearsal)) delete state.freshData;
       if (state.freshData) {
         const production = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.project + '-db');
         if (!production.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
@@ -1372,9 +1388,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
     } finally { running = false; }
   }
-  async function dependencyLog(project, branch, environment) {
+  // development: the branch's own Development builds (they run in the Production environment's name, so the branch alone tells them apart).
+  async function dependencyLog(project, branch, environment, development = false) {
     const state = (await all()).map(record => JSON.parse(record.data.state))
-      .filter(build => build.project === project && build.branch === branch && build.environment === environment && !build.development)
+      .filter(build => build.project === project && build.branch === branch && (development ? build.development === true : build.environment === environment && !build.development))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     if (!state) return { pod: null, logs: '', message: 'No dependency checks have been recorded for this branch.' };
     const context = 'Build ' + state.id;

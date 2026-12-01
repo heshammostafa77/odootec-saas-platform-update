@@ -9,8 +9,8 @@ const sourceLabels = {
 };
 type LogSource = keyof typeof sourceLabels;
 
-// odooOnly: a Development instance has the Odoo log only (no dependency check or import logs).
-export function OdooLogs({project,branch,demo,canReadImports,saas=false,odooOnly=false}:{project:string;branch:string;demo:boolean;canReadImports:boolean;saas?:boolean;odooOnly?:boolean}){
+// A Development branch has the Odoo log and its builds' pip log (no import logs: canReadImports is false there).
+export function OdooLogs({project,branch,demo,canReadImports,saas=false}:{project:string;branch:string;demo:boolean;canReadImports:boolean;saas?:boolean}){
   const [source,setSource]=useState<LogSource>('odoo');
   const [search,setSearch]=useState(''),[level,setLevel]=useState<Level>('all'),[paused,setPaused]=useState(false);
   const resource=useRemote((saas?'/api/saas-subscription-logs?':'/api/project-logs?')+new URLSearchParams({project,branch,source}),parseOdooLogs,5000,demo,'',!paused,12000);
@@ -40,7 +40,7 @@ export function OdooLogs({project,branch,demo,canReadImports,saas=false,odooOnly
         atEnd.current=true;
       }}>
         <option value="odoo">{sourceLabels.odoo}</option>
-        {!saas&&!odooOnly&&<option value="pip">{sourceLabels.pip}</option>}
+        {!saas&&<option value="pip">{sourceLabels.pip}</option>}
         {canReadImports&&<option value="import">{sourceLabels.import}</option>}
       </select>
       <input type="search" aria-label="Search logs" placeholder="Search logs…" value={search} onChange={e=>setSearch(e.target.value)}/>

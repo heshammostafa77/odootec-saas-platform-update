@@ -44,6 +44,8 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
+import { rehearsalGate, upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
+import { BranchReleaseError, stageRelease, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
 import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
 import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
@@ -307,11 +309,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   function stagingPilot(pilot, stage) {
+    // An upgrade rehearsal Staging runs its own newer release on an empty database (project-upgrade.mjs).
+    const rehearsal = stageRelease(config.provisioning, pilot.record.data, stage);
     return {
-      ...pilot, project: stage.name,
+      ...pilot, ...(rehearsal && { stagingRehearsal: rehearsal.id }), project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
       parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
-      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
+      record: { ...pilot.record, data: { ...pilot.record.data, ...(rehearsal && { odooRelease: rehearsal.id, odooVersion: rehearsal.version }), branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
   }
 
@@ -428,7 +432,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   // "+" on Development (Odoo.sh style): create the GitHub branch from any branch of the project and build it at once.
-  async function createDevelopmentBranch(pilot, source, branch) {
+  async function createDevelopmentBranch(pilot, source, branch, release = 'inherit') {
     const { data } = pilot.record;
     if (pilot.parentStateName || !pilot.dynamic || !config.provisioning.buildsEnabled) return [409, { error: 'Development branches can only be created from a portal project.' }];
     if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,59}$/.test(branch) || branch.includes('..') || branch.endsWith('/') || branch.endsWith('.lock')) return [422, { error: 'Enter a branch name of up to 60 letters, numbers, dots, slashes or hyphens.' }];
@@ -446,8 +450,32 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     let head;
     try { head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access); }
     catch (error) { if (error.status === 404) return [404, { error: 'The source branch ' + source + ' was not found on GitHub.' }]; throw error; }
+    // The Odoo version of the new branch (branch-releases.mjs) is saved before the branch exists, so its first build
+    // already uses it; 'inherit' follows Production. A failure below puts the record back.
+    const recordPath = projectMaps + '/' + pilot.record.metadata.name;
+    const setRelease = async value => {
+      const latest = await catalogRequest(recordPath);
+      if (latest.status !== 200) throw new Error('Could not read the project settings.');
+      const next = withBranchRelease(config.provisioning, latest.data.data, branch, value === 'inherit' ? null : value);
+      if (next === (latest.data.data.branchReleases || '{}') ) return false;
+      const saved = await catalogRequest(recordPath, { metadata: { resourceVersion: latest.data.metadata.resourceVersion }, data: { branchReleases: next } }, 'PATCH');
+      if (saved.status !== 200) throw Object.assign(new Error('Project settings changed. Retry.'), { conflict: true });
+      return true;
+    };
+    if (release !== 'inherit' && !developmentEligible(data)) return [409, { error: 'This project keeps one Odoo version.' }];
+    let releaseSaved = false;
+    if (release !== 'inherit' || branchReleases(data)[branch]) {
+      try { releaseSaved = await setRelease(release); }
+      catch (error) {
+        if (error instanceof BranchReleaseError) return [422, { error: error.message }];
+        if (error.conflict) return [409, { error: error.message }];
+        throw error;
+      }
+    }
+    const undoRelease = async () => { if (releaseSaved) await setRelease('inherit').catch(() => {}); };
     try { await apiRequest(repo + '/git/refs', access, 'POST', { ref: 'refs/heads/' + branch, sha: head.commit.sha }); }
     catch (error) {
+      await undoRelease();
       if (error.status === 403) return [403, { error: 'GitHub requires Contents write access to create the branch. Create it on GitHub and push, or enable that permission for the app.' }];
       if (error.status === 422) return [409, { error: 'A branch named ' + branch + ' already exists. Choose another name.' }];
       throw error;
@@ -458,10 +486,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return [200, 201, 202].includes(status) ? [201, { branch }] : [status, body];
   }
 
-  async function forkStaging(pilot, source, branch) {
+  async function forkStaging(pilot, source, branch, { rehearsal } = {}) {
     const { data, metadata } = pilot.record;
     if (data.saasRestore && data.saasPhase!=='ready') return [409,{error:'Finish activating the restored instance before creating Staging.'}];
-    if (!data.provisioned || data.deleting || subscriptionPaused(data) || source !== data.branch ||
+    // An upgrade rehearsal (project-upgrade.mjs) forks from a Development branch and copies no Production data.
+    if (!data.provisioned || data.deleting || subscriptionPaused(data) || (rehearsal ? !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(source || '') || source === data.branch : source !== data.branch) ||
         !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,47}$/.test(branch || '') || branch === source) {
       return [400, { error: 'Choose Production as the source and enter a different branch name with up to 48 letters, numbers, or hyphens.' }];
     }
@@ -487,8 +516,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } catch (error) { if (error.status !== 404) throw error; }
       const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access);
       const deployment = await kubernetes(workload(pilot));
-      if (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
-          !deployment.data?.status?.availableReplicas) {
+      if (!rehearsal && (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
+          !deployment.data?.status?.availableReplicas)) {
         return [409, { error: 'Wait for the current Production commit to finish deploying before copying its database.' }];
       }
       let capacityPlan;
@@ -497,7 +526,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
       if (!await storageAvailable(name, stagingStorage(config.provisioning))) return [409, noStorage];
-      stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
+      stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha,
+        ...(rehearsal && { rehearsal: true, release: rehearsal.release }) };
       const saved = await catalogRequest(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
@@ -2313,6 +2343,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       ...(() => { const d = projectDevelopmentDefaults(state?.data);
         return { developmentOnCommit: d.onCommit, developmentTests: d.tests, developmentTestTags: d.testTags,
           developmentBranchSettings: pilot.parentStateName ? {} : branchDevelopmentSettings(state?.data) }; })(),
+      // Odoo version per Development branch (branch-releases.mjs): the versions a branch may choose, and the branches that did.
+      ...(!pilot.parentStateName && pilot.dynamic && developmentEligible(state?.data) ? { releaseChoices: choosableReleases(config.provisioning, state.data).map(({ id, version }) => ({ id, version })),
+        branchReleases: Object.fromEntries(Object.keys(branchReleases(state.data)).map(name => [name, developmentRelease(config.provisioning, state.data, name)])
+          .filter(([, chosen]) => chosen.own).map(([name, chosen]) => [name, { id: chosen.release.id, version: chosen.release.version }])) } : {}),
       ...(pilot.parentStateName && !pilot.stagingPending ? idleStatus(deployment, (await latestBuilds()).get(pilot.project), idleDays) : {}),
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
@@ -2329,6 +2363,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         console.error('Development instances:', pilot.project, error.message); return []; }))
         .map(instance => ({ ...developmentView(instance, developmentPilot(pilot, instance.branch, config.provisioning).host,
           developmentSettings(config.provisioning).lifetimeDays),
+          odooVersion: branchVersion(config.provisioning, state.data, instance.branch, 'development'),
           connect: true, canShell: Boolean(canMonitor && config.provisioning?.shellEnabled), canLogs: Boolean(canMonitor) })) : [],
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
@@ -2708,9 +2743,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     cleanupDevelopment:async(pilot,branch)=>{const removed=await removeDevelopment(pilot,branch);
       try {
         const latest=await catalogRequest(projectMaps+'/'+pilot.record.metadata.name);
-        if(latest.status===200&&branchDevelopmentSettings(latest.data.data)[branch])
-          await catalogRequest(projectMaps+'/'+pilot.record.metadata.name,{metadata:{resourceVersion:latest.data.metadata.resourceVersion},
-            data:{developmentBranchSettings:withBranchSettings(latest.data.data,branch,null)}},'PATCH');
+        const cleaned=latest.status===200&&{...(branchDevelopmentSettings(latest.data.data)[branch]&&{developmentBranchSettings:withBranchSettings(latest.data.data,branch,null)}),
+          ...(branchReleases(latest.data.data)[branch]&&{branchReleases:withBranchRelease(config.provisioning,latest.data.data,branch,null)})};
+        if(cleaned&&Object.keys(cleaned).length)
+          await catalogRequest(projectMaps+'/'+pilot.record.metadata.name,{metadata:{resourceVersion:latest.data.metadata.resourceVersion},data:cleaned},'PATCH');
       } catch(error){console.error('Branch Settings cleanup:',error.message);}
       return removed;}});
   if(branchCleanup && config.enabled){
@@ -2770,7 +2806,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2933,7 +2969,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         const target = await branchPilot(parent, url.searchParams.get('branch') || parent.record.data.branch);
         if (!target) { send(404, { error: 'This environment has no Odoo instance.' }); return true; }
-        const [status, body] = await odooConnectUsers(target, parent.record.data.odooVersion);
+        const [status, body] = await odooConnectUsers(target, target.record?.data?.odooVersion || parent.record.data.odooVersion);
         send(status, body);
       } else if (path === '/github/connect' && req.method === 'GET') {
         if (!session || !role && !projectAdministrator) {
@@ -3047,6 +3083,39 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             {by:session.login, label:'renaming the project'}, () =>
             renameProduction(url.searchParams.get('project'), url.searchParams.get('rename')));
           send(status, body);
+          return true;
+        }
+        // The Odoo version of one Development branch (branch-releases.mjs): a release id from the catalog, or
+        // `inherit` to follow Production again. Production and Staging change version only through an upgrade.
+        if (url.searchParams.has('branchRelease')) {
+          const q = url.searchParams, branch = q.get('branch'), value = q.get('branchRelease');
+          const pilot = (await dynamicProjects()).find(candidate => candidate.project === q.get('project'));
+          let invalid = null;
+          if (!branch || !/^[A-Za-z0-9._/-]{1,200}$/.test(branch) || branch.startsWith('-') || branch.includes('..')) invalid = 'Invalid branch name.';
+          else if (value !== 'inherit' && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(value)) invalid = 'Choose an Odoo version.';
+          if (invalid) send(422, { error: invalid });
+          else if (!pilot || pilot.record.data.deleting) send(404, { error: 'Project unavailable.' });
+          else if (branch === pilot.record.data.branch || stagingEnvironments(pilot.record.data).some(s => s.branch === branch))
+            send(409, { error: 'Only Development branches can choose another Odoo version. Production and Staging keep the version of their database.' });
+          else if (!developmentEligible(pilot.record.data)) send(409, { error: 'This project keeps one Odoo version.' });
+          else {
+            let data;
+            try { data = { branchReleases: withBranchRelease(config.provisioning, pilot.record.data, branch, value === 'inherit' ? null : value) }; }
+            catch (error) { if (!(error instanceof BranchReleaseError)) throw error; send(422, { error: error.message }); return true; }
+            const [status, body] = await locked([projectScope(pilot.project)], { by: session.login, label: 'changing a branch Odoo version' }, async () => {
+              const before = developmentRelease(config.provisioning, pilot.record.data, branch).release?.id;
+              const result = await catalogRequest(projectMaps + '/' + pilot.record.metadata.name, {
+                metadata: { resourceVersion: pilot.record.metadata.resourceVersion }, data }, 'PATCH');
+              if (result.status !== 200) return [409, { error: 'Project settings changed. Refresh and retry.' }];
+              const saved = { ...pilot.record.data, ...data };
+              const after = developmentRelease(config.provisioning, saved, branch).release;
+              // The running instance was built for the old version (image, shared-state module, database): remove it.
+              // The next push or Rebuild creates it again on the new version.
+              const removed = before !== after?.id && await removeDevelopment(pilot, branch).catch(() => false);
+              return [200, { branch, odooRelease: after?.id || null, odooVersion: after?.version || null, inherit: !branchReleases(saved)[branch], instanceRemoved: Boolean(removed) }];
+            });
+            send(status, body);
+          }
           return true;
         }
         // Development branch settings (development-settings.mjs): the project defaults, or with `branch` one
@@ -3173,7 +3242,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!pilot || !builds) { send(404, {error:'This project does not support automatic production builds.'}); return true; }
         const operation = async () => {
           try {
-            const result = await mergeBranchCode({pilot, source:url.searchParams.get('source'), target:url.searchParams.get('target') || undefined,
+            const result = await mergeBranchCode({provisioning:config.provisioning,pilot, source:url.searchParams.get('source'), target:url.searchParams.get('target') || undefined,
               stages:stagingEnvironments(pilot.record.data),expired:subscriptionPaused,mergedBy:session.login,buildLock,kubernetes,apiRequest,installationToken,listBuilds:(project,branch)=>builds.list(project,branch),
               ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],baseSha:url.searchParams.get('baseSha'),headSha:url.searchParams.get('headSha')}})});
             if (result.merged) {
@@ -3195,6 +3264,22 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             {by:session.login, label:'merging ' + source + ' into ' + target}, operation)
           : await operation();
         send(status,body);
+      } else if (path === '/api/project-upgrade' && req.method === 'GET') {
+        // Upgrade tab (project-upgrade.mjs): read-only readiness for moving Production to a newer Odoo version.
+        if (!session || !projectAdministrator) { send(403, {error:'Only project administrators can see the upgrade readiness.'}); return true; }
+        const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName) { send(404, {error:'Project unavailable.'}); return true; }
+        const data = pilot.record.data, heads = {}, listed = {};
+        const branches = upgradeCandidates(config.provisioning, data);
+        if (branches.length && builds) {
+          const access = await installationToken(data.fullName);
+          await Promise.all(branches.map(async branch => {
+            try { heads[branch] = (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(branch), access)).commit.sha; } catch { return; }
+            listed[branch] = await builds.list(pilot.project, branch).catch(() => []);
+          }));
+        }
+        const stored = backups && data.provisioned ? await backups.list(pilot.project, data.branch).catch(() => null) : null;
+        send(200, upgradeReadiness({provisioning:config.provisioning, data, heads, builds:listed, backups:stored?.backups || []}));
       } else if (path === '/api/project-production-branch' && ['GET','POST'].includes(req.method)) {
         // Change Production branch (production-branch.mjs, docs/PRODUCTION-BRANCH-CHANGE.md). Production keeps its data.
         if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
@@ -3207,7 +3292,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           try {
             // Re-read under the lock: the record must be the one the change is checked against.
             const fresh = (await dynamicProjects()).find(p => p.project === pilot.project) || pilot;
-            const preview = await productionBranchPreview({pilot:fresh, target:url.searchParams.get('branch'), stages:stagingEnvironments(fresh.record.data),
+            const preview = await productionBranchPreview({provisioning:config.provisioning,pilot:fresh, target:url.searchParams.get('branch'), stages:stagingEnvironments(fresh.record.data),
               expired:subscriptionPaused, buildLock, kubernetes, apiRequest, installationToken, listBuilds:(project,branch)=>builds.list(project,branch),
               hasActive:async project => Boolean(await builds.hasActive(project) || imports && await imports.hasActive(project)),
               backupsReady:Boolean(backups && config.provisioning.backups?.preUpdateBackup !== false),
@@ -3334,6 +3419,31 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
          }
         });
         send(status,body);
+      } else if (path === '/api/project-upgrade-rehearsal' && req.method === 'POST') {
+        // Upgrade rehearsal (project-upgrade.mjs): a Staging at a newer Odoo version on an empty database, built from a
+        // Development branch that already runs that version. Production data is never copied.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only project administrators can create an upgrade rehearsal.' }); return true;
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName || !builds) { send(404, { error: 'Project unavailable.' }); return true; }
+        const source = url.searchParams.get('source') || '', branch = url.searchParams.get('branch') || '';
+        const [status, body] = await locked([envScope(pilot.project, branch), envScope(pilot.project, pilot.record.data.branch), CAPACITY],
+          { by: session.login, label: 'creating the upgrade rehearsal ' + branch }, async () => {
+            for (let attempt = 0, current = pilot; ; attempt++) {
+              const data = current.record.data;
+              let head = '';
+              try { head = (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(source), await installationToken(data.fullName))).commit.sha; } catch { /* gate refuses */ }
+              const gate = rehearsalGate({ provisioning: config.provisioning, data, source, head,
+                builds: head ? await builds.list(current.project, source).catch(() => []) : [], stages: stagingEnvironments(data) });
+              if (gate.error) return [409, { error: gate.error }];
+              const result = await forkStaging(current, source, branch, { rehearsal: { release: gate.release.id } });
+              if (result[0] !== 409 || result[1]?.error !== 'The project changed. Retry the fork.' || attempt >= 3) return result;
+              current = (await dynamicProjects()).find(candidate => candidate.project === pilot.project);
+              if (!current) return [404, { error: 'Project unavailable.' }];
+            }
+          });
+        send(status, body);
       } else if (path === '/api/staging-fork' && req.method === 'POST') {
         if (!session || !projectAdministrator ||
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
@@ -3367,7 +3477,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         else {
           const branch = url.searchParams.get('branch') || '';
           const [status, body] = await locked([envScope(pilot.project, branch)], {by:session.login, label:'creating Development ' + branch},
-            () => createDevelopmentBranch(pilot, url.searchParams.get('source') || '', branch));
+            () => createDevelopmentBranch(pilot, url.searchParams.get('source') || '', branch, url.searchParams.get('release') || 'inherit'));
           send(status, body);
         }
       } else if (path === '/api/project-size' && ['GET', 'POST'].includes(req.method)) {
@@ -3545,7 +3655,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         if (branch !== pilot.record.data.branch) {
           const stage = stagingEnvironments(pilot.record.data).find(stage => stage.configured && stage.branch === branch);
-          // A Development branch has Odoo logs while its live instance runs; no dependency or import logs.
+          // A Development branch has Odoo logs while its live instance runs, and the pip log of its builds; no import logs.
+          if (!stage && source === 'pip') {
+            send(200, builds ? await builds.dependencyLog(name, branch, null, true) :
+              { logs: '', pod: null, message: 'Dependency checks are unavailable for this branch.' });
+            return true;
+          }
           const target = stage ? stagingPilot(pilot, stage) : source === 'odoo' ? await branchPilot(pilot, branch) : null;
           if (!target) {
             send(404, { error: 'This branch has no deployed Odoo instance.' });

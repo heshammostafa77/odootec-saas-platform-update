@@ -1,3 +1,4 @@
+import { branchVersion } from './branch-releases.mjs';
 import { randomBytes } from 'node:crypto';
 import { notReadyReason } from './project-merge.mjs';
 
@@ -47,7 +48,7 @@ export function changeBackupComment(change) { return ('Before Production branch 
 
 // Read-only preview with every gate, or (with confirm) the reviewed SHAs to change to.
 export async function productionBranchPreview({ pilot, target, stages, expired, buildLock, kubernetes, apiRequest, installationToken,
-  listBuilds, hasActive, backupsReady, pendingDeletion = () => false, confirm }) {
+  listBuilds, hasActive, backupsReady, pendingDeletion = () => false, confirm, provisioning }) {
   const data = pilot.record.data, current = data.branch;
   if (data.saasOrderId || data.saasWorkspaceOrderId || data.saasDemo === 'true') fail('SaaS subscriptions always build from PRD; their Production branch cannot change.', 400);
   if (!data.provisioned || data.deleting || expired(data)) fail('This project is suspended, deleting, or not provisioned.');
@@ -55,6 +56,12 @@ export async function productionBranchPreview({ pilot, target, stages, expired, 
   if (!validBranch(target) || target === current) fail('Choose a Development branch other than the current Production branch.', 400);
   if (stages.some(s => s.branch === target))
     fail(target + ' is a Staging branch. Delete its Staging environment first (Branch Settings, Delete Staging keeps the Git branch); it then becomes a Development branch you can make Production.', 400);
+  // Production keeps its database, so the new branch must run Production's Odoo version (branch-releases.mjs).
+  // Moving Production to another version is an upgrade, which is a separate operation.
+  const targetVersion = branchVersion(provisioning, data, target, 'development');
+  if (targetVersion !== (data.odooVersion || '20.0'))
+    fail(target + ' runs Odoo ' + targetVersion + ' but Production runs Odoo ' + (data.odooVersion || '20.0') + '. Set ' + target + ' to Odoo ' + (data.odooVersion || '20.0') +
+      ' in its Branch Settings and let its checks pass on that version. Moving Production to another version is an upgrade, not a branch change.', 409);
   if (pendingDeletion(target) || pendingDeletion(current)) fail('A branch deletion is pending for ' + (pendingDeletion(target) ? target : current) + '. Wait for it to finish.');
   if (!backupsReady) fail('Off-site backups must be enabled (with the pre-update backup) before the Production branch can change, because the change always takes a Before Production branch change backup.');
   const token = await installationToken(data.fullName), repo = '/repos/' + data.fullName;

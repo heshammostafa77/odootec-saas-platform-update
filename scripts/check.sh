@@ -48,6 +48,15 @@ if command -v helm >/dev/null 2>&1; then
   reg=$(helm template hmlab-registry ./providers/hmlab/registry/chart -n hmlab-platform -f providers/hmlab/registry/values-hmlab.yaml)
   [ "$(printf '%s\n' "$reg" | grep -c 'runAsNonRoot: true')" = 2 ] || { echo 'Registry containers must set runAsNonRoot'; exit 1; }
   [ "$(printf '%s\n' "$reg" | grep -cE 'image: .+@sha256:[0-9a-f]{64}')" = 2 ] || { echo 'Registry images must be digest-pinned'; exit 1; }
+  # Python package images (docs/PYTHON-REQUIREMENTS.md) must pass the workload admission policy, digest-pinned only.
+  helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
+    -f environments/hmlab/values-hmlab-github.yaml | sh scripts/python.sh -c "
+import re, sys
+pattern = re.search(r\"c\.image\.matches\(r'([^']*)'\)\", sys.stdin.read()).group(1)
+image = 'registry.dev.odootec.com/project-deps/build-e2e-test'
+ok = re.match(pattern, image + '@sha256:' + 'a' * 64) and not re.match(pattern, image + ':latest') and \
+    not re.match(pattern, 'registry.dev.odootec.com/project-deps/a/b@sha256:' + 'a' * 64)
+sys.exit(0 if ok else 'The workload policy must admit digest-pinned project-deps/<project> images only')"
   # HMLAB portal must not create or delete PersistentVolumes (security review N1).
   pvrules=$(helm template platform-setup ./apps/portal/chart -n hmlab-platform -f environments/hmlab/values-hmlab.yaml \
     -f environments/hmlab/values-hmlab-github.yaml -f environments/hmlab/values-hmlab-capacity.yaml |
