@@ -7,6 +7,6 @@ rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
 let total=0;
 function visit(dir){for(const entry of readdirSync(dir,{withFileTypes:true})){const path=resolve(dir,entry.name);if(entry.isDirectory()){visit(path);continue;}const name=relative(dist,path).split(sep).join('/');if(name!=='index.html'&&!/^assets\/[a-zA-Z0-9_.-]+\.(js|css|woff2|png)$/.test(name))throw Error('Unexpected preview build asset');const data=gzipSync(readFileSync(path),{level:9});total+=data.length;const destination=resolve(out,name.replaceAll('/','__')+'.gz');writeFileSync(destination,data);}}
 visit(dist);copyFileSync(resolve(root,'server.mjs'),resolve(out,'server.mjs'));total+=statSync(resolve(out,'server.mjs')).size;
-// 280 KiB leaves room under the 1 MiB ConfigMap limit after base64 (+33 %); fonts and logo add about 63 KiB.
-if(total>280*1024)throw Error('Preview package exceeds the independent ConfigMap budget');
+// 320 KiB (raised from 280 on 2026-12-01 for the shadcn/ui build, approved by Hesham) still leaves room under the 1 MiB ConfigMap limit after base64 (+33 %, about 427 KiB); fonts and logo add about 63 KiB.
+if(total>320*1024)throw Error('Preview package exceeds the independent ConfigMap budget');
 console.log('Packaged static UI preview: '+total+' bytes; no credentials or API implementation');

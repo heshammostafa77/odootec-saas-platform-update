@@ -41,7 +41,7 @@ assets under chart/runtime. Keep package-lock.json committed. Never commit
 node_modules, generated assets, browser sessions or credentials. The separate
 chart has no RBAC, mounted service-account token, Secrets or persistent storage;
 its only ingress is Envoy on port 8080 and it has no egress. Static packaging is
-bounded to 280 KiB (JS, CSS, the self-hosted Console fonts and the OdooTec logo). Its image defaults to the existing cached Node 24 Alpine.
+bounded to 320 KiB (JS, CSS, the self-hosted Console fonts and the OdooTec logo). Its image defaults to the existing cached Node 24 Alpine.
 
 ## Intentional deployment
 
@@ -216,6 +216,7 @@ replaces the live `/projects` UI. Each is a build-time variant with its own path
 | `ui-cc` · `/ui-cc/` | Command Console | `UI_BASE=/ui-cc/ VITE_UI_DESIGN=cc npm run package` |
 | `ui-ss` · `/ui-ss/` | Sidebar Studio | `UI_BASE=/ui-ss/ VITE_UI_DESIGN=ss npm run package` |
 | `ui-sd` · `/ui-sd/` | Split Detail | `UI_BASE=/ui-sd/ VITE_UI_DESIGN=sd npm run package` |
+| `ui-sh` · `/ui-sh/` | shadcn/ui on Split Detail | `UI_BASE=/ui-sh/ VITE_UI_DESIGN=sh npm run package` |
 | `ui-lp` · `/ui-lp/` | Launchpad | `UI_BASE=/ui-lp/ VITE_UI_DESIGN=lp npm run package` |
 
 The default build (no variables) is the classic design at `/ui-preview/`, so
@@ -289,3 +290,11 @@ with a dark header.
 All redesign homes show what the classic Projects page shows: Projects by GitHub
 users as a separate group, the creator and Trial badge, and the "GitHub
 disconnected" warning (`src/redesign-parts.tsx`).
+
+shadcn/ui adoption (`VITE_UI_DESIGN=sh`, `src/sh/`): Hesham chose shadcn/ui with Tailwind on 2026-12-01.
+It is adopted one screen at a time in its own build, so every existing design and the live `/projects`
+build stay unchanged and are the rollback (commit `740e367` is the last main commit before it).
+Tailwind v4 is loaded only in this build, prefixed `tw:` and without its global reset; semantic colours
+(`bg-card`, `text-muted-foreground`, ...) map to the Console tokens so light and dark follow the
+theme toggle. Primitives live in `src/sh/ui.tsx`. Converted so far: the project page header
+(`src/sh/ProjectHeader.tsx`), branch list, branch tabs, status badges, pagination, commit history, Connect menu, toolbar, build log dialog, Projects home and the signed-out landing page. Drag-to-merge and all handlers are unchanged. The static package cap is now 320 KiB.

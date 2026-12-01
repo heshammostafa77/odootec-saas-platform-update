@@ -1,0 +1,129 @@
+/* shadcn/ui design (VITE_UI_DESIGN=sh, ui-sh). Tailwind utilities only, prefixed tw: and without
+   Tailwind's global reset, so the existing portal styles are unaffected. Semantic colours point at
+   the OdooTec Console tokens, so light and dark mode follow the portal's theme toggle. */
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw);
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--fg-3);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-fg);
+  --color-accent: var(--accent-soft);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--focus);
+  --color-ok: var(--ok); --color-ok-bg: var(--ok-bg);
+  --color-info: var(--info); --color-info-bg: var(--info-bg);
+  --color-warn: var(--warn); --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad); --color-bad-bg: var(--bad-bg);
+  --color-mute: var(--mute); --color-mute-bg: var(--mute-bg);
+  --radius-lg: 12px; --radius-xl: 16px;
+}
+
+/* Branch list, branch tabs and commit history: the existing markup (and its drag-to-merge handlers)
+   is kept, restyled with shadcn/ui utilities. Selectors are one step more specific than sd.css. */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .branches { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:p-4 tw:shadow-sm; }
+  .branches .branch-filter { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .branches .branch-group > h2 { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .branches .branch-entry { @apply tw:rounded-lg tw:border tw:border-transparent; }
+  .branches .branch-entry:hover { @apply tw:bg-muted; }
+  .branches .branch-entry:has([aria-current=page]) { @apply tw:border-primary tw:bg-accent; }
+  .branches .branch-name { @apply tw:text-sm tw:font-semibold; }
+  .branches .branch-label, .branches .branch-version { @apply tw:text-muted-foreground; }
+  .branch-main .branch-heading h2 { @apply tw:text-3xl tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .branch-main .pb-eyebrow { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .branch-main .branch-tabs { @apply tw:border-b tw:border-border; }
+  .branch-main .branch-tabs .menu-item { @apply tw:text-sm tw:text-muted-foreground; }
+  .branch-main .branch-tabs .menu-item[aria-current="page"] { @apply tw:font-semibold tw:text-primary; }
+  .branch-main .branch-tabs .menu-item[aria-current="page"]::after { @apply tw:bg-primary; }
+  .history-day h2 { @apply tw:text-base tw:font-semibold; }
+  .history-rows { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .commit-row + .commit-row { @apply tw:border-t tw:border-border; }
+  .commit-avatar { @apply tw:rounded-full tw:bg-primary tw:font-semibold tw:text-primary-foreground; }
+  .commit-line { @apply tw:rounded-md tw:border-0 tw:bg-muted; }
+  .history-pagination { @apply tw:flex tw:items-center tw:justify-center tw:gap-2; }
+  .history-pagination .sh-page { @apply tw:px-3 tw:py-1.5; }
+}
+
+/* Connect menu, branch toolbar and popovers, and the build log dialog (same markup, shadcn/ui look). */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .pb-button, .branch-heading .refresh { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-4 tw:text-sm tw:font-semibold tw:text-foreground; }
+  .pb-button:hover:not(:disabled) { @apply tw:bg-muted; }
+  .pb-button.pb-danger:not(:disabled) { @apply tw:text-bad; }
+  a.connect, button.connect-toggle, .branch-heading .connect { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .connect-split .connect-main { @apply tw:rounded-e-none; }
+  .connect-split .connect-toggle { @apply tw:rounded-s-none tw:border-s tw:border-primary-foreground/30; }
+  .connect-menu, .pb-clone-panel { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:p-3 tw:text-foreground tw:shadow-lg; }
+  .connect-menu-title { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .connect-menu-search, .pb-clone-panel input { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .connect-menu li a { @apply tw:rounded-lg; }
+  .connect-menu li a:hover, .connect-menu li a:focus { @apply tw:bg-accent; }
+  .cc-menu-item { @apply tw:rounded-lg tw:text-sm; }
+  .build-log-dialog { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:text-foreground tw:shadow-lg; }
+  .build-log-dialog::backdrop { background: var(--scrim); }
+  .build-log-title h2 { @apply tw:text-lg tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .build-log-status { @apply tw:rounded-full tw:border-0 tw:bg-muted tw:px-2.5 tw:py-0.5 tw:text-xs tw:font-semibold; }
+  .build-log-status--passed { @apply tw:bg-ok-bg tw:text-ok; }
+  .build-log-status--failed { @apply tw:bg-bad-bg tw:text-bad; }
+  .build-log-status--warning, .build-log-status--pending { @apply tw:bg-warn-bg tw:text-warn; }
+  .build-log-tabs { @apply tw:border-b tw:border-border; }
+  .build-log-tabs button { @apply tw:text-sm tw:text-muted-foreground; }
+  .build-log-tabs button[aria-selected="true"] { @apply tw:border-primary tw:font-semibold tw:text-primary; }
+}
+
+/* Projects home (Split Detail list and detail panes). The teal accent of Split Detail becomes the
+   OdooTec berry so every converted screen shares one accent in light and dark. */
+:root[data-ui="shadcn"] body.console { --sd-teal: var(--accent); --sd-teal-soft: var(--accent-soft); --sd-teal-line: var(--accent-line); }
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .sd-list, .sd-detail { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .sd-list-head h1, .sd-detail-head h2 { @apply tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .sd-list-head h1 { @apply tw:text-2xl; }
+  .sd-detail-head h2 { @apply tw:text-3xl; }
+  .sd-list-head .primary, .sd-open, .sd-placeholder .primary { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .sd-list-head .icon-only { @apply tw:rounded-lg tw:border tw:border-input tw:bg-card tw:text-foreground; }
+  .sd-list .search { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .sd-tabs { @apply tw:rounded-lg tw:bg-muted; }
+  .sd-tabs button[aria-pressed="true"] { @apply tw:bg-card tw:text-foreground tw:shadow-sm; }
+  .sd-row { @apply tw:rounded-lg; }
+  .sd-row:hover { @apply tw:bg-muted; }
+  .sd-row[aria-pressed="true"] { @apply tw:border-primary tw:bg-accent; }
+  .sd-row .pb-avatar, .sd-big { @apply tw:rounded-full tw:bg-primary tw:text-primary-foreground; }
+  .sd-big { @apply tw:rounded-xl tw:bg-ok-bg tw:text-ok; }
+  .sd-detail h3 { @apply tw:text-[11px] tw:font-medium tw:tracking-widest tw:text-muted-foreground; }
+  .sd-env { @apply tw:rounded-lg tw:border tw:border-border tw:bg-muted; }
+  .sd-env-production { @apply tw:border-primary tw:bg-accent; }
+  .sd-env-empty { @apply tw:bg-transparent; }
+  .sd-last { @apply tw:rounded-lg tw:border tw:border-border; }
+  .sd-facts { @apply tw:border-t tw:border-border; }
+  .sd-allowance { @apply tw:rounded-lg tw:bg-muted; }
+}
+
+/* Signed-out landing page and sign-in. The dark hero and preview mock-up keep their look; the buttons
+   and every section below it use the shadcn/ui card, button and accordion styling. */
+:root[data-ui="shadcn"] body.console .landing {
+  .landing-cta { @apply tw:h-11 tw:rounded-lg tw:bg-primary tw:px-6 tw:text-base tw:font-semibold tw:text-primary-foreground; box-shadow: 0 8px 24px -8px var(--accent); }
+  .landing-signin { @apply tw:h-9 tw:rounded-lg tw:border tw:border-white/30 tw:bg-white/10 tw:px-4 tw:text-sm tw:font-semibold; }
+  .landing-refresh { @apply tw:text-sm tw:underline tw:underline-offset-4; }
+  .landing-intro h1 { font-family: var(--font); }
+  .landing-preview { @apply tw:rounded-xl tw:shadow-lg; }
+  .landing-eyebrow { @apply tw:text-xs tw:font-medium tw:tracking-widest; }
+  .landing-section h2 { @apply tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .landing-features article, .landing-split > div { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .landing-features h3, .landing-how h3 { @apply tw:text-base tw:font-semibold; }
+  .landing-icon { @apply tw:rounded-lg tw:bg-accent tw:text-primary; }
+  .landing-how li { @apply tw:rounded-xl tw:border tw:border-border tw:bg-muted; }
+  .landing-how li > span { @apply tw:bg-primary tw:text-primary-foreground; }
+  .landing-glance { @apply tw:rounded-xl tw:border tw:border-border; }
+  .landing-glance li { @apply tw:bg-muted; }
+  .landing-glance strong, .landing-split-title { font-family: var(--font); @apply tw:font-semibold; }
+  .landing-planned { @apply tw:rounded-lg; }
+  .landing-report { @apply tw:rounded-xl tw:border tw:border-border tw:bg-accent; }
+  .landing-report-link { @apply tw:h-9 tw:rounded-lg tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; display: inline-flex; align-items: center; }
+  .landing-faq details { @apply tw:border-b tw:border-border; }
+  .landing-faq summary { @apply tw:text-base tw:font-medium; }
+  .landing-faq summary::after { @apply tw:text-primary; }
+}

@@ -32,11 +32,12 @@ import {Launchpad} from './lp/Launchpad';
 // Each design's styles ship only in its own build: VITE_UI_DESIGN is replaced at build time, so the
 // other branches (and their CSS files) are dropped. The classic build loads none of them.
 const designEnv=import.meta.env.VITE_UI_DESIGN;
-if(designEnv==='pb'||designEnv==='cc'||designEnv==='ss'||designEnv==='sd'||designEnv==='lp')await import('./redesign.css');
-if(designEnv==='pb'||designEnv==='sd'||designEnv==='lp')await import('./pb/pb.css');
+if(designEnv==='pb'||designEnv==='cc'||designEnv==='ss'||designEnv==='sd'||designEnv==='lp'||designEnv==='sh')await import('./redesign.css');
+if(designEnv==='pb'||designEnv==='sd'||designEnv==='lp'||designEnv==='sh')await import('./pb/pb.css');
 if(designEnv==='cc')await import('./cc/cc.css');
 if(designEnv==='ss')await import('./ss/ss.css');
-if(designEnv==='sd')await import('./sd/sd.css');
+if(designEnv==='sd'||designEnv==='sh')await import('./sd/sd.css');
+if(designEnv==='sh')await import('./sh/sh.css');
 if(designEnv==='lp')await import('./lp/lp.css');
 
 function ProjectCard({project,demo,navigate}:{project:Project;demo:boolean;navigate:Navigate}){
