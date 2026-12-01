@@ -16,7 +16,8 @@ test('settings are validated: standard modules turn tests off, a list needs modu
   assert.equal(validateDevelopmentSettings({ modulePolicy: 'standard', tests: 'tags', testTags: '/x' }).tests, 'off');
   assert.deepEqual(validateDevelopmentSettings({ modulePolicy: 'selected', modules: ' a, b ,a' }).modules, ['a', 'b']);
   assert.deepEqual(validateDevelopmentSettings({ modulePolicy: 'all', modules: 'a' }).modules, [], 'modules only for a list');
-  for (const bad of [{ onCommit: 'update' }, { modulePolicy: 'everything' }, { modulePolicy: 'selected' },
+  assert.equal(validateDevelopmentSettings({ onCommit: 'update' }).onCommit, 'update');
+  for (const bad of [{ onCommit: 'later' }, { modulePolicy: 'everything' }, { modulePolicy: 'selected' },
     { modulePolicy: 'selected', modules: 'bad name' }, { tests: 'some' }, { tests: 'tags', testTags: '' }])
     assert.throws(() => validateDevelopmentSettings(bad), SettingsError, JSON.stringify(bad));
   assert.equal(parseTestTags(' /sale:TestSale.test_a , -slow ,post_install[a,b] , at_install/web'),
@@ -38,7 +39,7 @@ test('a branch keeps its own copy until it returns to the defaults; invalid stor
   assert.deepEqual(branchDevelopmentSettings({ developmentBranchSettings: '{"a":{"onCommit":"bad"},"b":{"onCommit":"none"}}' }),
     { b: { onCommit: 'none', modulePolicy: 'all', modules: [], tests: 'modules', testTags: '' } });
   assert.deepEqual(branchDevelopmentSettings({ developmentBranchSettings: '[1]' }), {});
-  assert.throws(() => withBranchSettings(project, 'x', { onCommit: 'update' }), SettingsError);
+  assert.throws(() => withBranchSettings(project, 'x', { onCommit: 'later' }), SettingsError);
 });
 
 test('the portal honours Do nothing, saves branch copies and passes the test choice to builds', () => {

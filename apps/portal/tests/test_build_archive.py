@@ -293,4 +293,31 @@ class RetestModules(unittest.TestCase):
                                  ['helpdesk', 'sale'])
 
 
+    def test_develop_updates_a_kept_database_once_per_commit(self):
+        base = {'BUILD_DEVELOPMENT': 'true', 'FRESH_DATABASE': 'true', 'BUILD_REVISION': 'b' * 40, 'BUILD_DEMO_DATA': 'true'}
+        for update, stored, expect_run in [('true', 'a' * 40, True), ('true', 'b' * 40, False), ('false', 'a' * 40, False)]:
+            with self.subTest(update=update, stored=stored), patch.dict(os.environ, {**base, 'BUILD_DEVELOPMENT_UPDATE': update}), \
+                    patch.object(runner, 'database_modules', return_value={'base': '1.0'}), \
+                    patch.object(runner, 'development_revision', side_effect=lambda value=None: stored if value is None else None) as revision, \
+                    patch.object(runner, '_execute') as execute, patch.object(runner.subprocess, 'run') as run:
+                seen = {}
+                execute.side_effect = lambda check: seen.update(fresh=os.environ['FRESH_DATABASE'], demo=os.environ['BUILD_DEMO_DATA'])
+                runner.develop()
+                self.assertEqual(execute.called, expect_run)
+                run.assert_not_called()  # demo logins are locked only on a new database
+                if expect_run:
+                    self.assertEqual(seen, {'fresh': 'false', 'demo': 'false'}, 'no demo data and no reinstall on a kept database')
+                    revision.assert_called_with('b' * 40)
+
+    def test_develop_initializes_a_new_database_and_records_its_commit(self):
+        with patch.dict(os.environ, {'BUILD_DEVELOPMENT': 'true', 'FRESH_DATABASE': 'true', 'BUILD_REVISION': 'c' * 40,
+                                     'BUILD_ADDONS_PATH': '/mnt/extra-addons'}), \
+                patch.object(runner, 'database_modules', return_value={}), patch.object(runner, '_execute') as execute, \
+                patch.object(runner, 'development_revision') as revision, patch.object(runner.subprocess, 'run') as run:
+            runner.develop()
+            execute.assert_called_once_with(False)
+            run.assert_called_once()
+            revision.assert_called_with('c' * 40)
+
+
 if __name__ == '__main__': unittest.main()

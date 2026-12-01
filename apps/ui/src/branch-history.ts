@@ -89,6 +89,10 @@ export function cloneCommand(repository:string|null,branch:string){if(!repositor
 // Revalidate commits once when a new push appears, not on every rollout phase.
 export function historyRevision(builds:Build[],deployedRevision:string){return JSON.stringify([deployedRevision,...new Set(builds.map(build=>build.sha).filter(Boolean))].sort());}
 // A Development branch's live instance as the environment the branch page shows (address, Connect, Shell, Logs).
+// A Development branch with no running instance: never shows the Production environment's status, revision or address.
+export function idleDevelopmentEnvironment(project:Project):Project{
+  return {...project,host:'',ready:false,revision:'',message:'',expiresAt:'',connect:false,canShell:false,canMonitor:false,building:false,provisioning:false,staging:[],development:[]};
+}
 export function developmentEnvironment(project:Project,instance:DevelopmentInstance):Project{
   return {...project,name:instance.name,host:instance.host,branch:instance.branch,ready:instance.ready,revision:instance.revision,message:instance.message,
     connect:instance.connect,canShell:instance.canShell,canMonitor:false,building:false,provisioning:false,staging:[],development:[]};

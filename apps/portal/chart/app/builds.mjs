@@ -660,12 +660,18 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const spec = template.spec;
     const budget = developmentResources(settings);
     spec.volumes = (spec.volumes ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle', 'devdb'].includes(v.name));
-    spec.volumes.push(...sourceSpec(state).volumes, { name: 'devdb', emptyDir: { sizeLimit: developmentInstances.databaseSize } });
+    // "Update the existing build" keeps the database on the instance's own volume (<name>-devdb); otherwise it lives in
+    // the pod's scratch space and every build starts on a new one.
+    const instanceName = template.metadata?.labels?.['hmlab.io/project'];
+    spec.volumes.push(...sourceSpec(state).volumes, state.developmentOnCommit === 'update'
+      ? { name: 'devdb', persistentVolumeClaim: { claimName: instanceName + '-devdb' } }
+      : { name: 'devdb', emptyDir: { sizeLimit: developmentInstances.databaseSize } });
     spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
     const app = spec.containers.find(c => c.name === 'odoo');
     app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     const install = { ...odoo(state, 'develop', app), name: 'install', resources: budget.install };
+    if (state.developmentOnCommit === 'update') install.env = [...(install.env || []), { name: 'BUILD_DEVELOPMENT_UPDATE', value: 'true' }];
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
@@ -674,7 +680,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       { ...local('if ! test -s /devdb/data/PG_VERSION; then initdb -D /devdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /devdb/data -h 127.0.0.1 -k /devdb -c shared_buffers=64MB -c max_connections=50'),
         name: 'postgres', restartPolicy: 'Always', resources: budget.postgres,
         startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 60 } },
-      { ...local("psql -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'odoo'\" | grep -q 1 || createdb odoo"), name: 'database' },
+      // A Rebuild of an instance with a kept database drops it once (a marker on the volume), not on every pod restart.
+      { ...local((state.developmentReset && state.developmentOnCommit === 'update'
+        ? 'if ! test -e /devdb/reset-' + state.id + '; then dropdb --if-exists odoo && touch /devdb/reset-' + state.id + '; fi; ' : '') +
+        "psql -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'odoo'\" | grep -q 1 || createdb odoo"), name: 'database' },
       install];
     hardenOdooPod(spec, state.version);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
@@ -694,15 +703,29 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         spec: { podSelector: { matchLabels: { 'hmlab.io/project': instance.name } }, policyTypes: ['Ingress'], ingress: [{
           from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(frame) === 'envoy-only' ? 8069 : 8080 }] }] }
       }, 'POST', [201, 409]);
+      const claim = core + '/persistentvolumeclaims/' + instance.name + '-devdb';
+      // Update mode: the kept database's volume (labelled with the instance, so removal takes it along).
+      if (state.developmentOnCommit === 'update') {
+        const existing = await k(claim);
+        if (![200, 404].includes(existing.status)) throw Error('Could not check the Development database volume.');
+        state.developmentKept = existing.status === 200 && !state.developmentReset;
+        if (!state.developmentKept) await checked(core + '/persistentvolumeclaims', { apiVersion: 'v1', kind: 'PersistentVolumeClaim',
+          metadata: { name: instance.name + '-devdb', labels: { 'hmlab.io/project': instance.name } },
+          spec: { accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,
+            resources: { requests: { storage: developmentInstances.databaseSize } } } }, 'POST', [201, 409]);
+      }
       await checked(path, { metadata: { resourceVersion: frame.metadata.resourceVersion, labels: { [DEVELOPMENT_OF]: state.project },
         annotations: { [DEVELOPMENT_BRANCH]: state.branch, [DEVELOPMENT_BUILT_AT]: new Date().toISOString() } },
         spec: { replicas: 1, strategy: { type: 'Recreate', rollingUpdate: null }, template: developmentTemplate(state, frame.spec.template) } }, 'PATCH');
+      // Back to new builds: the kept database goes (Kubernetes deletes it once the old pod has stopped).
+      if (state.developmentOnCommit !== 'update') await checked(claim, { propagationPolicy: 'Foreground' }, 'DELETE', [200, 202, 404]);
     } catch (error) {
       return save(record, state, 'failed', 'Checks passed, but the Development instance could not start: ' + error.message);
     }
     state.developmentInstance = { name: instance.name, host: instance.host };
-    return save(record, state, 'deploying', 'Checks passed; starting the Development instance on a new database' +
-      (state.developmentDemoData ? ' with demo data' : ''));
+    return save(record, state, 'deploying', 'Checks passed; ' + (state.developmentKept
+      ? 'updating the Development instance on its kept database'
+      : 'starting the Development instance on a new database' + (state.developmentDemoData ? ' with demo data' : '')));
   }
   // Waits without holding the build queue: the instance has its own database, so other builds go on meanwhile.
   async function watchDevelopment(record, state) {
@@ -733,7 +756,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       return save(record, state, 'failed', 'Checks passed, but the Development instance could not start: ' + reason.slice(0, 1500));
     }
     if (await healthy({ ...state, environment: name })) return save(record, state, 'succeeded', 'Development instance ready at https://' + host +
-      ' on a new database' + (state.developmentDemoData ? ' with demo data' : ''));
+      (state.developmentKept ? ' on its kept database' : ' on a new database' + (state.developmentDemoData ? ' with demo data' : '')));
     if (waited > developmentInstances.startupSeconds * 1000) {
       await stop();
       return save(record, state, 'failed', 'Checks passed, but the Development instance did not become ready within ' +
@@ -820,7 +843,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         // The branch's own Settings, or the project defaults (development-settings.mjs).
         ...(() => { const own = effectiveDevelopmentSettings(environment.record.data, state.branch);
           return { developmentModulePolicy: own.modulePolicy, developmentModules: own.modules,
-            developmentTests: own.tests, developmentTestTags: own.testTags }; })(),
+            developmentTests: own.tests, developmentTestTags: own.testTags, developmentOnCommit: own.onCommit }; })(),
         // Odoo.sh-style demo data on Development builds; on unless the project switched it off.
         developmentDemoData: environment.record.data.developmentDemoData !== 'false',
         addonsPath: (app.args.find(a => a.startsWith('--addons-path='))?.split('=')[1] || '/mnt/extra-addons')
@@ -1329,7 +1352,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':rebuild:' + now).slice(0, 32), phase: 'queued', createdAt: now, updatedAt: now, enteredAt: now,
       message: type === 'staging' ? 'Rebuild queued with a fresh copy of Production data' : 'Rebuild queued for the same commit',
-      ...(type === 'staging' && { freshData: true }) };
+      ...(type === 'staging' && { freshData: true }),
+      // A Development Rebuild starts on a new database, also for "Update the existing build" (Odoo.sh).
+      ...(type === 'development' && { developmentReset: true }) };
     for (const key of ['history', 'before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };

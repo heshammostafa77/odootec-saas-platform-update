@@ -314,3 +314,48 @@ test('the portal removes expired instances under the branch lock and checks capa
   assert.match(source, /locks\.tryRun\(\[envScope\(parent\.project, instance\.branch\)\][\s\S]{0,120}removeDevelopment\(parent, instance\.branch\)/);
   assert.match(source, /developmentAdmission\(\{[\s\S]{0,200}\}\);\s*await provisionProject\(/);
 });
+
+test('"Update the existing build" keeps the database on the instance\'s own volume and upgrades it in place', async () => {
+  const claim = '/persistentvolumeclaims/' + name + '-devdb';
+  for (const kept of [false, true]) {
+    const f = fixture('checking', { state: { developmentOnCommit: 'update' }, settings: { storageClass: 'local-path' }, read: path =>
+      path.endsWith(claim) ? (kept ? { status: 200, data: { metadata: { name: name + '-devdb' } } } : { status: 404, data: {} }) : checkPassed(path) });
+    await f.pipeline.step(f.record);
+    const state = f.saved();
+    assert.equal(state.phase, 'deploying');
+    assert.match(state.message, kept ? /updating the Development instance on its kept database/ : /new database with demo data/);
+    const created = f.writes.find(w => w.path.endsWith('/persistentvolumeclaims') && w.method === 'POST');
+    if (kept) assert.equal(created, undefined, 'the kept volume is reused');
+    else {
+      assert.equal(created.body.metadata.labels['hmlab.io/project'], name, 'removed with the instance');
+      assert.equal(created.body.spec.storageClassName, 'local-path');
+      assert.equal(created.body.spec.resources.requests.storage, '2Gi');
+    }
+    assert.ok(!f.writes.some(w => w.path.endsWith(claim) && w.method === 'DELETE'));
+    const pod = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec;
+    assert.deepEqual(pod.volumes.find(v => v.name === 'devdb'), { name: 'devdb', persistentVolumeClaim: { claimName: name + '-devdb' } });
+    const env = Object.fromEntries(pod.initContainers[3].env.filter(e => 'value' in e).map(e => [e.name, e.value]));
+    assert.equal(env.BUILD_DEVELOPMENT_UPDATE, 'true');
+  }
+  // Back to "Start a new build": scratch space again, and the kept volume is deleted.
+  const f = fixture('checking', { state: { developmentOnCommit: 'build' }, read: checkPassed });
+  await f.pipeline.step(f.record);
+  assert.ok(f.writes.some(w => w.path.endsWith(claim) && w.method === 'DELETE'));
+  const pod = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec;
+  assert.ok(pod.volumes.find(v => v.name === 'devdb').emptyDir);
+  assert.ok(!pod.initContainers[3].env.some(e => e.name === 'BUILD_DEVELOPMENT_UPDATE'));
+});
+
+test('a Rebuild of a kept-database instance drops the database once, then initializes a new one', async () => {
+  const claim = '/persistentvolumeclaims/' + name + '-devdb';
+  const f = fixture('checking', { state: { developmentOnCommit: 'update', developmentReset: true }, read: path =>
+    path.endsWith(claim) ? { status: 200, data: {} } : checkPassed(path) });
+  await f.pipeline.step(f.record);
+  assert.match(f.saved().message, /new database with demo data/);
+  const database = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec.initContainers[2];
+  const script = database.command.at(-1);
+  assert.match(script, new RegExp('if ! test -e /devdb/reset-' + id + '; then dropdb --if-exists odoo && touch /devdb/reset-' + id + '; fi; '));
+  assert.match(script, /\|\| createdb odoo$/);
+  const builds = readFileSync(new URL('../chart/app/builds.mjs', import.meta.url), 'utf8');
+  assert.match(builds, /\.\.\.\(type === 'development' && \{ developmentReset: true \}\)/);
+});

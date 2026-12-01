@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 import {parseCatalog,parseDevelopment} from '../src/projects.ts';
-import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,developmentEnvironment,developmentExpiryText,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
+import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,developmentEnvironment,idleDevelopmentEnvironment,developmentExpiryText,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
 import {demoCatalog} from '../src/demo.ts';import {demoWorkspace} from '../src/demo-workspace.ts';
 const project=parseCatalog(demoCatalog).projects[0],builds=parseBuilds(demoWorkspace('/api/project-builds')),stage=project.staging[0];
 
@@ -124,4 +124,12 @@ test('the branch page says when a Development instance is removed',()=>{
  assert.equal(developmentExpiryText(null,now),'');
  assert.equal(parseDevelopment([{branch:'b',name:'n',host:'h',expiresAt:'2026-12-04T10:00:00Z'}])[0].expiresAt,'2026-12-04T10:00:00Z');
  assert.equal(parseDevelopment([{branch:'b',name:'n',host:'h',expiresAt:'soon'}])[0].expiresAt,null);
+});
+test('a Development branch without an instance never shows the Production status, revision, address or Connect',()=>{
+ const live={...project,ready:true,revision:'abc1234',host:'prod.example.test',connect:true,canShell:true};
+ const idle=idleDevelopmentEnvironment(live);
+ assert.equal(idle.name,live.name);assert.equal(idle.ready,false);assert.equal(idle.revision,'');assert.equal(idle.host,'');assert.equal(idle.canShell,false);
+ assert.notEqual(branchIndicator(live,idle,{name:'dev-x',revision:'f00d'},'Development',[]).label,'Running');
+ assert.equal(connectHref(live,idle,'Development'),null);
+ assert.match(readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8'),/kind==='Development'\?idleDevelopmentEnvironment\(project\):project/);
 });

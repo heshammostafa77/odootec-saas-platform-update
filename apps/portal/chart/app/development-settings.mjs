@@ -2,13 +2,15 @@
 // Development branch; a branch that clears "Use default development branch settings" keeps its own copy in the
 // project record's developmentBranchSettings (JSON, keyed by branch name).
 //
-//   onCommit      what a push does: 'build' (checks, then a new instance) or 'none' (no build; Rebuild still works)
+//   onCommit      what a push does: 'build' (checks, then a new instance on a new database), 'update' (checks, then the
+//                 running instance keeps its database on its own volume and is upgraded in place) or 'none' (no build;
+//                 Rebuild still works)
 //   modulePolicy  'all' repository modules, 'standard' (every standard Odoo addon and the repository; tests off),
 //                 'selected' (modules), or 'none'
 //   tests         'modules' (tests of the installed and upgraded modules), 'off', or 'tags' (testTags)
 //   testTags      Odoo --test-tags: comma-separated [-][tag][/module][:class][.method][[params]]
 
-export const ON_COMMIT = ['build', 'none'];
+export const ON_COMMIT = ['build', 'update', 'none'];
 export const MODULE_POLICIES = ['all', 'standard', 'selected', 'none'];
 export const TEST_MODES = ['modules', 'off', 'tags'];
 const MODULE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
