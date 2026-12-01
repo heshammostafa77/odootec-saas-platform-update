@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {parseBuilds,previewHref,selection} from '../src/branch-history.ts';
-import {buildEnvironment,buildElapsed,filterBuilds,rebuildable,rebuildBuild,retryChecks,RetryUncertain} from '../src/project-builds.ts';
+import {buildEnvironment,buildElapsed,cancelBuild,cancellable,filterBuilds,rebuildable,rebuildBuild,retryChecks,RetryUncertain} from '../src/project-builds.ts';
 import {demoWorkspace} from '../src/demo-workspace.ts';
 const builds=parseBuilds(demoWorkspace('/api/project-builds')),failed=builds.find(b=>b.phase==='failed'&&b.branch==='PRD');
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
@@ -53,4 +53,13 @@ test('Rebuild with fresh data asks first and says what is replaced and what is k
  assert.equal(w.confirm,'Replace STG-1 data and rebuild');
  const source=readFileSync(new URL('../src/Builds.tsx',import.meta.url),'utf8');
  assert.match(source,/onClick=\{\(\)=>type==='staging'\?setConfirmFresh\(build\):void retry\(build,true\)\}/,'only Staging asks; Development rebuilds use a new database anyway');
+});
+test('Cancel is offered only before a build changes its environment and posts one guarded request',async()=>{
+ const id='build-'+'c'.repeat(32),b={...failed,id,phase:'checking'};
+ assert.deepEqual(['queued','copying','checking','upgrading','deploying','failed','succeeded'].map(phase=>cancellable({...b,phase})),[true,true,true,false,false,false,false]);
+ assert.equal(cancellable({...b,id:'../bad'}),false);
+ let calls=0;await cancelBuild(b,async(url,init)=>{calls++;assert.equal(url,'/api/project-builds?cancel='+id);assert.equal(init.method,'POST');assert.equal(init.headers['X-HMLAB-Project'],'1');return json({build:id,phase:'failed'});});assert.equal(calls,1);
+ await assert.rejects(cancelBuild(b,async()=>json({error:'This build is changing its environment now and cannot be cancelled. Wait for it to finish.'},409)),/cannot be cancelled/);
+ await assert.rejects(cancelBuild(b,async()=>json({build:'build-'+'d'.repeat(32)})),RetryUncertain);
+ await assert.rejects(cancelBuild({...b,phase:'upgrading'},async()=>{throw Error('no request');}),/no longer be cancelled/);
 });

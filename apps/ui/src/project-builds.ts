@@ -30,6 +30,16 @@ export async function rebuildBuild(build:Build,fetcher:Fetcher=fetch):Promise<st
  return data.build;
 }
 
+// Cancel: only before a build changes its environment (queued, copying Production for Staging, or isolated checks).
+export const cancellable=(build:Build)=>['queued','copying','checking'].includes(build.phase)&&/^build-[a-f0-9]{32}$/.test(build.id);
+export async function cancelBuild(build:Build,fetcher:Fetcher=fetch):Promise<void>{
+ if(!cancellable(build))throw Error('This build can no longer be cancelled.');
+ let response:Response,data:unknown;
+ try{response=await fetcher('/api/project-builds?'+new URLSearchParams({cancel:build.id}),{method:'POST',credentials:'same-origin',headers:{'X-HMLAB-Project':'1',Accept:'application/json'}});data=await response.json();}catch{throw new RetryUncertain('Cancel could not be confirmed. Refresh the builds to see whether it stopped.');}
+ if(!response.ok)throw Error(data&&typeof data==='object'&&'error' in data&&typeof data.error==='string'?data.error:'Could not cancel the build.');
+ if(!data||typeof data!=='object'||!('build' in data)||(data as {build:unknown}).build!==build.id)throw new RetryUncertain('Cancel could not be confirmed. Refresh the builds to see whether it stopped.');
+}
+
 // Rebuild with fresh data replaces a Staging database: the confirmation says exactly what happens.
 export function freshDataWarning(staging:string,production:string){
   return {title:'Rebuild '+staging+' with fresh data?',

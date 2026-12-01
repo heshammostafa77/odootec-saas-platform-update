@@ -76,6 +76,7 @@ export function auditAction(method, path, p, input) {
     // On Staging a rebuild always starts from a fresh copy of Production; the recorder names it so.
     if (p.has('rebuild')) return { action: 'Rebuild', ...env('branch'), detail: 'Build ' + clip(get('rebuild'), 80) };
     if (p.has('retry')) return { action: 'Retry build', ...env('branch'), detail: 'Build ' + clip(get('retry'), 80) };
+    if (p.has('cancel')) return { action: 'Cancel build', ...env('branch'), detail: 'Build ' + clip(get('cancel'), 80) };
     return null;
   }
   if (path === '/api/development-branch' && method === 'POST') return { action: 'Create Development branch', ...env('branch'), detail: 'From ' + (clip(get('source'), 120) || 'Production') };

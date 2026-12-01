@@ -2841,8 +2841,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         let name=url.searchParams.get('project');
         // One build identifier per request (security audit 2026-11-28): the id authorized here is the
         // id the retry, rebuild or log action then uses, so a second id cannot select another project's build.
-        if(path==='/api/project-builds'&&['build','retry','rebuild'].filter(p=>url.searchParams.has(p)).length>1){send(400,{error:'Send one build identifier per request.'});return true;}
-        const buildId=url.searchParams.get('build')||url.searchParams.get('retry')||url.searchParams.get('rebuild');
+        if(path==='/api/project-builds'&&['build','retry','rebuild','cancel'].filter(p=>url.searchParams.has(p)).length>1){send(400,{error:'Send one build identifier per request.'});return true;}
+        const buildId=url.searchParams.get('build')||url.searchParams.get('retry')||url.searchParams.get('rebuild')||url.searchParams.get('cancel');
         if(path==='/api/project-builds'&&buildId){
           const identity=await builds.identity(buildId);
           if(name&&identity.project!==name){send(403,{error:'Project access denied.'});return true;}
@@ -2954,6 +2954,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           else if (!projectAdministrator) send(403, { error: 'Only project administrators can rebuild branches.' });
           else if (accessPilot?.record.data.saasRetirement) send(409,{error:'Subscription retirement is in progress.'});
           else { try { send(202, await builds.rebuild(url.searchParams.get('rebuild'))); } catch (error) { if (!error.status) throw error; send(error.status, { error: error.message }); } }
+        } else if (req.method === 'POST' && url.searchParams.has('cancel') && builds) {
+          // Cancel a build that has not changed anything yet (queued, copying or checking); see builds.mjs cancel().
+          if (req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') send(403, { error: 'Invalid build request.' });
+          else if (!projectAdministrator) send(403, { error: 'Only project administrators can cancel builds.' });
+          else { try { send(200, await builds.cancel(url.searchParams.get('cancel'), session.login || '')); } catch (error) { if (!error.status) throw error; send(error.status, { error: error.message }); } }
         } else if (req.method !== 'GET') send(405, { error: 'Method not allowed.' });
         else if (url.searchParams.has('build') && builds) send(200, await builds.logs(url.searchParams.get('build')));
         else {const rows=builds?await builds.list(url.searchParams.get('project'),url.searchParams.get('branch')):[];send(200,{builds:role==='developer'?rows.filter(b=>b.environmentType==='staging'&&stagingAccess(accessPilot.record.data,b.branch,stagingEnvironments)).map(({backup,...b})=>b):rows});}

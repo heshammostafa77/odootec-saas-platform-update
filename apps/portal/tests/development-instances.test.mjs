@@ -173,6 +173,13 @@ test('"All standard modules" builds get the longer limit and more memory for the
   assert.throws(() => developmentSettings({ developmentInstances: { standardMemory: 'lots' } }), /standardMemory/);
 });
 
+test('a check Job that was deleted fails its build instead of stalling the serial build queue', async () => {
+  const f = fixture('checking', { read: path => path.endsWith('/jobs/' + id + '-check') ? { status: 404, data: {} } : checkPassed(path) });
+  await f.pipeline.step(f.record);
+  assert.equal(f.saved().phase, 'failed');
+  assert.match(f.saved().message, /check Job of this build no longer exists/);
+});
+
 test('instance names, pilots, settings and eligibility', () => {
   assert.match(name, /^sample-dev-[a-f0-9]{12}$/);
   assert.notEqual(developmentName('sample', 'a'), developmentName('sample', 'b'));
