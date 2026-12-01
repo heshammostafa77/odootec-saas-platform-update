@@ -15,7 +15,8 @@ export const nginxContainerSecurity = Object.freeze({
 });
 
 // Containers built from the Odoo release image in tenant Deployments and build Jobs.
-const odooContainers = new Set(['odoo', 'source', 'build-addon']);
+// 'install': the install step of a live Development instance (development-instances.mjs).
+const odooContainers = new Set(['odoo', 'source', 'build-addon', 'install']);
 
 // Capabilities become exactly drop: [ALL]; any added capability is removed.
 const merged = (current, wanted) => ({ ...current, ...wanted, capabilities: { drop: ['ALL'] } });

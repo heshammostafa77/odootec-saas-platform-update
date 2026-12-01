@@ -10,8 +10,8 @@ import {odooRuntime} from './odoo-runtime.mjs';
 const {WebSocket,WebSocketServer}=WS;
 const account='/var/run/secrets/kubernetes.io/serviceaccount/';
 export const shellQuote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
-export function shellCommand({project,branch,production,version,addons}){
- const welcome=`ODOOTEC CLOUD\nConnected to ${production?'PRODUCTION':'STAGING'} · ${project} · ${branch}\nOdoo ${version} · Changes to this database take effect immediately.\nCommands typed in this session are recorded in its audit log.\nInput not shown on screen, such as passwords, is not recorded.\n\nUseful commands:\n  odoo-bin shell    Open the Odoo Python shell (exit to return)\n  psql              Open PostgreSQL for this environment\n  odootec-storage     Show database and PostgreSQL attachment sizes\n  odoo-restart      Restart Odoo in this pod (asks for confirmation)\n  odootec-help        Show this help\n\nUse the Logs tab for live application logs. Deploy module updates through Builds.\nRepository addons are read-only; push code through GitHub.\n`;
+export function shellCommand({project,branch,production,development=false,version,addons}){
+ const welcome=`ODOOTEC CLOUD\nConnected to ${production?'PRODUCTION':development?'DEVELOPMENT':'STAGING'} · ${project} · ${branch}\nOdoo ${version} · Changes to this database take effect immediately.\nCommands typed in this session are recorded in its audit log.\nInput not shown on screen, such as passwords, is not recorded.\n\nUseful commands:\n  odoo-bin shell    Open the Odoo Python shell (exit to return)\n  psql              Open PostgreSQL for this environment\n  odootec-storage     Show database and PostgreSQL attachment sizes\n  odoo-restart      Restart Odoo in this pod (asks for confirmation)\n  odootec-help        Show this help\n\nUse the Logs tab for live application logs. Deploy module updates through Builds.\nRepository addons are read-only; push code through GitHub.\n`;
  const rc=`export TERM=xterm-256color HISTFILE=/dev/null LANG=C.UTF-8 LC_ALL=C.UTF-8\nexport TMOUT=900\nreadonly TMOUT\nstty -echoctl 2>/dev/null || true\ncd /mnt/project-addons 2>/dev/null || cd /mnt/extra-addons\nexport PS1=${shellQuote('\\[\\e[35m\\]'+project+' ['+branch+']\\[\\e[0m\\] \\w $ ')}
 odootec-help(){ printf '%s\\n' ${shellQuote(welcome)}; }
 odoo-bin(){ if [[ "\${1:-}" == shell ]]; then shift; /entrypoint.sh odoo shell -d odoo ${odooRuntime(version).noHttp} --workers=0 --max-cron-threads=0 ${shellQuote('--addons-path='+addons)} "$@"; else printf 'Use odoo-bin shell here; deploy updates through the portal Builds workflow.\\n'; return 1; fi; }
@@ -55,7 +55,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
  const reject=(socket,status)=>{if(!socket.destroyed)socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');};
  async function target(project,branch,scope){
   const pilot=await resolve(project,branch,scope);
-  if(!pilot||pilot.record.data.deleting||!pilot.record.data.provisioned||expired(pilot.record.data))throw Error('Choose an active deployed Production or Staging branch.');
+  if(!pilot||pilot.record.data.deleting||!pilot.record.data.provisioned||expired(pilot.record.data))throw Error('Choose an active deployed Production, Staging or Development branch.');
   const namespace=pilot.workloadNamespace||ns;
   const d=pilot.deployment ? {status:200,data:pilot.deployment} : await kubernetes('/apis/apps/v1/namespaces/'+namespace+'/deployments/'+pilot.workloadDeployment);
   if(d.status!==200||d.data.metadata.annotations?.[buildLock]||!d.data.spec.replicas||!d.data.status?.availableReplicas)throw Error('This environment is not available for a shell.');
@@ -67,7 +67,7 @@ export function projectShell({config,kubernetes,resolve,isOwner,authorize=async(
    Object.entries(labels).every(([key,value])=>p.metadata.labels[key]===value)&&p.spec.containers.some(c=>c.name==='odoo')&&p.status.containerStatuses?.find(c=>c.name==='odoo')?.ready);
   if(!pod)throw Error('No ready Odoo container is available.');
   const app=d.data.spec.template.spec.containers.find(c=>c.name==='odoo');
-  return {pilot,namespace,pod:pod.metadata.name,command:shellCommand({project:pilot.project,branch,production:!pilot.parentStateName,version:pilot.record.data.odooVersion||'20.0',addons:app?.args?.find(a=>a.startsWith('--addons-path='))?.slice(14)||'/mnt/extra-addons'})};
+  return {pilot,namespace,pod:pod.metadata.name,command:shellCommand({project:pilot.project,branch,production:!pilot.parentStateName,development:Boolean(pilot.development),version:pilot.record.data.odooVersion||'20.0',addons:app?.args?.find(a=>a.startsWith('--addons-path='))?.slice(14)||'/mnt/extra-addons'})};
  }
  async function upgrade(req,socket,head){
   if(!shellAdmission(req,config,isOwner)){reject(socket,'403 Forbidden');return;}

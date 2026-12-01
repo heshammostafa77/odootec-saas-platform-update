@@ -11,7 +11,7 @@ data:
     import { registerHooks } from 'node:module';
     import { gunzipSync } from 'node:zlib';
     const runtime = new URL('./server-runtime.mjs', import.meta.url);
-    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
+    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs', 'development-instances.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
     const loader = registerHooks({
       resolve(specifier, context, next) {
         if (specifier.startsWith('.') || specifier.startsWith('file:')) {
@@ -163,6 +163,7 @@ binaryData:
   builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
   server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
   github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
+  development-instances.mjs.gz: {{ .Files.Get "app/development-instances.mjs.gz" | b64enc | quote }}
 ---
 apiVersion: v1
 kind: ServiceAccount

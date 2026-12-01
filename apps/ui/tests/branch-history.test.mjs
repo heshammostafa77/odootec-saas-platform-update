@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
-import {parseCatalog} from '../src/projects.ts';
-import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
+import {parseCatalog,parseDevelopment} from '../src/projects.ts';
+import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,developmentEnvironment,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
 import {demoCatalog} from '../src/demo.ts';import {demoWorkspace} from '../src/demo-workspace.ts';
 const project=parseCatalog(demoCatalog).projects[0],builds=parseBuilds(demoWorkspace('/api/project-builds')),stage=project.staging[0];
 
@@ -96,3 +96,23 @@ test('History avatars: the merger\'s GitHub picture on merges, the author\'s oth
  assert.match(source,/historyTest\(build\)/);
 });
 
+
+test('a live Development instance is its branch environment: Running, Connect and its own address',()=>{
+ const [instance]=project.development;assert.equal(instance.branch,'development/sidebar-example');assert.equal(instance.ready,true);
+ const environment=developmentEnvironment(project,instance);
+ assert.equal(environment.host,'example-enterprise-dev-0123456789ab.example.invalid');assert.equal(environment.canMonitor,false);
+ assert.equal(connectHref(project,environment,'Development'),'/github/connect?project=example-enterprise&environment=development%2Fsidebar-example');
+ assert.equal(connectHref(project,{...environment,ready:false},'Development'),null);
+ const branch={name:instance.branch,revision:instance.revision};
+ assert.deepEqual(branchIndicator(project,environment,branch,'Development',builds),{version:'20.0',tone:'ready',label:'Running'});
+ // Without an instance the branch keeps the check-only states.
+ assert.notEqual(branchIndicator(project,{...project,name:'',ready:false},branch,'Development',builds).label,'Running');
+ assert.equal(historyBadge({phase:'succeeded',development:true},true,'Development',true).label,'Running');
+});
+test('Development instances from the API are validated',()=>{
+ assert.deepEqual(parseDevelopment(null),[]);
+ assert.deepEqual(parseDevelopment([{branch:'x',name:'Bad Name',host:'h.example'}]),[]);
+ assert.deepEqual(parseDevelopment([{branch:'x',name:'p-dev-0123456789ab',host:'javascript:alert(1)'}]),[]);
+ const [d]=parseDevelopment([{branch:'x',name:'p-dev-0123456789ab',host:'p-dev-0123456789ab.example.test',revision:'nope',ready:true,canShell:'yes'}]);
+ assert.equal(d.revision,'');assert.equal(d.ready,true);assert.equal(d.canShell,false);
+});

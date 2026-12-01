@@ -44,6 +44,7 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
+import { DEVELOPMENT_OF, developmentEligible, developmentName, developmentPilot, developmentResourceName, developmentSettings, developmentView, listDevelopmentInstances } from './development-instances.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -292,7 +293,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     ...(config.provisioning?.reservedNames || [])]);
   const eligible = repo => repo.private && !repo.archived && !repo.disabled && repo.default_branch &&
     ownerAccount(repo.owner?.login) &&
-    slug.test(repo.name.toLowerCase()) && !stagingResourceName.test(repo.name.toLowerCase()) &&
+    slug.test(repo.name.toLowerCase()) && !stagingResourceName.test(repo.name.toLowerCase()) && !developmentResourceName.test(repo.name.toLowerCase()) &&
     !reservedNames.has(repo.name.toLowerCase());
 
   function dynamicPilot(record) {
@@ -311,6 +312,30 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
       record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
+  }
+
+  // Live Development instances (development-instances.mjs) of a portal project; none when the feature is off.
+  async function developmentInstances(pilot) {
+    if (!config.provisioning || !developmentSettings(config.provisioning).enabled || !pilot.dynamic || pilot.parentStateName) return [];
+    return listDevelopmentInstances(kubernetes, pilot.workloadNamespace, pilot.project);
+  }
+  // The deployed environment behind a branch of a portal project: Production, a configured Staging or a running
+  // Development instance; null when the branch has none.
+  async function branchPilot(parent, branch) {
+    if (!parent?.dynamic || !branch) return null;
+    if (branch === parent.record.data.branch) return parent;
+    const stage = stagingEnvironments(parent.record.data).find(item => item.configured && !item.deleting && item.branch === branch);
+    if (stage) return stagingPilot(parent, stage);
+    const instance = (await developmentInstances(parent)).find(item => item.branch === branch);
+    return instance ? developmentPilot(parent, branch, config.provisioning) : null;
+  }
+  // Removes a branch's Development instance, if it has one (branch deletion, Delete Project).
+  async function removeDevelopment(parent, branch) {
+    const live = await kubernetes(workload(developmentPilot(parent, branch, config.provisioning)));
+    if (live.status === 404) return false;
+    if (live.status !== 200) throw new Error('Could not check the Development instance.');
+    await deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, developmentPilot(parent, branch, config.provisioning));
+    return true;
   }
 
   const admitStaging = config.provisioning && stagingAdmission(kubernetes, config);
@@ -381,7 +406,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const data = pilot.record.data;
     const limit = projectLimits(data).development;
     const staging = new Set(stagingEnvironments(data).map(stage => stage.branch));
-    const built = new Set(await builds.builtDevelopmentBranches(data.name, developmentRetentionMs()));
+    // A branch whose live instance still runs counts too, so instances never outnumber the limit.
+    const built = new Set([...await builds.builtDevelopmentBranches(data.name, developmentRetentionMs()),
+      ...(await developmentInstances(pilot)).map(instance => instance.branch)]);
     if (built.has(branch)) return null;
     const candidates = [...built].filter(name => name !== data.branch && !staging.has(name));
     if (candidates.length < limit) return null;
@@ -1835,6 +1862,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     const cleanup = target => deleteEnvironment(kubernetes, config.provisioning, credentials.cloudflareDnsToken, target);
     // Serialize environment cleanup to bound API responses and scrub workloads.
     // Staging backups go with their Staging, as Delete Staging does (audit run 4); Production backups are kept.
+    // Development instances have no data to keep; listed by label, so a feature switched off later still cleans up.
+    for(const instance of await listDevelopmentInstances(kubernetes,pilot.workloadNamespace,pilot.project))await removeDevelopment(pilot,instance.branch);
     for(const stage of stages){await cleanup(stage);if(backups)await backups.removeExcept(stage.project,[]);}
     await cleanup(pilot);
     // A customer's repository stays theirs; only the portal's webhook is taken off it (best effort).
@@ -2286,6 +2315,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         config.provisioning.backups?.enabled && config.provisioning.backups.preUpdateBackup !== false),
       canForkStaging: Boolean((!state?.data.saasRestore || state.data.saasPhase==='ready') && !pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !subscriptionPaused(state.data)),
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
+      // Live Development instances by branch (Odoo.sh style): address, readiness and the commit they run.
+      development: pilot.dynamic && !pilot.parentStateName && state?.data.provisioned ? (await developmentInstances(pilot).catch(error => {
+        console.error('Development instances:', pilot.project, error.message); return []; }))
+        .map(instance => ({ ...developmentView(instance, developmentPilot(pilot, instance.branch, config.provisioning).host),
+          connect: true, canShell: Boolean(canMonitor && config.provisioning?.shellEnabled), canLogs: Boolean(canMonitor) })) : [],
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
       displayName: pilot.dynamic && !pilot.parentStateName ? (state.data.displayName || pilot.host?.split('.')[0] || pilot.project) : pilot.project,
@@ -2381,6 +2415,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       return result.ran ? result.value : { deferred: true };
     },
     backupTemplate: async (pilot, type, comment) => backups ? backups.template(pilot, type, comment) : null,
+    // A Development build whose checks passed: provision its instance (Service, route, DNS name, Connect secret and
+    // an empty Deployment the build fills in). SaaS subscriptions and demos keep check-only Development builds.
+    startDevelopment: async (state, parent) => {
+      if (!developmentEligible(parent.record.data) || parent.reservedStaging) return null;
+      const target = developmentPilot(parent, state.branch, config.provisioning);
+      await provisionProject(kubernetes, config, target, credentials.projectKey, parent.project, null, { development: true });
+      await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, target.host);
+      return { name: target.project, host: target.host };
+    },
     resolveEnvironment: async state => {
     const parent = (await dynamicProjects()).find(p => p.stateName === state.parentStateName);
     if (!parent || parent.record.data.deleting) return null;
@@ -2618,7 +2661,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const branchCleanup=config.provisioning?.namespace && branchDeletion({kubernetes,catalogRequest,config,projects:dynamicProjects,installationToken,apiRequest,builds,imports,stagingPilot,
     provisionOne:async(operation,project)=>{const result=await locks.tryRun([projectScope(project)],operation,{label:'cleaning up a deleted branch'});return result.ran?result.value:[409,{error:'Project busy; cleanup waits.'}];},
     // A deleted Staging environment's stored backups (manual and import safety; Production-derived data) go with it.
-    cleanup:async pilot=>{await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot);if(backups&&pilot.parentStateName)await backups.removeExcept(pilot.project,[]);}});
+    cleanup:async pilot=>{await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot);if(backups&&pilot.parentStateName)await backups.removeExcept(pilot.project,[]);},
+    cleanupDevelopment:removeDevelopment});
   if(branchCleanup && config.enabled){
     const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
     void reconcile();
@@ -2837,11 +2881,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         if (!parent?.dynamic || !(parent.record.data.saasOrderId ? ownerSession(session) : projectAdministrator)) {
           send(403, { error: 'Only project Admins can connect as another Odoo user.' }); return true;
         }
-        const branch = url.searchParams.get('branch') || parent.record.data.branch;
-        const stage = branch === parent.record.data.branch ? null :
-          stagingEnvironments(parent.record.data).find(item => item.configured && !item.deleting && item.branch === branch);
-        if (branch !== parent.record.data.branch && !stage) { send(404, { error: 'This environment has no Odoo instance.' }); return true; }
-        const [status, body] = await odooConnectUsers(stage ? stagingPilot(parent, stage) : parent, parent.record.data.odooVersion);
+        const target = await branchPilot(parent, url.searchParams.get('branch') || parent.record.data.branch);
+        if (!target) { send(404, { error: 'This environment has no Odoo instance.' }); return true; }
+        const [status, body] = await odooConnectUsers(target, parent.record.data.odooVersion);
         send(status, body);
       } else if (path === '/github/connect' && req.method === 'GET') {
         if (!session || !role && !projectAdministrator) {
@@ -2862,7 +2904,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           const branch = url.searchParams.get('environment');
           const stage = pilot?.dynamic && stagingEnvironments(pilot.record.data)
             .find(item => item.configured && (item.branch === branch || (branch === 'staging' && item.legacy)));
-          pilot = stage ? stagingPilot(pilot, stage) : null;
+          // A Development branch's live instance (development-instances.mjs) opens like Staging.
+          pilot = stage ? stagingPilot(pilot, stage) : pilot?.dynamic && branch !== pilot.record.data.branch ? await branchPilot(pilot, branch) : null;
         }
         const signingKey = pilot?.host && await connectKey(pilot);
         if (!signingKey || !(await describePilot(pilot)).ready) {
@@ -3432,11 +3475,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         if (branch !== pilot.record.data.branch) {
           const stage = stagingEnvironments(pilot.record.data).find(stage => stage.configured && stage.branch === branch);
-          if (!stage) {
+          // A Development branch has Odoo logs while its live instance runs; no dependency or import logs.
+          const target = stage ? stagingPilot(pilot, stage) : source === 'odoo' ? await branchPilot(pilot, branch) : null;
+          if (!target) {
             send(404, { error: 'This branch has no deployed Odoo instance.' });
             return true;
           }
-          pilot = stagingPilot(pilot, stage);
+          pilot = target;
         }
         if (source === 'pip') {
           send(200, builds ? await builds.dependencyLog(name, branch, pilot.project) :
@@ -3733,9 +3778,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent || parent.record.data.saasRetirement)return null;
-    if(branch===parent.record.data.branch)return parent;
-    const stage=stagingEnvironments(parent.record.data).find(s=>s.configured&&s.branch===branch);
-    return stage?stagingPilot(parent,stage):null;
+    // Production, a configured Staging, or a running Development instance (administrators only, see authorize).
+    return branchPilot(parent,branch);
   }});
   handler.upgrade=shells.upgrade;
   handler.reserveManaged = reserveManaged;
