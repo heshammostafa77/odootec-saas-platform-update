@@ -9,14 +9,16 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd); values=$1; shift
 work=$(mktemp -d); trap 'kill $pid 2>/dev/null || true; rm -rf "$work"' EXIT; pid=
 helm template platform-setup "$root/apps/portal/chart" -n hmlab-platform -f "$values" "$@" > "$work/manifest.yaml"
-# The static pages ship in the terminal-assets release; the Deployment merges both ConfigMaps into /app.
+# The static pages and large modules ship in the terminal-assets release; the Deployment merges the ConfigMaps into /app.
 helm template hmlab-terminal-assets "$root/apps/portal/terminal-chart" -n hmlab-platform >> "$work/manifest.yaml"
 mkdir -p "$work/app" "$work/pg"; cp -r "$root/apps/portal/chart/terminal" "$work/terminal"
 python3 -I - "$work/manifest.yaml" "$work/app" <<'PY'
 import base64, pathlib, sys, yaml
 out = pathlib.Path(sys.argv[2])
 for d in yaml.safe_load_all(open(sys.argv[1])):
-    if d and d.get('kind') == 'ConfigMap' and d['metadata']['name'] in ('platform-setup-app', 'hmlab-terminal-assets-pages'):
+    name = (d or {}).get('metadata', {}).get('name', '')
+    if d and d.get('kind') == 'ConfigMap' and (name in ('platform-setup-app', 'hmlab-terminal-assets-pages') or
+                                               name.startswith('hmlab-terminal-assets-modules-')):
         for k, v in (d.get('data') or {}).items(): (out / k).write_text(v)
         for k, v in (d.get('binaryData') or {}).items(): (out / k).write_bytes(base64.b64decode(v))
 PY

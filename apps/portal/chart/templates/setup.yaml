@@ -162,7 +162,6 @@ binaryData:
   project-workload.mjs.gz: {{ .Files.Get "app/project-workload.mjs.gz" | b64enc | quote }}
   builds.mjs.gz: {{ .Files.Get "app/builds.mjs.gz" | b64enc | quote }}
   server.mjs.gz: {{ .Files.Get "app/server.mjs.gz" | b64enc | quote }}
-  github.mjs.gz: {{ .Files.Get "app/github.mjs.gz" | b64enc | quote }}
   development-instances.mjs.gz: {{ .Files.Get "app/development-instances.mjs.gz" | b64enc | quote }}
 ---
 apiVersion: v1
@@ -525,6 +524,10 @@ spec:
                   name: {{ $name }}-app
               - configMap:
                   name: {{ printf "%s-pages" (required "Set terminal.configMap (install apps/portal/terminal-chart first)" .Values.terminal.configMap) | quote }}
+              # github.mjs.gz: the modules ConfigMap of the same terminal-assets release, named by the digest of the
+              # exact files this revision was built with (apps/portal/terminal-chart/templates/modules.yaml).
+              - configMap:
+                  name: {{ printf "%s-modules-%s" .Values.terminal.configMap (.Files.Get "app/modules.digest" | trim) | quote }}
 {{- with (.Values.github.provisioning.backups | default dict).sftp }}
 {{- if .enabled }}
         - name: sftp-ca

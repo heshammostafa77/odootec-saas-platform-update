@@ -17,9 +17,8 @@ import tarfile
 import tempfile
 
 LIMIT = 1048576
-# 94% since 2026-12-01 (owner's choice, live Development instances): main was already at 90% before the
-# Production branch change. Moving the largest modules into their own release (as the static pages did) is the
-# follow-up, due before the Development instance expiry work.
+# 94% since 2026-12-01 (owner's choice, live Development instances). github.mjs.gz moved to the terminal-assets
+# modules ConfigMap the same day (portal ~76%); move the next largest module there before raising this again.
 BUDGET = int(LIMIT * 0.94)
 
 

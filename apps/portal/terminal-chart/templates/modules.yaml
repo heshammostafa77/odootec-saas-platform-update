@@ -1,0 +1,21 @@
+# Large portal modules (modules/*.gz, symlinks into apps/portal/chart/app), kept out of the portal release (Helm
+# release size limit). The name carries a digest of the files and the ConfigMap is never deleted by Helm, so each
+# portal revision mounts exactly the code it was built with: install this release first, and a portal rollback
+# still finds its older modules. The portal reads the digest from apps/portal/chart/app/modules.digest.
+# Old copies stay until removed by hand (label hmlab.io/portal-modules).
+{{- $digest := "" }}
+{{- range $path, $_ := .Files.Glob "modules/*.gz" }}
+{{- $digest = printf "%s%s" $digest ($.Files.Get $path | sha256sum) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}-modules-{{ $digest | sha256sum | trunc 12 }}
+  labels:
+    hmlab.io/portal-modules: "true"
+  annotations:
+    helm.sh/resource-policy: keep
+binaryData:
+{{- range $path, $_ := .Files.Glob "modules/*.gz" }}
+  {{ base $path }}: {{ $.Files.Get $path | b64enc | quote }}
+{{- end }}
