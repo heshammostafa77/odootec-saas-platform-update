@@ -11,7 +11,7 @@ data:
     import { registerHooks } from 'node:module';
     import { gunzipSync } from 'node:zlib';
     const runtime = new URL('./server-runtime.mjs', import.meta.url);
-    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs', 'production-branch.mjs', 'proxmox-monitor.mjs', 'project-shell.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
+    const compressed = new Map([[runtime.href,'server.mjs'], ...['builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs', 'saas-updates.mjs', 'managed-saas.mjs'].map(name=>[new URL(name,import.meta.url).href,name])]);
     const loader = registerHooks({
       resolve(specifier, context, next) {
         if (specifier.startsWith('.') || specifier.startsWith('file:')) {
@@ -37,6 +37,8 @@ data:
 {{ .Files.Get "app/saas-subscriptions.mjs" | indent 4 }}
   infrastructure-history.mjs: |
 {{ .Files.Get "app/infrastructure-history.mjs" | indent 4 }}
+  proxmox-monitor.mjs: |
+{{ .Files.Get "app/proxmox-monitor.mjs" | indent 4 }}
   subscriptions.mjs: |
 {{ .Files.Get "app/subscriptions.mjs" | indent 4 }}
   project-monitor.mjs: |
@@ -99,6 +101,8 @@ data:
 {{ .Files.Get "app/project-sftp-imports.mjs" | indent 4 }}
   import-multipart.mjs: |
 {{ .Files.Get "app/import-multipart.mjs" | indent 4 }}
+  project-shell.mjs: |
+{{ .Files.Get "app/project-shell.mjs" | indent 4 }}
   shell-input.mjs: |
 {{ .Files.Get "app/shell-input.mjs" | indent 4 }}
   project-status.mjs: |
@@ -121,6 +125,8 @@ data:
 {{ .Files.Get "app/project-history.mjs" | indent 4 }}
   project-merge.mjs: |
 {{ .Files.Get "app/project-merge.mjs" | indent 4 }}
+  production-branch.mjs: |
+{{ .Files.Get "app/production-branch.mjs" | indent 4 }}
   project-rollback.mjs: |
 {{ .Files.Get "app/project-rollback.mjs" | indent 4 }}
   staging-mails.mjs: |
@@ -147,9 +153,6 @@ data:
   defaults.json: |
     {{ merge (dict "baseDomain" .Values.baseDomain) .Values.postgres | toJson }}
 binaryData:
-  production-branch.mjs.gz: {{ .Files.Get "app/production-branch.mjs.gz" | b64enc | quote }}
-  proxmox-monitor.mjs.gz: {{ .Files.Get "app/proxmox-monitor.mjs.gz" | b64enc | quote }}
-  project-shell.mjs.gz: {{ .Files.Get "app/project-shell.mjs.gz" | b64enc | quote }}
   managed-saas.mjs.gz: {{ .Files.Get "app/managed-saas.mjs.gz" | b64enc | quote }}
   saas-updates.mjs.gz: {{ .Files.Get "app/saas-updates.mjs.gz" | b64enc | quote }}
   infrastructure.mjs.gz: {{ .Files.Get "app/infrastructure.mjs.gz" | b64enc | quote }}
