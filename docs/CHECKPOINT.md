@@ -3,6 +3,34 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: shadcn/ui is the live portal UI; old sign-in page retired — `platform-ui-preview` 146, `platform-setup` 348, `hmlab-terminal-assets` 7, new `ui-classic` 1 (2026-12-01, owner approved per step)
+
+- **What:** PR #635 (`14f2149`, shadcn/ui build `VITE_UI_DESIGN=sh`) now serves `/projects` and `/infrastructure`;
+  PR #636 (`3d686df`): `/` and `/login` answer 303 to `/projects`, and `login.html.gz` is gone from the portal and the
+  page assets. The classic design stays reachable at `/ui-classic/` (release `ui-classic`, no data, `live` disabled).
+- **Before:** `platform-ui-preview` 145, `platform-setup` 344, `hmlab-terminal-assets` 4. Workers 15–18 % CPU and
+  33–43 % memory requested. Both UI packages built from `3d686df` on a case-sensitive disk image: classic
+  283,387 bytes, shadcn 307,999 bytes (cap 320 KiB).
+- **Deploy:** `ui-classic` installed with the `ui-sd` values and `--set basePath=/ui-classic` (rev 1, 08:36 UTC).
+  `platform-ui-preview` 145 → **146** with `--reuse-values` (08:37), `live.enabled/serve` still true.
+- **Incident, 08:39–08:45 UTC (`/login` and `/api` 503; `/projects` stayed up):** the first attempt upgraded
+  `hmlab-terminal-assets` to 5 first, then `platform-setup` to 345. The smoke test failed only on "STG-1 can start"
+  (409 *Staging changed while resuming. Retry.*; the same flaky check failed 342 on 2026-11-30). `--rollback-on-failure`
+  put back the 344 code, which reads `login.html.gz` at startup and crash-looped against the new page assets.
+  Restored by `helm rollback hmlab-terminal-assets 4` (→ 6) and `helm rollback platform-setup 344` (→ 347).
+  STG-1 of `build-e2e-test` resumed and was left running.
+- **Retry (owner chose the order):** `platform-setup` first, `--reuse-values --wait --timeout 5m --rollback-on-failure`
+  → **348**, smoke test passed (the 3d686df portal runs with the old page assets, which are a superset). Then
+  `hmlab-terminal-assets` → **7**, then `kubectl rollout restart deployment/platform-setup`.
+- **After:** `/` and `/login` 303 → `/projects`; `/projects` shows the shadcn landing page with *Sign in with GitHub*;
+  `/infrastructure` 200; `/ui-classic/` serves the classic bundle; `/ui-sd/`, `/ui-pb/`, `/ui-cc/`, `/ui-ss/`, `/ui-lp/` 200.
+  Signed-in Projects home and project page left to the owner to confirm.
+- **Lesson:** when a portal change removes a page file, upgrade `platform-setup` before `hmlab-terminal-assets` (not
+  the usual assets-first order), and roll back in the reverse order: assets first, then the portal.
+- **Rollback (`-n hmlab-platform`):** UI only `helm rollback platform-ui-preview 145`. Sign-in change:
+  `helm rollback hmlab-terminal-assets 4` **first**, then `helm rollback platform-setup 344`. Remove the classic copy:
+  `helm uninstall ui-classic`.
+
 ## Deployed: Capacity view — `platform-setup` 341, `platform-ui-preview` 143 (2026-11-30, owner approved)
 
 - **What:** PR #624 (`0d7eb1e`): Infrastructure → Capacity (booked vs used per node and area, how many more of each
