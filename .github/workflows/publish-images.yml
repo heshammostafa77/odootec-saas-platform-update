@@ -46,6 +46,7 @@ jobs:
           - { name: odootec-demos, context: apps/demos, file: apps/demos/Dockerfile }
           - { name: hmlab-sftp-import, context: apps/sftp-gateway, file: apps/sftp-gateway/Dockerfile }
           - { name: portal-catalog, context: images/portal-catalog, file: images/portal-catalog/Dockerfile }
+          - { name: odoo-upgrade-runner, context: images/odoo-upgrade-runner, file: images/odoo-upgrade-runner/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Proxmox publishing VM: base images (pinned by digest) through the VM's Docker Hub mirror.

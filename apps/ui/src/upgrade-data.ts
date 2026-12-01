@@ -3,7 +3,7 @@
 export interface UpgradeBranch {branch:string;sha:string;checksPassed:boolean}
 export interface UpgradeTarget {id:string;version:string;branches:UpgradeBranch[]}
 export interface UpgradeBackup {id:string;createdAt:string;type:string;size:number;ageHours:number}
-export interface UpgradeTransfer {id:string;status:'running'|'succeeded'|'failed';target:string;backup:string;requestedBy:string;createdAt:string;requestId:string;size:number;error:string}
+export interface UpgradeTransfer {id:string;status:'running'|'succeeded'|'failed';target:string;backup:string;requestedBy:string;createdAt:string;file:string;size:number;error:string}
 // Test upgrades sent to Odoo by the platform (off unless the administrator enabled them; `allowed`: this project may send).
 export interface UpgradeTransfers {enabled:boolean;allowed:boolean;transfers:UpgradeTransfer[];error:string}
 export interface UpgradeReadiness {project:string;current:{release:string;version:string;edition:string};productionBranch:string;eligible:boolean;reason:string;targets:UpgradeTarget[];backup:UpgradeBackup|null;communityNote:boolean;transfer:UpgradeTransfers}
@@ -14,7 +14,7 @@ const sha=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v)?v:'';
 export function parseTransfers(value:unknown):UpgradeTransfers{
  const t=object(value);
  const transfers=(Array.isArray(t.transfers)?t.transfers:[]).flatMap((v:unknown):UpgradeTransfer[]=>{const x=object(v);const status:UpgradeTransfer['status']=x.status==='succeeded'||x.status==='failed'?x.status:'running';
-  return typeof x.id==='string'&&/^up-[0-9a-z-]{1,40}$/.test(x.id)?[{id:x.id,status,target:version(x.target),backup:text(x.backup,80),requestedBy:text(x.requestedBy,64),createdAt:text(x.createdAt,40),requestId:text(x.requestId,128),size:typeof x.size==='number'&&x.size>=0?x.size:0,error:text(x.error,500)}]:[];}).slice(0,20);
+  return typeof x.id==='string'&&/^up-[0-9a-z-]{1,40}$/.test(x.id)?[{id:x.id,status,target:version(x.target),backup:text(x.backup,80),requestedBy:text(x.requestedBy,64),createdAt:text(x.createdAt,40),file:text(x.file,200),size:typeof x.size==='number'&&x.size>=0?x.size:0,error:text(x.error,500)}]:[];}).slice(0,20);
  return {enabled:t.enabled===true,allowed:t.allowed===true,transfers,error:text(t.error)};
 }
 export function parseUpgrade(value:unknown):UpgradeReadiness{

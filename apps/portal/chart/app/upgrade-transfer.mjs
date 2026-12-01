@@ -77,7 +77,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
       const report = status === 'running' ? null : await store.json(prefix + id + '/report.json').catch(() => null);
       return { id, status: report?.status === 'succeeded' && status === 'succeeded' ? 'succeeded' : status, target: a['hmlab.io/target'] || '',
         backup: a['hmlab.io/backup'] || '', requestedBy: a['hmlab.io/requested-by'] || '', createdAt: job.metadata.creationTimestamp,
-        ...(report && { requestId: String(report.requestId || '').slice(0, 128), size: Number(report.size) || 0,
+        ...(report && { size: Number(report.size) || 0, file: String(report.file || '').slice(0, 200),
           error: report.status === 'succeeded' ? '' : String(report.error || '').slice(0, 500), finishedAt: report.finishedAt || '' }) };
     }));
     // Upgraded dumps are kept 7 days (the Jobs' own TTL); older objects are removed when the list is read.
@@ -109,7 +109,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     const stamp = now(), name = 'up-' + stamp.toString(36) + '-' + randomBytes(4).toString('hex');
     const prefix = transferPrefix(storage, pilot.project) + name + '/';
     const life = (settings.timeoutSeconds || 21600) + 3600;
-    const urls = { source: store.presign(source.key, 'GET', 900), result: store.presign(prefix + 'upgraded.bin', 'PUT', life),
+    const urls = { source: store.presign(source.key, 'GET', 900), result: store.presign(prefix + 'upgraded.tar.gz', 'PUT', life),
       report: store.presign(prefix + 'report.json', 'PUT', life) };
     const job = await checked(batch + '/jobs', transferJob({ settings, backups: storage, project: pilot.project, id: name,
       target: target.version, source, urls, by, backupId: id, now: new Date(stamp) }), 'POST', [201]);

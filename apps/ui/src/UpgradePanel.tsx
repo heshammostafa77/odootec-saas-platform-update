@@ -33,7 +33,7 @@ function Transfers({transfer}:{transfer:UpgradeTransfers}){
  const label={running:'Running',succeeded:'Upgraded dump ready',failed:'Failed'};
  return <section aria-label="Test upgrades sent to Odoo"><h4>Test upgrades sent to Odoo</h4>{transfer.error&&<p role="alert">{transfer.error}</p>}
   <ul className="upgrade-transfers">{transfer.transfers.map(t=><li key={t.id}><strong>{label[t.status]}</strong> · Odoo {t.target||'?'} · backup <code>{t.backup}</code> · {t.createdAt?new Date(t.createdAt).toLocaleString():''}{t.requestedBy&&<> · by {t.requestedBy}</>}
-   {t.requestId&&<> · Odoo request <code>{t.requestId}</code></>}{t.status==='succeeded'&&t.size>0&&<> · {(t.size/1048576).toFixed(1)} MiB</>}{t.error&&<div className="settings-hint">{t.error}</div>}</li>)}</ul>
+   {t.status==='succeeded'&&t.size>0&&<> · {(t.size/1048576).toFixed(1)} MiB</>}{t.error&&<div className="settings-hint">{t.error}</div>}</li>)}</ul>
  </section>;
 }
 export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;demo:boolean;onChanged?:()=>void}){

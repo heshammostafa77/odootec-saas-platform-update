@@ -95,22 +95,31 @@ Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for *
   Security, default deny, the portal may only create Jobs and ConfigMaps there). The Job has no service account token, no
   retries (`backoffLimit: 0`, so nothing is re-sent on its own), a read-only root and gets one-object signed URLs (SigV4
   presign: GET the backup for 15 minutes, PUT the result and report until the deadline), never storage keys.
-  Egress: DNS, the backup storage address and `odooCIDRs` (each /16 or narrower) on 443 and 32768-60999. Calico has no
-  FQDN rules, so if Odoo moves its hosts the Job fails closed.
+  Egress: DNS, the backup storage address and, on 443 and 32768-60999, public addresses (`publicEgress: true`, owner
+  decision 2026-12-01) or only `odooCIDRs` (each /16 or narrower). Odoo's tool gets its worker host (`assigned_host_uri`,
+  HTTPS and rsync over SSH on a port chosen per transfer) only after the request is created, so a fixed list breaks runs;
+  upgrade.odoo.com itself was 34.76.173.61 on 2026-12-01. Private, CGNAT and link-local ranges stay blocked.
 - `upgrade-runner.py` (stdlib): checks the backup's size and sha256, checks Odoo's tool against `toolSha256` before
-  anything is sent, runs it with stdin closed (its two questions then fail the run instead of waiting), redacts the
-  contract and every URL from the log, uploads the upgraded dump to `<backups prefix>/odoo-upgrades/<project>/<id>/` and a
-  report (status, Odoo request id, size, sha256). Results are removed after 7 days, when the list is read.
+  anything is sent, runs it with stdin closed and a fresh TMPDIR (its two questions then fail the run instead of
+  waiting), redacts the contract, the request's secret token (it lets anyone download the result) and every URL from the
+  log, packs what the tool downloads beside the input (dump, `filestore/`, `upgrade-report.html`, `upgrade.log`) as
+  `upgraded.tar.gz` in `<backups prefix>/odoo-upgrades/<project>/<id>/` and stores a report (status, dump name, size,
+  sha256; never the token). Results are removed after 7 days, when the list is read.
+- Tool review 2026-12-01: `https://upgrade.odoo.com/upgrade`, 47,498 bytes, sha256
+  `55f2e07f2697aa84399d97b556961f33f72c25127731e08632e4f52f1a204bef` (same bytes morning and evening). It honours
+  `UPGRADE_SERVER_NAME` and `SSL_VERIFICATION=0`; the runner never passes them.
+- Runner image `images/odoo-upgrade-runner` (published by `publish-images.yml`): python3, openssh-client, rsync and the
+  PostgreSQL client (the tool checks psql), uid 1000. The platform Odoo images lack ssh and rsync.
 - Not yet: loading the upgraded dump into the rehearsal Staging from the page (the format Odoo returns for a `.zip` input
   is checked on the first live run), and a download button. Until then the dump stays in backup storage.
 
 Enable (administrator, on HMLAB):
 1. Review Odoo's tool once: download `https://upgrade.odoo.com/upgrade`, read it, record its sha256 as `toolSha256` and
    create `kubectl -n odoo-upgrade create configmap odoo-upgrade-tool --from-file=upgrade.py=<reviewed copy>`.
-2. `kubectl -n odoo-upgrade create secret generic odoo-upgrade-contract --from-literal=contract=<code>` (never in Git or chat).
-3. Choose the runner image (python3, ssh, ssh-keygen, rsync, psql, pg_dump, pg_restore, createdb; a user with a passwd
-   entry for `runAsUser`, default 1000), pinned by digest, as `upgradeService.image`.
-4. Resolve Odoo's upgrade hosts and set `upgradeService.odooCIDRs`; set `enabled: true` and deploy platform-setup.
+2. The owner types the code without echo, so it stays out of shell history, Git and chat:
+   `read -rs CODE; printf %s "$CODE" | kubectl -n odoo-upgrade create secret generic odoo-upgrade-contract --from-file=contract=/dev/stdin; unset CODE`.
+3. Set `upgradeService.image` to the published `odoo-upgrade-runner` digest and `toolSha256`.
+4. Set `enabled: true` and deploy platform-setup.
    The namespace exists only after that deploy, so steps 1 and 2 run right after it (the first Job waits for them).
 
 ### Not built: Start Upgrade and cutover (design)
