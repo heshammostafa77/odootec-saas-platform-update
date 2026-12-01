@@ -1372,9 +1372,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
     } finally { running = false; }
   }
-  async function dependencyLog(project, branch, environment) {
+  // development: a Development branch's builds (recorded under the Production environment).
+  async function dependencyLog(project, branch, environment, development = false) {
     const state = (await all()).map(record => JSON.parse(record.data.state))
-      .filter(build => build.project === project && build.branch === branch && build.environment === environment && !build.development)
+      .filter(build => build.project === project && build.branch === branch && build.environment === environment && !build.development === !development)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     if (!state) return { pod: null, logs: '', message: 'No dependency checks have been recorded for this branch.' };
     const context = 'Build ' + state.id;

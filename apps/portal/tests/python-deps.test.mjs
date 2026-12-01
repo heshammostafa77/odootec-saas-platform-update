@@ -284,3 +284,16 @@ test('the dependency log shows pip output and the packages added', async () => {
   const failed = await p.dependencyLog('sample', 'PRD', 'sample');
   assert.match(failed.logs, /ERROR requirements\.txt packages could not be installed[\s\S]*No matching distribution/);
 });
+
+test('a Development branch has its own pip.log', async () => {
+  const id = 'build-' + 'f'.repeat(32);
+  const state = { id, project: 'sample', environment: 'sample', branch: 'feature', development: true, phase: 'succeeded', createdAt: '2026-12-01T00:00:00Z',
+    dependencyCheck: { outcome: 'cached', at: '2026-12-01T00:00:00Z', packages: ['xlsxwriter 3.2.0'] } };
+  const k = async path => {
+    if (path.includes('/configmaps?')) return { status: 200, data: { items: [{ data: { state: JSON.stringify(state) } }] } };
+    throw Error('Unexpected ' + path);
+  };
+  const p = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'projects', pythonDependencies: depsConfig } } });
+  assert.match((await p.dependencyLog('sample', 'feature', 'sample', true)).logs, /Packages added to the Odoo image: xlsxwriter 3\.2\.0/);
+  assert.match((await p.dependencyLog('sample', 'feature', 'sample')).message, /No dependency checks/, 'Production and Staging never read Development builds');
+});
