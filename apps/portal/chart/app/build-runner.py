@@ -314,7 +314,13 @@ def demo_option(fresh):
         return '--without-demo=all'
     if os.environ.get('BUILD_DEVELOPMENT') != 'true' or not fresh:
         raise ValueError('Demo data is only allowed on a new Development database')
-    return '--with-demo'
+    # --with-demo exists from Odoo 19; Odoo 18 and older load demo data unless --without-demo is given.
+    return '--with-demo' if odoo_major() >= 19 else None
+
+
+def odoo_major():
+    import odoo.release
+    return int(re.sub(r'\D', '', str(odoo.release.version_info[0])) or 0)
 
 
 def _execute(check):
@@ -353,6 +359,7 @@ def _execute(check):
     command = ['/entrypoint.sh', 'odoo', '-d', 'odoo', '--workers=0', '--max-cron-threads=0',
                '--stop-after-init', demo_option(fresh), '--load=base,web,hmlab_shared_state',
                '--addons-path=' + addons]
+    command = [arg for arg in command if arg is not None]
     install = plan['install'][:]
     if fresh:
         install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]

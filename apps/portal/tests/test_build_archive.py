@@ -251,8 +251,25 @@ class DevelopmentDemoData(unittest.TestCase):
                  ({'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'true'}, True, '--with-demo'),
                  ({'BUILD_DEMO_DATA': 'false', 'BUILD_DEVELOPMENT': 'true'}, True, '--without-demo=all')]
         for env, fresh, expected in cases:
-            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), patch.object(runner, 'odoo_major', return_value=19):
                 self.assertEqual(runner.demo_option(fresh), expected)
+
+    def test_odoo_18_and_older_load_demo_data_without_the_option(self):
+        """--with-demo only exists from Odoo 19 ("no such option: --with-demo" on 18)."""
+        env = {'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'true'}
+        for major, expected in [(17, None), (18, None), (19, '--with-demo'), (20, '--with-demo')]:
+            with self.subTest(major=major), patch.dict(os.environ, env, clear=True), patch.object(runner, 'odoo_major', return_value=major):
+                self.assertEqual(runner.demo_option(True), expected)
+        with patch.dict(os.environ, {}, clear=True), patch.object(runner, 'odoo_major', return_value=18):
+            self.assertEqual(runner.demo_option(True), '--without-demo=all')
+
+    def test_odoo_major_reads_saas_versions(self):
+        import sys, types
+        for info, expected in [((18, 0, 0, 'final', 0), 18), (('saas~18', 4, 0, 'final', 0), 18)]:
+            fake = types.ModuleType('odoo.release'); fake.version_info = info
+            package = types.ModuleType('odoo'); package.release = fake
+            with self.subTest(info=info), patch.dict(sys.modules, {'odoo': package, 'odoo.release': fake}):
+                self.assertEqual(runner.odoo_major(), expected)
 
     def test_demo_data_is_refused_for_production_staging_or_existing_databases(self):
         for env, fresh in [({'BUILD_DEMO_DATA': 'true', 'BUILD_DEVELOPMENT': 'false'}, True),
