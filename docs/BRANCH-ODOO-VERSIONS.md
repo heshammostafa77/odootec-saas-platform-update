@@ -119,6 +119,7 @@ Enable (administrator, on HMLAB):
 2. The owner types the code without echo, so it stays out of shell history, Git and chat:
    `read -rs CODE; printf %s "$CODE" | kubectl -n odoo-upgrade create secret generic odoo-upgrade-contract --from-file=contract=/dev/stdin; unset CODE`.
 3. Set `upgradeService.image` to the published `odoo-upgrade-runner` digest and `toolSha256`.
+   Copy the registry pull Secret into `odoo-upgrade` under the `pullSecret` name (HMLAB: `hmlab-registry-pull`).
 4. Set `enabled: true` and deploy platform-setup.
    The namespace exists only after that deploy, so steps 1 and 2 run right after it (the first Job waits for them).
 

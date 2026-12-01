@@ -41,6 +41,7 @@ export function transferJob({ settings, backups, project, id, target, source, ur
     spec: { backoffLimit: 0, activeDeadlineSeconds: settings.timeoutSeconds || 21600, ttlSecondsAfterFinished: 604800,
       template: { metadata: { labels: { 'hmlab.io/odoo-upgrade-transfer': 'true', 'hmlab.io/project': project } },
         spec: { restartPolicy: 'Never', automountServiceAccountToken: false, enableServiceLinks: false,
+          ...(settings.pullSecret && { imagePullSecrets: [{ name: settings.pullSecret }] }),
           securityContext: { runAsNonRoot: true, runAsUser: user, runAsGroup: user, fsGroup: user, seccompProfile: { type: 'RuntimeDefault' } },
           containers: [{ name: 'upgrade', image: settings.image, command: ['python3', '-I', '/runner/upgrade-runner.py'],
             env: [...env, { name: 'ODOO_CONTRACT', valueFrom: { secretKeyRef: { name: settings.contractSecret || 'odoo-upgrade-contract', key: settings.contractKey || 'contract' } } }],

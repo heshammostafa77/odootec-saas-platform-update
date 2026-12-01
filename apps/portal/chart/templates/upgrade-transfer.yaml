@@ -5,8 +5,9 @@ Nothing here can reach project databases, the Kubernetes API or other internet h
 endpoint and Odoo's upgrade hosts only (owner-approved rule 2026-12-01: TCP 443 and 32768-60999). Calico without
 FQDN policies matches by address; Odoo names its worker host per request, so HMLAB uses `publicEgress` (public
 addresses only, on those ports). The code that runs is fixed: the tool's sha256 and the admission policy below.
-Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `contract`) and the ConfigMap
-`odoo-upgrade-tool` (key `upgrade.py`, the reviewed copy whose sha256 is `toolSha256`).
+Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `contract`), the ConfigMap
+`odoo-upgrade-tool` (key `upgrade.py`, the reviewed copy whose sha256 is `toolSha256`) and, for a private registry,
+a copy of the registry pull Secret named `pullSecret`.
 */}}
 {{- with .Values.github.provisioning.upgradeService }}
 {{- if .enabled }}
@@ -140,6 +141,7 @@ spec:
         has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false &&
         (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName == 'default') &&
         !has(variables.pod.hostNetwork) && object.spec.backoffLimit == 0 &&
+        (!has(variables.pod.imagePullSecrets) || variables.pod.imagePullSecrets.all(s, s.name == {{ .pullSecret | default "" | quote }})) &&
         object.spec.template.metadata.labels['hmlab.io/odoo-upgrade-transfer'] == 'true'
       message: The upgrade runner needs no token, no retries and the transfer network policy.
     - expression: >-
