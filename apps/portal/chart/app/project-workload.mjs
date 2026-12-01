@@ -62,7 +62,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
   // A Development branch with its own Odoo version (branch-releases.mjs) uses that catalog release's image, addons
   // path, shared-state module and pull secret instead of Production's.
-  if (sourceProject && settings.buildsEnabled && !(development && pilot.developmentRelease)) {
+  if (sourceProject && settings.buildsEnabled && !(development && pilot.developmentRelease) && !pilot.stagingRehearsal) {
     const source = await kubernetes('/apis/apps/v1/namespaces/' + namespace + '/deployments/' + sourceProject + '-odoo');
     const pod = source.data?.spec?.template?.spec;
     const app = pod?.containers.find(container => container.name === 'odoo');
@@ -143,7 +143,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
   if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
-  if (sourceProject && !development) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+  // An upgrade rehearsal Staging starts on an empty database and never reaches Production's: no import, no policy.
+  if (sourceProject && !development && !pilot.stagingRehearsal) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
@@ -176,7 +177,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     affinity: { ...(nodeSelector && {nodeSelector}), topologyKey: 'kubernetes.io/hostname', podAntiAffinityType: 'required' },
     bootstrap: { initdb: {
       database: 'odoo', owner: 'odoo',
-      ...(sourceProject && {
+      ...(sourceProject && !pilot.stagingRehearsal && {
         import: {
           type: 'microservice', databases: ['odoo'], source: { externalCluster: 'production' },
           postImportApplicationSQL: [
@@ -186,7 +187,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
         }
       })
     } },
-    ...(sourceProject && { externalClusters: [{
+    ...(sourceProject && !pilot.stagingRehearsal && { externalClusters: [{
       name: 'production',
       connectionParameters: { host: sourceProject + '-db-rw', user: 'odoo', dbname: 'odoo' },
       password: { name: sourceProject + '-db-app', key: 'password' }

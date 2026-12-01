@@ -63,13 +63,35 @@ changes nothing. SaaS, demos, unprovisioned and Odoo 10 projects get a plain rea
 - A test upgrade works on a copy; a production upgrade is expected within 3 days of a successful test, takes the database offline and
   cannot be reverted by Odoo. Custom modules must already exist for the target version.
 
-### Not built: rehearsal and cutover (design, needs the owner's go-ahead and a live test)
+### Built: rehearsal Staging (needs a live test before it is trusted)
 
-1. **Staging rehearsal:** a Staging at the target version (its own `release`, like a Development branch) with an empty first database,
-   then the existing Import Database loads the upgraded dump from Odoo. Needs: a per-Staging release in `stagingEnvironments`, the
-   Staging build skipping the "mirror Production's image" rule for it, import and build using that release, and no copy of Production
-   data into it.
-2. **Production cutover:** a tagged build like Make Production plus an import: maintenance page, a final backup kept 90 days, the
-   upgraded dump imported with the existing safety backup and restore, then `odooRelease`/`odooVersion` and the Production branch
-   change on success; the old image and database return on failure. Never done without a successful rehearsal on a recent dump.
-3. Open: whether OdooTec holds an Enterprise subscription code that covers customer projects, and what Odoo does for Community.
+`POST /api/project-upgrade-rehearsal?project=&source=&branch=` (administrators, same-origin) creates a Staging at the newer
+Odoo version on an **empty database**: `stagingEnvironments` entry with `rehearsal: true` and `release`. Gate
+(`rehearsalGate`): `source` is a Development branch set to a newer release of the project's edition, its latest commit passed
+Development checks, and the project has no other rehearsal Staging. The new GitHub branch is created at `source`'s commit.
+Differences from an ordinary Staging fork:
+
+- `provisionProject`: no CloudNativePG import and no `externalClusters`, no policy to reach Production's database, the image,
+  addons path, shared-state module and pull secret come from the release (Production's Deployment is not read).
+- Builds: the "Staging mirrors Production's image" rule is skipped; Production data is never copied (`freshData` is dropped, also for
+  Rebuild with fresh data); the Staging's version is the release's, so Production backups are refused by the existing version check.
+- `branchVersion(..., 'staging')` returns the rehearsal's version, so merging it into Production or Staging is refused.
+- UI: the Upgrade section offers "Create rehearsal Staging" for a branch whose checks passed; the Staging then shows Odoo's version.
+
+Not yet tested on the cluster: the first build of an empty Staging at another version (it follows the new-Production first build
+path), and Import Database into it. Test on a throwaway project first.
+
+### Not built: Odoo transfer, Start Upgrade and cutover (design)
+
+1. **Transfer Job:** a locked-down Job runs Odoo's tool (read from its source on 2026-12-01: `test|production`, `-d` or `--dump`
+   (.sql/.dump/.zip), `-t` target, `-c` contract number, `-x` download without restoring, `-e/--env`; sign-in is the contract number
+   plus an SSH key the tool creates itself; no login). A reviewed copy pinned by checksum, not downloaded fresh; contract number in
+   a Secret; no service account; egress limited to Odoo's upgrade hosts (docs: TCP 443 and ports 32768-60999, needs an approved
+   network rule). Prompts only when tools are missing or an earlier request was interrupted. Test requests only until the owner
+   approves production use of the code.
+2. **Odoo.sh-style Start Upgrade** on Production and on the rehearsal Staging: target select, warning and danger notices (no recent
+   successful rehearsal), production waits for the next commit of the upgrade branch, maintenance, final backup kept 90 days, the
+   upgraded dump imported with the existing safety backup, `odooRelease`/`odooVersion` and the Production branch change on success,
+   revert on failure.
+3. Open: confirm with Odoo whether using the shared subscription code for test requests can affect the Odoo.sh project that uses it
+   (the docs do not say); never put the code in the repo, chat or an Odoo instance.

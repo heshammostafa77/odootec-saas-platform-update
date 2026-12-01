@@ -238,7 +238,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       // Demo engine: the exact pinned template commit is built; the template branch may move on.
       ...(pilot.record.data.saasDemo === 'true' && !development && !pilot.parentStateName && { pinned: true }),
       environmentType: development ? 'development' : pilot.parentStateName ? 'staging' : 'production',
-      ...(!development && pilot.parentStateName && !pilot.stagingPending && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
+      ...(!development && pilot.parentStateName && !pilot.stagingPending && !pilot.stagingRehearsal && (options.freshData || stagingFreshData === 'always') && { freshData: true }) };
     const result = await k(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: {
       name: id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' }
     }, data: { state: JSON.stringify(state) } });
@@ -971,7 +971,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       // Staging mirrors Production: when Production runs another pinned Odoo platform image (for example one with a
       // newer platform module), this build checks and rolls out on Production's image. The old image stays in
       // state.previous, so a failed rollout restores it.
-      if (!state.development && state.environment !== state.project) {
+      // An upgrade rehearsal Staging (stage.release) runs a newer release than Production and keeps its own image.
+      if (!state.development && state.environment !== state.project && !environment.stagingRehearsal) {
         const production = await k(deployments + '/' + state.project + '-odoo');
         const template = production.status === 200 && production.data?.spec?.template;
         const image = template && (template.metadata?.annotations?.[baseImageAnnotation] || template.spec?.containers?.find(c => c.name === 'odoo')?.image);
@@ -1027,7 +1028,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         if (ownClaim.status === 200) await checkWorkerDisk(state, true);
       }
       // A first Staging build already runs on the fork's fresh import.
-      if (state.freshData && (state.fresh || state.environment === state.project)) delete state.freshData;
+      // Never copy Production's data into an upgrade rehearsal: it runs a newer Odoo version.
+      if (state.freshData && (state.fresh || state.environment === state.project || environment.stagingRehearsal)) delete state.freshData;
       if (state.freshData) {
         const production = await checked('/apis/postgresql.cnpg.io/v1/namespaces/' + ns + '/clusters/' + state.project + '-db');
         if (!production.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
