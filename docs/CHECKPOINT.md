@@ -3,6 +3,38 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live-tested: Development Branch Settings on Odoo 18, 19 and 20 EE; fixes deployed (PRs 658, 659, 662; 2026-12-01, owner approved)
+
+- **Test:** branch `dev-bs` on odoo20ee-test, odoo19ee-test and odoo18ee-test with two probe modules and tagged tests;
+  `dev-ver` (odoo18ee-test, Odoo 19 then 20) and `dev-def` (odoo19ee-test). Driven from the signed-in Browser pane
+  through the portal API, checked in check-pod logs and the instances' databases.
+- **Passed:** project defaults; own settings (selected modules, custom test tags with exclusions, no installation, tests
+  off), validation (bad tags 422, empty list 422, PRD/STG 409); "Use default settings"; changed project defaults on a new
+  branch; "Do nothing" (push shows "No build"); Update existing build (two pushes: manual row kept, module upgraded with
+  new field and record, no new demo data); back to new build (volume deleted); per-branch Odoo version (19 and 20 on an
+  18 project, merge and Make Production refused, version change removes the instance); demo data, Connect, Logs, Shell;
+  3-day removal (built-at annotation backdated: instance and its objects gone within a minute). Capacity cap not
+  live-tested.
+- **Fixed (deployed):** #658: standard modules on Odoo 19+ (`odoo.__file__` is None), PostgreSQL refusing the kept
+  volume (fsGroup, now OnRootMismatch + chmod 0700), Rebuild under "Do nothing" builds the branch head, Development
+  settings save while other builds run, Rebuild message after Update mode; gitleaks ignore for #657's squash commit.
+  #659: standard modules skip addons with missing external dependencies and their dependents, and hide them as
+  not-installable stubs so Odoo cannot auto-install them (788/852/953 addons on 18/19/20). #662: standard builds get
+  `developmentInstances.standardTimeoutSeconds` (3600) and `standardMemory` (4Gi) for the check and the install.
+- **Deploys:** `hmlab-terminal-assets` 11 → 12 (modules `6e746b68254a`), `platform-setup` 357 → 358 (658 + 657), 359
+  (659), 362 (662, after the upgrade-transfer thread's 360/361), `platform-ui-preview` 154 → 155. Rollback per step:
+  the previous revision.
+- **Standard modules after #662:** Odoo 20: check 24 min, install 25 min, 1009 modules, 434 MB. Odoo 19: 16 + 15 min,
+  890 modules, 358 MB. Odoo 18: 22 + 22 min, 825 modules, 314 MB. The global build queue is serial, so such a check
+  blocks every project's builds for that long.
+- **Gap found:** no way to cancel a build. Deleting a build's check Job leaves it stuck in `checking` (the portal
+  throws on the missing Job) and blocks the global queue; on 2026-12-01 one test build record was set to `failed` by
+  hand to unblock the rehearsal import. A Cancel action (or treating a missing Job as failed) is a follow-up.
+- **Cleanup:** test branches deleted (instances, volumes and branch settings removed with them); project defaults on the
+  three projects are back to all modules, module tests, new build, demo data.
+- Odoo 20 replaced `ir.model.access` with `ir.access` (CSV `id,name,model_id,group_id/id,operation,domain`); module
+  authors moving to 20 need it.
+
 ## Built, not deployed: test upgrade transfer to Odoo (2026-12-01, owner approved the network rule)
 
 - Upgrade tab can send a Production backup to Odoo's upgrade service as a TEST request from a locked-down Job in
