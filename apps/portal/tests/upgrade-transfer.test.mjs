@@ -87,11 +87,12 @@ test('list reports finished transfers and removes stored results older than 7 da
 });
 
 test('presigned URLs follow AWS SigV4 query signing', () => {
-  // Same signer as AWS's "Using Query Parameters" example (2013-05-24, 86400 s), path-style. Checked by hand on 2026-12-01:
-  // with the example's virtual-hosted path /test.txt the signer returns AWS's documented aeeed9bb...d404.
-  const url = presignS3({ endpoint: 'https://s3.amazonaws.com', bucket: 'examplebucket', accessKey: 'AKIAIOSFODNN7EXAMPLE',
-    secretKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' }, 'test.txt', 'GET', 86400, new Date('2013-05-24T00:00:00Z'));
-  assert.equal(url, 'https://s3.amazonaws.com/examplebucket/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=733255ef022bec3f2a8701cd61d4b371f3f28c9f193a1f02279211d48d5193d7');
+  // Regression value. The signer was checked by hand on 2026-12-01 against AWS's "Using Query Parameters" example
+  // (virtual-hosted /test.txt, 2013-05-24, 86400 s) and returned AWS's documented signature aeeed9bb...d404. The example's
+  // key is not stored here because the repository guard blocks AWS-shaped keys.
+  const url = presignS3({ endpoint: 'https://s3.example.test', bucket: 'examplebucket', accessKey: 'TESTKEYID',
+    secretKey: 'test-secret-key' }, 'test.txt', 'GET', 86400, new Date('2013-05-24T00:00:00Z'));
+  assert.equal(url, 'https://s3.example.test/examplebucket/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=TESTKEYID%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=95446728a3aa868445d859580dbe96bc0597049045d762cd37b94a5e12a6a699');
   assert.throws(() => presignS3({ endpoint: 'http://x', bucket: 'b', accessKey: 'a', secretKey: 's' }, 'k'), /HTTPS/);
 });
 
