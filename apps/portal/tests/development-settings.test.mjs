@@ -51,4 +51,7 @@ test('the portal honours Do nothing, saves branch copies and passes the test cho
   const builds = readFileSync(new URL('../chart/app/builds.mjs', import.meta.url), 'utf8');
   assert.match(builds, /effectiveDevelopmentSettings\(environment\.record\.data, state\.branch\)/);
   assert.match(builds, /name: 'BUILD_TESTS', value: state\.developmentTests/);
+  // "All standard modules": the check Job gets the longer limit and more memory (owner decision 2026-12-01).
+  assert.match(builds, /activeDeadlineSeconds: standardBuild\(state\) && type === 'check' \? developmentInstances\.standardSeconds : settings\.buildTimeoutSeconds \|\| 900/);
+  assert.match(builds, /memory: standardBuild\(state\) \? developmentInstances\.standardMemory : '2Gi'/);
 });

@@ -527,9 +527,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
           secretEnv('SAAS_' + key,state.environment + '-connect','saas-' + key.toLowerCase())) : []),
         // Demo engine: the prospect name becomes the Odoo company name on the first build.
         ...((seed || state.saasBootstrap) && mode === 'upgrade' && state.pinned ? [{name:'SAAS_RENAME_COMPANY',value:'true'}] : [])],
-      resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '1', memory: '2Gi' } },
+      resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '1', memory: standardBuild(state) ? developmentInstances.standardMemory : '2Gi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
+  // A Development build with Branch Settings "All standard Odoo and repository modules" (longer limits, more memory).
+  const standardBuild = state => Boolean(state.development) && state.developmentModulePolicy === 'standard';
   async function job(state, type) {
     state.jobType = type;
     const name = state.id + '-' + type;
@@ -583,7 +585,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     // Finished build Jobs (and the pod logs the portal shows) are kept for buildJobRetentionSeconds
     // (default 7 days), so failed builds stop alerting once they age out (L4).
-    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: settings.buildTimeoutSeconds || 900,
+    await create(jobs, 'Job', name, state, { spec: { backoffLimit: 0, activeDeadlineSeconds: standardBuild(state) && type === 'check' ? developmentInstances.standardSeconds : settings.buildTimeoutSeconds || 900,
       ttlSecondsAfterFinished: buildJobRetention(settings),
       template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec, state.version) } } }, 'batch/v1');
     return name;
@@ -787,7 +789,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const app = spec.containers.find(c => c.name === 'odoo');
     app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
-    const install = { ...odoo(state, 'develop', app), name: 'install', resources: budget.install };
+    const install = { ...odoo(state, 'develop', app), name: 'install', resources: standardBuild(state)
+      ? { ...budget.install, limits: { ...budget.install.limits, memory: developmentInstances.standardMemory } } : budget.install };
     if (state.developmentOnCommit === 'update') install.env = [...(install.env || []), { name: 'BUILD_DEVELOPMENT_UPDATE', value: 'true' }];
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
@@ -876,10 +879,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (await healthy({ ...state, environment: name })) return save(record, state, 'succeeded', 'Development instance ready at https://' + host +
       (state.developmentKept ? ' on its kept database' : ' on a new database' + (state.developmentDemoData ? ' with demo data' : '')));
-    if (waited > developmentInstances.startupSeconds * 1000) {
+    const startupSeconds = standardBuild(state) ? Math.max(developmentInstances.standardSeconds, developmentInstances.startupSeconds) : developmentInstances.startupSeconds;
+    if (waited > startupSeconds * 1000) {
       await stop();
       return save(record, state, 'failed', 'Checks passed, but the Development instance did not become ready within ' +
-        Math.round(developmentInstances.startupSeconds / 60) + ' minutes. Rebuild the branch to try again.');
+        Math.round(startupSeconds / 60) + ' minutes. Rebuild the branch to try again.');
     }
     return { deferred: true };
   }
