@@ -33,6 +33,10 @@ note and that action preserve deployment and verification history.
     the pip section.
 - **Rollback:** `helm rollback platform-ui-preview 152`, then `helm rollback platform-setup 354` (or 353 to drop
   #650 as well), then `helm rollback hmlab-terminal-assets 9`, all `-n hmlab-platform`.
+- **PR #654** (`75867ae`, deployed by the per-branch versions thread in `platform-setup` 357 with #653/#655): Odoo 18 and older
+  Development builds no longer pass `--with-demo`. Retest on `odoo18ee-test` branch `dev-demo18` (demo data on, same
+  requirements.txt, cached image): checks passed, instance ready 16:53:34 with `base`/`web` demo data and both imports;
+  branch deleted, instance removed 16:54:22. Rollback: `helm rollback platform-setup 356 -n hmlab-platform` (without 654).
 
 ## Deployed: Python requirements.txt installs (Odoo.sh style) — `hmlab-registry` 8, `platform-setup` 353, `platform-ui-preview` 152 (2026-12-01, owner approved)
 
