@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tarfile
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 import xml.etree.ElementTree as ET
 
 WORK = Path('/work')
@@ -271,24 +271,53 @@ def standard_modules(addons, repository):
     """Branch Settings 'All standard Odoo and repository modules' (Odoo.sh): every installable standard addon on the
     addons path besides the repository. Test, hardware and localization addons are left out (hundreds of
     localizations would make every build install for an hour); platform addons under /mnt come in on their own."""
+    return standard_plan(addons, repository)[0]
+
+
+def standard_plan(addons, repository):
+    """The standard addons to install, and the addons that cannot install in this image (missing external
+    dependencies). An addon that depends on one of those, directly or not, is left out too. The blocked addons must
+    also be hidden from Odoo (shadow_addons), or an auto_install one is pulled in once its dependencies are installed
+    (social_push_notifications needs google_auth and installs itself with social and website)."""
     import odoo
     # Odoo 19 and later ship odoo as a namespace package (no __init__.py, so odoo.__file__ is None).
-    roots = [Path(path) / 'addons' for path in getattr(odoo, '__path__', None) or [Path(odoo.__file__).parent]] + \
-        [Path(path) for path in addons.split(',') if path and not path.startswith(('/mnt/', '/work/'))]
-    names = set()
-    for root in roots:
+    core = [Path(path) / 'addons' for path in getattr(odoo, '__path__', None) or [Path(odoo.__file__).parent]]
+    paths = [Path(path) for path in addons.split(',') if path]
+    manifests = {}
+    for root in core + paths:
         for manifest in sorted(root.glob('*/__manifest__.py')) if root.is_dir() else []:
-            name = manifest.parent.name
-            if name in repository or name.startswith(('test_', 'hw_', 'l10n_')) or name.endswith('_test'):
-                continue
+            if manifest.parent.name in manifests:
+                continue  # the first one on the addons path wins, as in Odoo
             try:
-                data = ast.literal_eval(manifest.read_text())
+                manifests[manifest.parent.name] = (root, ast.literal_eval(manifest.read_text()))
             except (ValueError, SyntaxError, OSError):
-                continue
-            if data.get('installable', True) and not str(data.get('category', '')).startswith(('Hidden/Tests', 'Tests')) \
-                    and external_dependencies_met(data):
-                names.add(name)
-    return sorted(names)
+                manifests[manifest.parent.name] = (root, None)
+    blocked = {name for name, (_, data) in manifests.items()
+               if data is not None and data.get('installable', True) and not external_dependencies_met(data)}
+    unusable = blocked | {name for name, (_, data) in manifests.items() if data is None or not data.get('installable', True)}
+    changed = True
+    while changed:
+        changed = False
+        for name, (_, data) in manifests.items():
+            if name not in unusable and any(dep not in manifests or dep in unusable for dep in data.get('depends') or []):
+                unusable.add(name)
+                changed = True
+    standard_roots = set(core) | {path for path in paths if not str(path).startswith(('/mnt/', '/work/'))}
+    names = {name for name, (root, data) in manifests.items()
+             if root in standard_roots and name not in unusable and name not in repository
+             and not name.startswith(('test_', 'hw_', 'l10n_')) and not name.endswith('_test')
+             and not str(data.get('category', '')).startswith(('Hidden/Tests', 'Tests'))}
+    return sorted(names), sorted(blocked)
+
+
+def shadow_addons(names, directory):
+    """An addons directory, placed first on the addons path, where each named addon is a stub marked not installable,
+    so Odoo neither installs nor auto-installs it. Returns the directory."""
+    for name in names:
+        Path(directory, name).mkdir(parents=True, exist_ok=True)
+        Path(directory, name, '__init__.py').write_text('')
+        Path(directory, name, '__manifest__.py').write_text(repr({'name': name, 'installable': False, 'license': 'LGPL-3'}) + '\n')
+    return directory
 
 
 def external_dependencies_met(manifest):
@@ -386,8 +415,14 @@ def _execute(check):
         install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]
     development = os.environ.get('BUILD_DEVELOPMENT') == 'true'
     if development and fresh and os.environ.get('DEVELOPMENT_MODULE_POLICY') == 'standard':
-        standard = [name for name in standard_modules(addons, versions) if name not in installed]
+        names, blocked = standard_plan(addons, versions)
+        standard = [name for name in names if name not in installed]
         print('BUILD_STANDARD_MODULES:' + str(len(standard)), flush=True)
+        if blocked:
+            print('BUILD_STANDARD_SKIPPED (missing external dependencies):' + json.dumps(blocked), flush=True)
+            shadow = shadow_addons(blocked, mkdtemp(prefix='hmlab-unavailable-'))
+            command = [arg if not arg.startswith('--addons-path=') else '--addons-path=' + shadow + ',' + arg.split('=', 1)[1]
+                       for arg in command]
         install += standard
     if install:
         command += ['-i', ','.join(sorted(set(install)))]

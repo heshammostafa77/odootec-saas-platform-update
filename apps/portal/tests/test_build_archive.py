@@ -1,3 +1,4 @@
+import ast
 from contextlib import redirect_stdout
 import hashlib
 import importlib.util
@@ -318,7 +319,11 @@ class RetestModules(unittest.TestCase):
                                          (core / 'addons', 'broken', "{oops"),
                                          (core / 'addons', 'winbooks', "{'external_dependencies': {'python': ['hmlab_missing_package']}}"),
                                          (core / 'addons', 'tool', "{'external_dependencies': {'bin': ['hmlab-missing-binary']}}"),
-                                         (core / 'addons', 'present', "{'external_dependencies': {'python': ['json'], 'bin': ['sh']}}")]:
+                                         (core / 'addons', 'present', "{'external_dependencies': {'python': ['json'], 'bin': ['sh']}}"),
+                                         (enterprise, 'uses_winbooks', "{'depends': ['sale', 'winbooks']}"),
+                                         (enterprise, 'uses_uses', "{'depends': ['uses_winbooks']}"),
+                                         (enterprise, 'needs_old', "{'depends': ['old']}"),
+                                         (enterprise, 'needs_missing', "{'depends': ['not_on_the_path']}")]:
                 (root / name).mkdir(parents=True)
                 (root / name / '__manifest__.py').write_text(manifest)
             # Odoo 18 (regular package) and Odoo 19+ (namespace package: __file__ is None, __path__ lists the directory).
@@ -327,6 +332,11 @@ class RetestModules(unittest.TestCase):
                 with self.subTest(file=odoo.__file__), patch.dict('sys.modules', {'odoo': odoo}):
                     self.assertEqual(runner.standard_modules(str(enterprise) + ',/mnt/extra-addons,/work/addons', {'mine': '1.0'}),
                                      ['helpdesk', 'present', 'sale'])
+                    self.assertEqual(runner.standard_plan(str(enterprise), {'mine': '1.0'})[1], ['tool', 'winbooks'])
+            # Blocked addons become not-installable stubs first on the addons path, so Odoo cannot auto-install them.
+            shadow = runner.shadow_addons(['winbooks'], str(Path(directory, 'shadow')))
+            self.assertEqual(ast.literal_eval(Path(shadow, 'winbooks', '__manifest__.py').read_text())['installable'], False)
+            self.assertEqual(Path(shadow, 'winbooks', '__init__.py').read_text(), '')
 
 
     def test_develop_updates_a_kept_database_once_per_commit(self):
