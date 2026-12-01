@@ -74,3 +74,30 @@
   .build-log-tabs button { @apply tw:text-sm tw:text-muted-foreground; }
   .build-log-tabs button[aria-selected="true"] { @apply tw:border-primary tw:font-semibold tw:text-primary; }
 }
+
+/* Projects home (Split Detail list and detail panes). The teal accent of Split Detail becomes the
+   OdooTec berry so every converted screen shares one accent in light and dark. */
+:root[data-ui="shadcn"] body.console { --sd-teal: var(--accent); --sd-teal-soft: var(--accent-soft); --sd-teal-line: var(--accent-line); }
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .sd-list, .sd-detail { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .sd-list-head h1, .sd-detail-head h2 { @apply tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .sd-list-head h1 { @apply tw:text-2xl; }
+  .sd-detail-head h2 { @apply tw:text-3xl; }
+  .sd-list-head .primary, .sd-open, .sd-placeholder .primary { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .sd-list-head .icon-only { @apply tw:rounded-lg tw:border tw:border-input tw:bg-card tw:text-foreground; }
+  .sd-list .search { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .sd-tabs { @apply tw:rounded-lg tw:bg-muted; }
+  .sd-tabs button[aria-pressed="true"] { @apply tw:bg-card tw:text-foreground tw:shadow-sm; }
+  .sd-row { @apply tw:rounded-lg; }
+  .sd-row:hover { @apply tw:bg-muted; }
+  .sd-row[aria-pressed="true"] { @apply tw:border-primary tw:bg-accent; }
+  .sd-row .pb-avatar, .sd-big { @apply tw:rounded-full tw:bg-primary tw:text-primary-foreground; }
+  .sd-big { @apply tw:rounded-xl tw:bg-ok-bg tw:text-ok; }
+  .sd-detail h3 { @apply tw:text-[11px] tw:font-medium tw:tracking-widest tw:text-muted-foreground; }
+  .sd-env { @apply tw:rounded-lg tw:border tw:border-border tw:bg-muted; }
+  .sd-env-production { @apply tw:border-primary tw:bg-accent; }
+  .sd-env-empty { @apply tw:bg-transparent; }
+  .sd-last { @apply tw:rounded-lg tw:border tw:border-border; }
+  .sd-facts { @apply tw:border-t tw:border-border; }
+  .sd-allowance { @apply tw:rounded-lg tw:bg-muted; }
+}
