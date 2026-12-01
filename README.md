@@ -457,4 +457,7 @@ do not load terminal code from a public CDN. They are installed as their own Hel
 before the portal, which mounts ConfigMap `hmlab-terminal-assets`. The same release ships the static portal
 pages (`index`, `login`, `infrastructure` page and script, Monitor definitions) as ConfigMap
 `hmlab-terminal-assets-pages`, which the portal merges into `/app`; the files stay in `apps/portal/chart/app`
-(symlinked into `apps/portal/terminal-chart/pages`).
+(symlinked into `apps/portal/terminal-chart/pages`). The largest portal modules (`github.mjs.gz`, symlinked into
+`apps/portal/terminal-chart/modules`) ship as ConfigMap `hmlab-terminal-assets-modules-<digest>`, which Helm never
+deletes, so each portal revision and its rollback mount the module code they were built with
+(`apps/portal/chart/app/modules.digest`, written by `scripts/portal-modules-digest.py --write`).

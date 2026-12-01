@@ -30,14 +30,14 @@ export interface Project {
   // Live Development instances (Odoo.sh style), one per Development branch that has one running.
   development?:DevelopmentInstance[];
 }
-export interface DevelopmentInstance {branch:string;name:string;host:string;revision:string;message:string;builtAt:string|null;ready:boolean;stopped:boolean;connect:boolean;canShell:boolean;canLogs:boolean}
+export interface DevelopmentInstance {branch:string;name:string;host:string;revision:string;message:string;builtAt:string|null;expiresAt:string|null;ready:boolean;stopped:boolean;connect:boolean;canShell:boolean;canLogs:boolean}
 export function parseDevelopment(value:unknown):DevelopmentInstance[]{
   if(!Array.isArray(value))return [];
   return value.flatMap(v=>{
     if(!v||typeof v!=='object')return [];const d=v as Record<string,unknown>;
     if(!branchName(d.branch)||typeof d.name!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(d.name)||typeof d.host!=='string'||!/^[a-z0-9.-]{1,253}$/.test(d.host))return [];
     return [{branch:d.branch,name:d.name,host:d.host,revision:typeof d.revision==='string'&&/^[a-f0-9]{40}$/.test(d.revision)?d.revision:'',message:typeof d.message==='string'?d.message.slice(0,300):'',
-      builtAt:typeof d.builtAt==='string'&&Number.isFinite(Date.parse(d.builtAt))?d.builtAt:null,ready:d.ready===true,stopped:d.stopped===true,connect:d.connect===true,canShell:d.canShell===true,canLogs:d.canLogs===true}];
+      builtAt:typeof d.builtAt==='string'&&Number.isFinite(Date.parse(d.builtAt))?d.builtAt:null,expiresAt:typeof d.expiresAt==='string'&&Number.isFinite(Date.parse(d.expiresAt))?d.expiresAt:null,ready:d.ready===true,stopped:d.stopped===true,connect:d.connect===true,canShell:d.canShell===true,canLogs:d.canLogs===true}];
   });
 }
 // accounts: offered only for repositories on these GitHub accounts (for example Odoo 10, OdooTec only).

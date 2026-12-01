@@ -122,6 +122,23 @@ for name in sorted(n for n in tracked if n.endswith('.gz') and n[:-3] in tracked
         continue
     if twin != git('show', ':' + name[:-3]):
         errors.append((name, 'stale compressed twin; regenerate with: gzip -n -9 -c ' + name[:-3] + ' > ' + name))
+# The portal mounts the terminal-assets modules ConfigMap by digest (apps/portal/chart/app/modules.digest); a stale
+# digest names a ConfigMap that does not exist and the new portal pod cannot start.
+modules = sorted(n for n in tracked if n.startswith('apps/portal/terminal-chart/modules/') and n.endswith('.gz'))
+if modules:
+    import hashlib
+    import posixpath
+    def module_bytes(name):
+        blob = git('show', ':' + name)
+        # A symlink is stored as its target path: read the file it points to.
+        if git('ls-files', '-s', name).split()[0] == b'120000':
+            blob = git('show', ':' + posixpath.normpath(posixpath.join(posixpath.dirname(name), blob.decode())))
+        return blob
+    joined = ''.join(hashlib.sha256(module_bytes(n)).hexdigest() for n in modules)
+    expected = hashlib.sha256(joined.encode()).hexdigest()[:12]
+    recorded = git('show', ':apps/portal/chart/app/modules.digest').decode().strip()
+    if recorded != expected:
+        errors.append(('apps/portal/chart/app/modules.digest', 'stale modules digest; regenerate with: python3 scripts/portal-modules-digest.py --write'))
 if errors:
     for name, reason in errors:
         print(f'BLOCKED {name}: {reason}', file=sys.stderr)

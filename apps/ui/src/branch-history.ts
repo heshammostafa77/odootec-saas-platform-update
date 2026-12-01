@@ -93,3 +93,12 @@ export function developmentEnvironment(project:Project,instance:DevelopmentInsta
   return {...project,name:instance.name,host:instance.host,branch:instance.branch,ready:instance.ready,revision:instance.revision,message:instance.message,
     connect:instance.connect,canShell:instance.canShell,canMonitor:false,building:false,provisioning:false,staging:[],development:[]};
 }
+
+// When a running Development instance is removed (3 days after its last build, like Odoo.sh), for the branch page.
+export function developmentExpiryText(expiresAt:string|null,now=Date.now()):string{
+ if(!expiresAt)return '';
+ const at=Date.parse(expiresAt);
+ if(!Number.isFinite(at))return '';
+ if(at<=now)return ' It is due for removal now; push a commit or Rebuild to keep a fresh one.';
+ return ' It is removed on '+new Date(at).toLocaleString([],{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'})+' unless a new build starts first.';
+}
