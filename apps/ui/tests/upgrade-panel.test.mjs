@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseUpgrade,upgradeCommand} from '../src/upgrade-data.ts';
+const sha='a'.repeat(40);
+test('the upgrade readiness is parsed defensively and the documented command is shown',()=>{
+ const p=parseUpgrade({project:'sample',current:{release:'18-enterprise',version:'18.0',edition:'Enterprise'},productionBranch:'PRD',eligible:true,reason:'',
+  targets:[{id:'19-enterprise',version:'19.0',branches:[{branch:'next',sha,checksPassed:true},{branch:5}]},{id:'../x',version:'19.0',branches:[]},{id:'a',version:'<b>',branches:[]}],
+  backup:{id:'b1',createdAt:'2026-12-01T06:00:00Z',type:'manual',size:5,ageHours:6.4},communityNote:false});
+ assert.deepEqual(p.targets,[{id:'19-enterprise',version:'19.0',branches:[{branch:'next',sha,checksPassed:true}]}]);
+ assert.equal(p.backup.ageHours,6);
+ assert.equal(parseUpgrade({project:'s',current:{version:'18.0'},backup:{id:'x',createdAt:'nope'}}).backup,null);
+ assert.throws(()=>parseUpgrade({project:'s',current:{version:'<x>'}}),/not valid/);
+ assert.equal(upgradeCommand('test','19.0'),'python <(curl -s https://upgrade.odoo.com/upgrade) test -d <database> -t 19.0');
+});
+test('the Upgrade section is on the Production Branch Settings of administrators only and changes nothing',()=>{
+ const settings=readFileSync(new URL('../src/Settings.tsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
+ assert.match(settings,/kind==='Production'&&project\.canChangeProduction&&<Section title="Upgrade Odoo Version"/);
+ assert.doesNotMatch(panel,/method:|fetch\(/);
+});

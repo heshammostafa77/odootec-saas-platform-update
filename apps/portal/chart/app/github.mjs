@@ -44,6 +44,7 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
+import { upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
 import { BranchReleaseError, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
 import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
 import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
@@ -2801,7 +2802,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -3259,6 +3260,22 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
             {by:session.login, label:'merging ' + source + ' into ' + target}, operation)
           : await operation();
         send(status,body);
+      } else if (path === '/api/project-upgrade' && req.method === 'GET') {
+        // Upgrade tab (project-upgrade.mjs): read-only readiness for moving Production to a newer Odoo version.
+        if (!session || !projectAdministrator) { send(403, {error:'Only project administrators can see the upgrade readiness.'}); return true; }
+        const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName) { send(404, {error:'Project unavailable.'}); return true; }
+        const data = pilot.record.data, heads = {}, listed = {};
+        const branches = upgradeCandidates(config.provisioning, data);
+        if (branches.length && builds) {
+          const access = await installationToken(data.fullName);
+          await Promise.all(branches.map(async branch => {
+            try { heads[branch] = (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(branch), access)).commit.sha; } catch { return; }
+            listed[branch] = await builds.list(pilot.project, branch).catch(() => []);
+          }));
+        }
+        const stored = backups && data.provisioned ? await backups.list(pilot.project, data.branch).catch(() => null) : null;
+        send(200, upgradeReadiness({provisioning:config.provisioning, data, heads, builds:listed, backups:stored?.backups || []}));
       } else if (path === '/api/project-production-branch' && ['GET','POST'].includes(req.method)) {
         // Change Production branch (production-branch.mjs, docs/PRODUCTION-BRANCH-CHANGE.md). Production keeps its data.
         if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
