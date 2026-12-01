@@ -19,6 +19,22 @@ export function signedS3(settings,key='',query={},date=new Date(),method='GET',p
   headers.Authorization='AWS4-HMAC-SHA256 Credential='+settings.accessKey+'/'+scope+', SignedHeaders='+names.join(';')+', Signature='+createHmac('sha256',signing).update('AWS4-HMAC-SHA256\n'+time+'\n'+scope+'\n'+sha(canonical)).digest('hex');
   return {url:new URL(path+(search?'?'+search:''),url.origin),headers};
 }
+// A query-string signed URL (SigV4 presign) for one object and one method: the Odoo upgrade transfer Job
+// (upgrade-transfer.mjs) gets only these, never storage keys. expiresSeconds is capped at S3's 7 days.
+export function presignS3(settings,key,method='GET',expiresSeconds=900,date=new Date()) {
+  const url=new URL(settings.endpoint);
+  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('Configure an HTTPS S3 endpoint without credentials or query parameters.');
+  if(!key||!settings.accessKey||!settings.secretKey)throw Error('Backup storage credentials are not configured.');
+  const expires=Math.max(1,Math.min(604800,Math.floor(expiresSeconds)));
+  const path=(url.pathname.replace(/\/$/,'')+'/'+settings.bucket+'/'+key).split('/').map(encode).join('/');
+  const time=date.toISOString().replace(/[:-]|\.\d{3}/g,''),day=time.slice(0,8),region=settings.region||'us-east-1',scope=day+'/'+region+'/s3/aws4_request';
+  const query={'X-Amz-Algorithm':'AWS4-HMAC-SHA256','X-Amz-Credential':settings.accessKey+'/'+scope,'X-Amz-Date':time,'X-Amz-Expires':String(expires),'X-Amz-SignedHeaders':'host'};
+  const search=Object.entries(query).map(([k,v])=>[encode(k),encode(v)]).sort(([a],[b])=>a<b?-1:a>b?1:0).map(pair=>pair.join('=')).join('&');
+  const canonical=[method,path,search,'host:'+url.host+'\n','host','UNSIGNED-PAYLOAD'].join('\n');
+  const signing=hmac(hmac(hmac(hmac('AWS4'+settings.secretKey,day),region),'s3'),'aws4_request');
+  const signature=createHmac('sha256',signing).update('AWS4-HMAC-SHA256\n'+time+'\n'+scope+'\n'+sha(canonical)).digest('hex');
+  return url.origin+path+'?'+search+'&X-Amz-Signature='+signature;
+}
 // Object-stored build snapshots of one environment (docs/PORTAL-PROVIDERS.md, phase 5).
 export const buildSnapshotPrefix=(backups,environment)=>[(backups?.prefix||'').replace(/^\/+|\/+$/g,''),'build-snapshots',environment].filter(Boolean).join('/')+'/';
 export function backupStore(settings) {
@@ -101,5 +117,5 @@ export function backupStore(settings) {
     const signed=signedS3(auth,key,{},new Date(),'DELETE');
     await new Promise((resolve,reject)=>{const req=request(signed.url,{method:'DELETE',headers:signed.headers,ca},res=>{res.resume();[200,204,404].includes(res.statusCode)?resolve():reject(Error('Backup storage cleanup failed ('+res.statusCode+')'));});req.on('error',reject);req.end();});
   }
-  return {list,keys,get,upload,uploadMultipart,remove,json:async key=>JSON.parse(await small(key))};
+  return {list,keys,get,upload,uploadMultipart,remove,presign:(key,method,seconds)=>presignS3(auth,key,method,seconds),json:async key=>JSON.parse(await small(key))};
 }

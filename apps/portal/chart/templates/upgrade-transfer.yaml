@@ -1,0 +1,150 @@
+{{- /*
+Odoo upgrade transfer (docs/BRANCH-ODOO-VERSIONS.md, apps/portal/chart/app/upgrade-transfer.mjs).
+A namespace of its own for the Jobs that send one Production backup to Odoo's upgrade service as a TEST request.
+Nothing here can reach project databases, the Kubernetes API or other internet hosts: egress is DNS, the backup storage
+endpoint and Odoo's upgrade hosts only (owner-approved rule 2026-12-01: TCP 443 and 32768-60999). Calico without
+FQDN policies matches by address, so `odooCIDRs` lists Odoo's upgrade hosts; if Odoo moves them, the Job fails closed.
+Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `contract`) and the ConfigMap
+`odoo-upgrade-tool` (key `upgrade.py`, the reviewed copy whose sha256 is `toolSha256`).
+*/}}
+{{- with .Values.github.provisioning.upgradeService }}
+{{- if .enabled }}
+{{- $ns := required "Set github.provisioning.upgradeService.namespace" .namespace }}
+{{- $backups := required "Upgrade transfers need github.provisioning.backups" $.Values.github.provisioning.backups }}
+{{- $storageCIDR := required "Set github.provisioning.backups.allowedCIDR (the backup storage address)" $backups.allowedCIDR }}
+{{- if not .odooCIDRs }}{{ fail "Set github.provisioning.upgradeService.odooCIDRs to Odoo's upgrade host addresses" }}{{ end }}
+{{- range .odooCIDRs }}{{ if or (not (contains "/" .)) (regexMatch "/([0-9]|1[0-5])$" .) }}{{ fail (printf "upgradeService.odooCIDRs entry %s must be /16 or narrower" .) }}{{ end }}{{ end }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Release.Name }}-odoo-upgrade
+  namespace: {{ $ns }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}-odoo-upgrade
+  namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Release.Name }}-odoo-upgrade
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Release.Name }}
+    namespace: {{ $.Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: odoo-upgrade-runner
+  namespace: {{ $ns }}
+data:
+  upgrade-runner.py: |
+{{ $.Files.Get "app/upgrade-runner.py" | indent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: odoo-upgrade-transfer
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/odoo-upgrade-transfer: "true"}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: {{ $storageCIDR }}}}]
+      ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse $backups.endpoint).host)) }}, protocol: TCP}]
+    - to:
+        {{- range .odooCIDRs }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+      ports:
+        - {port: 443, protocol: TCP}
+        - {port: 32768, endPort: 60999, protocol: TCP}
+---
+# The portal may create only the runner Job here (security: the contract Secret lives in this namespace): the reviewed
+# image, the fixed command, no service account token, the transfer label (so the egress policy applies), no init or
+# ephemeral containers, and only the runner, tool, scratch and CA volumes.
+{{- $user := printf "system:serviceaccount:%s:%s" $.Release.Namespace $.Release.Name }}
+{{- $image := required "Set github.provisioning.upgradeService.image" .image }}
+{{- if contains "'" $image }}{{ fail "upgradeService.image may not contain a quote" }}{{ end }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $ns }}-{{ $.Release.Name }}-jobs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        resources: ["jobs"]
+        operations: ["CREATE", "UPDATE"]
+  matchConditions:
+    - name: this-portal
+      expression: request.userInfo.username == {{ $user | quote }}
+  variables:
+    - name: pod
+      expression: object.spec.template.spec
+  validations:
+    - expression: >-
+        variables.pod.containers.size() == 1 && variables.pod.containers.all(c, c.image == '{{ $image }}' &&
+        c.command == ['python3', '-I', '/runner/upgrade-runner.py'] && !has(c.args)) &&
+        !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers)
+      message: Only the Odoo upgrade runner may run here.
+    - expression: >-
+        has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false &&
+        (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName == 'default') &&
+        !has(variables.pod.hostNetwork) && object.spec.backoffLimit == 0 &&
+        object.spec.template.metadata.labels['hmlab.io/odoo-upgrade-transfer'] == 'true'
+      message: The upgrade runner needs no token, no retries and the transfer network policy.
+    - expression: >-
+        variables.pod.volumes.all(v, (has(v.configMap) && v.configMap.name in ['odoo-upgrade-runner', 'odoo-upgrade-tool', object.metadata.name + '-ca']) ||
+        (has(v.emptyDir) && v.name == 'work'))
+      message: The upgrade runner may mount only its runner, the reviewed tool, scratch space and the storage CA.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $ns }}-{{ $.Release.Name }}-jobs
+spec:
+  policyName: {{ $ns }}-{{ $.Release.Name }}-jobs
+  validationActions: [Deny]
+{{- end }}
+{{- end }}

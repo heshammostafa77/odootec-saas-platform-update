@@ -45,6 +45,8 @@ import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, rea
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
 import { rehearsalGate, upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
+import { upgradeTransfer } from './upgrade-transfer.mjs';
+import { backupStore } from './backup-s3.mjs';
 import { BranchReleaseError, stageRelease, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
 import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
 import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
@@ -2487,6 +2489,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   let imports;
   const backups = projectBackups({kubernetes,config,store:backupObjectStore,projects:dynamicProjects,hasBuild:async project => Boolean(builds && await builds.hasActive(project) || imports && await imports.hasActive(project)),
     stages:async parent=>stagingEnvironments(parent.record.data).filter(s=>s.configured&&!s.deleting&&!s.legacy).map(s=>stagingPilot(parent,s))});
+  // Odoo upgrade transfer (upgrade-transfer.mjs): off unless github.provisioning.upgradeService is enabled.
+  const transfers = backups && config.provisioning?.upgradeService?.enabled ? upgradeTransfer({kubernetes,config,backups,
+    store:backupObjectStore||backupStore(config.provisioning.backups)}) : null;
   // Code and data rollback: once Production is Ready on the restored data, add the rollback commit and queue its build
   // (the same files as what now runs, so it rolls out without module changes).
   const rollbackGitCommit = async s => {
@@ -2806,7 +2811,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-upgrade-test', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -3283,7 +3288,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           }));
         }
         const stored = backups && data.provisioned ? await backups.list(pilot.project, data.branch).catch(() => null) : null;
-        send(200, upgradeReadiness({provisioning:config.provisioning, data, heads, builds:listed, backups:stored?.backups || []}));
+        const transfer = transfers ? await transfers.list(pilot).catch(() => ({enabled:true, allowed:false, transfers:[], error:'Test upgrades could not be listed.'})) : {enabled:false};
+        send(200, {...upgradeReadiness({provisioning:config.provisioning, data, heads, builds:listed, backups:stored?.backups || []}), transfer});
       } else if (path === '/api/project-production-branch' && ['GET','POST'].includes(req.method)) {
         // Change Production branch (production-branch.mjs, docs/PRODUCTION-BRANCH-CHANGE.md). Production keeps its data.
         if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
@@ -3423,6 +3429,26 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
          }
         });
         send(status,body);
+      } else if (path === '/api/project-upgrade-test' && req.method === 'POST') {
+        // Odoo upgrade transfer (upgrade-transfer.mjs): sends one Production backup to Odoo's upgrade service as a TEST
+        // request. The page names the project in a confirmation header, because the data leaves the platform.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1' ||
+            req.headers['x-hmlab-confirm-project'] !== url.searchParams.get('project')) {
+          send(403, { error: 'Only project administrators can send a test upgrade to Odoo.' }); return true;
+        }
+        if (!transfers) { send(404, { error: 'Test upgrades through Odoo are not enabled on this platform.' }); return true; }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName) { send(404, { error: 'Project unavailable.' }); return true; }
+        const [status, body] = await locked([envScope(pilot.project, pilot.record.data.branch)],
+          { by: session.login, label: 'sending a test upgrade to Odoo' }, async () => {
+            try {
+              return [202, await transfers.start(pilot, { version: url.searchParams.get('version') || '', backupId: url.searchParams.get('backup') || '', by: session.login })];
+            } catch (error) {
+              if (error.status) return [error.status, { error: error.message }];
+              throw error;
+            }
+          });
+        send(status, body);
       } else if (path === '/api/project-upgrade-rehearsal' && req.method === 'POST') {
         // Upgrade rehearsal (project-upgrade.mjs): a Staging at a newer Odoo version on an empty database, built from a
         // Development branch that already runs that version. Production data is never copied.

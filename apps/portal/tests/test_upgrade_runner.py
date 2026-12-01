@@ -1,0 +1,93 @@
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('upgrade_runner', Path(__file__).parents[1] / 'chart/app/upgrade-runner.py')
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+# A stand-in for Odoo's tool: records its arguments, echoes the contract, writes a log with a request token and a dump.
+FAKE_TOOL = r'''
+import json, os, sys
+open('args.json', 'w').write(json.dumps(sys.argv[1:]))
+print('using contract ' + sys.argv[sys.argv.index('--contract') + 1] + ' see https://upgrade.example/x?secret=1')
+open('upgrade.log', 'w').write('request token: AbCdEf123456\n')
+if sys.argv[sys.argv.index('--contract') + 1].startswith('FAIL'):
+    sys.exit(3)
+open('upgraded.dump', 'wb').write(b'upgraded-data')
+'''
+
+
+class UpgradeRunner(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.tool = os.path.join(self.dir.name, 'upgrade.py')
+        Path(self.tool).write_text(FAKE_TOOL)
+        self.uploads = {}
+        self.env = {'TARGET_VERSION': '19.0', 'ODOO_CONTRACT': 'M1234567890', 'TOOL_PATH': self.tool,
+                    'TOOL_SHA256': hashlib.sha256(Path(self.tool).read_bytes()).hexdigest(), 'SOURCE_URL': 'https://s/src',
+                    'SOURCE_SIZE': '4', 'SOURCE_SHA256': 'x', 'RESULT_URL': 'https://s/result', 'REPORT_URL': 'https://s/report',
+                    'PATH': os.environ['PATH']}
+        patches = {'WORK': os.path.join(self.dir.name, 'work'), 'TOOLS': ('python3',),
+                   'download': lambda url, path, size, digest: Path(path).write_bytes(b'data'),
+                   'upload': lambda url, body, length, kind: self.uploads.__setitem__(url, body if isinstance(body, bytes) else body.read())}
+        for name, value in patches.items():
+            original = getattr(runner, name)
+            setattr(runner, name, value)
+            self.addCleanup(setattr, runner, name, original)
+
+    def run_main(self, **extra):
+        saved = dict(os.environ)
+        os.environ.clear()
+        os.environ.update({**self.env, **extra})
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = runner.main()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        return code, out.getvalue(), json.loads(self.uploads['https://s/report'])
+
+    def test_sends_a_test_request_without_restore_and_uploads_the_dump(self):
+        code, log, report = self.run_main()
+        self.assertEqual(code, 0)
+        args = json.loads(Path(runner.WORK, 'out', 'args.json').read_text())
+        self.assertEqual(args[:2], ['test', '--dump'])
+        self.assertIn('--no-restore', args)
+        self.assertNotIn('production', args)
+        self.assertEqual(self.uploads['https://s/result'], b'upgraded-data')
+        self.assertEqual(report['status'], 'succeeded')
+        self.assertEqual(report['requestId'], 'AbCdEf123456')
+        self.assertEqual(report['sha256'], hashlib.sha256(b'upgraded-data').hexdigest())
+        self.assertNotIn('M1234567890', log)
+        self.assertNotIn('secret=1', log)
+
+    def test_a_changed_tool_sends_nothing(self):
+        code, log, report = self.run_main(TOOL_SHA256='0' * 64)
+        self.assertEqual(code, 1)
+        self.assertIn('reviewed checksum', report['error'])
+        self.assertNotIn('https://s/result', self.uploads)
+        self.assertFalse(Path(runner.WORK, 'in', 'source.zip').exists())
+
+    def test_a_failed_tool_run_is_reported_and_nothing_is_uploaded(self):
+        code, log, report = self.run_main(ODOO_CONTRACT='FAIL-1')
+        self.assertEqual(code, 1)
+        self.assertIn('exited with code 3', report['error'])
+        self.assertEqual(report['requestId'], 'AbCdEf123456')
+        self.assertNotIn('https://s/result', self.uploads)
+
+    def test_refuses_a_bad_target_or_missing_contract(self):
+        self.assertIn('Invalid target', self.run_main(TARGET_VERSION='19.0; rm')[2]['error'])
+        self.assertIn('contract', self.run_main(ODOO_CONTRACT='')[2]['error'])
+
+
+if __name__ == '__main__':
+    unittest.main()

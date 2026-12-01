@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { presignS3 } from '../chart/app/backup-s3.mjs';
+import { transferJob, transferPrefix, transferSettings, upgradeTransfer } from '../chart/app/upgrade-transfer.mjs';
+
+const rel = (version, edition = 'Enterprise') => ({ id: version.slice(0, 2) + '-' + edition.toLowerCase(), version, edition, image: 'registry.example/odoo@sha256:' + version.slice(0, 2).repeat(32) });
+const service = { enabled: true, namespace: 'odoo-upgrade', toolSha256: 'f'.repeat(64), image: 'registry.example/upgrade@sha256:' + 'b'.repeat(64), allowedProjects: ['sample'] };
+const storage = { enabled: true, endpoint: 'https://10.0.0.54:9000', allowedCIDR: '10.0.0.54/32', bucket: 'hmlab-postgres', prefix: 'portal-project-backups', caSecret: 'hmlab-rustfs' };
+const config = (extra = {}) => ({ provisioning: { odooImage: 'c', odooReleases: [rel('18.0'), rel('19.0'), rel('20.0')], backups: storage, upgradeService: { ...service, ...extra } } });
+const pilot = (data = {}) => ({ project: 'sample', record: { data: { name: 'sample', branch: 'PRD', provisioned: 'true', odooRelease: '18-enterprise', odooVersion: '18.0', odooEdition: 'Enterprise', ...data } } });
+
+function harness({ jobs = [], extra = {}, backupList = [{ id: 'b1', status: 'completed' }] } = {}) {
+  const calls = [], removed = [];
+  const kubernetes = async (path, body, method) => {
+    calls.push({ path, body, method });
+    if (method === 'POST' && path.endsWith('/jobs')) return { status: 201, data: { ...body, metadata: { ...body.metadata, uid: 'u1' } } };
+    if (method === 'POST') return { status: 201, data: body };
+    return { status: 200, data: { items: jobs } };
+  };
+  const backups = { list: async () => ({ backups: backupList }),
+    restoreSource: async (p, r, id) => { if (id !== 'b1') { const e = Error('This backup is unavailable for restore.'); e.status = 422; throw e; } return { id, key: 'portal-project-backups/sample/b1.zip', sha256: 'a'.repeat(64), size: 1000, revision: 'c'.repeat(40) }; } };
+  const store = { presign: (key, method, seconds) => 'https://s3/' + method + '/' + key + '?t=' + seconds, json: async () => ({ status: 'succeeded', requestId: 'req1', size: 9 }),
+    keys: async () => ['portal-project-backups/odoo-upgrades/sample/up-' + (Date.parse('2026-11-01T00:00:00Z')).toString(36) + '-00000000/report.json'], remove: async key => removed.push(key) };
+  const transfers = upgradeTransfer({ kubernetes, config: config(extra), backups, store, readCa: () => 'PEM', now: () => Date.parse('2026-12-01T12:00:00Z') });
+  return { transfers, calls, removed };
+}
+
+test('settings refuse an unpinned image or tool and default to no allowed projects', () => {
+  assert.equal(transferSettings({}), null);
+  assert.throws(() => transferSettings({ upgradeService: { ...service, toolSha256: '' } }), /toolSha256/);
+  assert.throws(() => transferSettings({ upgradeService: { ...service, image: 'python:3' } }), /digest/);
+  assert.deepEqual(transferSettings({ upgradeService: { ...service, allowedProjects: undefined } }).allowedProjects, []);
+});
+
+test('the Job is locked down: no service account, no retries, read-only root, contract from a Secret, test mode only', () => {
+  const job = transferJob({ settings: transferSettings({ upgradeService: service }), backups: storage, project: 'sample', id: 'up-x-1',
+    target: '19.0', source: { size: 5, sha256: 'a'.repeat(64) }, urls: { source: 's', result: 'r', report: 'p' }, backupId: 'b1' });
+  const pod = job.spec.template.spec, container = pod.containers[0];
+  assert.equal(job.metadata.namespace, 'odoo-upgrade');
+  assert.equal(job.spec.backoffLimit, 0);
+  assert.equal(pod.automountServiceAccountToken, false);
+  assert.equal(pod.enableServiceLinks, false);
+  assert.equal(pod.securityContext.runAsNonRoot, true);
+  assert.deepEqual(container.securityContext, { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } });
+  assert.equal(pod.template, undefined);
+  assert.equal(job.spec.template.metadata.labels['hmlab.io/odoo-upgrade-transfer'], 'true');
+  assert.deepEqual(container.env.find(e => e.name === 'ODOO_CONTRACT').valueFrom, { secretKeyRef: { name: 'odoo-upgrade-contract', key: 'contract' } });
+  assert.ok(!JSON.stringify(container.env).includes('ACCESS'), 'no storage keys reach the Job');
+  assert.ok(pod.volumes.some(v => v.name === 'ca' && v.configMap.name === 'up-x-1-ca'));
+  const runner = readFileSync(new URL('../chart/app/upgrade-runner.py', import.meta.url), 'utf8');
+  assert.match(runner, /'test', '--dump'/);
+  assert.doesNotMatch(runner, /'production'/);
+  assert.match(runner, /stdin=subprocess\.DEVNULL/);
+});
+
+test('only allowed projects may send data to Odoo, only to an offered newer version, one at a time', async () => {
+  await assert.rejects(upgradeTransfer({ kubernetes: async () => ({ status: 200, data: { items: [] } }), config: config({ allowedProjects: [] }),
+    backups: {}, store: { presign: () => '' } }).start(pilot(), { version: '19.0' }), e => e.status === 403);
+  await assert.rejects(harness().transfers.start(pilot(), { version: '17.0' }), e => e.status === 422);
+  await assert.rejects(harness().transfers.start(pilot({ saasOrderId: 'o' }), { version: '19.0' }), /SaaS/);
+  await assert.rejects(harness({ jobs: [{ metadata: { name: 'up-a', annotations: {} }, status: { active: 1 } }] }).transfers.start(pilot(), { version: '19.0' }), /already running/);
+  await assert.rejects(harness({ backupList: [] }).transfers.start(pilot(), { version: '19.0' }), /backup first/);
+  await assert.rejects(harness().transfers.start(pilot(), { version: '19.0', backupId: 'other' }), e => e.status === 422);
+});
+
+test('start creates the Job with one-object signed URLs and the storage CA', async () => {
+  const { transfers, calls } = harness();
+  const result = await transfers.start(pilot(), { version: '19.0', by: 'owner' });
+  assert.equal(result.backup, 'b1');
+  const job = calls.find(c => c.method === 'POST' && c.path.endsWith('/jobs')).body;
+  const env = Object.fromEntries(job.spec.template.spec.containers[0].env.filter(e => e.value).map(e => [e.name, e.value]));
+  assert.equal(env.SOURCE_URL, 'https://s3/GET/portal-project-backups/sample/b1.zip?t=900');
+  assert.ok(env.RESULT_URL.startsWith('https://s3/PUT/' + transferPrefix(storage, 'sample') + result.id + '/upgraded.bin'));
+  assert.equal(env.TARGET_VERSION, '19.0');
+  const ca = calls.find(c => c.path.endsWith('/configmaps')).body;
+  assert.equal(ca.data['ca.crt'], 'PEM');
+  assert.deepEqual(ca.metadata.ownerReferences[0], { apiVersion: 'batch/v1', kind: 'Job', name: result.id, uid: 'u1' });
+});
+
+test('list reports finished transfers and removes stored results older than 7 days', async () => {
+  const { transfers, removed } = harness({ jobs: [{ metadata: { name: 'up-a', creationTimestamp: '2026-12-01T10:00:00Z', annotations: { 'hmlab.io/target': '19.0', 'hmlab.io/backup': 'b1' } }, status: { succeeded: 1 } }] });
+  const listed = await transfers.list(pilot());
+  assert.equal(listed.allowed, true);
+  assert.deepEqual(listed.transfers.map(t => [t.status, t.target, t.requestId]), [['succeeded', '19.0', 'req1']]);
+  assert.equal(removed.length, 1);
+});
+
+test('presigned URLs follow AWS SigV4 query signing', () => {
+  // Regression value. The signer was checked by hand on 2026-12-01 against AWS's "Using Query Parameters" example
+  // (virtual-hosted /test.txt, 2013-05-24, 86400 s) and returned AWS's documented signature aeeed9bb...d404. The example's
+  // key is not stored here because the repository guard blocks AWS-shaped keys.
+  const url = presignS3({ endpoint: 'https://s3.example.test', bucket: 'examplebucket', accessKey: 'TESTKEYID',
+    secretKey: 'test-secret-key' }, 'test.txt', 'GET', 86400, new Date('2013-05-24T00:00:00Z'));
+  assert.equal(url, 'https://s3.example.test/examplebucket/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=TESTKEYID%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=95446728a3aa868445d859580dbe96bc0597049045d762cd37b94a5e12a6a699');
+  assert.throws(() => presignS3({ endpoint: 'http://x', bucket: 'b', accessKey: 'a', secretKey: 's' }, 'k'), /HTTPS/);
+});
+
+test('the chart limits the transfer namespace to DNS, backup storage and Odoo hosts on the approved ports', () => {
+  const chart = readFileSync(new URL('../chart/templates/upgrade-transfer.yaml', import.meta.url), 'utf8');
+  assert.match(chart, /pod-security\.kubernetes\.io\/enforce: restricted/);
+  assert.match(chart, /name: default-deny/);
+  assert.match(chart, /\{port: 32768, endPort: 60999, protocol: TCP\}/);
+  assert.match(chart, /must be \/16 or narrower/);
+  assert.doesNotMatch(chart, /0\.0\.0\.0\/0/);
+  assert.doesNotMatch(chart, /secrets/);
+  const setup = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8');
+  assert.match(setup, /upgrade-transfer\.mjs/);
+});

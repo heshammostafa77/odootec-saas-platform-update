@@ -3,11 +3,20 @@
 export interface UpgradeBranch {branch:string;sha:string;checksPassed:boolean}
 export interface UpgradeTarget {id:string;version:string;branches:UpgradeBranch[]}
 export interface UpgradeBackup {id:string;createdAt:string;type:string;size:number;ageHours:number}
-export interface UpgradeReadiness {project:string;current:{release:string;version:string;edition:string};productionBranch:string;eligible:boolean;reason:string;targets:UpgradeTarget[];backup:UpgradeBackup|null;communityNote:boolean}
+export interface UpgradeTransfer {id:string;status:'running'|'succeeded'|'failed';target:string;backup:string;requestedBy:string;createdAt:string;requestId:string;size:number;error:string}
+// Test upgrades sent to Odoo by the platform (off unless the administrator enabled them; `allowed`: this project may send).
+export interface UpgradeTransfers {enabled:boolean;allowed:boolean;transfers:UpgradeTransfer[];error:string}
+export interface UpgradeReadiness {project:string;current:{release:string;version:string;edition:string};productionBranch:string;eligible:boolean;reason:string;targets:UpgradeTarget[];backup:UpgradeBackup|null;communityNote:boolean;transfer:UpgradeTransfers}
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const text=(v:unknown,max=300)=>typeof v==='string'?v.slice(0,max):'';
 const version=(v:unknown)=>typeof v==='string'&&/^[0-9]{1,2}\.[0-9]$/.test(v)?v:'';
 const sha=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v)?v:'';
+export function parseTransfers(value:unknown):UpgradeTransfers{
+ const t=object(value);
+ const transfers=(Array.isArray(t.transfers)?t.transfers:[]).flatMap((v:unknown):UpgradeTransfer[]=>{const x=object(v);const status:UpgradeTransfer['status']=x.status==='succeeded'||x.status==='failed'?x.status:'running';
+  return typeof x.id==='string'&&/^up-[0-9a-z-]{1,40}$/.test(x.id)?[{id:x.id,status,target:version(x.target),backup:text(x.backup,80),requestedBy:text(x.requestedBy,64),createdAt:text(x.createdAt,40),requestId:text(x.requestId,128),size:typeof x.size==='number'&&x.size>=0?x.size:0,error:text(x.error,500)}]:[];}).slice(0,20);
+ return {enabled:t.enabled===true,allowed:t.allowed===true,transfers,error:text(t.error)};
+}
 export function parseUpgrade(value:unknown):UpgradeReadiness{
  const d=object(value),current=object(d.current);
  if(typeof d.project!=='string'||!version(current.version))throw Error('The upgrade readiness response is not valid.');
@@ -15,7 +24,7 @@ export function parseUpgrade(value:unknown):UpgradeReadiness{
   return [{id:o.id,version:o.version as string,branches:(Array.isArray(o.branches)?o.branches:[]).flatMap((b:unknown)=>{const x=object(b);return typeof x.branch==='string'&&x.branch.length<=255?[{branch:x.branch,sha:sha(x.sha),checksPassed:x.checksPassed===true}]:[];}).slice(0,20)}];});
  const b=object(d.backup);
  const backup=typeof b.id==='string'&&typeof b.createdAt==='string'&&Number.isFinite(Date.parse(b.createdAt))?{id:b.id.slice(0,100),createdAt:b.createdAt,type:text(b.type,40),size:typeof b.size==='number'&&b.size>=0?b.size:0,ageHours:typeof b.ageHours==='number'&&b.ageHours>=0?Math.round(b.ageHours):0}:null;
- return {project:d.project,current:{release:text(current.release,64),version:current.version as string,edition:text(current.edition,20)},productionBranch:text(d.productionBranch,255),eligible:d.eligible===true,reason:text(d.reason),targets,backup,communityNote:d.communityNote===true};
+ return {project:d.project,current:{release:text(current.release,64),version:current.version as string,edition:text(current.edition,20)},productionBranch:text(d.productionBranch,255),eligible:d.eligible===true,reason:text(d.reason),targets,backup,communityNote:d.communityNote===true,transfer:parseTransfers(d.transfer)};
 }
 // The commands Odoo documents for a self-hosted database (https://upgrade.odoo.com/); `target` such as 19.0.
 export const upgradeCommand=(kind:'test'|'production',target:string)=>'python <(curl -s https://upgrade.odoo.com/upgrade) '+kind+' -d <database> -t '+target;
