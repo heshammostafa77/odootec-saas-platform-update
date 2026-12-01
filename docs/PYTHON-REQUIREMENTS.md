@@ -13,7 +13,7 @@ push), `apps/portal/chart/app/builds.mjs` (`installing` phase), `apps/portal/cha
 
 - The build card shows **Installing Python packages…** before the checks the first time a file is built.
   The next builds with the same file (and the same platform image) reuse the image and start the checks at once.
-- **Logs → pip.log** and the build's **Full log** show pip's output, the packages added and, on failure, pip's own
+- **Logs → pip.log** (Production, Staging, and Development branches while their instance runs) and the build's **Full log** show pip's output, the packages added and, on failure, pip's own
   error (for example `No matching distribution found for nope==9`). The build fails before any check runs;
   Production is never touched.
 - Removing `requirements.txt` (or emptying it) puts the project back on the platform image at the next build.
@@ -73,7 +73,7 @@ Secrets are created by hand on `k8s-cp01`; never put them in Git or chat.
 
 1. Create the builder account `hmlab-deps` with a new random password. Add it to the registry auth Secret
    `hmlab-platform/hmlab-registry-auth`: append its line to `htpasswd` (read access) and put it alone in a new key
-   `deps-push-htpasswd`. Use the same hash format as the existing lines (for example `openssl passwd -apr1`).
+   `deps-push-htpasswd`. Use bcrypt like the existing lines (`$2y$`; the registry rejects apr1), for example Python `bcrypt` on k8s-cp01.
 2. Upgrade `hmlab-registry` with `providers/hmlab/registry/values-hmlab.yaml` (adds the location and the ingress rule).
    Check that `hmlab-build` still pushes and `hmlab-deps` cannot push to `odoo-platform`.
 3. Upgrade `platform-setup` (creates `hmlab-python-deps`, the proxy, the policies and the publisher ConfigMap).
