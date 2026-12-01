@@ -127,3 +127,50 @@
   .landing-faq summary { @apply tw:text-base tw:font-medium; }
   .landing-faq summary::after { @apply tw:text-primary; }
 }
+
+/* Create project wizard, Infrastructure and Settings. Same approach as above: scoped utilities over the
+   existing markup, so every handler and the drag-to-merge code stay untouched. */
+:root[data-ui="shadcn"] body.console {
+  .create-project { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-lg; }
+  .create-project .pb-wizard-head { @apply tw:bg-primary; background-image: none; }
+  .create-project .pb-wizard-head h2 { font-family: var(--font); @apply tw:text-2xl tw:font-semibold tw:tracking-tight; }
+  .create-project .pb-progress i { @apply tw:h-1 tw:rounded-full; }
+  .create-project :is(select, .project-input) { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .create-project :is(select, .project-input):focus-visible { @apply tw:outline-none tw:ring-2 tw:ring-ring; }
+  .create-project .repository-tabs button { @apply tw:rounded-lg tw:border tw:border-input tw:bg-card tw:text-foreground; }
+  .create-project .repository-tabs button[aria-pressed="true"] { @apply tw:border-primary tw:bg-accent tw:text-primary; }
+  .create-project .primary { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .create-project .cancel { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-4 tw:text-sm tw:font-medium; }
+  .create-project .info { @apply tw:rounded-lg tw:bg-accent tw:text-primary; }
+  .pb-review { @apply tw:rounded-lg tw:border tw:border-border; }
+
+  .infra-page h1, .settings-page h1 { font-family: var(--font); @apply tw:font-semibold tw:tracking-tight; }
+  .infra-section, .settings-section, .settings-surface { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .infra-section h2, .infra-section h3, .settings-section h2, .settings-section h3 { font-family: var(--font); @apply tw:font-semibold tw:tracking-tight; }
+  .infra-tabs { @apply tw:rounded-lg tw:bg-muted tw:p-1; }
+  .infra-tabs button { @apply tw:rounded-md tw:text-sm tw:font-medium; }
+  .infra-tabs button[aria-pressed="true"], .infra-tabs button[aria-selected="true"] { @apply tw:bg-card tw:text-foreground tw:shadow-sm; }
+  .infra-table-wrap { @apply tw:rounded-lg tw:border tw:border-border; }
+  .infra-table-wrap th { @apply tw:bg-muted tw:text-xs tw:font-medium tw:text-muted-foreground; }
+  .infra-note { @apply tw:text-muted-foreground; background: none; }
+  .infra-warning, .import-warning, .build-warning-line { @apply tw:rounded-lg tw:border tw:border-warn tw:bg-warn-bg tw:text-warn; }
+  .infra-controls :is(select, input) , .cap-inputs input, .settings-form-controls :is(select, input), .project-address-control, .sftp-access-field input { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:text-sm; }
+  .infra-pagination button { @apply tw:h-8 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:text-sm; }
+  .cap-meter { @apply tw:h-2 tw:rounded-full tw:bg-muted; }
+  .cap-meter-booked { @apply tw:rounded-full tw:bg-accent; }
+  .cap-meter-used { @apply tw:rounded-full tw:bg-primary; }
+  .cap-result { @apply tw:rounded-lg tw:bg-accent; }
+  .infra-page .primary, .settings-page .primary { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .settings-note, .project-address-note { @apply tw:text-sm tw:text-muted-foreground; }
+  .settings-page .danger { @apply tw:h-9 tw:rounded-lg tw:border tw:border-bad tw:bg-bad-bg tw:px-4 tw:text-sm tw:font-semibold tw:text-bad; }
+  .settings-checkbox { accent-color: var(--accent); }
+  .storage-allocation, .sftp-access-branch { @apply tw:rounded-lg tw:border tw:border-border tw:bg-muted; }
+}
+
+/* Wider content: the shadcn UI uses almost the full screen width with modest side padding
+   (cap only for very large monitors). */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  main:not([class]), main.workspace-container, main.infrastructure-container { max-width: 2200px; }
+  main.workspace-container, main.infrastructure-container { padding-inline: clamp(12px, 1.5vw, 24px); }
+  .settings-page { max-width: 2200px; padding-inline: clamp(12px, 1.5vw, 24px); }
+}
