@@ -2811,7 +2811,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-upgrade-test', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-upgrade-test', '/api/project-upgrade-import', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -3289,6 +3289,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         const stored = backups && data.provisioned ? await backups.list(pilot.project, data.branch).catch(() => null) : null;
         const transfer = transfers ? await transfers.list(pilot).catch(() => ({enabled:true, allowed:false, transfers:[], error:'Test upgrades could not be listed.'})) : {enabled:false};
+        // The rehearsal Staging an upgraded database can be loaded into (POST /api/project-upgrade-import).
+        const stage = stagingEnvironments(data).find(item => item.rehearsal && !item.deleting);
+        const stageVersion = stage && stageRelease(config.provisioning, data, stage)?.version;
+        if (transfers && stage && stageVersion) transfer.rehearsal = {branch: stage.branch, version: stageVersion, ready: Boolean(stage.configured)};
         send(200, {...upgradeReadiness({provisioning:config.provisioning, data, heads, builds:listed, backups:stored?.backups || []}), transfer});
       } else if (path === '/api/project-production-branch' && ['GET','POST'].includes(req.method)) {
         // Change Production branch (production-branch.mjs, docs/PRODUCTION-BRANCH-CHANGE.md). Production keeps its data.
@@ -3443,6 +3447,29 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           { by: session.login, label: 'sending a test upgrade to Odoo' }, async () => {
             try {
               return [202, await transfers.start(pilot, { version: url.searchParams.get('version') || '', backupId: url.searchParams.get('backup') || '', by: session.login })];
+            } catch (error) {
+              if (error.status) return [error.status, { error: error.message }];
+              throw error;
+            }
+          });
+        send(status, body);
+      } else if (path === '/api/project-upgrade-import' && req.method === 'POST') {
+        // Load the database Odoo upgraded in a test request (upgrade-transfer.mjs) into the project's rehearsal Staging
+        // (project-imports.mjs restoreUpgrade). It is validated in isolation first and replaces the Staging's database
+        // only after the usual typed confirmation in that Staging's Backups tab. Never Production.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only project administrators can load an upgraded database.' }); return true;
+        }
+        if (!transfers || !imports) { send(404, { error: 'Test upgrades through Odoo are not enabled on this platform.' }); return true; }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName) { send(404, { error: 'Project unavailable.' }); return true; }
+        const stage = stagingEnvironments(pilot.record.data).find(item => item.rehearsal && !item.deleting && item.branch === url.searchParams.get('branch'));
+        if (!stage) { send(409, { error: 'Create the upgrade rehearsal Staging first.' }); return true; }
+        const [status, body] = await locked([envScope(pilot.project, stage.branch)],
+          { by: session.login, label: 'loading an upgraded database into ' + stage.branch }, async () => {
+            try {
+              const source = await transfers.result(pilot, url.searchParams.get('transfer') || '');
+              return [202, { ...await imports.restoreUpgrade(pilot.project, stage.branch, source), branch: stage.branch }];
             } catch (error) {
               if (error.status) return [error.status, { error: error.message }];
               throw error;

@@ -164,3 +164,23 @@ test('a Production backup loads into a Staging environment through the neutraliz
  const github=readFileSync(new URL('../chart/app/github.mjs',import.meta.url),'utf8');
  assert.match(github,/if\(scope==='production'\|\|branch===parent\.record\.data\.branch\)return parent;/);
 });
+test('an upgraded database loads only into the rehearsal Staging at its version, through the usual validation',async()=>{
+ const make=(extra)=>{const writes=[],pilot={project:'test-rehearsal',workloadDeployment:'test-rehearsal-odoo',host:'r.example',parentStateName:'test',stagingRehearsal:'19-enterprise',
+  record:{data:{provisioned:'true',branch:'upgrade-19',odooVersion:'19.0'}},...extra};
+  const k=async(path,body,method)=>{if(method){writes.push({path,body,method});return {status:201,data:body};}
+   if(path.includes('/configmaps?'))return {status:200,data:{items:[]}};
+   if(path.includes('/deployments/'))return {status:200,data:{metadata:{uid:'uid-1',annotations:{}},status:{availableReplicas:1},spec:{replicas:1,template:{metadata:{annotations:{'hmlab.io/git-revision':'a'.repeat(40)}},spec:{}}}}};
+   throw Error('Unexpected request '+path);};
+  return {writes,api:projectImports({kubernetes:k,config:{provisioning:{namespace:'projects',backups:{enabled:true,prefix:'backups'}}},store:{},resolve:async()=>pilot,hasBuild:async()=>false,backups:{}})};};
+ const source={id:'up-x-0000abcd',key:'backups/odoo-upgrades/test/up-x/upgraded.tar.gz',sha256:'d'.repeat(64),size:638599,member:'upgraded.zip',target:'19.0'};
+ const f=make(),result=await f.api.restoreUpgrade('test','upgrade-19',source);
+ assert.equal(result.phase,'queued');assert.equal(f.writes.length,1,'only the import record is written');
+ const s=JSON.parse(f.writes[0].body.data.state);
+ assert.deepEqual({sourceKey:s.sourceKey,sourceSha256:s.sourceSha256,size:s.size,upgradeResult:s.upgradeResult,staging:s.staging,version:s.version},
+  {sourceKey:source.key,sourceSha256:source.sha256,size:source.size,upgradeResult:{id:source.id,member:'upgraded.zip',target:'19.0'},staging:true,version:'19.0'});
+ await assert.rejects(make({stagingRehearsal:undefined}).api.restoreUpgrade('test','STG',source),/rehearsal Staging/);
+ await assert.rejects(make({parentStateName:undefined}).api.restoreUpgrade('test','PRD',source),/rehearsal Staging/);
+ await assert.rejects(make({record:{data:{provisioned:'true',odooVersion:'20.0'}}}).api.restoreUpgrade('test','upgrade-20',source),/runs Odoo 20.0, not 19.0/);
+ const code=readFileSync(new URL('../chart/app/project-imports.mjs',import.meta.url),'utf8');
+ assert.match(code,/s\.upgradeResult && \{IMPORT_SOURCE_SIZE:String\(s\.size\),IMPORT_SOURCE_MEMBER:s\.upgradeResult\.member\}/);
+});

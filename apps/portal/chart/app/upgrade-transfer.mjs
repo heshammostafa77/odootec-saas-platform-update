@@ -121,5 +121,23 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     return { id: name, target: target.version, backup: id };
   }
 
-  return { list, start };
+  // The stored result of one succeeded transfer, for loading into the rehearsal Staging (project-imports.mjs
+  // restoreUpgrade): the tar.gz key, its sha256 and size from the runner's report, and the dump's name inside it.
+  async function result(pilot, id) {
+    const match = ID.exec(id || '');
+    if (!match) fail('Choose a test upgrade of this project.', 400);
+    if (now() - parseInt(match[1], 36) > KEEP_MS) fail('This upgraded database was removed after 7 days. Send a new test upgrade.', 410);
+    const job = (await jobs(pilot.project)).find(item => item.metadata.name === id);
+    if (!job || state(job) !== 'succeeded') fail('Choose a test upgrade that succeeded.');
+    const prefix = transferPrefix(storage, pilot.project) + id + '/';
+    const report = await store.json(prefix + 'report.json').catch(() => null);
+    const member = String(report?.file || '');
+    if (report?.status !== 'succeeded' || !/^[a-f0-9]{64}$/.test(report.sha256 || '') || !Number.isSafeInteger(report.size) || report.size <= 0 ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(member) || !/\.zip$/i.test(member))
+      fail('This test upgrade did not return an Odoo ZIP backup that can be loaded.', 422);
+    return { id, key: prefix + 'upgraded.tar.gz', sha256: report.sha256, size: report.size, member,
+      target: job.metadata.annotations?.['hmlab.io/target'] || '' };
+  }
+
+  return { list, start, result };
 }

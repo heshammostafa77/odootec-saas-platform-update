@@ -112,6 +112,18 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       restoreBackup:{id:backupId,revision:source.revision,...(staging&&{intoStaging:true})},sourceKey:source.key,sourceSha256:source.sha256,size:source.size});
     return {id:s.id,phase:'queued'};
   }
+  // Upgrade rehearsal (docs/BRANCH-ODOO-VERSIONS.md): load the database Odoo upgraded in a test request
+  // (upgrade-transfer.mjs `result`) into this project's rehearsal Staging, which runs that newer version. The same
+  // isolated validation against the Staging's code, confirmation, safety backup, apply and rollback as any import; the
+  // worker takes the dump out of the stored upgraded.tar.gz (checked by its sha256). Never into Production.
+  async function restoreUpgrade(project,branch,source){
+    const pilot=await environment(project,branch);
+    if(!pilot.parentStateName||!pilot.stagingRehearsal)fail('Choose this project\'s upgrade rehearsal Staging.',422);
+    if(String(pilot.record.data.odooVersion||'')!==source.target)fail('The rehearsal Staging runs Odoo '+(pilot.record.data.odooVersion||'?')+', not '+source.target+'.',422);
+    const {s}=await reserve(project,branch,{phase:'queued',message:'Upgraded database '+source.id+' queued for isolated validation',
+      upgradeResult:{id:source.id,member:source.member,target:source.target},sourceKey:source.key,sourceSha256:source.sha256,size:source.size});
+    return {id:s.id,phase:'queued'};
+  }
   // Production rollback "Code and data" (project-rollback.mjs): restore the update's Before update backup and deploy
   // the pod template that served before the update. The backup is validated against that previous code (not the
   // running code), then applied without a second confirmation (the user confirmed the rollback). On success the
@@ -149,7 +161,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,rollbackKey,environment,version,revision,size,restoreBackup,rollback})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId:rollbackKey?safetyBackupId:undefined,environment,version,revision,size,restoredFrom:restoreBackup?.id,
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,rollbackKey,environment,version,revision,size,restoreBackup,rollback,upgradeResult})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId:rollbackKey?safetyBackupId:undefined,environment,version,revision,size,restoredFrom:restoreBackup?.id,upgradedFrom:upgradeResult?.id,
         ...(rollback&&{rollback:{from:rollback.from,to:rollback.to,by:rollback.by,commit:rollback.commit,gitWarning:rollback.gitWarning&&publicText(rollback.gitWarning)}})}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
@@ -187,7 +199,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     volumes:[{name:'import-runner',configMap:{name:'project-import-worker'}},{name:'import-work',emptyDir:{sizeLimit:workspace(s).importScratchSize||'10Gi'}},
       ...(storage.caSecret?[{name:'import-ca',secret:{secretName:storage.caSecret,items:[{key:storage.caKey||'ca.crt',path:'ca.crt'}]}}]:[])]};}
   function common(s){return Object.entries({BACKUP_ENDPOINT:storage.endpoint,BACKUP_BUCKET:storage.bucket,BACKUP_REGION:storage.region||'us-east-1',IMPORT_ID:s.id,
-    IMPORT_SOURCE_KEY:s.sourceKey,...((s.managedRestore||s.restoreBackup) && {IMPORT_SOURCE_SIZE:String(s.size)}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
+    IMPORT_SOURCE_KEY:s.sourceKey,...((s.managedRestore||s.restoreBackup) && {IMPORT_SOURCE_SIZE:String(s.size)}),
+    ...(s.upgradeResult && {IMPORT_SOURCE_SIZE:String(s.size),IMPORT_SOURCE_MEMBER:s.upgradeResult.member}),IMPORT_SOURCE_SHA256:s.sourceSha256,IMPORT_KEY_PREFIX:s.prefix,ODOO_VERSION:s.version,IMPORT_REVISION:s.revision,IMPORT_HOST:s.host,
     IMPORT_STAGING:s.staging?'true':'false',IMPORT_MANAGED_RESTORE:s.managedRestore?'true':'false',IMPORT_RESTORE_BACKUP:s.restoreBackup&&!s.staging?'true':'false',IMPORT_MAX_EXPANDED:String(workspace(s).importMaxExpandedBytes||10737418240),TMPDIR:'/work',AWS_EC2_METADATA_DISABLED:'true',
     PGHOST:'127.0.0.1',PGUSER:'odoo',PGDATABASE:'odoo',PGPASSWORD:'unused-local-trust'}).map(([name,value])=>({name,value}));}
   const mounts=[{name:'import-runner',mountPath:'/import-runner',readOnly:true},{name:'import-work',mountPath:'/work'}];
@@ -331,5 +344,5 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       }
       if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup,rollbackRestore};
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup,restoreUpgrade,rollbackRestore};
 }
