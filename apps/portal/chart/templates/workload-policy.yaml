@@ -27,6 +27,11 @@ Renders only when github.provisioning.workloadPolicy lists images or repositorie
 {{- $repositories = append $repositories (regexQuoteMeta .) }}
 {{- end }}
 {{- if $repositories }}{{ $alternatives = append $alternatives (printf "(?:%s)@sha256:[0-9a-f]{64}" (join "|" $repositories)) }}{{ end }}
+{{- /* Project Python package images (docs/PYTHON-REQUIREMENTS.md): <host>/<repository>/<project>@sha256:<digest>.
+The portal checks that each build uses its own project's repository (python-deps.mjs validImage). */}}
+{{- with $.Values.github.provisioning.pythonDependencies }}{{ if .enabled }}
+{{- $alternatives = append $alternatives (printf "%s/%s/[a-z0-9]+(?:-[a-z0-9]+)*@sha256:[0-9a-f]{64}" (regexQuoteMeta .registry.host) (regexQuoteMeta .registry.repository)) }}
+{{- end }}{{ end }}
 {{- $pattern := printf "^(?:%s)$" (join "|" $alternatives) }}
 {{- if contains "'" $pattern }}{{ fail "github.provisioning.workloadPolicy images may not contain a quote" }}{{ end }}
 {{- $user := printf "system:serviceaccount:%s:%s" $.Release.Namespace $.Release.Name }}
