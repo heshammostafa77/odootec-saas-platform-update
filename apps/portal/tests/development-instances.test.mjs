@@ -153,6 +153,26 @@ test('an instance that never becomes ready is stopped after the startup limit', 
   assert.match(f.saved().message, /did not become ready within 20 minutes/);
 });
 
+test('"All standard modules" builds get the longer limit and more memory for the install and the startup', async () => {
+  const f = fixture('checking', { state: { developmentModulePolicy: 'standard' }, read: checkPassed });
+  await f.pipeline.step(f.record);
+  const install = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec.initContainers[3];
+  assert.equal(install.resources.limits.memory, '4Gi');
+  assert.equal(install.resources.requests.memory, '384Mi', 'admission still counts the usual request');
+  const plain = fixture('checking', { read: checkPassed });
+  await plain.pipeline.step(plain.record);
+  assert.equal(plain.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec.initContainers[3].resources.limits.memory, '2Gi');
+  for (const [policy, minutes, failed] of [['standard', 21, false], ['standard', 61, true], ['all', 21, true]]) {
+    const g = fixture('deploying', { state: { ...deploying, developmentModulePolicy: policy, enteredAt: new Date(Date.now() - minutes * 60000).toISOString() }, read: live(id, [], false) });
+    const result = await g.pipeline.step(g.record);
+    if (failed) assert.match(g.saved().message, new RegExp('did not become ready within ' + (policy === 'standard' ? 60 : 20) + ' minutes'));
+    else assert.deepEqual(result, { deferred: true });
+  }
+  assert.deepEqual([developmentSettings({}).standardSeconds, developmentSettings({}).standardMemory], [3600, '4Gi']);
+  assert.throws(() => developmentSettings({ developmentInstances: { standardTimeoutSeconds: 60 } }), /standardTimeoutSeconds/);
+  assert.throws(() => developmentSettings({ developmentInstances: { standardMemory: 'lots' } }), /standardMemory/);
+});
+
 test('instance names, pilots, settings and eligibility', () => {
   assert.match(name, /^sample-dev-[a-f0-9]{12}$/);
   assert.notEqual(developmentName('sample', 'a'), developmentName('sample', 'b'));

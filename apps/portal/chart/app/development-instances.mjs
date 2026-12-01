@@ -25,8 +25,15 @@ export function developmentSettings(provisioning = {}) {
     throw Error('github.provisioning.developmentInstances.lifetimeDays must be a number above 0.');
   if (!Number.isSafeInteger(maxInstances) || maxInstances < 1)
     throw Error('github.provisioning.developmentInstances.maxInstances must be a whole number of 1 or more.');
+  // Branch Settings "All standard Odoo and repository modules" installs about 800 to 950 addons: its check and the
+  // instance's install get their own, longer limit and more memory (owner decision 2026-12-01: up to 60 minutes).
+  const standardSeconds = settings.standardTimeoutSeconds ?? 3600, standardMemory = settings.standardMemory || '4Gi';
+  if (!Number.isSafeInteger(standardSeconds) || standardSeconds < 900)
+    throw Error('github.provisioning.developmentInstances.standardTimeoutSeconds must be a whole number of 900 or more.');
+  if (!/^[1-9][0-9]*(Mi|Gi)$/.test(standardMemory))
+    throw Error('github.provisioning.developmentInstances.standardMemory must be a size such as 4Gi.');
   return { enabled: settings.enabled === true && provisioning.buildsEnabled === true,
-    databaseSize: settings.databaseSize || '2Gi', startupSeconds, lifetimeDays, maxInstances };
+    databaseSize: settings.databaseSize || '2Gi', startupSeconds, lifetimeDays, maxInstances, standardSeconds, standardMemory };
 }
 
 // Small fixed budgets: an instance serves one developer's tests, not production traffic. The install step needs the
