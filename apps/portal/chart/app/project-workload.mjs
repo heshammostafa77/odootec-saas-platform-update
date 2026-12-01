@@ -69,7 +69,8 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     if (source.status !== 200 || !app?.image || !paths?.length || (!module && !paths.includes('/opt/hmlab/addons'))) {
       throw new Error('Could not determine the Production Odoo runtime for this ' + (development ? 'Development instance.' : 'Staging fork.'));
     }
-    release.image = app.image;
+    // The platform image, without the source project's Python package layer: the first build adds its own.
+    release.image = source.data.spec.template.metadata?.annotations?.['hmlab.io/base-image'] || app.image;
     release.addonsPath = paths.filter(path => path !== '/mnt/project-addons').join(',');
     release.platformModulesInImage = !module;
     release.sharedStateConfigMap = module;

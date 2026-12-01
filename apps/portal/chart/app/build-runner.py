@@ -18,6 +18,12 @@ RUNNER = Path('/runner')
 BUNDLE = Path('/bundle')
 
 
+def requirement_lines(content):
+    """Lines of requirements.txt that name packages (not blank, comments or pip options)."""
+    lines = [line.strip() for line in content.decode('utf-8', 'replace').splitlines()]
+    return [line for line in lines if line and not line.startswith(('#', '-'))]
+
+
 def extract():
     metadata = json.loads((RUNNER / 'archive.json').read_text())
     archive = b''.join((BUNDLE / name).read_bytes() for name in metadata['parts'])
@@ -26,7 +32,7 @@ def extract():
     destination = WORK / 'addons'
     destination.mkdir(parents=True, exist_ok=True)
     total = count = 0
-    requirements_seen = False
+    requirements_seen = requirements_installed = False
     entries = []
     root_modules = set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as source:
@@ -50,9 +56,14 @@ def extract():
         for member, relative in entries:
             if relative == ('requirements.txt',) and member.isfile():
                 requirements_seen = True
-                if source.extractfile(member).read().strip():
-                    print('HMLAB_REQUIREMENTS:blocked', flush=True)
-                    raise ValueError('Python requirements need an administrator-built base image; automatic pip installation is not enabled')
+                content = source.extractfile(member).read()
+                if requirement_lines(content):
+                    # Installed packages (python-deps.mjs): the portal built this image for exactly this file.
+                    if hashlib.sha256(content).hexdigest() == os.environ.get('BUILD_REQUIREMENTS_SHA256'):
+                        requirements_installed = True
+                    else:
+                        print('HMLAB_REQUIREMENTS:blocked', flush=True)
+                        raise ValueError('Python requirements need an administrator-built base image; automatic pip installation is not enabled')
             if member.isdir():
                 continue
             if relative[0] == 'addons':
@@ -80,7 +91,7 @@ def extract():
                 except ET.ParseError as error:
                     raise ValueError('Invalid XML in ' + '/'.join(addon_path) + ': ' + str(error)) from None
             target.write_bytes(content)
-    print('HMLAB_REQUIREMENTS:empty' if requirements_seen else 'HMLAB_REQUIREMENTS:absent', flush=True)
+    print('HMLAB_REQUIREMENTS:' + ('installed' if requirements_installed else 'empty' if requirements_seen else 'absent'), flush=True)
     modules = []
     versions = {}
     for path in sorted(destination.glob('*/__manifest__.py')):

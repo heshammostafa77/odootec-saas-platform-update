@@ -295,9 +295,10 @@ also scrubs/removes rollout-backup volumes while retaining the GitHub repository
 
 Current POC limits: compressed repository defaults to 8 MiB (32 MiB on HMLAB,
 configurable up to 64 MiB), archive expansion 64 MiB/10000
-entries, individual addon file 8 MiB. New Python dependencies require an
-administrator-built base image; automatic pip installation and Git submodules
-are not enabled. Installed addons cannot be removed by deleting their source.
+entries, individual addon file 8 MiB. A non-empty `requirements.txt` at the
+repository root is installed automatically, Odoo.sh style, as a cached layer on the
+project's Odoo image (docs/PYTHON-REQUIREMENTS.md; PyPI packages only, not for
+Odoo 10 or SaaS/Demo projects). Git submodules are not enabled. Installed addons cannot be removed by deleting their source.
 Builds have a default 900-second deadline, a 4 GiB temporary test database, and a
 10 GiB rollout-backup PVC; configure sizes/timeouts for larger databases. The
 logical restore path targets the standard Odoo public schema. Rollout snapshots

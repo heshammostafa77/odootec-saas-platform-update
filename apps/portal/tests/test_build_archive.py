@@ -1,3 +1,4 @@
+from contextlib import redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -14,7 +15,7 @@ runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
 class ArchiveChecks(unittest.TestCase):
-    def check_archive(self, files, previous='[]', bad_hash=False, link=False):
+    def check_archive(self, files, previous='[]', bad_hash=False, link=False, env=None):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             runner.WORK, runner.RUNNER, runner.BUNDLE = root/'work', root/'runner', root/'bundle'
@@ -30,7 +31,7 @@ class ArchiveChecks(unittest.TestCase):
             source = data.getvalue()
             (runner.BUNDLE/'part-000').write_bytes(source)
             (runner.RUNNER/'archive.json').write_text(json.dumps({'sha256': 'bad' if bad_hash else hashlib.sha256(source).hexdigest(), 'parts': ['part-000']}))
-            with patch.dict(os.environ, {'PREVIOUS_MODULES': previous}):
+            with patch.dict(os.environ, {'PREVIOUS_MODULES': previous, **(env or {})}):
                 runner.extract()
                 return json.loads((runner.WORK/'modules.json').read_text())
     def test_file_backed_attachment_blocks_upgrade(self):
@@ -93,6 +94,19 @@ class ArchiveChecks(unittest.TestCase):
         self.assertEqual(self.check_archive({'addons/demo/__manifest__.py':"{'name':'Demo'}"}, previous='["old_module"]'), ['demo'])
     def test_dependency_install_is_not_implicit(self):
         with self.assertRaisesRegex(ValueError, 'base image'): self.check_archive({'requirements.txt':'some-new-package==1.0'})
+    def test_installed_requirements_must_match_the_image(self):
+        # python-deps.mjs: accepted only when the portal built this build's image for exactly this file.
+        content = 'some-new-package==1.0\n'
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        with redirect_stdout(io.StringIO()) as output:
+            self.check_archive({'requirements.txt': content}, env={'BUILD_REQUIREMENTS_SHA256': digest})
+        self.assertIn('HMLAB_REQUIREMENTS:installed', output.getvalue())
+        with self.assertRaisesRegex(ValueError, 'base image'):
+            self.check_archive({'requirements.txt': content + 'other==2\n'}, env={'BUILD_REQUIREMENTS_SHA256': digest})
+    def test_comment_only_requirements_are_empty(self):
+        with redirect_stdout(io.StringIO()) as output:
+            self.check_archive({'requirements.txt': '# nothing yet\n--prefer-binary\n'})
+        self.assertIn('HMLAB_REQUIREMENTS:empty', output.getvalue())
 
 class ModulePolicies(unittest.TestCase):
     def test_multiple_new_modules_remain_available_in_staging_and_production(self):
