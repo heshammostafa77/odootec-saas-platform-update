@@ -205,6 +205,30 @@ At cutover, UI revision 23 is live and revision 22 is the tested routing rollbac
 target; recheck current Helm history before later rollbacks. See HANDOVER.md.
 Live navigation stays on /projects; preview navigation stays on /ui-preview/.
 
+## Live build: shadcn/ui, classic at /ui-classic/ (since 2026-12-01)
+
+`platform-ui-preview` (which serves `/projects`, `/infrastructure` and `/ui-preview/`) runs the shadcn/ui
+build. The classic design is kept as a rollback copy in release `ui-classic` at `/ui-classic/`. Build
+both on a case-sensitive disk (`Trials.tsx`/`trials.ts` and `Notifications.tsx`/`notifications.ts`
+collide on the default macOS disk), then copy `chart/` with its `runtime/` to k8s-cp01:
+
+```sh
+# Live shadcn build (default base /ui-preview/; no UI_BASE)
+VITE_UI_DESIGN=sh npm run package
+sudo -n helm --kubeconfig /etc/kubernetes/admin.conf upgrade platform-ui-preview ./chart \
+  -n hmlab-platform --reuse-values --wait --timeout 3m
+
+# Classic rollback copy (no VITE_UI_DESIGN)
+UI_BASE=/ui-classic/ npm run package
+sudo -n helm --kubeconfig /etc/kubernetes/admin.conf get values ui-sd -n hmlab-platform -o yaml > /tmp/ui-classic-values.yaml
+sudo -n helm --kubeconfig /etc/kubernetes/admin.conf upgrade --install ui-classic ./chart \
+  -n hmlab-platform -f /tmp/ui-classic-values.yaml --set basePath=/ui-classic --wait --timeout 3m
+```
+
+`--reuse-values` keeps `live.enabled/serve: true` on `platform-ui-preview`. To put the classic design back
+on `/projects`, rebuild without `VITE_UI_DESIGN` and upgrade `platform-ui-preview` the same way, or
+`helm rollback platform-ui-preview 145` (the last classic revision). See docs/CHECKPOINT.md.
+
 ## Separate design previews (ui-pb, ui-cc, ui-ss, ui-sd, ui-lp)
 
 Redesign candidates are tested in their own Helm releases before any of them
