@@ -219,6 +219,20 @@ live Odoo for its branch, as on Odoo.sh:
 - **Not offered for** SaaS subscriptions, their workspaces, demos and Odoo 10 projects: their Development builds
   stay check-only. With the setting off, every Development build is check-only as before.
 
+### Development branch settings (Odoo.sh-style)
+
+Project Settings → Development Branches holds the defaults; each Development branch's Settings tab can tick off
+"Use default development branch settings" and keep its own copy (`developmentBranchSettings` on the project record,
+`development-settings.mjs`). Project administrators only. Deleting the branch drops its copy.
+
+| Setting | Choices | Effect |
+| --- | --- | --- |
+| Behavior upon new commits | Start a new build (default) / Do nothing | Do nothing: the push stays in History, no build runs; Rebuild still builds by hand |
+| Module installation | All repository modules (default) / All standard Odoo and repository modules / A specific list / None | Standard: every installable standard addon except test, hardware and localization addons; turns the test suite off |
+| Test suite | Run tests on module selection (default) / Disable / Custom test filtering | Custom: Odoo `--test-tags`, syntax `[-][tag][/module][:class][.method]`, validated in the portal and again in the runner |
+
+Demo data stays one project switch. Production and Staging builds ignore these settings.
+
 Resources carry `hmlab.io/project=<instance>`; the Deployment also has `hmlab.io/development-of=<project>` and the
 annotations `hmlab.io/development-branch` and `hmlab.io/development-built-at`. Its build sources are kept while it
 runs.

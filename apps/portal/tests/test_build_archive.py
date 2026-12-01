@@ -109,7 +109,7 @@ class ModulePolicies(unittest.TestCase):
         self.assertEqual(plan['upgrade'], ['one'])
 
     def test_development_installation_options(self):
-        for policy, selected, expected in [('all', [], ['one','two']), ('selected',['two'],['two']), ('none',[],[])]:
+        for policy, selected, expected in [('all', [], ['one','two']), ('standard', [], ['one','two']), ('selected',['two'],['two']), ('none',[],[])]:
             with self.subTest(policy=policy):
                 plan=runner.module_plan({'one':'1.0','two':'1.0'}, {}, development=True, policy=policy, selected=selected)
                 self.assertEqual(plan['install'], expected)
@@ -256,6 +256,41 @@ class RetestModules(unittest.TestCase):
         self.assertEqual(runner.retest_modules(['e2e_probe', 'fresh', 'bumped', 'gone', 'base'], versions, installed, plan), ['e2e_probe'])
         self.assertEqual(runner.retest_modules(['*'], versions, installed, plan), ['e2e_probe', 'other'])
         self.assertEqual(runner.retest_modules([], versions, installed, plan), [])
+
+
+    def test_branch_settings_test_suite_options(self):
+        tested = ['one', 'two']
+        with patch.dict(os.environ, {'BUILD_TESTS': 'modules'}):
+            self.assertIn('--test-tags=/one,/two', runner.test_options(True, True, tested))
+            self.assertEqual(runner.test_options(False, True, tested), ['--no-http'])
+        with patch.dict(os.environ, {'BUILD_TESTS': 'off'}):
+            self.assertEqual(runner.test_options(True, True, tested), ['--no-http'])
+            # Production and Staging ignore the Development setting.
+            self.assertIn('--test-enable', runner.test_options(True, False, tested))
+        with patch.dict(os.environ, {'BUILD_TESTS': 'tags', 'BUILD_TEST_TAGS': '/sale:TestSale.test_x, -slow,post_install[a,b]'}):
+            self.assertIn('--test-tags=/sale:TestSale.test_x,-slow,post_install[a,b]', runner.test_options(True, True, tested))
+        for bad in ['', '/sale;rm -rf /', '$(id)', 'a b', '-']:
+            with self.subTest(tags=bad), patch.dict(os.environ, {'BUILD_TESTS': 'tags', 'BUILD_TEST_TAGS': bad}):
+                with self.assertRaisesRegex(ValueError, 'test tags'):
+                    runner.test_options(True, True, tested)
+        with patch.dict(os.environ, {'BUILD_TESTS': 'everything'}), self.assertRaisesRegex(ValueError, 'test suite'):
+            runner.test_options(True, True, tested)
+
+    def test_standard_modules_leave_out_tests_hardware_localizations_and_the_repository(self):
+        with tempfile.TemporaryDirectory() as directory:
+            core, enterprise = Path(directory, 'odoo'), Path(directory, 'enterprise')
+            for root, name, manifest in [(core / 'addons', 'sale', "{'name': 'Sales'}"), (core / 'addons', 'test_mail', "{}"),
+                                         (core / 'addons', 'hw_drivers', "{}"), (core / 'addons', 'l10n_fr', "{}"),
+                                         (core / 'addons', 'old', "{'installable': False}"),
+                                         (core / 'addons', 'hidden', "{'category': 'Hidden/Tests'}"),
+                                         (core / 'addons', 'mine', "{}"), (enterprise, 'helpdesk', "{}"),
+                                         (core / 'addons', 'broken', "{oops")]:
+                (root / name).mkdir(parents=True)
+                (root / name / '__manifest__.py').write_text(manifest)
+            odoo = MagicMock(__file__=str(core / '__init__.py'))
+            with patch.dict('sys.modules', {'odoo': odoo}):
+                self.assertEqual(runner.standard_modules(str(enterprise) + ',/mnt/extra-addons,/work/addons', {'mine': '1.0'}),
+                                 ['helpdesk', 'sale'])
 
 
 if __name__ == '__main__': unittest.main()

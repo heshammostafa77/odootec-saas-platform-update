@@ -151,11 +151,12 @@ def module_plan(versions, installed, previous=(), development=False, policy='all
     missing = (set(previous) - set(versions)) & set(installed)
     if missing:
         raise ValueError('Uninstall removed addons before deleting their source: ' + ', '.join(sorted(missing)))
-    if policy not in ('all', 'selected', 'none'):
+    if policy not in ('all', 'standard', 'selected', 'none'):
         raise ValueError('Invalid Development module installation policy')
     install = []
     if development:
-        install = sorted(set(versions) if policy == 'all' else set(selected) & set(versions) if policy == 'selected' else set())
+        # 'standard' installs the repository like 'all'; _execute adds the standard Odoo addons.
+        install = sorted(set(versions) if policy in ('all', 'standard') else set(selected) & set(versions) if policy == 'selected' else set())
         if policy == 'selected' and set(selected) - set(versions):
             raise ValueError('Selected Development modules are missing from the repository')
     upgrades = []
@@ -252,6 +253,49 @@ def retest_modules(changed, versions, installed, plan):
     return sorted(name for name in set(changed) if name in versions and name in installed and name not in skip)
 
 
+TEST_TAG = re.compile(r'^-?(?:[A-Za-z_]\w*)?(?:/[A-Za-z_]\w*)?(?::[A-Za-z_]\w*)?(?:\.[A-Za-z_]\w*)?(?:\[[A-Za-z0-9_.,:=/-]*\])?$')
+
+
+def standard_modules(addons, repository):
+    """Branch Settings 'All standard Odoo and repository modules' (Odoo.sh): every installable standard addon on the
+    addons path besides the repository. Test, hardware and localization addons are left out (hundreds of
+    localizations would make every build install for an hour); platform addons under /mnt come in on their own."""
+    import odoo
+    roots = [Path(odoo.__file__).parent / 'addons'] + [Path(path) for path in addons.split(',')
+                                                        if path and not path.startswith(('/mnt/', '/work/'))]
+    names = set()
+    for root in roots:
+        for manifest in sorted(root.glob('*/__manifest__.py')) if root.is_dir() else []:
+            name = manifest.parent.name
+            if name in repository or name.startswith(('test_', 'hw_', 'l10n_')) or name.endswith('_test'):
+                continue
+            try:
+                data = ast.literal_eval(manifest.read_text())
+            except (ValueError, SyntaxError, OSError):
+                continue
+            if data.get('installable', True) and not str(data.get('category', '')).startswith(('Hidden/Tests', 'Tests')):
+                names.add(name)
+    return sorted(names)
+
+
+def test_options(check, development, tested):
+    """Odoo test flags for a check. Development branches choose (Branch Settings): tests of the installed and upgraded
+    modules, none, or their own test tags."""
+    mode = os.environ.get('BUILD_TESTS', 'modules') if development else 'modules'
+    if not check or mode == 'off':
+        return ['--no-http']
+    if mode == 'tags':
+        tags = [tag.strip() for tag in re.findall(r'(?:[^,\[]|\[[^\]]*\])+', os.environ.get('BUILD_TEST_TAGS', ''))]
+        tags = [tag for tag in tags if tag]
+        if not tags or len(tags) > 50 or any(tag == '-' or not TEST_TAG.match(tag) for tag in tags):
+            raise ValueError('Invalid test tags in the branch settings')
+        return ['--test-enable', '--test-tags=' + ','.join(tags), '--http-interface=127.0.0.1']
+    if mode != 'modules':
+        raise ValueError('Invalid test suite option in the branch settings')
+    return ['--test-enable', '--test-tags=' + (','.join('/' + name for name in tested) or '/__hmlab_no_module_tests__'),
+            '--http-interface=127.0.0.1']
+
+
 def demo_option(fresh):
     """Odoo.sh-style demo data, only for a Development build's new database.
     Odoo decides demo data when base is installed, so it never reaches existing Production or Staging data."""
@@ -301,6 +345,11 @@ def _execute(check):
     install = plan['install'][:]
     if fresh:
         install += [name for name in ['base', 'hmlab_shared_state', os.environ.get('BUILD_WEB_MODULE', 'web')] if name not in installed]
+    development = os.environ.get('BUILD_DEVELOPMENT') == 'true'
+    if development and fresh and os.environ.get('DEVELOPMENT_MODULE_POLICY') == 'standard':
+        standard = [name for name in standard_modules(addons, versions) if name not in installed]
+        print('BUILD_STANDARD_MODULES:' + str(len(standard)), flush=True)
+        install += standard
     if install:
         command += ['-i', ','.join(sorted(set(install)))]
     # Check only (a throwaway database): installed modules whose files changed are upgraded here too, so their tests run
@@ -311,10 +360,7 @@ def _execute(check):
         print('BUILD_TESTED_MODULES:' + json.dumps(retest), flush=True)
     if plan['upgrade'] or retest:
         command += ['-u', ','.join(sorted(set(plan['upgrade'] + retest)))]
-    if check:
-        command += ['--test-enable', '--test-tags=' + (','.join('/' + name for name in sorted(set(plan['install'] + plan['upgrade'] + retest))) or '/__hmlab_no_module_tests__'), '--http-interface=127.0.0.1']
-    else:
-        command += ['--no-http']
+    command += test_options(check, development, sorted(set(plan['install'] + plan['upgrade'] + retest)))
     subprocess.run(command, check=True)
     if bootstrap and bootstrap not in database_modules():
         raise ValueError('The SaaS bootstrap module did not install')

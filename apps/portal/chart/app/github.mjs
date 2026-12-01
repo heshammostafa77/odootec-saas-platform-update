@@ -44,6 +44,7 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
+import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
 import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
@@ -2019,6 +2020,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     if (live.status !== 200) throw new Error('Pilot workload is unavailable.');
     if (pilot.dynamic && config.provisioning.buildsEnabled) {
       const development = event.ref !== 'refs/heads/' + state.data.branch;
+      // Branch Settings "Do nothing" (Odoo.sh): the push stays in History; Rebuild still builds it by hand.
+      if (development && !pilot.parentStateName && !/^0+$/.test(event.after || '') &&
+          effectiveDevelopmentSettings(state.data, event.ref.slice('refs/heads/'.length)).onCommit === 'none')
+        return send(200, { message: 'Branch Settings: new commits on this branch do not start a build.' });
       const refused = development && await developmentLimitReached(pilot, event);
       if (refused) return send(202, await builds.refuse(pilot, event, refused));
       // A push to the new Production branch while its branch change runs carries the change (90-day backup, no live path).
@@ -2304,6 +2309,10 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       developmentModulePolicy: state?.data.developmentModulePolicy || 'all',
       developmentModules: JSON.parse(state?.data.developmentModules || '[]'),
       developmentDemoData: state?.data.developmentDemoData !== 'false',
+      // Branch Settings (development-settings.mjs): the project defaults and the branches with their own copy.
+      ...(() => { const d = projectDevelopmentDefaults(state?.data);
+        return { developmentOnCommit: d.onCommit, developmentTests: d.tests, developmentTestTags: d.testTags,
+          developmentBranchSettings: pilot.parentStateName ? {} : branchDevelopmentSettings(state?.data) }; })(),
       ...(pilot.parentStateName && !pilot.stagingPending ? idleStatus(deployment, (await latestBuilds()).get(pilot.project), idleDays) : {}),
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
@@ -2695,7 +2704,15 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     provisionOne:async(operation,project)=>{const result=await locks.tryRun([projectScope(project)],operation,{label:'cleaning up a deleted branch'});return result.ran?result.value:[409,{error:'Project busy; cleanup waits.'}];},
     // A deleted Staging environment's stored backups (manual and import safety; Production-derived data) go with it.
     cleanup:async pilot=>{await deleteEnvironment(kubernetes,config.provisioning,credentials.cloudflareDnsToken,pilot);if(backups&&pilot.parentStateName)await backups.removeExcept(pilot.project,[]);},
-    cleanupDevelopment:removeDevelopment});
+    // A deleted Development branch loses its instance and its own Branch Settings.
+    cleanupDevelopment:async(pilot,branch)=>{const removed=await removeDevelopment(pilot,branch);
+      try {
+        const latest=await catalogRequest(projectMaps+'/'+pilot.record.metadata.name);
+        if(latest.status===200&&branchDevelopmentSettings(latest.data.data)[branch])
+          await catalogRequest(projectMaps+'/'+pilot.record.metadata.name,{metadata:{resourceVersion:latest.data.metadata.resourceVersion},
+            data:{developmentBranchSettings:withBranchSettings(latest.data.data,branch,null)}},'PATCH');
+      } catch(error){console.error('Branch Settings cleanup:',error.message);}
+      return removed;}});
   if(branchCleanup && config.enabled){
     const reconcile=async()=>{try{await branchCleanup.reconcile();}catch(error){console.error('Branch cleanup:',error.message);}finally{setTimeout(reconcile,5000).unref();}};
     void reconcile();
@@ -3032,25 +3049,45 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(status, body);
           return true;
         }
-        if (url.searchParams.has('developmentModulePolicy')) {
-          const policy = url.searchParams.get('developmentModulePolicy');
-          const modules = [...new Set((url.searchParams.get('developmentModules') || '').split(',').map(x => x.trim()).filter(Boolean))];
-          const demoData = url.searchParams.get('developmentDemoData') ?? 'true';
-          const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
-          if (!['all', 'selected', 'none'].includes(policy) || modules.length > 100 ||
-              modules.some(name => !/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) || (policy === 'selected' && !modules.length) ||
-              !['true', 'false'].includes(demoData)) {
-            send(422, { error: 'Choose a valid Development installation policy and module technical names.' });
+        // Development branch settings (development-settings.mjs): the project defaults, or with `branch` one
+        // Development branch's own copy (useDefaults=true returns it to the defaults). Demo data stays project-wide.
+        if (url.searchParams.has('developmentModulePolicy') || url.searchParams.has('useDefaults')) {
+          const q = url.searchParams, branch = q.get('branch');
+          const pilot = (await dynamicProjects()).find(candidate => candidate.project === q.get('project'));
+          const demoData = q.get('developmentDemoData') ?? 'true';
+          let settings = null, invalid = null;
+          if (!(branch !== null && q.get('useDefaults') === 'true')) {
+            try {
+              settings = validateDevelopmentSettings({ onCommit: q.get('developmentOnCommit') ?? undefined,
+                modulePolicy: q.get('developmentModulePolicy') ?? undefined, modules: q.get('developmentModules') || '',
+                tests: q.get('developmentTests') ?? undefined, testTags: q.get('developmentTestTags') ?? '' });
+            } catch (error) { if (!(error instanceof SettingsError)) throw error; invalid = error.message; }
+          }
+          if (!invalid && !['true', 'false'].includes(demoData)) invalid = 'Choose whether to load demo data.';
+          if (!invalid && branch !== null && (!/^[A-Za-z0-9._/-]{1,200}$/.test(branch) || branch.startsWith('-') || branch.includes('..')))
+            invalid = 'Invalid branch name.';
+          if (invalid) {
+            send(422, { error: invalid });
           } else if (!pilot || pilot.record.data.deleting) {
             send(404, { error: 'Project unavailable.' });
+          } else if (branch !== null && (branch === pilot.record.data.branch || stagingEnvironments(pilot.record.data).some(s => s.branch === branch))) {
+            send(409, { error: 'Branch Settings apply to Development branches only.' });
           } else {
+            let data;
+            try {
+              data = branch !== null
+                ? { developmentBranchSettings: withBranchSettings(pilot.record.data, branch, settings) }
+                : { developmentOnCommit: settings.onCommit, developmentModulePolicy: settings.modulePolicy,
+                    developmentModules: JSON.stringify(settings.modules), developmentTests: settings.tests,
+                    developmentTestTags: settings.testTags, developmentDemoData: demoData };
+            } catch (error) { if (!(error instanceof SettingsError)) throw error; send(422, { error: error.message }); return true; }
             const result = await catalogRequest(projectMaps + '/' + pilot.record.metadata.name, {
-              metadata: { resourceVersion: pilot.record.metadata.resourceVersion },
-              data: { developmentModulePolicy: policy, developmentModules: JSON.stringify(modules), developmentDemoData: demoData }
-            }, 'PATCH');
-            send(result.status === 200 ? 200 : 409, result.status === 200
-              ? { developmentModulePolicy: policy, developmentModules: modules, developmentDemoData: demoData === 'true' }
-              : { error: 'Project settings changed. Refresh and retry.' });
+              metadata: { resourceVersion: pilot.record.metadata.resourceVersion }, data }, 'PATCH');
+            const saved = { ...pilot.record.data, ...data };
+            send(result.status === 200 ? 200 : 409, result.status !== 200 ? { error: 'Project settings changed. Refresh and retry.' }
+              : branch !== null ? { branch, ...effectiveDevelopmentSettings(saved, branch) }
+              : { developmentModulePolicy: settings.modulePolicy, developmentModules: settings.modules, developmentDemoData: demoData === 'true',
+                  developmentOnCommit: settings.onCommit, developmentTests: settings.tests, developmentTestTags: settings.testTags });
           }
           return true;
         }
