@@ -297,4 +297,4 @@ build stay unchanged and are the rollback (commit `740e367` is the last main com
 Tailwind v4 is loaded only in this build, prefixed `tw:` and without its global reset; semantic colours
 (`bg-card`, `text-muted-foreground`, ...) map to the Console tokens so light and dark follow the
 theme toggle. Primitives live in `src/sh/ui.tsx`. Converted so far: the project page header
-(`src/sh/ProjectHeader.tsx`), branch list, branch tabs, status badges, pagination and commit history. Drag-to-merge and all handlers are unchanged. The static package cap is now 320 KiB.
+(`src/sh/ProjectHeader.tsx`), branch list, branch tabs, status badges, pagination, commit history, Connect menu, toolbar, build log dialog, Projects home and the signed-out landing page. Drag-to-merge and all handlers are unchanged. The static package cap is now 320 KiB.

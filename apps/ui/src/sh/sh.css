@@ -101,3 +101,29 @@
   .sd-facts { @apply tw:border-t tw:border-border; }
   .sd-allowance { @apply tw:rounded-lg tw:bg-muted; }
 }
+
+/* Signed-out landing page and sign-in. The dark hero and preview mock-up keep their look; the buttons
+   and every section below it use the shadcn/ui card, button and accordion styling. */
+:root[data-ui="shadcn"] body.console .landing {
+  .landing-cta { @apply tw:h-11 tw:rounded-lg tw:bg-primary tw:px-6 tw:text-base tw:font-semibold tw:text-primary-foreground; box-shadow: 0 8px 24px -8px var(--accent); }
+  .landing-signin { @apply tw:h-9 tw:rounded-lg tw:border tw:border-white/30 tw:bg-white/10 tw:px-4 tw:text-sm tw:font-semibold; }
+  .landing-refresh { @apply tw:text-sm tw:underline tw:underline-offset-4; }
+  .landing-intro h1 { font-family: var(--font); }
+  .landing-preview { @apply tw:rounded-xl tw:shadow-lg; }
+  .landing-eyebrow { @apply tw:text-xs tw:font-medium tw:tracking-widest; }
+  .landing-section h2 { @apply tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .landing-features article, .landing-split > div { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:shadow-sm; }
+  .landing-features h3, .landing-how h3 { @apply tw:text-base tw:font-semibold; }
+  .landing-icon { @apply tw:rounded-lg tw:bg-accent tw:text-primary; }
+  .landing-how li { @apply tw:rounded-xl tw:border tw:border-border tw:bg-muted; }
+  .landing-how li > span { @apply tw:bg-primary tw:text-primary-foreground; }
+  .landing-glance { @apply tw:rounded-xl tw:border tw:border-border; }
+  .landing-glance li { @apply tw:bg-muted; }
+  .landing-glance strong, .landing-split-title { font-family: var(--font); @apply tw:font-semibold; }
+  .landing-planned { @apply tw:rounded-lg; }
+  .landing-report { @apply tw:rounded-xl tw:border tw:border-border tw:bg-accent; }
+  .landing-report-link { @apply tw:h-9 tw:rounded-lg tw:bg-primary tw:px-4 tw:text-sm tw:font-semibold tw:text-primary-foreground; display: inline-flex; align-items: center; }
+  .landing-faq details { @apply tw:border-b tw:border-border; }
+  .landing-faq summary { @apply tw:text-base tw:font-medium; }
+  .landing-faq summary::after { @apply tw:text-primary; }
+}
