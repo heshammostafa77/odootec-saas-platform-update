@@ -18,3 +18,13 @@ test('the Upgrade section is on the Production Branch Settings of administrators
  assert.match(settings,/kind==='Production'&&project\.canChangeProduction&&<Section title="Upgrade Odoo Version"/);
  assert.doesNotMatch(panel,/method:|fetch\(/);
 });
+
+import {createUpgradeRehearsal} from '../src/branch-actions.ts';
+test('creating the rehearsal Staging posts the Development branch and a valid name',async()=>{
+ const calls=[];
+ const fetcher=async(url,init)=>{calls.push({url:String(url),method:init.method});return new Response(JSON.stringify({branch:'upgrade-19-0'}),{status:201,headers:{'content-type':'application/json'}});};
+ await createUpgradeRehearsal('sample','next','upgrade-19-0',fetcher);
+ assert.equal(calls[0].method,'POST');assert.match(calls[0].url,/^\/api\/project-upgrade-rehearsal\?/);assert.match(calls[0].url,/source=next/);assert.match(calls[0].url,/branch=upgrade-19-0/);
+ assert.throws(()=>createUpgradeRehearsal('sample','next','bad name'),/up to 48/);
+ assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/Create rehearsal Staging/);
+});

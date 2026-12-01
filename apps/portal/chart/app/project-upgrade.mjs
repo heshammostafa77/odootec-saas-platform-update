@@ -54,3 +54,19 @@ export function upgradeReadiness({ provisioning, data, heads = {}, builds = {}, 
     communityNote: current.edition !== 'Enterprise' };
 }
 
+
+// Gate for an upgrade rehearsal: a Staging at the newer release on an EMPTY database (the upgraded dump from Odoo is then
+// loaded with Import Database), built from a Development branch that already runs that release and passed its checks.
+// Returns { release } or { error }. Never copies Production data.
+export function rehearsalGate({ provisioning, data, source, head, builds = [], stages = [] }) {
+  const blocked = upgradeBlocked(data);
+  if (blocked) return { error: blocked };
+  if (!upgradeCandidates(provisioning, data).includes(source))
+    return { error: 'Choose a Development branch that is set to a newer Odoo version in its Branch Settings.' };
+  const release = developmentRelease(provisioning, data, source).release;
+  const passed = Boolean(head) && builds.some(b => b.sha === head && b.branch === source && b.phase === 'succeeded' && (b.development || b.environmentType === 'development'));
+  if (!passed) return { error: 'Development checks must pass on the latest commit of ' + source + ' (Odoo ' + release.version + ') first.' };
+  if (stages.some(stage => stage.rehearsal && !stage.deleting))
+    return { error: 'This project already has an upgrade rehearsal Staging. Delete it first.' };
+  return { release };
+}

@@ -41,6 +41,12 @@ export function developmentRelease(provisioning, data = {}, branch) {
 // The Odoo version label of a branch of this project (Production, Staging or Development).
 export function branchVersion(provisioning, data = {}, branch, kind) {
   if (kind === 'development') return developmentRelease(provisioning, data, branch).release?.version || data.odooVersion || '20.0';
+  if (kind === 'staging') {
+    let stages = [];
+    try { stages = JSON.parse(data.stagingEnvironments || '[]'); } catch { /* none */ }
+    const rehearsal = stageRelease(provisioning, data, stages.find(stage => stage.branch === branch));
+    if (rehearsal) return rehearsal.version;
+  }
   return data.odooVersion || '20.0';
 }
 
@@ -68,4 +74,12 @@ export function mergeVersionCheck(provisioning, data, { source, sourceType, targ
     return { warning: source + ' runs Odoo ' + from + ' and ' + target + ' runs Odoo ' + to + '. Module versions and code may not match; the target\'s checks decide.' };
   return { error: source + ' runs Odoo ' + from + ' but ' + (targetType === 'production' ? 'Production' : 'Staging ' + target) + ' runs Odoo ' + to +
     '. Set ' + source + ' to Odoo ' + to + ' in its Branch Settings, let its checks pass on that version, then merge again. Moving Production to another version is an upgrade, not a merge.' };
+}
+
+// An upgrade rehearsal Staging (project-upgrade.mjs) runs a newer release than Production: its own `release` in the
+// project's stagingEnvironments entry. Any other Staging keeps Production's version (it holds a copy of its data).
+// An id the catalog no longer offers returns null and the Staging falls back to Production's release.
+export function stageRelease(provisioning, data = {}, stage = {}) {
+  if (!stage?.rehearsal || typeof stage.release !== 'string') return null;
+  return choosableReleases(provisioning, data).find(item => item.id === stage.release && parseFloat(item.version) > parseFloat(data.odooVersion || '20.0')) || null;
 }

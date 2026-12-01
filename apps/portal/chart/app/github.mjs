@@ -44,8 +44,8 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
-import { upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
-import { BranchReleaseError, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
+import { rehearsalGate, upgradeCandidates, upgradeReadiness } from './project-upgrade.mjs';
+import { BranchReleaseError, stageRelease, branchReleases, branchVersion, choosableReleases, developmentRelease, mergeVersionCheck, withBranchRelease } from './branch-releases.mjs';
 import { SettingsError, branchDevelopmentSettings, effectiveDevelopmentSettings, projectDevelopmentDefaults, validateDevelopmentSettings, withBranchSettings } from './development-settings.mjs';
 import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
@@ -309,11 +309,13 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   }
 
   function stagingPilot(pilot, stage) {
+    // An upgrade rehearsal Staging runs its own newer release on an empty database (project-upgrade.mjs).
+    const rehearsal = stageRelease(config.provisioning, pilot.record.data, stage);
     return {
-      ...pilot, project: stage.name,
+      ...pilot, ...(rehearsal && { stagingRehearsal: rehearsal.id }), project: stage.name,
       stateName: pilot.stateName + (stage.legacy ? '-staging' : '-' + stage.name),
       parentStateName: pilot.stateName, stagingPending: !stage.configured, host: stage.host, workloadDeployment: stage.name + '-odoo',
-      record: { ...pilot.record, data: { ...pilot.record.data, branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
+      record: { ...pilot.record, data: { ...pilot.record.data, ...(rehearsal && { odooRelease: rehearsal.id, odooVersion: rehearsal.version }), branch: stage.branch, proxyMode:stage.proxyMode||'nginx', deleting: stage.deleting || pilot.record.data.deleting, provisioned: stage.configured ? 'true' : '' } }
     };
   }
 
@@ -484,10 +486,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return [200, 201, 202].includes(status) ? [201, { branch }] : [status, body];
   }
 
-  async function forkStaging(pilot, source, branch) {
+  async function forkStaging(pilot, source, branch, { rehearsal } = {}) {
     const { data, metadata } = pilot.record;
     if (data.saasRestore && data.saasPhase!=='ready') return [409,{error:'Finish activating the restored instance before creating Staging.'}];
-    if (!data.provisioned || data.deleting || subscriptionPaused(data) || source !== data.branch ||
+    // An upgrade rehearsal (project-upgrade.mjs) forks from a Development branch and copies no Production data.
+    if (!data.provisioned || data.deleting || subscriptionPaused(data) || (rehearsal ? !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(source || '') || source === data.branch : source !== data.branch) ||
         !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,47}$/.test(branch || '') || branch === source) {
       return [400, { error: 'Choose Production as the source and enter a different branch name with up to 48 letters, numbers, or hyphens.' }];
     }
@@ -513,8 +516,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       } catch (error) { if (error.status !== 404) throw error; }
       const head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access);
       const deployment = await kubernetes(workload(pilot));
-      if (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
-          !deployment.data?.status?.availableReplicas) {
+      if (!rehearsal && (deployment.data?.metadata.annotations?.[buildLock] || deployment.data?.spec.template.metadata.annotations?.['hmlab.io/git-revision'] !== head.commit.sha ||
+          !deployment.data?.status?.availableReplicas)) {
         return [409, { error: 'Wait for the current Production commit to finish deploying before copying its database.' }];
       }
       let capacityPlan;
@@ -523,7 +526,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const suffix = createHash('sha256').update(branch).digest('hex').slice(0, 12);
       const name = pilot.project + '-stg-' + suffix;
       if (!await storageAvailable(name, stagingStorage(config.provisioning))) return [409, noStorage];
-      stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha };
+      stage = { name, branch, proxyMode:config.provisioning.proxy?.mode||'nginx', capacityPlan, createdAt: new Date().toISOString(), host: name + '.' + config.provisioning.baseDomain, source, revision: head.commit.sha,
+        ...(rehearsal && { rehearsal: true, release: rehearsal.release }) };
       const saved = await catalogRequest(path, {
         metadata: { resourceVersion: metadata.resourceVersion },
         data: { stagingEnvironments: JSON.stringify([...stages.filter(item => !item.legacy), stage]) }
@@ -2802,7 +2806,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -3415,6 +3419,31 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
          }
         });
         send(status,body);
+      } else if (path === '/api/project-upgrade-rehearsal' && req.method === 'POST') {
+        // Upgrade rehearsal (project-upgrade.mjs): a Staging at a newer Odoo version on an empty database, built from a
+        // Development branch that already runs that version. Production data is never copied.
+        if (!session || !projectAdministrator || req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only project administrators can create an upgrade rehearsal.' }); return true;
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName || !builds) { send(404, { error: 'Project unavailable.' }); return true; }
+        const source = url.searchParams.get('source') || '', branch = url.searchParams.get('branch') || '';
+        const [status, body] = await locked([envScope(pilot.project, branch), envScope(pilot.project, pilot.record.data.branch), CAPACITY],
+          { by: session.login, label: 'creating the upgrade rehearsal ' + branch }, async () => {
+            for (let attempt = 0, current = pilot; ; attempt++) {
+              const data = current.record.data;
+              let head = '';
+              try { head = (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(source), await installationToken(data.fullName))).commit.sha; } catch { /* gate refuses */ }
+              const gate = rehearsalGate({ provisioning: config.provisioning, data, source, head,
+                builds: head ? await builds.list(current.project, source).catch(() => []) : [], stages: stagingEnvironments(data) });
+              if (gate.error) return [409, { error: gate.error }];
+              const result = await forkStaging(current, source, branch, { rehearsal: { release: gate.release.id } });
+              if (result[0] !== 409 || result[1]?.error !== 'The project changed. Retry the fork.' || attempt >= 3) return result;
+              current = (await dynamicProjects()).find(candidate => candidate.project === pilot.project);
+              if (!current) return [404, { error: 'Project unavailable.' }];
+            }
+          });
+        send(status, body);
       } else if (path === '/api/staging-fork' && req.method === 'POST') {
         if (!session || !projectAdministrator ||
             req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
