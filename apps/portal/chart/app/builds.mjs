@@ -749,7 +749,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     spec.volumes = (spec.volumes ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     spec.volumes.push(...sourceSpec(state).volumes);
     spec.initContainers = [extraction(state)];
-    spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
+    // A kept database volume is mounted again on every update: with the default fsGroupChangePolicy the kubelet makes the
+    // data directory group-writable on each mount, and PostgreSQL then refuses to start (it needs 0700 or 0750).
+    spec.securityContext = { ...spec.securityContext, fsGroup: 26, fsGroupChangePolicy: 'OnRootMismatch' };
     const app = spec.containers.find(c => c.name === 'odoo');
     if (state.image) app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
@@ -779,7 +781,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     spec.volumes.push(...sourceSpec(state).volumes, state.developmentOnCommit === 'update'
       ? { name: 'devdb', persistentVolumeClaim: { claimName: instanceName + '-devdb' } }
       : { name: 'devdb', emptyDir: { sizeLimit: developmentInstances.databaseSize } });
-    spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
+    // A kept database volume is mounted again on every update: with the default fsGroupChangePolicy the kubelet makes the
+    // data directory group-writable on each mount, and PostgreSQL then refuses to start (it needs 0700 or 0750).
+    spec.securityContext = { ...spec.securityContext, fsGroup: 26, fsGroupChangePolicy: 'OnRootMismatch' };
     const app = spec.containers.find(c => c.name === 'odoo');
     app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
@@ -790,7 +794,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
     const local = command => ({ ...pg(state, command), volumeMounts: [{ name: 'devdb', mountPath: '/devdb' }] });
     spec.initContainers = [extraction(state),
-      { ...local('if ! test -s /devdb/data/PG_VERSION; then initdb -D /devdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /devdb/data -h 127.0.0.1 -k /devdb -c shared_buffers=64MB -c max_connections=50'),
+      { ...local('if ! test -s /devdb/data/PG_VERSION; then initdb -D /devdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; chmod 0700 /devdb/data; exec postgres -D /devdb/data -h 127.0.0.1 -k /devdb -c shared_buffers=64MB -c max_connections=50'),
         name: 'postgres', restartPolicy: 'Always', resources: budget.postgres,
         startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 60 } },
       // A Rebuild of an instance with a kept database drops it once (a marker on the volume), not on every pod restart.
@@ -818,6 +822,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }, 'POST', [201, 409]);
       const claim = core + '/persistentvolumeclaims/' + instance.name + '-devdb';
       // Update mode: the kept database's volume (labelled with the instance, so removal takes it along).
+      // A Rebuild copies the previous build's state, so the flag is always decided again here.
+      state.developmentKept = false;
       if (state.developmentOnCommit === 'update') {
         const existing = await k(claim);
         if (![200, 404].includes(existing.status)) throw Error('Could not check the Development database volume.');
@@ -1502,6 +1508,19 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       ...(type === 'staging' && { freshData: true }),
       // A Development Rebuild starts on a new database, also for "Update the existing build" (Odoo.sh).
       ...(type === 'development' && { developmentReset: true }) };
+    // A Development Rebuild builds the branch head, as on Odoo.sh. With "Do nothing" on new commits, pushes leave no build
+    // record, so the latest build is often of an older commit; rebuilding that commit would only be superseded.
+    if (type === 'development' && !old.pinned) {
+      const head = await apiRequest('/repos/' + old.fullName + '/branches/' + encodeURIComponent(old.branch), await installationToken(old.fullName));
+      const sha = head?.commit?.sha;
+      if (/^[a-f0-9]{40}$/.test(sha || '') && sha !== old.sha) {
+        const commit = head.commit.commit || {};
+        Object.assign(state, { sha, message: 'Rebuild queued for the latest commit of the branch',
+          commitMessage: String(commit.message || 'GitHub push').slice(0, 300),
+          author: String(head.commit.author?.login || commit.author?.name || '').slice(0, 100),
+          commits: [{ id: sha, message: String(commit.message || '').slice(0, 300), date: commit.author?.date, author: String(head.commit.author?.login || commit.author?.name || '').slice(0, 100) }] });
+      }
+    }
     for (const key of ['history', 'before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck', 'dependencyKey', 'requirementsSha256']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };

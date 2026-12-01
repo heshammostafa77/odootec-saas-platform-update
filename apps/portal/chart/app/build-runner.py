@@ -272,8 +272,9 @@ def standard_modules(addons, repository):
     addons path besides the repository. Test, hardware and localization addons are left out (hundreds of
     localizations would make every build install for an hour); platform addons under /mnt come in on their own."""
     import odoo
-    roots = [Path(odoo.__file__).parent / 'addons'] + [Path(path) for path in addons.split(',')
-                                                        if path and not path.startswith(('/mnt/', '/work/'))]
+    # Odoo 19 and later ship odoo as a namespace package (no __init__.py, so odoo.__file__ is None).
+    roots = [Path(path) / 'addons' for path in getattr(odoo, '__path__', None) or [Path(odoo.__file__).parent]] + \
+        [Path(path) for path in addons.split(',') if path and not path.startswith(('/mnt/', '/work/'))]
     names = set()
     for root in roots:
         for manifest in sorted(root.glob('*/__manifest__.py')) if root.is_dir() else []:
@@ -284,9 +285,29 @@ def standard_modules(addons, repository):
                 data = ast.literal_eval(manifest.read_text())
             except (ValueError, SyntaxError, OSError):
                 continue
-            if data.get('installable', True) and not str(data.get('category', '')).startswith(('Hidden/Tests', 'Tests')):
+            if data.get('installable', True) and not str(data.get('category', '')).startswith(('Hidden/Tests', 'Tests')) \
+                    and external_dependencies_met(data):
                 names.add(name)
     return sorted(names)
+
+
+def external_dependencies_met(manifest):
+    """Whether an addon's external dependencies are present in the image, as Odoo checks them before installing it
+    (for example account_winbooks_import needs the dbfread package). Addons that cannot install are left out."""
+    import importlib.metadata
+    import importlib.util
+    import shutil
+    dependencies = manifest.get('external_dependencies') or {}
+    for package in dependencies.get('python') or []:
+        try:
+            importlib.metadata.distribution(package)
+        except (importlib.metadata.PackageNotFoundError, ValueError):
+            try:
+                if importlib.util.find_spec(package) is None:
+                    return False
+            except (ImportError, ValueError):
+                return False
+    return all(shutil.which(binary) for binary in dependencies.get('bin') or [])
 
 
 def test_options(check, development, tested):
