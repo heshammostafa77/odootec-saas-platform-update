@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {backupStore} from './backup-s3.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
+import {productionBranches} from './production-branch.mjs';
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
 export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stages=async()=>[],now=()=>Date.now()}) {
   const settings=config.provisioning?.backups;
@@ -13,6 +14,8 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
   // Production, or one of its configured Staging environments (manual backups only; `stages` lists their pilots).
   // recordUid: the project record that took the backup (none before 2026-11-28); another uid is a deleted namesake's.
   const mine=(entry,pilot)=>!entry?.recordUid||entry.recordUid===pilot.record.metadata?.uid;
+  // Production backups stay valid after a Production branch change: the branches that fed this Production before count.
+  const branchOf=(entry,pilot)=>pilot.parentStateName?entry.branch===pilot.record.data.branch:productionBranches(pilot.record.data).includes(entry.branch);
   async function pilotFor(project,branch) {
     const pilot=(await projects()).find(p=>p.project===project);
     if(!pilot||pilot.parentStateName||pilot.record.data.deleting||!pilot.record.data.provisioned)fail('Production project is unavailable.',404);
@@ -62,19 +65,19 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     if(p.parentStateName)return {schedule:'',timeZone:'UTC',retention:'Staging: no daily backups; manual and pre-import backups 7 days',staging:true,
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
-    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days',
+    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days; Before Production branch change backups 90 days',
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
   }
   function restorable(entry, pilot, retirement) {
     if (!entry || !mine(entry,pilot) || !/^[a-z0-9-]{1,63}$/.test(entry.id) || entry.project!==pilot.project ||
-        entry.branch!==pilot.record.data.branch || entry.database!=='odoo' ||
+        !branchOf(entry,pilot) || entry.database!=='odoo' ||
         entry.format!=='odoo-sql-zip' || entry.version!==pilot.record.data.odooVersion ||
         !/^[a-f0-9]{40}$/.test(entry.revision) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
         !Number.isSafeInteger(entry.size) || entry.size<=0 ||
         entry.size>(settings.importMaxUploadBytes || 2147483648) ||
         entry.key!==settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+entry.id+'.zip') return false;
-    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update','import'].includes(entry.type);
+    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update','import','branch-change'].includes(entry.type);
     const receipt=retirement?.backup;
     return retirement?.phase==='retired' && Boolean(retirement.verifiedAt) && Boolean(retirement.databaseUid) &&
       entry.databaseUid===retirement.databaseUid && receipt?.id===entry.id &&

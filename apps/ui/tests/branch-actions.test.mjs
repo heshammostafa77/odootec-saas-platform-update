@@ -55,3 +55,32 @@ test('the Create Staging dialog shows the name problem and gets the branch list'
  assert.match(dialog,/role=\{nameProblem\?"alert":undefined\}>\{nameProblem\|\|/);
  assert.match(workspace,/branches=\{\(branches\.data\|\|\[\]\)\.map\(b=>b\.name\)\}/);
 });
+import {parseProductionChangePreview,changeProductionBranch} from '../src/branch-actions.ts';
+import {parseProductionChange,productionChangeText} from '../src/projects.ts';
+const change={project:'example',current:'PRD',currentSha:'a'.repeat(40),target:'main',targetSha:'b'.repeat(40),checksPassed:true,ahead:2,behind:0,files:3,filesMayBeTruncated:false,host:'example.test',backupDays:90};
+test('a Production branch change needs a valid preview, passed checks and the typed project name',async()=>{
+ assert.equal(parseProductionChangePreview(change).target,'main');
+ for(const patch of [{targetSha:'bad'},{target:'PRD'},{checksPassed:'yes'},{backupDays:undefined}])assert.throws(()=>parseProductionChangePreview({...change,...patch}),/Invalid preview/);
+ assert.throws(()=>changeProductionBranch('example','main',{...change,checksPassed:false},'example'),/eligible preview/);
+ assert.throws(()=>changeProductionBranch('example','other',change,'example'),/eligible preview/);
+ assert.throws(()=>changeProductionBranch('example','main',change,'exampl'),/exact project name/);
+ let calls=0;
+ await changeProductionBranch('example','main',change,'example',async(url,init)=>{calls++;const q=new URL(url,'https://example.invalid');
+  assert.equal(q.pathname,'/api/project-production-branch');assert.equal(init.method,'POST');assert.equal(init.headers['X-HMLAB-Confirm-Project'],'example');
+  assert.deepEqual(Object.fromEntries(q.searchParams),{project:'example',branch:'main',currentSha:'a'.repeat(40),targetSha:'b'.repeat(40)});
+  return json({project:'example',target:'main',changing:true},202);});
+ assert.equal(calls,1);
+ await assert.rejects(changeProductionBranch('example','main',change,'example',async()=>json({project:'example',target:'main'},202)),BranchUncertain);
+});
+test('the project page explains a running or finished Production branch change',()=>{
+ const c=parseProductionChange({id:'chg-1',from:'PRD',to:'main',phase:'building',message:'Checking main against a copy of Production',startedAt:'2026-12-01T10:00:00Z'});
+ assert.equal(productionChangeText(c),'Changing the Production branch from PRD to main: Checking main against a copy of Production');
+ assert.match(productionChangeText({...c,phase:'completed'}),/^main is now the Production branch \(was PRD\)\. Production kept its data and address\.$/);
+ assert.match(productionChangeText({...c,phase:'failed',message:'Production was not changed: x.'}),/did not finish\. Production was not changed/);
+ assert.equal(parseProductionChange({...c,phase:'unknown'}),null);assert.equal(parseProductionChange(null),null);
+});
+test('dropping a branch on Production offers a choice; the toolbar offers Make Production only to Development branches',()=>{
+ const workspace=readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8');
+ assert.match(workspace,/dropped===project\.branch&&project\.canChangeProduction\?\{type:'ProductionDrop'/);
+ assert.match(workspace,/canPromote=\{found&&canManage&&Boolean\(project\.canChangeProduction\)&&kind==='Development'/);
+});

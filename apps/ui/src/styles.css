@@ -692,3 +692,13 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
   .pricing-meta { grid-column: 1 / -1; }
   .pricing-fields { grid-template-columns: 1fr; }
 }
+/* Change Production branch (ProductionBranchDialog.tsx) */
+.production-branch-dialog .production-branch-steps{max-height:none;margin:14px 0;padding-left:20px;font-size:13px;line-height:1.5}
+.production-branch-dialog .production-branch-steps li{margin:6px 0}
+.production-drop-options{display:grid;gap:10px;margin:14px 0}
+.production-drop-options button{display:grid;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:inherit;cursor:pointer;font:inherit}
+.production-drop-options button:hover:not(:disabled),.production-drop-options button:focus-visible{border-color:var(--accent);outline:none}
+.production-drop-options button:disabled{opacity:.55;cursor:not-allowed}
+.production-drop-options span{font-size:13px;color:var(--muted)}
+.production-change-banner.production-change-failed,.production-change-banner.production-change-recovery_required{background:var(--bad-bg)}
+.production-change-banner.production-change-completed{background:var(--accent-soft)}

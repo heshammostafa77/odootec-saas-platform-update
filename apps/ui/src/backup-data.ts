@@ -22,7 +22,7 @@ export type CatalogRow={kind:'backup';at:string;user:boolean;backup:Backup}|{kin
 const legacyImportSafety=(b:Backup)=>b.type==='manual'&&/^Before import import-/.test(b.comment);
 // User actions: Create Backup and database imports. Everything else the platform takes by itself.
 export const userBackup=(b:Backup)=>b.type==='manual'&&!legacyImportSafety(b);
-export function backupLabel(b:Backup){return userBackup(b)?'Manual':b.type==='import'||b.type==='rollback'||legacyImportSafety(b)?'Before import':b.type==='update'?'Before update':b.type==='final'?'Final':'Automatic daily';}
+export function backupLabel(b:Backup){return userBackup(b)?'Manual':b.type==='import'||b.type==='rollback'||legacyImportSafety(b)?'Before import':b.type==='update'?'Before update':b.type==='branch-change'?'Before branch change':b.type==='final'?'Final':'Automatic daily';}
 export function catalogRows(backups:Backup[],imports:ImportItem[]):CatalogRow[]{
  const replaced=imports.filter(i=>['completed','rolled_back'].includes(i.phase)).map(item=>({kind:'import' as const,at:item.updatedAt||item.createdAt,user:true as const,item}));
  return [...backups.map(backup=>({kind:'backup' as const,at:backup.createdAt,user:userBackup(backup),backup})),...replaced].sort((a,b)=>b.at.localeCompare(a.at));

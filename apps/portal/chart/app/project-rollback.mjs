@@ -13,6 +13,7 @@
 // rollback commit is added to GitHub only after Production is Ready on the restored data, so Git matches
 // what runs. Data written since that backup is lost; the user types the project name to confirm. Not offered
 // for SaaS subscriptions (their data is managed by the platform owner).
+import { rollbackBlocked } from './production-branch.mjs';
 const terminal = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
 const short = sha => String(sha || '').slice(0, 7);
 const firstLine = text => String(text || '').split('\n')[0].slice(0, 200);
@@ -70,6 +71,8 @@ export async function productionRollback({pilot, expired, buildLock, kubernetes,
   if (builds.some(b => !terminal.has(b.phase))) fail('A Production build is in progress. Wait for it to finish.');
   const update = builds.find(b => b.phase === 'succeeded');
   if (!update) fail('There is no successful Production update to roll back.');
+  const changed = rollbackBlocked(update);
+  if (changed) fail(changed);
   if (!update.previousSha) fail('This was the first Production deployment; there is no earlier revision to return to.');
   const live = await kubernetes('/apis/apps/v1/namespaces/' + pilot.workloadNamespace + '/deployments/' + pilot.workloadDeployment);
   if (live.status !== 200) fail('Production has no running deployment.');

@@ -217,6 +217,20 @@ class OlderModuleWarning(unittest.TestCase):
                                      'Odoo does not downgrade modules; merge Production into this branch.')
 
 
+    def test_production_branch_change_refuses_older_module_versions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'modules.json').write_text('["demo"]')
+            (root/'versions.json').write_text('{"demo": "20.0.1.0.2"}')
+            with patch.object(runner, 'WORK', root), patch.object(runner, 'validate_storage'), patch.object(runner, 'database_modules', return_value={'demo': '20.0.1.0.3'}), \
+                    patch.object(runner, 'canonical_version', side_effect=lambda v: v), patch.object(runner, 'neutralize'), \
+                    patch.object(runner.subprocess, 'run', return_value=MagicMock(returncode=0, stdout='')), patch('builtins.print') as printed, \
+                    patch.dict(os.environ, {'BUILD_ADDONS_PATH': '/addons', 'FRESH_DATABASE': 'false', 'BUILD_REFUSE_OLDER_MODULES': 'true'}):
+                with self.assertRaisesRegex(ValueError, r'demo 20\.0\.1\.0\.3 > 20\.0\.1\.0\.2.*merge the current Production branch into it first'):
+                    runner.execute(True)
+            self.assertFalse(any(str(c.args[0]) == 'BUILD_CHECK_PASSED' for c in printed.call_args_list if c.args))
+
+
 class DevelopmentDemoData(unittest.TestCase):
     def test_demo_data_only_on_a_new_development_database(self):
         cases = [({}, True, '--without-demo=all'),

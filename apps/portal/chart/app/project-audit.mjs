@@ -67,6 +67,7 @@ export function auditAction(method, path, p, input) {
     return null;
   }
   if (path === '/api/project-merge' && method === 'POST') return { action: 'Merge', ...env('target'), detail: clip(get('source'), 120) + ' into ' + (clip(get('target'), 120) || 'Production') };
+  if (path === '/api/project-production-branch' && method === 'POST') return { action: 'Change Production branch', environment: 'production', detail: 'Make ' + clip(get('branch'), 120) + ' the Production branch' };
   if (path === '/api/project-rollback' && method === 'POST') return { action: 'Roll back', environment: 'production', detail: (get('mode') === 'data' ? 'Code and data, from ' : 'Code only, from ') + clip(get('from'), 12) + ' to ' + clip(get('to'), 12) };
   if (path === '/api/project-builds' && method === 'POST') {
     // On Staging a rebuild always starts from a fresh copy of Production; the recorder names it so.

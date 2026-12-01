@@ -268,6 +268,14 @@ recycling checks remain. Cleanup does not mark a volume reusable until successfu
 scrub and ownership checks. Pending cleanup can retry after interruption. Changed
 ownership/UID, failed scrub, mounted claims or a reused slot stop unsafe deletion.
 
+## Change Production branch (Odoo.sh-style swap)
+
+A project administrator can make a Development branch the Production branch: **Make Production** on the branch,
+or drop it on Production and choose it. Production keeps its database and address; the old branch becomes a
+Development branch. The change runs as a tagged Production build (check refusing older module versions, full
+maintenance path, a 90-day *Before Production branch change* backup) and is undone automatically if that build
+fails. See [PRODUCTION-BRANCH-CHANGE.md](PRODUCTION-BRANCH-CHANGE.md).
+
 ## Delete branch
 
 In a project workspace, select a non-Production branch and use **Delete** in the
