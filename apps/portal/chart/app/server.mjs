@@ -240,7 +240,7 @@ if (internalPort) {
 const cspMode = process.env.PORTAL_CSP || 'enforce';
 if (!cspModes.has(cspMode)) throw new Error('PORTAL_CSP must be enforce, report-only or off');
 // /projects is the platform-ui-preview release; its fallback page here has no inline script.
-const csp = portalPolicy(inlineScriptHashes(index, ...['login', 'infrastructure']
+const csp = portalPolicy(inlineScriptHashes(index, ...['infrastructure']
   .map(page => gunzipSync(asset(page + '.html.gz')).toString('utf8'))));
 const cspReports = createCspReportReceiver();
 setInterval(cspReports.flush, 300000).unref();
@@ -261,13 +261,11 @@ const server=httpServer({requestTimeout:1800000},async (req, res) => {
   if (await saasSubscriptions.route(req, url, send)) return;
   if (await creators.route(req, url, send)) return;
   if (await pricing.route(req, url, send)) return;
+  // The old plain sign-in page is retired: everyone lands on /projects, where the platform UI shows
+  // the landing page with Sign in with GitHub to signed-out visitors.
   if (projects.configured && ['/', '/login'].includes(url.pathname) && req.method === 'GET') {
-    if (projects.isSignedIn(req)) {
-      res.writeHead(303, { Location: '/projects' });
-      return res.end();
-    }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(gunzipSync(asset('login.html.gz')));
+    res.writeHead(303, { Location: '/projects' });
+    return res.end();
   }
   if(url.pathname.startsWith('/terminal-assets/')){
     const name=url.pathname.slice('/terminal-assets/'.length),types={'xterm.js':'text/javascript','addon-fit.js':'text/javascript','xterm.css':'text/css'};

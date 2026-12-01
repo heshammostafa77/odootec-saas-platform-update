@@ -12,12 +12,10 @@ app/server.mjs
 app/infrastructure-ui.js
 app/infrastructure.html
 app/index.html
-app/login.html
 app/project-monitor.json
 # Shell assets and the static pages ship in apps/portal/terminal-chart (release size limit).
 terminal/
 app/index.html.gz
-app/login.html.gz
 app/infrastructure.html.gz
 app/infrastructure-ui.js.gz
 app/project-monitor.json.gz

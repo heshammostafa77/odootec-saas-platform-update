@@ -43,6 +43,6 @@ test('every asset server.mjs reads is packaged', () => {
   const names = [...server.matchAll(/asset\('([^']+)'\)/g)].map(([, name]) => name);
   for (const [, list, suffix] of server.matchAll(/\[((?:'[^']+',?\s*)+)\][\s\S]{0,80}?asset\(page \+ '([^']+)'\)/g))
     names.push(...[...list.matchAll(/'([^']+)'/g)].map(([, page]) => page + suffix));
-  assert.ok(names.includes('index.html.gz') && names.includes('login.html.gz'), 'found ' + names);
+  assert.ok(names.includes('index.html.gz'), 'found ' + names);
   for (const name of names) assert.ok(packaged.has(name), name + ' is read by server.mjs but not packaged');
 });
