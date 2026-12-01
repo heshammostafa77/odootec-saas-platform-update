@@ -3,13 +3,28 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Pending review: Change Production branch, phase 1 (2026-12-01, not deployed)
+## Deployed and tested: Change Production branch, phase 1 — `platform-setup` 349, `platform-ui-preview` 148 (2026-12-01, owner approved)
 
-- **What:** Odoo.sh-style Production branch change that keeps Production data (`docs/PRODUCTION-BRANCH-CHANGE.md`).
-  Owner decisions 2026-12-01: mandatory 90-day `branch-change` backup; phase 1 = keep data, old branch becomes
-  Development. Branch `claude/project-thread-ma3bk6`, draft PR. Needs `platform-setup` (portal code, build and backup
-  runners) and the UI package; merge and deploy each need owner approval.
-- **After deploy:** run the live cases in that document on `build-e2e-test` before telling customers.
+- **What:** PR #639 (`d8f374a`): Odoo.sh-style Production branch change that keeps Production data
+  (`docs/PRODUCTION-BRANCH-CHANGE.md`). Mandatory 90-day `branch-change` backup; the old branch becomes Development.
+  The Helm release-size budget is now 93% (owner's choice); the record is ~961 KB (91%). Follow-up: move the largest
+  portal modules into their own release.
+- **Deploy (from k8s-cp01):** `platform-setup` 348 → **349** (`--reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-smoke.yaml --wait --timeout 5m --rollback-on-failure`, 10:51:14–10:52:56 UTC, smoke
+  passed), then `platform-ui-preview` 147 → **148** (`--reuse-values --rollback-on-failure`, 10:53:17–10:53:26).
+  `hmlab-terminal-assets` stays 7.
+- **Live tests on `build-e2e-test` (owner pressed Make Production; all passed, no `recovery_required`):**
+  - Failing upgrade (`bc-test-failup`, post-migrate raises only on a non-neutralized database): check passed,
+    `branch-change` backup taken, upgrade failed, restore 9 s, build `rolled_back`, record back to PRD, same data.
+  - Older module (`bc-test-older`, `e2e_probe` 20.0.1.0.9 → 20.0.1.0.8): refused at the check in 33 s, no backup,
+    maintenance or downtime.
+  - There and back (PRD → `bc-test-1` → PRD): each ~1.5 min, a `branch-change` backup each way, Development checks
+    queued for the old branch, same database uuid, data and address. Test branches deleted afterwards; Production is
+    PRD `f75c490`, Odoo revision 37.
+- **Notes:** the target needs passed Development checks, so the project's Development branch limit also limits which
+  branches can be made Production (the old branch's checks after a change bypass the limit, by design). Deploying
+  from the Mac needs its VPN off (it captured the 10.0.0.x routes twice).
+- **Rollback:** `helm rollback platform-ui-preview 147 -n hmlab-platform`, then `helm rollback platform-setup 348 -n hmlab-platform`.
 
 ## Deployed: shadcn/ui on Create project, Infrastructure and Settings, wider content — `platform-ui-preview` 147 (2026-12-01, owner approved)
 
