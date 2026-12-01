@@ -67,6 +67,7 @@ class UpgradeRunner(unittest.TestCase):
         self.assertEqual(args[:2], ['test', '--dump'])
         self.assertIn('--no-restore', args)
         self.assertNotIn('production', args)
+        self.assertNotIn('--ssh-key', args)  # the tool makes its own key pair in TMPDIR
         with tarfile.open(fileobj=io.BytesIO(self.uploads['https://s/result'])) as tar:
             self.assertEqual(tar.extractfile('upgraded.dump').read(), b'upgraded-data')
             self.assertIn('filestore/odoo/a.bin', tar.getnames())

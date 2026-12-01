@@ -118,15 +118,16 @@ def main():
         tool = env.get('TOOL_PATH', '/tool/upgrade.py')
         if sha256_file(tool) != env['TOOL_SHA256']:
             raise RuntimeError('Odoo\'s upgrade tool does not match the reviewed checksum. Nothing was sent.')
-        for name in ('in', 'home', 'tmp', 'ssh'):
+        for name in ('in', 'home', 'tmp'):
             os.makedirs(os.path.join(WORK, name), mode=0o700, exist_ok=True)
         folder = os.path.join(WORK, 'in')
         source = os.path.join(folder, 'source.zip')
         say('downloading the Production backup')
         download(env['SOURCE_URL'], source, int(env['SOURCE_SIZE']), env['SOURCE_SHA256'])
         say('sending a test upgrade request to Odoo for version ' + target)
-        command = [sys.executable, tool, 'test', '--dump', source, '--target', target, '--contract', contract,
-                   '--no-restore', '--ssh-key', os.path.join(WORK, 'ssh', 'upgrade_key')]
+        # No --ssh-key: the tool creates its own key pair in TMPDIR when none exists (a path given with --ssh-key
+        # must already hold a key pair; the first live run on 2026-12-01 failed on that before contacting Odoo).
+        command = [sys.executable, tool, 'test', '--dump', source, '--target', target, '--contract', contract, '--no-restore']
         child_env = {'PATH': env.get('PATH', '/usr/local/bin:/usr/bin:/bin'), 'HOME': os.path.join(WORK, 'home'),
                      'TMPDIR': os.path.join(WORK, 'tmp'), 'LANG': 'C.UTF-8'}
         deadline = time.time() + max(600, int(env.get('TOOL_TIMEOUT_SECONDS', '19800')))
