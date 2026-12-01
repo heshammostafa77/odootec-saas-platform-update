@@ -227,11 +227,14 @@ Project Settings → Development Branches holds the defaults; each Development b
 
 | Setting | Choices | Effect |
 | --- | --- | --- |
-| Behavior upon new commits | Start a new build (default) / Do nothing | Do nothing: the push stays in History, no build runs; Rebuild still builds by hand |
+| Behavior upon new commits | Start a new build (default) / Update the existing build / Do nothing | Update: checks run as usual, then the running instance keeps its database on its own volume (`<instance>-devdb`, `developmentInstances.databaseSize`, project storage class) and every installed repository module is upgraded in place, without new demo data. A Rebuild still starts on a new database. Switching back to new builds deletes the volume. Do nothing: the push stays in History, no build runs; Rebuild still builds by hand |
 | Module installation | All repository modules (default) / All standard Odoo and repository modules / A specific list / None | Standard: every installable standard addon except test, hardware and localization addons; turns the test suite off |
 | Test suite | Run tests on module selection (default) / Disable / Custom test filtering | Custom: Odoo `--test-tags`, syntax `[-][tag][/module][:class][.method]`, validated in the portal and again in the runner |
 
-Demo data stays one project switch. Production and Staging builds ignore these settings.
+Demo data stays one project switch. Production and Staging builds ignore these settings. A failed in-place update
+stops the instance with the error and keeps the volume (no backups, as on Odoo.sh); push a fix or Rebuild. The
+3-day removal deletes the volume with the instance. Capacity admission checks CPU and memory only; the volume uses
+the project storage class.
 
 Resources carry `hmlab.io/project=<instance>`; the Deployment also has `hmlab.io/development-of=<project>` and the
 annotations `hmlab.io/development-branch` and `hmlab.io/development-built-at`. Its build sources are kept while it

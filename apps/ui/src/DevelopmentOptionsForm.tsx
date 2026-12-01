@@ -8,6 +8,7 @@ export function DevelopmentOptionsFields({value,onChange,disabled}:{value:Develo
  return <div className="development-options">
   <fieldset><legend>Behavior upon new commits</legend><p className="settings-hint">Choose what happens when a new commit is pushed to the branch.</p>
    <label className="settings-radio"><input type="radio" name="onCommit" checked={value.onCommit==='build'} disabled={disabled} onChange={()=>set({onCommit:'build'})}/> Start a new build</label>
+   <label className="settings-radio"><input type="radio" name="onCommit" checked={value.onCommit==='update'} disabled={disabled} onChange={()=>set({onCommit:'update'})}/> Update the existing build (keeps its database; changed modules are upgraded)</label>
    <label className="settings-radio"><input type="radio" name="onCommit" checked={value.onCommit==='none'} disabled={disabled} onChange={()=>set({onCommit:'none'})}/> Do nothing (Rebuild still builds by hand)</label>
   </fieldset>
   <fieldset><legend>Module installation</legend><p className="settings-hint">Select the module group to install automatically for each new build.</p>

@@ -354,7 +354,11 @@ def _execute(check):
         command += ['-i', ','.join(sorted(set(install)))]
     # Check only (a throwaway database): installed modules whose files changed are upgraded here too, so their tests run
     # even without a version bump. The real upgrade still follows the module plan above.
-    retest = retest_modules(json.loads(os.environ.get('BUILD_TEST_MODULES', '[]')), versions, installed, plan) \
+    # A Development instance updated in place (Branch Settings "Update the existing build") upgrades every installed
+    # repository module, as the code may have changed without a version bump.
+    updating = os.environ.get('BUILD_DEVELOPMENT_UPDATE') == 'true' and not check and not fresh
+    retest = retest_modules(['*'], versions, installed, plan) if updating else \
+        retest_modules(json.loads(os.environ.get('BUILD_TEST_MODULES', '[]')), versions, installed, plan) \
         if check and os.environ.get('BUILD_DEVELOPMENT') != 'true' and not fresh else []
     if retest:
         print('BUILD_TESTED_MODULES:' + json.dumps(retest), flush=True)
@@ -455,20 +459,47 @@ env.cr.commit()
 '''
 
 
+DEVELOPMENT_REVISION = 'hmlab.development_revision'
+
+
+def development_revision(value=None):
+    """The commit a Development instance's database was last built or updated for (ir_config_parameter)."""
+    import psycopg2
+    with psycopg2.connect(os.environ['HMLAB_SESSION_DSN'], connect_timeout=5) as connection:
+        with connection.cursor() as cursor:
+            if value is None:
+                cursor.execute('SELECT value FROM ir_config_parameter WHERE key = %s', (DEVELOPMENT_REVISION,))
+                row = cursor.fetchone()
+                return row[0] if row else None
+            cursor.execute('UPDATE ir_config_parameter SET value = %s WHERE key = %s', (value, DEVELOPMENT_REVISION))
+            if not cursor.rowcount:
+                cursor.execute('INSERT INTO ir_config_parameter (key, value) VALUES (%s, %s)', (DEVELOPMENT_REVISION, value))
+
+
 def develop():
-    """Install step of a live Development instance: initialize the pod's own new database once.
-    A restart of this step finds the database initialized and leaves it as it is."""
+    """Install step of a live Development instance. A new database is initialized once, with demo data and locked
+    demo logins. With Branch Settings "Update the existing build" (BUILD_DEVELOPMENT_UPDATE) the kept database is
+    upgraded to the new commit instead. A restart of this step for the same commit leaves the database as it is."""
     if os.environ.get('BUILD_DEVELOPMENT') != 'true' or os.environ.get('FRESH_DATABASE') != 'true':
-        raise ValueError('The develop step only initializes a new Development database')
+        raise ValueError('The develop step only runs for a Development instance')
+    revision = os.environ.get('BUILD_REVISION', '')
     if 'base' in database_modules():
-        print('Development database already initialized', flush=True)
+        if os.environ.get('BUILD_DEVELOPMENT_UPDATE') != 'true' or development_revision() == revision:
+            print('Development database already initialized', flush=True)
+            return
+        # Kept database: upgrade it in place, without demo data (Odoo decides demo data at base install only).
+        os.environ['FRESH_DATABASE'] = 'false'
+        os.environ['BUILD_DEMO_DATA'] = 'false'
+        _execute(False)
+        development_revision(revision)
+        print('BUILD_DEVELOPMENT_UPDATED', flush=True)
         return
     _execute(False)
     subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http', '--workers=0', '--max-cron-threads=0',
                     '--addons-path=' + os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'],
                    input=LOCK_DEMO_LOGINS, text=True, check=True)
+    development_revision(revision)
     print('BUILD_DEVELOPMENT_READY', flush=True)
-
 
 if __name__ == '__main__':
     {'extract': extract, 'check': lambda: execute(True), 'upgrade': lambda: execute(False), 'develop': develop}[sys.argv[1]]()
