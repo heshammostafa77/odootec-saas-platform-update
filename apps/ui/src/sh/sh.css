@@ -166,3 +166,11 @@
   .settings-checkbox { accent-color: var(--accent); }
   .storage-allocation, .sftp-access-branch { @apply tw:rounded-lg tw:border tw:border-border tw:bg-muted; }
 }
+
+/* Wider content: the shadcn UI uses almost the full screen width with modest side padding
+   (cap only for very large monitors). */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  main:not([class]), main.workspace-container, main.infrastructure-container { max-width: 2200px; }
+  main.workspace-container, main.infrastructure-container { padding-inline: clamp(12px, 1.5vw, 24px); }
+  .settings-page { max-width: 2200px; padding-inline: clamp(12px, 1.5vw, 24px); }
+}
