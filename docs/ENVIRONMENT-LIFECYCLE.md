@@ -166,6 +166,21 @@ Demo data is never added to Production or Staging: the portal sets
 and the runner refuses the flag anywhere else. Odoo decides demo data when `base`
 is installed, so existing databases are unaffected either way.
 
+## Creating Development branches and the 3-day count (Odoo.sh-style)
+
+A **+** beside Development in the branch sidebar (project administrators) creates a branch on GitHub
+from any branch of the project (Production, a Staging branch or another Development branch) and queues its
+Development build at once. `POST /api/development-branch?project=&source=&branch=` (same-origin,
+`X-HMLAB-Project: 1`) checks the name, refuses an existing branch or a Production/Staging name, applies the
+Development limit, creates the ref at the source head and enqueues the build; the action is audit-logged as
+*Create Development branch*.
+
+A Development branch counts toward the project's limit only while its latest build is newer than
+`provisioning.developmentRetentionDays` (default 3, as on Odoo.sh). An older branch stays on GitHub and keeps
+its history but no longer blocks new branches; a new push counts it again (and is refused if the project is full).
+Development checks install every addon of the branch by default on the new demo database
+(`developmentModulePolicy`: all, selected or none, in Project Settings).
+
 ## Staging inactivity stop (Odoo.sh-style)
 
 A Staging environment with no push or build for **90 days** (`stagingIdleDays`,

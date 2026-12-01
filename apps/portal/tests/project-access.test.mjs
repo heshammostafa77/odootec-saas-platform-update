@@ -47,7 +47,7 @@ test('Developer direct URLs reject every Production read and administrative muta
  const paths=['/api/project-commits','/api/project-monitor','/api/project-logs','/api/project-status','/api/project-storage','/api/project-backups','/api/project-backups/download','/api/project-imports','/api/project-imports/ssh','/api/project-collaborators','/api/github-users','/api/project-merge','/api/project-rollback','/api/project-mails'];
  for(const path of paths)assert.equal((await f.call(path+'?project=sample&branch=PRD')).status,403,path);
  for(const path of ['/api/projects','/api/project-branch','/api/staging-environment','/api/project-collaborators'])for(const method of ['DELETE','PATCH'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,method)).status,403,path+method);
- for(const path of ['/api/project-merge','/api/project-rollback','/api/staging-fork','/api/project-builds','/api/project-backups','/api/project-imports/confirm','/api/project-imports/ssh'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,'POST')).status,403,path);
+ for(const path of ['/api/project-merge','/api/project-rollback','/api/staging-fork','/api/development-branch','/api/project-builds','/api/project-backups','/api/project-imports/confirm','/api/project-imports/ssh'])assert.equal((await f.call(path+'?project=sample&branch=STG-one',undefined,'POST')).status,403,path);
  assert.equal((await f.call('/github/connect?project=sample')).status,403);assert.deepEqual(f.writes,[]);
 });
 test('cross-project access, recycled login, revoked ID and branch omission fail closed',async()=>{
@@ -531,7 +531,7 @@ test('on a managed SaaS subscription, a non-owner grant cannot change it, grant 
  const f=fixture();const admin={login:'admin',id:30};
  f.parent.data.saasOrderId='00000000-0000-4000-8000-000000000001';
  for(const [path,method] of [['/github/connect','GET'],['/api/project-collaborators','POST'],['/api/project-collaborators','PATCH'],['/api/project-collaborators','DELETE'],
-   ['/api/projects','PATCH'],['/api/project-rollback','POST'],['/api/project-merge','POST'],['/api/staging-fork','POST'],['/api/staging-environment','DELETE'],
+   ['/api/projects','PATCH'],['/api/project-rollback','POST'],['/api/project-merge','POST'],['/api/staging-fork','POST'],['/api/development-branch','POST'],['/api/staging-environment','DELETE'],
    ['/api/project-branch','DELETE'],['/api/project-builds','POST']]){
   const r=await f.call(path+'?project=sample&branch=PRD',admin,method,method==='GET'?undefined:{});
   assert.equal(r.status,403,path+' '+method);assert.match(r.body.error,/platform owner/,path+' '+method);

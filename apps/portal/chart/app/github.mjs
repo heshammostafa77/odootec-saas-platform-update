@@ -371,13 +371,17 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   // A push to a new Development branch is refused once the project already has its limit of
   // Development branches: branches that still exist on GitHub and have Development builds.
   // Production and Staging branches never count; a branch already counted keeps building.
+  // Development builds older than this stop counting toward the limit (Odoo.sh keeps development builds about 3 days).
+  const developmentRetentionMs = (config.provisioning.developmentRetentionDays ?? 3) * 86400000;
   async function developmentLimitReached(pilot, event) {
     if (pilot.parentStateName || /^0+$/.test(event.after || '')) return null;
+    return developmentLimitMessage(pilot, event.ref.slice('refs/heads/'.length));
+  }
+  async function developmentLimitMessage(pilot, branch) {
     const data = pilot.record.data;
     const limit = projectLimits(data).development;
-    const branch = event.ref.slice('refs/heads/'.length);
     const staging = new Set(stagingEnvironments(data).map(stage => stage.branch));
-    const built = new Set(await builds.builtDevelopmentBranches(data.name));
+    const built = new Set(await builds.builtDevelopmentBranches(data.name, developmentRetentionMs));
     if (built.has(branch)) return null;
     const candidates = [...built].filter(name => name !== data.branch && !staging.has(name));
     if (candidates.length < limit) return null;
@@ -393,6 +397,37 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     return limit
       ? 'Development branch limit reached (' + limit + '). Delete a Development branch on GitHub (' + active.slice(0, 5).join(', ') + ') or ask the administrator for a higher limit, then push again.'
       : 'This project has no Development branches in its subscription.';
+  }
+
+  // "+" on Development (Odoo.sh style): create the GitHub branch from any branch of the project and build it at once.
+  async function createDevelopmentBranch(pilot, source, branch) {
+    const { data } = pilot.record;
+    if (pilot.parentStateName || !pilot.dynamic || !config.provisioning.buildsEnabled) return [409, { error: 'Development branches can only be created from a portal project.' }];
+    if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,59}$/.test(branch) || branch.includes('..') || branch.endsWith('/') || branch.endsWith('.lock')) return [422, { error: 'Enter a branch name of up to 60 letters, numbers, dots, slashes or hyphens.' }];
+    if (!source || !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(source)) return [422, { error: 'Choose the branch to create it from.' }];
+    if (!data.repositoryId) return [409, { error: 'This project has no connected repository.' }];
+    const stages = stagingEnvironments(data);
+    if (branch.toLowerCase() === data.branch.toLowerCase() || stages.some(stage => stage.branch.toLowerCase() === branch.toLowerCase()))
+      return [409, { error: 'A Production or Staging branch already uses this name. Choose another name.' }];
+    const refused = await developmentLimitMessage(pilot, branch);
+    if (refused) return [409, { error: refused }];
+    const access = await installationToken(data.fullName);
+    const repo = '/repos/' + data.fullName;
+    try { await apiRequest(repo + '/git/ref/heads/' + encodeURIComponent(branch), access); return [409, { error: 'A branch named ' + branch + ' already exists. Choose another name.' }]; }
+    catch (error) { if (error.status !== 404) throw error; }
+    let head;
+    try { head = await apiRequest(repo + '/branches/' + encodeURIComponent(source), access); }
+    catch (error) { if (error.status === 404) return [404, { error: 'The source branch ' + source + ' was not found on GitHub.' }]; throw error; }
+    try { await apiRequest(repo + '/git/refs', access, 'POST', { ref: 'refs/heads/' + branch, sha: head.commit.sha }); }
+    catch (error) {
+      if (error.status === 403) return [403, { error: 'GitHub requires Contents write access to create the branch. Create it on GitHub and push, or enable that permission for the app.' }];
+      if (error.status === 422) return [409, { error: 'A branch named ' + branch + ' already exists. Choose another name.' }];
+      throw error;
+    }
+    let status, body;
+    await deployPush({ repository: { id: data.repositoryId, full_name: data.fullName }, ref: 'refs/heads/' + branch, after: head.commit.sha, created: true,
+      head_commit: { message: 'Development branch from ' + source } }, (code, result) => { status = code; body = result; });
+    return [200, 201, 202].includes(status) ? [201, { branch }] : [status, body];
   }
 
   async function forkStaging(pilot, source, branch) {
@@ -2641,7 +2676,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2664,7 +2699,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         return true;
       }
-      const scoped=path.startsWith('/api/project-')&&!['/api/project-repositories'].includes(path)||['/api/staging-fork','/api/staging-environment','/github/connect'].includes(path)||path==='/api/projects'&&['PATCH','DELETE'].includes(req.method)||path==='/api/github-users';
+      const scoped=path.startsWith('/api/project-')&&!['/api/project-repositories'].includes(path)||['/api/staging-fork','/api/development-branch','/api/staging-environment','/github/connect'].includes(path)||path==='/api/projects'&&['PATCH','DELETE'].includes(req.method)||path==='/api/github-users';
       let role=null,accessPilot=null;
       if(scoped){
         if(!session){send(403,{error:'Sign in with GitHub.'});return true;}
@@ -3206,6 +3241,20 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
                 if (!current) return [404, { error: 'Project unavailable.' }];
               }
             });
+          send(status, body);
+        }
+      } else if (path === '/api/development-branch' && req.method === 'POST') {
+        if (!session || !projectAdministrator ||
+            req.headers.origin !== config.origin || req.headers['x-hmlab-project'] !== '1') {
+          send(403, { error: 'Only the project owner can create Development branches.' });
+          return true;
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot) send(404, { error: 'Development branches require a project created through the portal.' });
+        else {
+          const branch = url.searchParams.get('branch') || '';
+          const [status, body] = await locked([envScope(pilot.project, branch)], {by:session.login, label:'creating Development ' + branch},
+            () => createDevelopmentBranch(pilot, url.searchParams.get('source') || '', branch));
           send(status, body);
         }
       } else if (path === '/api/project-size' && ['GET', 'POST'].includes(req.method)) {
