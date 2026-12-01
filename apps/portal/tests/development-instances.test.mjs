@@ -340,13 +340,15 @@ test('"Update the existing build" keeps the database on the instance\'s own volu
     const env = Object.fromEntries(pod.initContainers[3].env.filter(e => 'value' in e).map(e => [e.name, e.value]));
     assert.equal(env.BUILD_DEVELOPMENT_UPDATE, 'true');
   }
-  // Back to "Start a new build": scratch space again, and the kept volume is deleted.
-  const f = fixture('checking', { state: { developmentOnCommit: 'build' }, read: checkPassed });
+  // Back to "Start a new build": scratch space again, and the kept volume is deleted (a Rebuild of an update-mode build
+  // carries developmentKept from the previous state; it must not say the database was kept).
+  const f = fixture('checking', { state: { developmentOnCommit: 'build', developmentKept: true }, read: checkPassed });
   await f.pipeline.step(f.record);
   assert.ok(f.writes.some(w => w.path.endsWith(claim) && w.method === 'DELETE'));
   const pod = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec;
   assert.ok(pod.volumes.find(v => v.name === 'devdb').emptyDir);
   assert.ok(!pod.initContainers[3].env.some(e => e.name === 'BUILD_DEVELOPMENT_UPDATE'));
+  assert.match(JSON.parse(f.writes.findLast(w => w.body?.data?.state).body.data.state).message, /on a new database/);
 });
 
 test('a Rebuild of a kept-database instance drops the database once, then initializes a new one', async () => {

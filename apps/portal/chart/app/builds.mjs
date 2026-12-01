@@ -822,6 +822,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }, 'POST', [201, 409]);
       const claim = core + '/persistentvolumeclaims/' + instance.name + '-devdb';
       // Update mode: the kept database's volume (labelled with the instance, so removal takes it along).
+      // A Rebuild copies the previous build's state, so the flag is always decided again here.
+      state.developmentKept = false;
       if (state.developmentOnCommit === 'update') {
         const existing = await k(claim);
         if (![200, 404].includes(existing.status)) throw Error('Could not check the Development database volume.');
