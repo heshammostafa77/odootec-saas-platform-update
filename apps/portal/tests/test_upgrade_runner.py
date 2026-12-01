@@ -21,6 +21,9 @@ print('using contract ' + sys.argv[sys.argv.index('--contract') + 1] + ' see htt
 print("The secret token is 'tok-zz-0001'")
 if sys.argv[sys.argv.index('--contract') + 1].startswith('FAIL'):
     sys.exit(3)
+if sys.argv[sys.argv.index('--contract') + 1].startswith('BAD'):
+    print('ERROR: Error: 500 Internal Server Error: ' + sys.argv[sys.argv.index('--contract') + 1] + ' is not a valid subscription.')
+    sys.exit(0)
 os.makedirs('filestore/odoo', exist_ok=True)
 open('filestore/odoo/a.bin', 'wb').write(b'file')
 open('upgraded.dump', 'wb').write(b'upgraded-data')
@@ -92,6 +95,14 @@ class UpgradeRunner(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('exited with code 3', report['error'])
         self.assertNotIn('tok-zz-0001', log)
+        self.assertNotIn('https://s/result', self.uploads)
+
+    def test_an_error_line_with_exit_zero_reports_odoos_message(self):
+        code, log, report = self.run_main(ODOO_CONTRACT='BAD-42')
+        self.assertEqual(code, 1)
+        self.assertIn('is not a valid subscription', report['error'])
+        self.assertNotIn('BAD-42', report['error'])
+        self.assertNotIn('BAD-42', log)
         self.assertNotIn('https://s/result', self.uploads)
 
     def test_refuses_a_bad_target_or_missing_contract(self):
