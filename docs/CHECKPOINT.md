@@ -3,6 +3,29 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed and live-tested: requirements.txt fixes — `platform-setup` 354 and 355, `hmlab-terminal-assets` 10, `platform-ui-preview` 153 (2026-12-01, owner approved)
+
+- **PR #650** (`87618fa`): the workload admission policy (`templates/workload-policy.yaml`) now admits
+  `registry.dev.odootec.com/project-deps/<project>@sha256:…` when `pythonDependencies` is enabled. Found in the first live
+  test: the check Job was refused with "may only run allowed images" (422). Deployed as `platform-setup` 353 → **354**.
+- **PR #652** (`3ee5acf`): Logs → pip.log for Development branches (it reads the branch's latest Development build, with
+  or without a running instance). Deployed 15:43–15:45 UTC: `hmlab-terminal-assets` 9 → **10** (modules ConfigMap
+  `b6f39d532b2b`), `platform-setup` 354 → **355** (smoke hook passed), `platform-ui-preview` 152 → **153** (210 UI
+  tests; `/projects` serves `index-k5A9PNC0.js`). Portal pages 200, `/login` 303.
+- **Live test on `build-e2e-test`** (file: `xlsxwriter==3.2.0`, then also `tabulate==0.9.0`):
+  - Development branches (deleted afterwards): the first install took 5–9 s, and a second build with the same file
+    reused the image (0 s). The instance runs on `project-deps/build-e2e-test@sha256:…`, imports work, and pip.log and
+    the Full log `[pip / requirements.txt]` section show pip's output. Removing the file puts the branch back on
+    `odoo-platform@sha256:b88cd281…`. The checks take 2.5–3 min with or without the file.
+  - STG-1 (15:52–15:53 UTC) and PRD (15:54–15:55 UTC, the backup gate ran): the image was reused, the rollouts took about
+    1 min with no downtime, the `hmlab.io/base-image` annotation stayed on the platform image, both imports worked, and
+    pip.log showed the packages. The file was then removed from PRD and STG-1, and both are back on the platform
+    image. STG-2 was untouched. Each branch has 2 test commits (add, then remove).
+  - Limit: on a Development branch the Logs tab opens only while its instance runs; the build's Full log always has
+    the pip section.
+- **Rollback:** `helm rollback platform-ui-preview 152`, then `helm rollback platform-setup 354` (or 353 to drop
+  #650 as well), then `helm rollback hmlab-terminal-assets 9`, all `-n hmlab-platform`.
+
 ## Deployed: Python requirements.txt installs (Odoo.sh style) — `hmlab-registry` 8, `platform-setup` 353, `platform-ui-preview` 152 (2026-12-01, owner approved)
 
 - **What:** PR #648 (`fa5040e`, `docs/PYTHON-REQUIREMENTS.md`): a branch's `requirements.txt` is installed as one
@@ -34,7 +57,7 @@ note and that action preserve deployment and verification history.
   `/ui-classic/` 200 and `/login` 303. `/projects` serves `index-B1t-a-Z0.js`. A throwaway restricted pod labelled
   `hmlab.io/python-deps-builder=true` got 200 from `http://pypi-proxy:8080/simple/requests/` (244 links), and its
   direct request to pypi.org was blocked. The pod was deleted.
-- **Not tested yet:** a real project build with `requirements.txt` (step 6 of `docs/PYTHON-REQUIREMENTS.md`), left for the owner.
+- **Live test:** done the same day; see the entry above.
 - **Rollback:** `helm rollback platform-ui-preview 151 -n hmlab-platform`, then `helm rollback platform-setup 352 -n
   hmlab-platform`, then `helm rollback hmlab-registry 7 -n hmlab-platform`. The namespace and its Secrets can stay.
 

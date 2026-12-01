@@ -13,7 +13,7 @@ push), `apps/portal/chart/app/builds.mjs` (`installing` phase), `apps/portal/cha
 
 - The build card shows **Installing Python packages…** before the checks the first time a file is built.
   The next builds with the same file (and the same platform image) reuse the image and start the checks at once.
-- **Logs → pip.log** and the build's **Full log** show pip's output, the packages added and, on failure, pip's own
+- **Logs → pip.log** (Production, Staging, and Development branches while their instance runs) and the build's **Full log** show pip's output, the packages added and, on failure, pip's own
   error (for example `No matching distribution found for nope==9`). The build fails before any check runs;
   Production is never touched.
 - Removing `requirements.txt` (or emptying it) puts the project back on the platform image at the next build.
