@@ -48,3 +48,29 @@
   .history-pagination { @apply tw:flex tw:items-center tw:justify-center tw:gap-2; }
   .history-pagination .sh-page { @apply tw:px-3 tw:py-1.5; }
 }
+
+/* Connect menu, branch toolbar and popovers, and the build log dialog (same markup, shadcn/ui look). */
+:root[data-ui="shadcn"][data-design="sd"] body.console {
+  .pb-button, .branch-heading .refresh { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-4 tw:text-sm tw:font-semibold tw:text-foreground; }
+  .pb-button:hover:not(:disabled) { @apply tw:bg-muted; }
+  .pb-button.pb-danger:not(:disabled) { @apply tw:text-bad; }
+  a.connect, button.connect-toggle, .branch-heading .connect { @apply tw:h-9 tw:rounded-lg tw:border-0 tw:bg-primary tw:text-sm tw:font-semibold tw:text-primary-foreground; box-shadow: none; }
+  .connect-split .connect-main { @apply tw:rounded-e-none; }
+  .connect-split .connect-toggle { @apply tw:rounded-s-none tw:border-s tw:border-primary-foreground/30; }
+  .connect-menu, .pb-clone-panel { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:p-3 tw:text-foreground tw:shadow-lg; }
+  .connect-menu-title { @apply tw:text-[11px] tw:font-medium tw:uppercase tw:tracking-widest tw:text-muted-foreground; }
+  .connect-menu-search, .pb-clone-panel input { @apply tw:h-9 tw:rounded-lg tw:border tw:border-input tw:bg-card tw:px-3 tw:text-sm; }
+  .connect-menu li a { @apply tw:rounded-lg; }
+  .connect-menu li a:hover, .connect-menu li a:focus { @apply tw:bg-accent; }
+  .cc-menu-item { @apply tw:rounded-lg tw:text-sm; }
+  .build-log-dialog { @apply tw:rounded-xl tw:border tw:border-border tw:bg-card tw:text-foreground tw:shadow-lg; }
+  .build-log-dialog::backdrop { background: var(--scrim); }
+  .build-log-title h2 { @apply tw:text-lg tw:font-semibold tw:tracking-tight; font-family: var(--font); }
+  .build-log-status { @apply tw:rounded-full tw:border-0 tw:bg-muted tw:px-2.5 tw:py-0.5 tw:text-xs tw:font-semibold; }
+  .build-log-status--passed { @apply tw:bg-ok-bg tw:text-ok; }
+  .build-log-status--failed { @apply tw:bg-bad-bg tw:text-bad; }
+  .build-log-status--warning, .build-log-status--pending { @apply tw:bg-warn-bg tw:text-warn; }
+  .build-log-tabs { @apply tw:border-b tw:border-border; }
+  .build-log-tabs button { @apply tw:text-sm tw:text-muted-foreground; }
+  .build-log-tabs button[aria-selected="true"] { @apply tw:border-primary tw:font-semibold tw:text-primary; }
+}
