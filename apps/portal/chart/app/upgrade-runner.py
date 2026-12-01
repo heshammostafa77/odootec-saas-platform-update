@@ -33,6 +33,8 @@ TOOLS = ('ssh-keygen', 'ssh', 'rsync', 'psql')
 CHUNK = 1024 * 1024
 TOKEN = re.compile(r"secret token is '([^']+)'", re.I)
 DOWNLOADED = re.compile(r'downloaded as (\S+)')
+# The tool can print an ERROR line and still exit 0 (2026-12-01: Odoo refused the subscription code).
+TOOL_ERROR = re.compile(r'^\s*(?:ERROR|CRITICAL):\s*(.+)$')
 
 
 def say(message):
@@ -131,7 +133,7 @@ def main():
         child_env = {'PATH': env.get('PATH', '/usr/local/bin:/usr/bin:/bin'), 'HOME': os.path.join(WORK, 'home'),
                      'TMPDIR': os.path.join(WORK, 'tmp'), 'LANG': 'C.UTF-8'}
         deadline = time.time() + max(600, int(env.get('TOOL_TIMEOUT_SECONDS', '19800')))
-        named = ''
+        named, tool_error = '', ''
         with subprocess.Popen(command, cwd=folder, env=child_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors='replace') as process:
             for line in process.stdout:
@@ -141,13 +143,17 @@ def main():
                 done = DOWNLOADED.search(line)
                 if done:
                     named = done.group(1).strip('\'".')
+                failed = TOOL_ERROR.match(line)
+                if failed:
+                    tool_error = redact(failed.group(1).strip(), secrets)[:300]
                 print(redact(line.rstrip('\n'), secrets)[:2000], flush=True)
                 if time.time() > deadline:
                     process.kill()
                     raise RuntimeError('Odoo\'s upgrade did not finish in time.')
             code = process.wait()
-        if code != 0:
-            raise RuntimeError('Odoo\'s tool exited with code %d. See the Job log.' % code)
+        if code != 0 or tool_error:
+            raise RuntimeError('Odoo\'s tool reported: ' + tool_error if tool_error
+                               else 'Odoo\'s tool exited with code %d. See the Job log.' % code)
         archive = os.path.join(WORK, 'upgraded.tar.gz')
         dump = package(folder, source, named, archive)
         size = os.path.getsize(archive)
