@@ -1,11 +1,12 @@
 import {useState} from 'react';
 import type {Project} from './projects';
-import {createUpgradeRehearsal} from './branch-actions';
+import {createUpgradeRehearsal,sendTestUpgrade} from './branch-actions';
 import {useRemote} from './useRemote';
 import {parseUpgrade,upgradeCommand} from './upgrade-data';
+import type {UpgradeTransfers} from './upgrade-data';
 
 // Upgrade tab (Production Branch Settings): what is ready before Production moves to a newer Odoo version with Odoo's own
-// upgrade service. Read-only: the portal does not send data to Odoo and changes nothing here.
+// upgrade service. Where the administrator enabled it, the platform can send a Production backup to Odoo as a TEST request.
 function Rehearsal({project,branch,version,demo,onChanged}:{project:Project;branch:string;version:string;demo:boolean;onChanged:()=>void}){
  const [name,setName]=useState('upgrade-'+version.replace('.','-')),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const existing=project.staging.find(s=>s.odooVersion===version&&s.branch===name);
@@ -14,6 +15,26 @@ function Rehearsal({project,branch,version,demo,onChanged}:{project:Project;bran
   <label>Rehearsal Staging name<input maxLength={48} value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></label> <button disabled={busy||!name.trim()}>Create rehearsal Staging</button>
   <p className="settings-hint">An empty Staging on Odoo {version} built from <code>{branch}</code>. No Production data is copied; you load the upgraded database from Odoo into it.</p>{message&&<p role="status">{message}</p>}
  </form>;
+}
+// Sends the newest completed Production backup to Odoo as a test request (never a production upgrade).
+function SendTest({project,version,transfer,demo,onSent}:{project:Project;version:string;transfer:UpgradeTransfers;demo:boolean;onSent:()=>void}){
+ const [confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const running=transfer.transfers.some(t=>t.status==='running');
+ return <form className="upgrade-send" onSubmit={e=>{e.preventDefault();if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}
+   try{setBusy(true);setMessage('Sending…');void sendTestUpgrade(project.name,version,confirm.trim()).then(()=>{setMessage('Sent. Odoo usually takes from minutes to a few hours; the result is listed below.');setConfirm('');onSent();},e=>setMessage(e instanceof Error?e.message:'Could not send the test upgrade.')).finally(()=>setBusy(false));}
+   catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not send the test upgrade.');}}}>
+  <p className="settings-hint">Or let the platform send it: the newest completed Production backup goes to Odoo as a test request for {version}, with the platform's Odoo contract. Nothing changes on Production. The upgraded dump is kept 7 days.</p>
+  <label>Type <code>{project.name}</code> to send this project's data to Odoo<input value={confirm} disabled={busy||running} onChange={e=>setConfirm(e.target.value)} autoComplete="off"/></label> <button disabled={busy||running||confirm.trim()!==project.name}>Send test upgrade to Odoo</button>
+  {running&&<p className="settings-hint">A test upgrade of this project is already running.</p>}{message&&<p role="status">{message}</p>}
+ </form>;
+}
+function Transfers({transfer}:{transfer:UpgradeTransfers}){
+ if(!transfer.transfers.length&&!transfer.error)return null;
+ const label={running:'Running',succeeded:'Upgraded dump ready',failed:'Failed'};
+ return <section aria-label="Test upgrades sent to Odoo"><h4>Test upgrades sent to Odoo</h4>{transfer.error&&<p role="alert">{transfer.error}</p>}
+  <ul className="upgrade-transfers">{transfer.transfers.map(t=><li key={t.id}><strong>{label[t.status]}</strong> · Odoo {t.target||'?'} · backup <code>{t.backup}</code> · {t.createdAt?new Date(t.createdAt).toLocaleString():''}{t.requestedBy&&<> · by {t.requestedBy}</>}
+   {t.requestId&&<> · Odoo request <code>{t.requestId}</code></>}{t.status==='succeeded'&&t.size>0&&<> · {(t.size/1048576).toFixed(1)} MiB</>}{t.error&&<div className="settings-hint">{t.error}</div>}</li>)}</ul>
+ </section>;
 }
 export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;demo:boolean;onChanged?:()=>void}){
  const remote=useRemote('/api/project-upgrade?'+new URLSearchParams({project:project.name}),parseUpgrade,60000,demo),data=remote.data;
@@ -29,9 +50,10 @@ export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;de
    <ol className="upgrade-steps">
     <li>{t.branches.length?<>Code ready on a Development branch set to Odoo {t.version}: {t.branches.map(b=><span key={b.branch}><code>{b.branch}</code> {b.checksPassed?'checks passed on its latest commit':'checks have not passed on its latest commit'}; </span>)}{t.branches.filter(b=>b.checksPassed).slice(0,1).map(b=><Rehearsal key={b.branch} project={project} branch={b.branch} version={t.version} demo={demo} onChanged={onChanged}/>)}</>:<>No Development branch uses Odoo {t.version} yet. Set one in its Branch Settings (Odoo version), update your modules for {t.version} and let its checks pass; the Create rehearsal Staging form then appears here. Odoo cannot upgrade a database whose custom modules do not exist for the target version.</>}</li>
     <li>{data.backup?<>Latest completed Production backup: {date(data.backup.createdAt)} ({data.backup.ageHours} hours ago, type: {data.backup.type||'backup'}). Create a fresh one in Backups just before you send the database.</>:<>No completed Production backup yet. Create one in Backups.</>}</li>
-    <li>Test upgrade: submit a dump of that backup to Odoo with your own Odoo account (<code>{upgradeCommand('test',t.version)}</code>, or the form at upgrade.odoo.com). Odoo emails the link to the upgraded database. Test it on the rehearsal Staging first.</li>
+    <li>Test upgrade: submit a dump of that backup to Odoo with your own Odoo account (<code>{upgradeCommand('test',t.version)}</code>, or the form at upgrade.odoo.com). Odoo emails the link to the upgraded database. Test it on the rehearsal Staging first.{data.transfer.enabled&&data.transfer.allowed&&<SendTest project={project} version={t.version} transfer={data.transfer} demo={demo} onSent={()=>void remote.refresh()}/>}</li>
     <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs. The cutover inside this portal is not built yet; ask the platform administrator.</li>
    </ol>
   </section>)}
+  <Transfers transfer={data.transfer}/>
  </div>;
 }

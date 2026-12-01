@@ -28,3 +28,21 @@ test('creating the rehearsal Staging posts the Development branch and a valid na
  assert.throws(()=>createUpgradeRehearsal('sample','next','bad name'),/up to 48/);
  assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/Create rehearsal Staging/);
 });
+
+import {sendTestUpgrade} from '../src/branch-actions.ts';
+import {parseTransfers} from '../src/upgrade-data.ts';
+test('a test upgrade to Odoo needs the typed project name and posts only the version',async()=>{
+ const calls=[];
+ const fetcher=async(url,init)=>{calls.push({url:String(url),method:init.method,headers:init.headers});return new Response(JSON.stringify({id:'up-abc-1',target:'19.0',backup:'b1'}),{status:202,headers:{'content-type':'application/json'}});};
+ await sendTestUpgrade('sample','19.0','sample',fetcher);
+ assert.equal(calls[0].method,'POST');assert.match(calls[0].url,/^\/api\/project-upgrade-test\?project=sample&version=19\.0$/);
+ assert.equal(new Headers(calls[0].headers).get('X-HMLAB-Confirm-Project'),'sample');
+ assert.throws(()=>sendTestUpgrade('sample','19.0','other'),/exact project name/);
+ assert.throws(()=>sendTestUpgrade('sample','production','sample'),/Odoo version/);
+});
+test('test upgrade rows are parsed defensively and the form appears only where allowed',()=>{
+ const t=parseTransfers({enabled:true,allowed:true,transfers:[{id:'up-abc-1',status:'succeeded',target:'19.0',backup:'b1',size:5,requestId:'R1'},{id:'../x'},{id:'up-z',status:'weird'}]});
+ assert.deepEqual(t.transfers.map(x=>[x.id,x.status]),[['up-abc-1','succeeded'],['up-z','running']]);
+ assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,transfers:[],error:''});
+ assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/data\.transfer\.enabled&&data\.transfer\.allowed&&<SendTest/);
+});

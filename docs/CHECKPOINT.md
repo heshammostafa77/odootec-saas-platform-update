@@ -3,13 +3,20 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
-## Built, not deployed: Odoo version per Development branch, steps 1 and 2 (2026-12-01, owner "go ahead")
+## Built, not deployed: test upgrade transfer to Odoo (2026-12-01, owner approved the network rule)
 
-- A Development branch can choose another Odoo version of the project's edition; Staging and Production keep the version of
-  their data; merges into Staging/Production and Make Production need Production's version. Details, files and limits:
-  `docs/BRANCH-ODOO-VERSIONS.md`. Step 3 (Upgrade tab) is not built and waits for the owner's data-upgrade tool choice.
-- Deploy order when approved: `hmlab-terminal-assets` (github.mjs.gz and the modules digest changed), `platform-setup`,
-  `platform-ui-preview`. Rollback: the previous revision of each, in reverse order.
+- Upgrade tab can send a Production backup to Odoo's upgrade service as a TEST request from a locked-down Job in
+  namespace `odoo-upgrade` (`docs/BRANCH-ODOO-VERSIONS.md`, "Built, off by default"). Off (`upgradeService.enabled:
+  false`) until the administrator sets the reviewed tool checksum, runner image and Odoo host addresses and creates the
+  contract Secret and tool ConfigMap by hand. Only `allowedProjects` (odoo18ee-test, odoo19ee-test) may send data.
+- Deploy order when approved: `hmlab-terminal-assets` (github.mjs.gz and digest changed), `platform-setup`, `platform-ui-preview`.
+
+## Deployed: Odoo version per Development branch and upgrade rehearsal Staging (2026-12-01, owner "deploy")
+
+- PRs 653, 654, 655 from main `75867ae`: `hmlab-terminal-assets` 11, `platform-setup` 357, `platform-ui-preview` 154
+  (rollback: ui-preview 153, platform-setup 355 (or 356 to undo only PR 654), terminal-assets 10; modules ConfigMap
+  b6f39d532b2b kept). Signed-in check on odoo18ee-test: version select, upgrade targets and backup line work; the rehearsal
+  form appears only after a Development branch on the target version passes checks. A real rehearsal is not tested yet.
 
 ## Deployed: Live Development instances (Odoo.sh style) — `platform-setup` 350, `platform-ui-preview` 149 (2026-12-01, owner approved)
 
