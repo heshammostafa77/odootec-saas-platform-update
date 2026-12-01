@@ -3545,7 +3545,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         }
         if (branch !== pilot.record.data.branch) {
           const stage = stagingEnvironments(pilot.record.data).find(stage => stage.configured && stage.branch === branch);
-          // A Development branch has Odoo logs while its live instance runs; no dependency or import logs.
+          // A Development branch has Odoo logs while its live instance runs, and the pip log of its builds; no import logs.
+          if (!stage && source === 'pip') {
+            send(200, builds ? await builds.dependencyLog(name, branch, null, true) :
+              { logs: '', pod: null, message: 'Dependency checks are unavailable for this branch.' });
+            return true;
+          }
           const target = stage ? stagingPilot(pilot, stage) : source === 'odoo' ? await branchPilot(pilot, branch) : null;
           if (!target) {
             send(404, { error: 'This branch has no deployed Odoo instance.' });
