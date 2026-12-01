@@ -14,7 +14,9 @@ import zipfile
 
 ROOT=Path('/work')
 
-def extract_zip(source,root,expected_version,max_bytes):
+def extract_zip(source,root,expected_version,max_bytes,upgraded=False):
+    """upgraded: a database Odoo's upgrade service returned (IMPORT_SOURCE_MEMBER). Its ZIP may come without
+    manifest.json; the version is then checked on the restored database (PREPARE: base module version)."""
     with zipfile.ZipFile(source) as archive:
         entries=archive.infolist()
         if len(entries)>100000 or sum(x.file_size for x in entries)>max_bytes:
@@ -25,13 +27,19 @@ def extract_zip(source,root,expected_version,max_bytes):
             if path.is_absolute() or '..' in path.parts or '\\' in item.filename or item.filename in seen or stat.S_ISLNK(item.external_attr>>16) or item.flag_bits&1:
                 raise ValueError('Unsafe, duplicate, linked or encrypted ZIP entry')
             seen.add(item.filename)
-        if not {'manifest.json','dump.sql'}.issubset(seen):
-            raise ValueError('Choose an Odoo ZIP backup containing manifest.json and dump.sql')
-        if archive.getinfo('manifest.json').file_size>1024*1024:
-            raise ValueError('Backup manifest is too large')
-        manifest=json.loads(archive.read('manifest.json'))
+        required={'dump.sql'} if upgraded else {'manifest.json','dump.sql'}
+        if not required.issubset(seen):
+            # Names only (no content), so an unexpected layout can be seen in the import status.
+            names=sorted({PurePosixPath(n).parts[0] for n in seen if PurePosixPath(n).parts})
+            shown=', '.join(re.sub(r'[^A-Za-z0-9._ -]','?',n)[:60] for n in names[:15])
+            raise ValueError('Choose an Odoo ZIP backup containing '+('dump.sql' if upgraded else 'manifest.json and dump.sql')+'; this ZIP holds: '+(shown or 'nothing'))
+        manifest={}
+        if 'manifest.json' in seen:
+            if archive.getinfo('manifest.json').file_size>1024*1024:
+                raise ValueError('Backup manifest is too large')
+            manifest=json.loads(archive.read('manifest.json'))
         version=manifest.get('major_version') or manifest.get('version')
-        if version!=expected_version:
+        if (version or not upgraded) and version!=expected_version:
             raise ValueError('Backup Odoo version '+str(version)+' does not match project '+expected_version)
         total=0
         for item in entries:
@@ -224,7 +232,7 @@ def main(mode):
             extract_member(ROOT/'upgrade.tar.gz',member,ROOT/'source.zip',int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
             (ROOT/'upgrade.tar.gz').unlink()
         else:download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'source.zip',os.environ['IMPORT_SOURCE_SHA256'])
-        extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
+        extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')),upgraded=bool(member))
     elif mode=='restore-test':
         subprocess.run(['createdb','odoo'],check=True)
         restore(ROOT/'dump.sql')
