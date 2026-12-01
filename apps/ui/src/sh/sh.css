@@ -1,0 +1,24 @@
+/* shadcn/ui design (VITE_UI_DESIGN=sh, ui-sh). Tailwind utilities only, prefixed tw: and without
+   Tailwind's global reset, so the existing portal styles are unaffected. Semantic colours point at
+   the OdooTec Console tokens, so light and dark mode follow the portal's theme toggle. */
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw);
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--fg-3);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-fg);
+  --color-accent: var(--accent-soft);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--focus);
+  --color-ok: var(--ok); --color-ok-bg: var(--ok-bg);
+  --color-info: var(--info); --color-info-bg: var(--info-bg);
+  --color-warn: var(--warn); --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad); --color-bad-bg: var(--bad-bg);
+  --color-mute: var(--mute); --color-mute-bg: var(--mute-bg);
+  --radius-lg: 12px; --radius-xl: 16px;
+}

@@ -13,7 +13,7 @@ const env=(over={})=>({ready:false,expired:false,building:false,provisioning:fal
 const project=(over={})=>({...env(),staging:[],...over});
 
 test('only an explicit pb, cc, ss, sd or lp build selects a redesign',()=>{
- for(const value of ['pb','cc','ss','sd','lp'])assert.equal(parseDesign(value),value);
+ for(const value of ['pb','cc','ss','sd','lp','sh'])assert.equal(parseDesign(value),value);
  for(const value of [undefined,'','classic','PB','CC','SS','SD','LP','xx'])assert.equal(parseDesign(value),'classic');
 });
 
