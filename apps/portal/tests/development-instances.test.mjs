@@ -2,8 +2,9 @@ import test, { afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildPipeline } from '../chart/app/builds.mjs';
-import { DEVELOPMENT_BRANCH, DEVELOPMENT_OF, developmentEligible, developmentFailure, developmentName, developmentPilot,
-  developmentSettings, developmentView, listDevelopmentInstances } from '../chart/app/development-instances.mjs';
+import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentExpiry,
+  developmentFailure, developmentName, developmentPilot, developmentRemoval, developmentResources, developmentSettings, developmentView,
+  listAllDevelopmentInstances, listDevelopmentInstances } from '../chart/app/development-instances.mjs';
 import { provisionProject } from '../chart/app/project-workload.mjs';
 import { shellCommand } from '../chart/app/project-shell.mjs';
 
@@ -247,4 +248,69 @@ test('the install step locks the demo logins and runs only on a new database', (
   assert.match(develop, /LOCK_DEMO_LOGINS/);
   assert.match(runner, /'develop': develop/);
   assert.match(runner, /secrets\.token_urlsafe\(32\)/);
+});
+
+test('instances live 3 days after their last build by default; the lifetime and ceiling are validated', () => {
+  const on = developmentSettings({ buildsEnabled: true, developmentInstances: { enabled: true } });
+  assert.equal(on.lifetimeDays, 3);
+  assert.equal(on.maxInstances, 10);
+  assert.throws(() => developmentSettings({ developmentInstances: { lifetimeDays: 0 } }), /lifetimeDays/);
+  assert.throws(() => developmentSettings({ developmentInstances: { maxInstances: 0 } }), /maxInstances/);
+  const deployment = { metadata: { annotations: { [DEVELOPMENT_BUILT_AT]: '2026-12-01T10:00:00.000Z' } } };
+  assert.equal(developmentExpiry(deployment), '2026-12-04T10:00:00.000Z');
+  assert.equal(developmentExpiry(deployment, 1), '2026-12-02T10:00:00.000Z');
+  assert.equal(developmentExpiry({ metadata: {} }), null);
+  assert.equal(developmentView({ branch: 'feature/x', name, deployment: { ...deployment, spec: { replicas: 1 } } }, 'h').expiresAt,
+    '2026-12-04T10:00:00.000Z');
+});
+
+test('an instance is removed when its lifetime ends or its branch becomes Production or Staging', () => {
+  const parent = { record: { data: { branch: 'main' } } };
+  const built = at => ({ branch: 'feature/x', deployment: { metadata: { annotations: { [DEVELOPMENT_BUILT_AT]: at } } } });
+  const now = Date.parse('2026-12-04T10:00:00Z');
+  assert.equal(developmentRemoval(built('2026-12-01T10:00:01Z'), parent, { now }), null, 'one second left');
+  assert.match(developmentRemoval(built('2026-12-01T10:00:00Z'), parent, { now }), /no new build for 3 days/);
+  assert.match(developmentRemoval(built('2026-12-03T10:00:00Z'), parent, { now, lifetimeDays: 1 }), /for 1 day$/);
+  assert.match(developmentRemoval({ ...built('2026-12-04T09:00:00Z'), branch: 'main' }, parent, { now }), /Production branch/);
+  assert.match(developmentRemoval(built('2026-12-04T09:00:00Z'), parent, { now, stagingBranches: ['feature/x'] }), /Staging branch/);
+  // No build time (an interrupted start): counted from the Deployment's creation.
+  assert.ok(developmentRemoval({ branch: 'b', deployment: { metadata: { creationTimestamp: '2026-11-30T00:00:00Z' } } }, parent, { now }));
+  assert.equal(developmentRemoval({ branch: 'b', deployment: { metadata: {} } }, parent, { now }), null);
+});
+
+test('the removal loop lists every project\'s instances and ignores Deployments whose name does not match', async () => {
+  const deployment = (project, branch, nameOverride) => ({ metadata: { name: nameOverride || developmentName(project, branch) + '-odoo',
+    labels: { [DEVELOPMENT_OF]: project }, annotations: { [DEVELOPMENT_BRANCH]: branch } } });
+  let path;
+  const items = await listAllDevelopmentInstances(async p => { path = p; return { status: 200, data: { items: [
+    deployment('sample', 'feature/x'), deployment('other', 'b'), deployment('sample', 'y', 'sample-odoo')] } }; }, 'ns');
+  assert.match(path, /labelSelector=hmlab.io%2Fdevelopment-of$/);
+  assert.deepEqual(items.map(i => [i.project, i.branch]), [['sample', 'feature/x'], ['other', 'b']]);
+  await assert.rejects(listAllDevelopmentInstances(async () => ({ status: 500 }), 'ns'), /Could not list/);
+});
+
+test('capacity admission: platform ceiling, free CPU and memory on a schedulable Ready worker', () => {
+  const resources = developmentResources();
+  const node = (nodeName, { cpu = '4', memory = '8Gi', taints, ready = true, unschedulable } = {}) => ({ metadata: { name: nodeName },
+    spec: { taints, unschedulable }, status: { allocatable: { cpu, memory }, conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }] } });
+  const pod = (nodeName, cpu, memory, labels = {}, phase = 'Running') => ({ metadata: { labels }, status: { phase },
+    spec: { nodeName, containers: [{ resources: { requests: { cpu, memory } } }] } });
+  const admit = (nodes, pods = [], instances = [], maxInstances = 10) => developmentAdmission({ nodes, pods, instances, name, resources, maxInstances });
+  assert.doesNotThrow(() => admit([node('w1')]));
+  // Needs max(install + database, odoo + gateway + database): 125m CPU and 480Mi memory with the defaults.
+  assert.throws(() => admit([node('w1', { memory: '400Mi' })]), /no room/);
+  assert.throws(() => admit([node('w1')], [pod('w1', '3900m', '1Gi')]), /no room/);
+  assert.doesNotThrow(() => admit([node('w1')], [pod('w1', '3900m', '1Gi', {}, 'Succeeded')]), 'finished pods free their requests');
+  assert.doesNotThrow(() => admit([node('w1')], [pod('w1', '3900m', '1Gi', { 'hmlab.io/project': name })]), 'the replaced instance stops first');
+  assert.throws(() => admit([node('cp', { taints: [{ effect: 'NoSchedule' }] }), node('w2', { ready: false }), node('w3', { unschedulable: true })]), /no room/);
+  const others = Array.from({ length: 2 }, (_, i) => ({ name: 'other-' + i }));
+  assert.throws(() => admit([node('w1')], [], others, 2), /maximum of 2 Development instances/);
+  assert.doesNotThrow(() => admit([node('w1')], [], [others[0], { name }], 2), 'rebuilding a running instance is not a new one');
+});
+
+test('the portal removes expired instances under the branch lock and checks capacity before provisioning', () => {
+  const source = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
+  assert.match(source, /developmentRemoval\(instance, parent, \{ lifetimeDays, stagingBranches \}\)/);
+  assert.match(source, /locks\.tryRun\(\[envScope\(parent\.project, instance\.branch\)\][\s\S]{0,120}removeDevelopment\(parent, instance\.branch\)/);
+  assert.match(source, /developmentAdmission\(\{[\s\S]{0,200}\}\);\s*await provisionProject\(/);
 });

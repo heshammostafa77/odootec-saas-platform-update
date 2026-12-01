@@ -44,7 +44,7 @@ import { currentSize, diskProblem, expandableVolume, gib, growthRoom, sizePreset
 import { WorkerLimitError, cronThreadsOf, memoryLimitMiB, parseWorkerLimits, readWorkerLimits, suggestedWorkerLimits, workerArgs, workerLimitProblem } from './worker-limits.mjs';
 import { tenantUsers } from './tenant-users.mjs';
 import { tenantPassword } from './tenant-password.mjs';
-import { DEVELOPMENT_OF, developmentEligible, developmentName, developmentPilot, developmentResourceName, developmentSettings, developmentView, listDevelopmentInstances } from './development-instances.mjs';
+import { DEVELOPMENT_OF, developmentAdmission, developmentEligible, developmentName, developmentPilot, developmentRemoval, developmentResourceName, developmentResources, developmentSettings, developmentView, listAllDevelopmentInstances, listDevelopmentInstances } from './development-instances.mjs';
 import { createHash, createHmac, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 const github = 'https://github.com';
@@ -2318,7 +2318,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       // Live Development instances by branch (Odoo.sh style): address, readiness and the commit they run.
       development: pilot.dynamic && !pilot.parentStateName && state?.data.provisioned ? (await developmentInstances(pilot).catch(error => {
         console.error('Development instances:', pilot.project, error.message); return []; }))
-        .map(instance => ({ ...developmentView(instance, developmentPilot(pilot, instance.branch, config.provisioning).host),
+        .map(instance => ({ ...developmentView(instance, developmentPilot(pilot, instance.branch, config.provisioning).host,
+          developmentSettings(config.provisioning).lifetimeDays),
           connect: true, canShell: Boolean(canMonitor && config.provisioning?.shellEnabled), canLogs: Boolean(canMonitor) })) : [],
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
       name: pilot.project, repository: state?.data.repository || null, branch: state?.data.branch || 'main',
@@ -2420,6 +2421,12 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     startDevelopment: async (state, parent) => {
       if (!developmentEligible(parent.record.data) || parent.reservedStaging) return null;
       const target = developmentPilot(parent, state.branch, config.provisioning);
+      // Capacity admission (CPU and memory; no volumes) and the platform ceiling, before anything is created.
+      const list = async path => { const r = await kubernetes(path); if (r.status !== 200) throw Error('Could not check platform capacity.'); return r.data.items || []; };
+      const [nodes, pods, instances] = await Promise.all([list('/api/v1/nodes'), list('/api/v1/pods'),
+        listAllDevelopmentInstances(kubernetes, config.provisioning.namespace)]);
+      developmentAdmission({ nodes, pods, instances, name: target.project, resources: developmentResources(config.provisioning),
+        maxInstances: developmentSettings(config.provisioning).maxInstances });
       await provisionProject(kubernetes, config, target, credentials.projectKey, parent.project, null, { development: true });
       await ensureProjectDns(config.provisioning.cloudflareDns, credentials.cloudflareDnsToken, target.host);
       return { name: target.project, host: target.host };
@@ -2497,6 +2504,32 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       finally { setTimeout(reconcileIdle, 60000).unref(); }
     };
     void reconcileIdle();
+  }
+
+  // Live Development instances end lifetimeDays (3) after their last build, like Odoo.sh, and as soon as their
+  // branch becomes the Production or a Staging branch. The branch and its history stay; a push or Rebuild starts a
+  // new instance. Runs under the branch's environment lock, so it never races that branch's build step.
+  if (config.provisioning?.namespace && builds && developmentSettings(config.provisioning).enabled) {
+    const reapDevelopment = async () => {
+      try {
+        const { lifetimeDays } = developmentSettings(config.provisioning);
+        const instances = await listAllDevelopmentInstances(kubernetes, config.provisioning.namespace);
+        const projects = instances.length ? await dynamicProjects() : [];
+        for (const instance of instances) {
+          const parent = projects.find(p => p.project === instance.project && !p.parentStateName);
+          if (!parent || parent.record.data.deleting) continue;
+          const stagingBranches = stagingEnvironments(parent.record.data).filter(s => !s.deleting).map(s => s.branch);
+          const reason = developmentRemoval(instance, parent, { lifetimeDays, stagingBranches });
+          if (!reason) continue;
+          await locks.tryRun([envScope(parent.project, instance.branch)], async () => {
+            if (await removeDevelopment(parent, instance.branch))
+              console.log('Development instance removed:', instance.name, '(' + instance.project + ', ' + instance.branch + '):', reason);
+          }, { label: 'removing a Development instance', quiet: true });
+        }
+      } catch (error) { console.error('Development instance removal:', error.message); }
+      finally { setTimeout(reapDevelopment, 60000).unref(); }
+    };
+    void reapDevelopment();
   }
 
   if (managedSaasEnabled && configured && projectMaps && builds && (backups || demoMode) && credentials.projectKey) {

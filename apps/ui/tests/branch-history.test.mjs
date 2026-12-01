@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
 import {parseCatalog,parseDevelopment} from '../src/projects.ts';
-import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,developmentEnvironment,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
+import {historyRevision,selection,previewHref,legacyHref,parseBranches,parseHistory,parseBuilds,parseBuildLog,branchIndicator,commitGroups,connectHref,developmentEnvironment,developmentExpiryText,cloneCommand,environmentBuilds,historyBadge,historyTest,commitAvatar,relativeTime} from '../src/branch-history.ts';
 import {demoCatalog} from '../src/demo.ts';import {demoWorkspace} from '../src/demo-workspace.ts';
 const project=parseCatalog(demoCatalog).projects[0],builds=parseBuilds(demoWorkspace('/api/project-builds')),stage=project.staging[0];
 
@@ -115,4 +115,13 @@ test('Development instances from the API are validated',()=>{
  assert.deepEqual(parseDevelopment([{branch:'x',name:'p-dev-0123456789ab',host:'javascript:alert(1)'}]),[]);
  const [d]=parseDevelopment([{branch:'x',name:'p-dev-0123456789ab',host:'p-dev-0123456789ab.example.test',revision:'nope',ready:true,canShell:'yes'}]);
  assert.equal(d.revision,'');assert.equal(d.ready,true);assert.equal(d.canShell,false);
+});
+
+test('the branch page says when a Development instance is removed',()=>{
+ const now=Date.parse('2026-12-02T10:00:00Z');
+ assert.match(developmentExpiryText('2026-12-04T10:00:00Z',now),/^ It is removed on .+ unless a new build starts first\.$/);
+ assert.match(developmentExpiryText('2026-12-01T10:00:00Z',now),/due for removal now/);
+ assert.equal(developmentExpiryText(null,now),'');
+ assert.equal(parseDevelopment([{branch:'b',name:'n',host:'h',expiresAt:'2026-12-04T10:00:00Z'}])[0].expiresAt,'2026-12-04T10:00:00Z');
+ assert.equal(parseDevelopment([{branch:'b',name:'n',host:'h',expiresAt:'soon'}])[0].expiresAt,null);
 });

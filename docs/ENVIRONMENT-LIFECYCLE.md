@@ -206,8 +206,16 @@ live Odoo for its branch, as on Odoo.sh:
   (`developmentInstances.resources` overrides them).
 - **Limit:** a branch with a running instance counts toward the project's Development limit even after the 3-day
   window, so instances never outnumber it.
-- **Removal:** deleting the branch (portal or GitHub) or the project removes its instance. The 3-day removal of
-  idle instances and capacity admission come with the next change.
+- **Removal:** an instance is removed 3 days after its last build (`developmentInstances.lifetimeDays`), like
+  Odoo.sh, and as soon as its branch becomes the Production or a Staging branch. A loop in the portal checks every
+  minute, under the branch's lock so it never races that branch's build. The branch and its history stay; the next
+  push or Rebuild starts a new instance. The branch page shows when the instance will be removed. Deleting the
+  branch (portal or GitHub) or the project also removes it.
+- **Capacity admission:** before an instance starts, the portal checks that a Ready, schedulable worker without a
+  NoSchedule taint has its CPU and memory requests free (the larger of install step + database and Odoo + gateway +
+  database), and that the platform runs fewer than `developmentInstances.maxInstances` (10) instances. The
+  instance being rebuilt counts as free. A refusal fails the build with "Checks passed, but the Development
+  instance could not start: the platform has no room…"; Rebuild later to try again.
 - **Not offered for** SaaS subscriptions, their workspaces, demos and Odoo 10 projects: their Development builds
   stay check-only. With the setting off, every Development build is check-only as before.
 
