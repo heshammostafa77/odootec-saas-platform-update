@@ -12,6 +12,7 @@ import { hardenOdooPod } from './pod-hardening.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
 import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentFailure, developmentResources, developmentSettings } from './development-instances.mjs';
+import { effectiveDevelopmentSettings } from './development-settings.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -491,6 +492,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'BUILD_DEVELOPMENT', value: state.development ? 'true' : 'false' },
         { name: 'DEVELOPMENT_MODULE_POLICY', value: state.developmentModulePolicy || 'all' },
         { name: 'DEVELOPMENT_MODULES', value: JSON.stringify(state.developmentModules || []) },
+        // Branch Settings test suite (development-settings.mjs): 'modules', 'off' or 'tags' with BUILD_TEST_TAGS.
+        ...(state.development ? [{ name: 'BUILD_TESTS', value: state.developmentTests || 'modules' },
+          { name: 'BUILD_TEST_TAGS', value: state.developmentTestTags || '' }] : []),
         { name: 'FRESH_DATABASE', value: state.fresh ? 'true' : 'false' },
         ...(mode === 'check' && !state.development ? [{ name: 'BUILD_TEST_MODULES', value: JSON.stringify(state.changedModules || []) }] : []),
         { name: 'BUILD_DEMO_DATA', value: state.development && state.fresh && state.developmentDemoData ? 'true' : 'false' },
@@ -813,8 +817,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const app = deployment.spec.template.spec.containers.find(c => c.name === 'odoo');
       state = { ...state, fresh: state.development || !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], previous: clone(deployment.spec), image: app.image,
         previousModules: state.development ? [] : ['hmlab_build_probe'],
-        developmentModulePolicy: environment.record.data.developmentModulePolicy || 'all',
-        developmentModules: JSON.parse(environment.record.data.developmentModules || '[]'),
+        // The branch's own Settings, or the project defaults (development-settings.mjs).
+        ...(() => { const own = effectiveDevelopmentSettings(environment.record.data, state.branch);
+          return { developmentModulePolicy: own.modulePolicy, developmentModules: own.modules,
+            developmentTests: own.tests, developmentTestTags: own.testTags }; })(),
         // Odoo.sh-style demo data on Development builds; on unless the project switched it off.
         developmentDemoData: environment.record.data.developmentDemoData !== 'false',
         addonsPath: (app.args.find(a => a.startsWith('--addons-path='))?.split('=')[1] || '/mnt/extra-addons')

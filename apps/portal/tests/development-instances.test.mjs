@@ -227,7 +227,7 @@ test('provisioning a Development instance creates no database cluster, volume or
 test('the portal wires instances into Connect, Logs, Shell, branch deletion and Delete Project', () => {
   const github = readFileSync(new URL('../chart/app/github.mjs', import.meta.url), 'utf8');
   const branchDelete = readFileSync(new URL('../chart/app/branch-delete.mjs', import.meta.url), 'utf8');
-  assert.match(github, /cleanupDevelopment:removeDevelopment/);
+  assert.match(github, /cleanupDevelopment:async\(pilot,branch\)=>\{const removed=await removeDevelopment\(pilot,branch\);/);
   assert.match(branchDelete, /await cleanupDevelopment\(pilot,record\.branch\);/);
   assert.match(github, /for\(const instance of await listDevelopmentInstances\(kubernetes,pilot\.workloadNamespace,pilot\.project\)\)await removeDevelopment/);
   // The limit counts running instances, so they never outnumber it even before the 3-day removal.
