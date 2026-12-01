@@ -5,7 +5,7 @@ const done=new Set(['completed','cancelled']);
 export const branchDeletions=data=>JSON.parse(data.branchDeletions||'[]');
 export const branchDeleted=(data,branch)=>branchDeletions(data).some(r=>r.branch===branch&&['awaiting_cleanup','cleaning'].includes(r.phase));
 const fingerprint=s=>s&&JSON.stringify([s.name,s.revision||'',s.createdAt||'']);
-export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,installationToken,apiRequest,builds,imports,stagingPilot,cleanup,provisionOne}) {
+export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,installationToken,apiRequest,builds,imports,stagingPilot,cleanup,cleanupDevelopment=async()=>false,provisionOne}) {
  const settings=config.provisioning,maps='/api/v1/namespaces/'+settings.namespace+'/configmaps';let running=false,lastAudit=0;
  const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
  async function update(pilot,change,attempts=1){
@@ -58,7 +58,8 @@ export function branchDeletion({kubernetes:k,catalogRequest=k,config,projects,in
   return {deletion:queued.id,phase:queued.phase};
  }
  async function cleanDevelopment(pilot,record){
-  // Development has no persistent Odoo instance; never delete the parent environment.
+  // A live Development instance (development-instances.mjs) goes first; never delete the parent environment.
+  await cleanupDevelopment(pilot,record.branch);
   const selector='hmlab.io/project='+pilot.project+',hmlab.io/build-record=true',ids=new Set();
   for(const meta of await metadataList(k,maps+'?labelSelector='+encodeURIComponent(selector))){
    const result=await k(maps+'/'+meta.metadata.name);

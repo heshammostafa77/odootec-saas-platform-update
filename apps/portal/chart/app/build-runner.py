@@ -398,5 +398,31 @@ def execute(check):
         connection.close()
 
 
+# Demo data creates users with well-known passwords (demo/demo, portal/portal). A Development instance is reachable
+# on the internet, so every login except the administrator (opened through Connect) gets an unknown password.
+LOCK_DEMO_LOGINS = '''
+import secrets
+keep = [env.ref('base.user_admin').id] + [user.id for user in (env.ref('base.user_root', raise_if_not_found=False),) if user]
+for user in env['res.users'].sudo().with_context(active_test=False).search([('id', 'not in', keep)]):
+    user.write({'password': secrets.token_urlsafe(32)})
+env.cr.commit()
+'''
+
+
+def develop():
+    """Install step of a live Development instance: initialize the pod's own new database once.
+    A restart of this step finds the database initialized and leaves it as it is."""
+    if os.environ.get('BUILD_DEVELOPMENT') != 'true' or os.environ.get('FRESH_DATABASE') != 'true':
+        raise ValueError('The develop step only initializes a new Development database')
+    if 'base' in database_modules():
+        print('Development database already initialized', flush=True)
+        return
+    _execute(False)
+    subprocess.run(['/entrypoint.sh', 'odoo', 'shell', '-d', 'odoo', '--no-http', '--workers=0', '--max-cron-threads=0',
+                    '--addons-path=' + os.environ['BUILD_ADDONS_PATH'] + ',/work/addons'],
+                   input=LOCK_DEMO_LOGINS, text=True, check=True)
+    print('BUILD_DEVELOPMENT_READY', flush=True)
+
+
 if __name__ == '__main__':
-    {'extract': extract, 'check': lambda: execute(True), 'upgrade': lambda: execute(False)}[sys.argv[1]]()
+    {'extract': extract, 'check': lambda: execute(True), 'upgrade': lambda: execute(False), 'develop': develop}[sys.argv[1]]()

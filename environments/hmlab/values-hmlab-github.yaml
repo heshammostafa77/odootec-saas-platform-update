@@ -26,6 +26,9 @@ github:
       envoyPolicy: true
       redirectHTTP: true
     shellEnabled: true
+    # Live Development instances (docs/ENVIRONMENT-LIFECYCLE.md): each passed Development build runs its own Odoo.
+    developmentInstances:
+      enabled: true
     namespace: hmlab-projects
     buildsEnabled: true
     backups:

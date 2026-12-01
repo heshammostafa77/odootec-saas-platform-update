@@ -11,6 +11,7 @@ import { ensureJobDatabasePolicy, jobDatabaseLabel } from './job-database-policy
 import { hardenOdooPod } from './pod-hardening.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
+import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentFailure, developmentResources, developmentSettings } from './development-instances.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -134,10 +135,13 @@ export function buildDiagnostics(logs) {
 // Production rollouts also write an off-node "update" backup (like Odoo.sh's pre-update backup) to the
 // project's backup storage while Odoo is stopped. The local dump stays the fast rollback source.
 export const updateBackupName = state => 'update-' + state.id.slice('build-'.length);
-export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment, backupTemplate, guard }) {
+// startDevelopment(state, environment) → {name, host} or null (development-instances.mjs): provisions the
+// Development instance of a branch whose checks passed; null keeps the build check-only.
+export function buildPipeline({ kubernetes: k, config, installationToken, apiRequest, resolveEnvironment, backupTemplate, guard, startDevelopment }) {
   const settings = config.provisioning;
   if (!settings) return null;
   const ns = settings.namespace;
+  const developmentInstances = developmentSettings(settings);
   // Validated at startup so a bad value can never stop a rollout that is already in maintenance.
   const localSnapshots = settings.buildLocalSnapshots ?? 2;
   // Odoo.sh-style Staging data: 'rebuild' copies Production only on Rebuild, 'always' on every Staging build.
@@ -467,8 +471,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '256Mi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
-  function odoo(state, mode) {
-    const platform = state.previous.template.spec.containers.find(c => c.name === 'odoo');
+  // mode 'develop': the install step of a live Development instance, with that instance's own Odoo container
+  // (local database, Connect identity) as `platform`.
+  function odoo(state, mode, platform = state.previous.template.spec.containers.find(c => c.name === 'odoo')) {
     const mounts = (platform.volumeMounts ?? []).filter(m => !['custom-addon', 'source', 'runner', 'bundle'].includes(m.name));
     const seed = state.saasSeed;
     const env = mode === 'check' ? [
@@ -478,7 +483,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const runtime = odooRuntime(state.version);
     return { name: 'odoo', image: state.image, command: [runtime.python, '/runner/' + runtime.buildRunner, mode],
       volumeMounts: [...mounts, ...sourceSpec(state).mounts, ...(seed ? [{name:'saas-seed',mountPath:'/seed',readOnly:true}] : [])],
-      env: [...env, { name: 'HMLAB_NEUTRALIZE_DATABASE', value: mode === 'check' || (!state.development && state.environment !== state.project) ? 'true' : 'false' },
+      env: [...env, { name: 'HMLAB_NEUTRALIZE_DATABASE', value: mode === 'check' || mode === 'develop' || (!state.development && state.environment !== state.project) ? 'true' : 'false' },
         { name: 'BUILD_ADDONS_PATH', value: state.addonsPath },
         { name: 'BUILD_REVISION', value: state.sha },
         { name: 'BACKUP_LOCK_ENABLED', value: settings.backups?.enabled ? 'true' : 'false' },
@@ -643,6 +648,95 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
     return template;
   }
+  // A live Development instance (development-instances.mjs): the instance's own Deployment frame with this build's
+  // code, an in-pod PostgreSQL on scratch space, and an install step that creates the new database once
+  // (demo data and the Development module policy, like the check) before Odoo starts.
+  function developmentTemplate(state, frame) {
+    const template = clone(frame);
+    const spec = template.spec;
+    const budget = developmentResources(settings);
+    spec.volumes = (spec.volumes ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle', 'devdb'].includes(v.name));
+    spec.volumes.push(...sourceSpec(state).volumes, { name: 'devdb', emptyDir: { sizeLimit: developmentInstances.databaseSize } });
+    spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
+    const app = spec.containers.find(c => c.name === 'odoo');
+    app.image = state.image;
+    app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
+    const install = { ...odoo(state, 'develop', app), name: 'install', resources: budget.install };
+    app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
+    app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
+    app.args.push('--addons-path=' + state.addonsPath + ',/mnt/project-addons');
+    const local = command => ({ ...pg(state, command), volumeMounts: [{ name: 'devdb', mountPath: '/devdb' }] });
+    spec.initContainers = [extraction(state),
+      { ...local('if ! test -s /devdb/data/PG_VERSION; then initdb -D /devdb/data -U odoo -A trust --encoding=UTF8 --locale=C.UTF-8; fi; exec postgres -D /devdb/data -h 127.0.0.1 -k /devdb -c shared_buffers=64MB -c max_connections=50'),
+        name: 'postgres', restartPolicy: 'Always', resources: budget.postgres,
+        startupProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'odoo', '-d', 'postgres'] }, periodSeconds: 2, failureThreshold: 60 } },
+      { ...local("psql -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'odoo'\" | grep -q 1 || createdb odoo"), name: 'database' },
+      install];
+    hardenOdooPod(spec, state.version);
+    template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
+      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
+    return template;
+  }
+  async function deployDevelopment(record, state, environment) {
+    let instance;
+    try {
+      instance = await startDevelopment(state, environment);
+      if (!instance) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
+      const path = deployments + '/' + instance.name + '-odoo';
+      const frame = await checked(path);
+      // The portal's readiness check reaches the instance like a Production rollout's (same policy, own label).
+      await checked('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy',
+        metadata: { name: instance.name + '-build-health', labels: { 'hmlab.io/project': instance.name } },
+        spec: { podSelector: { matchLabels: { 'hmlab.io/project': instance.name } }, policyTypes: ['Ingress'], ingress: [{
+          from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(frame) === 'envoy-only' ? 8069 : 8080 }] }] }
+      }, 'POST', [201, 409]);
+      await checked(path, { metadata: { resourceVersion: frame.metadata.resourceVersion, labels: { [DEVELOPMENT_OF]: state.project },
+        annotations: { [DEVELOPMENT_BRANCH]: state.branch, [DEVELOPMENT_BUILT_AT]: new Date().toISOString() } },
+        spec: { replicas: 1, strategy: { type: 'Recreate', rollingUpdate: null }, template: developmentTemplate(state, frame.spec.template) } }, 'PATCH');
+    } catch (error) {
+      return save(record, state, 'failed', 'Checks passed, but the Development instance could not start: ' + error.message);
+    }
+    state.developmentInstance = { name: instance.name, host: instance.host };
+    return save(record, state, 'deploying', 'Checks passed; starting the Development instance on a new database' +
+      (state.developmentDemoData ? ' with demo data' : ''));
+  }
+  // Waits without holding the build queue: the instance has its own database, so other builds go on meanwhile.
+  async function watchDevelopment(record, state) {
+    const { name, host } = state.developmentInstance;
+    const path = deployments + '/' + name + '-odoo';
+    const live = await checked(path, undefined, 'GET', [200, 404]);
+    if (live?.spec?.template?.metadata?.annotations?.['hmlab.io/build-id'] !== state.id)
+      return save(record, state, 'superseded', 'A newer build replaced this Development instance');
+    const pods = (await checked(core + '/pods?labelSelector=' + encodeURIComponent('hmlab.io/project=' + name))).items
+      .filter(pod => !pod.metadata.deletionTimestamp && pod.metadata.annotations?.['hmlab.io/build-id'] === state.id);
+    const waited = Date.now() - Date.parse(state.enteredAt || state.updatedAt);
+    const failure = pods.map(developmentFailure).find(Boolean);
+    const stop = async () => { await checked(path, { spec: { replicas: 0 } }, 'PATCH'); };
+    if (failure && !(failure.unschedulable && waited < 120000)) {
+      let log = '';
+      if (failure.container) {
+        // A restarted step keeps the failed run's log as its previous log.
+        const pod = pods.find(item => developmentFailure(item)?.container === failure.container);
+        const current = [...(pod.status?.initContainerStatuses || []), ...(pod.status?.containerStatuses || [])].find(c => c.name === failure.container);
+        const result = await k(core + '/pods/' + pod.metadata.name + '/log?container=' + failure.container + '&previous=' +
+          (current?.state?.terminated ? 'false' : 'true') + '&tailLines=400', undefined, 'GET', { plainText: true });
+        log = result.status === 200 ? redactLog(String(result.data || '')) : '';
+        if (log) state.failureLogs = { ...(state.failureLogs || {}), develop: ('[' + failure.container + ']\n' + log.split('\n').slice(-80).join('\n')).slice(-12000) };
+      }
+      const reason = failureReason(log) || failure.reason;
+      state.failureReason = reason.split('\n')[0];
+      await stop();
+      return save(record, state, 'failed', 'Checks passed, but the Development instance could not start: ' + reason.slice(0, 1500));
+    }
+    if (await healthy({ ...state, environment: name })) return save(record, state, 'succeeded', 'Development instance ready at https://' + host +
+      ' on a new database' + (state.developmentDemoData ? ' with demo data' : ''));
+    if (waited > developmentInstances.startupSeconds * 1000) {
+      await stop();
+      return save(record, state, 'failed', 'Checks passed, but the Development instance did not become ready within ' +
+        Math.round(developmentInstances.startupSeconds / 60) + ' minutes. Rebuild the branch to try again.');
+    }
+    return { deferred: true };
+  }
   async function healthy(state) {
     const live = await checked(deployments + '/' + state.environment + '-odoo');
     // status.replicas also counts the previous ReplicaSet's pods: during a rolling update the old pod is
@@ -663,7 +757,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       if (['queued', 'checking', 'checked'].includes(state.phase)) return save(record, state, 'superseded', 'Project removed or branch no longer configured');
       throw Error('Project disappeared during rollout; manual recovery required');
     }
-    if(environment.branchDeleted&&['queued','checking','checked'].includes(state.phase))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
+    if(environment.branchDeleted&&(['queued','checking','checked'].includes(state.phase)||state.development&&state.phase==='deploying'))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
     const inactive = subscriptionPaused(environment.record.data);
     // Production builds only for the branch that feeds Production now (a Production branch change moves it).
     if (!state.development && !state.pinned && state.environment === state.project && environment.record.data.branch && environment.record.data.branch !== state.branch &&
@@ -838,8 +932,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         const older = (state.warnings || []).find(warning => warning.includes('(older). Odoo does not downgrade'));
         if (state.branchChange && older) return save(record, state, 'failed', 'Checks failed: ' + older.replace('merge Production into this branch.', 'merge ' + state.branchChange.from + ' into ' + state.branchChange.to + ' first.'));
       }
-      if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
+      if (state.development) return developmentInstances.enabled && startDevelopment && !odooRuntime(state.version).legacy
+        ? deployDevelopment(record, state, environment) : save(record, state, 'succeeded', 'Development checks passed; production was not changed');
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
+    }
+    if (state.phase === 'deploying' && state.development) {
+      if (!state.developmentInstance) return save(record, state, 'failed', 'The Development instance record is incomplete. Rebuild the branch.');
+      return watchDevelopment(record, state);
     }
     if (state.phase === 'checked') {
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused before rollout');
@@ -1065,6 +1164,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     for (const pod of (await checked(core + '/pods')).items)
       if (!['Succeeded', 'Failed'].includes(pod.status?.phase)) mountedBuilds(pod.spec, keep);
+    // A live Development instance restarts from its build's sources (a pod restart installs again).
+    for (const instance of (await checked(deployments + '?labelSelector=' + encodeURIComponent(DEVELOPMENT_OF))).items ?? [])
+      mountedBuilds(instance.spec?.template?.spec, keep);
     // Production rollback "Code and data" deploys the code that served before the newest successful Production
     // update (project-rollback.mjs): keep that revision's sources while the update is the newest one.
     const newest = new Map();

@@ -375,7 +375,7 @@ test('build Job retention defaults to 7 days and rejects unsafe values',()=>{
   for(const value of [0,60,'604800',1.5]) assert.throws(()=>buildJobRetention({buildJobRetentionSeconds:value}),/at least 3600/);
 });
 
-function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
+function sourcePruneFixture(builds, { pods = [], deployments = {}, development = [] } = {}) {
   const deletes = [], reads = [];
   const items = [];
   for (const b of builds) {
@@ -403,6 +403,7 @@ function sourcePruneFixture(builds, { pods = [], deployments = {} } = {}) {
     const deployment = /\/deployments\/(.+)-odoo$/.exec(path);
     if (deployment) return deployments[deployment[1]] ? { status: 200, data: { spec: { template: { spec: deployments[deployment[1]] } } } } : { status: 404, data: {} };
     if (path.endsWith('/pods')) return { status: 200, data: { items: pods } };
+    if (selector === 'hmlab.io/development-of') return { status: 200, data: { items: development.map(spec => ({ spec: { template: { spec } } })) } };
     throw Error('Unexpected read ' + path);
   };
   const pipeline = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'test' } }, resolveEnvironment: async () => null,
@@ -433,6 +434,17 @@ test('finished build sources are pruned unless a Deployment or running pod mount
   const reads = f.reads.length;
   assert.equal(await f.pipeline.pruneSources(), 0);
   assert.equal(f.reads.length, reads);
+});
+
+test('a live Development instance keeps its build sources (a pod restart installs from them again)', async () => {
+  const [instance, old] = ['a', 'b'].map(buildId);
+  const f = sourcePruneFixture([
+    { id: instance, environment: 'shop', phase: 'succeeded', at: hourAgo, state: { development: true } },
+    { id: old, environment: 'shop', phase: 'succeeded', at: hourAgo, state: { development: true } }
+  ], { development: [sourceMount(instance)] });
+  await f.pipeline.pruneSources();
+  assert.ok(!f.deletes.some(name => name.startsWith(instance)), 'instance sources kept');
+  assert.ok(f.deletes.some(name => name.startsWith(old)), 'older Development sources pruned');
 });
 
 test('the code that served before the newest Production update is kept for a Code and data rollback', async () => {

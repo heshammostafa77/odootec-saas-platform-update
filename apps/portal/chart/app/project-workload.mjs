@@ -6,6 +6,7 @@ import { hardenOdooPod } from './pod-hardening.mjs';
 import { productionRuntime, smtpEgressPolicyName, smtpEgressPolicySpec } from './production-runtime.mjs';
 import {saasProvisioningOverrides,saasWorkloadResources} from './saas-sizing.mjs';
 import { selectedRelease } from './odoo-releases.mjs';
+import { developmentResources } from './development-instances.mjs';
 import { odooRuntime } from './odoo-runtime.mjs';
 import { databaseImportPolicyName, databaseImportPolicySpec, databasePolicyName, databasePolicySpec } from './database-policy.mjs';
 
@@ -42,16 +43,19 @@ export const reportUrlStart = ['/bin/sh', '-c', [
 ].join('\n'), 'hmlab-odoo'];
 
 // `_key` (PROJECT_CONNECT_KEY) no longer derives tenant credentials; kept for call compatibility.
-export async function provisionProject(kubernetes, config, pilot, _key, sourceProject, capacityPlan) {
+// `development: true` (development-instances.mjs): a live Development instance of sourceProject's branch. Its
+// PostgreSQL runs inside the Odoo pod on scratch space, so it has no database cluster, volume or database policy;
+// the build fills in the pod template, and every push starts again on a new database.
+export async function provisionProject(kubernetes, config, pilot, _key, sourceProject, capacityPlan, { development = false } = {}) {
   const namespace = pilot.workloadNamespace;
   const name = pilot.project;
   const sizing = !sourceProject && pilot.record?.data.saasSizing && JSON.parse(pilot.record.data.saasSizing);
-  const settings = withGrowableStorage(sourceProject ? {...config.provisioning,...stagingStorage(config.provisioning)}
+  const settings = withGrowableStorage(sourceProject && !development ? {...config.provisioning,...stagingStorage(config.provisioning)}
     : sizing ? {...config.provisioning,...saasProvisioningOverrides(sizing,config.provisioning)} : config.provisioning);
-  // Validated before any resource exists. Staging forks never run crons or send mail.
+  // Validated before any resource exists. Staging forks and Development instances never run crons or send mail.
   const runtime = sourceProject ? { cronThreads: 0, smtpEgress: false } : productionRuntime(config.provisioning);
-  const budgets = sizing ? saasWorkloadResources(sizing, settings) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? resourceProfile(settings, !sourceProject) : null;
-  const nodeSelector = capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
+  const budgets = development ? developmentResources(settings) : sizing ? saasWorkloadResources(sizing, settings) : (sourceProject ? settings.stagingCapacity?.enabled : settings.projectCapacity?.enabled) ? resourceProfile(settings, !sourceProject) : null;
+  const nodeSelector = !development && capacityPlan && {'kubernetes.io/hostname':capacityPlan.node};
   // Production uses databaseInstances (2+ = primary and standbys on distinct workers); Staging copies default to one.
   const instances = databaseInstances(settings, !sourceProject);
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
@@ -63,7 +67,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     const paths = app?.args?.find(arg => arg.startsWith('--addons-path='))?.slice('--addons-path='.length).split(',');
     const module = pod?.volumes?.find(volume => volume.name === 'module')?.configMap?.name;
     if (source.status !== 200 || !app?.image || !paths?.length || (!module && !paths.includes('/opt/hmlab/addons'))) {
-      throw new Error('Could not determine the Production Odoo runtime for this Staging fork.');
+      throw new Error('Could not determine the Production Odoo runtime for this ' + (development ? 'Development instance.' : 'Staging fork.'));
     }
     release.image = app.image;
     release.addonsPath = paths.filter(path => path !== '/mnt/project-addons').join(',');
@@ -101,13 +105,14 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const service = name + '-odoo';
   const databaseSelector = { 'cnpg.io/cluster': database };
   const env = Object.entries({
-    HOST: postgres, USER: 'odoo',
-    HMLAB_ENVIRONMENT: sourceProject ? 'staging' : 'production',
-    HMLAB_SESSION_DSN: 'postgresql://odoo:$(PASSWORD)@' + postgres + ':5432/odoo',
+    HOST: development ? '127.0.0.1' : postgres, USER: 'odoo',
+    HMLAB_ENVIRONMENT: development ? 'development' : sourceProject ? 'staging' : 'production',
+    HMLAB_SESSION_DSN: development ? 'postgresql://odoo@127.0.0.1:5432/odoo' : 'postgresql://odoo:$(PASSWORD)@' + postgres + ':5432/odoo',
     HMLAB_CONNECT_ORIGIN: config.origin, HMLAB_CONNECT_HOST: pilot.host, HMLAB_CONNECT_USER: config.owner.toLowerCase()
   }).map(([name, value]) => ({ name, value }));
   const fromSecret = (name, secret, key) => ({ name, valueFrom: { secretKeyRef: { name: secret, key } } });
-  env.unshift(fromSecret('PASSWORD', database + '-app', 'password'));
+  // The in-pod PostgreSQL of a Development instance listens on 127.0.0.1 only and trusts local connections.
+  env.unshift(development ? { name: 'PASSWORD', value: 'unused-local-trust' } : fromSecret('PASSWORD', database + '-app', 'password'));
   env.push(fromSecret('HMLAB_CONNECT_KEY', secret, 'signing-key'),
     fromSecret('HMLAB_CONNECT_PASSWORD', secret, 'odoo-password'));
   const legacyBuild = !settings.buildsEnabled;
@@ -125,17 +130,17 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
         ports: direct ? [{port:8069},{port:8072}] : [{ port: 8080 }]
       }],
       egress: [
-        { to: [{ podSelector: { matchLabels: databaseSelector } }], ports: [{ port: 5432 }] },
+        ...(development ? [] : [{ to: [{ podSelector: { matchLabels: databaseSelector } }], ports: [{ port: 5432 }] }]),
         { to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } },
           podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } } }], ports: [{ port: 53, protocol: 'UDP' }, { port: 53 }] }
       ]
     }
   });
-  await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+  if (!development) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databasePolicyName(name), { spec: databasePolicySpec(name, settings) });
   if (runtime.smtpEgress) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     smtpEgressPolicyName(name), { spec: smtpEgressPolicySpec(name) });
-  if (sourceProject) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
+  if (sourceProject && !development) await add(group('networking.k8s.io/v1', 'networkpolicies'), 'networking.k8s.io/v1', 'NetworkPolicy',
     databaseImportPolicyName(name), { spec: databaseImportPolicySpec(name, sourceProject) });
   await add(core + '/secrets', 'v1', 'Secret', secret, { stringData: {
     ...(!sourceProject && pilot.record?.data.saasOrderId && {
@@ -146,7 +151,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
     'signing-key': newTenantCredential(),
     'odoo-password': newTenantCredential()
   } });
-  await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
+  if (!development) await add(group('postgresql.cnpg.io/v1', 'clusters'), 'postgresql.cnpg.io/v1', 'Cluster', database, { spec: {
     ...(budgets && {resources:budgets.database}),
     instances,
     smartShutdownTimeout: tenantSmartShutdownSeconds,
@@ -189,7 +194,7 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   // A growable rollback volume is created on the database's worker at once (the annotation the scheduler
   // would set), so a build's snapshot stays local instead of landing wherever its first build pod runs.
   const backupNode = capacityPlan?.node && !capacityPlan.backupVolume && settings.storageClass === settings.growableStorageClass;
-  if (settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', {
+  if (!development && settings.buildsEnabled && settings.buildBackups?.target !== 'objectStore') await add(core + '/persistentvolumeclaims', 'v1', 'PersistentVolumeClaim', name + '-build-backups', {
     ...(backupNode && { metadata: { annotations: { 'volume.kubernetes.io/selected-node': capacityPlan.node } } }), spec: {
     ...(capacityPlan?.backupVolume && {volumeName:capacityPlan.backupVolume}),
     accessModes: ['ReadWriteOnce'], storageClassName: settings.storageClass,

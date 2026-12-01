@@ -181,6 +181,40 @@ its history but no longer blocks new branches; a new push counts it again (and i
 Development checks install every addon of the branch by default on the new demo database
 (`developmentModulePolicy`: all, selected or none, in Project Settings).
 
+## Live Development instances (Odoo.sh-style)
+
+With `provisioning.developmentInstances.enabled: true` (HMLAB), a Development build whose checks pass starts a
+live Odoo for its branch, as on Odoo.sh:
+
+- **Address:** `https://<project>-dev-<12 hex>.<baseDomain>` (the hex is a hash of the branch name), with its own
+  Service, route, DNS name and Connect secret, created like a Staging environment's.
+- **Database:** new on every push or Rebuild, with demo data and the branch's modules installed per Project
+  Settings → Development Branches (all, selected or none; Load demo data). PostgreSQL runs inside the Odoo pod on
+  scratch space (`developmentInstances.databaseSize`, default 2Gi), so an instance uses no disk volume, has no
+  backups, and a pod restart starts again from a new database. The database is neutralized like Staging (no
+  scheduled actions, no outgoing mail).
+- **Logins:** demo data creates well-known logins (demo/demo, portal/portal). Because the address is public, every
+  user except the administrator gets a random password; open the instance with **Connect** or **Connect as**.
+- **Portal:** the branch shows *Running* and its address; Connect, Connect as, Logs (Odoo log only) and Shell work
+  for project administrators, as on Staging. Monitor, Backups and imports are not offered.
+- **Build phases:** `checking` (the usual isolated tests) → `deploying` (the instance's install step creates the
+  database, then Odoo starts) → `succeeded` with *Development instance ready at https://…*. The wait does not hold
+  the build queue. A failed install stops the instance and fails the build with the real error and its log; an
+  instance not ready within `developmentInstances.startupSeconds` (default 1200) is stopped too. A newer push
+  replaces the instance and supersedes the older build. A failed check leaves the previous instance running.
+- **Resources:** Odoo 384Mi request / 1536Mi limit, PostgreSQL 96Mi / 512Mi, install step 384Mi / 2Gi
+  (`developmentInstances.resources` overrides them).
+- **Limit:** a branch with a running instance counts toward the project's Development limit even after the 3-day
+  window, so instances never outnumber it.
+- **Removal:** deleting the branch (portal or GitHub) or the project removes its instance. The 3-day removal of
+  idle instances and capacity admission come with the next change.
+- **Not offered for** SaaS subscriptions, their workspaces, demos and Odoo 10 projects: their Development builds
+  stay check-only. With the setting off, every Development build is check-only as before.
+
+Resources carry `hmlab.io/project=<instance>`; the Deployment also has `hmlab.io/development-of=<project>` and the
+annotations `hmlab.io/development-branch` and `hmlab.io/development-built-at`. Its build sources are kept while it
+runs.
+
 ## Staging inactivity stop (Odoo.sh-style)
 
 A Staging environment with no push or build for **90 days** (`stagingIdleDays`,
@@ -321,7 +355,7 @@ flowchart TD
   F -->|Staging| G[Stop Odoo and PostgreSQL, scrub owned volumes]
   G --> H[Remove services, route, database, claims and artifacts]
   H --> I[Recycle verified-cleared local slots and remove DNS]
-  F -->|Development| J[Remove only that branch's check Jobs, pods and source artifacts]
+  F -->|Development| J[Remove its live instance, then that branch's check Jobs, pods and source artifacts]
   I --> K[Complete; repository and PRD retained]
   J --> K
 ```
@@ -334,9 +368,8 @@ cleanup cancel stale requests. Once destructive cleanup has begun, wait for it
 to finish before reusing the branch name. Recreated reservations must not match a
 stale deletion fingerprint; completed cleanup cannot be reopened by a stale retry.
 
-Development currently has no persistent Odoo instance. Its cleanup is limited to
-its own build IDs; it must never delete the parent PRD database, backup PVC or
-serving workload. Staging cleanup removes its database and Odoo resources. The
+Development cleanup removes the branch's live instance (if any) and its own build IDs; it must never
+delete the parent PRD database, backup PVC or serving workload. Staging cleanup removes its database and Odoo resources. The
 existing **Delete Staging** setting still removes only the environment while
 keeping its GitHub branch. **Delete Project** keeps the GitHub repository.
 
