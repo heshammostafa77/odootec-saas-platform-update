@@ -48,6 +48,10 @@ test('the Job is locked down: no service account, no retries, read-only root, co
   assert.deepEqual(container.env.find(e => e.name === 'ODOO_CONTRACT').valueFrom, { secretKeyRef: { name: 'odoo-upgrade-contract', key: 'contract' } });
   assert.ok(!JSON.stringify(container.env).includes('ACCESS'), 'no storage keys reach the Job');
   assert.ok(pod.volumes.some(v => v.name === 'ca' && v.configMap.name === 'up-x-1-ca'));
+  assert.equal(pod.imagePullSecrets, undefined);
+  const pulled = transferJob({ settings: { ...transferSettings({ upgradeService: service }), pullSecret: 'hmlab-registry-pull' }, backups: storage, project: 'sample', id: 'up-x-2',
+    target: '19.0', source: { size: 5, sha256: 'a'.repeat(64) }, urls: { source: 's', result: 'r', report: 'p' }, backupId: 'b1' });
+  assert.deepEqual(pulled.spec.template.spec.imagePullSecrets, [{ name: 'hmlab-registry-pull' }]);
   const runner = readFileSync(new URL('../chart/app/upgrade-runner.py', import.meta.url), 'utf8');
   assert.match(runner, /'test', '--dump'/);
   assert.doesNotMatch(runner, /'production'/);

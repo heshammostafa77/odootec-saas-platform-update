@@ -49,10 +49,14 @@ github:
     # may send data to Odoo. publicEgress (owner decision 2026-12-01): Odoo names its worker host per request, so the
     # Job may reach public addresses on TCP 443 and 32768-60999; private ranges stay blocked.
     upgradeService:
+      # Turned on live with --set (enabled=true, image=<odoo-upgrade-runner digest>, toolSha256=<reviewed tool>;
+      # docs/BRANCH-ODOO-VERSIONS.md), which --reset-then-reuse-values keeps. The image stays out of this file because
+      # the workload image check reads every image key here.
       enabled: false
       namespace: odoo-upgrade
       publicEgress: true
-      allowedProjects: [odoo18ee-test, odoo19ee-test]
+      pullSecret: hmlab-registry-pull
+      allowedProjects: [odoo18ee-test]
     namespace: hmlab-projects
     buildsEnabled: true
     backups:
