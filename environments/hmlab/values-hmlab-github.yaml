@@ -44,12 +44,14 @@ github:
         pushSecret: hmlab-python-deps-push
         pullSecret: hmlab-registry-pull
     # Odoo upgrade transfer (docs/BRANCH-ODOO-VERSIONS.md): TEST requests to upgrade.odoo.com from odoo-upgrade only.
-    # Off until the administrator has reviewed Odoo's tool (toolSha256), chosen the runner image (python3, ssh, rsync,
-    # PostgreSQL client tools; pinned by digest), resolved Odoo's upgrade host addresses (odooCIDRs) and created the
-    # contract Secret and tool ConfigMap by hand. allowedProjects: only platform test projects may send data to Odoo.
+    # Off until the administrator sets toolSha256 (reviewed copy of Odoo's tool), the published odoo-upgrade-runner image
+    # digest, and creates the contract Secret and tool ConfigMap by hand. allowedProjects: only platform test projects
+    # may send data to Odoo. publicEgress (owner decision 2026-12-01): Odoo names its worker host per request, so the
+    # Job may reach public addresses on TCP 443 and 32768-60999; private ranges stay blocked.
     upgradeService:
       enabled: false
       namespace: odoo-upgrade
+      publicEgress: true
       allowedProjects: [odoo18ee-test, odoo19ee-test]
     namespace: hmlab-projects
     buildsEnabled: true

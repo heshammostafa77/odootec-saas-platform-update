@@ -41,8 +41,9 @@ test('a test upgrade to Odoo needs the typed project name and posts only the ver
  assert.throws(()=>sendTestUpgrade('sample','production','sample'),/Odoo version/);
 });
 test('test upgrade rows are parsed defensively and the form appears only where allowed',()=>{
- const t=parseTransfers({enabled:true,allowed:true,transfers:[{id:'up-abc-1',status:'succeeded',target:'19.0',backup:'b1',size:5,requestId:'R1'},{id:'../x'},{id:'up-z',status:'weird'}]});
+ const t=parseTransfers({enabled:true,allowed:true,transfers:[{id:'up-abc-1',status:'succeeded',target:'19.0',backup:'b1',size:5,file:'upgraded.dump',requestId:'secret'},{id:'../x'},{id:'up-z',status:'weird'}]});
  assert.deepEqual(t.transfers.map(x=>[x.id,x.status]),[['up-abc-1','succeeded'],['up-z','running']]);
+ assert.equal(t.transfers[0].file,'upgraded.dump');assert.ok(!('requestId' in t.transfers[0]));
  assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,transfers:[],error:''});
  assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/data\.transfer\.enabled&&data\.transfer\.allowed&&<SendTest/);
 });

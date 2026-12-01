@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,12 +16,15 @@ spec.loader.exec_module(runner)
 # A stand-in for Odoo's tool: records its arguments, echoes the contract, writes a log with a request token and a dump.
 FAKE_TOOL = r'''
 import json, os, sys
-open('args.json', 'w').write(json.dumps(sys.argv[1:]))
+open('../args.json', 'w').write(json.dumps(sys.argv[1:]))
 print('using contract ' + sys.argv[sys.argv.index('--contract') + 1] + ' see https://upgrade.example/x?secret=1')
-open('upgrade.log', 'w').write('request token: AbCdEf123456\n')
+print("The secret token is 'tok-zz-0001'")
 if sys.argv[sys.argv.index('--contract') + 1].startswith('FAIL'):
     sys.exit(3)
+os.makedirs('filestore/odoo', exist_ok=True)
+open('filestore/odoo/a.bin', 'wb').write(b'file')
 open('upgraded.dump', 'wb').write(b'upgraded-data')
+print('Upgraded database downloaded as upgraded.dump')
 '''
 
 
@@ -59,16 +63,21 @@ class UpgradeRunner(unittest.TestCase):
     def test_sends_a_test_request_without_restore_and_uploads_the_dump(self):
         code, log, report = self.run_main()
         self.assertEqual(code, 0)
-        args = json.loads(Path(runner.WORK, 'out', 'args.json').read_text())
+        args = json.loads(Path(runner.WORK, 'args.json').read_text())
         self.assertEqual(args[:2], ['test', '--dump'])
         self.assertIn('--no-restore', args)
         self.assertNotIn('production', args)
-        self.assertEqual(self.uploads['https://s/result'], b'upgraded-data')
+        with tarfile.open(fileobj=io.BytesIO(self.uploads['https://s/result'])) as tar:
+            self.assertEqual(tar.extractfile('upgraded.dump').read(), b'upgraded-data')
+            self.assertIn('filestore/odoo/a.bin', tar.getnames())
+            self.assertNotIn('source.zip', tar.getnames())
         self.assertEqual(report['status'], 'succeeded')
-        self.assertEqual(report['requestId'], 'AbCdEf123456')
-        self.assertEqual(report['sha256'], hashlib.sha256(b'upgraded-data').hexdigest())
-        self.assertNotIn('M1234567890', log)
-        self.assertNotIn('secret=1', log)
+        self.assertEqual(report['file'], 'upgraded.dump')
+        self.assertNotIn('requestId', report)
+        self.assertEqual(report['sha256'], hashlib.sha256(self.uploads['https://s/result']).hexdigest())
+        for secret in ('M1234567890', 'secret=1', 'tok-zz-0001'):
+            self.assertNotIn(secret, log)
+        self.assertNotIn('tok-zz-0001', json.dumps(report))
 
     def test_a_changed_tool_sends_nothing(self):
         code, log, report = self.run_main(TOOL_SHA256='0' * 64)
@@ -81,7 +90,7 @@ class UpgradeRunner(unittest.TestCase):
         code, log, report = self.run_main(ODOO_CONTRACT='FAIL-1')
         self.assertEqual(code, 1)
         self.assertIn('exited with code 3', report['error'])
-        self.assertEqual(report['requestId'], 'AbCdEf123456')
+        self.assertNotIn('tok-zz-0001', log)
         self.assertNotIn('https://s/result', self.uploads)
 
     def test_refuses_a_bad_target_or_missing_contract(self):

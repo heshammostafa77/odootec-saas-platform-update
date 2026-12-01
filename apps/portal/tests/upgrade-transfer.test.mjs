@@ -20,7 +20,7 @@ function harness({ jobs = [], extra = {}, backupList = [{ id: 'b1', status: 'com
   };
   const backups = { list: async () => ({ backups: backupList }),
     restoreSource: async (p, r, id) => { if (id !== 'b1') { const e = Error('This backup is unavailable for restore.'); e.status = 422; throw e; } return { id, key: 'portal-project-backups/sample/b1.zip', sha256: 'a'.repeat(64), size: 1000, revision: 'c'.repeat(40) }; } };
-  const store = { presign: (key, method, seconds) => 'https://s3/' + method + '/' + key + '?t=' + seconds, json: async () => ({ status: 'succeeded', requestId: 'req1', size: 9 }),
+  const store = { presign: (key, method, seconds) => 'https://s3/' + method + '/' + key + '?t=' + seconds, json: async () => ({ status: 'succeeded', size: 9, file: 'upgraded.dump' }),
     keys: async () => ['portal-project-backups/odoo-upgrades/sample/up-' + (Date.parse('2026-11-01T00:00:00Z')).toString(36) + '-00000000/report.json'], remove: async key => removed.push(key) };
   const transfers = upgradeTransfer({ kubernetes, config: config(extra), backups, store, readCa: () => 'PEM', now: () => Date.parse('2026-12-01T12:00:00Z') });
   return { transfers, calls, removed };
@@ -71,7 +71,7 @@ test('start creates the Job with one-object signed URLs and the storage CA', asy
   const job = calls.find(c => c.method === 'POST' && c.path.endsWith('/jobs')).body;
   const env = Object.fromEntries(job.spec.template.spec.containers[0].env.filter(e => e.value).map(e => [e.name, e.value]));
   assert.equal(env.SOURCE_URL, 'https://s3/GET/portal-project-backups/sample/b1.zip?t=900');
-  assert.ok(env.RESULT_URL.startsWith('https://s3/PUT/' + transferPrefix(storage, 'sample') + result.id + '/upgraded.bin'));
+  assert.ok(env.RESULT_URL.startsWith('https://s3/PUT/' + transferPrefix(storage, 'sample') + result.id + '/upgraded.tar.gz'));
   assert.equal(env.TARGET_VERSION, '19.0');
   const ca = calls.find(c => c.path.endsWith('/configmaps')).body;
   assert.equal(ca.data['ca.crt'], 'PEM');
@@ -82,7 +82,8 @@ test('list reports finished transfers and removes stored results older than 7 da
   const { transfers, removed } = harness({ jobs: [{ metadata: { name: 'up-a', creationTimestamp: '2026-12-01T10:00:00Z', annotations: { 'hmlab.io/target': '19.0', 'hmlab.io/backup': 'b1' } }, status: { succeeded: 1 } }] });
   const listed = await transfers.list(pilot());
   assert.equal(listed.allowed, true);
-  assert.deepEqual(listed.transfers.map(t => [t.status, t.target, t.requestId]), [['succeeded', '19.0', 'req1']]);
+  assert.deepEqual(listed.transfers.map(t => [t.status, t.target, t.file]), [['succeeded', '19.0', 'upgraded.dump']]);
+  assert.ok(!('requestId' in listed.transfers[0]), 'the secret request token is never listed');
   assert.equal(removed.length, 1);
 });
 
@@ -102,7 +103,9 @@ test('the chart limits the transfer namespace to DNS, backup storage and Odoo ho
   assert.match(chart, /name: default-deny/);
   assert.match(chart, /\{port: 32768, endPort: 60999, protocol: TCP\}/);
   assert.match(chart, /must be \/16 or narrower/);
-  assert.doesNotMatch(chart, /0\.0\.0\.0\/0/);
+  // Any public address only with publicEgress, and never private, CGNAT or link-local ranges.
+  assert.match(chart, /\{\{- if \.publicEgress \}\}\n\s+- ipBlock: \{cidr: 0\.0\.0\.0\/0, except: \[10\.0\.0\.0\/8, 172\.16\.0\.0\/12, 192\.168\.0\.0\/16, 100\.64\.0\.0\/10, 169\.254\.0\.0\/16, 127\.0\.0\.0\/8\]\}/);
+  assert.equal((chart.match(/0\.0\.0\.0\/0/g) || []).length, 1);
   assert.doesNotMatch(chart, /secrets/);
   const setup = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8');
   assert.match(setup, /upgrade-transfer\.mjs/);

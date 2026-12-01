@@ -3,7 +3,8 @@ Odoo upgrade transfer (docs/BRANCH-ODOO-VERSIONS.md, apps/portal/chart/app/upgra
 A namespace of its own for the Jobs that send one Production backup to Odoo's upgrade service as a TEST request.
 Nothing here can reach project databases, the Kubernetes API or other internet hosts: egress is DNS, the backup storage
 endpoint and Odoo's upgrade hosts only (owner-approved rule 2026-12-01: TCP 443 and 32768-60999). Calico without
-FQDN policies matches by address, so `odooCIDRs` lists Odoo's upgrade hosts; if Odoo moves them, the Job fails closed.
+FQDN policies matches by address; Odoo names its worker host per request, so HMLAB uses `publicEgress` (public
+addresses only, on those ports). The code that runs is fixed: the tool's sha256 and the admission policy below.
 Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `contract`) and the ConfigMap
 `odoo-upgrade-tool` (key `upgrade.py`, the reviewed copy whose sha256 is `toolSha256`).
 */}}
@@ -12,7 +13,7 @@ Created by hand once (never in Git): the Secret `odoo-upgrade-contract` (key `co
 {{- $ns := required "Set github.provisioning.upgradeService.namespace" .namespace }}
 {{- $backups := required "Upgrade transfers need github.provisioning.backups" $.Values.github.provisioning.backups }}
 {{- $storageCIDR := required "Set github.provisioning.backups.allowedCIDR (the backup storage address)" $backups.allowedCIDR }}
-{{- if not .odooCIDRs }}{{ fail "Set github.provisioning.upgradeService.odooCIDRs to Odoo's upgrade host addresses" }}{{ end }}
+{{- if and (not .publicEgress) (not .odooCIDRs) }}{{ fail "Set github.provisioning.upgradeService.odooCIDRs, or publicEgress: true" }}{{ end }}
 {{- range .odooCIDRs }}{{ if or (not (contains "/" .)) (regexMatch "/([0-9]|1[0-5])$" .) }}{{ fail (printf "upgradeService.odooCIDRs entry %s must be /16 or narrower" .) }}{{ end }}{{ end }}
 apiVersion: v1
 kind: Namespace
@@ -87,9 +88,16 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to: [{ipBlock: {cidr: {{ $storageCIDR }}}}]
       ports: [{port: {{ default "443" (trimPrefix ":" (regexFind ":[0-9]+$" (urlParse $backups.endpoint).host)) }}, protocol: TCP}]
+    # Odoo assigns the worker host (HTTPS and the SSH port of the transfer) only after a request is created, so
+    # `publicEgress: true` (owner decision 2026-12-01) allows any public address on these ports; private, CGNAT and
+    # link-local ranges stay blocked. Otherwise only `odooCIDRs`.
     - to:
+        {{- if .publicEgress }}
+        - ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]}
+        {{- else }}
         {{- range .odooCIDRs }}
         - ipBlock: {cidr: {{ . }}}
+        {{- end }}
         {{- end }}
       ports:
         - {port: 443, protocol: TCP}
