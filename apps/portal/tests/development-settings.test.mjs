@@ -47,7 +47,7 @@ test('the portal honours Do nothing, saves branch copies and passes the test cho
   assert.match(github, /effectiveDevelopmentSettings\(state\.data, event\.ref\.slice\('refs\/heads\/'\.length\)\)\.onCommit === 'none'/);
   assert.match(github, /developmentBranchSettings: withBranchSettings\(pilot\.record\.data, branch, settings\)/);
   assert.match(github, /Branch Settings apply to Development branches only/);
-  assert.match(github, /data:\{developmentBranchSettings:withBranchSettings\(latest\.data\.data,branch,null\)\}/, 'deleted branches lose their copy');
+  assert.match(github, /developmentBranchSettings:withBranchSettings\(latest\.data\.data,branch,null\)/, 'deleted branches lose their copy');
   const builds = readFileSync(new URL('../chart/app/builds.mjs', import.meta.url), 'utf8');
   assert.match(builds, /effectiveDevelopmentSettings\(environment\.record\.data, state\.branch\)/);
   assert.match(builds, /name: 'BUILD_TESTS', value: state\.developmentTests/);

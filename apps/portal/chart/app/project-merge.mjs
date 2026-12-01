@@ -1,3 +1,4 @@
+import { mergeVersionCheck } from './branch-releases.mjs';
 import { mergedByTrailer } from './project-history.mjs';
 
 // Merging changes Git only: databases are never copied. A Staging or Development branch may be merged
@@ -9,7 +10,7 @@ import { mergedByTrailer } from './project-history.mjs';
 // Development, the source must have passed (Staging Ready on its commit, Development checks passed)
 // and the target must have no build or rollout running.
 const terminalPhases = new Set(['succeeded', 'failed', 'superseded', 'skipped', 'rolled_back', 'recovery_required']);
-export async function mergeBranchCode({pilot, source, target, stages, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, confirm, mergedBy}) {
+export async function mergeBranchCode({provisioning, pilot, source, target, stages, expired, buildLock, kubernetes, apiRequest, installationToken, listBuilds, confirm, mergedBy}) {
   const fail = (message, status = 409) => { const error = Error(message); error.status = status; throw error; };
   const data = pilot.record.data;
   target = target || data.branch;
@@ -23,6 +24,9 @@ export async function mergeBranchCode({pilot, source, target, stages, expired, b
   };
   const from = kindOf(source), into = kindOf(target);
   if (from.type === 'production') fail('Production cannot be merged into other branches. Merge a Staging or Development branch instead.', 400);
+  // Staging and Production hold Production's data, so a merge into them keeps one Odoo version (branch-releases.mjs).
+  const versions = mergeVersionCheck(provisioning, data, {source, sourceType: from.type, target, targetType: into.type});
+  if (versions.error) fail(versions.error);
   if (!data.provisioned || data.deleting || expired(data)) fail('This project is suspended, deleting, or not provisioned.');
   const token = await installationToken(data.fullName), repo = '/repos/' + data.fullName;
   const branchHead = async branch => {
@@ -54,7 +58,7 @@ export async function mergeBranchCode({pilot, source, target, stages, expired, b
       fail(into.label + ' (' + target + ') has a build in progress. Wait for it to finish.');
   }
   const comparison = await apiRequest(repo + '/compare/' + baseSha + '...' + headSha, token);
-  const preview = {project:data.name,source,sourceType:from.type,checksPassed,target,targetType:into.type,baseSha,headSha,status:comparison.status,
+  const preview = {project:data.name,source,...(versions.warning && {versionWarning:versions.warning}),sourceType:from.type,checksPassed,target,targetType:into.type,baseSha,headSha,status:comparison.status,
     ahead:comparison.ahead_by,behind:comparison.behind_by,
     commits:(comparison.commits || []).map(c => ({id:c.sha,message:c.commit.message.split('\n')[0]})),
     files:(comparison.files || []).map(f => ({name:f.filename,status:f.status,additions:f.additions,deletions:f.deletions})),

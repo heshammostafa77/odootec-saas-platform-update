@@ -89,6 +89,7 @@ export function auditAction(method, path, p, input) {
   if (path === '/api/projects' && method === 'DELETE') return { action: 'Delete project', environment: 'production', detail: '' };
   if (path === '/api/projects' && method === 'PATCH') {
     if (p.has('rename')) return { action: 'Rename project', environment: 'production', detail: 'To ' + clip(get('rename'), 120) };
+    if (p.has('branchRelease')) return { action: 'Change branch Odoo version', environment: 'development', branch: clip(get('branch'), 200), detail: 'Release: ' + clip(get('branchRelease'), 64) };
     if (p.has('developmentModulePolicy')) return { action: 'Change Development settings', environment: 'development', detail: 'Modules: ' + clip(get('developmentModulePolicy'), 20) };
     const keys = [...p.keys()].filter(k => k !== 'project').map(k => clip(k, 40));
     return { action: 'Change Production settings', environment: 'production', detail: keys.length ? keys.join(', ') : '' };

@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Built, not deployed: Odoo version per Development branch, steps 1 and 2 (2026-12-01, owner "go ahead")
+
+- A Development branch can choose another Odoo version of the project's edition; Staging and Production keep the version of
+  their data; merges into Staging/Production and Make Production need Production's version. Details, files and limits:
+  `docs/BRANCH-ODOO-VERSIONS.md`. Step 3 (Upgrade tab) is not built and waits for the owner's data-upgrade tool choice.
+- Deploy order when approved: `hmlab-terminal-assets` (github.mjs.gz and the modules digest changed), `platform-setup`,
+  `platform-ui-preview`. Rollback: the previous revision of each, in reverse order.
+
 ## Deployed: Live Development instances (Odoo.sh style) — `platform-setup` 350, `platform-ui-preview` 149 (2026-12-01, owner approved)
 
 - **What:** PR #643 (`c9cff46`): after a Development build's checks pass, the branch runs its own Odoo at
