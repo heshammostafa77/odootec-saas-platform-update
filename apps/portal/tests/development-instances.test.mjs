@@ -334,6 +334,9 @@ test('"Update the existing build" keeps the database on the instance\'s own volu
     assert.ok(!f.writes.some(w => w.path.endsWith(claim) && w.method === 'DELETE'));
     const pod = f.writes.find(w => w.path.endsWith('/deployments/' + name + '-odoo')).body.spec.template.spec;
     assert.deepEqual(pod.volumes.find(v => v.name === 'devdb'), { name: 'devdb', persistentVolumeClaim: { claimName: name + '-devdb' } });
+    // Remounting the kept volume must not make the data directory group-writable (PostgreSQL refuses to start).
+    assert.equal(pod.securityContext.fsGroupChangePolicy, 'OnRootMismatch');
+    assert.match(pod.initContainers[1].args?.join(' ') ?? JSON.stringify(pod.initContainers[1]), /chmod 0700 \/devdb\/data; exec postgres/);
     const env = Object.fromEntries(pod.initContainers[3].env.filter(e => 'value' in e).map(e => [e.name, e.value]));
     assert.equal(env.BUILD_DEVELOPMENT_UPDATE, 'true');
   }

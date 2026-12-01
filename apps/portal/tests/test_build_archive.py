@@ -315,13 +315,18 @@ class RetestModules(unittest.TestCase):
                                          (core / 'addons', 'old', "{'installable': False}"),
                                          (core / 'addons', 'hidden', "{'category': 'Hidden/Tests'}"),
                                          (core / 'addons', 'mine', "{}"), (enterprise, 'helpdesk', "{}"),
-                                         (core / 'addons', 'broken', "{oops")]:
+                                         (core / 'addons', 'broken', "{oops"),
+                                         (core / 'addons', 'winbooks', "{'external_dependencies': {'python': ['hmlab_missing_package']}}"),
+                                         (core / 'addons', 'tool', "{'external_dependencies': {'bin': ['hmlab-missing-binary']}}"),
+                                         (core / 'addons', 'present', "{'external_dependencies': {'python': ['json'], 'bin': ['sh']}}")]:
                 (root / name).mkdir(parents=True)
                 (root / name / '__manifest__.py').write_text(manifest)
-            odoo = MagicMock(__file__=str(core / '__init__.py'))
-            with patch.dict('sys.modules', {'odoo': odoo}):
-                self.assertEqual(runner.standard_modules(str(enterprise) + ',/mnt/extra-addons,/work/addons', {'mine': '1.0'}),
-                                 ['helpdesk', 'sale'])
+            # Odoo 18 (regular package) and Odoo 19+ (namespace package: __file__ is None, __path__ lists the directory).
+            for odoo in [MagicMock(__file__=str(core / '__init__.py'), __path__=[str(core)]),
+                         MagicMock(__file__=None, __path__=[str(core)])]:
+                with self.subTest(file=odoo.__file__), patch.dict('sys.modules', {'odoo': odoo}):
+                    self.assertEqual(runner.standard_modules(str(enterprise) + ',/mnt/extra-addons,/work/addons', {'mine': '1.0'}),
+                                     ['helpdesk', 'present', 'sale'])
 
 
     def test_develop_updates_a_kept_database_once_per_commit(self):

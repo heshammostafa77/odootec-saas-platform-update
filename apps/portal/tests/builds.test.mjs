@@ -688,6 +688,22 @@ test('Rebuild reruns the latest Development or Staging build; Staging rebuilds t
   await assert.rejects(pipeline.rebuild(id(1)),/still running/);
   assert.throws(()=>buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test',stagingFreshData:'sometimes'}}}),/stagingFreshData/);
 });
+test('A Development Rebuild builds the branch head (pushes under "Do nothing" leave no build record)',async()=>{
+  const head='d'.repeat(40),writes=[];
+  const records=[{metadata:{name:'build-'+'3'.repeat(32),labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id:'build-'+'3'.repeat(32),project:'sample',sha,fullName:'o/sample',
+    environment:'sample',branch:'feature',phase:'superseded',development:true,environmentType:'development',createdAt:'2026-11-17T01:00:00Z'})}}];
+  const k=async(path,body)=>{ if (body) { writes.push(body); return {status:201,data:body}; }
+    if (path.includes('labelSelector=hmlab.io%2Fbuild-record')) return {status:200,data:{items:records}};
+    const found=records.find(r=>path.endsWith('/'+r.metadata.name)); return found?{status:200,data:found}:{status:404}; };
+  const requested=[];
+  const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null,installationToken:async()=>'t',
+    apiRequest:async path=>{requested.push(path);return {commit:{sha:head,author:{login:'dev'},commit:{message:'Newest\n\nbody',author:{name:'Dev',date:'2026-11-17T02:00:00Z'}}}};}});
+  await pipeline.rebuild('build-'+'3'.repeat(32));
+  const queued=JSON.parse(writes.at(-1).data.state);
+  assert.deepEqual(requested,['/repos/o/sample/branches/feature']);
+  assert.equal(queued.sha,head);assert.equal(queued.commitMessage,'Newest\n\nbody');assert.equal(queued.author,'dev');
+  assert.equal(queued.developmentReset,true);assert.match(queued.message,/latest commit/);
+});
 test("stagingFreshData 'always' marks every configured Staging push for a fresh copy",async()=>{
   for (const [setting,pilot,expected] of [['always',{parentStateName:'project-sample'},true],['rebuild',{parentStateName:'project-sample'},undefined],
     ['always',{},undefined],['always',{parentStateName:'project-sample',stagingPending:true},undefined]]) {

@@ -3074,7 +3074,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
           send(403, { error: 'Only the project owner can change production settings.' });
           return true;
         }
-        if (builds && await builds.hasActive(url.searchParams.get('project'))) {
+        // Development build settings are copied into each build when it starts (builds.mjs), so they can change while
+        // other branches build; on a busy project the branch settings would otherwise rarely be saveable.
+        const developmentSettings = (url.searchParams.has('developmentModulePolicy') || url.searchParams.has('useDefaults')) &&
+          !url.searchParams.has('rename') && !url.searchParams.has('branchRelease');
+        if (!developmentSettings && builds && await builds.hasActive(url.searchParams.get('project'))) {
           send(409, { error: 'Wait for active builds and rollouts before changing production settings.' });
           return true;
         }
