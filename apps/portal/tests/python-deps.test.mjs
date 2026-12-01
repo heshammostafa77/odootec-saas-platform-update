@@ -284,3 +284,22 @@ test('the dependency log shows pip output and the packages added', async () => {
   const failed = await p.dependencyLog('sample', 'PRD', 'sample');
   assert.match(failed.logs, /ERROR requirements\.txt packages could not be installed[\s\S]*No matching distribution/);
 });
+
+test('a Development branch reads the pip log of its own builds only', async () => {
+  const record = (id, branch, development, at) => ({ data: { state: JSON.stringify({ id: 'build-' + id.repeat(32), project: 'sample', environment: 'sample', branch,
+    phase: 'succeeded', createdAt: at, ...(development && { development: true }),
+    dependencyCheck: { outcome: 'installed', at, packages: [id === 'f' ? 'tabulate 0.9.0' : 'pandas 2.2.3'], log: 'pip ' + id } }) } });
+  const items = [record('e', 'PRD', false, '2026-12-01T00:00:00Z'), record('f', 'dev-one', true, '2026-12-01T01:00:00Z')];
+  const k = async path => {
+    if (path.includes('/configmaps?')) return { status: 200, data: { items } };
+    throw Error('Unexpected ' + path);
+  };
+  const p = buildPipeline({ kubernetes: k, config: { provisioning: { namespace: 'projects', pythonDependencies: depsConfig } } });
+  const development = await p.dependencyLog('sample', 'dev-one', null, true);
+  assert.equal(development.context, 'Build build-' + 'f'.repeat(32));
+  assert.match(development.logs, /tabulate 0\.9\.0/);
+  // The Production log never shows a Development build of the same environment name, and the reverse.
+  assert.match((await p.dependencyLog('sample', 'PRD', 'sample')).logs, /pandas 2\.2\.3/);
+  assert.match((await p.dependencyLog('sample', 'PRD', null, true)).message, /No dependency checks/);
+  assert.match((await p.dependencyLog('sample', 'dev-one', 'sample')).message, /No dependency checks/);
+});
