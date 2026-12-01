@@ -133,6 +133,8 @@ data:
 {{ .Files.Get "app/branch-releases.mjs" | indent 4 }}
   project-upgrade.mjs: |
 {{ .Files.Get "app/project-upgrade.mjs" | indent 4 }}
+  upgrade-transfer.mjs: |
+{{ .Files.Get "app/upgrade-transfer.mjs" | indent 4 }}
   production-branch.mjs: |
 {{ .Files.Get "app/production-branch.mjs" | indent 4 }}
   project-rollback.mjs: |

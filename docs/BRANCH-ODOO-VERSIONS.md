@@ -81,17 +81,43 @@ Differences from an ordinary Staging fork:
 Not yet tested on the cluster: the first build of an empty Staging at another version (it follows the new-Production first build
 path), and Import Database into it. Test on a throwaway project first.
 
-### Not built: Odoo transfer, Start Upgrade and cutover (design)
+### Built, off by default: test upgrade transfer to Odoo
 
-1. **Transfer Job:** a locked-down Job runs Odoo's tool (read from its source on 2026-12-01: `test|production`, `-d` or `--dump`
-   (.sql/.dump/.zip), `-t` target, `-c` contract number, `-x` download without restoring, `-e/--env`; sign-in is the contract number
-   plus an SSH key the tool creates itself; no login). A reviewed copy pinned by checksum, not downloaded fresh; contract number in
-   a Secret; no service account; egress limited to Odoo's upgrade hosts (docs: TCP 443 and ports 32768-60999, needs an approved
-   network rule). Prompts only when tools are missing or an earlier request was interrupted. Test requests only until the owner
-   approves production use of the code.
-2. **Odoo.sh-style Start Upgrade** on Production and on the rehearsal Staging: target select, warning and danger notices (no recent
+Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for **test requests only**, and the network rule
+"the upgrade Job only, to Odoo's upgrade hosts, TCP 443 and 32768-60999".
+
+- `POST /api/project-upgrade-test?project=&version=[&backup=]` (administrators, same-origin, header
+  `X-HMLAB-Confirm-Project` = the project name, typed on the page): sends the newest completed Production backup (or the
+  named one, checked like a restore source) to Odoo as `test --dump <zip> --target <version> --no-restore`. Never
+  `production`. One running transfer per project; only projects in `upgradeService.allowedProjects`.
+  `GET /api/project-upgrade` adds `transfer: {enabled, allowed, transfers[]}`. Audit: "Send test upgrade to Odoo".
+- `upgrade-transfer.mjs` creates the Job in namespace `odoo-upgrade` (`templates/upgrade-transfer.yaml`: restricted Pod
+  Security, default deny, the portal may only create Jobs and ConfigMaps there). The Job has no service account token, no
+  retries (`backoffLimit: 0`, so nothing is re-sent on its own), a read-only root and gets one-object signed URLs (SigV4
+  presign: GET the backup for 15 minutes, PUT the result and report until the deadline), never storage keys.
+  Egress: DNS, the backup storage address and `odooCIDRs` (each /16 or narrower) on 443 and 32768-60999. Calico has no
+  FQDN rules, so if Odoo moves its hosts the Job fails closed.
+- `upgrade-runner.py` (stdlib): checks the backup's size and sha256, checks Odoo's tool against `toolSha256` before
+  anything is sent, runs it with stdin closed (its two questions then fail the run instead of waiting), redacts the
+  contract and every URL from the log, uploads the upgraded dump to `<backups prefix>/odoo-upgrades/<project>/<id>/` and a
+  report (status, Odoo request id, size, sha256). Results are removed after 7 days, when the list is read.
+- Not yet: loading the upgraded dump into the rehearsal Staging from the page (the format Odoo returns for a `.zip` input
+  is checked on the first live run), and a download button. Until then the dump stays in backup storage.
+
+Enable (administrator, on HMLAB):
+1. Review Odoo's tool once: download `https://upgrade.odoo.com/upgrade`, read it, record its sha256 as `toolSha256` and
+   create `kubectl -n odoo-upgrade create configmap odoo-upgrade-tool --from-file=upgrade.py=<reviewed copy>`.
+2. `kubectl -n odoo-upgrade create secret generic odoo-upgrade-contract --from-literal=contract=<code>` (never in Git or chat).
+3. Choose the runner image (python3, ssh, ssh-keygen, rsync, psql, pg_dump, pg_restore, createdb; a user with a passwd
+   entry for `runAsUser`, default 1000), pinned by digest, as `upgradeService.image`.
+4. Resolve Odoo's upgrade hosts and set `upgradeService.odooCIDRs`; set `enabled: true` and deploy platform-setup.
+   The namespace exists only after that deploy, so steps 1 and 2 run right after it (the first Job waits for them).
+
+### Not built: Start Upgrade and cutover (design)
+
+1. **Odoo.sh-style Start Upgrade** on Production and on the rehearsal Staging: target select, warning and danger notices (no recent
    successful rehearsal), production waits for the next commit of the upgrade branch, maintenance, final backup kept 90 days, the
    upgraded dump imported with the existing safety backup, `odooRelease`/`odooVersion` and the Production branch change on success,
    revert on failure.
-3. Open: confirm with Odoo whether using the shared subscription code for test requests can affect the Odoo.sh project that uses it
+2. Open: confirm with Odoo whether using the shared subscription code for test requests can affect the Odoo.sh project that uses it
    (the docs do not say); never put the code in the repo, chat or an Odoo instance.
