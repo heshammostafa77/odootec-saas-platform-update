@@ -3,6 +3,14 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Pending review: Change Production branch, phase 1 (2026-12-01, not deployed)
+
+- **What:** Odoo.sh-style Production branch change that keeps Production data (`docs/PRODUCTION-BRANCH-CHANGE.md`).
+  Owner decisions 2026-12-01: mandatory 90-day `branch-change` backup; phase 1 = keep data, old branch becomes
+  Development. Branch `claude/project-thread-ma3bk6`, draft PR. Needs `platform-setup` (portal code, build and backup
+  runners) and the UI package; merge and deploy each need owner approval.
+- **After deploy:** run the live cases in that document on `build-e2e-test` before telling customers.
+
 ## Deployed: shadcn/ui on Create project, Infrastructure and Settings, wider content — `platform-ui-preview` 147 (2026-12-01, owner approved)
 
 - **What:** PR #638 (`103f0e4`, only `apps/ui/src/sh/sh.css`) styles the Create project wizard, Infrastructure and Settings

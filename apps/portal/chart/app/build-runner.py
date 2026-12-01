@@ -372,7 +372,13 @@ env.cr.commit()
         install_trial(plan['available'], addons)
     if check and os.environ.get('BUILD_DEVELOPMENT') != 'true':
         # Printed last so the portal reads it with the install warnings (e.g. a Staging branch behind Production).
-        for name, database, branch in older_modules(versions, installed, canonical_version):
+        older = older_modules(versions, installed, canonical_version)
+        # A Production branch change refuses them: the new branch would run older code on the Production database.
+        if older and os.environ.get('BUILD_REFUSE_OLDER_MODULES') == 'true':
+            raise ValueError('The new Production branch has older module versions than the Production database (' +
+                             ', '.join(name + ' ' + database + ' > ' + branch for name, database, branch in older) +
+                             '). Odoo does not downgrade modules; merge the current Production branch into it first.')
+        for name, database, branch in older:
             print('BUILD_WARNING:' + json.dumps(name + ': the database has ' + database + ' but this commit has ' + branch +
                   ' (older). Odoo does not downgrade modules; merge Production into this branch.'), flush=True)
     print('BUILD_CHECK_PASSED' if check else 'BUILD_UPGRADE_PASSED', flush=True)

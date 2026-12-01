@@ -189,21 +189,26 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   async function list(project, branch) {
     return (await all()).map(item => JSON.parse(item.data.state)).filter(s => s.project === project && (!branch || s.branch === branch))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50)
-      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous, updateBackup }) =>
+      .map(({ id, sha, branch, phase, message, createdAt, updatedAt, enteredAt, history, environment, backup, development, commitMessage, author, version, commits, environmentType, project: projectName, freshData, warnings, modulePlan, fresh, previous, updateBackup, branchChange }) =>
         ({ id, sha, branch, phase, message: publicMessage(message), createdAt, updatedAt, enteredAt, history: Array.isArray(history) ? history : undefined, environment, backup: Boolean(backup), development, commitMessage, author, version, commits, freshData: Boolean(freshData), warnings: Array.isArray(warnings) ? warnings.map(publicText) : [],
           environmentType: environmentType || (development ? 'development' : environment === projectName ? 'production' : 'staging'),
           // Production rollback (project-rollback.mjs): what served before this build, and whether it changed modules.
           previousSha: previous?.template?.metadata?.annotations?.['hmlab.io/git-revision'] || undefined,
           ...(typeof updateBackup === 'string' && { updateBackup }),
+          ...(branchChange && { branchChange: { id: branchChange.id, from: branchChange.from, to: branchChange.to } }),
           codeOnly: !fresh && Array.isArray(modulePlan?.install) && Array.isArray(modulePlan?.upgrade) && !modulePlan.install.length && !modulePlan.upgrade.length }));
   }
   async function enqueue(pilot, event, live, development = false, options = {}) {
     const sha = event.after;
     const branch = event.ref.slice('refs/heads/'.length);
-    const id = 'build-' + hash(pilot.stateName + ':' + branch + ':' + sha).slice(0, 32);
+    // idSalt (Production branch change): a build distinct from an earlier build of the same branch and commit,
+    // for example the Development check of the branch that now becomes Production.
+    const id = 'build-' + hash(pilot.stateName + ':' + branch + ':' + sha + (options.idSalt ? ':' + options.idSalt : '')).slice(0, 32);
     const now = new Date().toISOString();
+    const change = !development && !pilot.parentStateName && options.branchChange;
     const state = { id, project: pilot.record.data.name, environment: pilot.project, parentStateName: pilot.parentStateName || pilot.stateName,
       branch, sha, fullName: pilot.record.data.fullName, repositoryId: pilot.record.data.repositoryId,
+      ...(change && { branchChange: { id: change.id, from: change.from, to: change.to } }),
       phase: 'queued', message: pilot.stagingPending ? 'Waiting for Staging provisioning; retry the fork if provisioning was interrupted' : 'Push queued for isolated checks', createdAt: now, updatedAt: now, development,
       ...(development && event.forced === false && event.created === false && /^[a-f0-9]{40}$/.test(event.before || '') && !/^0+$/.test(event.before) && { before: event.before }),
       commitMessage: (event.head_commit?.message || 'GitHub push').slice(0, 300),
@@ -410,6 +415,12 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   const updateBackupRequired = state => Boolean(backupTemplate && settings.backups?.enabled && settings.backups.preUpdateBackup !== false &&
     !state.development && !state.fresh && state.environment === state.project);
+  // A Production branch change keeps its off-site backup 90 days (type branch-change), labelled with the branch that
+  // served the data it holds (docs/PRODUCTION-BRANCH-CHANGE.md).
+  const updateBackupTemplate = (environment, state) => state.branchChange
+    ? backupTemplate({ ...environment, record: { ...environment.record, data: { ...environment.record.data, branch: state.branchChange.from } } },
+      'branch-change', ('Before Production branch change from ' + state.branchChange.from + ' to ' + state.branchChange.to).slice(0, 200))
+    : backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
   // Fresh Staging data: a dump of the Production database, written to Staging's rollback volume.
   const sourceDump = state => '/backups/' + state.id + '-source.dump';
   function copySource(state) {
@@ -480,6 +491,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         { name: 'BUILD_DEMO_DATA', value: state.development && state.fresh && state.developmentDemoData ? 'true' : 'false' },
         ...(mode === 'upgrade' && state.live ? [{ name: 'BUILD_REQUIRE_NO_CHANGES', value: 'true' }] : []),
         { name: 'BUILD_INSTALL_CHECK', value: installCheck ? 'true' : 'false' },
+        ...(mode === 'check' && state.branchChange ? [{ name: 'BUILD_REFUSE_OLDER_MODULES', value: 'true' }] : []),
         { name: 'BUILD_WEB_MODULE', value: state.webModule },
         ...(seed ? [{name:'SAAS_SEED_SHA256',value:seed.seedSha256}] : []),
         ...(state.saasBootstrap ? [{name:'SAAS_BOOTSTRAP_MODULE',value:state.saasBootstrap}] : []),
@@ -591,7 +603,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
 
   const rolling = { type: 'RollingUpdate', rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } };
   const recreate = { type: 'Recreate', rollingUpdate: null };
-  const liveRollout = state => liveRollouts && !state.development && !state.fresh && !state.freshData && !state.saasSeed &&
+  const liveRollout = state => liveRollouts && !state.development && !state.fresh && !state.freshData && !state.saasSeed && !state.branchChange &&
     !state.saasBootstrap && !state.restoreBootstrap && Array.isArray(state.modulePlan?.install) && Array.isArray(state.modulePlan?.upgrade) &&
     !state.modulePlan.install.length && !state.modulePlan.upgrade.length;
   async function surgeUnschedulable(state) {
@@ -653,7 +665,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if(environment.branchDeleted&&['queued','checking','checked'].includes(state.phase))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
     const inactive = subscriptionPaused(environment.record.data);
+    // Production builds only for the branch that feeds Production now (a Production branch change moves it).
+    if (!state.development && !state.pinned && state.environment === state.project && environment.record.data.branch && environment.record.data.branch !== state.branch &&
+        ['queued', 'checking', 'checked'].includes(state.phase))
+      return save(record, state, 'superseded', state.branch + ' is no longer the Production branch; Production was not changed');
     if (state.phase === 'queued') {
+      if (state.branchChange && !updateBackupRequired({ ...state, fresh: false }))
+        return save(record, state, 'failed', 'Off-site backups with the pre-update backup must be enabled to change the Production branch; Production was not changed');
       if (inactive) return save(record, state, 'failed', 'Subscription access is paused; build not started');
       if (state.development && environment.reservedStaging) {
         return save(record, state, 'superseded', 'Branch is reserved for Staging; duplicate Development checks skipped');
@@ -816,6 +834,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
               .map(entry => 'Cannot install ' + entry.modules.join(', ') + ': ' + redactLog(entry.reason).slice(0, 500))].filter(Boolean);
           if (warnings.length) state.warnings = warnings.slice(0, 5);
         } catch { /* warnings are advisory */ }
+        // A Production branch change never runs older module code on the Production database (Odoo does not downgrade).
+        const older = (state.warnings || []).find(warning => warning.includes('(older). Odoo does not downgrade'));
+        if (state.branchChange && older) return save(record, state, 'failed', 'Checks failed: ' + older.replace('merge Production into this branch.', 'merge ' + state.branchChange.from + ' into ' + state.branchChange.to + ' first.'));
       }
       if (state.development) return save(record, state, 'succeeded', 'Development checks passed; production was not changed');
       return save(record, state, 'checked', 'Checks passed; preparing automatic rollout');
@@ -841,7 +862,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         // (Odoo keeps serving). Production is not touched until it passes.
         if (updateBackupRequired(state)) {
           try {
-            const template = await backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
+            const template = await updateBackupTemplate(environment, state);
             if (!template) throw Error('backup storage is not configured');
             await checked(jobs, { apiVersion: 'batch/v1', kind: 'Job', metadata: { ...template.metadata, name: updateBackupName(state) }, spec: template.spec }, 'POST', [201, 409]);
           } catch (error) {
@@ -874,7 +895,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       await job(state, 'backup');
       if (updateBackupRequired(state)) {
         try {
-          const template = await backupTemplate(environment, 'update', 'Before update to ' + state.sha.slice(0, 8));
+          const template = await updateBackupTemplate(environment, state);
           if (!template) throw Error('backup storage is not configured');
           // Backup-job labels (not build labels): it is listed with the project's backups and kept by their retention.
           await checked(jobs, { apiVersion: 'batch/v1', kind: 'Job', metadata: { ...template.metadata, name: updateBackupName(state) }, spec: template.spec }, 'POST', [201, 409]);

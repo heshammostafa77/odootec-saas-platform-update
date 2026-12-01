@@ -48,7 +48,7 @@ function fixture(phase, options = {}) {
     if (path.includes('/pods?')) return {status:200,data:{items:[]}};
     throw Error('Unexpected read '+path);
   };
-  const env = {record:{data:{name:'sample', ...(options.expired && {expiresAt:'2000-01-01'})}}};
+  const env = {record:{data:{name:'sample', ...(options.expired && {expiresAt:'2000-01-01'}), ...options.data}}};
   const pipeline = buildPipeline({kubernetes:k,config:{prometheusUrl:'http://prometheus.test',provisioning:{namespace:'test',postgresImage:'postgres',...options.settings}},
     resolveEnvironment:async()=>env,installationToken:async()=>'test-token',backupTemplate:options.backupTemplate,
     apiRequest:async()=>({commit:{sha:options.head || sha}})});
@@ -1211,4 +1211,66 @@ test('Production builds keep their own image',async t=>{
   await f.pipeline.step(f.record);
   assert.equal(JSON.parse(f.writes.at(-1).body.data.state).image,'pinned-image');
   assert.equal(reads.filter(p=>p.includes('/deployments/')).length,1);
+});
+
+// Change Production branch (production-branch.mjs): the tagged build always takes the full path with a 90-day
+// branch-change backup labelled with the branch that served the data, and refuses older module code.
+const change = {id:'chg-0123456789ab',from:'PRD',to:'main'};
+test('a Production branch change takes the full path and a branch-change backup of the old branch', async()=>{
+ const checked=fixture('checked',{state:{branch:'main',modulePlan:emptyPlan,branchChange:change},data:{branch:'main'},settings:backupSettings,backupTemplate:updateTemplate([]),read:jobReader({})});
+ await checked.pipeline.step(checked.record);
+ const next=JSON.parse(checked.writes.at(-1).body.data.state);
+ assert.equal(next.phase,'quiescing','never the live path, even without module changes');assert.ok(!next.live);
+ const calls=[];const f=fixture('quiescing',{state:{branch:'main',branchChange:change},data:{branch:'main'},settings:backupSettings,backupTemplate:updateTemplate(calls),read:jobReader({})});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.filter(w=>w.path.includes('/configmaps/')).at(-1).body.data.state);
+ assert.equal(state.phase,'backing_up');
+ assert.deepEqual(calls.map(c=>[c.type,c.comment,c.pilot.record.data.branch]),[['branch-change','Before Production branch change from PRD to main','PRD']]);
+ assert.equal(state.updateBackup,updateBackupName(f.state));
+});
+test('a Production build of a branch that no longer feeds Production is superseded before any change', async()=>{
+ for (const phase of ['queued','checking','checked']) {
+  const f=fixture(phase,{state:{branch:'PRD'},data:{branch:'main'}});await f.pipeline.step(f.record);
+  const state=JSON.parse(f.writes.at(-1).body.data.state);
+  assert.equal(state.phase,'superseded',phase);assert.match(state.message,/PRD is no longer the Production branch/);
+  assert.ok(f.writes.every(w=>w.path.includes('/configmaps/')));
+ }
+});
+test('a Production branch change needs the off-site backup', async()=>{
+ const f=fixture('queued',{state:{branch:'main',branchChange:change},data:{branch:'main'}});await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'failed');assert.match(state.message,/Off-site backups/);
+});
+test('a Production branch change fails its check on older module versions and asks the check to refuse them', async()=>{
+ const id='build-'+'b'.repeat(32);
+ const f=fixture('checking',{state:{branch:'main',branchChange:change},data:{branch:'main'},read:async path=>{
+  if(path.includes('/jobs/'+id+'-check'))return {status:200,data:{status:{succeeded:1,conditions:[{type:'Complete',status:'True'}]}}};
+  if(path.includes('/pods?'))return {status:200,data:{items:[{metadata:{name:'check-pod'},status:{}}]}};
+  if(path.includes('container=source'))return {status:200,data:'BUILD_MODULES:["demo"]'};
+  if(path.includes('container=odoo&limitBytes'))return {status:200,data:'BUILD_MODULE_PLAN:{"available": [], "install": [], "upgrade": []}'};
+  if(path.includes('container=odoo&tailLines'))return {status:200,data:'BUILD_WARNING:"demo: the database has 20.0.1.0.3 but this commit has 20.0.1.0.2 (older). Odoo does not downgrade modules; merge Production into this branch."\nBUILD_CHECK_PASSED'};
+  throw Error('Unexpected read '+path);
+ }});
+ await f.pipeline.step(f.record);
+ const state=JSON.parse(f.writes.at(-1).body.data.state);
+ assert.equal(state.phase,'failed');assert.match(state.message,/^Checks failed: demo: .*merge PRD into main first\.$/);
+});
+test('a branch-change check Job carries the older-module refusal; other checks do not', async()=>{
+ const flag=async state=>{
+  const f=fixture('copying',{state:{fresh:false,...state},data:{branch:state.branch||'PRD'},read:jobReader({['build-'+'b'.repeat(32)+'-copy']:'passed'})});
+  await f.pipeline.step(f.record);
+  return f.writes.find(w=>w.path.endsWith('/jobs')).body.spec.template.spec.containers[0].env.find(e=>e.name==='BUILD_REFUSE_OLDER_MODULES')?.value;
+ };
+ assert.equal(await flag({branch:'main',branchChange:change}),'true');
+ assert.equal(await flag({}),undefined);
+});
+test('enqueue tags a branch-change build and keeps it apart from earlier builds of the branch', async()=>{
+ const created=[];const pipeline=buildPipeline({kubernetes:async(path,body)=>{created.push(body);return {status:201,data:body};},config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null});
+ const pilot={project:'sample',stateName:'project-sample',record:{data:{name:'sample',fullName:'o/sample',repositoryId:'1'}}};
+ const event={ref:'refs/heads/main',after:sha,head_commit:{message:'x'}};
+ const plain=await pipeline.enqueue(pilot,event,undefined,true);
+ const tagged=await pipeline.enqueue(pilot,event,undefined,false,{branchChange:{...change,toSha:sha},idSalt:'change:'+change.id});
+ assert.notEqual(plain.build,tagged.build);
+ assert.deepEqual(JSON.parse(created.at(-1).data.state).branchChange,change);
+ assert.equal(JSON.parse(created[0].data.state).branchChange,undefined);
 });

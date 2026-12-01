@@ -222,3 +222,16 @@ test('new backup jobs carry the project record uid',async()=>{
  const env=writes.find(w=>w.kind==='Job').spec.template.spec.containers[0].env;
  assert.deepEqual(env.find(e=>e.name==='BACKUP_RECORD_UID'),{name:'BACKUP_RECORD_UID',value:'uid-current'});
 });
+
+test('after a Production branch change, backups of former Production branches stay restorable; others do not',async()=>{
+ const changed={...pilot,record:{data:{...pilot.record.data,branch:'main',formerProductionBranches:'["PRD"]'}}};
+ const entry=(id,branch,type)=>({id,project:'sample',branch,database:'odoo',version:'20.0',format:'odoo-sql-zip',revision:'a'.repeat(40),
+  sha256:'b'.repeat(64),key:'portal/sample/'+id+'.zip',size:1024,type,createdAt:'2026-12-01T10:00:00Z'});
+ const entries=[entry('update-'+'c'.repeat(32),'PRD','branch-change'),entry('backup-main','main','manual'),entry('backup-feature','feature','manual')];
+ const store={list:async()=>entries,json:async key=>entries.find(e=>e.key.replace(/\.zip$/,'.json')===key)||null};
+ const service=projectBackups({kubernetes:async()=>({status:200,data:{items:[]}}),config,projects:async()=>[changed],hasBuild:async()=>false,store});
+ assert.equal((await service.restoreSource(changed,null,'update-'+'c'.repeat(32))).id,'update-'+'c'.repeat(32));
+ assert.equal((await service.restoreSource(changed,null,'backup-main')).id,'backup-main');
+ await assert.rejects(service.restoreSource(changed,null,'backup-feature'),/unavailable for restore/);
+ assert.match((await service.list('sample')).retention,/Before Production branch change backups 90 days/);
+});

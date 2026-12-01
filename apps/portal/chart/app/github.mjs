@@ -19,6 +19,7 @@ import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRep
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
+import { changeBuildSalt, changeFields, changeOutcome, changeRunning, changeView, productionBranchPreview, productionChange, startProductionChange } from './production-branch.mjs';
 import { productionRollback, rollbackCommit, rollbackMessage } from './project-rollback.mjs';
 import { stagingMails } from './staging-mails.mjs';
 import { storageBreakdown } from './storage-breakdown.mjs';
@@ -1956,7 +1957,9 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       const development = event.ref !== 'refs/heads/' + state.data.branch;
       const refused = development && await developmentLimitReached(pilot, event);
       if (refused) return send(202, await builds.refuse(pilot, event, refused));
-      return send(202, await builds.enqueue(pilot, event, live.data, development));
+      // A push to the new Production branch while its branch change runs carries the change (90-day backup, no live path).
+      const change = !development && !pilot.parentStateName && changeRunning(state.data) && productionChange(state.data);
+      return send(202, await builds.enqueue(pilot, event, live.data, development, change && 'refs/heads/' + change.to === event.ref ? {branchChange: change} : {}));
     }
     if (pilot.dynamic && (live.data.spec.template.metadata.annotations?.['hmlab.io/build-id'] ||
         !live.data.spec.template.spec.volumes.some(volume => volume.name === 'custom-addon'))) {
@@ -2241,6 +2244,11 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
       building: Boolean(deployment?.metadata.annotations?.[buildLock]),
       deleting: Boolean(pilot.record?.data.deleting),
       branchDeletions: pilot.parentStateName ? [] : branchDeletions(pilot.record.data),
+      // Change Production branch (production-branch.mjs): the running or recently finished change, and whether it is offered.
+      productionChange: pilot.dynamic && !pilot.parentStateName ? changeView(state?.data) : null,
+      canChangeProduction: Boolean(pilot.dynamic && !pilot.parentStateName && state?.data.provisioned && !pilot.record?.data.deleting && !subscriptionPaused(state.data) &&
+        !state.data.saasOrderId && !state.data.saasWorkspaceOrderId && state.data.saasDemo !== 'true' && config.provisioning?.buildsEnabled &&
+        config.provisioning.backups?.enabled && config.provisioning.backups.preUpdateBackup !== false),
       canForkStaging: Boolean((!state?.data.saasRestore || state.data.saasPhase==='ready') && !pilot.record?.data.deleting && pilot.dynamic && !pilot.parentStateName && state.data.provisioned && !subscriptionPaused(state.data)),
       staging: await Promise.all(stages.map(stage => describePilot(stagingPilot(pilot, stage), canMonitor))),
       odooVersion: state?.data.odooVersion || '20.0', odooEdition: state?.data.odooEdition || 'Community',
@@ -2581,11 +2589,59 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     void reconcile();
   }
 
+  // Change Production branch: follow the tagged build, then complete the change or put the old branch back.
+  async function patchProjectRecord(pilot, fields, resourceVersion) {
+    const path = projectMaps + '/' + pilot.record.metadata.name;
+    let version = resourceVersion;
+    if (!version) {
+      const current = await catalogRequest(path);
+      if (current.status !== 200) throw Error('Could not read the project record.');
+      version = current.data.metadata.resourceVersion;
+    }
+    const saved = await catalogRequest(path, {metadata:{resourceVersion:version}, data:fields}, 'PATCH');
+    if (saved.status === 409) { const error = Error('The project changed. Review the change again.'); error.status = 409; throw error; }
+    if (saved.status !== 200) throw Error('Could not save the project record.');
+    return saved.data;
+  }
+  async function reconcileProductionChange(name) {
+    const pilot = (await dynamicProjects()).find(p => p.project === name);
+    const change = pilot && productionChange(pilot.record.data);
+    if (change?.phase !== 'building') return;
+    const data = pilot.record.data;
+    const listed = [...await builds.list(data.name, change.to), ...await builds.list(data.name, change.from)];
+    const outcome = changeOutcome(change, listed);
+    const fields = changeFields(data, change, outcome);
+    if (!fields) return;
+    const saved = await patchProjectRecord(pilot, fields, pilot.record.metadata.resourceVersion);
+    if (!['complete', 'revert'].includes(outcome.action)) return;
+    // Then build the old branch: Development checks after a completed change (it shows as Development and can be made
+    // Production again), or Production again after a revert when it moved during the change.
+    try {
+      const after = dynamicPilot(saved);
+      const head = (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(change.from), await installationToken(data.fullName))).commit.sha;
+      const development = outcome.action === 'complete';
+      if (!development && head === change.fromSha) return;
+      await builds.enqueue(after, {repository:{id:data.repositoryId,full_name:data.fullName}, ref:'refs/heads/' + change.from, after:head,
+        head_commit:{message:development ? 'Development checks after ' + change.from + ' left Production' : 'Rebuild ' + change.from + ' after the Production branch change was undone'}},
+        undefined, development, {idSalt:changeBuildSalt(change, development ? 'development' : 'revert')});
+    } catch (error) { console.error('Production branch change: could not queue the build of ' + change.from + ':', error.message); }
+  }
+  if (builds && projectMaps && config.enabled) {
+    const reconcile = async () => {
+      try {
+        for (const pilot of await dynamicProjects()) if (changeRunning(pilot.record.data))
+          await locks.tryRun([projectScope(pilot.project)], () => reconcileProductionChange(pilot.project), {label:'finishing a Production branch change', quiet:true});
+      } catch (error) { console.error('Production branch change:', error.message); }
+      finally { setTimeout(reconcile, 5000).unref(); }
+    };
+    void reconcile();
+  }
+
   const statusPage=projectStatus({config,kubernetes,projects:dynamicProjects,backups});
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -2989,6 +3045,43 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         const [status,body] = req.method === 'POST' && source && source.length <= 255 && target.length <= 255 && source !== target
           ? await locked([envScope(pilot.project, target), envScope(pilot.project, source)],
             {by:session.login, label:'merging ' + source + ' into ' + target}, operation)
+          : await operation();
+        send(status,body);
+      } else if (path === '/api/project-production-branch' && ['GET','POST'].includes(req.method)) {
+        // Change Production branch (production-branch.mjs, docs/PRODUCTION-BRANCH-CHANGE.md). Production keeps its data.
+        if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
+            req.headers['x-hmlab-project'] !== '1' || req.headers['x-hmlab-confirm-project'] !== url.searchParams.get('project')))) {
+          send(403, {error:'Only project administrators can change the Production branch.'}); return true;
+        }
+        const pilot = (await dynamicProjects()).find(p => p.project === url.searchParams.get('project'));
+        if (!pilot || !builds) { send(404, {error:'This project does not support automatic production builds.'}); return true; }
+        const operation = async () => {
+          try {
+            // Re-read under the lock: the record must be the one the change is checked against.
+            const fresh = (await dynamicProjects()).find(p => p.project === pilot.project) || pilot;
+            const preview = await productionBranchPreview({pilot:fresh, target:url.searchParams.get('branch'), stages:stagingEnvironments(fresh.record.data),
+              expired:subscriptionPaused, buildLock, kubernetes, apiRequest, installationToken, listBuilds:(project,branch)=>builds.list(project,branch),
+              hasActive:async project => Boolean(await builds.hasActive(project) || imports && await imports.hasActive(project)),
+              backupsReady:Boolean(backups && config.provisioning.backups?.preUpdateBackup !== false),
+              pendingDeletion:branch => branchDeletions(fresh.record.data).some(r => r.branch === branch && r.phase !== 'completed'),
+              ...(req.method === 'POST' && {confirm:{project:req.headers['x-hmlab-confirm-project'],currentSha:url.searchParams.get('currentSha'),targetSha:url.searchParams.get('targetSha')}})});
+            if (req.method !== 'POST') return [200, preview];
+            let saves = 0;
+            const result = await startProductionChange({data:fresh.record.data, preview, by:session.login,
+              save:fields => patchProjectRecord(fresh, fields, saves++ ? undefined : fresh.record.metadata.resourceVersion),
+              enqueue:async change => {
+                const current = (await dynamicProjects()).find(p => p.project === fresh.project);
+                if (current?.record.data.branch !== change.to) throw Error('The project record did not keep the new Production branch.');
+                return builds.enqueue(current, {repository:{id:current.record.data.repositoryId,full_name:current.record.data.fullName},
+                  ref:'refs/heads/' + change.to, after:change.toSha,
+                  head_commit:{message:'Make ' + change.to + ' the Production branch (was ' + change.from + ') via OdooTec'}},
+                  undefined, false, {branchChange:change, idSalt:changeBuildSalt(change, 'change')});
+              }});
+            return [202, result];
+          } catch (error) { if (error.status) return [error.status,{error:error.message}]; throw error; }
+        };
+        const [status,body] = req.method === 'POST'
+          ? await locked([projectScope(pilot.project)], {by:session.login, label:'changing the Production branch'}, operation)
           : await operation();
         send(status,body);
       } else if (path === '/api/project-rollback' && ['GET','POST'].includes(req.method)) {

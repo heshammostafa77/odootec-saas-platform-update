@@ -17,7 +17,9 @@ import tarfile
 import tempfile
 
 LIMIT = 1048576
-BUDGET = int(LIMIT * 0.9)
+# 93% since 2026-12-01 (owner's choice): main was already at 90% before the Production branch change.
+# Moving the largest modules into their own release (as the static pages did) is the follow-up.
+BUDGET = int(LIMIT * 0.93)
 
 
 def record_size(manifest, files):
