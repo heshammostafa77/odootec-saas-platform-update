@@ -2805,7 +2805,8 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
         await receivePush(req, send);
       } else if (path === '/projects' && req.method === 'GET') {
         if (configured && !session) {
-          redirect('/login');
+          // Fallback page only (the platform UI release normally serves /projects): go straight to GitHub.
+          redirect('/github/login');
           return true;
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

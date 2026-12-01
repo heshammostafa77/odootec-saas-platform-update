@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createCspReportReceiver, inlineScriptHashes, portalPolicy, withPolicy } from '../chart/app/csp.mjs';
 
 const page = name => gunzipSync(readFileSync(new URL('../chart/app/' + name + '.html.gz', import.meta.url))).toString('utf8');
-const pages = ['index', 'login', 'projects', 'infrastructure'];
+const pages = ['index', 'projects', 'infrastructure'];
 
 test('portal pages have no inline event handlers or javascript: URLs', () => {
   for (const name of pages) {

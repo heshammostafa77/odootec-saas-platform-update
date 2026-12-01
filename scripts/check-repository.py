@@ -70,7 +70,7 @@ for raw in names.split(b'\0'):
     if len(blob) > 5 * 1024 * 1024:
         errors.append((name, 'file exceeds the source repository size limit'))
     portal_assets = {'projects.html', 'infrastructure.html', 'infrastructure-ui.js', 'index.html',
-                     'login.html', 'project-monitor.json', 'github.mjs', 'server.mjs',
+                     'project-monitor.json', 'github.mjs', 'server.mjs',
                      'builds.mjs', 'project-workload.mjs', 'project-imports.mjs', 'project-backups.mjs', 'staging-capacity.mjs', 'infrastructure.mjs',
                      'saas-updates.mjs', 'managed-saas.mjs'}
     portal_asset = path.parent == pathlib.PurePosixPath('apps/portal/chart/app') and path.stem in portal_assets
