@@ -77,6 +77,8 @@ data:
 {{ .Files.Get "app/customer-github.mjs" | indent 4 }}
   development-settings.mjs: |
 {{ .Files.Get "app/development-settings.mjs" | indent 4 }}
+  python-deps.mjs: |
+{{ .Files.Get "app/python-deps.mjs" | indent 4 }}
   csp.mjs: |
 {{ .Files.Get "app/csp.mjs" | indent 4 }}
   pod-hardening.mjs: |

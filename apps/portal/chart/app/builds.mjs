@@ -13,6 +13,7 @@ import { odooRuntime } from './odoo-runtime.mjs';
 import { resumeStaging, stoppedAnnotation } from './staging-idle.mjs';
 import { DEVELOPMENT_BRANCH, DEVELOPMENT_BUILT_AT, DEVELOPMENT_OF, developmentFailure, developmentResources, developmentSettings } from './development-instances.mjs';
 import { effectiveDevelopmentSettings } from './development-settings.mjs';
+import { cacheName, checkRequirements, dependencyJob, dependencyKey, dependencySettings, pipFailure, publishedResult, rootRequirements, unsupportedReason, validImage } from './python-deps.mjs';
 
 export const buildLock = 'hmlab.io/build-lock';
 export const buildJobRetention = settings => {
@@ -56,12 +57,20 @@ const runner10 = readFileSync(new URL('./build-runner-10.py', import.meta.url), 
 const requirementsMessages = {
   blocked: 'requirements.txt contains Python dependencies. Automatic pip installation is disabled. Use an administrator-built Odoo image.',
   empty: 'requirements.txt is empty. No packages were installed.',
-  absent: 'No requirements.txt was found at the repository root. No packages were installed.'
+  absent: 'No requirements.txt was found at the repository root. No packages were installed.',
+  installed: 'requirements.txt packages were installed and added to this build\'s Odoo image.',
+  cached: 'requirements.txt is unchanged; the Odoo image with its packages was reused.',
+  failed: 'requirements.txt packages could not be installed.',
+  invalid: 'requirements.txt was refused.'
 };
 function requirementsOutcome(output) {
   if (output.includes('Python requirements need an administrator-built base image; automatic pip installation is not enabled')) return 'blocked';
-  return /^HMLAB_REQUIREMENTS:(blocked|empty|absent)\s*$/m.exec(output)?.[1];
+  return /^HMLAB_REQUIREMENTS:(blocked|empty|absent|installed)\s*$/m.exec(output)?.[1];
 }
+// The pod template annotation that names the platform Odoo image a project's Python package image was built on,
+// so a later build starts again from the platform image instead of stacking package layers.
+export const baseImageAnnotation = 'hmlab.io/base-image';
+const tailText = (text, limit) => text.length > limit ? '[earlier lines omitted]\n' + text.slice(-limit) : text;
 
 // One readable line for the build card: failed test names, else the real exception (not the runner's
 // CalledProcessError wrapper), else the last Odoo ERROR line. Secrets never reach build records.
@@ -143,6 +152,11 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   if (!settings) return null;
   const ns = settings.namespace;
   const developmentInstances = developmentSettings(settings);
+  // Odoo.sh-style requirements.txt (python-deps.mjs); null when disabled.
+  const pythonDeps = dependencySettings(settings);
+  const depsJobs = pythonDeps && '/apis/batch/v1/namespaces/' + pythonDeps.namespace + '/jobs';
+  const depsMaps = pythonDeps && '/api/v1/namespaces/' + pythonDeps.namespace + '/configmaps';
+  const depsPods = pythonDeps && '/api/v1/namespaces/' + pythonDeps.namespace + '/pods';
   // Validated at startup so a bad value can never stop a rollout that is already in maintenance.
   const localSnapshots = settings.buildLocalSnapshots ?? 2;
   // Odoo.sh-style Staging data: 'rebuild' copies Production only on Rebuild, 'always' on every Staging build.
@@ -293,6 +307,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       chunks.push(chunk);
     }
     const archive = Buffer.concat(chunks);
+    let requirements = null;
+    try { requirements = rootRequirements(archive); } catch { /* The build runner reports an unreadable archive. */ }
     const parts = [];
     for (let offset = 0, index = 0; offset < archive.length; offset += 384 * 1024, index++) {
       const part = 'part-' + String(index).padStart(3, '0');
@@ -305,7 +321,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await create(maps, 'ConfigMap', state.id + '-runner', state, { immutable: true, data: {
       'runner.py': runner, ...(odooRuntime(state.version).legacy && { 'runner10.py': runner10 }), 'archive.json': JSON.stringify({ sha256: hash(archive), parts: parts.map(p => p.part) })
     } });
-    return parts;
+    return { parts, requirements };
   }
   function sourceSpec(state) {
     return {
@@ -468,7 +484,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const spec = sourceSpec(state);
     const runtime = odooRuntime(state.version);
     return { name: 'source', image: state.image, command: [runtime.python, '/runner/' + runtime.buildRunner, 'extract'], volumeMounts: spec.mounts,
-      env: [{ name: 'PREVIOUS_MODULES', value: JSON.stringify(state.previousModules) }],
+      env: [{ name: 'PREVIOUS_MODULES', value: JSON.stringify(state.previousModules) },
+        // The runner accepts requirements.txt only when this build's image has exactly these packages installed.
+        ...(state.requirementsSha256 && state.baseImage && state.image !== state.baseImage ? [{ name: 'BUILD_REQUIREMENTS_SHA256', value: state.requirementsSha256 }] : [])],
       resources: { requests: { cpu: '50m', memory: '64Mi' }, limits: { cpu: '1', memory: '256Mi' } },
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } } };
   }
@@ -605,6 +623,100 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     state.failureReason = message.split('\n')[0];
     return message;
   }
+  // Odoo.sh-style requirements.txt (python-deps.mjs). Returns { stopped } when it saved a new phase, or undefined to go on
+  // with the checks on state.image: the platform image, or the project's image with its packages (cached per file).
+  async function pythonPackages(record, state, content, data) {
+    delete state.requirementsSha256;
+    const file = content && checkRequirements(content); 
+    if (!file || (!file.error && !file.packages.length)) return;
+    const at = new Date().toISOString();
+    const unsupported = unsupportedReason(pythonDeps, data, state.version, state.baseImage);
+    // Not available here: the build runner refuses requirements.txt as before ("administrator-built image").
+    if (unsupported) {
+      if (pythonDeps) state.dependencyCheck = { outcome: 'blocked', at, detail: unsupported };
+      return;
+    }
+    if (file.error) {
+      state.dependencyCheck = { outcome: 'invalid', at, detail: file.error };
+      await save(record, state, 'failed', file.error);
+      return { stopped: true };
+    }
+    const key = dependencyKey(state.baseImage, file.sha256);
+    state.requirementsSha256 = file.sha256;
+    const cached = await k(maps + '/' + cacheName(key));
+    if (cached.status === 200 && cached.data?.data?.key === key && validImage(pythonDeps, state.project, cached.data.data.image)) {
+      state.image = cached.data.data.image;
+      // Back from 'installing': keep this build's own pip log.
+      if (!(state.dependencyCheck?.outcome === 'installed' && state.dependencyCheck.key === key)) {
+        let packages = [];
+        try { packages = JSON.parse(cached.data.data.packages || '[]'); } catch { /* shown without the list */ }
+        state.dependencyCheck = { outcome: 'cached', at, key, packages: Array.isArray(packages) ? packages.slice(0, 200) : [] };
+      }
+      return;
+    }
+    // An entry that does not match (another builder version, edited by hand) is replaced by this build's result.
+    if (cached.status === 200) await checked(maps + '/' + cacheName(key), undefined, 'DELETE', [200, 404]);
+    else if (cached.status !== 404) throw Error('Could not read the Python package cache (' + cached.status + ')');
+    const name = state.id + '-deps';
+    const labels = { 'hmlab.io/project': state.environment, 'hmlab.io/python-deps': 'true' };
+    let created = await k(depsJobs, dependencyJob(pythonDeps, { name, labels, baseImage: state.baseImage, project: state.project, key,
+      requirementsSha256: file.sha256 }), 'POST');
+    if (created.status === 409) created = await k(depsJobs + '/' + name);
+    if (![200, 201].includes(created.status) || !created.data?.metadata?.uid) throw Error('Could not start the Python package installation (' + created.status + ')');
+    // Owned by the Job, so it is removed with it (the Job's pod waits until it exists).
+    await checked(depsMaps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name, labels,
+      ownerReferences: [{ apiVersion: 'batch/v1', kind: 'Job', name, uid: created.data.metadata.uid }] }, immutable: true,
+      data: { 'requirements.txt': content.toString('utf8') } }, 'POST', [201, 409]);
+    state.dependencyKey = key;
+    delete state.dependencyCheck;
+    await save(record, state, 'installing', 'Installing Python packages from requirements.txt');
+    return { stopped: true };
+  }
+  async function installing(record, state) {
+    if (!pythonDeps || !state.dependencyKey) return save(record, state, 'failed', 'Python package installation is no longer enabled. Retry the build.');
+    const name = state.id + '-deps';
+    const job = await k(depsJobs + '/' + name);
+    if (job.status === 404) return save(record, state, 'failed', 'The Python package installation was removed before it finished. Retry the build.');
+    if (job.status !== 200) throw Error('Could not read the Python package installation (' + job.status + ')');
+    const failed = job.data.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True');
+    if (!job.data.status?.succeeded && !failed) return;
+    const pods = await checked(depsPods + '?labelSelector=' + encodeURIComponent('job-name=' + name));
+    const pod = pods.items.find(item => item.metadata.ownerReferences?.some(owner => owner.kind === 'Job' && owner.uid === job.data.metadata?.uid)) || null;
+    const read = async (container, lines) => {
+      if (!pod) return '';
+      const result = await k(depsPods + '/' + encodeURIComponent(pod.metadata.name) + '/log?' + new URLSearchParams({ container, tailLines: String(lines), limitBytes: '65536' }),
+        undefined, 'GET', { plainText: true, maxResponseBytes: 70000 });
+      return result.status === 200 && typeof result.data === 'string' ? redactLog(result.data) : '';
+    };
+    const pip = await read('install', 300);
+    const at = new Date().toISOString();
+    if (failed) {
+      const statuses = [...(pod?.status?.initContainerStatuses || []), ...(pod?.status?.containerStatuses || [])];
+      const install = statuses.find(c => c.name === 'install')?.state?.terminated;
+      const publish = await read('publish', 40);
+      const deadline = job.data.status.conditions.find(c => c.type === 'Failed' && c.status === 'True')?.reason === 'DeadlineExceeded';
+      const reason = statuses.some(c => c.state?.terminated?.reason === 'OOMKilled') ? 'pip ran out of memory. Remove large packages or contact support.'
+        : deadline ? 'the installation took longer than ' + Math.round(pythonDeps.timeoutSeconds / 60) + ' minutes.'
+        : !pod ? 'the installation could not start. Retry in a few minutes.'
+        : install?.exitCode ? (pipFailure(pip) || 'pip failed.')
+        : (pipFailure(publish) || 'the packages could not be added to the Odoo image.');
+      const log = tailText([pip && '[pip]\n' + pip, publish && '[publish]\n' + publish].filter(Boolean).join('\n'), 12000);
+      state.dependencyCheck = { outcome: 'failed', at, detail: reason, log };
+      state.failureLogs = { ...(state.failureLogs || {}), deps: log };
+      state.failureReason = 'Python packages could not be installed';
+      return save(record, state, 'failed', 'Python packages could not be installed: ' + reason);
+    }
+    const result = publishedResult(await read('publish', 20));
+    if (!result || !validImage(pythonDeps, state.project, result.image))
+      return save(record, state, 'failed', 'The Odoo image with the Python packages could not be verified. Retry the build.');
+    await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: cacheName(state.dependencyKey),
+      labels: { 'hmlab.io/project': state.project, 'hmlab.io/python-deps-cache': 'true' } }, immutable: true,
+      data: { key: state.dependencyKey, image: result.image, base: state.baseImage, requirementsSha256: state.requirementsSha256 || '',
+        packages: JSON.stringify(result.packages), createdAt: at } }, 'POST', [201, 409]);
+    state.dependencyCheck = { outcome: 'installed', at, key: state.dependencyKey, packages: result.packages, log: tailText(pip, 12000) };
+    // Back to the start: the queued step finds the image in the cache and runs the checks on it.
+    return save(record, state, 'queued', 'Python packages installed; starting checks');
+  }
   async function route(state, maintenance, suspended = false) {
     const target = suspended ? 'subscription-expired' : (maintenance || state.restoreBootstrap) ? 'build-maintenance' : state.environment + '-odoo';
     await setEnvironmentBackend(k,ns,state.environment,target);
@@ -638,7 +750,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     spec.initContainers = [extraction(state)];
     spec.securityContext = { ...spec.securityContext, fsGroup: 26 };
     const app = spec.containers.find(c => c.name === 'odoo');
-    if (state.imageFrom && app.image === state.imageFrom) app.image = state.image;
+    if (state.image) app.image = state.image;
     app.volumeMounts = (app.volumeMounts ?? []).filter(v => !['custom-addon', 'source', 'runner', 'bundle'].includes(v.name));
     app.volumeMounts.push({ name: 'source', mountPath: '/mnt/project-addons', subPath: 'addons', readOnly: true });
     app.args = app.args.filter(arg => !arg.startsWith('--addons-path='));
@@ -649,7 +761,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (app.readinessProbe?.httpGet?.path === '/web/login?db=odoo') app.readinessProbe = { tcpSocket: { port: 8069 }, periodSeconds: 5 };
     hardenOdooPod(spec, state.version);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
-      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
+      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id, [baseImageAnnotation]: state.baseImage || state.image };
     return template;
   }
   // A live Development instance (development-instances.mjs): the instance's own Deployment frame with this build's
@@ -687,7 +799,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       install];
     hardenOdooPod(spec, state.version);
     template.metadata.annotations = { ...template.metadata.annotations, 'hmlab.io/git-revision': state.sha,
-      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id };
+      'hmlab.io/git-message': state.commitMessage, 'hmlab.io/build-id': state.id, [baseImageAnnotation]: state.baseImage || state.image };
     return template;
   }
   async function deployDevelopment(record, state, environment) {
@@ -781,14 +893,14 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     if (terminal.has(state.phase)) return;
     const environment = await resolveEnvironment(state);
     if (!environment || environment.record.data.deleting) {
-      if (['queued', 'checking', 'checked'].includes(state.phase)) return save(record, state, 'superseded', 'Project removed or branch no longer configured');
+      if (['queued', 'installing', 'checking', 'checked'].includes(state.phase)) return save(record, state, 'superseded', 'Project removed or branch no longer configured');
       throw Error('Project disappeared during rollout; manual recovery required');
     }
-    if(environment.branchDeleted&&(['queued','checking','checked'].includes(state.phase)||state.development&&state.phase==='deploying'))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
+    if(environment.branchDeleted&&(['queued','installing','checking','checked'].includes(state.phase)||state.development&&state.phase==='deploying'))return save(record,state,'superseded','Branch deleted; checks stopped before live database changes');
     const inactive = subscriptionPaused(environment.record.data);
     // Production builds only for the branch that feeds Production now (a Production branch change moves it).
     if (!state.development && !state.pinned && state.environment === state.project && environment.record.data.branch && environment.record.data.branch !== state.branch &&
-        ['queued', 'checking', 'checked'].includes(state.phase))
+        ['queued', 'installing', 'checking', 'checked'].includes(state.phase))
       return save(record, state, 'superseded', state.branch + ' is no longer the Production branch; Production was not changed');
     if (state.phase === 'queued') {
       if (state.branchChange && !updateBackupRequired({ ...state, fresh: false }))
@@ -838,7 +950,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       }
       if (!state.postgresImage) throw Error('Could not identify the project PostgreSQL image');
       const app = deployment.spec.template.spec.containers.find(c => c.name === 'odoo');
-      state = { ...state, fresh: state.development || !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], previous: clone(deployment.spec), image: app.image,
+      // The platform image this environment runs on, without any Python package layer of an earlier build.
+      const baseImage = deployment.spec.template.metadata.annotations?.[baseImageAnnotation] || app.image;
+      state = { ...state, fresh: state.development || !deployment.spec.template.metadata.annotations?.['hmlab.io/git-revision'], previous: clone(deployment.spec), image: baseImage, baseImage,
         previousModules: state.development ? [] : ['hmlab_build_probe'],
         // The branch's own Settings, or the project defaults (development-settings.mjs).
         ...(() => { const own = effectiveDevelopmentSettings(environment.record.data, state.branch);
@@ -858,8 +972,9 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       // state.previous, so a failed rollout restores it.
       if (!state.development && state.environment !== state.project) {
         const production = await k(deployments + '/' + state.project + '-odoo');
-        const image = production.status === 200 && production.data?.spec?.template?.spec?.containers?.find(c => c.name === 'odoo')?.image;
-        if (image && image !== app.image && /@sha256:[a-f0-9]{64}$/.test(image)) state = { ...state, image, imageFrom: app.image };
+        const template = production.status === 200 && production.data?.spec?.template;
+        const image = template && (template.metadata?.annotations?.[baseImageAnnotation] || template.spec?.containers?.find(c => c.name === 'odoo')?.image);
+        if (image && image !== baseImage && /@sha256:[a-f0-9]{64}$/.test(image)) state = { ...state, image, baseImage: image };
       }
       const sizing = state.environment === state.project && environment.record.data.saasSizing;
       const storage = withGrowableStorage(state.environment !== state.project ? {...settings,...stagingStorage(settings)} : sizing
@@ -904,7 +1019,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         if (!production.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
           return save(record, state, 'failed', 'Production PostgreSQL is not ready, so no fresh copy was taken. Retry when Production is healthy.');
       }
-      state.parts = await packageSource(state);
+      const source = await packageSource(state);
+      state.parts = source.parts;
+      const packages = await pythonPackages(record, state, source.requirements, environment.record.data);
+      if (packages?.stopped) return;
       await create('/apis/networking.k8s.io/v1/namespaces/' + ns + '/networkpolicies', 'NetworkPolicy', state.environment + '-build-health', state, {
         spec: { podSelector: { matchLabels: { 'hmlab.io/project': state.environment } }, policyTypes: ['Ingress'], ingress: [{
           from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': process.env.NAMESPACE } } }], ports: [{ port: proxyMode(deployment)==='envoy-only'?8069:8080 }]
@@ -923,6 +1041,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       await job(state, 'check');
       return save(record, state, 'checking', 'Checking syntax, modules and tests against an isolated database');
     }
+    if (state.phase === 'installing') return installing(record, state);
     if (state.phase === 'copying') {
       const status = await jobStatus(state.id + '-copy');
       if (status === 'failed') return save(record, state, 'failed', 'Could not copy the Production database; Staging was not changed. ' + await explain(state, 'copy'));
@@ -937,7 +1056,8 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + state.id + '-check'));
       const log = await k(core + '/pods/' + pods.items[0].metadata.name + '/log?container=source&tailLines=5', undefined, 'GET', { plainText: true });
       const requirements = requirementsOutcome(String(log.data));
-      if (requirements) state.dependencyCheck = { outcome: requirements, at: new Date().toISOString() };
+      if (requirements && !(requirements === 'installed' && ['installed', 'cached'].includes(state.dependencyCheck?.outcome)))
+        state.dependencyCheck = { outcome: requirements, at: new Date().toISOString() };
       state.modules = JSON.parse(String(log.data).split('\n').find(line => line.startsWith('BUILD_MODULES:')).slice(14));
       if (!state.development) {
         // Unreadable or missing plan: no live rollout, the full maintenance path runs.
@@ -1260,12 +1380,18 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const context = 'Build ' + state.id;
     const unavailable = { pod: null, logs: '', context, message: 'No dependency check output is available for this build. The check may be pending or its logs may have expired.' };
     if (!/^build-[a-f0-9]{32}$/.test(state.id)) return unavailable;
-    const format = (outcome, at) => {
+    const format = (outcome, at, check = {}) => {
       if (!Object.hasOwn(requirementsMessages, outcome) || !Number.isFinite(Date.parse(at))) return unavailable;
-      const level = outcome === 'blocked' ? 'ERROR' : 'INFO';
-      return { pod: null, context, logs: new Date(at).toISOString() + ' ' + level + ' ' + requirementsMessages[outcome] };
+      const level = ['blocked', 'failed', 'invalid'].includes(outcome) ? 'ERROR' : 'INFO';
+      const stamp = new Date(at).toISOString() + ' ' + level + ' ';
+      const lines = [stamp + (outcome === 'blocked' && check.detail ? 'requirements.txt contains Python dependencies. ' + check.detail : requirementsMessages[outcome])];
+      if (check.detail && outcome !== 'blocked') lines.push(stamp + String(check.detail).slice(0, 500));
+      if (Array.isArray(check.packages) && check.packages.length) lines.push(stamp + 'Packages added to the Odoo image: ' + check.packages.join(', '));
+      if (typeof check.log === 'string' && check.log) lines.push('', publicText(check.log));
+      return { pod: null, context, logs: lines.join('\n') };
     };
-    if (state.dependencyCheck) return format(state.dependencyCheck.outcome, state.dependencyCheck.at);
+    if (state.phase === 'installing') return { pod: null, context, logs: '', message: 'Python packages from requirements.txt are being installed.' };
+    if (state.dependencyCheck) return format(state.dependencyCheck.outcome, state.dependencyCheck.at, state.dependencyCheck);
     if (state.phase === 'failed' && requirementsOutcome(state.message || '') === 'blocked') {
       return format('blocked', state.updatedAt || state.createdAt);
     }
@@ -1292,6 +1418,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const phases = ['copy', 'check', 'backup', 'refresh', 'upgrade', 'restore'];
     const last = Math.max(0, phases.indexOf(state.jobType || 'check'));
     const sections = [], diagnostics = [];
+    // pip output of this build (its own pod lives in the builder namespace); a cached image has none.
+    if (state.dependencyCheck?.log) sections.push('[pip / requirements.txt]\n' + state.dependencyCheck.log);
+    else if (state.dependencyCheck?.outcome === 'cached') sections.push('[pip / requirements.txt]\n' + requirementsMessages.cached +
+      (state.dependencyCheck.packages?.length ? '\nPackages: ' + state.dependencyCheck.packages.join(', ') : ''));
     for (const phase of phases.slice(0, last + 1)) {
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + id + '-' + phase));
       if (!pods.items.length) {
@@ -1331,7 +1461,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     const now = new Date().toISOString();
     const state = { ...old, id: 'build-' + hash(id + ':' + now).slice(0, 32), phase: 'queued',
       createdAt: now, updatedAt: now, enteredAt: now, message: 'Checks queued for the same immutable commit' };
-    for (const key of ['history', 'before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase',
+    for (const key of ['history', 'before', 'failureMessage', 'failureReason', 'failureLogs', 'noDatabaseChange', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'dependencyKey', 'requirementsSha256', 'dependencyCheck',
       ...(firstBuild ? ['jobType', 'backup', 'updateBackup', 'databaseWaitStartedAt', 'dependencyCheck'] : [])]) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id };
@@ -1355,7 +1485,7 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       ...(type === 'staging' && { freshData: true }),
       // A Development Rebuild starts on a new database, also for "Update the existing build" (Odoo.sh).
       ...(type === 'development' && { developmentReset: true }) };
-    for (const key of ['history', 'before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck']) delete state[key];
+    for (const key of ['history', 'before', 'jobType', 'backup', 'updateBackup', 'noDatabaseChange', 'failureMessage', 'failureReason', 'failureLogs', 'live', 'modulePlan', 'restartedInPlace', 'warnings', 'emptyDatabase', 'databaseWaitStartedAt', 'dependencyCheck', 'dependencyKey', 'requirementsSha256']) delete state[key];
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }

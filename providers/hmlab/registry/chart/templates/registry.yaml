@@ -1,3 +1,30 @@
+{{- define "registry.nginx" -}}
+{{- $deps := "" }}
+{{- with .Values.depsPush }}{{ if .enabled }}
+{{- $repo := required "Set depsPush.repository" .repository }}
+{{- $deps = printf `# The registry receives the request URI as sent: refuse anything that could resolve outside the builder's path.
+    # Server level, because limit_except below would skip a location-level rewrite check for writes.
+    if ($request_uri ~ "^/v2/%s(/.*)?(\.\.|%%2[eEfF]|%%5[cC]|//)") { return 400; }
+    location /v2/%s/ {
+      auth_basic "HMLAB Registry";
+      auth_basic_user_file /auth/htpasswd;
+      limit_except GET HEAD {
+        auth_basic_user_file /auth/deps-push-htpasswd;
+      }
+      add_header Docker-Distribution-API-Version "registry/2.0" always;
+      proxy_set_header Host $http_host;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_request_buffering off;
+      proxy_read_timeout 900s;
+      proxy_send_timeout 900s;
+      proxy_pass http://127.0.0.1:5000;
+    }` $repo $repo }}
+{{- end }}{{ end }}
+{{- .Files.Get "files/nginx.conf" | replace "#DEPS_PUSH_LOCATION" $deps }}
+{{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -17,7 +44,7 @@ metadata:
   name: {{ .Release.Name }}-proxy
 data:
   nginx.conf: |
-{{ .Files.Get "files/nginx.conf" | indent 4 }}
+{{ include "registry.nginx" . | indent 4 }}
 
 ---
 apiVersion: apps/v1
@@ -36,7 +63,7 @@ spec:
       labels:
         app.kubernetes.io/name: {{ .Release.Name }}
       annotations:
-        checksum/proxy: {{ (.Files.Get "files/nginx.conf") | sha256sum | quote }}
+        checksum/proxy: {{ include "registry.nginx" . | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -146,6 +173,15 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.gateway.dataPlaneNamespace }}
       ports:
         - port: 8080
+    {{- range .Values.extraIngressNamespaces }}
+    # In-cluster clients (for example the Python package builder) reach the proxy directly, not through the Gateway.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . }}
+      ports:
+        - port: 8080
+    {{- end }}
   egress: []
 {{- $routes := list (dict "name" .Release.Name "host" .Values.host "listener" .Values.gateway.listener) }}
 {{- with .Values.legacyRoute.host }}

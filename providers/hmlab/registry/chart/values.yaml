@@ -18,3 +18,9 @@ resources:
     memory: 128Mi
   limits:
     memory: 512Mi
+# Project Python package images (docs/PYTHON-REQUIREMENTS.md): the auth Secret then also needs deps-push-htpasswd
+# (only the builder account), and that account must be in htpasswd to read base images.
+depsPush:
+  enabled: false
+  repository: project-deps
+extraIngressNamespaces: []

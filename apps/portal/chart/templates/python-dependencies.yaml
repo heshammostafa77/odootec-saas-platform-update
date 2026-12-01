@@ -1,0 +1,250 @@
+{{- define "python-deps.proxy-conf" -}}
+resolver {{ .resolver | default "kube-dns.kube-system.svc.cluster.local" }} valid=60s ipv6=off;
+resolver_timeout 10s;
+proxy_cache_path /var/cache/nginx/pypi levels=1:2 keys_zone=pypi:32m max_size={{ .cacheSize | default "4g" }} inactive=30d use_temp_path=off;
+server {
+  listen 8080;
+  access_log off;
+  client_max_body_size 1k;
+  set $pypi pypi.org;
+  set $files files.pythonhosted.org;
+  proxy_http_version 1.1;
+  proxy_ssl_server_name on;
+  proxy_ssl_verify on;
+  proxy_ssl_verify_depth 4;
+  proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+  proxy_connect_timeout 15s;
+  proxy_read_timeout 120s;
+  proxy_cache pypi;
+  proxy_cache_lock on;
+  proxy_cache_lock_timeout 120s;
+  proxy_cache_revalidate on;
+  proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+  proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+  proxy_hide_header Set-Cookie;
+  proxy_set_header Host $proxy_host;
+  proxy_set_header Accept-Encoding identity;
+  proxy_set_header Authorization "";
+  proxy_set_header Cookie "";
+  location = /healthz { return 200 'ok'; }
+  location /simple/ {
+    limit_except GET HEAD { deny all; }
+    proxy_pass https://$pypi;
+    proxy_cache_key pypi$request_uri|$http_accept;
+    proxy_cache_valid 200 10m;
+    sub_filter_types application/vnd.pypi.simple.v1+json application/vnd.pypi.simple.v1+html;
+    sub_filter 'https://files.pythonhosted.org/' 'http://$http_host/files/';
+    sub_filter_once off;
+  }
+  location /files/ {
+    limit_except GET HEAD { deny all; }
+    rewrite ^/files/(.*)$ /$1 break;
+    proxy_pass https://$files;
+    proxy_cache_key files$request_uri;
+    proxy_cache_valid 200 30d;
+  }
+  location / { return 404; }
+}
+{{- end }}
+{{- /*
+Odoo.sh-style requirements.txt (docs/PYTHON-REQUIREMENTS.md, apps/portal/chart/app/python-deps.mjs).
+A namespace of its own for the package builder pods: pip runs repository input here, so nothing in this namespace can
+reach project databases, the Kubernetes API or the internet, except the PyPI proxy (pypi.org and
+files.pythonhosted.org over verified HTTPS) and the image registry for the publish step.
+Created by hand once (never in Git): the push Secret (keys username, password: a registry account that can push
+only under registry.repository/) and a copy of the registry pull Secret.
+*/}}
+{{- with .Values.github.provisioning.pythonDependencies }}
+{{- if .enabled }}
+{{- $ns := required "Set github.provisioning.pythonDependencies.namespace" .namespace }}
+{{- $proxy := .proxy | default dict }}
+{{- $registry := required "Set github.provisioning.pythonDependencies.registry" .registry }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Release.Name }}-python-deps
+  namespace: {{ $ns }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}-python-deps
+  namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Release.Name }}-python-deps
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Release.Name }}
+    namespace: {{ $.Release.Namespace }}
+---
+# The trusted publish step (python3 -I, standard library only).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .publisherConfigMap | default "python-deps-publisher" }}
+  namespace: {{ $ns }}
+data:
+  deps-publisher.py: |
+{{ $.Files.Get "app/deps-publisher.py" | indent 4 }}
+---
+# Nothing in this namespace accepts or opens connections unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: python-deps-builder
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels: {hmlab.io/python-deps-builder: "true"}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: pypi-proxy}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ required "Set pythonDependencies.registry.namespace" $registry.namespace }}}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: {{ required "Set pythonDependencies.registry.release" $registry.release }}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pypi-proxy
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: pypi-proxy}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {hmlab.io/python-deps-builder: "true"}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    # HTTPS to the internet only; private and link-local networks stay unreachable.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+      ports: [{port: 443, protocol: TCP}]
+---
+# Read-only PyPI proxy (same rules as the CI runner's providers/hmlab/ci-runner/vm/pkg-cache.conf): it fetches only
+# from pypi.org and files.pythonhosted.org, with TLS verification, and builders cannot store anything in it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pypi-proxy
+  namespace: {{ $ns }}
+data:
+  default.conf: |
+{{ include "python-deps.proxy-conf" $proxy | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pypi-proxy
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: pypi-proxy}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pypi-proxy}
+      annotations:
+        checksum/config: {{ include "python-deps.proxy-conf" $proxy | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          # An unprivileged nginx (uid 101, port 8080), e.g. nginxinc/nginx-unprivileged, pinned by digest.
+          image: {{ required "Set github.provisioning.nginxImage" $.Values.github.provisioning.nginxImage | quote }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: cache, mountPath: /var/cache/nginx}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: pypi-proxy}
+        - name: cache
+          emptyDir: {sizeLimit: {{ $proxy.volumeSize | default "5Gi" }}}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pypi-proxy
+  namespace: {{ $ns }}
+spec:
+  selector: {app.kubernetes.io/name: pypi-proxy}
+  ports:
+    - {port: 8080, targetPort: http}
+{{- end }}
+{{- end }}

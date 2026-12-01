@@ -29,6 +29,20 @@ github:
     # Live Development instances (docs/ENVIRONMENT-LIFECYCLE.md): each passed Development build runs its own Odoo.
     developmentInstances:
       enabled: true
+    # Odoo.sh-style requirements.txt (docs/PYTHON-REQUIREMENTS.md): packages become one layer on the project's Odoo image,
+    # built in hmlab-python-deps (pip there reaches only the PyPI proxy). Secrets created by hand, see that document.
+    pythonDependencies:
+      enabled: true
+      namespace: hmlab-python-deps
+      indexUrl: http://pypi-proxy.hmlab-python-deps.svc:8080/simple/
+      registry:
+        host: registry.dev.odootec.com
+        url: http://hmlab-registry.hmlab-platform.svc
+        namespace: hmlab-platform
+        release: hmlab-registry
+        repository: project-deps
+        pushSecret: hmlab-python-deps-push
+        pullSecret: hmlab-registry-pull
     namespace: hmlab-projects
     buildsEnabled: true
     backups:

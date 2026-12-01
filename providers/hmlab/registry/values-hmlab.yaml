@@ -7,3 +7,7 @@ gateway:
 storage:
   className: hmlab-registry-local
   size: 50Gi
+depsPush:
+  enabled: true
+  repository: project-deps
+extraIngressNamespaces: [hmlab-python-deps]

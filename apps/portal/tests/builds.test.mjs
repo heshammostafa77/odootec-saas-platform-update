@@ -1200,7 +1200,7 @@ test('a Staging build checks and rolls out on Production\'s newer platform image
   };
   const updated=await run(newer);
   assert.equal(updated.state.image,newer);
-  assert.equal(updated.state.imageFrom,'pinned-image');
+  assert.equal(updated.state.baseImage,newer);
   assert.deepEqual([...new Set(updated.images)],[newer]);
   const candidate=updated.f.pipeline.candidate({...updated.state,previous});
   assert.equal(candidate.spec.containers.find(c=>c.name==='odoo').image,newer);
@@ -1208,7 +1208,7 @@ test('a Staging build checks and rolls out on Production\'s newer platform image
   for (const same of ['pinned-image','not-a-digest:latest']) {
     const kept=await run(same);
     assert.equal(kept.state.image,'pinned-image');
-    assert.equal(kept.state.imageFrom,undefined);
+    assert.equal(kept.state.baseImage,'pinned-image');
   }
 });
 test('Production builds keep their own image',async t=>{
