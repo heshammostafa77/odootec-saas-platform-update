@@ -23,6 +23,7 @@ test('user actions lock only their own project or environments and name who is a
   route("path === '/api/project-merge'", /locked\(\[envScope\(pilot\.project, target\), envScope\(pilot\.project, source\)\]/);
   route("path === '/api/staging-environment' && req.method === 'DELETE'", /locked\(\[envScope\(url\.searchParams\.get\('project'\),stagingBranch\)\]/);
   route("path === '/api/staging-fork'", /locked\(\[envScope\(pilot\.project, branch\), envScope\(pilot\.project, pilot\.record\.data\.branch\), CAPACITY\]/);
+  route("path === '/api/development-branch'", /locked\(\[envScope\(pilot\.project, branch\)\]/);
   route("url.searchParams.has('rename')", /locked\(\[projectScope\(url\.searchParams\.get\('project'\)\)\]/);
   route("const [status, body] = await locked([CAPACITY], {by:session.login, label:'creating project '", /CAPACITY/);
 });

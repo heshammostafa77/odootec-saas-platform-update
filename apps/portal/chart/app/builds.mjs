@@ -1255,7 +1255,13 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     return false;
   };
   // Development branches that were actually built (refused pushes do not count toward the limit).
-  const builtDevelopmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development&&!s.refused).map(s=>s.branch))];
+  // With `sinceMs`, only branches whose latest Development build is newer than that age count (Odoo.sh-style expiry:
+  // a branch with no build for the retention window stops counting toward the limit; a new push counts it again).
+  const builtDevelopmentBranches=async(project,sinceMs=0,now=Date.now())=>{
+    const newest=new Map();
+    for(const r of await all()){const s=JSON.parse(r.data.state);if(s.project!==project||!s.development||s.refused)continue;const at=Date.parse(s.createdAt)||0;if(at>(newest.get(s.branch)||0))newest.set(s.branch,at);}
+    return [...newest].filter(([,at])=>!sinceMs||now-at<=sinceMs).map(([branch])=>branch);
+  };
   const developmentBranches=async project=>[...new Set((await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.development).map(s=>s.branch))];
   // Newest non-Development build per environment, for the Staging idle stop.
   async function latestByEnvironment() {
