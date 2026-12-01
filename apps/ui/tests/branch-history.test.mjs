@@ -131,5 +131,5 @@ test('a Development branch without an instance never shows the Production status
  assert.equal(idle.name,live.name);assert.equal(idle.ready,false);assert.equal(idle.revision,'');assert.equal(idle.host,'');assert.equal(idle.canShell,false);
  assert.notEqual(branchIndicator(live,idle,{name:'dev-x',revision:'f00d'},'Development',[]).label,'Running');
  assert.equal(connectHref(live,idle,'Development'),null);
- assert.match(readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8'),/kind==='Development'\?idleDevelopmentEnvironment\(project\):project/);
+ assert.match(readFileSync(new URL('../src/Workspace.tsx',import.meta.url),'utf8'),/kind==='Development'\?idleDevelopmentEnvironment\(project,branch\):project/);
 });

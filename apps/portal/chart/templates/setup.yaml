@@ -129,6 +129,10 @@ data:
 {{ .Files.Get "app/project-history.mjs" | indent 4 }}
   project-merge.mjs: |
 {{ .Files.Get "app/project-merge.mjs" | indent 4 }}
+  branch-releases.mjs: |
+{{ .Files.Get "app/branch-releases.mjs" | indent 4 }}
+  project-upgrade.mjs: |
+{{ .Files.Get "app/project-upgrade.mjs" | indent 4 }}
   production-branch.mjs: |
 {{ .Files.Get "app/production-branch.mjs" | indent 4 }}
   project-rollback.mjs: |

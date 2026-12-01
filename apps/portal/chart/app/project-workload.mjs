@@ -60,7 +60,9 @@ export async function provisionProject(kubernetes, config, pilot, _key, sourcePr
   const instances = databaseInstances(settings, !sourceProject);
   const release = selectedRelease(settings, pilot.record?.data.odooRelease);
   let pullSecrets = release.imagePullSecret ? [{ name: release.imagePullSecret }] : [];
-  if (sourceProject && settings.buildsEnabled) {
+  // A Development branch with its own Odoo version (branch-releases.mjs) uses that catalog release's image, addons
+  // path, shared-state module and pull secret instead of Production's.
+  if (sourceProject && settings.buildsEnabled && !(development && pilot.developmentRelease)) {
     const source = await kubernetes('/apis/apps/v1/namespaces/' + namespace + '/deployments/' + sourceProject + '-odoo');
     const pod = source.data?.spec?.template?.spec;
     const app = pod?.containers.find(container => container.name === 'odoo');

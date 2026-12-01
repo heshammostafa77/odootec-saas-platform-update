@@ -702,3 +702,6 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 .production-drop-options span{font-size:13px;color:var(--muted)}
 .production-change-banner.production-change-failed,.production-change-banner.production-change-recovery_required{background:var(--bad-bg)}
 .production-change-banner.production-change-completed{background:var(--accent-soft)}
+
+/* A branch on another Odoo version than Production. */
+.branch-version--other{font-weight:700;text-decoration:underline dotted;text-underline-offset:3px}
