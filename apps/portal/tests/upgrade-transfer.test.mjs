@@ -114,3 +114,19 @@ test('the chart limits the transfer namespace to DNS, backup storage and Odoo ho
   const setup = readFileSync(new URL('../chart/templates/setup.yaml', import.meta.url), 'utf8');
   assert.match(setup, /upgrade-transfer\.mjs/);
 });
+
+test('result names the stored tar.gz, its checksum and the dump inside, only for a succeeded run kept 7 days', async () => {
+  const id = 'up-' + Date.parse('2026-12-01T10:00:00Z').toString(36) + '-0000abcd';
+  const done = { metadata: { name: id, annotations: { 'hmlab.io/target': '19.0' } }, status: { succeeded: 1 } };
+  const report = { status: 'succeeded', size: 638599, sha256: 'd'.repeat(64), file: 'upgraded.zip' };
+  const make = (jobs, json = report) => upgradeTransfer({ kubernetes: async () => ({ status: 200, data: { items: jobs } }),
+    config: config(), backups: {}, store: { presign: () => '', json: async () => json, keys: async () => [], remove: async () => {} }, now: () => Date.parse('2026-12-01T12:00:00Z') });
+  assert.deepEqual(await make([done]).result(pilot(), id), { id, key: 'portal-project-backups/odoo-upgrades/sample/' + id + '/upgraded.tar.gz',
+    sha256: 'd'.repeat(64), size: 638599, member: 'upgraded.zip', target: '19.0' });
+  await assert.rejects(make([done]).result(pilot(), 'up-../x'), /Choose a test upgrade/);
+  await assert.rejects(make([{ ...done, status: { failed: 1 } }]).result(pilot(), id), /succeeded/);
+  await assert.rejects(make([done], { ...report, file: 'upgraded.dump' }).result(pilot(), id), /Odoo ZIP/);
+  await assert.rejects(make([done], { ...report, file: '../x.zip' }).result(pilot(), id), /Odoo ZIP/);
+  const old = 'up-' + Date.parse('2026-11-20T10:00:00Z').toString(36) + '-0000abcd';
+  await assert.rejects(make([{ ...done, metadata: { ...done.metadata, name: old } }]).result(pilot(), old), /7 days/);
+});

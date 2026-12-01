@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import zipfile
 
 ROOT=Path('/work')
@@ -53,6 +54,21 @@ def extract_zip(source,root,expected_version,max_bytes):
                     if total>max_bytes:raise ValueError('Expanded ZIP exceeded the size limit')
                     out.write(block)
         return manifest
+
+
+def extract_member(archive,member,destination,max_bytes):
+    """Copy one regular file out of an Odoo upgrade result (upgraded.tar.gz from upgrade-runner.py): the upgraded dump."""
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,199}',member or ''):raise ValueError('Invalid upgraded dump name')
+    with tarfile.open(archive,'r:gz') as tar:
+        found=None
+        for item in tar:
+            if item.name==member or item.name=='./'+member:
+                if found is not None:raise ValueError('The upgrade result holds the dump twice')
+                found=item
+        if found is None or not found.isreg():raise ValueError('The upgrade result has no upgraded dump '+member)
+        if found.size>max_bytes:raise ValueError('The upgraded dump exceeds the configured size limit')
+        with tar.extractfile(found) as source_file,destination.open('wb') as out:
+            for block in iter(lambda:source_file.read(1024*1024),b''):out.write(block)
 
 
 def s3():
@@ -201,7 +217,13 @@ def finalize():
 def main(mode):
     ROOT.mkdir(exist_ok=True)
     if mode=='download':
-        download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'source.zip',os.environ['IMPORT_SOURCE_SHA256'])
+        member=os.environ.get('IMPORT_SOURCE_MEMBER')
+        if member:
+            # Upgraded by Odoo (upgrade-transfer.mjs): the stored object is the transfer's tar.gz, checked by its sha256.
+            download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'upgrade.tar.gz',os.environ['IMPORT_SOURCE_SHA256'])
+            extract_member(ROOT/'upgrade.tar.gz',member,ROOT/'source.zip',int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
+            (ROOT/'upgrade.tar.gz').unlink()
+        else:download(os.environ['IMPORT_SOURCE_KEY'],ROOT/'source.zip',os.environ['IMPORT_SOURCE_SHA256'])
         extract_zip(ROOT/'source.zip',ROOT,os.environ['ODOO_VERSION'],int(os.environ.get('IMPORT_MAX_EXPANDED','10737418240')))
     elif mode=='restore-test':
         subprocess.run(['createdb','odoo'],check=True)

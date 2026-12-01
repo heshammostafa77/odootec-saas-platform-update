@@ -110,8 +110,19 @@ Owner approvals 2026-12-01: use Odoo's own service with OdooTec's contract for *
   `UPGRADE_SERVER_NAME` and `SSL_VERIFICATION=0`; the runner never passes them.
 - Runner image `images/odoo-upgrade-runner` (published by `publish-images.yml`): python3, openssh-client, rsync and the
   PostgreSQL client (the tool checks psql), uid 1000. The platform Odoo images lack ssh and rsync.
-- Not yet: loading the upgraded dump into the rehearsal Staging from the page (the format Odoo returns for a `.zip` input
-  is checked on the first live run), and a download button. Until then the dump stays in backup storage.
+- First live runs 2026-12-01 (odoo18ee-test, 18.0 → 19.0): with a `.zip` input Odoo returns `upgraded.zip` (Odoo ZIP
+  backup) beside it; the whole run took about 70 seconds. Odoo skips modules it has no code for (here the platform's own
+  `hmlab_shared_state`, "not installable"); the import validation installs/updates it with the target image.
+  The tool can print `ERROR:` and still exit 0 (an unknown subscription code); the runner then fails with Odoo's message.
+- Load into the rehearsal Staging (built, needs a live test): `POST /api/project-upgrade-import?project=&transfer=&branch=`
+  (administrators, same-origin; the Upgrade tab shows "Load into rehearsal Staging" on a succeeded `.zip` result when the
+  project's rehearsal Staging runs the result's version). `upgradeTransfer().result` checks the Job succeeded, the
+  report (status, sha256, size, `file` ending `.zip`) and the 7-day limit; `projectImports().restoreUpgrade` accepts only
+  a rehearsal Staging at that version and queues an import whose source is the stored `upgraded.tar.gz`
+  (`IMPORT_SOURCE_MEMBER`: the worker checks the tar's sha256 and size, then copies only that regular file out as
+  `source.zip`). From there it is the usual import: isolated validation on the Staging's code, the typed confirmation in
+  that Staging's Backups tab, safety backup, apply, readiness and rollback. Production is never a target.
+- Not yet: a download button. Results stay in backup storage for 7 days.
 
 Enable (administrator, on HMLAB):
 1. Review Odoo's tool once: download `https://upgrade.odoo.com/upgrade`, read it, record its sha256 as `toolSha256` and

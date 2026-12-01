@@ -1,16 +1,16 @@
 import {useState} from 'react';
 import type {Project} from './projects';
-import {createUpgradeRehearsal,sendTestUpgrade} from './branch-actions';
+import {createUpgradeRehearsal,loadUpgradedDatabase,sendTestUpgrade} from './branch-actions';
 import {useRemote} from './useRemote';
 import {parseUpgrade,upgradeCommand} from './upgrade-data';
-import type {UpgradeTransfers} from './upgrade-data';
+import type {UpgradeTransfer,UpgradeTransfers} from './upgrade-data';
 
 // Upgrade tab (Production Branch Settings): what is ready before Production moves to a newer Odoo version with Odoo's own
 // upgrade service. Where the administrator enabled it, the platform can send a Production backup to Odoo as a TEST request.
 function Rehearsal({project,branch,version,demo,onChanged}:{project:Project;branch:string;version:string;demo:boolean;onChanged:()=>void}){
  const [name,setName]=useState('upgrade-'+version.replace('.','-')),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const existing=project.staging.find(s=>s.odooVersion===version&&s.branch===name);
- if(existing)return <p className="settings-hint">Rehearsal Staging <code>{existing.branch}</code> runs Odoo {version}. Load Odoo's upgraded dump into it with Import Database.</p>;
+ if(existing)return <p className="settings-hint">Rehearsal Staging <code>{existing.branch}</code> runs Odoo {version}. Load a test upgrade's result into it from the list below, or Odoo's upgraded dump with Import Database.</p>;
  return <form onSubmit={e=>{e.preventDefault();if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}setBusy(true);setMessage('Creating…');void createUpgradeRehearsal(project.name,branch,name.trim()).then(()=>{setMessage('Rehearsal Staging '+name.trim()+' is being created on an empty Odoo '+version+' database. When it is ready, load Odoo\'s upgraded dump with Import Database.');onChanged();},e=>setMessage(e instanceof Error?e.message:'Could not create the rehearsal.')).finally(()=>setBusy(false));}}>
   <label>Rehearsal Staging name<input maxLength={48} value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></label> <button disabled={busy||!name.trim()}>Create rehearsal Staging</button>
   <p className="settings-hint">An empty Staging on Odoo {version} built from <code>{branch}</code>. No Production data is copied; you load the upgraded database from Odoo into it.</p>{message&&<p role="status">{message}</p>}
@@ -28,12 +28,23 @@ function SendTest({project,version,transfer,demo,onSent}:{project:Project;versio
   {running&&<p className="settings-hint">A test upgrade of this project is already running.</p>}{message&&<p role="status">{message}</p>}
  </form>;
 }
-function Transfers({transfer}:{transfer:UpgradeTransfers}){
+// Loads one succeeded result into the rehearsal Staging: isolated validation first, then the typed confirmation in that
+// Staging's Backups tab replaces its database. Production is never touched.
+function LoadResult({project,t,rehearsal,demo}:{project:Project;t:UpgradeTransfer;rehearsal:UpgradeTransfers['rehearsal'];demo:boolean}){
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ if(!rehearsal||rehearsal.version!==t.target)return <div className="settings-hint">Create the rehearsal Staging for Odoo {t.target||'?'} above to load this upgraded database into it.</div>;
+ if(!rehearsal.ready)return <div className="settings-hint">Rehearsal Staging <code>{rehearsal.branch}</code> is still being created. Load this database when it is ready.</div>;
+ return <div><button type="button" disabled={busy} onClick={()=>{if(busy)return;if(import.meta.env.DEV&&demo){setMessage('Sample preview only.');return;}
+   try{setBusy(true);setMessage('Queuing…');void loadUpgradedDatabase(project.name,t.id,rehearsal.branch).then(()=>setMessage('Queued. The upgraded database is checked on '+rehearsal.branch+'\'s code in an isolated database first. When the check passes, open '+rehearsal.branch+' → Backups and confirm the replacement there.'),e=>setMessage(e instanceof Error?e.message:'Could not load the upgraded database.')).finally(()=>setBusy(false));}
+   catch(e){setBusy(false);setMessage(e instanceof Error?e.message:'Could not load the upgraded database.');}}}>Load into rehearsal Staging {rehearsal.branch}</button>{message&&<p role="status">{message}</p>}</div>;
+}
+function Transfers({project,transfer,demo}:{project:Project;transfer:UpgradeTransfers;demo:boolean}){
  if(!transfer.transfers.length&&!transfer.error)return null;
  const label={running:'Running',succeeded:'Upgraded dump ready',failed:'Failed'};
  return <section aria-label="Test upgrades sent to Odoo"><h4>Test upgrades sent to Odoo</h4>{transfer.error&&<p role="alert">{transfer.error}</p>}
   <ul className="upgrade-transfers">{transfer.transfers.map(t=><li key={t.id}><strong>{label[t.status]}</strong> · Odoo {t.target||'?'} · backup <code>{t.backup}</code> · {t.createdAt?new Date(t.createdAt).toLocaleString():''}{t.requestedBy&&<> · by {t.requestedBy}</>}
-   {t.status==='succeeded'&&t.size>0&&<> · {(t.size/1048576).toFixed(1)} MiB</>}{t.error&&<div className="settings-hint">{t.error}</div>}</li>)}</ul>
+   {t.status==='succeeded'&&t.size>0&&<> · {(t.size/1048576).toFixed(1)} MiB</>}{t.error&&<div className="settings-hint">{t.error}</div>}
+   {t.status==='succeeded'&&/\.zip$/i.test(t.file)&&<LoadResult project={project} t={t} rehearsal={transfer.rehearsal} demo={demo}/>}</li>)}</ul>
  </section>;
 }
 export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;demo:boolean;onChanged?:()=>void}){
@@ -54,6 +65,6 @@ export function UpgradePanel({project,demo,onChanged=()=>{}}:{project:Project;de
     <li>Production upgrade: Odoo expects it within 3 days of a successful test, and Production is unavailable while it runs. The cutover inside this portal is not built yet; ask the platform administrator.</li>
    </ol>
   </section>)}
-  <Transfers transfer={data.transfer}/>
+  <Transfers project={project} transfer={data.transfer} demo={demo}/>
  </div>;
 }

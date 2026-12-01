@@ -44,6 +44,19 @@ test('test upgrade rows are parsed defensively and the form appears only where a
  const t=parseTransfers({enabled:true,allowed:true,transfers:[{id:'up-abc-1',status:'succeeded',target:'19.0',backup:'b1',size:5,file:'upgraded.dump',requestId:'secret'},{id:'../x'},{id:'up-z',status:'weird'}]});
  assert.deepEqual(t.transfers.map(x=>[x.id,x.status]),[['up-abc-1','succeeded'],['up-z','running']]);
  assert.equal(t.transfers[0].file,'upgraded.dump');assert.ok(!('requestId' in t.transfers[0]));
- assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,transfers:[],error:''});
+ assert.deepEqual(parseTransfers(undefined),{enabled:false,allowed:false,transfers:[],error:'',rehearsal:null});
  assert.match(readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8'),/data\.transfer\.enabled&&data\.transfer\.allowed&&<SendTest/);
+});
+
+import {loadUpgradedDatabase} from '../src/branch-actions.ts';
+test('a succeeded result loads into the rehearsal Staging named by the portal, which is parsed defensively',async()=>{
+ const calls=[];
+ const fetcher=async(url,init)=>{calls.push({url:String(url),method:init.method});return new Response(JSON.stringify({id:'import-x',phase:'queued',branch:'upgrade-19-0'}),{status:202,headers:{'content-type':'application/json'}});};
+ await loadUpgradedDatabase('sample','up-abc-1','upgrade-19-0',fetcher);
+ assert.equal(calls[0].method,'POST');assert.equal(calls[0].url,'/api/project-upgrade-import?project=sample&transfer=up-abc-1&branch=upgrade-19-0');
+ assert.throws(()=>loadUpgradedDatabase('sample','../x','upgrade-19-0'),/test upgrade/);
+ assert.deepEqual(parseTransfers({rehearsal:{branch:'upgrade-19-0',version:'19.0',ready:true}}).rehearsal,{branch:'upgrade-19-0',version:'19.0',ready:true});
+ assert.equal(parseTransfers({rehearsal:{branch:'<b>',version:'19.0'}}).rehearsal,null);
+ const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
+ assert.match(panel,/Load into rehearsal Staging/);assert.match(panel,/rehearsal\.version!==t\.target/);
 });

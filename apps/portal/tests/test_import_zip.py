@@ -28,6 +28,28 @@ class ImportZipTests(unittest.TestCase):
             with self.subTest(extra=extra,version=version,limit=limit),tempfile.TemporaryDirectory() as d:
                 root=Path(d)
                 with self.assertRaises(ValueError):worker.extract_zip(self.archive(root,extra,version),root,'20.0',limit)
+    def test_upgrade_result_member_is_extracted_alone(self):
+        import io,tarfile
+        def pack(root,items):
+            path=root/'upgrade.tar.gz'
+            with tarfile.open(path,'w:gz') as tar:
+                for name,data,kind in items:
+                    info=tarfile.TarInfo(name);info.type=kind;info.size=len(data) if kind==tarfile.REGTYPE else 0
+                    if kind==tarfile.SYMTYPE:info.linkname='/etc/passwd'
+                    tar.addfile(info,io.BytesIO(data) if kind==tarfile.REGTYPE else None)
+            return path
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            archive=pack(root,[('upgrade.log',b'log',tarfile.REGTYPE),('upgraded.zip',b'zipdata',tarfile.REGTYPE),('filestore/x',b'f',tarfile.REGTYPE)])
+            worker.extract_member(archive,'upgraded.zip',root/'source.zip',1000)
+            self.assertEqual((root/'source.zip').read_bytes(),b'zipdata')
+            self.assertFalse((root/'upgrade.log').exists())
+            for items,member,pattern in [([('upgraded.zip',b'',tarfile.SYMTYPE)],'upgraded.zip','no upgraded dump'),
+                                         ([('other.zip',b'x',tarfile.REGTYPE)],'upgraded.zip','no upgraded dump'),
+                                         ([('upgraded.zip',b'x'*20,tarfile.REGTYPE)],'upgraded.zip','size limit'),
+                                         ([('upgraded.zip',b'x',tarfile.REGTYPE)],'../upgraded.zip','Invalid')]:
+                with self.subTest(member=member,pattern=pattern):
+                    with self.assertRaisesRegex(ValueError,pattern):worker.extract_member(pack(root,items),member,root/'out.zip',10)
     def test_client_shell_command_remains_restricted(self):
         with tempfile.TemporaryDirectory() as d:
             source=Path(d)/'source.sql';target=Path(d)/'restricted.sql'
