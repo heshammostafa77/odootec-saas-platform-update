@@ -69,7 +69,7 @@ Secrets are created by hand on `k8s-cp01`; never put them in Git or chat.
 
 1. Create the builder account `hmlab-deps` with a new random password. Add it to the registry auth Secret
    `hmlab-platform/hmlab-registry-auth`: append its line to `htpasswd` (read access) and put it alone in a new key
-   `deps-push-htpasswd`. Use the same hash format as the existing lines (for example `openssl passwd -apr1`).
+   `deps-push-htpasswd`. Use bcrypt like the existing lines (`$2y$`; the registry rejects apr1), for example Python `bcrypt` on k8s-cp01.
 2. Upgrade `hmlab-registry` with `providers/hmlab/registry/values-hmlab.yaml` (adds the location and the ingress rule).
    Check that `hmlab-build` still pushes and `hmlab-deps` cannot push to `odoo-platform`.
 3. Upgrade `platform-setup` (creates `hmlab-python-deps`, the proxy, the policies and the publisher ConfigMap).

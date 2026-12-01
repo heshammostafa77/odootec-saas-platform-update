@@ -3,6 +3,41 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: Python requirements.txt installs (Odoo.sh style) — `hmlab-registry` 8, `platform-setup` 353, `platform-ui-preview` 152 (2026-12-01, owner approved)
+
+- **What:** PR #648 (`fa5040e`, `docs/PYTHON-REQUIREMENTS.md`): a branch's `requirements.txt` is installed as one
+  layer on the project's Odoo image, built in namespace `hmlab-python-deps`, where pip reaches only the PyPI proxy.
+- **Registry account (14:58 UTC):** user `hmlab-deps` added to `hmlab-platform/hmlab-registry-auth`: its line appended
+  to `htpasswd` and alone in the new key `deps-push-htpasswd`; other keys unchanged. Hash is bcrypt (`$2y$`, cost 05,
+  like the existing lines; the registry does not accept apr1). The password exists only in Secret
+  `hmlab-python-deps/hmlab-python-deps-push`. The Secret as it was before is in `~/.hmlab/deploy-648/` on k8s-cp01 (0600).
+- **Deploy (from k8s-cp01, `git archive fa5040e` in `~/deploy-648-fa5040e`, each guarded on the previous revision,
+  server dry-run diff showed only the intended changes):**
+  - `hmlab-registry` 7 → **8** (`--reset-then-reuse-values -f providers/hmlab/registry/values-hmlab.yaml --wait
+    --rollback-on-failure`, 14:59:15 UTC). It adds the `/v2/project-deps/` nginx location and the ingress rule from `hmlab-python-deps`.
+  - `platform-setup` 352 → **353** (`--reset-then-reuse-values -f environments/hmlab/values-hmlab-smoke.yaml` plus a
+    values file holding only `github.provisioning.pythonDependencies` from `values-hmlab-github.yaml`, so the installed
+    GitHub values stay as they were; `--wait --timeout 5m --rollback-on-failure`, 15:00:28–15:02:11, smoke hook passed).
+    It creates namespace `hmlab-python-deps` (PSA restricted), the `pypi-proxy` Deployment and Service, the NetworkPolicies,
+    the Role and RoleBinding, and the `python-deps-publisher` ConfigMap.
+  - Secrets created by hand in `hmlab-python-deps`: `hmlab-python-deps-push` (`username`, `password`) and a copy of
+    `hmlab-registry-pull` from `hmlab-projects`.
+  - `platform-ui-preview` 151 → **152** (`VITE_UI_DESIGN=sh npm run package` on k8s-cp01; 210 tests passed;
+    314,485 bytes; `--reuse-values --wait --rollback-on-failure`, 15:03:24). `hmlab-terminal-assets` 9 (modules digest
+    `86a12510767f` unchanged) and `ui-classic` 1 were not changed.
+- **Checked:** through `registry.dev.odootec.com`, `hmlab-deps` gets 202 when starting an upload to
+  `project-deps/test` and 401 on `odoo-platform`. A `..%2F` path is redirected by the gateway to `odoo-platform`,
+  then refused with 401. Anonymous and `hmlab-pull` uploads get 401. `hmlab-build` still starts uploads to
+  `odoo-platform` (202), and pulls with `hmlab-pull` still return 200. All test upload sessions were cancelled
+  (DELETE 204), except the first `project-deps/test` session, which the registry's upload purge removes. `pypi-proxy`
+  1/1 Ready. The portal pod restarted once; `/healthz` 200, `/projects` 200, `/infrastructure` 200, `/ui-preview/` 200,
+  `/ui-classic/` 200 and `/login` 303. `/projects` serves `index-B1t-a-Z0.js`. A throwaway restricted pod labelled
+  `hmlab.io/python-deps-builder=true` got 200 from `http://pypi-proxy:8080/simple/requests/` (244 links), and its
+  direct request to pypi.org was blocked. The pod was deleted.
+- **Not tested yet:** a real project build with `requirements.txt` (step 6 of `docs/PYTHON-REQUIREMENTS.md`), left for the owner.
+- **Rollback:** `helm rollback platform-ui-preview 151 -n hmlab-platform`, then `helm rollback platform-setup 352 -n
+  hmlab-platform`, then `helm rollback hmlab-registry 7 -n hmlab-platform`. The namespace and its Secrets can stay.
+
 ## Deployed: Live Development instances (Odoo.sh style) — `platform-setup` 350, `platform-ui-preview` 149 (2026-12-01, owner approved)
 
 - **What:** PR #643 (`c9cff46`): after a Development build's checks pass, the branch runs its own Odoo at
