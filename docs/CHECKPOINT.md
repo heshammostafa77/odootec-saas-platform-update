@@ -3,6 +3,22 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Deployed: Live Development instances (Odoo.sh style) — `platform-setup` 350, `platform-ui-preview` 149 (2026-12-01, owner approved)
+
+- **What:** PR #643 (`c9cff46`): after a Development build's checks pass, the branch runs its own Odoo at
+  `<project>-dev-<hash>.<baseDomain>` on a new database with demo data, with Connect, Logs and Shell
+  (`docs/ENVIRONMENT-LIFECYCLE.md`). PostgreSQL runs inside the pod (no volume or backup). Running instances count
+  toward the Development branch limit until the 3-day expiry and capacity admission land (step 3). Helm
+  release-size budget is now 94% (owner's choice); move the largest portal modules out before step 3.
+- **Deploy (from k8s-cp01, Kubernetes v1.37.2):** `platform-setup` 349 → **350** (`--reset-then-reuse-values -f
+  environments/hmlab/values-hmlab-smoke.yaml --set github.provisioning.developmentInstances.enabled=true --wait
+  --timeout 5m --rollback-on-failure`, 13:20:48–13:22:31 UTC, smoke passed first time), then `platform-ui-preview`
+  148 → **149** (shadcn package 312,325 bytes, `--reuse-values --rollback-on-failure`, 13:23:01–13:23:09).
+  `ui-classic` 1 and `hmlab-terminal-assets` 7 unchanged.
+- **Checked signed out:** `/projects`, `/infrastructure`, `/ui-preview/` return 200; portal pods Ready. No live
+  Development build tested yet.
+- **Rollback:** `helm rollback platform-ui-preview 148 -n hmlab-platform`, then `helm rollback platform-setup 349 -n hmlab-platform`.
+
 ## Deployed and tested: Change Production branch, phase 1 — `platform-setup` 349, `platform-ui-preview` 148 (2026-12-01, owner approved)
 
 - **What:** PR #639 (`d8f374a`): Odoo.sh-style Production branch change that keeps Production data
