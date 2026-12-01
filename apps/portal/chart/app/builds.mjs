@@ -590,7 +590,10 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
       template: { metadata: { labels: podLabels }, spec: hardenOdooPod(spec, state.version) } } }, 'batch/v1');
     return name;
   }
-  async function jobStatus(name) {
+  async function jobStatus(name, { allowMissing = false } = {}) {
+    // A check or copy Job that no longer exists (deleted by hand, or by Cancel) must fail its build instead of
+    // stopping the reconcile loop on every pass: the build queue is serial for the whole platform.
+    if (allowMissing && (await k(jobs + '/' + name)).status === 404) return 'missing';
     const result = await checked(jobs + '/' + name);
     if (result.status?.succeeded) return 'passed';
     if (result.status?.conditions?.some(c => c.type === 'Failed' && c.status === 'True')) return 'failed';
@@ -1069,14 +1072,16 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     if (state.phase === 'installing') return installing(record, state);
     if (state.phase === 'copying') {
-      const status = await jobStatus(state.id + '-copy');
+      const status = await jobStatus(state.id + '-copy', { allowMissing: true });
+      if (status === 'missing') return save(record, state, 'failed', missingJob('copy'));
       if (status === 'failed') return save(record, state, 'failed', 'Could not copy the Production database; Staging was not changed. ' + await explain(state, 'copy'));
       if (status !== 'passed') return;
       await job(state, 'check');
       return save(record, state, 'checking', 'Checking syntax, modules and tests against a neutralized copy of Production');
     }
     if (state.phase === 'checking') {
-      const status = await jobStatus(state.id + '-check');
+      const status = await jobStatus(state.id + '-check', { allowMissing: true });
+      if (status === 'missing') return save(record, state, 'failed', missingJob('check'));
       if (status === 'failed') return save(record, state, 'failed', 'Checks failed: ' + await explain(state, 'check'));
       if (status !== 'passed') return;
       const pods = await checked(core + '/pods?labelSelector=' + encodeURIComponent('job-name=' + state.id + '-check'));
@@ -1495,6 +1500,27 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
   }
   // Odoo.sh "Rebuild": the latest Development or Staging build of a branch runs again for the same
   // commit; a Staging rebuild always takes a fresh, neutralized copy of Production first.
+  const missingJob = type => 'The ' + type + ' Job of this build no longer exists (it was deleted); nothing was changed. Push or Rebuild to try again.';
+  // Cancel a build before it changes anything: while it is queued, copying Production for a Staging check, or running
+  // its isolated check. Later phases (backup, upgrade, rollout, recovery) change the environment and run to the end.
+  const cancellable = new Set(['queued', 'copying', 'checking']);
+  async function cancel(id, by = '') {
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
+    const record = await checked(maps + '/' + id);
+    if (record.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Unknown build');
+    const state = JSON.parse(record.data.state);
+    const fail = (message, status = 409) => { const error = Error(message); error.status = status; throw error; };
+    if (terminal.has(state.phase)) fail('This build has already finished.');
+    if (!cancellable.has(state.phase)) fail('This build is changing its environment now and cannot be cancelled. Wait for it to finish.');
+    const saved = await k(maps + '/' + id, { metadata: { resourceVersion: record.metadata.resourceVersion }, data: { state: JSON.stringify({ ...state,
+      phase: 'failed', message: 'Cancelled' + (by ? ' by ' + String(by).slice(0, 100) : '') + '; nothing was changed.', updatedAt: new Date().toISOString(),
+      enteredAt: new Date().toISOString(), cancelled: true,
+      history: [...(Array.isArray(state.history) ? state.history : []), { phase: 'failed', at: new Date().toISOString() }].slice(-24) }) } }, 'PATCH');
+    if (saved.status === 409) fail('The build moved on while cancelling. Refresh and try again.');
+    if (saved.status !== 200) throw Error('Could not cancel the build (' + saved.status + ')');
+    for (const type of ['check', 'copy']) await k(jobs + '/' + id + '-' + type, { propagationPolicy: 'Background' }, 'DELETE');
+    return { build: id, phase: 'failed' };
+  }
   async function rebuild(id) {
     if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
     const previous = await checked(maps + '/' + id);
@@ -1575,5 +1601,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return latest;
   }
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, refresh, pruneSources, hasActive, rollbackTemplate, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, cancel, refresh, pruneSources, hasActive, rollbackTemplate, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
 }

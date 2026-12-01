@@ -266,6 +266,15 @@ or a paused subscription is never stopped. The check runs every minute in the
 portal (`staging-idle.mjs`); state is kept as annotations on the Staging
 Deployment (`hmlab.io/staging-idle-stopped`, `hmlab.io/staging-activity`).
 
+## Cancelling a build
+
+The build queue is serial for the whole platform, so a long build (for example "All standard Odoo and repository
+modules") holds every project's builds. Project administrators can **Cancel build** (Builds tab;
+`POST /api/project-builds?cancel=<id>`, audit "Cancel build") while a build is queued, copying Production for a Staging
+check, or running its isolated check: it becomes *failed* with "Cancelled by <login>; nothing was changed." and its
+check and copy Jobs are deleted. Backups, upgrades, rollouts and recovery cannot be cancelled. A check or copy Job that
+disappears (deleted by hand) fails its build the same way instead of stalling the queue.
+
 ## Build failure reasons
 
 A failed or rolled-back build's message starts with its cause, which is the line the

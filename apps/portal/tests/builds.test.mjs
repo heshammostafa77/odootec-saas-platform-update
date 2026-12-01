@@ -704,6 +704,27 @@ test('A Development Rebuild builds the branch head (pushes under "Do nothing" le
   assert.equal(queued.sha,head);assert.equal(queued.commitMessage,'Newest\n\nbody');assert.equal(queued.author,'dev');
   assert.equal(queued.developmentReset,true);assert.match(queued.message,/latest commit/);
 });
+test('Cancel stops a queued, copying or checking build and deletes its Jobs; later phases cannot be cancelled',async()=>{
+  const id=n=>'build-'+String(n).repeat(32);
+  const records={};const writes=[];
+  const put=(n,phase)=>{records[id(n)]={metadata:{name:id(n),resourceVersion:'7',labels:{'hmlab.io/build-record':'true'}},data:{state:JSON.stringify({id:id(n),project:'sample',sha,branch:'feature',phase,development:true,history:[{phase,at:'2026-12-01T00:00:00Z'}]})}};};
+  put(1,'checking');put(2,'upgrading');put(3,'succeeded');put(4,'queued');
+  const k=async(path,body,method='GET')=>{
+    if (method!=='GET') { writes.push({path,body,method}); return {status:path.endsWith(id(4))&&method==='PATCH'?409:200,data:body}; }
+    const found=Object.values(records).find(r=>path.endsWith('/'+r.metadata.name));return found?{status:200,data:found}:{status:404};
+  };
+  const pipeline=buildPipeline({kubernetes:k,config:{provisioning:{namespace:'test'}},resolveEnvironment:async()=>null,installationToken:async()=>'',apiRequest:async()=>({})});
+  assert.deepEqual(await pipeline.cancel(id(1),'owner'),{build:id(1),phase:'failed'});
+  const patch=writes.find(w=>w.method==='PATCH');
+  assert.equal(patch.body.metadata.resourceVersion,'7','never overwrites a newer state');
+  const saved=JSON.parse(patch.body.data.state);
+  assert.equal(saved.phase,'failed');assert.match(saved.message,/^Cancelled by owner; nothing was changed/);assert.equal(saved.cancelled,true);
+  assert.deepEqual(writes.filter(w=>w.method==='DELETE').map(w=>w.path.split('/').pop()),[id(1)+'-check',id(1)+'-copy']);
+  await assert.rejects(pipeline.cancel(id(2)),/changing its environment/);
+  await assert.rejects(pipeline.cancel(id(3)),/already finished/);
+  await assert.rejects(pipeline.cancel(id(4)),/moved on/);
+  await assert.rejects(pipeline.cancel('build-x'),/Invalid build identifier/);
+});
 test("stagingFreshData 'always' marks every configured Staging push for a fresh copy",async()=>{
   for (const [setting,pilot,expected] of [['always',{parentStateName:'project-sample'},true],['rebuild',{parentStateName:'project-sample'},undefined],
     ['always',{},undefined],['always',{parentStateName:'project-sample',stagingPending:true},undefined]]) {
