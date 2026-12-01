@@ -57,6 +57,10 @@ release pins compare the image), and projects whose image is not in the platform
 | builder (`hmlab.io/python-deps-builder`) | none | DNS, `pypi-proxy:8080`, registry pod `:8080` |
 | `pypi-proxy` (nginx, read-only cache) | builder pods | DNS, TCP 443 outside private ranges; it only proxies `pypi.org` and `files.pythonhosted.org` with TLS verification |
 
+The workload admission policy (`templates/workload-policy.yaml`) admits `<host>/project-deps/<project>@sha256:…` when
+this feature is enabled; without it the check Job is refused with "may only run allowed images" (found in the first
+live test, 2026-12-01).
+
 The portal's Role in `hmlab-python-deps`: create ConfigMaps, get/create Jobs, list pods, read pod logs.
 
 Registry (`providers/hmlab/registry`, `depsPush.enabled`): `location /v2/project-deps/` takes writes only from
