@@ -46,11 +46,12 @@ SFP+ card; the Platinum has no 10 GbE card.
 | 203 | k8s-w02 (10.0.0.53) | hmlab3 | `nvme-fast` | `203-0` → hmpve |
 | 204 | hmlab-backup / RustFS (10.0.0.54) | hmpve | `hmlab-16tb` | none (backed up by PBS) |
 | 205 | k8s-w03 (10.0.0.55) | hmlab3 | `nvme-dedicated` | none (no matching pool on the Gold); nightly PBS only |
-| 210, 211 | CI runner, CI publish | hmpve | `nvme-fast` | `210-0`, `211-0` → hmlab3 |
+| 210 | CI runner (10.0.0.80), 48 vCPU / 96 GiB, 20 runners of 4 CPU / 6 GiB | hmlab3 | `nvme-fast` | `210-0` → hmpve |
+| 211 | CI publish (10.0.0.81) | hmpve | `nvme-fast` | `211-0` → hmlab3 |
 
 Since 2026-12-02 all cloud-init drives of 201, 202 and 203 are on `nvme-fast`. A cloud-init drive on a single-node
-storage such as `hmlab-16tb` blocks migration. The CI VMs' `cicustom` snippets are still only on the Gold's `local`
-storage, so a restore of 210/211 on `hmlab3` needs those files copied first (or `cicustom` removed).
+storage such as `hmlab-16tb` blocks migration. The CI VMs' `cicustom` snippets live on each host's `local`
+storage; since 2026-12-02 copies are also on `hmlab3`'s `local` (`/var/lib/vz/snippets/`). Keep both in sync after a change.
 
 ## Kubernetes nodes
 
@@ -91,15 +92,13 @@ systems (an fs-freeze during a backup caused two outages on 2026-11-27).
 
 **Restart k8s-cp01.** No drain is needed. The API is down for about 2.5 minutes; workloads keep running.
 
-**Gold lost (unplanned).** `hmlab3` + QDevice stay quorate. Move the VM configs of 201/202/210/211 from
+**Gold lost (unplanned).** `hmlab3` + QDevice stay quorate. Move the VM configs of 201/202/211 from
 `/etc/pve/nodes/hmpve/qemu-server/` to `/etc/pve/nodes/hmlab3/qemu-server/`, then start them on `hmlab3` from their
 replicas (data up to 15 minutes old). The RustFS VM 204 has no replica: restore it from PBS (its data disk is on the
 Gold's `hmlab-16tb`). Do this only after confirming the Gold is really off, so that no VM runs twice.
 
 ## Open items (not approved yet)
 
-- Move the CI runner (210) to `hmlab3` for more build cores.
-- Copy the CI `cicustom` snippets to `hmlab3`.
 - Second corosync link over a direct cable between the Z6 hosts.
 - Decide the Mini PC's stale `replica` pool.
 - Install the Proxmox exporter and cluster-health timer on `hmlab3` (Proxmox page PR, see `docs/CHECKPOINT.md`).

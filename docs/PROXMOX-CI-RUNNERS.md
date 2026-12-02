@@ -37,6 +37,13 @@ runners on a 16 vCPU / 32 GiB VM, and since 2026-11-19 fourteen runners on 24 vC
 full run (13 jobs) no longer waits for a free runner (`hmlab2` has 80 threads and about 180 GiB free). Merging the many sub-minute jobs would also help: it speeds up the
 Proxmox runners and cuts the minutes billed whenever CI falls back to GitHub-hosted.
 
+**2026-12-02:** VM 210 moved to the Proxmox host `hmlab3` (HP Z6 G4 Platinum, 112 threads) and grew to
+48 vCPU / 96 GiB; each job now gets 4 CPUs / 6 GiB (`JOB_CPUS=4`, `JOB_MEMORY=6g`, edited in the VM's
+`/etc/hmlab-ci/vm.env`), and the pool has 20 runners. The controller still runs on `hmlab2` and reaches
+the VM over the LAN. The cloud-init snippet was left unchanged on purpose: changing it changes the instance ID
+and reruns cloud-init. Rebuild with `JOB_CPUS=4 JOB_MEMORY=6g CORES=48 MEMORY=98304` to keep these values.
+Layout: [handover 18](handover/18-proxmox-two-host-cluster.md).
+
 ## How it works
 
 ```
@@ -47,7 +54,7 @@ hmlab2 / hmpve (Proxmox host, 10.0.0.70)
    hmlab-ci-controller.service (user hmlab-ci; holds the GitHub token)
    │ ssh root@VM with a forced command: "status" | "start <name>" (JIT on stdin)
    ▼
-CI VM 210 (10.0.0.80, 24 vCPU / 48 GiB, 120 GB local-lvm, Ubuntu 24.04 template 9000,
+CI VM 210 on hmlab3 (10.0.0.80, 48 vCPU / 96 GiB, 120 GB nvme-fast, Ubuntu 24.04 template 9000,
         nftables blocks 10.0.0.0/24)
    hmlab-ci-job@<name>.service, one per job:
      per-job bridge network
@@ -245,8 +252,8 @@ pull-request and Dependabot code. It has its own VM and its own controller on `h
 
 | | CI | Publishing |
 | --- | --- | --- |
-| VM | 210 `hmlab-ci-runner`, 10.0.0.80, 24 vCPU / 48 GiB | 211 `hmlab-ci-publish`, 10.0.0.81, 8 vCPU / 16 GiB / 60 GB |
-| Controller | `hmlab-ci-controller` (`MODE=pool`, 14 runners always waiting) | `hmlab-ci-publish-controller` (`MODE=on-demand`, at most 3) |
+| VM | 210 `hmlab-ci-runner`, 10.0.0.80, 48 vCPU / 96 GiB (on `hmlab3` since 2026-12-02) | 211 `hmlab-ci-publish`, 10.0.0.81, 8 vCPU / 16 GiB / 60 GB |
+| Controller | `hmlab-ci-controller` (`MODE=pool`, 20 runners always waiting) | `hmlab-ci-publish-controller` (`MODE=on-demand`, at most 3) |
 | Runner names / labels | `hmlab-ci-…` / `self-hosted, linux, x64, hmlab-ci` | `hmlab-pub-<run id>-…` / only `hmlab-publish-<run id>` |
 | Switch | `CI_RUNS_ON` | `PUBLISH_RUNNER=hmlab` |
 
@@ -348,7 +355,7 @@ unavailable self-hosted label.
 
 - Logs: `journalctl -u hmlab-ci-controller` on `hmlab`. In the VM, `qm guest exec <id> -- journalctl -u 'hmlab-ci-job@*' -n 50`.
 - Capacity: `MAX_RUNNERS` is set in `/etc/hmlab-ci/controller.env` (restart the controller after a
-  change). The per-job caps are `JOB_MEMORY` (default 3g) and `JOB_CPUS` (default 2) in the VM's
+  change). The per-job caps are `JOB_MEMORY` (default 3g, live 6g) and `JOB_CPUS` (default 2, live 4) in the VM's
   `/etc/hmlab-ci/vm.env`, rendered by `create-vm.sh`.
 - Package cache: `docker logs hmlab-ci-pkg-cache` on VM 210; responses carry `X-Hmlab-Cache`
   (`HIT`, `MISS`, `STALE`). The daily refresh recreates it when `pkg-cache.conf` or the image

@@ -1,6 +1,6 @@
 # HMLAB CI runners (Proxmox)
 
-Single-use GitHub Actions runners for `ci.yml` on VM 210 (10.0.0.80) on the Proxmox host `hmlab2`. Setup,
+Single-use GitHub Actions runners for `ci.yml` on VM 210 (10.0.0.80) on the Proxmox host `hmlab3` (controller on `hmlab2`). Setup,
 cost, security and rollback: [docs/PROXMOX-CI-RUNNERS.md](../../../docs/PROXMOX-CI-RUNNERS.md).
 
 | File | Runs on | Purpose |
