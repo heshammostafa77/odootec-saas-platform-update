@@ -80,6 +80,38 @@ class ReplicationTest(unittest.TestCase):
         self.assertEqual(m['hmlab_replication_error{error="command zfs send failed",id="203-0"}'], '1')
 
 
+class ReplicationFilesTest(unittest.TestCase):
+    CONFIG = """local: 201-0
+\tcomment to hmlab3
+\ttarget hmlab3
+\tschedule */15
+\tsource hmpve
+
+local: 203-0
+\ttarget hmlab3
+\tschedule */15
+\tsource hmpve
+
+local: 301-0
+\ttarget hmpve
+\tsource hmlab3
+"""
+
+    def test_jobs_of_this_node_with_their_state(self):
+        state = {'201': {'local/hmlab3': {'last_sync': 1796223961, 'last_try': 1796223961, 'duration': 8.59, 'fail_count': 0}},
+                 '203': {'local/hmlab3': {'last_sync': 0, 'last_try': 1796223970, 'fail_count': 1, 'error': 'zfs send failed', 'pid': 7}}}
+        jobs = cluster_health.replication_jobs(self.CONFIG, state, 'hmpve')
+        self.assertEqual([job['id'] for job in jobs], ['201-0', '203-0'])
+        self.assertEqual(jobs[0]['next_sync'], 1796224500)
+        m = metrics(cluster_health.replication_lines(jobs, {'201': 'k8s-cp01'}))
+        self.assertIn('hmlab_replication_info{id="201-0",guest="201",name="k8s-cp01",target="hmlab3",schedule="*/15",disabled="0"}', m)
+        self.assertEqual(m['hmlab_replication_duration_seconds{id="201-0"}'], '8.59')
+        self.assertEqual(m['hmlab_replication_error{error="zfs send failed",id="203-0"}'], '1')
+        self.assertEqual(m['hmlab_replication_running{id="203-0"}'], '1')
+        self.assertEqual([job['id'] for job in cluster_health.replication_jobs(self.CONFIG, {}, 'hmlab3')], ['301-0'])
+        self.assertEqual(cluster_health.replication_jobs('', {}, 'hmpve'), [])
+
+
 class BackupTest(unittest.TestCase):
     def test_job_and_last_task(self):
         m = metrics(cluster_health.backup_job_lines([{'id': 'nightly-pbs-hmlab3', 'enabled': 1, 'next-run': 1796239800,

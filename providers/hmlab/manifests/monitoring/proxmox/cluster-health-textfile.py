@@ -2,7 +2,8 @@
 """Write Proxmox cluster, replication, backup and RustFS mirror status for the node_exporter textfile collector.
 
 Read-only: `pvesh get` (cluster status, guests, replication, backup jobs and tasks, storage, PBS backup list),
-`corosync-quorumtool -s`, `proxmox-backup-manager ... list`, the PBS task archive, `zfs list` of the RustFS
+`corosync-quorumtool -s`, /etc/pve/replication.cfg and the replication state file, `proxmox-backup-manager ... list`,
+the PBS task archive, `zfs list` of the RustFS
 mirror snapshots and `systemctl show`. It never starts a job. Run by hmlab-cluster-health.timer.
 Every part is optional: a host without PBS, the mirror or a cluster simply writes fewer metrics.
 """
@@ -99,7 +100,7 @@ def replication_lines(jobs, names):
         guest = job.get('guest', '')
         lines.append('hmlab_replication_info' + labels(id=tag['id'], guest=guest, name=names.get(str(guest), ''),
                                                        target=job.get('target', ''), schedule=job.get('schedule', ''),
-                                                       disabled=int(bool(job.get('disable')))) + ' 1')
+                                                       disabled=int(job.get('disable') not in (None, 0, '0', False))) + ' 1')
         for metric, key in (('last_sync_timestamp_seconds', 'last_sync'), ('last_try_timestamp_seconds', 'last_try'),
                             ('duration_seconds', 'duration'), ('fail_count', 'fail_count')):
             if number(job.get(key)) is not None and (key not in ('last_sync', 'last_try') or job.get(key)):
@@ -111,6 +112,36 @@ def replication_lines(jobs, names):
         if job.get('error'):
             lines.append('hmlab_replication_error' + labels(error=job['error'], **tag) + ' 1')
     return lines
+
+
+def replication_jobs(config, state, node):
+    """Jobs whose source is this node, from /etc/pve/replication.cfg and the local pve-replication-state.json.
+
+    Read from the files, not `pvesh get /nodes/<node>/replication`: that call waits for the cluster-wide
+    replication lock, which a long sync holds, and then times out.
+    """
+    jobs, job = [], None
+    for line in config.splitlines():
+        header = re.match(r'^(\w+):\s*(\S+)\s*$', line)
+        if header:
+            job = {'type': header.group(1), 'id': header.group(2), 'guest': int(header.group(2).split('-')[0])}
+            jobs.append(job)
+        elif job is not None and line[:1].isspace() and line.strip():
+            key, _, value = line.strip().partition(' ')
+            job[key] = value.strip()
+    out = []
+    for job in jobs:
+        if job.get('source', node) != node:
+            continue
+        current = (state.get(str(job['guest'])) or {}).get(f"{job['type']}/{job.get('target', '')}") or {}
+        job.update({key: current[key] for key in ('last_sync', 'last_try', 'duration', 'fail_count', 'error', 'pid')
+                    if key in current})
+        every = re.match(r'^\*/(\d+)$', job.get('schedule', '*/15'))
+        if every and job.get('last_try'):
+            period = int(every.group(1)) * 60
+            job['next_sync'] = (int(job['last_try']) // period + 1) * period
+        out.append(job)
+    return out
 
 
 def backup_job_lines(jobs):
@@ -288,7 +319,12 @@ def collect(node=None):
             part('quorum', lines, lambda: quorum_lines(run(['corosync-quorumtool', '-s'], parse=False)))
             part('cluster', lines, lambda: cluster_lines(pvesh('/cluster/status')))
         part('guests', lines, resources)
-        part('replication', lines, lambda: replication_lines(pvesh(f'/nodes/{node}/replication'), names))
+        def replication():
+            state = '/var/lib/pve-manager/pve-replication-state.json'
+            config = open('/etc/pve/replication.cfg', encoding='utf-8').read() if os.path.exists('/etc/pve/replication.cfg') else ''
+            current = json.load(open(state, encoding='utf-8')) if os.path.exists(state) else {}
+            return replication_lines(replication_jobs(config, current, node), names)
+        part('replication', lines, replication)
         part('backup_jobs', lines, lambda: backup_job_lines(pvesh('/cluster/backup')))
         part('backup_tasks', lines, lambda: vzdump_task_lines(
             pvesh(f'/nodes/{node}/tasks', '--typefilter', 'vzdump', '--limit', '20')))
