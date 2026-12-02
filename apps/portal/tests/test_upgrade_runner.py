@@ -21,6 +21,9 @@ print('using contract ' + sys.argv[sys.argv.index('--contract') + 1] + ' see htt
 print("The secret token is 'tok-zz-0001'")
 if sys.argv[sys.argv.index('--contract') + 1].startswith('FAIL'):
     sys.exit(3)
+if sys.argv[sys.argv.index('--contract') + 1].startswith('PAAS'):
+    print('2026-12-02 09:03:54 ERROR: Error: Error: 500 Internal Server Error: Invalid upgrade target version 20.0 for aim \'test\' and hosting \'paas\'')
+    sys.exit(0)
 if sys.argv[sys.argv.index('--contract') + 1].startswith('BAD'):
     print('ERROR: Error: 500 Internal Server Error: ' + sys.argv[sys.argv.index('--contract') + 1] + ' is not a valid subscription.')
     sys.exit(0)
@@ -103,6 +106,14 @@ class UpgradeRunner(unittest.TestCase):
         self.assertIn('is not a valid subscription', report['error'])
         self.assertNotIn('BAD-42', report['error'])
         self.assertNotIn('BAD-42', log)
+        self.assertNotIn('https://s/result', self.uploads)
+
+    def test_a_timestamped_error_line_reports_odoos_message(self):
+        # The exact line Odoo's tool printed for the first 20.0 test request (2026-12-02).
+        code, log, report = self.run_main(ODOO_CONTRACT='PAAS1234567')
+        self.assertEqual(code, 1)
+        self.assertNotIn('PAAS1234567', log)
+        self.assertEqual(report['error'], "Odoo's tool reported: 500 Internal Server Error: Invalid upgrade target version 20.0 for aim 'test' and hosting 'paas'")
         self.assertNotIn('https://s/result', self.uploads)
 
     def test_production_mode_runs_only_when_the_portal_asks_for_it(self):

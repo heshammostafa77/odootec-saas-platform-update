@@ -35,7 +35,9 @@ CHUNK = 1024 * 1024
 TOKEN = re.compile(r"secret token is '([^']+)'", re.I)
 DOWNLOADED = re.compile(r'downloaded as (\S+)')
 # The tool can print an ERROR line and still exit 0 (2026-12-01: Odoo refused the subscription code).
-TOOL_ERROR = re.compile(r'^\s*(?:ERROR|CRITICAL):\s*(.+)$')
+# Odoo's tool logs with a timestamp first ("2026-12-02 09:03:54 ERROR: Error: Error: 500 ..."; the first 20.0 test
+# request on 2026-12-02 was missed because only lines starting with ERROR matched). Repeated "Error: " prefixes are dropped.
+TOOL_ERROR = re.compile(r'^\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+)?(?:ERROR|CRITICAL):\s*(?:Error:\s*)*(.+)$')
 
 
 def say(message):
