@@ -36,5 +36,35 @@ export function demoProxmox(hours:number){
     reasons:[{level:'warning',text:'Available spare is down to 52% (threshold 10%).'},{level:'warning',text:'76 media and data integrity errors recorded.'},firmware]}),
    drive('nvme4','Samsung SSD 980 PRO 2TB','3B2QGXA7',{status:'warning',availableSpare:89,spareThreshold:10,dataWritten:5200975360000,reasons:[firmware]})],
   pools:[{name:'nvme-fast',state:'ONLINE',layout:'stripe',redundant:false,devices:4,readErrors:0,writeErrors:0,checksumErrors:0,dataErrors:0,size:7971459301376,allocated:80860950528,
-   lastScrub:null,scrubErrors:null,scrubRunning:false,created:end-3600,status:'warning',reasons:[{level:'warning',text:'No redundancy: losing any one drive loses the whole pool.'}]}]}};
+   lastScrub:null,scrubErrors:null,scrubRunning:false,created:end-3600,status:'warning',reasons:[{level:'warning',text:'No redundancy: losing any one drive loses the whole pool.'}]}]},
+  cluster:demoCluster(end)};
 }
+
+// Cluster, replication and backups modelled on hmlab2 / hmlab3 on 2026-12-02 (proxmox-monitor.mjs clusterStatus).
+function demoCluster(end:number){
+ const ok={status:'healthy',reasons:[]};
+ const vms=[[201,'k8s-cp01',86e9,19],[202,'k8s-w01',537e9,128],[203,'k8s-w02',537e9,190],[210,'hmlab-ci-runner',129e9,60],[211,'hmlab-ci-publish',64e9,25]] as const;
+ const lastSlot=end-end%900;
+ return {error:false,hosts:[{host:'hmlab2',collectedAt:end-40,stale:false,failedParts:[]},{host:'hmlab3',collectedAt:end-70,stale:false,failedParts:[]}],
+  cluster:{name:'hmlab',quorate:true,totalVotes:3,expectedVotes:3,quorumVotes:2,qdeviceVotes:1,seenFrom:'hmlab2',...ok,
+   nodes:[{name:'hmpve',nodeid:1,ip:'10.0.0.70',online:true},{name:'hmlab3',nodeid:2,ip:'10.0.0.90',online:true}]},
+  guests:[...vms.map(([vmid,name])=>({vmid,name,node:'hmpve',type:'qemu',running:true})),{vmid:204,name:'hmlab-backup',node:'hmpve',type:'qemu',running:true},
+   {vmid:220,name:'pentest-vm',node:'hmpve',type:'qemu',running:false}].sort((a,b)=>a.vmid-b.vmid),
+  replication:vms.map(([guest,name,,took])=>({id:guest+'-0',source:'hmlab2',guest,name,target:'hmlab3',schedule:'*/15',disabled:false,lastSync:lastSlot,lastTry:lastSlot,
+   nextSync:lastSlot+900,duration:took,failCount:0,running:false,error:'',...ok})),
+  backups:{jobs:[{id:'nightly-pbs-hmlab3',storage:'pbs-hmlab3',schedule:'21:30',guests:'201,202,203,204,210,211',enabled:true,nextRun:end+6*3600}],
+   lastRuns:[{host:'hmlab2',start:end-19*3600,end:end-19*3600+1092,ok:true,statusText:'OK',...ok}],
+   guests:[...vms,[204,'hmlab-backup',133e9,0] as const].sort((a,b)=>a[0]-b[0]).map(([vmid,name,size])=>({vmid,storage:'pbs-hmlab3',name,latest:end-19*3600+(vmid-200)*60,size,count:1,verified:null,...ok}))},
+  pbs:[{host:'hmlab2',datastores:[{store:'backup-copy',total:15.87e12,used:86e9,fullAt:null,...ok}],
+    jobs:[{kind:'gc',id:'backup-copy',store:'backup-copy',schedule:'*-*-* 08:00',remote:'',lastEnd:null,duration:null,ok:null,statusText:'',status:'unknown',reasons:[{level:'unknown',text:'Not run yet.'}]},
+     {kind:'sync',id:'pull-hmlab3',store:'backup-copy',schedule:'*-*-* 07:00',remote:'hmlab3:backup-hdd',lastEnd:end-18*3600,duration:615,ok:true,statusText:'OK',...ok}]},
+   {host:'hmlab3',datastores:[{store:'backup-hdd',total:6.6e12,used:58e9,fullAt:null,...ok}],
+    jobs:[{kind:'gc',id:'backup-hdd',store:'backup-hdd',schedule:'*-*-* 05:00',remote:'',lastEnd:end-4*3600,duration:40,ok:true,statusText:'OK',...ok},
+     {kind:'prune',id:'prune-backup-hdd',store:'backup-hdd',schedule:'*-*-* 04:30',remote:'',lastEnd:end-5*3600,duration:3,ok:true,statusText:'OK',...ok},
+     {kind:'verify',id:'verify-backup-hdd',store:'backup-hdd',schedule:'sat 06:00',remote:'',lastEnd:null,duration:null,ok:null,statusText:'',status:'unknown',reasons:[{level:'unknown',text:'Not run yet.'}]}]}],
+  mirror:{host:'hmlab3',lastSuccess:end-3*3600,snapshots:2,used:5.12e9,failed:false,...ok},
+  storage:[['hmlab2','nvme-fast','zfspool',3.86e12,110e9],['hmlab2','hmlab-16tb','dir',15.87e12,86e9],['hmlab2','local-lvm','lvmthin',399e9,8.4e9],
+   ['hmlab3','nvme-fast','zfspool',3.86e12,141e9],['hmlab3','nvme-dedicated','zfspool',1.93e12,0.4e6],['hmlab3','hdd-bulk','zfspool',13.85e12,5.1e9],
+   ['shared','pbs-hmlab3','pbs',6.6e12,58e9]].map(([host,storage,type,total,used])=>({host,storage,type,content:'',total,used,...ok}))};
+}
+

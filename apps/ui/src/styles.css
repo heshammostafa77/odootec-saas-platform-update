@@ -705,3 +705,18 @@ body.console .monitor .monitor-card h3,.monitor .monitor-card h3{color:#e1e6ed}
 
 /* A branch on another Odoo version than Production. */
 .branch-version--other{font-weight:700;text-decoration:underline dotted;text-underline-offset:3px}
+.proxmox-alerts{margin:18px 0 0}
+.cluster-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.cluster-summary header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.cluster-summary h3{font-size:14px;margin:0}
+.cluster-summary strong{font-size:21px;margin-top:6px}
+.cluster-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:12px;margin-top:12px}
+.cluster-block{margin-top:12px}
+.cluster-overview h3{margin-top:0}
+.cluster-overview td .disk-reasons{margin-top:6px;font-size:12px}
+.cluster-muted{color:var(--muted);font-size:12px}
+.cluster-overview .disk-status,.cluster-overview td.cluster-nowrap{white-space:nowrap}
+.cluster-store p{margin:4px 0}
+.cluster-facts{margin:10px 0 0;font-size:13px}
+.cluster-facts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.cluster-facts dt{color:var(--muted)}.cluster-facts dd{margin:0;overflow-wrap:anywhere}

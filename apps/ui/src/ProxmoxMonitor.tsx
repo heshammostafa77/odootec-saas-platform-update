@@ -2,14 +2,17 @@ import {useState} from 'react';
 import {Chart} from './Monitor';
 import {metricValue,parseMonitor,ranges,type Series} from './monitor-data';
 import {useRemote} from './useRemote';
-import {ago,decimalBytes,overall,parseAlerts,parseHealth,powerOn,statusLabel,type DiskHealth,type Drive,type Pool,type Reason,type Status} from './disk-health';
+import {ago,decimalBytes,overall,parseAlerts,parseHealth,powerOn,type DiskHealth,type Drive,type Pool} from './disk-health';
+import {Reasons,StatusBadge} from './StatusBadge';
+import {ClusterOverview} from './ClusterOverview';
+import {hostLabel,parseCluster} from './cluster-status';
 
 type Readings = {temperatures:Series[]; high:Series[]; critical:Series[]};
 type Current = Readings & {fans:Series[]; nvme:Readings; error:boolean};
 function parseProxmox(value:unknown) {
  const data=parseMonitor(value),raw=value as {current:Current;health?:unknown;alerts?:unknown};
  const nvme=raw.current?.nvme ?? {temperatures:[],high:[],critical:[]};
- return {...data,current:{...raw.current,nvme},health:parseHealth(raw.health),alerts:parseAlerts(raw.alerts)};
+ return {...data,current:{...raw.current,nvme},health:parseHealth(raw.health),alerts:parseAlerts(raw.alerts),cluster:parseCluster((value as {cluster?:unknown}).cluster)};
 }
 const last=(sensor?:Series)=>sensor?.points.at(-1)?.[1] ?? null;
 const packageName=(name:string)=>name.replace(/^Package id /,'CPU ');
@@ -32,16 +35,6 @@ function SensorColumns({title,sensors,high=[],critical=[],unit,detail}:{title:st
  </article>;
 }
 
-// Icon plus label, so status never depends on colour alone.
-const statusTone:Record<Status,string>={healthy:'infra-good',warning:'infra-warn',failing:'infra-bad',unknown:''};
-const statusIcon:Record<Status,string>={healthy:'✓',warning:'!',failing:'✕',unknown:'?'};
-function StatusBadge({status}:{status:Status}) {
- return <span className={'infra-badge disk-status '+statusTone[status]}><span aria-hidden="true">{statusIcon[status]}</span> {statusLabel[status]}</span>;
-}
-function Reasons({reasons}:{reasons:Reason[]}) {
- return reasons.length?<ul className="disk-reasons">{reasons.map(reason=><li key={reason.text} data-level={reason.level}>
-  <span aria-hidden="true">{statusIcon[reason.level]}</span><span className="sr-only">{statusLabel[reason.level]}: </span>{reason.text}</li>)}</ul>:null;
-}
 const count=(value:number|null)=>value===null?'—':value.toLocaleString('en');
 const shortModel=(model:string)=>model.replace(/^Samsung SSD /,'').replace(/ NVMe Samsung/,'');
 function DriveCard({drive}:{drive:Drive}) {
@@ -95,11 +88,19 @@ export function ProxmoxMonitor({demo,paused}:{demo:boolean;paused:boolean}) {
  const metrics=data?.sections.flatMap(section=>section.metrics) || [];
  const [expanded,setExpanded]=useState(false);
  const [cursor,setCursor]=useState<number>();
- return <section className="infra-section" aria-labelledby="proxmox-heading">
+ return <>
+ {data&&data.alerts.firing.length>0&&<div className="disk-alerts proxmox-alerts" role="alert">
+    <h3>Alerts e-mailed to the owner</h3>
+    <ul className="disk-reasons">{data.alerts.firing.map(alert=><li key={alert.name+alert.text} data-level={alert.severity==='critical'?'failing':'warning'}>
+     <span aria-hidden="true">{alert.severity==='critical'?'✕':'!'}</span><span><strong>{alert.severity==='critical'?'Critical':'Warning'}:</strong> {alert.text}</span></li>)}</ul>
+   </div>}
+   {data?.alerts.error&&<p className="infra-note" role="status">Some firing alerts could not be read.</p>}
+ {data&&<ClusterOverview status={data.cluster}/>}
+ <section className="infra-section" aria-labelledby="proxmox-heading">
   <h2 id="proxmox-heading">Proxmox host monitoring</h2>
   <div className="infra-controls infra-history-controls">
    <label>Host<select value={host} onChange={event=>{setHost(event.target.value);setExpanded(false);setCursor(undefined);}}>
-    <option value="hmlab2">hmlab2 (hmpve)</option><option value="hmlab">hmlab</option>
+    {['hmlab2','hmlab3','hmlab'].map(name=><option key={name} value={name}>{hostLabel(name)}{name==='hmlab'?' · QDevice':''}</option>)}
    </select></label>
    <label>Time range<select value={hours} onChange={event=>{setHours(Number(event.target.value));setCursor(undefined);}}>
     {[...ranges,[336,'Last 14 days']].map(([value,label])=><option key={value} value={value}>{label}</option>)}
@@ -110,12 +111,6 @@ export function ProxmoxMonitor({demo,paused}:{demo:boolean;paused:boolean}) {
   {!data&&loading&&<p role="status">Loading Proxmox metrics…</p>}
   {error&&<p role="alert" className="infra-warning">{error} <button className="link" onClick={()=>void refresh()}>Retry</button></p>}
   {data&&<>
-   {data.alerts.firing.length>0&&<div className="disk-alerts" role="alert">
-    <h3>Disk alerts e-mailed to the owner</h3>
-    <ul className="disk-reasons">{data.alerts.firing.map(alert=><li key={alert.name+alert.text} data-level={alert.severity==='critical'?'failing':'warning'}>
-     <span aria-hidden="true">{alert.severity==='critical'?'✕':'!'}</span><span><strong>{alert.severity==='critical'?'Critical':'Warning'}:</strong> {alert.text}</span></li>)}</ul>
-   </div>}
-   {data.alerts.error&&<p className="infra-note" role="status">Firing disk alerts could not be read.</p>}
    {data.current.error&&<p className="infra-note" role="status">Some current sensor readings are unavailable.</p>}
    <div className="infra-history-grid">
     <SensorColumns title="Current CPU package temperatures" sensors={data.current.temperatures} high={data.current.high} critical={data.current.critical} unit="celsius"/>
@@ -142,5 +137,6 @@ export function ProxmoxMonitor({demo,paused}:{demo:boolean;paused:boolean}) {
    <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Hide CPU core temperatures':'Show CPU core temperatures'}</button>
    <p className="infra-note">Fan speeds come from hp-wmi-sensors where available. Network charts show physical and bonded interfaces. Prometheus keeps collecting when this page is closed.</p>
   </>}
- </section>;
+ </section>
+ </>;
 }
