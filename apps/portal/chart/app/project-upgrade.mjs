@@ -31,6 +31,12 @@ export function upgradeCandidates(provisioning, data = {}) {
     && branch !== data.branch).slice(0, MAX_BRANCHES);
 }
 
+// Development checks that count for an upgrade: a succeeded Development build of `branch` at `sha` that ran on `version`
+// (the build record's `version`). A check that passed before the branch moved to the newer version does not count
+// (2026-12-02: DEV-UPGRADE moved 19.0 → 20.0 and its 19.0 pass was offered for 20.0).
+export const checksPassedOn = (builds, branch, sha, version) => Boolean(sha) && builds.some(b => b.sha === sha && b.branch === branch &&
+  b.phase === 'succeeded' && (b.development || b.environmentType === 'development') && b.version === version);
+
 // heads: { branch: sha }, builds: { branch: [build] } (newest first), backups: the project's backup list entries.
 export function upgradeReadiness({ provisioning, data, heads = {}, builds = {}, backups = [], now = Date.now() }) {
   const blocked = upgradeBlocked(data);
@@ -41,7 +47,7 @@ export function upgradeReadiness({ provisioning, data, heads = {}, builds = {}, 
   for (const branch of upgradeCandidates(provisioning, data)) {
     const release = developmentRelease(provisioning, data, branch).release;
     const sha = heads[branch] || '';
-    const checksPassed = Boolean(sha) && (builds[branch] || []).some(b => b.sha === sha && b.branch === branch && b.phase === 'succeeded' && (b.development || b.environmentType === 'development'));
+    const checksPassed = checksPassedOn(builds[branch] || [], branch, sha, release.version);
     byId.get(release.id)?.branches.push({ branch, sha, checksPassed });
   }
   const done = backups.filter(entry => entry.status === 'completed' && entry.createdAt && Number.isFinite(Date.parse(entry.createdAt)))
@@ -64,8 +70,8 @@ export function rehearsalGate({ provisioning, data, source, head, builds = [], s
   if (!upgradeCandidates(provisioning, data).includes(source))
     return { error: 'Choose a Development branch that is set to a newer Odoo version in its Branch Settings.' };
   const release = developmentRelease(provisioning, data, source).release;
-  const passed = Boolean(head) && builds.some(b => b.sha === head && b.branch === source && b.phase === 'succeeded' && (b.development || b.environmentType === 'development'));
-  if (!passed) return { error: 'Development checks must pass on the latest commit of ' + source + ' (Odoo ' + release.version + ') first.' };
+  if (!checksPassedOn(builds, source, head, release.version))
+    return { error: 'Development checks must pass on Odoo ' + release.version + ' on the latest commit of ' + source + ' first. Rebuild it after changing its Odoo version.' };
   if (stages.some(stage => stage.rehearsal && !stage.deleting))
     return { error: 'This project already has an upgrade rehearsal Staging. Delete it first.' };
   return { release };

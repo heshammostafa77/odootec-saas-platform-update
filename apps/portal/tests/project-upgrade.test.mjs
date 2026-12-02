@@ -27,7 +27,7 @@ test('readiness lists the branches on a newer version with the state of their la
   const now = Date.parse('2026-12-01T12:00:00Z');
   const result = upgradeReadiness({ provisioning: settings, data: d, now,
     heads: { next: sha, far: 'd'.repeat(40) },
-    builds: { next: [{ sha, branch: 'next', phase: 'succeeded', development: true }], far: [{ sha: 'e'.repeat(40), branch: 'far', phase: 'succeeded', development: true }] },
+    builds: { next: [{ sha, branch: 'next', phase: 'succeeded', development: true, version: '19.0' }], far: [{ sha: 'e'.repeat(40), branch: 'far', phase: 'succeeded', development: true, version: '20.0' }] },
     backups: [{ id: 'old', status: 'completed', createdAt: '2026-11-30T12:00:00Z' }, { id: 'new', status: 'completed', createdAt: '2026-12-01T06:00:00Z', type: 'manual', size: 5 }, { id: 'bad', status: 'failed', createdAt: '2026-12-01T11:00:00Z' }] });
   assert.equal(result.eligible, true);
   assert.deepEqual(result.targets.map(t => t.version), ['19.0', '20.0']);
@@ -36,6 +36,10 @@ test('readiness lists the branches on a newer version with the state of their la
   assert.equal(result.backup.id, 'new');
   assert.equal(result.backup.ageHours, 6);
   assert.equal(result.communityNote, false);
+  // A pass from before the branch moved to the newer version does not count (2026-12-02, DEV-UPGRADE 19.0 → 20.0).
+  const before = upgradeReadiness({ provisioning: settings, data: d, now, heads: { next: sha },
+    builds: { next: [{ sha, branch: 'next', phase: 'succeeded', development: true, version: '18.0' }] } });
+  assert.equal(before.targets[0].branches[0].checksPassed, false);
 });
 
 test('the route is administrator-only, read-only and shipped with the portal', () => {
@@ -67,10 +71,11 @@ test('a rehearsal Staging runs its own newer release; other Staging environments
 
 test('the rehearsal gate needs a newer-version branch with passed checks and allows one rehearsal', () => {
   const d = data({ branchReleases: JSON.stringify({ next: '19-enterprise', same: '18-enterprise' }) });
-  const ok = [{ sha, branch: 'next', phase: 'succeeded', development: true }];
+  const ok = [{ sha, branch: 'next', phase: 'succeeded', development: true, version: '19.0' }];
   assert.equal(rehearsalGate({ provisioning: settings, data: d, source: 'next', head: sha, builds: ok }).release.version, '19.0');
   assert.match(rehearsalGate({ provisioning: settings, data: d, source: 'same', head: sha, builds: ok }).error, /newer Odoo version/);
   assert.match(rehearsalGate({ provisioning: settings, data: d, source: 'next', head: 'd'.repeat(40), builds: ok }).error, /checks must pass/);
+  assert.match(rehearsalGate({ provisioning: settings, data: d, source: 'next', head: sha, builds: [{ ...ok[0], version: '18.0' }] }).error, /checks must pass on Odoo 19\.0.*Rebuild/);
   assert.match(rehearsalGate({ provisioning: settings, data: d, source: 'next', head: sha, builds: ok, stages: [{ rehearsal: true }] }).error, /already has an upgrade rehearsal/);
   assert.match(rehearsalGate({ provisioning: settings, data: { ...d, saasOrderId: 'o' }, source: 'next', head: sha, builds: ok }).error, /SaaS/);
 });
