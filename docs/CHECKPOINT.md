@@ -3,6 +3,16 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Proxmox two-host cluster, backups and k8s-w03 (2026-12-02, owner approved each step)
+
+Full record: [handover 18](handover/18-proxmox-two-host-cluster.md). The two HP Z6 G4 hosts `hmlab2` (Gold, node `hmpve`)
+and `hmlab3` (Platinum) form cluster `hmlab` with a QDevice on the Mini PC `hmlab`, which is otherwise isolated.
+Built-in replication every 15 minutes replaces `pve-zsync`. PBS on `hmlab3` takes nightly backups (21:30), and the Gold
+pulls a copy at 07:00. RustFS is mirrored to `hmlab3` at 06:30. `k8s-w02` moved to `hmlab3`. The new tainted test node
+`k8s-w03` (VM 205) runs on `hmlab3`'s 970 EVO. The cloud-init drives of 201 and 202 were moved to `nvme-fast` at 18:00,
+so every k8s VM can now migrate. `openebs-lvm` Helm revision 2 (toleration) is live; repo values are in PR 682. The
+RustFS mirror key script is in PR 681.
+
 ## Proxmox page for the two-host cluster (2026-12-02, PR open, not applied or deployed)
 
 Owner request: update Infrastructure → Proxmox for the new layout (cluster `hmlab` = Gold `hmlab2`/`hmpve` +

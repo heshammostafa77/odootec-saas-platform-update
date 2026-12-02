@@ -1,0 +1,106 @@
+# HMLAB Proxmox: two-host cluster (2026-12-02)
+
+**[live]** State after the owner-approved re-layout on 2026-12-02. It replaces the single-host layout and the
+`pve-zsync` replication to the Mini PC described in [17-nvme-card-maintenance.md](17-nvme-card-maintenance.md).
+Recheck live state before acting; this page is a record, not a guarantee.
+
+The owner refers to the hosts by hardware model: **Gold** = `hmlab2`, **Platinum** = `hmlab3`, **Mini PC** = `hmlab`.
+
+## Hosts
+
+| Host (SSH alias) | Node name, IP | Hardware | Role |
+| --- | --- | --- | --- |
+| `hmlab2` (Gold) | `hmpve`, 10.0.0.70 | HP Z6 G4, 2x Xeon Gold 6148 (80 threads), 256 GB | Cluster node 1. Runs k8s-cp01, k8s-w01, RustFS VM, CI VMs. Holds the PBS *copy*. |
+| `hmlab3` (Platinum) | `hmlab3`, 10.0.0.90 (was `hmlabpve2`) | HP Z6 G4, 2x Xeon Platinum 8276 (112 threads), 256 GB | Cluster node 2. Runs k8s-w02 and k8s-w03. Primary Proxmox Backup Server. Receives replicas. |
+| `hmlab` (Mini PC) | 10.0.0.50 | Xeon W-10885M, 64 GB | **Isolated.** No VMs and no replication; only the cluster vote (`corosync-qnetd`). The Z6 hosts have no SSH access to it. Its old pool `replica` (73 GB, stale since 2026-12-02 16:30) awaits an owner decision. |
+
+Both Z6 hosts: Proxmox VE 9.3.1, kernel 7.0.14-31, `pve-no-subscription` repository, and the same post-install tuning
+(ZFS ARC 32 GiB, log2ram, sysctl). The network is a single 1 GbE link on 10.0.0.0/24. The Gold has an unused dual
+SFP+ card; the Platinum has no 10 GbE card.
+
+## Cluster and quorum
+
+- Cluster `hmlab`: `hmpve` (node id 1) + `hmlab3` (node id 2) + QDevice on the Mini PC = 3 votes. Either Z6 host plus
+  the Mini PC is quorate, so one Z6 host can be down for maintenance.
+- **Proxmox HA is off on purpose.** A Kubernetes worker restarted automatically from a replica up to 15 minutes old
+  would come back with lost database writes. Fail over by hand (see below).
+- Config backups taken before forming the cluster: `/root/cluster-20261202/` on both Z6 hosts.
+
+## Storage
+
+| Storage ID | Where | Backing |
+| --- | --- | --- |
+| `nvme-fast` | both (same name, local to each) | Gold: 4x Samsung 980 PRO, two ZFS mirrors. Platinum: 4 TB WD SN5000. |
+| `nvme-dedicated` | `hmlab3` only | 2 TB Samsung 970 EVO, ZFS. Disks of k8s-w03. |
+| `hdd-bulk` | `hmlab3` only | 14 TB HDD, ZFS. Slow VMs; dataset `hdd-bulk/rustfs-copy`. |
+| `hmlab-16tb` | `hmpve` only | 16 TB HDD (ext4). RustFS VM data and the PBS copy. |
+| `local`, `local-lvm` | both | Boot disks. |
+| `pbs-hmlab3` | both | PBS datastore `backup-hdd` on `hmlab3` (`hdd-backup/pbs`, 18 TB pool, 6 TB quota). |
+
+## Virtual machines
+
+| VMID | Name | Node | Disks | Replication |
+| --- | --- | --- | --- | --- |
+| 201 | k8s-cp01 (10.0.0.51) | hmpve | `nvme-fast` | `201-0` → hmlab3, every 15 min |
+| 202 | k8s-w01 (10.0.0.52) | hmpve | `nvme-fast` | `202-0` → hmlab3 |
+| 203 | k8s-w02 (10.0.0.53) | hmlab3 | `nvme-fast` | `203-0` → hmpve |
+| 204 | hmlab-backup / RustFS (10.0.0.54) | hmpve | `hmlab-16tb` | none (backed up by PBS) |
+| 205 | k8s-w03 (10.0.0.55) | hmlab3 | `nvme-dedicated` | none (no matching pool on the Gold); nightly PBS only |
+| 210, 211 | CI runner, CI publish | hmpve | `nvme-fast` | `210-0`, `211-0` → hmlab3 |
+
+Since 2026-12-02 all cloud-init drives of 201, 202 and 203 are on `nvme-fast`. A cloud-init drive on a single-node
+storage such as `hmlab-16tb` blocks migration. The CI VMs' `cicustom` snippets are still only on the Gold's `local`
+storage, so a restore of 210/211 on `hmlab3` needs those files copied first (or `cicustom` removed).
+
+## Kubernetes nodes
+
+`k8s-cp01`, `k8s-w01`, `k8s-w02`, `k8s-w03`, all v1.37.2, Ubuntu 24.04, containerd 2.2.1. The cluster still has a
+single control plane; losing the Gold stops the API until k8s-cp01 is started from its replica on `hmlab3`.
+
+**k8s-w03** is the dedicated-hosting test node: 8 vCPU, 32 GB, 100 GB system disk and a 400 GB `hmlab-lvm` data disk.
+Its kubelet registers with label `odootec.io/pool=dedicated` and taint `odootec.io/pool=dedicated:NoSchedule`
+(`/etc/default/kubelet`), so only pods that tolerate the taint (and system DaemonSets) run there. The OpenEBS LVM node
+plugin tolerates the taint (`openebs-lvm` Helm revision 2, `providers/hmlab/manifests/openebs-lvm/values.yaml`).
+Built by cloning template 9000 on the Gold to `nvme-fast`, then offline `qm migrate 205 hmlab3 --targetstorage nvme-dedicated`.
+
+## Backups
+
+| What | When (EET) | Where |
+| --- | --- | --- |
+| PVE job `nightly-pbs-hmlab3`: VMs 201-205, 210, 211, snapshot mode | 21:30 | PBS `backup-hdd` on `hmlab3`. Keep 14 daily, 8 weekly, 12 monthly. Prune 04:30, GC 05:00, verify Saturday 06:00. |
+| PBS sync job `pull-hmlab3` (remove-vanished) | 07:00 | PBS `backup-copy` on the Gold, `/mnt/pve/hmlab-16tb/pbs-copy`. GC 08:00. |
+| RustFS bucket `hmlab-postgres` mirror (`hmlab-rustfs-copy.timer`) | 06:30 | `/hdd-bulk/rustfs-copy` on `hmlab3`, then a ZFS snapshot; 14 kept. Read-only RustFS user `hmlab3-mirror` (`providers/hmlab/rustfs/scoped_keys.py mirror`). |
+
+Access tokens: the Gold's PVE uses a backup-only PBS token (cannot delete); the Gold's PBS pulls with a
+read-only token. In PBS a token's rights are the intersection of the user's and the token's ACLs, so the user needs
+the role too. No token or key value is stored in Git.
+
+The Kubernetes VMs run the guest agent with `freeze-fs=0`, so a snapshot backup does not freeze the guests' file
+systems (an fs-freeze during a backup caused two outages on 2026-11-27).
+
+## Procedures
+
+**Move a Kubernetes worker between hosts (planned).** Used for k8s-w02 on 2026-12-02 (pods down about 6 minutes):
+
+1. Check that no Helm deploy is running.
+2. `kubectl cordon <node>` and `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --disable-eviction`.
+   Eviction is disabled because the CNPG PodDisruptionBudgets allow no disruptions. Pods still get their grace period.
+3. `qm shutdown <vmid>`. Then, with the VM stopped, `qm migrate <vmid> <target>`. A fresh replica makes this take seconds.
+4. `qm start`, wait for the node to be Ready, `kubectl uncordon`. Check that the CNPG clusters are healthy.
+   Replication reverses direction automatically.
+
+**Restart k8s-cp01.** No drain is needed. The API is down for about 2.5 minutes; workloads keep running.
+
+**Gold lost (unplanned).** `hmlab3` + QDevice stay quorate. Move the VM configs of 201/202/210/211 from
+`/etc/pve/nodes/hmpve/qemu-server/` to `/etc/pve/nodes/hmlab3/qemu-server/`, then start them on `hmlab3` from their
+replicas (data up to 15 minutes old). The RustFS VM 204 has no replica: restore it from PBS (its data disk is on the
+Gold's `hmlab-16tb`). Do this only after confirming the Gold is really off, so that no VM runs twice.
+
+## Open items (not approved yet)
+
+- Move the CI runner (210) to `hmlab3` for more build cores.
+- Copy the CI `cicustom` snippets to `hmlab3`.
+- Second corosync link over a direct cable between the Z6 hosts.
+- Decide the Mini PC's stale `replica` pool.
+- Install the Proxmox exporter and cluster-health timer on `hmlab3` (Proxmox page PR, see `docs/CHECKPOINT.md`).
+- A harmless stray `issue_discards = 1` at line 27 of the Gold's `/etc/lvm/lvm.conf`.
