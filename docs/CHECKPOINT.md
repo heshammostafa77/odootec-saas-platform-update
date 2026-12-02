@@ -13,22 +13,25 @@ pulls a copy at 07:00. RustFS is mirrored to `hmlab3` at 06:30. `k8s-w02` moved 
 so every k8s VM can now migrate. `openebs-lvm` Helm revision 2 (toleration) is live; repo values are in PR 682. The
 RustFS mirror key script is in PR 681.
 
-## Proxmox page for the two-host cluster (2026-12-02, PR open, not applied or deployed)
+## Live: Proxmox page for the two-host cluster, `platform-setup` 372, `platform-ui-preview` 164 (PRs 678, 679; 2026-12-02, owner approved)
 
 Owner request: update Infrastructure → Proxmox for the new layout (cluster `hmlab` = Gold `hmlab2`/`hmpve` +
-Platinum `hmlab3`, QDevice on the Mini PC, replication to `hmlab3`, PBS on `hmlab3` copied to the Gold, RustFS
-mirror). Branch `claude/proxmox-cluster-page`:
+Platinum `hmlab3`, QDevice on the Mini PC, replication, PBS on `hmlab3` copied to the Gold, RustFS mirror).
 
 - **Host collector:** `proxmox/cluster-health-textfile.py` + `hmlab-cluster-health.timer` (every 2 minutes, read-only;
-  [README](../providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backups)). Run by hand
-  on `hmlab2` and `hmlab3` (output to a temp file, removed): every part collected.
+  [README](../providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backups)). Replication
+  is read from `/etc/pve/replication.cfg` and the replication state file, not `pvesh` (it waits on the cfs lock).
+- **Hosts:** `install-exporter.sh` run on `hmlab3` (new node exporter, disk-health and cluster timers) and rerun on
+  `hmlab2` (adds the cluster timer). Both report every part.
+- **Cluster:** `proxmox/scrape.yaml` (adds `10.0.0.90:9100`) and `alerts.yaml` (group `hmlab-proxmox-cluster`,
+  14 rules) applied.
 - **Page:** host picker adds `hmlab3`; a cluster section shows quorum and the QDevice vote, VMs per node, replication
   jobs, the nightly backup and newest backup per VM, PBS datastores and jobs on each host, the RustFS mirror and
-  storage. Alerts banner also shows the new cluster alerts.
-- **Alerts:** group `hmlab-proxmox-cluster` (14 rules); `kubectl apply --dry-run=server` accepts it.
-- **To do (owner approval):** install `install-exporter.sh` on `hmlab3` (new exporter + both timers) and rerun it on
-  `hmlab2` (adds the cluster timer, restarts the exporter); `kubectl apply` `proxmox/scrape.yaml` and `alerts.yaml`;
-  deploy `hmlab-terminal-assets` → `platform-setup` → `platform-ui-preview`.
+  storage. The alerts banner also shows the cluster alerts. UI package budget raised to 336 KiB (PR 679).
+- **Deploys:** `platform-setup` 371 → 372 (values unchanged, smoke test passed), `platform-ui-preview` 163 → 164.
+  `hmlab-terminal-assets` unchanged. Rollback: ui-preview 163, then platform-setup 371.
+- **Open:** the Gold shows no fan readings (`hp-wmi-sensors` probably not loaded; host change not made). Gold NVMe
+  warnings are unchanged since 2026-11-27 (nvme1 18 media errors; nvme3 spare 51%, 76 errors); ZFS pools healthy.
 
 ## Live-tested: Odoo upgrade end to end, odoo18ee-test Production 18.0 → 19.0 (PRs 663-666, 669; 2026-12-01/02, owner approved)
 
