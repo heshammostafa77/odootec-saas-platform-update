@@ -43,3 +43,14 @@ test('invalid input is rejected and saved values merge over defaults', () => {
   assert.equal(merged.units.demos.hosting, 'shared');
   assert.equal(validInputs(mergeInputs(null)), true);
 });
+
+test('automatic node size picks a cheaper fit for a small mix', () => {
+  const small = clone(defaultInputs); small.units.saas.count = 0; small.units.demos.count = 0;
+  const auto = estimate(small);
+  small.cluster.autoNodeSize = false;
+  const fixedShape = estimate(small);
+  assert.ok(auto.total <= fixedShape.total + 1e-9);
+  assert.ok(auto.nodeOcpus * 2 * 0.85 >= 3.5);
+  assert.equal(auto.units.find(u => u.kind === 'saas').platformShare, 0);
+  assert.ok(Math.abs(auto.units.reduce((s, u) => s + u.total, 0) - auto.total) < 1e-6);
+});
