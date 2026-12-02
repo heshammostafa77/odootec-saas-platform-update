@@ -46,6 +46,7 @@ const checkPassed = path => {
   if (path.includes('/pods?')) return { status: 200, data: { items: [{ metadata: { name: id + '-check-pod' } }] } };
   if (path.includes('/log?container=source')) return { status: 200, data: 'BUILD_MODULES:["example"]\n' };
   if (path.endsWith('/deployments/' + name + '-odoo')) return { status: 200, data: frame() };
+  if (path.endsWith('/persistentvolumeclaims/' + name + '-devdb')) return { status: 404, data: {} };
   throw Error('Unexpected read ' + path);
 };
 
@@ -376,6 +377,25 @@ test('"Update the existing build" keeps the database on the instance\'s own volu
   assert.ok(pod.volumes.find(v => v.name === 'devdb').emptyDir);
   assert.ok(!pod.initContainers[3].env.some(e => e.name === 'BUILD_DEVELOPMENT_UPDATE'));
   assert.match(JSON.parse(f.writes.findLast(w => w.body?.data?.state).body.data.state).message, /on a new database/);
+});
+
+test('leaving "Update the existing build" deletes the kept database volume instead of leaving it Released', async () => {
+  const claim = '/persistentvolumeclaims/' + name + '-devdb';
+  const volume = (storageClassName, persistentVolumeReclaimPolicy = 'Retain') => ({ metadata: { name: 'pvc-1', resourceVersion: '9' },
+    spec: { storageClassName, persistentVolumeReclaimPolicy, csi: { driver: 'local.csi.openebs.io' } } });
+  for (const [pv, released] of [[volume('hmlab-lvm'), true], [volume('hmlab-lvm', 'Delete'), false], [volume('local-path'), false], [null, false]]) {
+    const f = fixture('checking', { state: { developmentOnCommit: 'build' }, settings: { growableStorageClass: 'hmlab-lvm' }, read: path =>
+      path.endsWith(claim) ? { status: 200, data: { spec: { volumeName: 'pvc-1' } } }
+        : path === '/api/v1/persistentvolumes/pvc-1' ? (pv ? { status: 200, data: pv } : { status: 404, data: {} }) : checkPassed(path) });
+    await f.pipeline.step(f.record);
+    const patch = f.writes.findIndex(w => w.path === '/api/v1/persistentvolumes/pvc-1');
+    const removal = f.writes.findIndex(w => w.path.endsWith(claim) && w.method === 'DELETE');
+    assert.ok(removal >= 0);
+    if (!released) { assert.equal(patch, -1, 'only a retained growable volume is changed'); continue; }
+    assert.ok(patch >= 0 && patch < removal, 'switched to Delete before its claim goes');
+    assert.equal(f.writes[patch].method, 'PATCH');
+    assert.deepEqual(f.writes[patch].body, { metadata: { resourceVersion: '9' }, spec: { persistentVolumeReclaimPolicy: 'Delete' } });
+  }
 });
 
 test('a Rebuild of a kept-database instance drops the database once, then initializes a new one', async () => {

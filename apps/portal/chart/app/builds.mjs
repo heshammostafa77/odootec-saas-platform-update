@@ -843,7 +843,17 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
         annotations: { [DEVELOPMENT_BRANCH]: state.branch, [DEVELOPMENT_BUILT_AT]: new Date().toISOString() } },
         spec: { replicas: 1, strategy: { type: 'Recreate', rollingUpdate: null }, template: developmentTemplate(state, frame.spec.template) } }, 'PATCH');
       // Back to new builds: the kept database goes (Kubernetes deletes it once the old pod has stopped).
-      if (state.developmentOnCommit !== 'update') await checked(claim, { propagationPolicy: 'Foreground' }, 'DELETE', [200, 202, 404]);
+      if (state.developmentOnCommit !== 'update') {
+        // The storage class retains released volumes, so a growable (CSI) volume is first switched to
+        // Delete: its driver then removes the logical volume with the claim instead of leaving it Released.
+        const kept = await checked(claim, undefined, 'GET', [200, 404]);
+        const volumePath = kept?.spec?.volumeName && '/api/v1/persistentvolumes/' + kept.spec.volumeName;
+        const volume = volumePath && await checked(volumePath, undefined, 'GET', [200, 404]);
+        if (volume && growableVolume(volume, settings) && volume.spec.persistentVolumeReclaimPolicy === 'Retain')
+          await checked(volumePath, { metadata: { resourceVersion: volume.metadata.resourceVersion },
+            spec: { persistentVolumeReclaimPolicy: 'Delete' } }, 'PATCH', [200, 404]);
+        await checked(claim, { propagationPolicy: 'Foreground' }, 'DELETE', [200, 202, 404]);
+      }
     } catch (error) {
       return save(record, state, 'failed', 'Checks passed, but the Development instance could not start: ' + error.message);
     }
