@@ -77,6 +77,8 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
   [Proxmox CPU temperature](#proxmox-cpu-temperature).
 - Proxmox NVMe and ZFS health (`alerts.yaml`, group `hmlab-proxmox-disks`), see
   [Proxmox NVMe and ZFS alerts](#proxmox-nvme-and-zfs-alerts).
+- Proxmox cluster quorum, replication, backups and the RustFS mirror (`alerts.yaml`, group
+  `hmlab-proxmox-cluster`), see [Proxmox cluster, replication and backup alerts](#proxmox-cluster-replication-and-backup-alerts).
 - `KubeJobFailed` is the HMLAB version in `alerts.yaml` (group `hmlab-jobs`); the chart's own rule is
   disabled in `values.yaml` (`defaultRules.disabled`). It leaves out portal build steps
   `build-<id>-copy|check|backup|refresh|upgrade`: the portal keeps the serving environment unchanged or
@@ -100,7 +102,7 @@ used by the Store. If the egress IP changes, update the relay's allowed IPs in G
 
 ## Proxmox CPU temperature
 
-`hmlab-proxmox-exporter` on both Proxmox hosts (`proxmox/`, ScrapeConfig `proxmox-hosts`, job
+`hmlab-proxmox-exporter` on the three Proxmox hosts (`proxmox/`, ScrapeConfig `proxmox-hosts`, job
 `hmlab-proxmox`) exports the CPU package temperatures (`node_hwmon_temp_celsius`, `chip`
 `platform_coretemp_N`, `sensor="temp1"`). They show on the Portal under Infrastructure Monitoring → Proxmox.
 `HMLABProxmoxCPUHot` e-mails `hmr@odootec.com`:
@@ -187,14 +189,77 @@ NVMe namespace and `zpool status -j`. It never starts a self-test, scrub or trim
 `--collector.textfile`. Metrics are `hmlab_nvme_*`, `hmlab_zpool_*` and
 `hmlab_disk_health_collected_timestamp_seconds`; the page flags readings older than 15 minutes.
 
-Install or update on a host (owner approval; it restarts the exporter, a 30 s scrape gap):
+Install or update on a host (owner approval; it restarts the exporter, a 30 s scrape gap). The hosts are
+`hmlab2` (hostname `hmpve`, 10.0.0.70), `hmlab3` (10.0.0.90) and the Mini PC `hmlab` (10.0.0.50);
+`install-exporter.sh` checks the hostname matches the address:
 
 ```bash
 scp -r providers/hmlab/manifests/monitoring/proxmox root@10.0.0.70:/root/hmlab-proxmox
 ssh root@10.0.0.70 'sh /root/hmlab-proxmox/install-exporter.sh && cat /var/lib/hmlab-proxmox-exporter/disk-health.prom | head'
 ```
 
+A new host also needs its target in `proxmox/scrape.yaml` (`kubectl apply -f`).
+
 Read-only check by hand: `smartctl -H -A /dev/nvmeXn1`, `nvme list`, `zpool status -v`.
 
 ![Current NVMe temperatures and ZFS pool health](../../../../docs/guides/images/admin/proxmox-nvme-current.jpg)
 ![NVMe drive health](../../../../docs/guides/images/admin/proxmox-nvme-health.jpg)
+
+## Proxmox cluster, replication and backups
+
+Since 2026-12-02 the two HP Z6 G4 hosts form the Proxmox cluster `hmlab`: `hmlab2` (the Gold, node
+`hmpve`) and `hmlab3` (the Platinum). The Mini PC `hmlab` runs only the QDevice (corosync-qnetd), the third
+vote. The Portal page Infrastructure → Proxmox shows, above the per-host charts and whichever host is
+picked:
+
+- **Cluster**: quorate or not, votes present / expected / needed, the QDevice vote, each node online, and
+  which VMs run on each node.
+- **Replication**: each Proxmox storage replication job (every 15 minutes to `hmlab3`): last completed copy,
+  how long it took, next run, failures and the last error.
+- **Backups**: the nightly vzdump job to the backup server (`pbs-hmlab3`, 21:30), the last run per node and
+  the newest backup of each VM with its size, how many are kept and the verify result.
+- **Backup server**: per host, the PBS datastores (`backup-hdd` on `hmlab3`, `backup-copy` on `hmlab2`) and
+  their sync, verify, prune and garbage collection jobs with the last run.
+- **RustFS mirror**: the nightly copy of the RustFS buckets to `hmlab3:/hdd-bulk/rustfs-copy` (06:30);
+  the newest `@nightly-` ZFS snapshot is the last successful copy, since `rustfs-copy.sh` takes it only
+  after the copy succeeds.
+- **Storage**: every active Proxmox storage with used and total space.
+
+Source: `proxmox/cluster-health-textfile.py`, run by `hmlab-cluster-health.timer` every 2 minutes as root.
+It only reads: `pvesh get` (cluster status, guests, replication, backup jobs and tasks, storage and the PBS
+backup list), `corosync-quorumtool -s`, `proxmox-backup-manager ... list`, the PBS task archive
+(`/var/log/proxmox-backup/tasks/archive`), `zfs list` and `systemctl show`. It writes
+`/var/lib/hmlab-proxmox-exporter/cluster-health.prom` (metrics `hmlab_cluster_*`, `hmlab_guest_*`,
+`hmlab_replication_*`, `hmlab_backup_*`, `hmlab_storage_*`, `hmlab_pbs_*`, `hmlab_rustfs_mirror_*`).
+Each part reports `hmlab_cluster_health_collect_success{part=...}`; a host without PBS or the mirror writes
+fewer metrics. Replication jobs use the label `id`, because Prometheus keeps `job` for the scrape job.
+`install-exporter.sh` installs it with the disk health timer.
+
+### Proxmox cluster, replication and backup alerts
+
+Group `hmlab-proxmox-cluster` in `alerts.yaml` e-mails `hmr@odootec.com`; the Proxmox page shows them in
+the alert banner whichever host is picked.
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `HMLABClusterNotQuorate` | critical | a node reports no quorum for 2 minutes |
+| `HMLABClusterNodeOffline` | critical | a node is out of the membership for 3 minutes |
+| `HMLABQdeviceNoVote` | warning | the QDevice gives no vote for 10 minutes |
+| `HMLABReplicationFailing` | warning | a replication job failed twice in a row (5 minutes) |
+| `HMLABReplicationStale` | warning | a job's last completed copy is over an hour old and it is not running (15 minutes) |
+| `HMLABBackupFailed` | warning | the newest vzdump run on a node did not end OK |
+| `HMLABBackupStale` | warning | a VM's newest backup is over 26 hours old (30 minutes) |
+| `HMLABBackupVerifyFailed` | critical | a VM's newest backup failed PBS verification |
+| `HMLABPbsJobFailed` | warning | a PBS sync, verify, prune or GC run in the last 8 days failed |
+| `HMLABPbsSyncStale` | warning | no PBS pull sync finished on a host for 26 hours |
+| `HMLABRustfsMirrorStale` | warning | no successful RustFS mirror for 26 hours |
+| `HMLABRustfsMirrorFailed` | warning | the last `hmlab-rustfs-copy.service` run failed |
+| `HMLABStorageAlmostFull` | warning | a Proxmox storage is over 85% full for 30 minutes |
+| `HMLABClusterHealthStale` | warning | the readings are over 30 minutes old, or a part could not be read |
+
+If one fires:
+1. Quorum or a node: `pvecm status` on a Z6 host; the QDevice: `systemctl status corosync-qnetd` on the
+   Mini PC and `corosync-qdevice-tool -s` on the Z6 hosts.
+2. Replication: `pvesr status` on the source node and the job log in the web UI (Datacenter → Replication).
+3. Backups: the task log in the web UI (Datacenter → Backup) and the PBS web UI on port 8007 of that host.
+4. RustFS mirror: `journalctl -u hmlab-rustfs-copy` on `hmlab3`.

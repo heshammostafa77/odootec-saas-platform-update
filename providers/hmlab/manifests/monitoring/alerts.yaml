@@ -375,3 +375,188 @@ spec:
               read, so the disk alerts above cannot fire. On the host: `systemctl status hmlab-disk-health.service
               hmlab-disk-health.timer` and `journalctl -u hmlab-disk-health`.
             runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-nvme-and-zfs-alerts
+    # Proxmox cluster quorum, replication, backups (PBS) and the RustFS mirror, from hmlab-cluster-health
+    # (proxmox/cluster-health-textfile.py, every 2 minutes). Shown on the Proxmox page whichever host is picked.
+    - name: hmlab-proxmox-cluster
+      rules:
+        - alert: HMLABClusterNotQuorate
+          expr: |
+            max by (proxmox_host) (hmlab_cluster_quorate{job="hmlab-proxmox"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: The Proxmox cluster has lost quorum.
+            description: >-
+              Seen from {{ $labels.proxmox_host }}. Running VMs keep running, but nothing can be started, moved or
+              changed, and /etc/pve is read-only. Check that both Z6 hosts and the QDevice on the Mini PC (10.0.0.50,
+              corosync-qnetd) are up: `pvecm status`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABClusterNodeOffline
+          expr: |
+            min by (node) (hmlab_cluster_node_online{job="hmlab-proxmox"}) == 0
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: A Proxmox cluster node is offline.
+            description: >-
+              Node {{ $labels.node }} is not in the cluster membership. The cluster keeps quorum with the other node
+              and the QDevice, but any further failure stops it. Check the host, its network and `pvecm status`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABQdeviceNoVote
+          expr: |
+            min(hmlab_cluster_qdevice_votes{job="hmlab-proxmox"}) == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: The cluster QDevice gives no vote.
+            description: >-
+              The QDevice on the Mini PC (10.0.0.50) is not voting, so the cluster has 2 of 3 votes and one host
+              failure stops it. Check `systemctl status corosync-qnetd` on the Mini PC and `corosync-qdevice-tool -s`
+              on the Z6 hosts.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABReplicationFailing
+          expr: |
+            (max by (proxmox_host, id) (hmlab_replication_fail_count{job="hmlab-proxmox"}) >= 2)
+              * on (proxmox_host, id) group_left (guest, name, target) max by (proxmox_host, id, guest, name, target) (hmlab_replication_info{job="hmlab-proxmox"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Proxmox replication of a VM is failing.
+            description: >-
+              Replication job {{ $labels.id }} ({{ $labels.name }}) from {{ $labels.proxmox_host }} to {{
+              $labels.target }} failed {{ $value }} times in a row. The copy on the target is getting older. See the
+              Proxmox page or `pvesr status` and the job log in the Proxmox web UI (Replication).
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABReplicationStale
+          expr: |
+            (time() - max by (proxmox_host, id) (hmlab_replication_last_sync_timestamp_seconds{job="hmlab-proxmox"}) > 3600
+                unless on (proxmox_host, id) (hmlab_replication_running{job="hmlab-proxmox"} == 1))
+              * on (proxmox_host, id) group_left (guest, name, target) max by (proxmox_host, id, guest, name, target) (hmlab_replication_info{job="hmlab-proxmox"})
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Proxmox replication copy is over an hour old.
+            description: >-
+              Job {{ $labels.id }} ({{ $labels.name }}) to {{ $labels.target }} last completed {{ $value |
+              humanizeDuration }} ago; it runs every 15 minutes. Check `pvesr status` on {{ $labels.proxmox_host }}.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABBackupFailed
+          expr: |
+            max by (proxmox_host, status) (hmlab_backup_task_last_status{job="hmlab-proxmox", status!="OK"}) == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: The last Proxmox backup run did not finish OK.
+            description: >-
+              The newest vzdump run on {{ $labels.proxmox_host }} ended with "{{ $labels.status }}". Open its task log
+              in the Proxmox web UI (Datacenter, Backup) and check the backup server on hmlab3. Resolves after the
+              next successful run.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABBackupStale
+          expr: |
+            (time() - max by (storage, vmid) (hmlab_backup_latest_timestamp_seconds{job="hmlab-proxmox"}) > 26 * 3600)
+              * on (storage, vmid) group_left (name) max by (storage, vmid, name) (hmlab_backup_guest_info{job="hmlab-proxmox"})
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: A VM has no backup from the last 26 hours.
+            description: >-
+              {{ $labels.name }} (VM {{ $labels.vmid }}) has no backup on {{ $labels.storage }} newer than {{ $value |
+              humanizeDuration }}. The nightly job runs at 21:30. Check the job and the backup server on hmlab3.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABBackupVerifyFailed
+          expr: |
+            (min by (storage, vmid) (hmlab_backup_latest_verified{job="hmlab-proxmox"}) == 0)
+              * on (storage, vmid) group_left (name) max by (storage, vmid, name) (hmlab_backup_guest_info{job="hmlab-proxmox"})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: The newest backup of a VM failed verification.
+            description: >-
+              The newest backup of {{ $labels.name }} (VM {{ $labels.vmid }}) on {{ $labels.storage }} failed its PBS
+              verification, so it may not restore. Check the datastore disk on hmlab3 and run a new backup of that VM.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABPbsJobFailed
+          expr: |
+            max by (proxmox_host, kind, id, status) (hmlab_pbs_task_last_status{job="hmlab-proxmox", status!="OK", status!~"WARNINGS.*"})
+              and on (proxmox_host, kind, id) (time() - hmlab_pbs_task_last_end_timestamp_seconds{job="hmlab-proxmox"} < 8 * 86400)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Proxmox Backup Server job failed.
+            description: >-
+              The last {{ $labels.kind }} run ({{ $labels.id }}) on {{ $labels.proxmox_host }} ended with "{{
+              $labels.status }}". Open the task log in the PBS web UI (port 8007) on that host.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABPbsSyncStale
+          expr: |
+            time() - max by (proxmox_host) (hmlab_pbs_task_last_end_timestamp_seconds{job="hmlab-proxmox", kind="sync"}) > 26 * 3600
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: The backup copy to the second host has not run for over 26 hours.
+            description: >-
+              The PBS pull sync on {{ $labels.proxmox_host }} (07:00 daily) last finished {{ $value | humanizeDuration
+              }} ago, so the second copy of the backups is getting older. Check the sync job in the PBS web UI.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABRustfsMirrorStale
+          expr: |
+            time() - max by (proxmox_host) (hmlab_rustfs_mirror_last_success_timestamp_seconds{job="hmlab-proxmox"}) > 26 * 3600
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: The RustFS mirror has not completed for over 26 hours.
+            description: >-
+              The nightly copy of the RustFS buckets on {{ $labels.proxmox_host }} (06:30) last succeeded {{ $value |
+              humanizeDuration }} ago. Check `journalctl -u hmlab-rustfs-copy` on the host.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABRustfsMirrorFailed
+          expr: |
+            max by (proxmox_host) (hmlab_rustfs_mirror_failed{job="hmlab-proxmox"}) == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: The last RustFS mirror run failed.
+            description: >-
+              hmlab-rustfs-copy.service on {{ $labels.proxmox_host }} failed. Check `journalctl -u hmlab-rustfs-copy`;
+              the previous copy and its snapshots are unchanged.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABStorageAlmostFull
+          expr: |
+            max by (proxmox_host, storage) (hmlab_storage_used_bytes{job="hmlab-proxmox"} / hmlab_storage_total_bytes{job="hmlab-proxmox"} > 0)
+              > 0.85
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Proxmox storage is over 85% full.
+            description: >-
+              Storage {{ $labels.storage }} on {{ $labels.proxmox_host }} is {{ $value | humanizePercentage }} full.
+              Free space or extend it before VM disks or backups fail to write.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts
+        - alert: HMLABClusterHealthStale
+          expr: |
+            time() - max by (proxmox_host) (hmlab_cluster_health_collected_timestamp_seconds{job="hmlab-proxmox"}) > 1800
+              or max by (proxmox_host) (hmlab_cluster_health_collect_success{job="hmlab-proxmox"} == 0)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: Cluster, replication and backup status from a Proxmox host is not being collected.
+            description: >-
+              The readings from {{ $labels.proxmox_host }} are stale or a part could not be read, so the cluster and
+              backup alerts may not fire. On the host: `systemctl status hmlab-cluster-health.timer` and `journalctl
+              -u hmlab-cluster-health`.
+            runbook_url: https://github.com/heshammostafa77/odootec-saas-platform/blob/main/providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backup-alerts

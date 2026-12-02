@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diskAlerts, diskHealth, proxmoxMonitor } from '../chart/app/proxmox-monitor.mjs';
+import { clusterStatus, diskAlerts, diskHealth, proxmoxMonitor } from '../chart/app/proxmox-monitor.mjs';
 
 // hmlab-disk-health textfile output read from hmlab2 on 2026-11-27 (serials replaced).
 const NOW = 1795795125;
@@ -142,15 +142,150 @@ test('firing disk alerts become page text, critical first, warnings of the same 
 });
 
 test('alerts query is scoped to the host and its failure does not hide the page', async () => {
-  let alertQuery = '';
+  const alertQueries = [];
   const fetcher = async (url, {body}) => {
     const query = body.get('query');
-    if (query.startsWith('ALERTS')) { alertQuery = query; return {ok:false, json:async () => ({status:'error'})}; }
+    if (query.startsWith('ALERTS')) { alertQueries.push(query); return {ok:false, json:async () => ({status:'error'})}; }
     const instant = String(url).endsWith('/api/v1/query');
     return {ok:true, json:async () => ({status:'success', data:{resultType:instant ? 'vector' : 'matrix', result:[]}})};
   };
   const data = await proxmoxMonitor({prometheusUrl:'http://prometheus:9090', scope:{host:'hmlab', hours:1}, fetcher, now:NOW * 1000});
-  assert.match(alertQuery, /alertstate="firing",alertname=~"HMLABZpoolNotOnline\|.*HMLABDiskHealthStale",proxmox_host="hmlab"/);
+  const [cluster, disk] = alertQueries.sort();
+  assert.match(disk, /alertstate="firing",alertname=~"HMLABZpoolNotOnline\|.*HMLABDiskHealthStale",proxmox_host="hmlab"/);
+  // Cluster alerts are not scoped to the picked host.
+  assert.match(cluster, /alertstate="firing",alertname=~"HMLABClusterNotQuorate\|.*HMLABClusterHealthStale"}$/);
   assert.deepEqual(data.alerts, {error:true, firing:[]});
   assert.equal(data.panels.length, 10);
+});
+
+// hmlab-cluster-health textfile read from hmlab2 (hmpve) and hmlab3 on 2026-12-02, during the first replication sync.
+const CNOW = 1796222700;
+const clusterText = {hmlab2:`
+hmlab_cluster_quorate 1
+hmlab_cluster_expected_votes 3
+hmlab_cluster_total_votes 3
+hmlab_cluster_quorum_votes 2
+hmlab_cluster_qdevice_votes 1
+hmlab_cluster_info{cluster="hmlab"} 1
+hmlab_cluster_node_online{node="hmpve",nodeid="1",ip="10.0.0.70"} 1
+hmlab_cluster_node_online{node="hmlab3",nodeid="2",ip="10.0.0.90"} 1
+hmlab_guest_running{vmid="201",name="k8s-cp01",node="hmpve",type="qemu"} 1
+hmlab_guest_running{vmid="220",name="pentest-vm",node="hmpve",type="qemu"} 0
+hmlab_cluster_health_collect_success{part="guests"} 1
+hmlab_replication_info{id="201-0",guest="201",name="k8s-cp01",target="hmlab3",schedule="*/15",disabled="0"} 1
+hmlab_replication_last_sync_timestamp_seconds{id="201-0"} 1796222281
+hmlab_replication_duration_seconds{id="201-0"} 292.198188
+hmlab_replication_fail_count{id="201-0"} 0
+hmlab_replication_running{id="201-0"} 0
+hmlab_replication_info{id="202-0",guest="202",name="k8s-w01",target="hmlab3",schedule="*/15",disabled="0"} 1
+hmlab_replication_fail_count{id="202-0"} 0
+hmlab_replication_running{id="202-0"} 1
+hmlab_replication_info{id="203-0",guest="203",name="k8s-w02",target="hmlab3",schedule="*/15",disabled="0"} 1
+hmlab_replication_fail_count{id="203-0"} 3
+hmlab_replication_running{id="203-0"} 0
+hmlab_replication_error{id="203-0",error="command 'zfs send' failed"} 1
+hmlab_backup_job_info{id="nightly-pbs-hmlab3",storage="pbs-hmlab3",schedule="21:30",guests="201,202,203,204,210,211",enabled="1"} 1
+hmlab_backup_job_next_run_timestamp_seconds{id="nightly-pbs-hmlab3"} 1796239800
+hmlab_backup_task_last_end_timestamp_seconds 1796220250
+hmlab_backup_task_last_start_timestamp_seconds 1796219158
+hmlab_backup_task_last_ok 1
+hmlab_backup_task_last_status{status="OK"} 1
+hmlab_storage_info{type="zfspool",content="rootdir,images",shared="0",storage="nvme-fast"} 1
+hmlab_storage_total_bytes{storage="nvme-fast"} 3862249340928
+hmlab_storage_used_bytes{storage="nvme-fast"} 109588840448
+hmlab_storage_info{type="pbs",content="backup",shared="1",storage="pbs-hmlab3"} 1
+hmlab_storage_total_bytes{storage="pbs-hmlab3"} 6597069766656
+hmlab_storage_used_bytes{storage="pbs-hmlab3"} 58159267840
+hmlab_backup_guest_info{name="k8s-cp01",storage="pbs-hmlab3",vmid="201"} 1
+hmlab_backup_latest_timestamp_seconds{storage="pbs-hmlab3",vmid="201"} 1796219158
+hmlab_backup_count{storage="pbs-hmlab3",vmid="201"} 1
+hmlab_backup_guest_info{name="hmlab-backup",storage="pbs-hmlab3",vmid="204"} 1
+hmlab_backup_latest_timestamp_seconds{storage="pbs-hmlab3",vmid="204"} 1796000000
+hmlab_backup_latest_verified{storage="pbs-hmlab3",vmid="204"} 0
+hmlab_pbs_job_info{kind="gc",id="backup-copy",store="backup-copy",schedule="*-*-* 08:00",remote=""} 1
+hmlab_pbs_datastore_total_bytes{store="backup-copy"} 15873631350784
+hmlab_pbs_datastore_used_bytes{store="backup-copy"} 85986623488
+hmlab_pbs_job_info{kind="sync",id="pull-hmlab3",store="backup-copy",schedule="*-*-* 07:00",remote="hmlab3:backup-hdd"} 1
+hmlab_pbs_task_last_end_timestamp_seconds{kind="sync",id="backup-copy"} 1796221002
+hmlab_pbs_task_last_duration_seconds{kind="sync",id="backup-copy"} 615
+hmlab_pbs_task_last_ok{kind="sync",id="backup-copy"} 1
+hmlab_pbs_task_last_status{status="OK",kind="sync",id="backup-copy"} 1
+hmlab_cluster_health_collected_timestamp_seconds 1796222688
+`, hmlab3:`
+hmlab_cluster_quorate 1
+hmlab_cluster_qdevice_votes 1
+hmlab_cluster_health_collect_success{part="replication"} 1
+hmlab_cluster_health_collect_success{part="pbs_tasks"} 0
+hmlab_storage_info{type="pbs",content="backup",shared="1",storage="pbs-hmlab3"} 1
+hmlab_storage_total_bytes{storage="pbs-hmlab3"} 6597069766656
+hmlab_storage_used_bytes{storage="pbs-hmlab3"} 58159267840
+hmlab_storage_info{type="zfspool",content="rootdir,images",shared="0",storage="hdd-bulk"} 1
+hmlab_storage_total_bytes{storage="hdd-bulk"} 100
+hmlab_storage_used_bytes{storage="hdd-bulk"} 90
+hmlab_backup_guest_info{name="k8s-cp01",storage="pbs-hmlab3",vmid="201"} 1
+hmlab_backup_latest_timestamp_seconds{storage="pbs-hmlab3",vmid="201"} 1796219158
+hmlab_backup_count{storage="pbs-hmlab3",vmid="201"} 1
+hmlab_pbs_job_info{kind="gc",id="backup-hdd",store="backup-hdd",schedule="*-*-* 05:00",remote=""} 1
+hmlab_pbs_job_info{kind="verify",id="verify-backup-hdd",store="backup-hdd",schedule="sat 06:00",remote=""} 1
+hmlab_pbs_task_last_end_timestamp_seconds{kind="verify",id="backup-hdd:verify-backup-hdd"} 1796000000
+hmlab_pbs_task_last_ok{kind="verify",id="backup-hdd:verify-backup-hdd"} 0
+hmlab_pbs_task_last_status{status="TASK ERROR: verification failed",kind="verify",id="backup-hdd:verify-backup-hdd"} 1
+hmlab_rustfs_mirror_snapshots 1
+hmlab_rustfs_mirror_last_success_timestamp_seconds 1796220187
+hmlab_rustfs_mirror_used_bytes 5120954368
+hmlab_rustfs_mirror_failed 0
+hmlab_cluster_health_collected_timestamp_seconds 1796222694
+`};
+const clusterSamples = Object.entries(clusterText).flatMap(([host, text]) => samples(text).map(s => ({...s, metric:{...s.metric, proxmox_host:host}})));
+
+test('cluster status: quorum with QDevice, replication during the first sync, backups and the mirror', () => {
+  const status = clusterStatus(clusterSamples, CNOW);
+  assert.equal(status.cluster.name, 'hmlab');
+  assert.equal(status.cluster.status, 'healthy');
+  assert.deepEqual(status.cluster.nodes.map(n => [n.name, n.online]), [['hmpve', true], ['hmlab3', true]]);
+  assert.deepEqual(status.hosts.map(h => [h.host, h.stale, h.failedParts]), [['hmlab2', false, []], ['hmlab3', false, ['pbs_tasks']]]);
+  assert.deepEqual(status.guests.map(g => [g.vmid, g.node, g.running]), [[201, 'hmpve', true], [220, 'hmpve', false]]);
+  const [cp, w01, w02] = status.replication;
+  assert.equal(cp.status, 'healthy');
+  assert.equal(cp.duration, 292.198188);
+  assert.deepEqual([w01.status, w01.reasons[0].text], ['unknown', 'First full sync is running.']);
+  assert.equal(w02.status, 'failing');
+  assert.equal(w02.reasons[0].text, "Last error: command 'zfs send' failed");
+  assert.equal(status.backups.jobs[0].nextRun, 1796239800);
+  assert.deepEqual(status.backups.lastRuns.map(r => [r.host, r.ok]), [['hmlab2', true]]);
+  // The shared PBS list is reported by both hosts but shows once per guest.
+  assert.deepEqual(status.backups.guests.map(g => [g.vmid, g.name, g.status]), [[201, 'k8s-cp01', 'healthy'], [204, 'hmlab-backup', 'failing']]);
+  assert.deepEqual(status.backups.guests[1].reasons.map(r => r.text), ['Newest backup is 2 days old.', 'The newest backup failed verification.']);
+  const [gold, platinum] = status.pbs;
+  assert.deepEqual(gold.jobs.map(j => [j.kind, j.status]), [['gc', 'unknown'], ['sync', 'healthy']]);
+  assert.equal(gold.jobs[1].lastEnd, 1796221002);
+  assert.deepEqual(platinum.jobs.map(j => [j.kind, j.status]), [['gc', 'unknown'], ['verify', 'failing']]);
+  assert.equal(status.mirror.status, 'healthy');
+  assert.equal(status.mirror.host, 'hmlab3');
+  assert.deepEqual(status.storage.map(s => [s.host, s.storage, s.status]),
+    [['hmlab2', 'nvme-fast', 'healthy'], ['hmlab3', 'hdd-bulk', 'warning'], ['shared', 'pbs-hmlab3', 'healthy']]);
+});
+
+test('cluster status: lost quorum, offline node, QDevice without a vote and stale replication', () => {
+  const broken = clusterSamples.map(s => {
+    const {metric} = s;
+    if (metric.__name__ === 'hmlab_cluster_quorate') return {...s, value:[CNOW, '0']};
+    if (metric.__name__ === 'hmlab_cluster_qdevice_votes') return {...s, value:[CNOW, '0']};
+    if (metric.__name__ === 'hmlab_cluster_node_online' && metric.node === 'hmlab3') return {...s, value:[CNOW, '0']};
+    return s;
+  });
+  const later = CNOW + 7200;
+  const status = clusterStatus(broken.map(s => s.metric.__name__ === 'hmlab_cluster_health_collected_timestamp_seconds' ?
+    {...s, value:[later, String(later - 60)]} : s), later);
+  assert.equal(status.cluster.status, 'failing');
+  assert.deepEqual(status.cluster.reasons.map(r => r.level), ['failing', 'failing', 'warning']);
+  assert.equal(status.replication[0].reasons[0].text, 'Last completed sync was 2 hours ago.');
+});
+
+test('no cluster textfile yet: empty status, a stale host is not used', () => {
+  assert.deepEqual(clusterStatus([], CNOW), {error:false, hosts:[], cluster:null, guests:[], replication:[],
+    backups:{jobs:[], lastRuns:[], guests:[]}, pbs:[], mirror:null, storage:[]});
+  const status = clusterStatus(clusterSamples, CNOW + 3600);
+  assert.equal(status.cluster, null);
+  assert.ok(status.hosts.every(h => h.stale));
 });

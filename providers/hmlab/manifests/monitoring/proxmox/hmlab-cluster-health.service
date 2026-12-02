@@ -1,0 +1,15 @@
+[Unit]
+Description=HMLAB Proxmox cluster, replication, backup and RustFS mirror status for node_exporter (read-only)
+After=pve-cluster.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/hmlab/cluster-health-textfile.py
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+# pvesh reads /etc/pve and asks PBS for its backup list over the network, so no ProtectSystem=strict or PrivateNetwork.
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+TimeoutStartSec=150

@@ -3,6 +3,23 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Proxmox page for the two-host cluster (2026-12-02, PR open, not applied or deployed)
+
+Owner request: update Infrastructure → Proxmox for the new layout (cluster `hmlab` = Gold `hmlab2`/`hmpve` +
+Platinum `hmlab3`, QDevice on the Mini PC, replication to `hmlab3`, PBS on `hmlab3` copied to the Gold, RustFS
+mirror). Branch `claude/proxmox-cluster-page`:
+
+- **Host collector:** `proxmox/cluster-health-textfile.py` + `hmlab-cluster-health.timer` (every 2 minutes, read-only;
+  [README](../providers/hmlab/manifests/monitoring/README.md#proxmox-cluster-replication-and-backups)). Run by hand
+  on `hmlab2` and `hmlab3` (output to a temp file, removed): every part collected.
+- **Page:** host picker adds `hmlab3`; a cluster section shows quorum and the QDevice vote, VMs per node, replication
+  jobs, the nightly backup and newest backup per VM, PBS datastores and jobs on each host, the RustFS mirror and
+  storage. Alerts banner also shows the new cluster alerts.
+- **Alerts:** group `hmlab-proxmox-cluster` (14 rules); `kubectl apply --dry-run=server` accepts it.
+- **To do (owner approval):** install `install-exporter.sh` on `hmlab3` (new exporter + both timers) and rerun it on
+  `hmlab2` (adds the cluster timer, restarts the exporter); `kubectl apply` `proxmox/scrape.yaml` and `alerts.yaml`;
+  deploy `hmlab-terminal-assets` → `platform-setup` → `platform-ui-preview`.
+
 ## Live-tested: Odoo upgrade end to end, odoo18ee-test Production 18.0 → 19.0 (PRs 663-666, 669; 2026-12-01/02, owner approved)
 
 - **Owner decisions:** Odoo's own upgrade service with the platform's contract (Secret `odoo-upgrade-contract`, entered by

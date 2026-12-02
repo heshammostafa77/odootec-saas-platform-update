@@ -12,6 +12,8 @@ spec:
       labels: {proxmox_host: hmlab}
     - targets: ['10.0.0.70:9100']
       labels: {proxmox_host: hmlab2}
+    - targets: ['10.0.0.90:9100']
+      labels: {proxmox_host: hmlab3}
   relabelings:
     - targetLabel: job
       replacement: hmlab-proxmox
