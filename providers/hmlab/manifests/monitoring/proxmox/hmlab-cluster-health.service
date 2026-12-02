@@ -8,8 +8,10 @@ ExecStart=/usr/local/lib/hmlab/cluster-health-textfile.py
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=true
-# pvesh reads /etc/pve and asks PBS for its backup list over the network, so no ProtectSystem=strict or PrivateNetwork.
+# pvesh asks PBS for its backup list over the network, so no ProtectSystem=strict or PrivateNetwork. Reading the
+# replication jobs takes a short cluster-filesystem lock (as the web UI does), so /etc/pve stays writable.
 ProtectSystem=full
+ReadWritePaths=/etc/pve
 ProtectHome=true
 PrivateTmp=true
 TimeoutStartSec=150
