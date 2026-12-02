@@ -14,18 +14,21 @@ const sample = {error:false, hosts:[{host:'hmlab2', collectedAt:100, stale:false
   mirror:{host:'hmlab3', lastSuccess:20, snapshots:2, used:5, failed:false, ...ok},
   storage:[{host:'shared', storage:'pbs-hmlab3', type:'pbs', total:10, used:1, ...ok}]};
 
-test('cluster status parsing keeps valid entries and drops malformed ones', () => {
-  const c = parseCluster(sample);
-  assert.deepEqual(c.hosts, [{host:'hmlab2', collectedAt:100, stale:false, failedParts:['pbs_tasks']}]);
-  assert.equal(c.cluster.nodes.length, 1);
-  assert.equal(c.guests.length, 1);
+test('cluster status parsing bounds values and normalizes verdicts', () => {
+  const c = parseCluster({...sample, extra:{deep:{deeper:{deepest:{too:{deep:{x:1}}}}}}});
+  assert.deepEqual(c.hosts[0], {host:'hmlab2', collectedAt:100, stale:false, failedParts:['pbs_tasks', 7]});
+  assert.deepEqual(c.hosts[1], {stale:true, failedParts:[]});
+  assert.equal(c.cluster.nodes.length, 2);
   assert.equal(c.replication[0].status, 'unknown');
-  assert.deepEqual(c.replication[0].reasons.map(r => r.level), ['warning']);
-  assert.equal(c.backups.lastRuns.length, 1);
+  assert.deepEqual(c.replication[0].reasons.map(r => r.level), ['warning', 'unknown']);
+  assert.deepEqual(c.pbs[0].jobs[0].reasons, []);
   assert.equal(c.backups.guests[0].verified, false);
-  assert.equal(c.pbs[0].jobs[0].ok, null);
   assert.equal(c.mirror.snapshots, 2);
   assert.equal(c.storage[0].host, 'shared');
+  const long = parseCluster({hosts:[{host:'x'.repeat(500), collectedAt:Infinity}], cluster:[1]});
+  assert.equal(long.hosts[0].host.length, 240);
+  assert.equal(long.hosts[0].collectedAt, null);
+  assert.equal(long.cluster, null);
 });
 
 test('an older portal response without cluster status is empty, not an error', () => {
