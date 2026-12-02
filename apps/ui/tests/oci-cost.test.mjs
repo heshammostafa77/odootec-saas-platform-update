@@ -54,3 +54,10 @@ test('automatic node size picks a cheaper fit for a small mix', () => {
   assert.equal(auto.units.find(u => u.kind === 'saas').platformShare, 0);
   assert.ok(Math.abs(auto.units.reduce((s, u) => s + u.total, 0) - auto.total) < 1e-6);
 });
+
+test('users per client follow the worker count', async () => {
+  const {usersFor} = await import('../src/oci-cost.ts');
+  assert.deepEqual(usersFor(defaultInputs.sizing, 2), {concurrentLow:12, concurrentHigh:16, named:50});
+  assert.deepEqual(usersFor(defaultInputs.sizing, 0), usersFor(defaultInputs.sizing, 1));
+  assert.equal(usersFor(defaultInputs.sizing, 16).named, 400);
+});

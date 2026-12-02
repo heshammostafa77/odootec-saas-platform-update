@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Figure} from './DigitalOceanEstimate';
-import {estimate,kindLabels,kinds,mergeInputs,odooSize,validInputs,type Cluster,type Inputs,type Kind,type Prices,type Sizing,type Unit} from './oci-cost';
+import {estimate,kindLabels,kinds,mergeInputs,odooSize,usersFor,validInputs,type Cluster,type Inputs,type Kind,type Prices,type Sizing,type Unit} from './oci-cost';
 
 const storageKey = 'oci-cost-estimate-v1';
 const readSaved = ():Inputs => { try { const raw = localStorage.getItem(storageKey); return mergeInputs(raw ? JSON.parse(raw) : null); } catch { return mergeInputs(null); } };
@@ -19,13 +19,18 @@ export function OciCostEstimate(){
  const [inputs,setInputs] = useState<Inputs>(readSaved);
  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(inputs)); } catch { /* storage unavailable: edits last until reload */ } }, [inputs]);
  const valid = validInputs(inputs), result = valid ? estimate(inputs) : null, rate = inputs.prices.sarPerUsd;
- const money = (usd:number) => <>{sarFormat.format(usd * rate)}<small className="infra-resource-detail">{usdFormat.format(usd)}</small></>;
+ const money = (usd:number) => <span style={{overflowWrap:'normal',whiteSpace:'nowrap'}}>{sarFormat.format(usd * rate)}<small className="infra-resource-detail">{usdFormat.format(usd)}</small></span>;
  const both = (usd:number) => sarFormat.format(usd * rate) + ' · ' + usdFormat.format(usd);
  const setPrice = (key:keyof Prices) => (value:number) => setInputs(i => ({...i, prices:{...i.prices, [key]:value}}));
  const setSizing = (key:keyof Sizing) => (value:number) => setInputs(i => ({...i, sizing:{...i.sizing, [key]:value}}));
  const setCluster = <K extends keyof Cluster>(key:K) => (value:Cluster[K]) => setInputs(i => ({...i, cluster:{...i.cluster, [key]:value}}));
  const setUnit = <K extends keyof Unit>(kind:Kind, key:K) => (value:Unit[K]) => setInputs(i => ({...i, units:{...i.units, [kind]:{...i.units[kind], [key]:value}}}));
  const row = (kind:Kind) => result?.units.find(u => u.kind === kind);
+ const userCount = (kind:Kind) => usersFor(inputs.sizing, inputs.units[kind].workers);
+ const users = (kind:Kind) => { const u = userCount(kind); return u.concurrentLow === u.concurrentHigh ? String(u.concurrentLow) : u.concurrentLow + '–' + u.concurrentHigh; };
+ const named = (kind:Kind) => 'up to ' + userCount(kind).named;
+ const totalConcurrent = (() => { const t = kinds.reduce((s, k) => { const u = userCount(k), n = inputs.units[k].count; return [s[0] + u.concurrentLow * n, s[1] + u.concurrentHigh * n]; }, [0, 0]); return t[0] === t[1] ? String(t[0]) : t[0] + '–' + t[1]; })();
+ const totalNamed = 'up to ' + kinds.reduce((s, k) => s + userCount(k).named * inputs.units[k].count, 0);
  const one = (kind:Kind) => kind === 'projects' ? 'One project' : kind === 'saas' ? 'One SaaS client' : 'One demo client';
  return <section className="infra-section infra-estimate" aria-labelledby="oci-estimate-title">
   <h2 id="oci-estimate-title">Oracle OCI cost estimate (Saudi Arabia)</h2>
@@ -40,15 +45,15 @@ export function OciCostEstimate(){
   </div>
   {!valid && <p role="status" className="infra-warning">Use zero or positive numbers, whole numbers for counts and workers (at least 1 worker), hours up to 730 and percentages up to 100.</p>}
 
-  <div className="infra-table-wrap"><table style={{minWidth:900}}><thead><tr>
-   <th scope="col" style={{overflowWrap:'normal'}}>Client type</th><th scope="col" style={{overflowWrap:'normal'}}>Count</th><th scope="col" style={{overflowWrap:'normal'}}>Workers</th><th scope="col" style={{overflowWrap:'normal'}}>Hosting</th><th scope="col" style={{overflowWrap:'normal'}}>Size per client</th>
+  <div className="infra-table-wrap"><table style={{minWidth:1100}}><thead><tr>
+   <th scope="col" style={{overflowWrap:'normal'}}>Client type</th><th scope="col" style={{overflowWrap:'normal'}}>Count</th><th scope="col" style={{overflowWrap:'normal'}}>Workers</th><th scope="col" style={{overflowWrap:'normal'}}>Concurrent users</th><th scope="col" style={{overflowWrap:'normal'}}>Named users</th><th scope="col" style={{overflowWrap:'normal'}}>Hosting</th><th scope="col" style={{overflowWrap:'normal'}}>Size per client</th>
    <th scope="col" style={{overflowWrap:'normal'}}>Compute</th><th scope="col" style={{overflowWrap:'normal'}}>Storage</th><th scope="col" style={{overflowWrap:'normal'}}>Platform share</th><th scope="col" style={{overflowWrap:'normal'}}>Per client</th><th scope="col" style={{overflowWrap:'normal'}}>Monthly total</th>
   </tr></thead><tbody>{kinds.map(kind => { const u = row(kind), unit = inputs.units[kind]; return <tr key={kind}>
-   <th scope="row">{kindLabels[kind]}</th><td>{unit.count}</td><td>{unit.workers}</td><td>{unit.hosting === 'shared' ? 'Shared' : 'Dedicated'}</td>
+   <th scope="row">{kindLabels[kind]}</th><td>{unit.count}</td><td>{unit.workers}</td><td>{users(kind)}</td><td>{named(kind)}</td><td>{unit.hosting === 'shared' ? 'Shared' : 'Dedicated'}</td>
    <td>{u ? fixed(u.cpu, 1) + ' CPU · ' + fixed(u.memoryGb, 1) + ' GB' : '—'}</td>
    <td>{u ? money(u.compute) : '—'}</td><td>{u ? money(u.block + u.object) : '—'}</td><td>{u ? money(u.platformShare) : '—'}</td>
    <td><strong>{u ? money(u.perUnit) : '—'}</strong></td><td><strong>{u ? money(u.total) : '—'}</strong></td>
-  </tr>; })}</tbody>{result && <tfoot><tr><th scope="row" colSpan={5}>Total</th><td>{money(result.computeTotal)}</td><td>{money(result.storageTotal)}</td>
+  </tr>; })}</tbody>{result && <tfoot><tr><th scope="row" colSpan={3}>Total</th><td>{totalConcurrent}</td><td>{totalNamed}</td><td colSpan={2}></td><td>{money(result.computeTotal)}</td><td>{money(result.storageTotal)}</td>
    <td>{money(result.platformFixed + result.bootVolumes + result.platformCompute)}</td><td></td><td><strong>{money(result.total)}</strong></td></tr></tfoot>}</table></div>
   {result && <p className="infra-note">Worker nodes: {result.nodes} × {result.nodeOcpus} OCPU ({result.nodeOcpus * 2} vCPU) and {result.nodeMemoryGb} GB{inputs.cluster.autoNodeSize ? ', the cheapest size for this mix' : ''}{inputs.cluster.spareNode ? ', including one spare node so a node can fail' : ''}. Reserved {fixed(result.reservedCpu, 1)} of {fixed(result.capacityCpu, 1)} usable vCPU and {fixed(result.reservedMemoryGb, 1)} of {fixed(result.capacityMemoryGb, 1)} usable GB. Platform share is the Kubernetes cluster, load balancer, node boot volumes and OdooTec's own services (portal, Store, billing, Demos engine, monitoring), split by each client's direct cost.</p>}
 
@@ -74,7 +79,7 @@ export function OciCostEstimate(){
      <Field label="Block volumes each" step="1" value={unit.volumes} onChange={setUnit(kind,'volumes')}/>
      <Field label="Backups (object storage GB)" value={unit.objectGb} onChange={setUnit(kind,'objectGb')}/>
     </div>
-    <p className="infra-note">Odoo with {unit.workers} worker{unit.workers === 1 ? '' : 's'}: {fixed(odoo.cpu, 2)} CPU and {fixed(odoo.memoryGb, 2)} GB. Disk billed: {fixed(row(kind)?.blockGb ?? NaN, 0)} GB ({unit.volumes} volume{unit.volumes === 1 ? '' : 's'}, at least {inputs.cluster.minVolumeGb} GB each on OCI).</p>
+    <p className="infra-note">Odoo with {unit.workers} worker{unit.workers === 1 ? '' : 's'}: {fixed(odoo.cpu, 2)} CPU and {fixed(odoo.memoryGb, 2)} GB. About {users(kind)} concurrent users, {named(kind)} named users. Disk billed: {fixed(row(kind)?.blockGb ?? NaN, 0)} GB ({unit.volumes} volume{unit.volumes === 1 ? '' : 's'}, at least {inputs.cluster.minVolumeGb} GB each on OCI).</p>
    </div>; })}
   </details>
 
@@ -86,7 +91,12 @@ export function OciCostEstimate(){
     <Field label="Base CPU (main, live chat, cron)" value={inputs.sizing.baseCpu} onChange={setSizing('baseCpu')}/>
     <Field label="Base memory (MiB)" value={inputs.sizing.baseMemoryMiB} onChange={setSizing('baseMemoryMiB')}/>
    </div>
-   <p className="infra-note">Defaults come from the HMLAB load tests: about 6 to 8 heavy active users, or about 25 named users, per worker.</p>
+   <div className="infra-estimate-fields infra-controls">
+    <Field label="Concurrent users per worker (low)" value={inputs.sizing.concurrentLowPerWorker} onChange={setSizing('concurrentLowPerWorker')}/>
+    <Field label="Concurrent users per worker (high)" value={inputs.sizing.concurrentHighPerWorker} onChange={setSizing('concurrentHighPerWorker')}/>
+    <Field label="Named users per worker" value={inputs.sizing.namedPerWorker} onChange={setSizing('namedPerWorker')}/>
+   </div>
+   <p className="infra-note">Defaults come from the HMLAB load tests (odoo19ee-test with Sales, Accounting, Inventory and Website, 2 and 4 workers): about 6 to 8 heavy users active at the same moment per worker. Named users use Odoo's rule of about 25 per worker; a team in Odoo all day needs more workers, occasional users fewer. Only 2 and 4 workers were measured; other counts are scaled.</p>
   </details>
 
   <details className="infra-estimate-inputs">

@@ -7,7 +7,8 @@ export type Prices = {
  objectGbMonth:number; okeClusterHour:number; loadBalancerHour:number; loadBalancerMbpsHour:number; loadBalancerMbps:number;
  sarPerUsd:number;
 };
-export type Sizing = {workerCpu:number; workerMemoryMiB:number; baseCpu:number; baseMemoryMiB:number};
+export type Sizing = {workerCpu:number; workerMemoryMiB:number; baseCpu:number; baseMemoryMiB:number;
+ concurrentLowPerWorker:number; concurrentHighPerWorker:number; namedPerWorker:number};
 export type Cluster = {
  nodeOcpus:number; nodeMemoryGb:number; autoNodeSize:boolean; bootVolumeGb:number; minVolumeGb:number; usablePercent:number; spareNode:boolean; wholeNodes:boolean;
  platformCpu:number; platformMemoryGb:number; platformBlockGb:number; platformObjectGb:number;
@@ -35,7 +36,8 @@ export const defaultPrices:Prices = {
 export const defaultInputs:Inputs = {
  prices:defaultPrices,
  // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
- sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512},
+ // Users per worker from the same tests: 6 to 8 heavy users active at once; Odoo's own rule of 25 named users.
+ sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512, concurrentLowPerWorker:6, concurrentHighPerWorker:8, namedPerWorker:25},
  cluster:{nodeOcpus:4, nodeMemoryGb:32, autoNodeSize:true, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
   // Portal, Store, billing, Demos engine, gateway, monitoring and cluster services.
   platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
@@ -48,6 +50,13 @@ export const defaultInputs:Inputs = {
    extraEnvironments:0, extraCpu:0, extraMemoryGb:0, blockGb:5, volumes:2, objectGb:0}
  }
 };
+
+// Users one client supports with this many workers (a threaded single worker counts as one).
+export function usersFor(sizing:Sizing, workers:number){
+ const n = Math.max(1, workers);
+ return {concurrentLow:Math.floor(n * sizing.concurrentLowPerWorker), concurrentHigh:Math.floor(n * sizing.concurrentHighPerWorker),
+  named:Math.floor(n * sizing.namedPerWorker)};
+}
 
 // Odoo container limits for a worker count. 1 worker runs threaded (one process), still sized as one worker.
 export function odooSize(sizing:Sizing, workers:number){
