@@ -1555,6 +1555,38 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     await checked(maps, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: state.id, labels: { ...labels(state), 'hmlab.io/build-record': 'true' } }, data: { state: JSON.stringify(state) } }, 'POST', [201, 409]);
     return { build: state.id, freshData: Boolean(state.freshData) };
   }
+  // Production upgrade (production-upgrade.mjs): Production's own pod template with the code, image and Odoo release
+  // of the build that the rehearsal Staging runs now (candidate() over Production's spec). The release parts come from
+  // that Staging's template: the platform module volume and the pull secrets. Its sources stay kept while the Staging
+  // (and later Production) mounts them. Returns null when that build or its sources are gone.
+  async function upgradeTemplate(stagingEnvironment, productionEnvironment) {
+    const staging = await checked(deployments + '/' + stagingEnvironment + '-odoo');
+    const id = staging.spec.template.metadata?.annotations?.['hmlab.io/build-id'];
+    if (!/^build-[a-f0-9]{32}$/.test(id || '')) return null;
+    const record = await k(maps + '/' + id);
+    if (record.status === 404) return null;
+    if (record.status !== 200 || record.data.metadata.labels?.['hmlab.io/build-record'] !== 'true') throw Error('Could not read the rehearsal build');
+    const state = JSON.parse(record.data.data.state);
+    if (state.phase !== 'succeeded' || state.development || state.environment !== stagingEnvironment || !state.parts?.length ||
+        state.sha !== staging.spec.template.metadata.annotations['hmlab.io/git-revision']) return null;
+    for (const name of [id + '-runner', ...state.parts.map(part => part.name)]) {
+      const source = await k(maps + '/' + name);
+      if (source.status === 404) return null;
+      if (source.status !== 200) throw Error('Could not check the rehearsal build\'s sources (' + source.status + ')');
+    }
+    const production = await checked(deployments + '/' + productionEnvironment + '-odoo');
+    const previous = clone(production.spec), spec = previous.template.spec, from = staging.spec.template.spec;
+    spec.imagePullSecrets = clone(from.imagePullSecrets || []);
+    const module = from.volumes?.find(v => v.name === 'module');
+    spec.volumes = (spec.volumes || []).filter(v => v.name !== 'module');
+    if (module) {
+      spec.volumes.push(clone(module));
+      const mount = from.containers?.find(c => c.name === 'odoo')?.volumeMounts?.find(m => m.name === 'module');
+      const app = spec.containers?.find(c => c.name === 'odoo');
+      if (app && mount && !app.volumeMounts?.some(m => m.name === 'module')) app.volumeMounts = [...(app.volumeMounts || []), clone(mount)];
+    } else for (const container of spec.containers || []) container.volumeMounts = (container.volumeMounts || []).filter(m => m.name !== 'module');
+    return { sha: state.sha, build: id, version: state.version, template: candidate({ ...state, previous }) };
+  }
   // Code and data rollback (project-rollback.mjs): the pod template that served before a successful Production update.
   async function rollbackTemplate(id) {
     if (!/^build-[a-f0-9]{32}$/.test(id || '')) throw Error('Invalid build identifier');
@@ -1601,5 +1633,5 @@ export function buildPipeline({ kubernetes: k, config, installationToken, apiReq
     }
     return latest;
   }
-  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, cancel, refresh, pruneSources, hasActive, rollbackTemplate, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
+  return { identity:async id=>{if(!/^build-[a-f0-9]{32}$/.test(id||''))throw Error('Invalid build identifier');const r=await checked(maps+'/'+id);if(r.metadata.labels?.['hmlab.io/build-record']!=='true')throw Error('Unknown build');const s=JSON.parse(r.data.state);return {project:s.project,branch:s.branch,environment:s.environment,development:s.development,environmentType:s.environmentType||(s.development?"development":s.environment===s.project?"production":"staging")};}, enqueue, refuse, builtDevelopmentBranches, list, logs, dependencyLog, retry, rebuild, cancel, refresh, pruneSources, hasActive, rollbackTemplate, upgradeTemplate, step, sourceSpec, candidate, developmentBranches, latestByEnvironment };
 }

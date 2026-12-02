@@ -53,8 +53,16 @@ test('the Job is locked down: no service account, no retries, read-only root, co
     target: '19.0', source: { size: 5, sha256: 'a'.repeat(64) }, urls: { source: 's', result: 'r', report: 'p' }, backupId: 'b1' });
   assert.deepEqual(pulled.spec.template.spec.imagePullSecrets, [{ name: 'hmlab-registry-pull' }]);
   const runner = readFileSync(new URL('../chart/app/upgrade-runner.py', import.meta.url), 'utf8');
-  assert.match(runner, /'test', '--dump'/);
-  assert.doesNotMatch(runner, /'production'/);
+  assert.match(runner, /tool, mode, '--dump'/);
+  assert.equal(container.env.find(e => e.name === 'UPGRADE_MODE').value, 'test');
+  assert.equal(job.metadata.annotations['hmlab.io/mode'], 'test');
+  // Production requests are built but off (owner decision 2026-12-02).
+  assert.throws(() => transferJob({ settings: transferSettings({ upgradeService: service }), backups: storage, project: 'sample', id: 'up-x-3',
+    target: '19.0', source: { size: 5, sha256: 'a'.repeat(64) }, urls: { source: 's', result: 'r', report: 'p' }, backupId: 'b1', mode: 'production' }), /switched off/);
+  assert.equal(transferSettings({ upgradeService: service }).productionRequests, false);
+  const on = transferJob({ settings: transferSettings({ upgradeService: { ...service, productionRequests: true } }), backups: storage, project: 'sample', id: 'up-x-4',
+    target: '19.0', source: { size: 5, sha256: 'a'.repeat(64) }, urls: { source: 's', result: 'r', report: 'p' }, backupId: 'b1', mode: 'production' });
+  assert.equal(on.spec.template.spec.containers[0].env.find(e => e.name === 'UPGRADE_MODE').value, 'production');
   assert.match(runner, /stdin=subprocess\.DEVNULL/);
 });
 
@@ -66,6 +74,8 @@ test('only allowed projects may send data to Odoo, only to an offered newer vers
   await assert.rejects(harness({ jobs: [{ metadata: { name: 'up-a', annotations: {} }, status: { active: 1 } }] }).transfers.start(pilot(), { version: '19.0' }), /already running/);
   await assert.rejects(harness({ backupList: [] }).transfers.start(pilot(), { version: '19.0' }), /backup first/);
   await assert.rejects(harness().transfers.start(pilot(), { version: '19.0', backupId: 'other' }), e => e.status === 422);
+  await assert.rejects(harness().transfers.start(pilot(), { version: '19.0', mode: 'production' }), e => e.status === 403 && /switched off/.test(e.message));
+  assert.equal((await harness({ extra: { productionRequests: true } }).transfers.start(pilot(), { version: '19.0', mode: 'production' })).mode, 'production');
 });
 
 test('start creates the Job with one-object signed URLs and the storage CA', async () => {

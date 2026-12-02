@@ -7,6 +7,7 @@ import {buildLock} from './builds.mjs';
 import {projectSftpImports} from './project-sftp-imports.mjs';
 import {subscriptionPaused,pausedAnnotation} from './subscriptions.mjs';
 import {ensureJobDatabasePolicy,jobDatabaseLabel} from './job-database-policy.mjs';
+import {UPGRADE_BACKUP_TYPE} from './production-upgrade.mjs';
 const terminal=new Set(['completed','failed','rolled_back','recovery_required']);
 const importPhases = {
   uploading: ['INFO', 'Uploading the backup ZIP to private storage.'],
@@ -19,7 +20,11 @@ const importPhases = {
   backing_up: ['INFO', 'Application stopped. Creating the safety backup.'],
   applying: ['INFO', 'Safety backup complete. Restoring the validated database.'],
   starting: ['INFO', 'Database restored. Checking Odoo readiness.'],
-  committing: ['INFO', 'Production is Ready on the restored data. Adding the rollback commit on GitHub.'],
+  committing: ['INFO', 'Production is Ready on the restored data. Recording the change on GitHub.'],
+  upgrade_quiescing: ['INFO', 'Production upgrade confirmed. Stopping Production for the final backup.'],
+  upgrade_backup: ['INFO', 'Production stopped. Creating the final backup before the upgrade.'],
+  upgrade_sending: ['INFO', 'Final backup stored. Sending it to Odoo\'s upgrade service.'],
+  upgrade_waiting: ['INFO', 'Waiting for Odoo to return the upgraded database.'],
   completed: ['INFO', 'Database import completed and Odoo is ready.'],
   rolling_back: ['WARNING', 'Import or readiness failed. Restoring the safety backup.'],
   recovering: ['WARNING', 'Checking readiness of the original database.'],
@@ -34,7 +39,7 @@ function importEvents(state) {
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
 const fail=(message,status=409)=>{const e=Error(message);e.status=status;throw e;};
-export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient,rollbackCommit}) {
+export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,hasBuild,backups,store:providedStore,sftpClient,rollbackCommit,transfers,finishUpgrade}) {
   const settings=config.provisioning,storage=settings?.backups;
   if(!storage?.enabled)return null;
   const store=providedStore||backupStore(storage),ns=settings.namespace,core='/api/v1/namespaces/'+ns,maps=core+'/configmaps',batch='/apis/batch/v1/namespaces/'+ns;
@@ -140,6 +145,25 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.revision!==from){await save((await state(s.id)),s,'failed','Production is not running '+from.slice(0,7)+' any more. Nothing was changed.');fail('Production changed since the preview. Nothing was changed.');}
     return {id:s.id,phase:'queued'};
   }
+  // Production upgrade (production-upgrade.mjs): the route checked the gate and built `template` (Production's pod
+  // template with the rehearsal's image and code, builds.mjs upgradeTemplate). Phases upgrade_quiescing → upgrade_backup
+  // (the final backup, also the safety backup) → upgrade_sending → upgrade_waiting → validating (on the new version and
+  // code) → applying → starting → committing (record and GitHub). Until applying, a failure restarts Production unchanged.
+  async function upgradeProduction(project,branch,{target,release,sha,stage,template,mode,by,fullName}){
+    const pilot=await environment(project,branch);
+    if(pilot.parentStateName||branch!==pilot.record.data.branch)fail('The upgrade is for this project\u2019s Production only.',422);
+    if(!transfers)fail('Upgrades through Odoo are not enabled on this platform.',404);
+    if(!template?.spec?.containers?.some(c=>c.name==='odoo')||template.metadata?.annotations?.['hmlab.io/git-revision']!==sha)fail('The rehearsal code could not be prepared for Production.',422);
+    const {s}=await reserve(project,branch,{phase:'upgrade_quiescing',message:'Production upgrade to Odoo '+target+' confirmed: stopping Production for the final backup',
+      productionUpgrade:{target,release,sha,stage,template:clone(template),mode:mode==='production'?'production':'test',by:String(by||'').slice(0,100),fullName,fromVersion:pilot.record.data.odooVersion||'20.0'}});
+    return {id:s.id,phase:s.phase};
+  }
+  // The newest completed load of an upgraded database into `environment` (the rehearsal Staging), or null.
+  async function upgradedLoad(environment){
+    const loads=(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.environment===environment&&s.phase==='completed'&&s.upgradeResult?.id)
+      .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    return loads[0]?{id:loads[0].id,transfer:loads[0].upgradeResult.id,target:loads[0].upgradeResult.target,at:loads[0].updatedAt}:null;
+  }
   async function restoreManaged(project,branch,source) {
     const id='import-restore-'+project.slice(5);
     const result=await k(maps+'/'+id);
@@ -161,7 +185,8 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   async function list(project,branch){const pilot=await environment(project,branch);return {maxUploadBytes:storage.importMaxUploadBytes||2147483648,
     sftpEnabled:sftp?.allows(pilot)===true,
     imports:(await all()).map(r=>JSON.parse(r.data.state)).filter(s=>s.project===project&&s.branch===branch).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20)
-      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,rollbackKey,environment,version,revision,size,restoreBackup,rollback,upgradeResult})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId:rollbackKey?safetyBackupId:undefined,environment,version,revision,size,restoredFrom:restoreBackup?.id,upgradedFrom:upgradeResult?.id,
+      .map(({id,phase,message,createdAt,updatedAt,report,safetyBackupId,rollbackKey,environment,version,revision,size,restoreBackup,rollback,upgradeResult,productionUpgrade:u})=>({id,phase,message:publicMessage(message),createdAt,updatedAt,report,safetyBackupId:rollbackKey?safetyBackupId:undefined,environment,version,revision,size,restoredFrom:restoreBackup?.id,upgradedFrom:upgradeResult?.id,
+        ...(u&&{productionUpgrade:{from:u.fromVersion,to:u.target,stage:u.stage,revision:u.sha,transfer:u.transfer,mode:u.mode,by:u.by,commit:u.commit,gitWarning:u.gitWarning&&publicText(u.gitWarning)}}),
         ...(rollback&&{rollback:{from:rollback.from,to:rollback.to,by:rollback.by,commit:rollback.commit,gitWarning:rollback.gitWarning&&publicText(rollback.gitWarning)}})}))};}
   async function log(project, branch, environment) {
     const states = (await all()).filter(record => record.metadata.labels?.['hmlab.io/import-record'] === 'true' &&
@@ -212,7 +237,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:['ALL']}}};}
   async function job(record,type){
     // Code and data rollback: validate and apply with the previous revision's code; return to the safety backup with the current code.
-    const s=record.rollback&&type!=='rollback'?{...record,revision:record.rollback.to,previous:{...record.previous,template:record.rollback.template}}:record;
+    // Production upgrade: validate and apply on the new version with the rehearsal's code; return with the previous code.
+    const u=record.productionUpgrade;
+    const s=record.rollback&&type!=='rollback'?{...record,revision:record.rollback.to,previous:{...record.previous,template:record.rollback.template}}:
+      u&&type!=='rollback'?{...record,version:u.target,revision:u.sha,previous:{...record.previous,template:u.template}}:record;
     const pilot=await environment(s.project,s.branch),cluster=await checked('/apis/postgresql.cnpg.io/v1/namespaces/'+ns+'/clusters/'+s.environment+'-db');
     const pgImage=storage.image||cluster.status?.image||settings.postgresImage;
     const app=s.previous.template.spec.containers.find(c=>c.name==='odoo');
@@ -266,6 +294,10 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     await checked(path(s),{metadata:{resourceVersion:d.metadata.resourceVersion,annotations:{[buildLock]:unlock?null:s.id,...(unlock?{[pausedAnnotation]:'false'}:{})}},spec:{replicas,...(template&&{template})}},'PATCH');}
   async function route(s,maintenance){await setEnvironmentBackend(k,ns,s.environment,(maintenance || s.managedRestore)?'build-maintenance':s.environment+'-odoo');}
 
+  // Production upgrade stopped before its database changed: Production restarts unchanged on its old code (recovering).
+  const upgradeSafePhases=new Set(['upgrade_quiescing','upgrade_backup','upgrade_sending','upgrade_waiting','validating']);
+  async function stopUpgrade(record,s,message){s.failure=message;s.noDatabaseChange=true;await deployment(s,s.previous.replicas);
+    return save(record,s,'recovering','Production upgrade stopped before the database changed; restarting Production unchanged');}
   async function healthy(s){const d=await checked(path(s));if(d.status?.observedGeneration!==d.metadata.generation||d.status?.availableReplicas!==s.previous.replicas||d.status?.updatedReplicas!==s.previous.replicas)return false;
     try{const r=await fetch('http://'+s.environment+'-odoo.'+ns+'.svc'+directHealthPath(d),{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();return r.status===200;}catch{return false;}}
   async function step(record){const s=JSON.parse(record.data.state);if(terminal.has(s.phase)||s.phase==='ready')return;
@@ -274,10 +306,48 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       if(!sftp||s.sftp.resumeUntil<=Date.now())return save(record,s,'failed','SSH upload expired before storage transfer completed.');
       return sftp.transfer(record,s);
     }
+    if(s.phase==='upgrade_quiescing'){
+      const d=await checked(path(s));if((d.spec.template.metadata.annotations?.['hmlab.io/git-revision']||'')!==s.revision||await hasBuild(s.project))return save(record,s,'failed','Production changed before the upgrade started. Nothing was changed.');
+      await deployment(s,0);await route(s,true);
+      const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));
+      if(pods.items.some(p=>!p.metadata.labels['hmlab.io/build']&&p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
+      s.safetyBackupId=s.id+'-final';return save(record,s,'upgrade_backup','Production stopped. Creating the final backup before the upgrade');
+    }
+    if(s.phase==='upgrade_backup'){
+      const pilot=await environment(s.project,s.branch),spec=await backups.template(pilot,UPGRADE_BACKUP_TYPE,'Before upgrade to Odoo '+s.productionUpgrade.target,s.productionUpgrade.by);
+      await checked(batch+'/jobs',{apiVersion:'batch/v1',kind:'Job',metadata:{...spec.metadata,name:s.safetyBackupId},spec:spec.spec},'POST',[201,409]);
+      const result=await jobState(s.safetyBackupId);if(result==='running')return;
+      if(result==='failed'){console.error('Upgrade final backup failed:',s.id,(await jobError(s.safetyBackupId)).slice(-500));
+        return stopUpgrade(record,s,'The final backup could not be stored, so nothing was sent to Odoo and Production was not changed.');}
+      const metadata=await store.json(storage.prefix+'/'+s.environment+'/'+s.safetyBackupId+'.json');s.rollbackKey=metadata.key;s.rollbackSha=metadata.sha256;
+      return save(record,s,'upgrade_sending','Final backup stored. Sending it to Odoo\'s upgrade service');
+    }
+    if(s.phase==='upgrade_sending'){
+      const pilot=await environment(s.project,s.branch),u=s.productionUpgrade;
+      // Idempotent: a request already made from this backup (a save that failed after the Job was created) is reused.
+      const sent=(await transfers.list(pilot)).transfers.find(t=>t.backup===s.safetyBackupId)||
+        await transfers.start(pilot,{version:u.target,backupId:s.safetyBackupId,by:u.by,mode:u.mode});
+      u.transfer=sent.id;u.sentAt=new Date().toISOString();
+      return save(record,s,'upgrade_waiting','Final backup sent to Odoo as a '+u.mode+' request ('+sent.id+'). Waiting for the upgraded database; Production stays in maintenance');
+    }
+    if(s.phase==='upgrade_waiting'){
+      const pilot=await environment(s.project,s.branch),u=s.productionUpgrade;
+      const t=(await transfers.list(pilot)).transfers.find(item=>item.id===u.transfer);
+      if(!t)return stopUpgrade(record,s,'The upgrade request '+u.transfer+' is no longer listed. Production was not changed.');
+      if(t.status==='running')return;
+      if(t.status==='failed')return stopUpgrade(record,s,'Odoo did not return an upgraded database'+(t.error?': '+t.error:'.')+' Production was not changed.');
+      const result=await transfers.result(pilot,u.transfer);
+      if(result.target!==u.target)return stopUpgrade(record,s,'Odoo returned a database for '+result.target+', not '+u.target+'. Production was not changed.');
+      s.sourceKey=result.key;s.sourceSha256=result.sha256;s.size=result.size;s.upgradeResult={id:result.id,member:result.member,target:result.target};
+      await job(s,'validate');
+      return save(record,s,'validating','Odoo returned the upgraded database. Checking it on Odoo '+u.target+' with the code of '+u.stage+' in an isolated database');
+    }
     if(s.phase==='queued'){await job(s,'validate');return save(record,s,'validating','Restoring and validating the ZIP in an isolated database');}
     if(s.phase==='validating'){
-      const result=await jobState(s.id+'-validate');if(result==='failed')return save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
+      const result=await jobState(s.id+'-validate');if(result==='failed')return s.productionUpgrade?stopUpgrade(record,s,'The upgraded database did not pass the check on Odoo '+s.productionUpgrade.target+': '+await jobError(s.id+'-validate')):save(record,s,'failed',await jobError(s.id+'-validate'));if(result!=='passed')return;
       s.report=await store.json(s.prefix+'/report.json');
+      // Production is still in maintenance and the final backup is the safety backup: replace now.
+      if(s.productionUpgrade)return save(record,s,'applying','The upgraded database passed the check. Replacing Production\'s database');
       if(s.managedRestore||s.rollback){
         await assertTarget(s,await environment(s.project,s.branch));
         if(await hasBuild(s.project)||(await backups.list(s.project,s.branch)).running)return;
@@ -306,13 +376,23 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
     if(s.phase==='applying'){
       await job(s,'apply');const result=await jobState(s.id+'-apply');if(result==='running')return;
       if(result==='failed'){s.failure=await jobError(s.id+'-apply');await save(record,s,'rolling_back','Import failed. Restoring the full safety backup');return;}
-      await deployment(s,s.previous.replicas,false,s.rollback?.template);return save(record,s,'starting',s.rollback?'Before update backup restored and '+s.rollback.to.slice(0,7)+' deployed. Checking Odoo readiness':'Database restored. Checking Odoo readiness');
+      await deployment(s,s.previous.replicas,false,s.rollback?.template||s.productionUpgrade?.template);return save(record,s,'starting',s.rollback?'Before update backup restored and '+s.rollback.to.slice(0,7)+' deployed. Checking Odoo readiness':
+        s.productionUpgrade?'Upgraded database restored and Odoo '+s.productionUpgrade.target+' deployed. Checking Odoo readiness':'Database restored. Checking Odoo readiness');
     }
     if(s.phase==='starting'){
       if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);
         if(s.rollback)return save(record,s,'committing','Production is Ready on '+s.rollback.to.slice(0,7)+' with the restored data. Adding the rollback commit on GitHub');
+        if(s.productionUpgrade)return save(record,s,'committing','Production is Ready on Odoo '+s.productionUpgrade.target+'. Recording the new version and adding the upgrade commit on GitHub');
         return save(record,s,'completed','Database imported successfully. Odoo is Ready.');}
       if(Date.now()-Date.parse(s.updatedAt)>180000){s.failure='Imported database did not pass Odoo readiness';await deployment(s,0);return save(record,s,'rolling_back','Readiness failed. Restoring the safety backup');}return;
+    }
+    if(s.phase==='committing'&&s.productionUpgrade){
+      // The project record must say what runs (a failure is retried); a GitHub refusal is reported, not rolled back.
+      const u=s.productionUpgrade;
+      try{u.commit=await finishUpgrade(s);}
+      catch(error){if(!error.status)throw error;u.gitWarning='Production runs Odoo '+u.target+' with the code of '+u.stage+' ('+u.sha.slice(0,7)+'), but '+s.branch+' on GitHub does not have it yet: '+error.message+
+        ' Merge '+u.stage+' into '+s.branch+' so the next build keeps the upgraded code.';}
+      return save(record,s,'completed',u.commit?'Production upgraded to Odoo '+u.target+'. Upgrade commit '+u.commit.slice(0,7)+' added to '+s.branch+' on GitHub.':u.gitWarning);
     }
     if(s.phase==='committing'){
       // Git must match what runs, or the next push would build on the update's code. Production already runs the
@@ -326,7 +406,7 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       await deployment(s,0);const pods=await checked(core+'/pods?labelSelector='+encodeURIComponent('hmlab.io/project='+s.environment));if(pods.items.some(p=>p.spec.containers.some(c=>c.name==='odoo')&&!['Succeeded','Failed'].includes(p.status.phase)))return;
       await job(s,'rollback');const result=await jobState(s.id+'-rollback');if(result==='running')return;
       if(result==='failed')return save(record,s,'recovery_required','Rollback failed. Maintenance remains enabled; administrator recovery required.');
-      await deployment(s,s.previous.replicas,false,s.rollback?s.previous.template:undefined);return save(record,s,'recovering','Safety backup restored; checking the original Odoo database');
+      await deployment(s,s.previous.replicas,false,s.rollback||s.productionUpgrade?s.previous.template:undefined);return save(record,s,'recovering','Safety backup restored; checking the original Odoo database');
     }
     if(s.phase==='recovering'){
       if(await healthy(s)){await route(s,false);await deployment(s,s.previous.replicas,true);return save(record,s,s.noDatabaseChange?'failed':'rolled_back',s.failure||'Original database restored');}
@@ -335,8 +415,11 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
   }
   let running=false;
   async function reconcile(){if(running)return;running=true;try{
-    const records=await all();const record=records.find(r=>{const s=JSON.parse(r.data.state);return !terminal.has(s.phase)&&!['ready','uploading','ssh_uploading'].includes(s.phase);})||records.find(r=>JSON.parse(r.data.state).phase==='uploading');
-    if(record)try{await step(record);}catch(error){const s=JSON.parse(record.data.state);console.error('Import reconciliation:',s.id,error.message);if(['queued','validating'].includes(s.phase))await save(record,s,'failed',error.message);}
+    const records=await all();const record=records.find(r=>{const s=JSON.parse(r.data.state);return !terminal.has(s.phase)&&!['ready','uploading','ssh_uploading','upgrade_waiting'].includes(s.phase);})||records.find(r=>JSON.parse(r.data.state).phase==='uploading');
+    // A Production upgrade waits hours for Odoo: polled on every pass, without holding the one-at-a-time slot.
+    for(const item of [record,...records.filter(r=>JSON.parse(r.data.state).phase==='upgrade_waiting')].filter(Boolean))try{await step(item);}catch(error){const s=JSON.parse(item.data.state);console.error('Import reconciliation:',s.id,error.message);
+      if(s.productionUpgrade&&upgradeSafePhases.has(s.phase))await stopUpgrade(item,s,error.status?error.message:'The upgrade stopped on an internal error ('+String(error.message).slice(0,200)+'). Production was not changed.').catch(e=>console.error('Upgrade stop:',s.id,e.message));
+      else if(['queued','validating'].includes(s.phase))await save(item,s,'failed',error.message);}
     for(const record of records){const s=JSON.parse(record.data.state);
       if(s.phase==='ssh_uploading'&&s.sftp.resumeUntil<=Date.now()){
         await save(record,s,'failed','SSH upload expired.');
@@ -344,5 +427,5 @@ export function projectImports({kubernetes:k,catalogRequest=k,config,resolve,has
       }
       if(s.phase!=='recovery_required'&&(terminal.has(s.phase)||s.phase==='ready')&&Date.now()-Date.parse(s.createdAt)>7*86400000){for(const file of ['source.zip','validated.zip','report.json'])await store.remove(s.prefix+'/'+file);await checked(maps+'/'+s.id,{preconditions:{uid:record.metadata.uid}},'DELETE',[200,202,404]);}}
   }finally{running=false;}}
-  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup,restoreUpgrade,rollbackRestore};
+  return {start,list,log,confirm,reconcile,hasActive,sftp,restoreManaged,restoreBackup,restoreUpgrade,rollbackRestore,upgradeProduction,upgradedLoad};
 }

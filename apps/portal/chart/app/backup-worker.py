@@ -41,18 +41,19 @@ def expired_backups(records, now):
     # One policy for every project, SaaS tenants included: GFS for automatic backups,
     # 7 days for manual, rollback, update and import (safety before a database import) backups;
     # Final backups are never pruned here.
-    # 90 days for branch-change backups (Before Production branch change, docs/PRODUCTION-BRANCH-CHANGE.md).
+    # 90 days for branch-change backups (Before Production branch change, docs/PRODUCTION-BRANCH-CHANGE.md) and
+    # upgrade backups (Before upgrade, the final backup of a Production upgrade, production-upgrade.mjs).
     cutoff = now - timedelta(days=7)
     long_cutoff = now - timedelta(days=90)
     keep = retained_automatic([r for r in records if r.get('type') == 'automatic'])
     for record in records:
         kind = record.get('type')
-        if kind not in ('automatic', 'manual', 'rollback', 'update', 'import', 'branch-change'):
+        if kind not in ('automatic', 'manual', 'rollback', 'update', 'import', 'branch-change', 'upgrade'):
             continue
         if kind == 'automatic':
             if record['id'] not in keep:
                 yield record
-        elif datetime.fromisoformat(record['createdAt'].replace('Z', '+00:00')) < (long_cutoff if kind == 'branch-change' else cutoff):
+        elif datetime.fromisoformat(record['createdAt'].replace('Z', '+00:00')) < (long_cutoff if kind in ('branch-change', 'upgrade') else cutoff):
             yield record
 
 

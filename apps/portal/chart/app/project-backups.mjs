@@ -65,7 +65,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
     if(p.parentStateName)return {schedule:'',timeZone:'UTC',retention:'Staging: no daily backups; manual and pre-import backups 7 days',staging:true,
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
-    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days; Before Production branch change backups 90 days',
+    return {schedule:settings.schedule||'0 1 * * *',timeZone:'UTC',retention:'7 daily, 4 weekly, 3 monthly; manual, pre-update and pre-import backups 7 days; Before Production branch change and Before upgrade backups 90 days',
       branch:p.record.data.branch,backups:[...entries.map(e=>({...e,status:'completed'})),...jobs.filter(j=>!ids.has(j.id)&&j.status!=='completed')].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
       includes:'Database, PostgreSQL-backed attachments and sessions',running:jobs.some(j=>j.status==='running'),building};
   }
@@ -77,7 +77,7 @@ export function projectBackups({kubernetes:k,config,projects,hasBuild,store,stag
         !Number.isSafeInteger(entry.size) || entry.size<=0 ||
         entry.size>(settings.importMaxUploadBytes || 2147483648) ||
         entry.key!==settings.prefix.replace(/\/$/,'')+'/'+pilot.project+'/'+entry.id+'.zip') return false;
-    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update','import','branch-change'].includes(entry.type);
+    if (entry.type!=='final') return !retirement && ['automatic','manual','rollback','update','import','branch-change','upgrade'].includes(entry.type);
     const receipt=retirement?.backup;
     return retirement?.phase==='retired' && Boolean(retirement.verifiedAt) && Boolean(retirement.databaseUid) &&
       entry.databaseUid===retirement.databaseUid && receipt?.id===entry.id &&

@@ -19,6 +19,7 @@ import { RECONNECT_GITHUB, refusedTokens, customerRepositoryProblem, customerRep
 import { projectImports } from './project-imports.mjs';
 import { projectBackups } from './project-backups.mjs';
 import { mergeBranchCode } from './project-merge.mjs';
+import { productionUpgradePreview, upgradeCommit, upgradeCommitMessage, upgradedRecordFields } from './production-upgrade.mjs';
 import { changeBuildSalt, changeFields, changeOutcome, changeRunning, changeView, productionBranchPreview, productionChange, startProductionChange } from './production-branch.mjs';
 import { productionRollback, rollbackCommit, rollbackMessage } from './project-rollback.mjs';
 import { stagingMails } from './staging-mails.mjs';
@@ -2505,7 +2506,28 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
     } catch (error) { console.error('Rollback committed; build enqueue will rely on GitHub webhook:', error.message); }
     return sha;
   };
-  imports = projectImports({kubernetes,catalogRequest,config,backups,rollbackCommit:rollbackGitCommit,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
+  // Production upgrade (production-upgrade.mjs): once Production is Ready on the new version, the record says so (a
+  // failure throws without a status and is retried), then the upgrade commit puts the tested tree on the Production
+  // branch and its build is queued (nothing to install: the files are what runs).
+  const finishProductionUpgrade = async s => {
+    const u = s.productionUpgrade;
+    const pilot = (await dynamicProjects()).find(p => p.project === s.project);
+    if (!pilot) throw Error('The project record is not readable; retrying.');
+    if (pilot.record.data.odooRelease !== u.release || pilot.record.data.odooVersion !== u.target) {
+      try { await patchProjectRecord(pilot, upgradedRecordFields(pilot.record.data, u)); }
+      catch (error) { throw Error('Could not record the new Odoo version yet: ' + error.message); }
+    }
+    const fullName = pilot.record.data.fullName;
+    const sha = await upgradeCommit({apiRequest, installationToken, fullName, branch: s.branch, from: s.revision, to: u.sha,
+      message: upgradeCommitMessage({branch: s.branch, stage: u.stage, sha: u.sha, from: u.fromVersion, to: u.target, by: u.by})});
+    try {
+      const current = (await dynamicProjects()).find(p => p.project === s.project) || pilot;
+      await deployPush({repository:{id:current.record.data.repositoryId,full_name:fullName},ref:'refs/heads/' + s.branch,after:sha,
+        head_commit:{message:'Upgrade Production to Odoo ' + u.target + ' via OdooTec'}}, () => {});
+    } catch (error) { console.error('Upgrade committed; build enqueue will rely on GitHub webhook:', error.message); }
+    return sha;
+  };
+  imports = projectImports({kubernetes,catalogRequest,config,backups,transfers,finishUpgrade:finishProductionUpgrade,rollbackCommit:rollbackGitCommit,hasBuild:async project => Boolean(builds && await builds.hasActive(project)),resolve:async(project,branch,scope)=>{
     if(scope==='saas')return resolveSaasShell?.(project,branch);
     const parent=(await dynamicProjects()).find(p=>p.project===project);
     if(!parent)return null;
@@ -2811,7 +2833,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
   const routeRequest = async (req, res, send) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
-    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-upgrade-test', '/api/project-upgrade-import', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
+    if (!['/api/admin/production-sftp', '/api/project-github-access', '/api/project-collaborators', '/api/github-users', '/api/project-status', '/api/project-imports', '/api/project-imports/confirm', '/api/project-imports/restore', '/api/project-imports/ssh', '/api/project-ssh-access', '/api/project-subscription', '/api/project-backups', '/api/project-backups/download', '/projects', '/api/project-merge', '/api/project-production-branch', '/api/project-upgrade', '/api/project-upgrade-rehearsal', '/api/project-upgrade-production', '/api/project-upgrade-test', '/api/project-upgrade-import', '/api/project-rollback', '/api/project-audit', '/api/project-audit/export', '/api/project-mails', '/api/staging-fork', '/api/development-branch', '/api/staging-environment', '/api/project-runtime', '/api/project-size', '/api/project-branch', '/api/projects', '/api/project-repositories', '/api/project-branches', '/api/project-commits', '/api/project-logs', '/api/project-monitor', '/api/project-storage', '/api/project-builds', '/github/login', '/github/logout', '/github/callback', '/github/webhook', '/github/connect', '/api/project-connect-users', '/github/repo-webhook', '/github/connect-repositories', '/github/disconnect-repositories'].includes(path)) return false;
     const session = sessionFor(req);
     const redirect = to => { res.writeHead(303, { Location: to }); res.end(); };
     try {
@@ -3480,6 +3502,44 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               throw error;
             }
           });
+        send(status, body);
+      } else if (path === '/api/project-upgrade-production' && ['GET','POST'].includes(req.method)) {
+        // Production upgrade (production-upgrade.mjs): GET is the read-only preview with every gate; POST (typed project
+        // name and the reviewed commits) starts it. Production goes into maintenance until Odoo returns the database.
+        if (!session || !projectAdministrator || (req.method === 'POST' && (req.headers.origin !== config.origin ||
+            req.headers['x-hmlab-project'] !== '1' || req.headers['x-hmlab-confirm-project'] !== url.searchParams.get('project')))) {
+          send(403, { error: 'Only project administrators can upgrade Production.' }); return true;
+        }
+        const pilot = (await dynamicProjects()).find(candidate => candidate.project === url.searchParams.get('project'));
+        if (!pilot || pilot.parentStateName || !builds || !imports) { send(404, { error: 'Project unavailable.' }); return true; }
+        const stageOf = data => stagingEnvironments(data).find(item => item.rehearsal && !item.deleting);
+        const operation = async () => {
+          try {
+            const fresh = (await dynamicProjects()).find(p => p.project === pilot.project) || pilot, data = fresh.record.data;
+            const stage = stageOf(data), access = await installationToken(data.fullName);
+            const head = async branch => { try { return (await apiRequest('/repos/' + data.fullName + '/branches/' + encodeURIComponent(branch), access)).commit.sha; } catch { return ''; } };
+            const read = async name => { const r = await kubernetes('/apis/apps/v1/namespaces/' + config.provisioning.namespace + '/deployments/' + name); return r.status === 200 ? r.data : null; };
+            const busy = await builds.hasActive(fresh.project) ? 'a build of this project' : await imports.hasActive(fresh.project) ? 'an import, restore or upgrade of this project' :
+              (await backups.list(fresh.project, data.branch).catch(() => null))?.running ? 'the running backup' : '';
+            const prepared = stage?.configured ? await builds.upgradeTemplate(stage.name, fresh.project).catch(() => null) : null;
+            const preview = productionUpgradePreview({ provisioning: config.provisioning, data, stage, buildLock,
+              rehearsal: stage ? { deployment: await read(stage.name + '-odoo'), head: await head(stage.branch) } : null,
+              production: { deployment: await read(fresh.workloadDeployment), head: await head(data.branch) },
+              load: stage ? await imports.upgradedLoad(stage.name) : null, busy, template: Boolean(prepared),
+              transfers: transfers ? { enabled: true, allowed: transfers.allowed(fresh.project), productionRequests: transfers.productionRequests } : { enabled: false } });
+            if (req.method !== 'POST') return [200, preview];
+            if (url.searchParams.get('productionSha') !== preview.productionSha || url.searchParams.get('rehearsalSha') !== preview.rehearsal.sha)
+              return [409, { error: 'Production or the rehearsal changed since the preview. Review the upgrade again.' }];
+            const started = await imports.upgradeProduction(fresh.project, data.branch, { target: preview.target.version, release: preview.target.release,
+              sha: preview.rehearsal.sha, stage: stage.branch, template: prepared.template, mode: preview.mode, by: session.login, fullName: data.fullName });
+            return [202, { ...preview, ...started }];
+          } catch (error) { if (error.status) return [error.status, { error: error.message }]; throw error; }
+        };
+        const stage = stageOf(pilot.record.data);
+        const [status, body] = req.method === 'POST'
+          ? await locked([envScope(pilot.project, pilot.record.data.branch), ...(stage ? [envScope(pilot.project, stage.branch)] : [])],
+            { by: session.login, label: 'upgrading Production' }, operation)
+          : await operation();
         send(status, body);
       } else if (path === '/api/project-upgrade-rehearsal' && req.method === 'POST') {
         // Upgrade rehearsal (project-upgrade.mjs): a Staging at a newer Odoo version on an empty database, built from a

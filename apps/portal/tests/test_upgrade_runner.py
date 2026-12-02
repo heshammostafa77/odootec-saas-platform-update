@@ -105,6 +105,13 @@ class UpgradeRunner(unittest.TestCase):
         self.assertNotIn('BAD-42', log)
         self.assertNotIn('https://s/result', self.uploads)
 
+    def test_production_mode_runs_only_when_the_portal_asks_for_it(self):
+        code, log, report = self.run_main(UPGRADE_MODE='production')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(Path(runner.WORK, 'args.json').read_text())[:2], ['production', '--dump'])
+        self.assertEqual(report['mode'], 'production')
+        self.assertIn('Invalid upgrade request mode', self.run_main(UPGRADE_MODE='restore')[2]['error'])
+
     def test_refuses_a_bad_target_or_missing_contract(self):
         self.assertIn('Invalid target', self.run_main(TARGET_VERSION='19.0; rm')[2]['error'])
         self.assertIn('contract', self.run_main(ODOO_CONTRACT='')[2]['error'])

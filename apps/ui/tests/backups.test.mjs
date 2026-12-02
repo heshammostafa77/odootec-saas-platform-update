@@ -100,3 +100,11 @@ test('Staging Backups list their own backups with Create Backup and no daily sch
  assert.match(source,/<button disabled=\{blocked\} title=\{blockedReason\|\|undefined\} onClick=\{\(\)=>setAction\('create'\)\}>Create Backup<\/button>/);
  assert.match(source,/\(production\?'Daily: '/);assert.match(source,/removed when this Staging branch is deleted/);
 });
+
+import {parseImports as parseUpgradeImports} from '../src/backup-data.ts';
+test('a Production upgrade in the import history shows its versions and keeps a GitHub warning',()=>{
+ const parsed=parseUpgradeImports({maxUploadBytes:10,imports:[{id:'import-sample-1',phase:'completed',productionUpgrade:{from:'18.0',to:'19.0',stage:'upgrade-19-0',mode:'test',commit:'d'.repeat(40),gitWarning:''}},
+  {id:'import-sample-2',phase:'failed',productionUpgrade:{from:'<x>',to:'19.0'}}]});
+ assert.deepEqual(parsed.imports[0].productionUpgrade,{from:'18.0',to:'19.0',stage:'upgrade-19-0',mode:'test',commit:'d'.repeat(40),gitWarning:''});
+ assert.equal(parsed.imports[1].productionUpgrade,undefined);
+});

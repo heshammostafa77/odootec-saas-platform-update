@@ -60,3 +60,28 @@ test('a succeeded result loads into the rehearsal Staging named by the portal, w
  const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
  assert.match(panel,/Load into rehearsal Staging/);assert.match(panel,/rehearsal\.version!==t\.target/);
 });
+
+import {reviewProductionUpgrade,upgradeProduction} from '../src/branch-actions.ts';
+import {parseProductionUpgrade} from '../src/upgrade-data.ts';
+test('the Production upgrade is reviewed first, then starts only with the typed name and the reviewed commits',async()=>{
+ const b='b'.repeat(40),preview={project:'sample',productionBranch:'PRD',productionSha:sha,current:{release:'18-enterprise',version:'18.0'},target:{release:'19-enterprise',version:'19.0'},
+  rehearsal:{branch:'upgrade-19-0',sha:b,loadedFrom:'up-abc-12345678',loadedAt:'2026-12-01T10:00:00Z'},mode:'test',backupDays:90};
+ const calls=[];
+ const fetcher=async(url,init)=>{calls.push({url:String(url),method:init.method,headers:init.headers});
+  return new Response(JSON.stringify(init.method==='GET'?preview:{...preview,id:'import-sample-1',phase:'upgrade_quiescing'}),{status:init.method==='GET'?200:202,headers:{'content-type':'application/json'}});};
+ const reviewed=await reviewProductionUpgrade('sample',fetcher);
+ assert.equal(calls[0].method,'GET');assert.equal(calls[0].url,'/api/project-upgrade-production?project=sample');
+ assert.equal(reviewed.mode,'test');
+ await upgradeProduction('sample',reviewed,'sample',fetcher);
+ assert.equal(calls[1].method,'POST');assert.equal(calls[1].url,'/api/project-upgrade-production?project=sample&productionSha='+sha+'&rehearsalSha='+b);
+ assert.equal(new Headers(calls[1].headers).get('X-HMLAB-Confirm-Project'),'sample');
+ assert.throws(()=>upgradeProduction('sample',reviewed,'other'),/exact project name/);
+ assert.throws(()=>upgradeProduction('other',reviewed,'other'),/current preview/);
+ assert.throws(()=>parseProductionUpgrade({...preview,rehearsal:{branch:'x',sha:'nope'}}),/not valid/);
+ assert.equal(parseProductionUpgrade({...preview,mode:'weird'}).mode,'test');
+ const refusing=async()=>new Response(JSON.stringify({error:'Load a database upgraded by Odoo into upgrade-19-0 first.'}),{status:409,headers:{'content-type':'application/json'}});
+ await assert.rejects(reviewProductionUpgrade('sample',refusing),/Load a database upgraded by Odoo/);
+ const panel=readFileSync(new URL('../src/UpgradePanel.tsx',import.meta.url),'utf8');
+ assert.match(panel,/data\.transfer\.enabled&&data\.transfer\.allowed\?<ProductionUpgrade/);
+ assert.match(panel,/Type <code>\{project\.name\}<\/code> to upgrade Production/);
+});

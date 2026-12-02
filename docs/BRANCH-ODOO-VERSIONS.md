@@ -134,11 +134,43 @@ Enable (administrator, on HMLAB):
 4. Set `enabled: true` and deploy platform-setup.
    The namespace exists only after that deploy, so steps 1 and 2 run right after it (the first Job waits for them).
 
-### Not built: Start Upgrade and cutover (design)
+### Built, needs a live run: Production upgrade (step 4)
 
-1. **Odoo.sh-style Start Upgrade** on Production and on the rehearsal Staging: target select, warning and danger notices (no recent
-   successful rehearsal), production waits for the next commit of the upgrade branch, maintenance, final backup kept 90 days, the
-   upgraded dump imported with the existing safety backup, `odooRelease`/`odooVersion` and the Production branch change on success,
-   revert on failure.
-2. Open: confirm with Odoo whether using the shared subscription code for test requests can affect the Odoo.sh project that uses it
-   (the docs do not say); never put the code in the repo, chat or an Odoo instance.
+Owner decisions 2026-12-02: test requests on the platform's test projects only (Odoo returns a neutralized database, so
+Production gets scheduled actions and mail servers off, which is fine on HMLAB test projects); a production-request mode is
+built but off (`upgradeService.productionRequests: false`), because Odoo counts production requests against the contract
+that the owner's Odoo.sh project shares.
+
+- **Where:** Upgrade tab, step 4, "Review Production upgrade to X", shown where test upgrades are allowed for the project.
+  `GET /api/project-upgrade-production?project=` is the preview; `POST` with the typed project name
+  (`X-HMLAB-Confirm-Project`) and the reviewed `productionSha` and `rehearsalSha` starts it. Audit: "Upgrade Production".
+- **Gate** (`production-upgrade.mjs` `productionUpgradePreview`): not SaaS or Odoo 10; transfers enabled and the project in
+  `allowedProjects`; no Production branch change running; a configured rehearsal Staging whose release is a newer version
+  this project can move to; a completed load of an upgraded database into it at that version; the rehearsal Ready and running
+  its branch head; that build's sources still kept; Production Ready and running its branch head; no build, import, restore
+  or backup running.
+- **Code that goes live:** `builds.mjs` `upgradeTemplate`: Production's own pod template (env, secrets, volumes, args)
+  passed through `candidate()` with the build the rehearsal Staging runs (image, addons path, sources), plus the rehearsal's
+  platform module volume and pull secrets. Production therefore runs exactly the commit and image tested on the rehearsal.
+- **Phases** (an import record, `project-imports.mjs`): `upgrade_quiescing` (maintenance, Production at 0) →
+  `upgrade_backup` (final backup, type `upgrade`, kept 90 days; also the safety backup) → `upgrade_sending` (that backup to
+  Odoo through `upgrade-transfer.mjs`; a request already made from it is reused) → `upgrade_waiting` (polled on every pass
+  without holding the one-import-at-a-time slot) → `validating` (isolated check on the new version and code) → `applying`
+  (no second confirmation; Production is still in maintenance) → `starting` (new template, readiness) → `committing`.
+- **Committing:** the project record gets `odooRelease`/`odooVersion` of the new release (Development branches whose own
+  release is now Production's follow Production again) and `lastProductionUpgrade`; a record failure is retried. Then an
+  upgrade commit (tree of the rehearsal commit, parents: Production head and the rehearsal commit) goes on the Production
+  branch and its build is queued; it finds nothing to install. If the branch moved during the upgrade or GitHub refuses,
+  the upgrade still completes with a warning to merge the rehearsal branch.
+- **Failure:** before `applying` (backup failed, Odoo failed, wrong version returned, check failed, internal error)
+  Production restarts unchanged and the record ends `failed`. After it (apply or readiness failed) the final backup is
+  restored with the previous code and template (`rolled_back`), the usual import rollback.
+- **Downtime:** from the final backup until Production is Ready on the new version, including Odoo's processing time
+  (the transfer Job's limit is 6 hours). Pushes to the project during that time fail their build (Production is locked).
+- **After:** other Staging branches still hold the old version's data; Rebuild them for a fresh copy of the upgraded
+  Production. The rehearsal Staging keeps running and counts as an ordinary Staging on the new version (delete it to make a
+  new rehearsal). The `upgrade` backup stays restorable only while Production runs the old version, so restore it through
+  an administrator after the upgrade.
+- **Open:** confirm with Odoo whether using the shared subscription code for test requests can affect the Odoo.sh project
+  that uses it (the docs do not say); never put the code in the repo, chat or an Odoo instance. The `production` mode of
+  Odoo's tool with `--dump` is untested.

@@ -5,8 +5,9 @@ addresses on Odoo's transfer ports only. It gets one-object signed URLs, never s
 
 1. downloads one Production backup (SOURCE_URL) and checks its size and sha256;
 2. checks Odoo's upgrade tool (an administrator-reviewed copy, mounted read-only) against TOOL_SHA256;
-3. runs a TEST upgrade request (`test --dump ... --no-restore`), never `production`, with stdin closed so any
-   question from the tool fails the run instead of waiting, in a fresh TMPDIR (no saved request to resume);
+3. runs a TEST upgrade request (`test --dump ... --no-restore`) with stdin closed so any question from the tool fails
+   the run instead of waiting, in a fresh TMPDIR (no saved request to resume). UPGRADE_MODE=production runs
+   `production` instead; the portal sets it only when the administrator enabled production requests (off by default);
 4. packs what Odoo returns (upgraded dump, filestore, upgrade report and log) as one .tar.gz and uploads it
    (RESULT_URL), then a small report (REPORT_URL).
 
@@ -107,11 +108,14 @@ def package(folder, source, named, archive):
 def main():
     env = os.environ
     target, contract = env['TARGET_VERSION'], env.get('ODOO_CONTRACT', '').strip()
-    report = {'status': 'failed', 'target': target, 'mode': 'test', 'startedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+    mode = env.get('UPGRADE_MODE', 'test')
+    report = {'status': 'failed', 'target': target, 'mode': mode, 'startedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     secrets = [contract]
     try:
         if not re.fullmatch(r'\d{1,2}\.\d', target):
             raise RuntimeError('Invalid target version.')
+        if mode not in ('test', 'production'):
+            raise RuntimeError('Invalid upgrade request mode.')
         if not contract:
             raise RuntimeError('The Odoo contract Secret is empty.')
         missing = [tool for tool in TOOLS if not shutil.which(tool)]
@@ -126,10 +130,10 @@ def main():
         source = os.path.join(folder, 'source.zip')
         say('downloading the Production backup')
         download(env['SOURCE_URL'], source, int(env['SOURCE_SIZE']), env['SOURCE_SHA256'])
-        say('sending a test upgrade request to Odoo for version ' + target)
+        say('sending a ' + mode + ' upgrade request to Odoo for version ' + target)
         # No --ssh-key: the tool creates its own key pair in TMPDIR when none exists (a path given with --ssh-key
         # must already hold a key pair; the first live run on 2026-12-01 failed on that before contacting Odoo).
-        command = [sys.executable, tool, 'test', '--dump', source, '--target', target, '--contract', contract, '--no-restore']
+        command = [sys.executable, tool, mode, '--dump', source, '--target', target, '--contract', contract, '--no-restore']
         child_env = {'PATH': env.get('PATH', '/usr/local/bin:/usr/bin:/bin'), 'HOME': os.path.join(WORK, 'home'),
                      'TMPDIR': os.path.join(WORK, 'tmp'), 'LANG': 'C.UTF-8'}
         deadline = time.time() + max(600, int(env.get('TOOL_TIMEOUT_SECONDS', '19800')))
