@@ -3,6 +3,21 @@
 Start with the [active next action](#next-action). The sections between this
 note and that action preserve deployment and verification history.
 
+## Live: Development database volumes are deleted, not left Released, `platform-setup` 373 (PR 687; 2026-12-02, owner approved)
+
+- **Found:** the Storage page warned "2 logical volume(s) are not Ready, not Bound". Both were Released `hmlab-lvm` PVs on
+  `k8s-w02` from `odoo19ee-test-dev-fd91d5952328-devdb`. Switching a Development instance from "Update the existing build"
+  back to new builds deleted the `<instance>-devdb` claim, but `hmlab-lvm` retains released volumes.
+- **Cleanup (owner approved):** both PVs (`pvc-31c8497d…`, `pvc-047b8724…`) patched to `Delete`. The CSI driver removed
+  the PVs and LVMVolumes. No unbound PVs remain.
+- **Fix:** `builds.mjs` switches a retained growable (CSI) volume to `Delete` before deleting the claim, the same way
+  project deletion does. This is within the existing PV patch policy and RBAC.
+- **Deploy:** main `59c76b6` (archive `~/deploy-687-59c76b6` on `k8s-cp01`). The render against live 372 values differed
+  only in `builds.mjs.gz` and `checksum/app`. No active build. `helm upgrade platform-setup --reset-then-reuse-values --wait
+  --timeout 4m --rollback-on-failure`, guarded on 372 → **373** (20:24:25–20:26:08 UTC). Values unchanged, pod ready with
+  0 restarts and no log errors, and the module in the pod carries the fix. `/healthz` 200, `/projects` 200, `/github/login` 303.
+  `hmlab-terminal-assets` (18) and `platform-ui-preview` (167, PR 684) unchanged. Rollback: platform-setup 372.
+
 ## Live: Proxmox two-host cluster, backups and k8s-w03 (2026-12-02, owner approved each step)
 
 Full record: [handover 18](handover/18-proxmox-two-host-cluster.md). The two HP Z6 G4 hosts `hmlab2` (Gold, node `hmpve`)
