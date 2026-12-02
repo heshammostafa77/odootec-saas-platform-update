@@ -9,6 +9,11 @@ keys, so no chart or ObjectStore change). The admin key is not kept in the clust
   python3 providers/hmlab/rustfs/scoped_keys.py plan                 # show users, prefixes, Secrets
   python3 providers/hmlab/rustfs/scoped_keys.py apply <namespace>    # one namespace at a time
   python3 providers/hmlab/rustfs/scoped_keys.py check <namespace>    # what the namespace key can reach
+  python3 providers/hmlab/rustfs/scoped_keys.py mirror               # read-only key for the hmlab3 copy
+
+`mirror` creates the read-only user `hmlab3-mirror` (list and read the whole bucket, no write or
+delete) and writes its key straight to hmlab3's rclone config over SSH (0600). It takes the CA from
+hmlab3 too, so it needs no kubectl. hmlab3's nightly `hmlab-rustfs-copy.timer` uses that config.
 
 `apply` saves the namespace's current Secret to --backup-dir first (0600) and never prints keys.
 In a new namespace without the Secret, `apply` creates it with only the public CA and the new key.
@@ -74,6 +79,19 @@ def policy(prefixes):
         {'Effect': 'Allow', 'Action': ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload',
                                        's3:ListMultipartUploadParts'],
          'Resource': [f'arn:aws:s3:::{BUCKET}/{p}*' for p in prefixes]}]}
+
+
+MIRROR_USER = 'hmlab3-mirror'
+MIRROR_HOST = 'hmlab3'
+MIRROR_CA = '/etc/hmlab/rustfs-ca.crt'
+MIRROR_CONF = '/root/.config/rclone/rclone.conf'
+
+
+def mirror_policy():
+    """S3 policy for the off-host copy: list and read everything in the bucket, nothing else."""
+    return {'Version': '2012-10-17', 'Statement': [
+        {'Effect': 'Allow', 'Action': ['s3:GetBucketLocation', 's3:ListBucket'], 'Resource': [f'arn:aws:s3:::{BUCKET}']},
+        {'Effect': 'Allow', 'Action': ['s3:GetObject'], 'Resource': [f'arn:aws:s3:::{BUCKET}/*']}]}
 
 
 def kubectl(*args, data=None):
@@ -218,9 +236,46 @@ def check(namespace):
         raise SystemExit(1)
 
 
+def mirror():
+    ca_pem = subprocess.run(['ssh', '-o', 'BatchMode=yes', MIRROR_HOST, 'cat', MIRROR_CA],
+                            capture_output=True, text=True, check=True).stdout
+    admin, ca = admin_client(ca_pem=ca_pem)
+    key = secrets.token_urlsafe(30)
+    for step, (method, path, query, body) in {
+            'policy': ('PUT', '/rustfs/admin/v3/add-canned-policy', 'name=' + MIRROR_USER, json.dumps(mirror_policy()).encode()),
+            'user': ('PUT', '/rustfs/admin/v3/add-user', 'accessKey=' + MIRROR_USER, json.dumps({'secretKey': key, 'status': 'enabled'}).encode()),
+            'attach': ('PUT', '/rustfs/admin/v3/set-user-or-group-policy', f'policyName={MIRROR_USER}&userOrGroup={MIRROR_USER}&isGroup=false', b'')}.items():
+        status, response = admin.call(method, path, query, body)
+        if status != 200:
+            raise SystemExit(f'RustFS {step} for {MIRROR_USER} returned {status}: {response[:200]!r}')
+    scoped = S3(MIRROR_USER, key, ca)
+    status, listing = scoped.call('GET', f'/{BUCKET}', 'list-type=2&max-keys=1')
+    sample = listing.decode(errors='replace').split('<Key>')[1].split('</Key>')[0] if b'<Key>' in listing else None
+    probes = [('list bucket', status, True)]
+    if sample:
+        probes.append(('read an object', scoped.call('GET', f'/{BUCKET}/{sample}')[0], True))
+    probes += [('write', scoped.call('PUT', f'/{BUCKET}/hmlab-etcd/mirror-key-check', '', b'x')[0], False),
+               ('delete', scoped.call('DELETE', f'/{BUCKET}/hmlab-etcd/mirror-key-check')[0], False),
+               ('admin API', scoped.call('GET', '/rustfs/admin/v3/list-users')[0], False)]
+    failed = 0
+    print(f'Checks for {MIRROR_USER} before hmlab3 gets the key:')
+    for label, code, allowed in probes:
+        good = code == 200 if allowed else code == 403
+        failed += not good
+        print(f'  {label:16s} {code:4d} {"ok" if good else "UNEXPECTED"}')
+    if failed:
+        raise SystemExit('Mirror key checks failed; hmlab3 was NOT changed')
+    conf = (f'[rustfs]\ntype = s3\nprovider = Other\nendpoint = https://{ENDPOINT}\nacl = private\n'
+            f'no_check_bucket = true\naccess_key_id = {MIRROR_USER}\nsecret_access_key = {key}\n')
+    subprocess.run(['ssh', '-o', 'BatchMode=yes', MIRROR_HOST,
+                    f'umask 077; install -d -m 700 {os.path.dirname(MIRROR_CONF)}; cat > {MIRROR_CONF}'],
+                   input=conf, text=True, check=True)
+    print(f'{MIRROR_HOST}:{MIRROR_CONF} now holds the {MIRROR_USER} key (0600)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('command', choices=['plan', 'apply', 'check'])
+    parser.add_argument('command', choices=['plan', 'apply', 'check', 'mirror'])
     parser.add_argument('namespace', nargs='?')
     parser.add_argument('--backup-dir', default=os.path.expanduser('~/.hmlab/rustfs-secret-backups'))
     args = parser.parse_args()
@@ -228,6 +283,8 @@ def main():
         for namespace, (user, prefixes) in SCOPES.items():
             print(f'{namespace:16s} {user:24s} {", ".join(prefixes)}')
         return
+    if args.command == 'mirror':
+        return mirror()
     if args.namespace not in SCOPES:
         raise SystemExit('Choose one of: ' + ', '.join(SCOPES))
     (apply if args.command == 'apply' else check)(*( [args.namespace, args.backup_dir] if args.command == 'apply' else [args.namespace]))

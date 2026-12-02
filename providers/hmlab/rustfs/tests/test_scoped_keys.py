@@ -63,5 +63,13 @@ class ScopedKeysTest(unittest.TestCase):
         self.assertNotIn('hmlab-rustfs-admin', pathlib.Path(scoped_keys.__file__).read_text())
 
 
+class MirrorPolicyTest(unittest.TestCase):
+    def test_read_only_on_the_whole_bucket(self):
+        statements = scoped_keys.mirror_policy()['Statement']
+        actions = {a for s in statements for a in s['Action']}
+        self.assertEqual(actions, {'s3:GetBucketLocation', 's3:ListBucket', 's3:GetObject'})
+        self.assertIn([f'arn:aws:s3:::{scoped_keys.BUCKET}/*'], [s['Resource'] for s in statements])
+
+
 if __name__ == '__main__':
     unittest.main()
