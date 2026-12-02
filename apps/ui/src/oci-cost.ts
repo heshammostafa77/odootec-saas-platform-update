@@ -9,7 +9,7 @@ export type Prices = {
 };
 export type Sizing = {workerCpu:number; workerMemoryMiB:number; baseCpu:number; baseMemoryMiB:number};
 export type Cluster = {
- nodeOcpus:number; nodeMemoryGb:number; bootVolumeGb:number; minVolumeGb:number; usablePercent:number; spareNode:boolean; wholeNodes:boolean;
+ nodeOcpus:number; nodeMemoryGb:number; autoNodeSize:boolean; bootVolumeGb:number; minVolumeGb:number; usablePercent:number; spareNode:boolean; wholeNodes:boolean;
  platformCpu:number; platformMemoryGb:number; platformBlockGb:number; platformObjectGb:number;
 };
 export type Kind = 'projects'|'saas'|'demos';
@@ -36,7 +36,7 @@ export const defaultInputs:Inputs = {
  prices:defaultPrices,
  // Odoo limits per HTTP worker plus a base for the main, live-chat and cron processes (sizing proposal 2026-12-02).
  sizing:{workerCpu:0.5, workerMemoryMiB:384, baseCpu:0.5, baseMemoryMiB:512},
- cluster:{nodeOcpus:4, nodeMemoryGb:32, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
+ cluster:{nodeOcpus:4, nodeMemoryGb:32, autoNodeSize:true, bootVolumeGb:50, minVolumeGb:50, usablePercent:85, spareNode:true, wholeNodes:true,
   // Portal, Store, billing, Demos engine, gateway, monitoring and cluster services.
   platformCpu:6, platformMemoryGb:16, platformBlockGb:200, platformObjectGb:200},
  units:{
@@ -63,9 +63,12 @@ export type UnitCost = {
  compute:number; block:number; object:number; direct:number; platformShare:number; perUnit:number; total:number;
 };
 export type Estimate = {
- units:UnitCost[]; nodes:number; bootVolumes:number; nodeCost:number; computeTotal:number; platformFixed:number; platformCompute:number;
+ units:UnitCost[]; nodes:number; nodeOcpus:number; nodeMemoryGb:number; bootVolumes:number; fixedTotal:number; nodeCost:number; computeTotal:number; platformFixed:number; platformCompute:number;
  storageTotal:number; total:number; reservedCpu:number; reservedMemoryGb:number; capacityCpu:number; capacityMemoryGb:number;
 };
+
+// Node sizes tried when the node size is chosen automatically: E5 Flex allows 1 to 94 OCPUs and up to 64 GB per OCPU.
+export const nodeShapes = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32].flatMap(ocpus => [8, 16].map(perOcpu => ({ocpus, memoryGb:ocpus * perOcpu})));
 
 const finite = (value:number) => Number.isFinite(value) && value >= 0;
 
@@ -92,13 +95,25 @@ export function estimate(i:Inputs):Estimate{
   return {kind, u, cpu, memoryGb, reservedCpu:cpu * reserve * time, reservedMemoryGb:memoryGb * reserve * time};
  });
  const usable = c.usablePercent / 100;
+ // A node must hold the largest client's whole size and the largest platform service (about 2 vCPU and 4 GB).
+ const biggestCpu = Math.max(2, ...rows.filter(r => r.u.count > 0).map(r => r.cpu));
+ const biggestMemory = Math.max(4, ...rows.filter(r => r.u.count > 0).map(r => r.memoryGb));
  const reservedCpu = rows.reduce((s, r) => s + r.reservedCpu * r.u.count, 0) + c.platformCpu;
  const reservedMemoryGb = rows.reduce((s, r) => s + r.reservedMemoryGb * r.u.count, 0) + c.platformMemoryGb;
- const nodeVcpu = c.nodeOcpus * 2 * usable, nodeMemory = c.nodeMemoryGb * usable;
- const needed = Math.max(1, Math.ceil(Math.max(reservedCpu / nodeVcpu, reservedMemoryGb / nodeMemory) - 1e-9));
- const nodes = needed + (c.spareNode ? 1 : 0);
- const nodeHourly = c.nodeOcpus * p.ocpuHour + c.nodeMemoryGb * p.memoryGbHour;
- const nodeCost = nodes * nodeHourly * HOURS_PER_MONTH;
+ const plan = (ocpus:number, memoryGb:number) => {
+  const nodeVcpu = ocpus * 2 * usable, nodeMemory = memoryGb * usable;
+  const needed = Math.max(1, Math.ceil(Math.max(reservedCpu / nodeVcpu, reservedMemoryGb / nodeMemory) - 1e-9));
+  const nodes = needed + (c.spareNode ? 1 : 0);
+  const fits = nodeVcpu >= biggestCpu && nodeMemory >= biggestMemory;
+  return {ocpus, memoryGb, nodes, fits, cost:nodes * ((ocpus * p.ocpuHour + memoryGb * p.memoryGbHour) * HOURS_PER_MONTH + c.bootVolumeGb * blockRate(p))};
+ };
+ // Automatic: the cheapest node size (compute plus boot volumes) that fits the largest client; fewer nodes on a tie.
+ const chosen = c.autoNodeSize
+  ? nodeShapes.map(shape => plan(shape.ocpus, shape.memoryGb)).filter(option => option.fits)
+   .sort((a, b) => a.cost - b.cost || a.nodes - b.nodes)[0] ?? plan(c.nodeOcpus, c.nodeMemoryGb)
+  : plan(c.nodeOcpus, c.nodeMemoryGb);
+ const nodes = chosen.nodes;
+ const nodeCost = nodes * (chosen.ocpus * p.ocpuHour + chosen.memoryGb * p.memoryGbHour) * HOURS_PER_MONTH;
  // Without whole nodes, pay only for the reserved capacity grossed up by the usable share of a node.
  const rate = (cpu:number, mem:number) => (cpu * vcpuHour(p) + mem * p.memoryGbHour) * HOURS_PER_MONTH / usable;
  const exact = rate(reservedCpu, reservedMemoryGb);
@@ -121,14 +136,15 @@ export function estimate(i:Inputs):Estimate{
  const directAll = units.reduce((s, u) => s + u.direct * u.count, 0);
  const platform = platformFixed + bootVolumes + platformCompute;
  for (const u of units) {
-  u.platformShare = directAll > 0 ? platform * u.direct / directAll : 0;
+  // A client type with none in the mix shows only its own cost: what adding one would cost before the shared part moves.
+  u.platformShare = directAll > 0 && u.count > 0 ? platform * u.direct / directAll : 0;
   u.perUnit = u.direct + u.platformShare;
   u.total = u.perUnit * u.count;
  }
  const storageTotal = units.reduce((s, u) => s + (u.block + u.object) * u.count, 0);
- return {units, nodes, bootVolumes, nodeCost, computeTotal, platformFixed, platformCompute, storageTotal,
-  total:computeTotal + platformFixed + bootVolumes + storageTotal, reservedCpu, reservedMemoryGb,
-  capacityCpu:nodes * c.nodeOcpus * 2 * usable, capacityMemoryGb:nodes * c.nodeMemoryGb * usable};
+ return {units, nodes, nodeOcpus:chosen.ocpus, nodeMemoryGb:chosen.memoryGb, bootVolumes, nodeCost, computeTotal, platformFixed, platformCompute,
+  fixedTotal:platform, storageTotal, total:computeTotal + platformFixed + bootVolumes + storageTotal, reservedCpu, reservedMemoryGb,
+  capacityCpu:nodes * chosen.ocpus * 2 * usable, capacityMemoryGb:nodes * chosen.memoryGb * usable};
 }
 
 // Saved edits merge over the defaults so new fields keep their default values.

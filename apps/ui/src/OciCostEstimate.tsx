@@ -32,8 +32,11 @@ export function OciCostEstimate(){
   <p className="infra-note">Monthly cost in SAR and USD. Every number below can be changed, and the totals update as you type. Your edits are kept in this browser.</p>
   <div className="infra-figure-grid">
    <Figure label="Total per month" value={result ? sarFormat.format(result.total * rate) : '—'} detail={result ? usdFormat.format(result.total) + ' · ' + result.nodes + ' worker node' + (result.nodes === 1 ? '' : 's') : 'Check the inputs'} tone="blue"/>
-   {kinds.map(kind => { const u = row(kind); return <Figure key={kind} label={one(kind)} value={u ? sarFormat.format(u.perUnit * rate) : '—'}
-    detail={u ? usdFormat.format(u.perUnit) + ' · all ' + u.count + ': ' + both(u.total) : '—'} tone={kind === 'projects' ? 'teal' : kind === 'saas' ? 'purple' : 'amber'}/>; })}
+   <Figure label="Fixed platform cost" value={result ? sarFormat.format(result.fixedTotal * rate) : '—'} detail={result ? usdFormat.format(result.fixedTotal) + ' · paid whatever the number of clients, shared by them' : '—'} tone="blue"/>
+   {kinds.map(kind => { const u = row(kind); const none = u?.count === 0; return <Figure key={kind} label={none ? one(kind) + ': adding one' : one(kind)}
+    value={u ? sarFormat.format((none ? u.direct : u.perUnit) * rate) : '—'}
+    detail={u ? usdFormat.format(none ? u.direct : u.perUnit) + (none ? ' · its own compute and storage, none in this mix yet' : ' · all ' + u.count + ': ' + both(u.total)) : '—'}
+    tone={kind === 'projects' ? 'teal' : kind === 'saas' ? 'purple' : 'amber'}/>; })}
   </div>
   {!valid && <p role="status" className="infra-warning">Use zero or positive numbers, whole numbers for counts and workers (at least 1 worker), hours up to 730 and percentages up to 100.</p>}
 
@@ -47,7 +50,7 @@ export function OciCostEstimate(){
    <td><strong>{u ? money(u.perUnit) : '—'}</strong></td><td><strong>{u ? money(u.total) : '—'}</strong></td>
   </tr>; })}</tbody>{result && <tfoot><tr><th scope="row" colSpan={5}>Total</th><td>{money(result.computeTotal)}</td><td>{money(result.storageTotal)}</td>
    <td>{money(result.platformFixed + result.bootVolumes + result.platformCompute)}</td><td></td><td><strong>{money(result.total)}</strong></td></tr></tfoot>}</table></div>
-  {result && <p className="infra-note">Worker nodes: {result.nodes} × {inputs.cluster.nodeOcpus} OCPU ({inputs.cluster.nodeOcpus * 2} vCPU) and {inputs.cluster.nodeMemoryGb} GB{inputs.cluster.spareNode ? ', including one spare node so a node can fail' : ''}. Reserved {fixed(result.reservedCpu, 1)} of {fixed(result.capacityCpu, 1)} usable vCPU and {fixed(result.reservedMemoryGb, 1)} of {fixed(result.capacityMemoryGb, 1)} usable GB. Platform share is the Kubernetes cluster, load balancer, node boot volumes and OdooTec's own services (portal, Store, billing, Demos engine, monitoring), split by each client's direct cost.</p>}
+  {result && <p className="infra-note">Worker nodes: {result.nodes} × {result.nodeOcpus} OCPU ({result.nodeOcpus * 2} vCPU) and {result.nodeMemoryGb} GB{inputs.cluster.autoNodeSize ? ', the cheapest size for this mix' : ''}{inputs.cluster.spareNode ? ', including one spare node so a node can fail' : ''}. Reserved {fixed(result.reservedCpu, 1)} of {fixed(result.capacityCpu, 1)} usable vCPU and {fixed(result.reservedMemoryGb, 1)} of {fixed(result.capacityMemoryGb, 1)} usable GB. Platform share is the Kubernetes cluster, load balancer, node boot volumes and OdooTec's own services (portal, Store, billing, Demos engine, monitoring), split by each client's direct cost.</p>}
 
   <details className="infra-estimate-inputs" open>
    <summary>Client types</summary>
@@ -89,8 +92,10 @@ export function OciCostEstimate(){
   <details className="infra-estimate-inputs">
    <summary>Cluster and platform</summary>
    <div className="infra-estimate-fields infra-controls">
-    <Field label="Node OCPUs (1 OCPU = 2 vCPU)" value={inputs.cluster.nodeOcpus} onChange={setCluster('nodeOcpus')}/>
-    <Field label="Node memory (GB)" value={inputs.cluster.nodeMemoryGb} onChange={setCluster('nodeMemoryGb')}/>
+    {!inputs.cluster.autoNodeSize && <>
+     <Field label="Node OCPUs (1 OCPU = 2 vCPU)" value={inputs.cluster.nodeOcpus} onChange={setCluster('nodeOcpus')}/>
+     <Field label="Node memory (GB)" value={inputs.cluster.nodeMemoryGb} onChange={setCluster('nodeMemoryGb')}/>
+    </>}
     <Field label="Boot volume per node (GB)" value={inputs.cluster.bootVolumeGb} onChange={setCluster('bootVolumeGb')}/>
     <Field label="Smallest block volume (GB)" value={inputs.cluster.minVolumeGb} onChange={setCluster('minVolumeGb')}/>
     <Field label="Usable % of each node" max={100} value={inputs.cluster.usablePercent} onChange={setCluster('usablePercent')}/>
@@ -99,6 +104,7 @@ export function OciCostEstimate(){
     <Field label="Platform disk (GB)" value={inputs.cluster.platformBlockGb} onChange={setCluster('platformBlockGb')}/>
     <Field label="Platform backups (object GB)" value={inputs.cluster.platformObjectGb} onChange={setCluster('platformObjectGb')}/>
    </div>
+   <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.autoNodeSize} onChange={event => setCluster('autoNodeSize')(event.target.checked)}/> Choose the cheapest node size automatically</label>
    <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.wholeNodes} onChange={event => setCluster('wholeNodes')(event.target.checked)}/> Pay for whole worker nodes</label>
    <label className="infra-estimate-check"><input type="checkbox" checked={inputs.cluster.spareNode} onChange={event => setCluster('spareNode')(event.target.checked)}/> Keep one spare node for failures</label>
   </details>
