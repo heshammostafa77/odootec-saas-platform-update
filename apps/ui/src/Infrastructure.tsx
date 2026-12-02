@@ -5,6 +5,7 @@ import {useRemote} from './useRemote';
 import {metricValue,parseMonitor,ranges} from './monitor-data';
 import {Chart} from './Monitor';
 import {DigitalOceanEstimate,Figure,monthlyVolumeCost} from './DigitalOceanEstimate';
+import {OciCostEstimate} from './OciCostEstimate';
 import {RunningResources} from './RunningResources';
 import {ProxmoxMonitor} from './ProxmoxMonitor';
 import {CapacityPlanner} from './CapacityPlanner';
@@ -205,6 +206,7 @@ export function Infrastructure({demo}:{demo:boolean}){
  case 'Running environments':content=<RunningResources demo={demo} paused={paused} namespace={selection.namespace} query={selection.query}/>;break;
  case 'Proxmox':content=<ProxmoxMonitor demo={demo} paused={paused}/>;break;
  case 'DigitalOcean Cost':content=<DigitalOceanEstimate snapshot={s}/>;break;
+ case 'Oracle OCI Cost':content=<OciCostEstimate/>;break;
  case 'Nodes':content=<>{s.capacity&&<ProductionPlacement capacity={s.capacity}/>}<Table title="Nodes" items={s.nodes} global note="Cluster-scoped. Workload CPU is a five-minute rate; workload memory excludes host services and kernel memory." columns={[name,['Ready',r=>health(r.ready)],['Scheduling',r=>r.unschedulable?'Cordoned':'Enabled'],['Roles',r=>strings(r.roles)],field('Kubelet','version'),['Allocatable CPU',r=>text((r.allocatable as Row)?.cpu)],['Allocatable memory',r=>text((r.allocatable as Row)?.memory)],['Workload CPU',r=>metricValue(metric(s.metrics.cpu,{node:text(r.name)}),'cores')],['Workload memory',r=>metricValue(metric(s.metrics.memory,{node:text(r.name)}),'bytes')],['Conditions',conditions]]}/></>;break;
  case 'Namespaces':content=<Table title="Namespaces" items={s.namespaces.map(n=>{const pods=s.pods.filter(p=>p.namespace===n.name);return {...n,namespace:n.name,pods:pods.length,running:pods.filter(p=>p.ready).length,issues:pods.filter(p=>!p.ready&&p.phase!=='Succeeded'&&!p.deleting).length};})} columns={[name,field('Phase','phase'),field('Pods','pods'),field('Ready pods','running'),field('Pods needing attention','issues')]}/>;break;
  case 'Pods':content=<Table title="Pods" items={s.pods} note="Completed Jobs are shown alongside running workloads. Readiness is reported by Kubernetes." columns={[ns,name,['State',r=>r.deleting?<Badge tone="warn">Terminating</Badge>:health(r.phase==='Succeeded'||r.ready===true,text(r.phase),text(r.phase))],['Ready containers',r=>rows(r.containers).filter(c=>c.state!=='terminated'&&c.ready).length],['Restarts',r=>rows(r.containers).reduce((n,c)=>n+(count(c.restarts)||0),0)],field('Node','node'),['Created',r=>date(r.createdAt)],['Container details',r=><details><summary>Show containers</summary><pre>{rows(r.containers).map(c=>[c.name,c.state,c.reason||(c.ready?'Ready':'Not ready'),'restarts '+text(c.restarts),c.lastExit?'previous exit '+text(c.lastExit):''].filter(Boolean).join(' · ')).join('\n')}{'\n\nRequests and limits\n'+JSON.stringify(r.resources,null,2)}</pre></details>]]}/>;break;

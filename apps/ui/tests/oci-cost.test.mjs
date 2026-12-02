@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {defaultInputs,estimate,mergeInputs,odooSize,validInputs} from '../src/oci-cost.ts';
+
+const clone = value => JSON.parse(JSON.stringify(value));
+
+test('worker sizing follows the HMLAB rule', () => {
+  assert.deepEqual(odooSize(defaultInputs.sizing, 2), {cpu:1.5, memoryGb:1.25});
+  assert.deepEqual(odooSize(defaultInputs.sizing, 0), odooSize(defaultInputs.sizing, 1));
+});
+
+test('totals add up and each client type has a per-client cost', () => {
+  const r = estimate(defaultInputs);
+  const sum = r.units.reduce((s, u) => s + u.total, 0);
+  assert.ok(Math.abs(sum - r.total) < 1e-6, sum + ' vs ' + r.total);
+  assert.ok(r.units.every(u => u.perUnit > 0 && Math.abs(u.total - u.perUnit * u.count) < 1e-9));
+  assert.ok(r.nodes >= 2);
+});
+
+test('dedicated hosting reserves the full size and costs more than shared', () => {
+  const shared = estimate({...defaultInputs, cluster:{...defaultInputs.cluster, wholeNodes:false}});
+  const inputs = clone(defaultInputs); inputs.cluster.wholeNodes = false; inputs.units.saas.hosting = 'dedicated';
+  const dedicated = estimate(inputs);
+  const unit = (r, k) => r.units.find(u => u.kind === k);
+  assert.ok(unit(dedicated, 'saas').compute > unit(shared, 'saas').compute * 1.9);
+});
+
+test('fewer running hours lower the compute cost', () => {
+  const inputs = clone(defaultInputs); inputs.cluster.wholeNodes = false; inputs.units.demos.hours = 365;
+  const half = estimate(inputs).units.find(u => u.kind === 'demos');
+  inputs.units.demos.hours = 730;
+  const full = estimate(inputs).units.find(u => u.kind === 'demos');
+  assert.ok(Math.abs(half.compute * 2 - full.compute) < 1e-9);
+});
+
+test('invalid input is rejected and saved values merge over defaults', () => {
+  const bad = clone(defaultInputs); bad.units.projects.workers = 0;
+  assert.equal(validInputs(bad), false);
+  const merged = mergeInputs({prices:{sarPerUsd:3.75, ocpuHour:'x'}, units:{demos:{count:9, hosting:'other'}}});
+  assert.equal(merged.prices.sarPerUsd, 3.75);
+  assert.equal(merged.prices.ocpuHour, defaultInputs.prices.ocpuHour);
+  assert.equal(merged.units.demos.count, 9);
+  assert.equal(merged.units.demos.hosting, 'shared');
+  assert.equal(validInputs(mergeInputs(null)), true);
+});
