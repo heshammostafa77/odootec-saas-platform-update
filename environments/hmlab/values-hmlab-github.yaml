@@ -60,6 +60,9 @@ github:
       # Production upgrade (production-upgrade.mjs) sends TEST requests; production requests stay off (owner decision
       # 2026-12-02; Odoo counts production requests against the project's own contract).
       productionRequests: false
+      # Odoo's upgrade service refused 20.0 on 2026-12-02 ("Invalid upgrade target version 20.0 ... hosting 'paas'"); the
+      # Upgrade tab says so and sends nothing for these. Live with --set-json (owner request 2026-12-02); remove when Odoo opens it.
+      unsupportedVersions: ["20.0"]
     namespace: hmlab-projects
     buildsEnabled: true
     backups:

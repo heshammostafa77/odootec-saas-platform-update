@@ -8,7 +8,8 @@ export interface UpgradeTransfer {id:string;status:'running'|'succeeded'|'failed
 // `rehearsal`: the project's upgrade rehearsal Staging, where a succeeded result can be loaded.
 // `contract`: whether this project's own Odoo subscription code is set (never the code itself).
 export interface UpgradeContract {set:boolean;setAt:string;setBy:string}
-export interface UpgradeTransfers {enabled:boolean;allowed:boolean;contract:UpgradeContract;transfers:UpgradeTransfer[];error:string;rehearsal:{branch:string;version:string;ready:boolean}|null}
+// `unsupported`: target versions Odoo's upgrade service does not accept yet (administrator setting).
+export interface UpgradeTransfers {enabled:boolean;allowed:boolean;contract:UpgradeContract;unsupported:string[];transfers:UpgradeTransfer[];error:string;rehearsal:{branch:string;version:string;ready:boolean}|null}
 export interface UpgradeReadiness {project:string;current:{release:string;version:string;edition:string};productionBranch:string;eligible:boolean;reason:string;targets:UpgradeTarget[];backup:UpgradeBackup|null;communityNote:boolean;transfer:UpgradeTransfers}
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const text=(v:unknown,max=300)=>typeof v==='string'?v.slice(0,max):'';
@@ -18,10 +19,10 @@ export function parseContract(value:unknown):UpgradeContract{const c=object(valu
 export function parseTransfers(value:unknown):UpgradeTransfers{
  const t=object(value);
  const transfers=(Array.isArray(t.transfers)?t.transfers:[]).flatMap((v:unknown):UpgradeTransfer[]=>{const x=object(v);const status:UpgradeTransfer['status']=x.status==='succeeded'||x.status==='failed'?x.status:'running';
-  return typeof x.id==='string'&&/^up-[0-9a-z-]{1,40}$/.test(x.id)?[{id:x.id,status,target:version(x.target),backup:text(x.backup,80),requestedBy:text(x.requestedBy,64),createdAt:text(x.createdAt,40),file:text(x.file,200),size:typeof x.size==='number'&&x.size>=0?x.size:0,error:text(x.error,500)}]:[];}).slice(0,20);
+  return typeof x.id==='string'&&/^up-[0-9a-z-]{1,40}$/.test(x.id)?[{id:x.id,status,target:version(x.target),backup:text(x.backup,80),requestedBy:text(x.requestedBy,64),createdAt:text(x.createdAt,40),file:text(x.file,200),size:typeof x.size==='number'&&x.size>=0?x.size:0,error:text(x.error,600)}]:[];}).slice(0,20);
  const r=object(t.rehearsal);
  const rehearsal=typeof r.branch==='string'&&/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(r.branch)&&version(r.version)?{branch:r.branch,version:r.version as string,ready:r.ready===true}:null;
- return {enabled:t.enabled===true,allowed:t.allowed===true,contract:parseContract(t.contract),transfers,error:text(t.error),rehearsal};
+ return {enabled:t.enabled===true,allowed:t.allowed===true,contract:parseContract(t.contract),unsupported:(Array.isArray(t.unsupported)?t.unsupported:[]).map(version).filter(Boolean).slice(0,20),transfers,error:text(t.error),rehearsal};
 }
 export function parseUpgrade(value:unknown):UpgradeReadiness{
  const d=object(value),current=object(d.current);

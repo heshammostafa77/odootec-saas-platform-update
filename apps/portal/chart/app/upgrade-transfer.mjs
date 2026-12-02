@@ -45,8 +45,20 @@ export function transferSettings(provisioning = {}) {
   if (!/^[a-f0-9]{64}$/.test(s.toolSha256 || '')) throw Error('Set github.provisioning.upgradeService.toolSha256 to the reviewed tool\'s sha256');
   if (!s.image || !/@sha256:[a-f0-9]{64}$/.test(s.image)) throw Error('Set github.provisioning.upgradeService.image pinned by digest');
   return { ...s, allowedProjects: Array.isArray(s.allowedProjects) ? s.allowedProjects.filter(p => typeof p === 'string') : [],
-    productionRequests: s.productionRequests === true };
+    productionRequests: s.productionRequests === true, unsupportedVersions: unsupportedVersions(s.unsupportedVersions) };
 }
+
+// Odoo versions that Odoo's upgrade service does not accept as a target yet (administrator list, owner request
+// 2026-12-02 after Odoo refused 20.0: "Invalid upgrade target version 20.0 for aim 'test' and hosting 'paas'"). The
+// Upgrade tab says so and nothing is sent to Odoo for them. Helm --set may turn "20.0" into the number 20.
+export const unsupportedVersions = list => (Array.isArray(list) ? list : [])
+  .map(v => typeof v === 'number' && Number.isFinite(v) ? v.toFixed(1) : String(v)).filter(v => /^\d{1,2}\.\d$/.test(v));
+export const unsupportedMessage = version => 'Odoo\'s upgrade service does not support upgrades to Odoo ' + version + ' yet.';
+// Odoo's own refusal of a target version, in words people understand (the raw message is kept after it).
+export const friendlyError = error => {
+  const match = /Invalid upgrade target version (\d{1,2}\.\d)/.exec(error || '');
+  return match ? unsupportedMessage(match[1]) + ' Try again when Odoo opens it. (Odoo: ' + error + ')' : error;
+};
 
 // Object keys of one transfer, beside (not inside) the per-project backup folders.
 export const transferPrefix = (backups, project) => backups.prefix.replace(/\/+$/, '') + '/odoo-upgrades/' + project + '/';
@@ -105,14 +117,14 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
       return { id, status: report?.status === 'succeeded' && status === 'succeeded' ? 'succeeded' : status, target: a['hmlab.io/target'] || '', mode: a['hmlab.io/mode'] || 'test',
         backup: a['hmlab.io/backup'] || '', requestedBy: a['hmlab.io/requested-by'] || '', createdAt: job.metadata.creationTimestamp,
         ...(report && { size: Number(report.size) || 0, file: String(report.file || '').slice(0, 200),
-          error: report.status === 'succeeded' ? '' : String(report.error || '').slice(0, 500), finishedAt: report.finishedAt || '' }) };
+          error: report.status === 'succeeded' ? '' : friendlyError(String(report.error || '')).slice(0, 600), finishedAt: report.finishedAt || '' }) };
     }));
     // Upgraded dumps are kept 7 days (the Jobs' own TTL); older objects are removed when the list is read.
     for (const key of await store.keys(prefix).catch(() => [])) {
       const match = key.slice(prefix.length).split('/')[0].match(ID);
       if (match && now() - parseInt(match[1], 36) > KEEP_MS) await store.remove(key).catch(() => {});
     }
-    return { enabled: true, allowed: allowed(pilot.project), contract: contractStatus(pilot.record.data), transfers: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+    return { enabled: true, allowed: allowed(pilot.project), contract: contractStatus(pilot.record.data), unsupported: settings.unsupportedVersions, transfers: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
   }
 
   // Sends backup `backupId` (default: the newest completed Production backup) for a test upgrade to `version`.
@@ -127,6 +139,7 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     if (blocked) fail(blocked);
     const target = upgradeTargets(config.provisioning, data).find(item => item.version === version);
     if (!target) fail('Choose one of the newer Odoo versions offered for this project.', 422);
+    if (settings.unsupportedVersions.includes(target.version)) fail(unsupportedMessage(target.version) + ' Nothing was sent.');
     if ((await jobs(pilot.project)).some(job => state(job) === 'running')) fail('A test upgrade of this project is already running.');
     let id = backupId;
     if (!id) {
@@ -189,5 +202,6 @@ export function upgradeTransfer({ kubernetes: k, config, backups, store, readCa 
     if (![200, 202, 404].includes(removed.status)) fail('The Odoo subscription code could not be removed (' + removed.status + ').', 502);
   }
 
-  return { list, start, result, allowed, saveContract, removeContract, productionRequests: settings.productionRequests };
+  return { list, start, result, allowed, saveContract, removeContract, productionRequests: settings.productionRequests,
+    unsupportedVersions: settings.unsupportedVersions };
 }

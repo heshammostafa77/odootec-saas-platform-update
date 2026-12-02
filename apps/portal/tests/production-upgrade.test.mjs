@@ -31,6 +31,7 @@ test('the preview refuses until every gate holds', () => {
   refused({ transfers: { enabled: false } }, /not enabled/);
   refused({ transfers: { enabled: true, allowed: false } }, /test projects/);
   refused({ data: data({ odooUpgradeCodeAt: '' }) }, /Odoo subscription code/);
+  refused({ transfers: { enabled: true, allowed: true, unsupported: ['19.0'] } }, /does not support upgrades to Odoo 19\.0 yet/);
   refused({ data: data({ productionChange: JSON.stringify({ id: 'c', from: 'PRD', to: 'x', phase: 'building' }) }) }, /branch change is running/);
   refused({ stage: undefined }, /rehearsal Staging/);
   refused({ stage: { ...stage, configured: false } }, /rehearsal Staging/);

@@ -3569,7 +3569,7 @@ export function githubRoutes({ config, credentials, kubernetes, catalogRequest =
               rehearsal: stage ? { deployment: await read(stage.name + '-odoo'), head: await head(stage.branch) } : null,
               production: { deployment: await read(fresh.workloadDeployment), head: await head(data.branch) },
               load: stage ? await imports.upgradedLoad(stage.name) : null, busy, template: Boolean(prepared),
-              transfers: transfers ? { enabled: true, allowed: transfers.allowed(fresh.project), productionRequests: transfers.productionRequests } : { enabled: false } });
+              transfers: transfers ? { enabled: true, allowed: transfers.allowed(fresh.project), productionRequests: transfers.productionRequests, unsupported: transfers.unsupportedVersions } : { enabled: false } });
             if (req.method !== 'POST') return [200, preview];
             if (url.searchParams.get('productionSha') !== preview.productionSha || url.searchParams.get('rehearsalSha') !== preview.rehearsal.sha)
               return [409, { error: 'Production or the rehearsal changed since the preview. Review the upgrade again.' }];
