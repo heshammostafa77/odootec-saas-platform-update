@@ -41,7 +41,7 @@ assets under chart/runtime. Keep package-lock.json committed. Never commit
 node_modules, generated assets, browser sessions or credentials. The separate
 chart has no RBAC, mounted service-account token, Secrets or persistent storage;
 its only ingress is Envoy on port 8080 and it has no egress. Static packaging is
-bounded to 320 KiB (JS, CSS, the self-hosted Console fonts and the OdooTec logo). Its image defaults to the existing cached Node 24 Alpine.
+bounded to 336 KiB (JS, CSS, the self-hosted Console fonts and the OdooTec logo). Its image defaults to the existing cached Node 24 Alpine.
 
 ## Intentional deployment
 
@@ -321,4 +321,4 @@ build stay unchanged and are the rollback (commit `740e367` is the last main com
 Tailwind v4 is loaded only in this build, prefixed `tw:` and without its global reset; semantic colours
 (`bg-card`, `text-muted-foreground`, ...) map to the Console tokens so light and dark follow the
 theme toggle. Primitives live in `src/sh/ui.tsx`. Converted so far: the project page header
-(`src/sh/ProjectHeader.tsx`), branch list, branch tabs, status badges, pagination, commit history, Connect menu, toolbar, build log dialog, Projects home and the signed-out landing page. Drag-to-merge and all handlers are unchanged. The static package cap is now 320 KiB.
+(`src/sh/ProjectHeader.tsx`), branch list, branch tabs, status badges, pagination, commit history, Connect menu, toolbar, build log dialog, Projects home and the signed-out landing page. Drag-to-merge and all handlers are unchanged. The static package cap is now 336 KiB (raised from 320 on 2026-12-02).

@@ -21,41 +21,28 @@ export interface ClusterStatus {error:boolean;hosts:CollectorHost[];cluster:Clus
  backups:{jobs:BackupJob[];lastRuns:BackupRun[];guests:GuestBackup[]};pbs:PbsHost[];mirror:Mirror|null;storage:StorageItem[]}
 
 const statuses:Status[]=['healthy','warning','failing','unknown'];
-const record=(v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
-const list=(v:unknown,max:number)=>Array.isArray(v)?v.slice(0,max).map(record):[];
-const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
-const str=(v:unknown,max=120)=>typeof v==='string'?v.slice(0,max):'';
-const bool=(v:unknown)=>typeof v==='boolean'?v:null;
-const status=(v:unknown):Status=>statuses.includes(v as Status)?v as Status:'unknown';
-const reasons=(v:unknown):Reason[]=>list(v,12).flatMap(r=>typeof r.text==='string'?[{level:status(r.level),text:r.text.slice(0,240)}]:[]);
-const verdict=(r:Record<string,unknown>)=>({status:status(r.status),reasons:reasons(r.reasons)});
+// Plain JSON with bounded strings and lists (React escapes text). Any `status` or `level` outside the four
+// verdicts becomes unknown, and an item with a status always has a reasons list.
+function clean(v:unknown,depth=0):unknown{
+ if(typeof v==='string')return v.slice(0,240);
+ if(typeof v==='number')return Number.isFinite(v)?v:null;
+ if(typeof v==='boolean')return v;
+ if(!v||typeof v!=='object'||depth>5)return null;
+ if(Array.isArray(v))return v.slice(0,200).map(x=>clean(x,depth+1)).filter(x=>x!==null);
+ const o:Record<string,unknown>=Object.fromEntries(Object.entries(v).slice(0,40).map(([k,x])=>[k,clean(x,depth+1)]));
+ for(const k of ['status','level'])if(k in o&&!statuses.includes(o[k] as Status))o[k]='unknown';
+ if('status' in o&&!Array.isArray(o.reasons))o.reasons=[];
+ return o;
+}
+const list=(v:unknown)=>Array.isArray(v)?v:[];
+const obj=(v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 
 export function parseCluster(value:unknown):ClusterStatus{
- const d=record(value),c=record(d.cluster),b=record(d.backups),m=record(d.mirror);
- return {
-  error:d.error===true,
-  hosts:list(d.hosts,8).flatMap(h=>str(h.host)?[{host:str(h.host),collectedAt:num(h.collectedAt),stale:h.stale===true,
-   failedParts:Array.isArray(h.failedParts)?h.failedParts.slice(0,12).map(p=>str(p,40)).filter(Boolean):[]}]:[]),
-  cluster:str(c.name)||Array.isArray(c.nodes)?{name:str(c.name),quorate:c.quorate===true,totalVotes:num(c.totalVotes),expectedVotes:num(c.expectedVotes),
-   quorumVotes:num(c.quorumVotes),qdeviceVotes:num(c.qdeviceVotes),seenFrom:str(c.seenFrom),...verdict(c),
-   nodes:list(c.nodes,16).flatMap(n=>str(n.name)?[{name:str(n.name),nodeid:num(n.nodeid),ip:str(n.ip,40),online:n.online===true}]:[])}:null,
-  guests:list(d.guests,200).flatMap(g=>num(g.vmid)!==null?[{vmid:num(g.vmid)!,name:str(g.name),node:str(g.node),type:str(g.type,10),running:g.running===true}]:[]),
-  replication:list(d.replication,100).flatMap(r=>str(r.id)?[{id:str(r.id),source:str(r.source),guest:num(r.guest) ?? 0,name:str(r.name),target:str(r.target),
-   schedule:str(r.schedule,60),disabled:r.disabled===true,lastSync:num(r.lastSync),lastTry:num(r.lastTry),nextSync:num(r.nextSync),duration:num(r.duration),
-   failCount:num(r.failCount) ?? 0,running:r.running===true,error:str(r.error,240),...verdict(r)}]:[]),
-  backups:{
-   jobs:list(b.jobs,20).flatMap(j=>str(j.id)?[{id:str(j.id),storage:str(j.storage),schedule:str(j.schedule,60),guests:str(j.guests,200),enabled:j.enabled!==false,nextRun:num(j.nextRun)}]:[]),
-   lastRuns:list(b.lastRuns,8).flatMap(r=>str(r.host)&&num(r.end)!==null?[{host:str(r.host),start:num(r.start),end:num(r.end)!,ok:r.ok===true,statusText:str(r.statusText,200),...verdict(r)}]:[]),
-   guests:list(b.guests,200).flatMap(g=>num(g.vmid)!==null?[{vmid:num(g.vmid)!,storage:str(g.storage),name:str(g.name),latest:num(g.latest),size:num(g.size),
-    count:num(g.count),verified:bool(g.verified),...verdict(g)}]:[])},
-  pbs:list(d.pbs,8).flatMap(h=>str(h.host)?[{host:str(h.host),
-   datastores:list(h.datastores,16).flatMap(s=>str(s.store)?[{store:str(s.store),total:num(s.total),used:num(s.used),fullAt:num(s.fullAt),...verdict(s)}]:[]),
-   jobs:list(h.jobs,32).flatMap(j=>str(j.kind)?[{kind:str(j.kind,20),id:str(j.id),store:str(j.store),schedule:str(j.schedule,60),remote:str(j.remote),lastEnd:num(j.lastEnd),
-    duration:num(j.duration),ok:bool(j.ok),statusText:str(j.statusText,200),...verdict(j)}]:[])}]:[]),
-  mirror:str(m.host)?{host:str(m.host),lastSuccess:num(m.lastSuccess),snapshots:num(m.snapshots),used:num(m.used),failed:m.failed===true,...verdict(m)}:null,
-  storage:list(d.storage,64).flatMap(s=>str(s.storage)?[{host:str(s.host),storage:str(s.storage),type:str(s.type,20),content:str(s.content),total:num(s.total),
-   used:num(s.used),...verdict(s)}]:[])
- };
+ const d=obj(clean(value)) ?? {},c=obj(d.cluster),b=obj(d.backups) ?? {};
+ return {error:d.error===true,hosts:list(d.hosts).map(h=>({...h,failedParts:list(h.failedParts)})),
+  cluster:c&&{...c,nodes:list(c.nodes)} as unknown as Cluster,guests:list(d.guests),replication:list(d.replication),
+  backups:{jobs:list(b.jobs),lastRuns:list(b.lastRuns),guests:list(b.guests)},
+  pbs:list(d.pbs).map(h=>({...h,datastores:list(h.datastores),jobs:list(h.jobs)})),mirror:obj(d.mirror) as Mirror|null,storage:list(d.storage)};
 }
 
 // The worst status in a list, for the summary cards. An empty list is unknown.
@@ -68,7 +55,7 @@ export function worstOf(items:{status:Status}[]):Status{
 const hardware:Record<string,string>={hmpve:'HP Z6 G4 Gold',hmlab2:'HP Z6 G4 Gold',hmlab3:'HP Z6 G4 Platinum',hmlab:'Mini PC'};
 export function hostLabel(name:string):string{
  const model=hardware[name];
- return model?model+' · '+(name==='hmpve'?'hmlab2 (hmpve)':name):name;
+ return model?model+' · '+(name==='hmpve'?'hmlab2 (hmpve)':name):String(name ?? '');
 }
 
 export function since(seconds:number|null,now=Date.now()/1000):string{
@@ -89,7 +76,7 @@ export const pbsKind:Record<string,string>={sync:'Copy from the other host (pull
 // Proxmox calendar events as words: "*-*-* 07:00" and "21:30" are daily, "sat 06:00" weekly, "*/15" every 15 minutes.
 const days:Record<string,string>={mon:'Mondays',tue:'Tuesdays',wed:'Wednesdays',thu:'Thursdays',fri:'Fridays',sat:'Saturdays',sun:'Sundays'};
 export function schedule(value:string):string{
- const text=value.trim();
+ const text=String(value ?? '').trim();
  if(/^\d{1,2}:\d{2}$/.test(text))return 'Daily '+text;
  const daily=text.match(/^\*-\*-\* (\d{1,2}:\d{2})(?::00)?$/);if(daily)return 'Daily '+daily[1];
  const weekly=text.match(/^(mon|tue|wed|thu|fri|sat|sun) (\d{1,2}:\d{2})$/i);if(weekly)return days[weekly[1].toLowerCase()]+' '+weekly[2];
